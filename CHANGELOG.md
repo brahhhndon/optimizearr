@@ -74,8 +74,15 @@ to an arr or a client, and nothing turns itself on.
   wasn't a person's own press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it
   instead; `"report"` is the default until the three-browser check. Requests without Fetch Metadata (plain HTTP on
   the LAN, curl) work as before.
-- The confirm endpoints that take a one-step `confirmed=1` from a logged-in script are listed in
+- The big confirms need their confirm page: Apply, a Settings save with a danger tick box, Remove a saved key, the
+  viewer token and password, and a webhook's Rotate and Remove. Each confirm page carries a single-use token (kept
+  in memory, good for 10 minutes, for that login and exactly what the page shows), so `confirmed=1` alone from a
+  script no longer writes. Pressing the buttons works as before.
+- Mute, Discard, your own ranks, Stop checking, Roll back and the wizard's Save stay one step. Both lists are in
   docs/write-gates.md.
+- The About page, which has the support bundle's form, loads no script.
+- What if's live preview on Ranks is limited to one at a time and about 30 a minute for each login. Past it the
+  preview says "Busy, try again in a moment."
 
 **State database**
 - A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends

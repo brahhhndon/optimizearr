@@ -238,3 +238,32 @@ export function whatIfLine(lib, c) {
     `Recent grabs: ${n(c.grabs_up)} up, ${n(c.grabs_down)} down.`
   );
 }
+
+// The server lets one login run one What if at a time, about 30 a minute (decision 10, 1.1.0). The preview sends
+// one at a time and at most one every WHATIF_GAP_MS (24 a minute), so typing never meets that limit.
+export const WHATIF_GAP_MS = 2500;
+export const WHATIF_BUSY = "Busy, try again in a moment.";
+
+/**
+ * how long the preview waits before it may send its next What if
+ * @param {number} now
+ * @param {number} last when the last one was sent (-Infinity: none yet)
+ * @param {number} [gap]
+ * @returns {number} milliseconds, 0 to send now
+ */
+export function whatIfWait(now, last, gap = WHATIF_GAP_MS) {
+  return Number.isFinite(last) ? Math.max(0, last + gap - now) : 0;
+}
+
+/**
+ * the preview's words for a What if that failed: the server's 429 (too many at once) says to wait
+ * @param {unknown} e the error getJSON threw
+ * @returns {string}
+ */
+export function whatIfFailWords(e) {
+  const msg = e instanceof Error ? e.message : "";
+  if (/\bHTTP 429$/.test(msg)) {
+    return WHATIF_BUSY;
+  }
+  return `Can't show this here (${msg || "the read failed"}). What if says why.`;
+}

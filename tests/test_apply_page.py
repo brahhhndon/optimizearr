@@ -67,7 +67,11 @@ class ApplyPage(D.HttpBase):
         return self.svc.plan_result["at"]
 
     def apply(self, ck, plan_id, confirmed=True, **extra):
-        form = dict({"plan": plan_id}, **({"confirmed": "1"} if confirmed else {}), **extra)
+        form = dict({"plan": plan_id}, **extra)
+        if confirmed:
+            # as a person does: the confirm page first, then its own form (with its single-use token, 1.1.0)
+            tok = _testenv.ctok(self.req("POST", "/changes/apply", self.html(ck), form)[1])
+            form = dict(form, confirmed="1", **({"ctok": tok} if tok else {}))
         return self.req("POST", "/changes/apply", self.html(ck), form)
 
     def error_of(self, h):

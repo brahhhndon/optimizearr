@@ -247,3 +247,21 @@ def serve(srv):
     t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": POLL_SECS}, daemon=True)
     t.start()
     return t
+
+
+def ctok(body):
+    """the single-use token a big confirm page carries (1.1.0, decision 2), from its HTML (bytes or text); "" when
+    the page has none. A test that sends a big confirm takes it from the confirm page, as a browser does"""
+    import re
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+    m = re.search(r"<input type=hidden name='ctok' value='([A-Za-z0-9_-]{32})'>", text)
+    return m.group(1) if m else ""
+
+
+def with_ctok(req, path, headers, form, typed=()):
+    """form, plus the token of the confirm page the same form (without confirmed, the danger tick and boxes typed on
+    the confirm page) gets: what a person's press on that page sends. req is an HttpBase-style req(method, path,
+    headers, form). A page with no token (a one-step confirm, or a refusal) adds nothing"""
+    first = {k: v for k, v in form.items() if k not in ("confirmed", "understood", "ctok") and k not in typed}
+    tok = ctok(req("POST", path, dict(headers or {}, Accept="text/html"), first)[1])
+    return dict(form, ctok=tok) if tok else dict(form)

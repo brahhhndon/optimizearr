@@ -174,7 +174,9 @@ class Page(D.HttpBase):
         self.assertEqual(self.req("POST", "/settings/remove", self.origin | ck, {"env": "SEERR_API_KEY"})[0], 400)
         self.assertIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))   # not without confirmed=1
         self.assertEqual(self.req("POST", "/settings/remove", self.origin | ck,
-                                  {"env": "SEERR_API_KEY", "confirmed": "1"})[0], 200)
+                                  {"env": "SEERR_API_KEY", "confirmed": "1"})[0], 403)     # 1.1.0: the page first
+        self.assertEqual(self.req("POST", "/settings/remove", self.origin | ck, _testenv.with_ctok(
+            self.req, "/settings/remove", self.origin | ck, {"env": "SEERR_API_KEY", "confirmed": "1"}))[0], 200)
         self.assertNotIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))
 
     def test_login_change_and_logout(self):

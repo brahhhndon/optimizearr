@@ -120,6 +120,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         self.assertIn("dlg-warn", body)                     # 1.0.6 H1: the amber confirm (it can be saved again)
         self.assertRegex(body, "<button class='amber'>Remove the [^<]*</button>")
         self.assertIn("name=confirmed value=1", body)
+        tok = _testenv.ctok(body)
         # K25: said once (Undo: none), and Cancel goes back to the key's row on Keys
         self.assertNotIn("This can&#x27;t be undone.", body)
         self.assertNotIn("This can't be undone.", body)
@@ -130,7 +131,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         self.assertIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))
         self.assertEqual(self.req("POST", "/settings/remove", {}, {"env": "SEERR_API_KEY", "confirmed": "1"})[0], 403)
         code, _, h = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"),
-                              {"env": "SEERR_API_KEY", "confirmed": "1"})
+                              {"env": "SEERR_API_KEY", "confirmed": "1", "ctok": tok})
         self.assertEqual(code, 303)
         self.assertNotIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys") or {})
         # a name that isn't saved is refused before any confirm page
@@ -147,6 +148,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         page = self.req("GET", "/settings?tab=integrations", ck)[1].decode()        # Webhooks: on Integrations
         self.assertIn(">Rotate…</button>", page)
         self.assertIn("<button class='del'>Remove…</button>", page)
+        toks = {}
         for action, label, tone, cls in (("remove", "Remove the Radarr webhook", "dlg-bad", "danger"),
                                          ("rotate", "Make a new Radarr URL", "dlg-warn", "amber")):   # 1.0.6 H1
             code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": action})
@@ -158,11 +160,13 @@ class ConfirmBeforeRemove(D.HttpBase):
             self.assertEqual(json_dump(hooks()), before, action)               # nothing changed yet
             self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "radarr", "action": action})[0], 400)
             self.assertEqual(json_dump(hooks()), before, action)
+            toks[action] = _testenv.ctok(body)
         code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "rotate",
-                                                                 "confirmed": "1"})
+                                                                 "confirmed": "1", "ctok": toks["rotate"]})
         self.assertIn("/api/webhooks/radarr/", body.decode())
         self.assertNotEqual(json_dump(hooks()), before)
-        code, _, h = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "remove", "confirmed": "1"})
+        code, _, h = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "remove", "confirmed": "1",
+                                                              "ctok": toks["remove"]})
         self.assertEqual(code, 303)
         self.assertNotIn("radarr", hooks())
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, html, {"source": "nzbget", "action": "remove"})[2]

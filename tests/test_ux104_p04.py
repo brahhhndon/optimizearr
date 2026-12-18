@@ -300,7 +300,7 @@ class Page(D.HttpBase):
         self.assertIn("the Plex check job", b.replace("&#x27;", "'"))
         self.assertIn("Leaving Soon", b)
         self.assertNotIn("Jobs that need it fail", b)
-        _, _, h = self.post("/settings/remove", {"env": "PLEX_TOKEN", "confirmed": "1"})
+        _, _, h = self.post("/settings/remove", {"env": "PLEX_TOKEN", "confirmed": "1", "ctok": _testenv.ctok(body)})
         self.assertEqual(self.words(h), "Plex token removed from the saved keys.")
         # one reader: no "1 things", and the list is below the sentence
         self.svc.cfg["bazarr"] = {"url": "http://bz:6767", "api_key_env": "BAZARR_API_KEY"}

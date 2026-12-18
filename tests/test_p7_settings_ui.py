@@ -126,7 +126,11 @@ class ReportOnlyPages(VR.Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(off, confirmed="1"))
         self.assertIn("error=", h["Location"])                               # no tick: refused
         self.assertIs(self.live()["report_only"]["enabled"], True)
+        # the confirm page's own form (1.1.0: with its single-use token; confirmed=1 alone shows the page again)
         self.req("POST", S.CONFIG_POST, self.html(ck), dict(off, confirmed="1", understood="1"))
+        self.assertIs(self.live()["report_only"]["enabled"], True)
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(off, confirmed="1", understood="1")))
         self.assertIs(self.live()["report_only"]["enabled"], False)
 
     def test_write_posts_are_refused_while_on(self):

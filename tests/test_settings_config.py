@@ -30,6 +30,9 @@ class Base(TS.D.HttpBase):
 
     def save(self, form, confirmed=True):
         form = dict(form, confirmed="1") if confirmed else dict(form)
+        if confirmed and form.get("understood") == "1":
+            # a save with a danger tick: its confirm page's own form (with the page's single-use token, 1.1.0)
+            form = _testenv.with_ctok(self.req, "/settings/config", self.html(self.ck), form)
         return self.req("POST", "/settings/config", self.html(self.ck), form)
 
     def schedule_form(self, **over):
