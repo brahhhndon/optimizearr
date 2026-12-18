@@ -325,7 +325,7 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("file marker,", w)
 
     def test_large_level_is_files_you_own(self):
-        self.assertEqual(self.S.LARGE264_LEVEL_NAME, "Large x264 files (a size rule for files you own)")
+        self.assertEqual(self.S.LARGE264_LEVEL_NAME, "Large x264 files (a size rule)")
         self.assertNotIn("releases", self.S.LARGE264_LEVEL_NAME)
 
 

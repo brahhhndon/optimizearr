@@ -138,7 +138,7 @@ class Activity(unittest.TestCase):
         h = S.render_history(self.EV, libs=LIBS)
         bar = h[h.index("<div class='qf kinds'"):h.index("</div>", h.index("<div class='qf kinds'"))]
         self.assertIn(">All changes<", bar)
-        self.assertIn(">Job writes<", bar)
+        self.assertIn(">Changes by jobs<", bar)
         self.assertNotIn(">Webhooks<", bar)
         self.assertIn("<p class='mut kzero'>Empty so far: ", h)
         self.assertIn("href='/activity?kind=webhook'>Webhooks</a>", h)

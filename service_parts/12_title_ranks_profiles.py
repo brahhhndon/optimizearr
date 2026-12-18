@@ -1226,6 +1226,8 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                help_list(["A group chip opens What if for that group."] +
                            (["“= 7”: the same score as rank 7. The arr treats ranks with the same score as equal: it "
                              "won't replace a file of one with a release of the other."] if ties else []) +
+                           (["A bold score in a variant's column differs from Standard's: that variant scores this "
+                             "rank differently (a bold 0 means it gives no points for it)."] if vs else []) +
                            (["Explain parses a sample release with your arr; “no sample” where the tool has none "
                              "for that format."] if explain else [])) + ladder_other_variants(d, others, notes)
                + "</section>" + ranks)
@@ -1452,7 +1454,7 @@ def suggest_size_html(lb):
             f"<p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie, {v * 45 / 1000:.1f} GB for a "
             "45-minute episode.</p>"
             "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
-            "x264 size sweet spot. No score and no upgrade changes.</p>"
+            "usual size range for an x264 Bluray. No score and no upgrade changes.</p>"
             f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
             "for you)</span></p></div>")
 

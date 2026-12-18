@@ -3451,7 +3451,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              "by itself") if cat == "unpacking" else \
             ("Removing this kind is off in the queue rules (Settings → Rules → Queue cleaning rules)"
              if not on.get(cat) else
-             ("Once its strikes run out it is removed" if strikes else "It is removed") +
+             ("Once its strikes run out (a strike is each check that still finds it wrong) it is removed" if strikes else "It is removed") +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
              " (only while removals are on)")
         if srt:

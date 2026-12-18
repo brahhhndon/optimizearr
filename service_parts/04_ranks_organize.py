@@ -36,13 +36,13 @@ def legacy_label_word(d, k):
 
 # 1.0.9: Large x264 (other group) is file-only (a release gets the unknown-group lift instead), so the level is
 # the files the owner keeps, not releases
-LARGE264_LEVEL_NAME = "Large x264 files (a size rule for files you own)"
+LARGE264_LEVEL_NAME = "Large x264 files (a size rule)"
 
 
 def rank_level_name(d, key, cf=None):
     """a rank as the ladder table, What if and the Legacy labels block all name it (S5): the ladder row's own name
     ('x265 Prof', 'x265 Tier 7 WEB (PiRaTeS, Sartre)', 'x264 Tier 2'); a score that isn't a ladder row says so
-    ('Large x264 files (a size rule for files you own)')"""
+    ('Large x264 files (a size rule)')"""
     dd = d or {}
     t = (dd.get("x265_tiers") or {}).get(key)
     if isinstance(t, dict):

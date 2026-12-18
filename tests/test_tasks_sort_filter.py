@@ -112,7 +112,7 @@ class Filters(unittest.TestCase):
         self.assertIn(">All 6</a>", h)
         self.assertIn(">Findings 1</a>", h)               # audit
         self.assertIn(">Failed or needs a setting 1</a>", h)
-        self.assertIn(">Writers 2</a>", h)                # queue-clean, and the off sweep
+        self.assertIn(">Writers (change things) 2</a>", h)                # queue-clean, and the off sweep
         self.assertIn(">Off 2</a>", h)
         self.assertIn("href='/system/tasks?show=writers'", h)
 

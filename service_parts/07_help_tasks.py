@@ -1052,7 +1052,7 @@ TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
 TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|writers|off)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
 TASKS_SHOW_WORDS = (("", "All"), ("findings", "Findings"), ("failed", "Failed or needs a setting"),
-                    ("ood", "Out of date"), ("writers", "Writers"), ("off", "Off"))
+                    ("ood", "Out of date"), ("writers", "Writers (change things)"), ("off", "Off"))
 
 
 def tasks_view(q):

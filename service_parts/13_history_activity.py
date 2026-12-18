@@ -576,6 +576,10 @@ def codec_bar(codec):
             f"</div><div class=mut>{cap}</div>")
 
 
+# what "cutoff unmet" means, said once under Trends' table (round 2)
+CUTOFF_UNMET_LINE = ("<p class=mut>Cutoff unmet: files still below the quality you want, so they can still be upgraded.</p>")
+
+
 def burn_text(b):
     if not b:
         return ""
@@ -702,8 +706,10 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                    "sum across its disks).</p>")
     # the forecast footnote only under a forecast; before there is one, when it comes
     fc = any(v.get("days_left") or v.get("burn") for v in libs.values())
-    out.append(("<p class=mut>Forecasts are a straight line through the history above; the cutoff burn-down compares "
-                "today with about 14 days ago.</p>" if fc else
+    out.append((CUTOFF_UNMET_LINE +
+                "<p class=mut>Forecasts are a straight line through the history above.</p>"
+                "<p class=mut>The line under each cutoff count compares today with about 14 days ago.</p>" if fc else
+                CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts appear after about 2 weeks of history: one point a night is added by the "
                 "audit.</p>") + ro_p + "</section>")
     if (sweep or {}).get("libraries"):
