@@ -268,8 +268,10 @@ def render_host_guards_form(v):
     """the cache, mover and parity rows under Connection: read it from a path, or this server has none"""
     method = v.get("method") or "static"
     if method == "static":
-        return ("<section id=safety-checks><h2>Safety checks</h2><p class=help>" + _e(arrtool.STATIC_GUARDS_WORDS) +
-                " They need the Local method under Connection.</p></section>")
+        # E35: one fact a line (the arrtool words, split at their sentences), not one long sentence
+        lines = [x.rstrip(".") + "." for x in arrtool.STATIC_GUARDS_WORDS.split(". ")]
+        return ("<section id=safety-checks><h2>Safety checks</h2>" + help_list(
+            lines + ["The cache, mover and parity checks need the Local method under Connection."]) + "</section>")
     conf = v.get("host_guards") or host_guard_conf({})
     state = v.get("guard_state") or {}
     rows = []

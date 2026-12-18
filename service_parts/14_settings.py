@@ -505,11 +505,13 @@ def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog
                "until you turn them on there.</p>"))
 
 
-MOVER_SCRIPT_WORDS = ("A mover user script (for example qbit_manage's mover.py in User Scripts) may run the mover "
-                      "itself, on its own schedule: Unraid's mover schedule (Settings → Scheduler → Mover) may then "
-                      "be weekly or off, and mover pause would stop torrents at the wrong time. Mover pause follows "
-                      "Unraid's schedule, or the Mover's schedule field here: set it to when the mover really runs "
-                      "(and stop the script's own torrent pausing, so they don't fight).")
+# E35: what mover.py is, said where it is named (the mover moves new files from the cache pool to the array)
+MOVER_SCRIPT_WORDS = ("The mover is Unraid's job that moves new files from the fast cache pool to the array. A mover "
+                      "user script (for example qbit_manage's mover.py, a script that pauses torrents and runs the "
+                      "mover, in User Scripts) may run it on its own schedule. Unraid's mover schedule (Settings → "
+                      "Scheduler → Mover) may then be weekly or off, and mover pause would stop torrents at the wrong "
+                      "time. Mover pause follows Unraid's schedule, or the Mover's schedule field here: set it to when "
+                      "the mover really runs. Stop the script's own torrent pausing too, so they don't fight.")
 
 
 # the mover pause form's fields (section mover_pause): (form field, key in qbit_writes.mover_pause, label, help).
@@ -5312,10 +5314,12 @@ def render_folders_form(v):
             f"same folder as this container sees it, through the template's Media share path ({MEDIA_MOUNT}). "
             f"Example: <code>/data = {MEDIA_MOUNT}</code></p>" + tip +
             "<form method=post action='/settings/config'><input type=hidden name=section value=storage_folders>"
-            "<label>Folders: the arrs' path = this machine's path <textarea name=storage_path_map rows=3 cols=50 "
+            # E35: a short label, the sentence it was in the help line under it
+            "<label>Folder paths <textarea name=storage_path_map rows=3 cols=50 "
             f">{_e(text)}</textarea>" + help_line(
-                "One line per folder, as Radarr and Sonarr name it on the left and as this container sees it on the "
-                "right. Mount those folders read-only in the container. Blank takes the setting out.") +
+                "One line per folder: the arrs' path = this machine's path. Radarr and Sonarr's name on the left, "
+                "this container's on the right. Mount those folders read-only in the container. Blank takes the "
+                "setting out.") +
             "</label>" + checks + _pw_field() + "<div class=saverow><button>Save folders…</button></div></form></section>")
 
 
@@ -5435,11 +5439,13 @@ def render_connection_form(v):
            + "</p>") if v.get("conn_error") else ""
     return ("<section id=connection><h2>Connection</h2><p class=mut>How Optimizearr finds Radarr and Sonarr.</p>"
             "<ul class=connhelp><li><b>Static:</b> you type each library's address on <a href='/settings?tab=libraries'>"
-            "Settings → Libraries</a>, and its key goes on <a href='/settings?tab=keys'>Settings → Keys</a>. On Unraid "
-            "it also turns off the cache, mover and parity checks the upgrade search waits on.</li>"
-            "<li><b>Local (Unraid):</b> reads each app's address and key from its own settings in the appdata folder, "
-            "so the arr keys need nothing on Keys. It needs your Unraid server's IP and the appdata folder, below.</li>"
-            "</ul>" + err + "<form class=conn method=post "
+            "Settings → Libraries</a> and its key on <a href='/settings?tab=keys'>Settings → Keys</a>. It works on any "
+            "server.</li>"
+            "<li>With Static on Unraid, the upgrade search can't wait for the cache, the mover or a parity check.</li>"
+            "<li><b>Local (Unraid):</b> reads each app's address and key from the appdata folder, so the arr keys need "
+            "nothing on Keys. It needs your Unraid server's IP and the appdata folder, below.</li>"
+            "<li>The appdata folder is where Unraid keeps each container's own settings (/mnt/user/appdata on the "
+            "server).</li></ul>" + err + "<form class=conn method=post "
             "action='/settings/config'><input type=hidden name=section value=connection><label>Method <select "
             "name=conn_method>" + "".join(f"<option value={_e(m)}{' selected' if m == cur else ''}>{_e(lbl)}</option>"
                                           for m, lbl in opts) + "</select></label>"
