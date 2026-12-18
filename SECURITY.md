@@ -44,6 +44,19 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - Every value on the page is escaped.
 - A read-only viewer login (password or token) can see every page except Settings and press nothing.
 
+**Security headers:**
+- Every answer carries the Content-Security-Policy (above), `X-Frame-Options: DENY`, `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- Browsers send Fetch Metadata headers (`Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-User`) to HTTPS and
+  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none.
+- Where they are sent, the final POST of a confirm page (`confirmed=1`, or a danger tick box's `understood=1`) must
+  be a navigation a person started: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-User: ?1`, and a same-origin
+  `Sec-Fetch-Site`. A script's `fetch()` or `form.submit()` doesn't pass.
+- `service.fetch_metadata_gate` sets what happens to one that doesn't pass. `"report"`, the default for now, writes
+  a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
+- A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
+  the same-origin check decide.
+
 **Writes:**
 - Every write is a fixed shape with its own gate in code. They are listed in
   [docs/write-gates.md](docs/write-gates.md).

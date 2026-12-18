@@ -1766,6 +1766,10 @@ one (a new token is there at once). Either one stops every dashboard that uses t
 - Behind an HTTPS reverse proxy, set `"service": {"secure_cookies": true}` so the cookie gets the `Secure` flag (a
   `trusted_proxy` that sends `X-Forwarded-Proto: https` sets it too; the header from anyone else is ignored). When
   the page is reached through a reverse proxy without a token, the status page and `doctor` warn.
+- Over HTTPS (and on localhost), browsers tell the page whether a person pressed a button. With
+  `"service": {"fetch_metadata_gate": "enforce"}`, a confirm's final button that a script sent instead is refused.
+  The default, `"report"`, only writes a line in the service log. Plain HTTP is never affected
+  ([SECURITY.md](../SECURITY.md)).
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
 - `"service": {"bind": "127.0.0.1"}` limits the page, and the Cloudflare cache on 8191 when it runs, to the host.
