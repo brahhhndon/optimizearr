@@ -152,8 +152,8 @@ class Lead(unittest.TestCase):
         # G14: the banner says it once; the lead's bullet and the section's text don't repeat it
         self.assertNotIn("Check again first", text(h))
         # G1 (round 26): the no-rank section still names the next step and each row has Explain
-        self.assertIn("Press Check again above. Any row still here after that has a group that is ranked only for "
-                      "another source or resolution: Explain on the row shows which.", text(h))
+        self.assertIn("Press Check again above. A row still here after that has a group ranked only for another "
+                      "source or resolution: Explain on the row shows which.", text(h))
         self.assertEqual(text(h).count("before the last Apply"), 1)
 
     def test_rename_is_hidden_where_the_name_has_group_and_codec(self):
@@ -171,7 +171,7 @@ class Lead(unittest.TestCase):
         h = self.page({"lib": "sonarr"})
         t = text(h)
         self.assertIn("Sonarr has no release name for these", t)
-        self.assertIn("open the title and use Replace file… in the season's files list (or Search season), or leave them: they still play fine", t)
+        self.assertIn("open the title and use Replace file… in the season's files list (or Search season). Or leave them: they still play fine", t)
         self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)
         self.assertNotIn("this page has no button for it", t)
         self.assertNotIn("command line only", t)

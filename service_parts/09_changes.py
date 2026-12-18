@@ -2790,16 +2790,16 @@ def no_release_name_words(app_, rows, can_rename=True):
            "open the title and use Replace file… in the season's files list (or Search season)" if app_ == "Sonarr"
            else
            "open the title and replace the file")
+    # one fact a line (layout check): what it is, what a rename does, what to do
+    lines = [f"{a} has no release name for these, so it scores them by the file name alone."]
     if gc >= nr:
-        lead = (f"{a} has no release name for these, so it scores them by the file name alone, and the names already "
-                f"carry the codec and the group: a rename changes nothing. To fix one, {fix}, or leave them: they "
-                "still play fine.")
+        lines += ["The names already carry the codec and the group: a rename changes nothing.",
+                  f"To fix one, {fix}. Or leave them: they still play fine."]
     else:
-        lead = (f"{a} has no release name for these, so it scores them by the file name alone."
-                + (" Where the name lacks the codec or the group, Rename… on the row adds them." if can_rename else "")
-                + (f" Where the name already has both, {fix}, or leave them: they still play fine." if gc else ""))
-    return (f"<p>{lead}</p><p class=mut>The scene-name repair gives each file a release name instead: under Command "
-            "line below.</p>")
+        lines += (["Where the name lacks the codec or the group, Rename… on the row adds them."] if can_rename else [])
+        lines += ([f"Where the name already has both, {fix}. Or leave them: they still play fine."] if gc else [])
+    return ("".join(f"<p>{x}</p>" for x in lines)
+            + "<p class=mut>The scene-name repair gives each file a release name instead: under Command line below.</p>")
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
@@ -2910,22 +2910,27 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                 out.append(no_release_name_words(app_, rows, bool(libs and n in libs and rename_ok(libs, n))))
             elif cause == "no_tier_match":
                 gc, nr = no_rank_split(rows)
+                # one fact a line (layout check): what matched, what a rename does, the next step
                 if gc >= nr:
-                    head_ = ("These names already carry the codec and the release group, but no rank format matched "
-                             "when the audit ran. Renaming won't change that. ")
+                    heads = ["No rank format matched these names when the audit ran.",
+                             "They already carry the codec and the release group, so renaming won't change that."]
+                elif gc:
+                    heads = ["No rank format matched these names when the audit ran.",
+                             f"{gc:,} of them already carry the codec and the release group: renaming won't help those.",
+                             "The rest lack the codec in the name: Rename… on the row adds it."]
                 else:
-                    head_ = ((f"{gc:,} of these names already carry the codec and the release group (renaming won't "
-                              "help those); the rest lack the codec in the name: Rename… on the row adds it. " if gc
-                              else "These names carry the release group but not the codec: Rename… on the row adds "
-                              "it. ") + "No rank format matched when the audit ran. ")
+                    heads = ["No rank format matched these names when the audit ran.",
+                             "They carry the release group but not the codec: Rename… on the row adds it."]
                 # G1: always one next step. An audit from before the last Apply: Check again first (the banner's
                 # button); a row still here after that has a group ranked only for another source or resolution
-                out.append("<p>" + head_ + (
-                    "Press Check again above. Any row still here after that has a group that is ranked only for "
-                    "another source or resolution: Explain on the row shows which."
-                    if before else
-                    "A group ranked only for another source or resolution matches no rank here: Explain on the row "
-                    "shows which. If the group should have a rank, place it on <a href='/tiers'>Ranks</a>.") + "</p>")
+                heads += (["Press Check again above.",
+                           "A row still here after that has a group ranked only for another source or resolution: "
+                           "Explain on the row shows which."]
+                          if before else
+                          ["A group ranked only for another source or resolution matches no rank here: Explain on the "
+                           "row shows which.",
+                           "If the group should have a rank, place it on <a href='/tiers'>Ranks</a>."])
+                out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
             for x in rows[:ROW_CAP]:
                 what = str(x.get("title") or "(no title)") + (f" S{x['season']}" if x.get("season") not in (None, "")
