@@ -148,7 +148,7 @@ The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-
 "quality_sizes": {"Bluray-1080p": {"preferred": 95}}
 ```
 
-- 95 MB per minute is about 11 GiB for 2 hours, 4.2 GiB for 45 minutes and 2 GiB for 22 minutes: the middle of the x264 sweet spot.
+- 95 MB per minute is about 11 GB for 2 hours, 4.3 GB for 45 minutes and 2.1 GB for 22 minutes: the middle of the x264 sweet spot.
 - It changes no score and no upgrade (upgrades go by quality and format score). It only decides between two releases that score the same, after protocol, indexer priority, seeders and age.
 - Only `preferred`: a `min` high enough to reject a starved x264 would reject small x265 Bluray encodes first (they share the Bluray-1080p quality), and a `max` would reject big encodes outright.
 - Small x265 encodes are not affected in practice: two tied x265 encodes are both under 95, so the nearer one is the bigger one, as the arr picks today.

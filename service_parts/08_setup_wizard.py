@@ -2006,7 +2006,7 @@ def wiz_size_suggestion(n, app, mode, ci):
         return ""
     href = page_url("/profiles", suggest_size=n) + "#qs-" + n
     return ("<p class=help>Suggested after setup: a preferred size for Bluray-1080p of "
-            f"{v:g} MB per minute (about {v * 120 / 1024:.0f} GiB for 2 hours).</p>"
+            f"{v:g} MB per minute.</p><p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie.</p>"
             "<p class=mut>It only breaks ties between releases that score the same. Nothing is set for you: "
             f"<a href='{_e(href)}'>stage it on Profiles</a> (the form is filled in) after setup.</p>")
 

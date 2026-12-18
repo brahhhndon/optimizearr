@@ -2882,7 +2882,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     return page("Activity log", "".join(out))
 
 
-FIND_NONE_WORDS = {"Queue": "it's not in the queue", UPGRADE_FIND_LABEL: "not replaced with worse or going back and forth", "Upgrades": "not replaced with worse or going back and forth",
+FIND_NONE_WORDS = {"Queue": "it's not in the queue", UPGRADE_FIND_LABEL: "not replaced with worse or going back and forth", "Upgrades": "not replaced with worse",
                    "Mis-scored files": "not mis-scored", "Mismatches": "not mis-scored", "To fix": "nothing on To fix"}
 
 

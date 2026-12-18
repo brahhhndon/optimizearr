@@ -1407,6 +1407,16 @@ def lang_form_words(lb):
 SUGGEST_SIZE_QUALITY = "Bluray-1080p"
 
 
+# E31: what the quality profile table's columns mean, in plain words with their unit (the arr's own names in Help)
+PROFILE_COLUMNS_HELP = ("<details class=hmore><summary>What these columns mean</summary>" + help_list([
+    "Quality cutoff: the quality at which the arr stops upgrading a title for a better quality.",
+    "Upgrades: whether the arr upgrades files in this profile at all. With it off, the upgrade search skips them.",
+    "Min score, in points: a release that scores less is never grabbed.",
+    "Upgrade until score, in points: once a file scores this much, the arr stops upgrading it.",
+    "Min upgrade step, in points: a new release must score at least this many points more than the file.",
+]) + "</details>")
+
+
 def suggested_preferred():
     """1.1.0 (backlog 22A): the suggested Bluray-1080p preferred size in MB per minute (data/tiers.json
     suggested_quality_sizes), or None when the data has none"""
@@ -1435,10 +1445,11 @@ def suggest_size_html(lb):
         return ""
     n = str(lb.get("instance"))
     href = page_url("/profiles", suggest_size=n) + "#qs-" + n
+    # one size unit a line (E31): the rate in the arr's own unit, then what it comes to in GB, as Storage says sizes
     return ("<div><p><b>Suggested:</b> Bluray-1080p preferred size "
-            f"{v:g} MB per minute ({v * 60 / 1000:.1f} GB per hour).</p>"
-            f"<p class=mut>About {v * 120 / 1024:.0f} GiB for a 2-hour movie, {v * 45 / 1024:.1f} GiB for a 45-minute "
-            "episode.</p>"
+            f"{v:g} MB per minute.</p>"
+            f"<p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie, {v * 45 / 1000:.1f} GB for a "
+            "45-minute episode.</p>"
             "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
             "x264 size sweet spot. No score and no upgrade changes.</p>"
             f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
@@ -1960,6 +1971,7 @@ def render_profiles(d, note="", err=""):
                                          for k in ("min_score", "until_score", "min_upgrade"))
                                + f"<td>{tool_sets_cell(lb, p)}</td></tr>")
                 out.append("</table>")
+                out.append(PROFILE_COLUMNS_HELP)
                 out.append(profile_resolution_html(lb, qps))
             dps = [x for x in live.get("delay") or [] if isinstance(x, dict)]
             if dps:
