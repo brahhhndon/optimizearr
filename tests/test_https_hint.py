@@ -87,5 +87,20 @@ class OnThePage(PA.Base):
         self.assertNotIn(HINT, body.decode())
 
 
+    def test_confirm_dialog_note(self):
+        # service.confirm_dialog (only with fetch_metadata_gate enforce): General says so, quietly, one fact a line
+        self.start(confirm_dialog=True, fetch_metadata_gate="enforce")
+        ck = self.set_password()
+        body = self.general(ck, "localhost:8484")
+        self.assertEqual(body.count("id=dialog-note"), 1)
+        self.assertIn("It needs service.fetch_metadata_gate set to enforce.", body)
+        self.assertLess(body.index("id=general-card"), body.index("id=dialog-note"))
+        self.assertNotIn("warn", S.confirm_dialog_note_html())
+
+    def test_no_confirm_dialog_note_while_it_is_off(self):
+        self.start()
+        ck = self.set_password()
+        self.assertNotIn("id=dialog-note", self.general(ck, "localhost:8484"))
+
 if __name__ == "__main__":
     unittest.main()

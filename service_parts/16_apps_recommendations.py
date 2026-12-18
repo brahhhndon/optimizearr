@@ -527,6 +527,14 @@ def https_hint_html():
             f"<a href='{_e(HTTPS_GUIDE_URL)}' target=_blank rel='noopener noreferrer'>How to add HTTPS ↗</a></p>")
 
 
+def confirm_dialog_note_html():
+    """General's quiet note while service.confirm_dialog is on: what it needs, one fact a line (the config check
+    refuses the dialog without fetch_metadata_gate enforce)"""
+    return ("<p class=mut id=dialog-note>The confirm box on the page is on (service.confirm_dialog).<br>"
+            "It needs service.fetch_metadata_gate set to enforce.<br>"
+            "A confirm no person pressed is then refused.</p>")
+
+
 def render_detect_bar(v):
     """Look for apps on this server: a GET that only reads, its result's time, and Look again"""
     d = v.get("detected")

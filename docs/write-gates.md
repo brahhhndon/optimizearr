@@ -2163,8 +2163,10 @@ starting app said it, and the arr may have applied the write.
     else gets a 403 and nothing is done. The same function marks the forms the page script takes over (`data-inplace`, `inplace_forms`), so every
     other form on those routes stays a page load. A script's request gets JSON (`{"ok", "message" or "error"}`, and
     for Hide the same Undo the page offers), never a redirect; every gate, cap, re-check and journal is unchanged.
-  - **The confirm dialog** (`service.confirm_dialog`, off by default; a page setting, not a writer switch). With it
-    on, a page opened over a secure origin (the browser sent Fetch Metadata; the script also checks
+  - **The confirm dialog** (`service.confirm_dialog`, off by default; a page setting, not a writer switch). The
+    config check refuses it unless `service.fetch_metadata_gate` is `"enforce"`, and the page shows it only then:
+    script on the parent page can reach a same-origin frame, and only enforce refuses a confirm no person pressed.
+    With it on, a page opened over a secure origin (the browser sent Fetch Metadata; the script also checks
     `window.isSecureContext`) carries `<meta name=confirm-dialog content=on>`, `CSP_SCRIPT` plus `frame-src 'self'`,
     and `data-dialog` on each `/act` form that opens a confirm (`CONFIRM_ACTS`). The person's own press posts that
     form into a same-origin `<iframe>` in a `<dialog>`; script only names the frame as the form's target for that

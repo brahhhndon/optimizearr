@@ -2211,8 +2211,10 @@ def script_form_refusal(path, f):
     if path == BULK_POST:
         return "" if f.get("variant", "Keep") in OVERLAY_VARIANTS else "only Stage selected as Keep or Efficient"
     if path == "/jobs/run":
+        # recheck_ok_job: the read-only checks Run all and a re-check queue. Never detect-deletions (it sends Refresh to
+        # the arrs) and never a writer; their Run now stays a form a person submits
         j = f.get("job")
-        return "" if j in RUN_NOW or j == RECHECK_APPS or RUN_ALL_RX.match(str(j or "")) else \
+        return "" if recheck_ok_job(j) or j == RECHECK_APPS or RUN_ALL_RX.match(str(j or "")) else \
             "only Run now, Run all or Check again of jobs that only read"
     if path == CTIER_POST:
         return "" if f.get("do") in ("up", "down", "place") else "only Up, Down and Place"

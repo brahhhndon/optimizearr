@@ -94,6 +94,11 @@ def instances_schema():
                                                "confirm_dialog": {"type": "boolean"},
                                                "url_base": {"type": "string",
                                                             "pattern": "^" + S.URL_BASE_RX.pattern.replace("\\Z", "$")}})
+    # the confirm dialog only with fetch_metadata_gate enforce (service_config refuses it otherwise)
+    props["service"]["allOf"] = [{"if": {"properties": {"confirm_dialog": {"const": True}},
+                                         "required": ["confirm_dialog"]},
+                                  "then": {"properties": {"fetch_metadata_gate": {"const": "enforce"}},
+                                           "required": ["fetch_metadata_gate"]}}]
     # the download clients other than qBittorrent: arrtool's DL_CLIENT_KEYS (dl_client_conf_errors checks the rest:
     # rTorrent's scgi:// takes a port and no login)
     for kind, keys in sorted(T.DL_CLIENT_KEYS.items()):

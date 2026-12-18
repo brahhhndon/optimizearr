@@ -53,8 +53,13 @@ class Shapes(unittest.TestCase):
         self.assertTrue(ok("/fix/ignore", {"id": "a:b", "days": "30", "review": "group", "i": "x"}))
 
     def test_run_now_only_read_only_jobs(self):
+        # the read-only checks Run all and a re-check queue (recheck_ok_job); never detect-deletions, which sends
+        # Refresh to the arrs, nor backup, posters or profile-templates: their Run now stays a page load
         for j in S.RUN_NOW:
-            self.assertEqual(S.script_form_refusal("/jobs/run", {"job": j}), "", j)
+            self.assertEqual(S.script_form_refusal("/jobs/run", {"job": j}) == "", S.recheck_ok_job(j), j)
+        for j in S.RECHECK_NOT_CHECKS:
+            self.assertTrue(S.script_form_refusal("/jobs/run", {"job": j}), j)
+        self.assertTrue(S.script_form_refusal("/jobs/run", {"job": "detect-deletions"}))
         # part 2: Run all, Check all again and Check again (each queues read-only checks only)
         for j in ("run-all-checks", "run-all-fix", "run-all-old", "run-all-update", "run-all-fold-0", S.RECHECK_APPS):
             self.assertEqual(S.script_form_refusal("/jobs/run", {"job": j}), "", j)
@@ -127,6 +132,9 @@ class Marking(unittest.TestCase):
         # part 2: Setup's "No thanks" and Run all go in place too
         self.assertEqual([("data-inplace" in f) for f in forms], [True, True, True, True, True, False, False, False])
         self.assertNotIn("data-dialog", out)
+        # detect-deletions' Run now sends Refresh to the arrs: never in place
+        dd = S.post_form("/jobs/run", {"job": "detect-deletions"}, "Run now")
+        self.assertNotIn("data-inplace", S.inplace_forms(dd))
 
     def test_dialog_marks_only_act_confirms(self):
         conf = next(iter(S.CONFIRM_ACTS))
@@ -274,7 +282,14 @@ class Dialog(OX.Base):
 
     def test_off_by_default(self):
         self.assertIs(S.service_config({})["confirm_dialog"], False)
-        self.assertIs(S.service_config({"service": {"confirm_dialog": True}})["confirm_dialog"], True)
+        on = {"confirm_dialog": True, "fetch_metadata_gate": "enforce"}
+        self.assertIs(S.service_config({"service": on})["confirm_dialog"], True)
+        # never in report mode (the default): script on the page could press the framed confirm, and only enforce
+        # refuses a confirm no person pressed
+        for gate in ({}, {"fetch_metadata_gate": "report"}):
+            with self.assertRaisesRegex(ValueError, 'confirm_dialog needs service.fetch_metadata_gate "enforce"'):
+                S.service_config({"service": dict(gate, confirm_dialog=True)})
+        self.assertIs(S.service_config({"service": {"confirm_dialog": False}})["confirm_dialog"], False)
         for bad in ("yes", 1, None, "true"):
             with self.assertRaisesRegex(ValueError, "confirm_dialog", msg=bad):
                 S.service_config({"service": {"confirm_dialog": bad}})
@@ -291,7 +306,7 @@ class Dialog(OX.Base):
         self.assertNotIn(b"target=_top", body)
 
     def test_on_needs_fetch_metadata(self):
-        self.go(confirm_dialog=True)
+        self.go(confirm_dialog=True, fetch_metadata_gate="enforce")
         body, hd = self.page({})                          # plain HTTP: no Fetch Metadata, no dialog
         self.assertNotIn(S.DIALOG_META, body)
         self.assertEqual(hd["Content-Security-Policy"], S.CSP_SCRIPT)
@@ -310,8 +325,19 @@ class Dialog(OX.Base):
         if code == 304:
             self.assertEqual(hd2["Content-Security-Policy"], S.CSP_SCRIPT_DIALOG)
 
+    def test_off_in_report_mode_even_if_the_config_check_is_passed_by(self):
+        # the page checks too: a service whose config holds confirm_dialog in report mode shows no dialog and frames
+        # no confirm
+        self.go(confirm_dialog=True, fetch_metadata_gate="report")
+        body, hd = self.page(PRESS)
+        self.assertNotIn(S.DIALOG_META, body)
+        self.assertEqual(hd["Content-Security-Policy"], S.CSP_SCRIPT)
+        code, body, hd = self.logout(FRAME)
+        self.assertEqual(hd["X-Frame-Options"], "DENY")
+        self.assertNotIn(b"data-in-dialog", body)
+
     def test_only_a_confirm_page_is_framed(self):
-        self.go(confirm_dialog=True)
+        self.go(confirm_dialog=True, fetch_metadata_gate="enforce")
         code, body, hd = self.logout(FRAME)
         self.assertEqual(code, 200)
         page = body.decode()
@@ -349,7 +375,7 @@ class Dialog(OX.Base):
             self.assertEqual(code, 403, h)
 
     def test_an_act_confirm_that_cant_open_says_why_in_the_frame(self):
-        self.go(confirm_dialog=True)
+        self.go(confirm_dialog=True, fetch_metadata_gate="enforce")
         conf = next(iter(S.CONFIRM_ACTS))
         h = dict(self.origin, Accept="text/html", **FRAME)
         code, body, hd = self.req("POST", S.ACT_POST, h, {"do": conf, "instance": "radarr", "back": "/fix"})

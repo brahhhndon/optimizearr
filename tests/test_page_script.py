@@ -251,6 +251,22 @@ class JsPosts(unittest.TestCase):
         for do in ("releases", "episode-releases", "grab", "delete-file", "queue-remove", "rename", "refresh"):
             self.assertTrue(S.search_now_refusal({"do": do, "instance": "radarr", "item": "1"}), do)
 
+    def test_no_js_route_starts_a_job_that_writes(self):
+        # write-gates.md: no JS_POSTS route but Search now reaches an app. /jobs/run is in JS_POSTS for Run now, Run all
+        # and Check again of read-only checks only: script may never start detect-deletions (it sends Refresh to the
+        # arrs) or any writer, and a form script takes over in place always fits the same test
+        self.assertIn("/jobs/run", S.JS_POSTS)
+        writers = set(S.RECHECK_NOT_CHECKS) | set(S.CONFIG_HELD_WRITERS) | {"detect-deletions"}
+        writers |= {n for n in S.JOB_ARGS if n not in S.RUN_NOW}
+        for j in sorted(writers | set(S.RUN_NOW)):
+            ok = S.script_form_refusal("/jobs/run", {"job": j}) == ""
+            form = S.post_form("/jobs/run", {"job": j}, "Run now")
+            self.assertEqual("data-inplace" in S.inplace_forms(form), ok, j)
+            if ok:
+                self.assertTrue(S.recheck_ok_job(j), j)
+                self.assertNotIn(j, writers, j)
+        self.assertFalse(S.recheck_ok_job("detect-deletions"))
+
     def test_script_sent(self):
         self.assertEqual(S.script_sent({}), "")
         self.assertEqual(S.script_sent({"Sec-Fetch-Mode": "navigate", "Sec-Fetch-User": "?1"}), "")

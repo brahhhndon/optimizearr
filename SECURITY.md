@@ -83,7 +83,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - Each of those routes takes from script only its one in-place shape (one row, one read-only job, one place). Any
   other form on them stays a form you press.
 - `service.confirm_dialog` (off by default) opens an `/act` button's confirm in a box on the page, over HTTPS or
-  localhost only. The confirm is the same server page, loaded in a frame, with no script. Its button opens in the
+  localhost only. It needs `service.fetch_metadata_gate: "enforce"`. The config check refuses it without. The confirm is the same server page, loaded in a frame, with no script. Its button opens in the
   whole tab, so the "a person pressed this" check still applies. Only that confirm, asked for by that frame, may be
   framed, and only by the page itself.
 - Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser

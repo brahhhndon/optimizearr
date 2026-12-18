@@ -4283,7 +4283,8 @@ def _render_config_tab(tab, v, auth):
                                                 "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
         out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form>"
-                   + (https_hint_html() if v.get("plain_http") else "") + "</section>")
+                   + (https_hint_html() if v.get("plain_http") else "")
+                   + (confirm_dialog_note_html() if v.get("confirm_dialog") else "") + "</section>")
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_quarantine_switch(v, auth))

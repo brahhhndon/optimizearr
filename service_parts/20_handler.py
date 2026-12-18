@@ -936,6 +936,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             if q.get("typed") else {})
                 view["arr_roots"] = fleet_arr_roots(svc)
                 view["plain_http"] = plain_http_hint(self.headers.get("Host"), self._https())
+                view["confirm_dialog"] = self.service.svc.get("confirm_dialog") is True
                 view["folders_suggest"] = q.get("folders_suggest") == "1"
                 if view.get("method") == "local":
                     view["pools"] = arrtool.pool_candidates()
@@ -1555,9 +1556,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _dialog_on(self):
         """the confirm dialog for this page: service.confirm_dialog on, and the browser sent Fetch Metadata (it does
         only to a secure origin: HTTPS or localhost), so _press_gate can tell its confirm was a person's press. The
-        script checks window.isSecureContext too"""
+        script checks window.isSecureContext too. Never in report mode (the config check refuses that too): only
+        fetch_metadata_gate enforce refuses a confirm that script on the page pressed in the frame"""
         try:
-            on = self.service.svc.get("confirm_dialog") is True
+            on = self.service.svc.get("confirm_dialog") is True and \
+                self.service.svc.get("fetch_metadata_gate") == "enforce"
         except AttributeError:
             return False
         return on and any(self.headers.get(h) is not None for h in FETCH_META_HEADERS)

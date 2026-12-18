@@ -454,7 +454,31 @@
    "patternProperties": {
     "^_": {}
    },
-   "additionalProperties": false
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "confirm_dialog": {
+        "const": true
+       }
+      },
+      "required": [
+       "confirm_dialog"
+      ]
+     },
+     "then": {
+      "properties": {
+       "fetch_metadata_gate": {
+        "const": "enforce"
+       }
+      },
+      "required": [
+       "fetch_metadata_gate"
+      ]
+     }
+    }
+   ]
   },
   "state_dir": {
    "type": "string"

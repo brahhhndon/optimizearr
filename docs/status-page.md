@@ -1832,7 +1832,8 @@ one (a new token is there at once). Either one stops every dashboard that uses t
   The default, `"report"`, only writes a line in the service log. Plain HTTP is never affected
   ([SECURITY.md](../SECURITY.md)).
 - Over HTTPS (and on localhost), `"service": {"confirm_dialog": true}` opens a button's confirm in a box on the
-  page instead of a new page. The confirm, its checks and its button are the same. It is off by default until it
+  page instead of a new page. The confirm, its checks and its button are the same. It needs
+  `"fetch_metadata_gate": "enforce"` too: the config check refuses it without. It is off by default until it
   has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.

@@ -939,6 +939,11 @@ def _service_config(cfg):
     out["confirm_dialog"] = sv.get("confirm_dialog", False)
     if not isinstance(out["confirm_dialog"], bool):
         raise ValueError("service.confirm_dialog must be true or false")
+    # the dialog's confirm is a same-origin frame that script on the parent page could reach: only _press_gate's
+    # enforce mode refuses a confirm no person pressed, so the dialog is never on in report mode
+    if out["confirm_dialog"] and out["fetch_metadata_gate"] != "enforce":
+        raise ValueError('service.confirm_dialog needs service.fetch_metadata_gate "enforce": the confirm box on the '
+                         'page is allowed only when a confirm no person pressed is refused')
     out["trusted_proxy"] = trusted_proxy_config(sv.get("trusted_proxy"))
     # a reverse proxy that serves the page under a path (https://host/optimizearr/), as the arrs' URL Base: the
     # proxy passes the path on unchanged; the page strips it from requests and adds it to its links
