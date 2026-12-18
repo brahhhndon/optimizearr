@@ -182,9 +182,53 @@ class OneModule(unittest.TestCase):
                                         "urllib.request.urlopen\n"), ["re", "urllib.parse"])
 
     def test_ruff_skips_only_these_rules_on_these_files(self):
-        conf = _testenv.read(os.path.join(ROOT, "ruff.toml"))
-        self.assertIn('"service.py" = ["F401", "F811", "F821"]', conf)
-        self.assertIn('"service_parts/*" = ["F821"]', conf)
+        # the whole file, read as TOML's simple subset it uses: every key of every table, exactly. A broader skip
+        # ("*" = ["F"], an `ignore` or `extend-ignore`, a new table) fails here, so pyflakes can't be turned off for
+        # runtime code unnoticed
+        self.assertEqual(ruff_conf(_testenv.read(os.path.join(ROOT, "ruff.toml"))), {
+            "": {"target-version": "py39"},
+            "lint": {"select": ["E9", "F"]},
+            "lint.per-file-ignores": {"tests/*": ["F401", "F541", "F841"],
+                                      "arrtool_parts/*": ["F821"],
+                                      "arrtool.py": ["F401", "F821"],
+                                      "service.py": ["F401", "F811", "F821"],
+                                      "service_parts/*": ["F821"]}})
+
+    def test_the_ruff_reader_sees_a_new_line(self):
+        base = '[lint]\nselect = ["E9", "F"]\n[lint.per-file-ignores]\n"tests/*" = ["F401"]  # why\n'
+        self.assertEqual(ruff_conf(base)["lint.per-file-ignores"], {"tests/*": ["F401"]})
+        self.assertEqual(ruff_conf(base + '"*" = ["F"]\n')["lint.per-file-ignores"]["*"], ["F"])
+        self.assertEqual(ruff_conf(base + "[lint.extra]\nignore = ['F']\n")["lint.extra"], {"ignore": ["F"]})
+        with self.assertRaises(ValueError):
+            ruff_conf(base + "ignore = [\n  'F',\n]\n")       # a value over several lines: not read, so refused
+
+
+def ruff_conf(text):
+    """ruff.toml as {table: {key: value}} ("" for the top): one `key = value` a line, the value a JSON-style string
+    or list of strings (single quotes allowed), comments dropped. Anything else raises ValueError"""
+    import json
+    out, table = {"": {}}, ""
+    for raw in text.splitlines():
+        line = re.sub(r"\s+#[^\"']*\Z", "", raw).strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.fullmatch(r"\[([A-Za-z0-9_.-]+)\]", line)
+        if m:
+            table = m.group(1)
+            out.setdefault(table, {})
+            continue
+        m = re.fullmatch(r"""("[^"]+"|[A-Za-z0-9_-]+)\s*=\s*(.+)""", line)
+        if not m:
+            raise ValueError(raw)
+        key = m.group(1).strip('"')
+        try:
+            val = json.loads(m.group(2).replace("'", '"'))
+        except ValueError:
+            raise ValueError(raw) from None
+        if key in out[table]:
+            raise ValueError(raw)
+        out[table][key] = val
+    return out
 
 
 class InTheImage(unittest.TestCase):
