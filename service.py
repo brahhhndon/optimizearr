@@ -15544,7 +15544,7 @@ class Service:
 
     def page_state_key(self):
         """a digest of what the cached values read: every file in the state folder and one folder down (name, time,
-        size, inode; not the poster cache), the config folder and pending/, the config, overlay and secrets files,
+        size, inode; not the poster cache, nor SQLite's -shm), the config folder and pending/, the config, overlay and secrets files,
         the service's in-memory job, queue, problem, sweep and Hide state, the config object loaded, a counter every
         POST moves, and the minute (for "5 min ago" words)"""
         rows = []
@@ -15557,7 +15557,8 @@ class Service:
                 return
             with it:
                 for e in it:
-                    if e.name in PAGE_CACHE_SKIP:
+                    # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
+                    if e.name in PAGE_CACHE_SKIP or e.name.endswith("-shm"):
                         continue
                     try:
                         st = e.stat(follow_symlinks=False)

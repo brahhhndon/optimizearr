@@ -77,6 +77,24 @@ class PageMemo(C.ServiceBase):
         self.svc.fix_items()
         self.assertEqual(self.build.n, 6)
 
+    def test_the_state_database_counts_its_shared_memory_file_does_not(self):
+        """optimizearr.db (statedb) holds journals and state: a write changes it or its -wal; the -shm file changes
+        when a reader only reads, so it is left out"""
+        self.svc.page_cache = True
+        db = os.path.join(self.sd, "optimizearr.db")
+        write(db + "-shm", "x")
+        self.svc.fix_items()
+        n = self.build.n
+        write(db + "-shm", "xy")
+        self.svc.fix_items()
+        self.assertEqual(self.build.n, n)
+        write(db + "-wal", "a write")
+        self.svc.fix_items()
+        self.assertEqual(self.build.n, n + 1)
+        write(db, "checkpointed")
+        self.svc.fix_items()
+        self.assertEqual(self.build.n, n + 2)
+
     def test_an_atomic_rewrite_of_the_same_size_is_seen(self):
         """a job writes a temp file and renames it over the old one: a new inode even when the size and the
         coarse clock agree"""
