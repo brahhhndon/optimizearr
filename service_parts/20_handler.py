@@ -698,11 +698,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps(schedule_preview(qp.get("job"), qp, now)), "application/json")
         if path == PULSE_PATH:
             # the page script's poll (live updates): read only; the browser asks again with the ETag, and an unchanged
-            # pulse is a 304 (_send)
+            # pulse is a 304 (_send). A slow button's result is the owner's: only for the admin role (never a viewer,
+            # nor a visitor with no login when service.token_for is "post")
             tq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             tok = (tq.get("t") or [""])[0]
             return self._send(200, json.dumps(self.service.pulse_view(tok if ACT_WAIT_RX.match(tok) else None,
-                                                                       act=not self._viewer),
+                                                                       act=role == "admin"),
                                               sort_keys=True, separators=(",", ":")), "application/json")
         if path == LOG_STREAM_PATH:
             return self._log_stream(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))

@@ -124,6 +124,19 @@ class Pulse(OX.Base):
         self.assertNotIn("act", json.loads(self.pulse(q="?t=../x")[1]))               # not a token: not asked
         self.assertNotIn("act", self.svc.pulse_view(tok, act=False))                   # a viewer: not theirs
 
+    def test_act_only_for_the_owners_login(self):
+        # token_for "post": the pages are open to a visitor with no login, but a slow button's result stays the
+        # owner's
+        self.go(token_for="post")
+        ck = self.set_password()
+        ev = threading.Event()
+        self.addCleanup(ev.set)
+        tok = self.svc.act_start({"do": "releases"}, "/fix", fn=lambda: ev.wait(10) and {"ok": True})[0]
+        code, body, _ = self.pulse(q=f"?t={tok}")
+        self.assertEqual(code, 200)
+        self.assertNotIn("act", json.loads(body))
+        self.assertEqual(json.loads(self.pulse(ck, q=f"?t={tok}")[1])["act"]["done"], False)
+
 
 class PulseView(unittest.TestCase):
     """the sidebar's badges as data are the ones the sidebar draws (one source: nav_badge_spec)"""
