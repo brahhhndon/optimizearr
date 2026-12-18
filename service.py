@@ -66458,7 +66458,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # (a page the dialog may frame), not a redirect to a page it may not
                 self._readable = True
                 return self._send(200, render_confirm("Confirm", f"<h2>This can't be done now</h2><p>{_e(why)}</p>",
-                                                      ACT_POST, {}, None, back or "/"), "text/html; charset=utf-8")
+                                                      ACT_POST, {}, None, back or "/",
+                                                      undo="nothing to undo: nothing was done"),
+                                  "text/html; charset=utf-8")
             if "text/html" in (self.headers.get("Accept") or ""):
                 # land on the result banner (#msg), not on the row under the sticky bar
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
