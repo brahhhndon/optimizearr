@@ -5197,7 +5197,6 @@ def is_lossless_x264(model, mf):
 
 def plan_moves(model, name, app, R, profiles, items, files, ops):
     byid = {p["id"]: p for p in profiles}
-    names = {p["name"]: p for p in profiles}
     moves = []
     # a profile named in score_profiles is scored by this apply even while it carries no scores yet: its titles move
     # now, not on the plan after (which would then not be empty)
@@ -8091,7 +8090,6 @@ def rename_held_rows(model, seen):
 def cmd_rename_plan(model, args):
     banner(model, "rename-plan")
     clients = connect(model, args.only)
-    nm = model.dec.get("naming") or {}
     report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {},
               "tool_labels": {}}
     for n, (cli, app, ver) in clients.items():
@@ -10829,7 +10827,7 @@ def cmd_label_fragments(model, args):
         for title, f, g, new in hits[:10]:
             print(f"     {title[:30]:30} S{int(f.get('seasonNumber') or 0):02d}  '{g}' -> '{new or '(none)'}'")
         if args.apply and done:
-            print(f"     rename those titles again to clean the names: rename-apply --pilot \"<title>\" --apply")
+            print("     rename those titles again to clean the names: rename-apply --pilot \"<title>\" --apply")
     print(f"journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
 
@@ -15597,7 +15595,7 @@ def _cmd_sweep(model, args):
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
                       listed=fix_listed, file_only=fo)
     path = write_sweep_targets(model, plan)
-    print(f"  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
+    print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
                                              for k, v in plan.items()) + f"; list: {path}")
     fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
     for line in file_only_skip_lines(fo, fo_skipped):
@@ -22087,7 +22085,6 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
     fields, text, swhy = sched if sched is not None else mover_schedule(model, conf)
     mstate, mwhy = mover if mover is not None else mover_state(model)
     nxt = cron_next(fields, when) if fields else None
-    prev = cron_prev(fields, when) if fields else None
     lead = datetime.timedelta(minutes=conf["lead_minutes"])
     in_lead = nxt is not None and nxt - lead <= when
     lines, rc = [], 0
@@ -26593,8 +26590,8 @@ def cmd_upgrade_report(model, args):
                   "repack bonus decided it. Often? Lower scores.repack for that library.")
         for it in items[:25]:
             print(f"  LOOP? {it['title']}: {'; '.join(it['flags'])}")
-            print(f"         remedies (pick one, none is automatic): blocklist the looping release while it is "
-                  f"queued; move the title to the · Keep variant (overlay); or pin its group (overlay-pin)")
+            print("         remedies (pick one, none is automatic): blocklist the looping release while it is "
+                  "queued; move the title to the · Keep variant (overlay); or pin its group (overlay-pin)")
             for c in it["chain"]:
                 print(f"         {(c['date'] or '')[:16]} {c.get('tier') or ''} {c.get('score', '')} {c['release'][:80]}")
                 if c.get("change") == "down":
@@ -28315,7 +28312,7 @@ def _plex_addedat_run(model, args, conf, pc, st, now_ts, days):
         write_addedat_report(model, args, now_ts, days, [], [], {}, error=f"stopped, nothing changed: {e}")
         return 1
     unread = sum(skipped[k] for k in ADDEDAT_READ_ERRORS)
-    print(f"  sections: " + ", ".join(f"{s['title']} <- {', '.join(s['instances']) or 'none'}" for s in secs))
+    print("  sections: " + ", ".join(f"{s['title']} <- {', '.join(s['instances']) or 'none'}" for s in secs))
     print(f"\n{len(rows)} item(s) {'upgraded or renamed' if renames else 'upgraded'} in the last {days:g} day(s) "
           "to put back" + ("" if args.apply else " (dry run: add --apply)"))
     for r in rows[:args.show or len(rows)]:
@@ -29562,7 +29559,6 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
     title = conf["collection"]
     srv = pc.label if isinstance(pc, MediaServerClient) else "Plex"
     updates, report, counts = {}, {}, collections.Counter()
-    mid = None
     by_sec = collections.defaultdict(list)
     for n, c in comp.items():
         by_sec[_ls_scope(pc, c["section"])].append(n)
@@ -43347,7 +43343,6 @@ class _Yaml:
     @classmethod
     def strip_comment(cls, s):
         """the line without its comment: a # at the start or after a space, outside quotes"""
-        prev = " "
         for j, ch in cls._scan(s):
             if ch == "#" and (j == 0 or s[j - 1] in " \t"):
                 return s[:j].rstrip()
@@ -46725,7 +46720,9 @@ def main(argv=None):
         return 143
 
 
-if __name__ == "__main__":
+def run_script():
+    """arrtool as a program: `python3 arrtool.py ...`, and arrtool_main.py (the service's launcher, which imports this
+    module so its compiled .pyc is used instead of compiling all of it again on every start)"""
     signal.signal(signal.SIGTERM, _on_sigterm)      # the process only: a test calling main() keeps its own handler
     try:
         sys.exit(main())
@@ -46734,3 +46731,7 @@ if __name__ == "__main__":
         print(redact(traceback.format_exc()), file=sys.stderr)
         print("\nCRASHED: see the traceback above", file=sys.stderr)
         sys.exit(3)
+
+
+if __name__ == "__main__":
+    run_script()

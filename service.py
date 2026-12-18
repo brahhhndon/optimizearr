@@ -23,7 +23,7 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 
 Standard library only, like arrtool.py.
 """
-import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, re, shlex, shutil, signal, subprocess, sys
+import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
 import concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +32,8 @@ import arrtool  # noqa: E402
 import statedb  # noqa: E402  the state database (1.1.0); every call falls back to the files
 
 ARRTOOL = os.path.join(HERE, "arrtool.py")
+# what a job actually starts in place of arrtool.py (launch_argv): it imports arrtool, so the compiled .pyc is used
+ARRTOOL_MAIN = os.path.join(HERE, "arrtool_main.py")
 IMAGE_TIERS = os.path.join(HERE, "data", "tiers.json")
 DEFAULTS = {
     "port": 8484,
@@ -2471,13 +2473,25 @@ def only_unreachable(summary):
 
 
 # ================================================================= running arrtool
+def launch_argv(args):
+    """the argument list a child process really gets: `python3 arrtool.py ...` becomes `python3 arrtool_main.py ...`,
+    the same program started through an import, so Python loads arrtool's compiled .pyc instead of compiling its
+    46k lines again on every job, lookup and button (about 0.25 s each). Everything else is unchanged: the commands
+    the page shows, the logs and the tests' fakes keep arrtool.py. Without arrtool_main.py (a partial copy):
+    arrtool.py, as before."""
+    args = list(args)
+    if len(args) >= 2 and args[1] == ARRTOOL and os.path.isfile(ARRTOOL_MAIN):
+        args[1] = ARRTOOL_MAIN
+    return args
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
     def __init__(self, args, log, on_line=None):
         env = dict(os.environ, PYTHONUNBUFFERED="1", ARRTOOL_NO_NOTIFY="1")
-        self.p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                  env=env, cwd=HERE)
+        self.p = subprocess.Popen(launch_argv(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  bufsize=1, env=env, cwd=HERE)
         self.lines = collections.deque(maxlen=400)
         self.lines_lock = threading.Lock()
         self.t = threading.Thread(target=self._pump, args=(log, on_line), daemon=True)
@@ -3067,6 +3081,32 @@ _NO_SCORED_PROFILE_RX = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,63}): no q
                                    r"\s*(score_profiles names )?")
 
 SETUP_BADGE_MAX_AGE = 30          # seconds the sidebar's Setup count may lag a job that finished a step
+
+# The page cache: To fix's list, its count, the sidebar and the ETag of a few pages are worked out once per change of
+# what they read (Service.page_state_key: the state and config folders' files, the service's own job and problem
+# state, a POST, the minute), not again on every request. It is on only in the running service (main() turns it on):
+# a Service the tests or the demo build is changed in ways no file or counter shows, so it works it all out each time.
+PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
+PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
+# the pages whose ETag is checked before the page is built: a browser or widget asking again with If-None-Match gets
+# 304 without the page being made, when nothing it shows has changed since it was last answered the same way
+PAGE_ETAG_PATHS = frozenset({"/", "/fix", "/changes", "/api/status", "/api/summary", "/api/changes", "/api/fix"})
+PAGE_ETAG_KEEP = 256              # requests remembered (each: a digest of the request, the state key and the ETag)
+# answered in full every time: a flash message's words and a library filter's cookie belong to one press or choice
+PAGE_ETAG_SKIP_Q_RX = re.compile(r"(?:^|&)(?:lib|msg|error|note|info)=")
+# request headers that never change a page's words (the rest are part of the request's digest, the cookie included)
+PAGE_ETAG_SKIP_HEADERS = frozenset({"if-none-match", "if-modified-since", "cache-control", "pragma", "connection",
+                                    "keep-alive"})
+_PAGE_MEMO_LOCK = threading.Lock()
+
+
+def _page_copy(v):
+    """a caller's own copy of a cached value (it may change what it gets): pickle is several times faster than
+    deepcopy on To fix's list"""
+    try:
+        return pickle.loads(pickle.dumps(v, pickle.HIGHEST_PROTOCOL))
+    except Exception:                    # noqa: BLE001  anything pickle can't take: the slower copy
+        return copy.deepcopy(v)
 
 
 class Service:
@@ -5400,7 +5440,7 @@ class Service:
     # -- Settings → Import
     @staticmethod
     def _run_import(args, data):
-        return subprocess.run(args, input=data, capture_output=True, timeout=IMPORT_TIMEOUT, cwd=HERE,
+        return subprocess.run(launch_argv(args), input=data, capture_output=True, timeout=IMPORT_TIMEOUT, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def import_options(self):
@@ -5438,7 +5478,7 @@ class Service:
         try:
             r = self._run_import(args, data)
         except subprocess.TimeoutExpired:
-            raise ValueError(said_with(f"Reading the file took too long, so nothing was imported. Nothing was changed.",
+            raise ValueError(said_with("Reading the file took too long, so nothing was imported. Nothing was changed.",
                                        f"import --from {source}: over {IMPORT_TIMEOUT} s"))
         out = (r.stdout or b"").decode("utf-8", "replace") if isinstance(r.stdout, bytes) else (r.stdout or "")
         err = (r.stderr or b"").decode("utf-8", "replace") if isinstance(r.stderr, bytes) else (r.stderr or "")
@@ -7067,7 +7107,7 @@ class Service:
 
     @staticmethod
     def _run_key_test(args):
-        return subprocess.run(args, capture_output=True, text=True, timeout=60, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=60, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     # ------------------------------------------------------------ event webhooks (see WEBHOOK_JOBS)
@@ -9235,7 +9275,7 @@ class Service:
 
     @staticmethod
     def _run_np(args):
-        return subprocess.run(args, capture_output=True, text=True, timeout=20, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=20, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def poster_exists(self, lib, item):
@@ -10449,7 +10489,7 @@ class Service:
     def _run_explain(args):
         # ARRTOOL_INTERACTIVE: someone waits on the page, so a library that is down is skipped at once (no retry
         # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes
-        return subprocess.run(args, capture_output=True, text=True, timeout=120, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=120, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1", **{arrtool.INTERACTIVE_ENV: "1"}))
 
     def mismatch_commands(self, n, cause, rows):
@@ -11708,7 +11748,7 @@ class Service:
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=HERE, input=stdin,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=timeout, cwd=HERE, input=stdin,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def act_args(self, f):
@@ -13463,6 +13503,11 @@ class Service:
             self.weekly_report(now)
 
     def fix_items(self):
+        """every open thing to fix (_fix_items_build), once per change of what it reads when the page cache is on; each
+        caller gets its own copy"""
+        return self.page_memo("fix_items", self._fix_items_build, _page_copy)
+
+    def _fix_items_build(self):
         """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
         items = []
 
@@ -15180,7 +15225,9 @@ class Service:
     def fix_problem_count(self, counts=None):
         """the sidebar badge's number: To fix's Problems less the lists from before the update (old_problem_areas),
         the number Status' Problems and To fix's Problems tab show"""
-        c = self._safe_fix_counts() if counts is None else counts
+        if counts is None:
+            return self.page_memo("fix_problem_count", lambda: self.fix_problem_count(self._safe_fix_counts()))
+        c = counts
         old = old_problem_areas(c, lambda n: {"old": self.result_is_old(n)})
         return tab_counts(c)["problems"] - sum(_int(c.get(a)) for a in old)
 
@@ -15490,7 +15537,110 @@ class Service:
         return {str(x.get("key")) for x in list(sr0.get("snoozed") or []) + list(sr0.get("give_up") or [])
                 if isinstance(x, dict) and _int(x.get("next")) > now0}
 
+    # -- the page cache (PAGE_CACHE_MAX_AGE)
+    page_cache = False                   # main() turns it on for the running service
+
+    def page_changed(self):
+        """something a page shows may have changed with no file or job showing it yet (a POST): every cached value and
+        early ETag is worked out again"""
+        with _PAGE_MEMO_LOCK:
+            self._page_gen = getattr(self, "_page_gen", 0) + 1
+
+    def page_state_key(self):
+        """a digest of what the cached values read: every file in the state folder and one folder down (name, time,
+        size, inode; not the poster cache, nor SQLite's -shm), the config folder and pending/, the config, overlay and secrets files,
+        the service's in-memory job, queue, problem, sweep and Hide state, the config object loaded, a counter every
+        POST moves, and the minute (for "5 min ago" words)"""
+        rows = []
+
+        def scan(d, depth):
+            try:
+                it = os.scandir(d)
+            except OSError:
+                rows.append((d, None))
+                return
+            with it:
+                for e in it:
+                    # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
+                    if e.name in PAGE_CACHE_SKIP or e.name.endswith("-shm"):
+                        continue
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    rows.append((e.path, st.st_mtime_ns, st.st_size, st.st_ino))
+                    if depth and stat.S_ISDIR(st.st_mode):
+                        scan(e.path, depth - 1)
+        scan(self.state_dir, 1)
+        for d in (getattr(self, "config_dir", None), getattr(self, "pending_dir", None)):
+            if d and os.path.abspath(d) != os.path.abspath(self.state_dir):
+                scan(d, 0)
+        for p in (self.config_path, getattr(self, "overlay_path", None), getattr(self, "secrets_path", None)):
+            if p:
+                try:
+                    st = os.stat(p)
+                    rows.append((p, st.st_mtime_ns, st.st_size, st.st_ino))
+                except OSError:
+                    rows.append((p, None))
+        with self.lock:
+            sw = {k: (v is not None if k == "proc" else len(v) if k == "searches" else v)
+                  for k, v in (getattr(self, "sweep", None) or {}).items()}
+            mem = repr((self.running, list(self.queue), self.jobs, self.problems, getattr(self, "alerts", None),
+                        self.ignored, self.fix_seen, getattr(self, "plan_result", None),
+                        getattr(self, "apply_result", None), getattr(self, "page_write", None),
+                        getattr(self, "next", None), sw, getattr(self, "ix_acted", None),
+                        getattr(self, "queue_acted", None), getattr(self, "update_info", None),
+                        getattr(self, "wanted_last", None), (getattr(self, "np_cache", None) or (None,))[0],
+                        getattr(self, "_setup_progress", None), id(self.cfg)))
+        with _PAGE_MEMO_LOCK:
+            gen = getattr(self, "_page_gen", 0)
+        minute = str(self.clock())[:16]
+        return hashlib.sha1(repr((rows, mem, gen, minute)).encode("utf-8", "replace")).hexdigest()
+
+    def page_memo(self, name, build, copy_out=None):
+        """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
+        page cache is on. copy_out: each caller gets its own copy (the cached one stays as built). Two requests at
+        once may both build it; the later one is kept. Nothing is held locked while it builds."""
+        if not getattr(self, "page_cache", False):
+            return build()
+        key = self.page_state_key()                # before building: a change while it builds is seen next time
+        now = time.monotonic()
+        with _PAGE_MEMO_LOCK:
+            got = self.__dict__.setdefault("_page_memo", {}).get(name)
+        if got is not None and got[0] == key and 0 <= now - got[1] <= PAGE_CACHE_MAX_AGE:
+            val = got[2]
+        else:
+            val = build()
+            with _PAGE_MEMO_LOCK:
+                self._page_memo[name] = (key, now, val)
+        return copy_out(val) if copy_out else val
+
+    def page_etag_lookup(self, req):
+        """-> (the state key now, the ETag this same request (req: its digest) was answered with under that state key
+        within PAGE_CACHE_MAX_AGE seconds, or None)"""
+        sk = self.page_state_key()
+        with _PAGE_MEMO_LOCK:
+            got = (getattr(self, "_page_etags", None) or {}).get(req)
+        if got is not None and got[0] == sk and 0 <= time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE:
+            return sk, got[2]
+        return sk, None
+
+    def page_etag_store(self, req, sk, etag):
+        """the ETag a request was answered with under state key sk (taken before the page was built); the
+        PAGE_ETAG_KEEP latest requests are kept"""
+        with _PAGE_MEMO_LOCK:
+            d = self.__dict__.setdefault("_page_etags", collections.OrderedDict())
+            d[req] = (sk, time.monotonic(), etag)
+            d.move_to_end(req)
+            while len(d) > PAGE_ETAG_KEEP:
+                d.popitem(last=False)
+
     def nav_state(self):
+        """the sidebar badges and the header's running pill (_nav_state_build), once per change of what it reads
+        when the page cache is on"""
+        return self.page_memo("nav_state", self._nav_state_build, copy.deepcopy)
+
+    def _nav_state_build(self):
         """the sidebar badges and the header's running pill: {"badges": {path: (n, color)}, "running": name or None}.
         Read from the reports the jobs already wrote; no arr call."""
         badges = {}
@@ -18853,7 +19003,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
-            f"<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
+            "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
     out.append("<table><tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
@@ -20529,7 +20679,7 @@ def version_note_html(app, ver, holyarrs=False):
     if not w:
         return ""
     # the config key on hover, not in the sentence: where it is set, in words
-    return (f"<div class='warn vnote'" + (f" title='Config file: {_e(key)}'" if key else "") + f">{_e(w)}"
+    return ("<div class='warn vnote'" + (f" title='Config file: {_e(key)}'" if key else "") + f">{_e(w)}"
             + (" <small class=mut>(set in the config file)</small>" if key else "") + "</div>")
 _ENV_ANCHOR_RX = re.compile(r"^[A-Z][A-Z0-9_]{1,63}\Z")
 _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
@@ -28328,7 +28478,6 @@ def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
     jobs = st.get("jobs") or {}
-    tc = tab_counts(st.get("to_fix"))
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
@@ -29108,7 +29257,7 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
     if n and not total:
         # B29: nothing mis-scored anywhere is one line, not a bullet per library saying "none"; the list in a fold
         skipped = len(libs) - n
-        found = (f"<span class=ok>0 mis-scored</span> in "
+        found = ("<span class=ok>0 mis-scored</span> in "
                  + (f"all {n:,} libraries" if n > 1 else "the library") + " it checked"
                  + (f"; {skipped:,} not checked (read only or not in the last audit)" if skipped else ""))
         lst = f"<details class=hfold><summary>The libraries</summary>{lst}</details>"
@@ -31612,9 +31761,9 @@ def _wiz_profiles(draft, ctx):
         body.append("</fieldset>")
     if ro and not body:
         # nothing to pick: no Read the profiles card, a plain notice and the two ways on
-        return (f"<section class=info><p>Nothing to pick here: every library is Read only, and only the other "
-                f"types have their profiles scored.</p><p><a class='btn small' href='/wizard?step=3'>‹ Back to step "
-                f"3</a></p></section>" + host_warn
+        return ("<section class=info><p>Nothing to pick here: every library is Read only, and only the other "
+                "types have their profiles scored.</p><p><a class='btn small' href='/wizard?step=3'>‹ Back to step "
+                "3</a></p></section>" + host_warn
                 + _wiz_form(4, wiz_name_fold(ro, "Read only library isn't scored", "Read only libraries aren't scored"),
                             next_label="Skip this step"))
     if ro:
@@ -32338,7 +32487,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                 top, c = causes.most_common(1)[0]
                 line += f", mostly because: {arrtool.MISMATCH_CAUSES.get(top, top)} ({c})"
             out.append(f"<section><h2>What it found</h2><p>{_e(line)}.</p>"
-                       + (f"<p><a href='/mismatches'>See them on Mis-scored files →</a></p>" if mis else "") + ro_p
+                       + ("<p><a href='/mismatches'>See them on Mis-scored files →</a></p>" if mis else "") + ro_p
                        + "</section>")
         elif libs:
             out.append("<section><h2>What it found</h2><p>Files that would score wrong: not checked, every library is "
@@ -32940,7 +33089,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         showing = (f"<p class='mut logshow'>Showing {'errors only' if level else 'every line'}"
                    + (f" that contains “{_e(q)}”" if q else "") + ".</p>")
         form = (f"<form method=get action='/system/logs' class=filters><input type=hidden name=job value='{_e(job)}'>"
-                + (f"<input type=hidden name=level value=error>" if level else "")
+                + ("<input type=hidden name=level value=error>" if level else "")
                 + f"<label class=sr for=lq>Find in this log</label><input type=search id=lq name=q maxlength=100 "
                 f"value='{_e(q)}' placeholder='find in this log'><button>Find</button>"
                 + (f" <a href='{_e(page_url('/system/logs', job=job, level=level or None))}'>Clear</a>" if q else "")
@@ -33307,7 +33456,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     # the summary card pattern: each fact its own line (Apply, then the config check, then the files updated)
     found = apply_check_items(ap.get("summary")) if landed else []
     facts = [f"Last Apply {_when(ap['at'])}: "
-             + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
+             + ("<span class='pill p-warn'>applied, check found something</span> " if landed else
                 f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
              # 1.0.9 item 17: what the check found, one a line (Run plan again is the button under the card)
              + (f"Applied, but a check after it found {plural(len(found), 'thing')}:<ul class=sc-sub>"
@@ -34191,7 +34340,7 @@ def render_simulate(sim, first=False, nothing=False):
                f"({when_text(sim.get('files_at')) if sim.get('files_at') else 'never'}), with "
                + ("the scores that are live now (this plan changes none of them)" if nothing else
                   "this plan's scores and moves") + ". Sizes come from your own "
-               f"files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
+               "files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
     notes = [x for x in sim.get("notes") or [] if not sim_no_snapshot(x)]
     if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
         out.append(no_estimate_html())
@@ -34338,7 +34487,7 @@ def apply_unusual_note(n, est):
         return ""
     x = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
     k = _int((x or {}).get("files"))
-    return (f"<div class=warn>⚠ Its name suggests concerts, music or sports"
+    return ("<div class=warn>⚠ Its name suggests concerts, music or sports"
             + (f": {k:,} x264 files would become upgrade candidates" if k else "")
             + ". Check this library should be Managed: "
             f"<a href='/settings?tab=libraries#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → "
@@ -35061,7 +35210,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         tone = "plain" if pnote else tone
         out.append(f"<section class='applysum tone-{tone}' id=summary>"
                    + answer_html(text, tone, fmt_optional_line(n_open)) + pnote + here("summary")
-                   + (f"<p class=mut>Your format choices below are staged as you make them; run plan again once.</p>"
+                   + ("<p class=mut>Your format choices below are staged as you make them; run plan again once.</p>"
                       + fb if fb else "") + "</section>")
     elif card:
         out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")
@@ -35954,7 +36103,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         out.append(f"<section class=fold id='s-{_e(fid)}'><details{' open' if opn else ''}><summary><h2>{_e(n)} "
                    f"<span class=mut>({total:,})</span></h2></summary><p>{plural(total, 'mis-scored file')}"
                    + (f"; {plural(rs, 're-encode suspect')}" if rs else "") + "</p>")
-        cmds, naming = [], False
+        cmds = []
         # G13: each cause's table is filled in after the loop, so every table in the card gets the tick-box column
         # when any has one (the columns line up); the bulk bar follows the last cause with tick boxes
         tables, last_tick = [], None
@@ -35970,7 +36119,6 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                        f"{_e(filter_word(cause))}</summary><p class=mut>"
                        f"{_e(sentence_case(arrtool.MISMATCH_CAUSES.get(cause, cause)))}.</p>")
             if cause in MISMATCH_NAMING_CAUSES:
-                naming = True
                 # 1.0.6 §9.3: the whole sentence under the first naming cause on the page; the later ones a short
                 # line that points to it
                 out.append("<p class=mut>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
@@ -37181,8 +37329,8 @@ def _storage_hogs(d, q):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide read-only libraries</a>"
     replaced = d.get("replaced") or {}
     out = [storage_hogs_summary(sf["files"], libs),
-           f"<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
-           + (f"<input type=hidden name=ro value=1>" if ro else "")
+           "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
+           + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
            + _storage_select("show", STORAGE_SHOWS.items(), show, "Show")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in libs_all], lib, "Library")
@@ -37645,14 +37793,14 @@ def _storage_copies(d, q):
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
                                     f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>") + "</section>")
-    out = [lead, f"<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
-           + (f"<input type=hidden name=show4k value=1>" if show4k else "")
+    out = [lead, "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+           + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
            + q_input(fq, "filter by title or library") + " "
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in lib_all], lib, "Library")
            + "<button>Filter</button>"
            + (f" <a href='{_e(clear_url('/storage', {'view': 'copies'}))}'>Clear</a>" if fq or lib else "") + "</form>",
-           f"<details class=hfold><summary>About this list</summary>" + help_list(
+           "<details class=hfold><summary>About this list</summary>" + help_list(
                [f"Titles with files in more than one library (the same TMDB or TVDB id), the most space you'd get "
                 f"back first. From the storage report, {when_plain(sf.get('at'))}.",
                 "A 4K library next to an HD one (1080p or less) is usually on purpose: those pairs are hidden until "
@@ -40137,7 +40285,7 @@ def apps_bulk_confirm(p):
     """Apps → Apply to N libraries…'s confirm page: each library's setting now → after (the indexers, for an indexer
     setting), a tick box per library (all ticked) the owner can untick; the same color as the single button's
     confirm. A library already set, or that can't be read now, has no tick box and is said"""
-    do, kind = p["do"], p["kind"]
+    do = p["do"]
     spec = arrtool.FIX_FIELD_ACTIONS.get(do)
     todo = [x for x in p["libs"] if not x["set"] and not x["error"]]
     words = APPS_BULK_CHECK.get(do, do)
@@ -41235,7 +41383,7 @@ def render_search_caps(caps):
             f"{schedule_href('sweep')}'>Settings → Schedule</a> (the upgrade search's row); the hourly cap and each "
             "kind's daily limit in the config file. Hover a name for its setting.</p>"
             "<table><tr><th>setting</th><th>now</th></tr>" + "".join(
-                f"<tr><td>" + (f"<span title='Config file: sweep.{_e(k)}'>{_e(a)}</span>" if k else _e(a))
+                "<tr><td>" + (f"<span title='Config file: sweep.{_e(k)}'>{_e(a)}</span>" if k else _e(a))
                 + f"</td><td>{_e(b)}</td></tr>" for a, b, k in facts) + "</table></section>")
 
 
@@ -42110,7 +42258,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     mis = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
     if mis:
         x = mis[0]
-        fix = (f" <a href='#seasons'>Rename… is on each season</a>" if not movie else
+        fix = (" <a href='#seasons'>Rename… is on each season</a>" if not movie else
                " Rename… is under Files." if rename_ok(libs, lib) else "")
         d.append(f"<div class=warn><p><b>Scores wrong:</b> {_e(arrtool.MISMATCH_CAUSES.get(x.get('cause'), x.get('cause')))}"
                  f" ({plural(len(mis), 'file')}). {mismatch_now_should(x)}</p><p>{fix} "
@@ -45020,7 +45168,6 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     d, filt = ls_filter(d, q or {})
     filt_on = bool(filt["q"] or filt["lib"])
     show_all = page_url("/leaving-soon")
-    now = d.get("now")
     out = [flash_html(note, err)]
     col = d.get("collection") or "Leaving Soon"
     off = not d.get("enabled")
@@ -45061,7 +45208,6 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                + (f"last run {pill} {when_text(j.get('last'))}" if j.get("last") else "never run")
                + (f" · {_e(summary_text(j.get('summary')))}" if j.get('summary') else "") + "</p></section>")
     lr = d.get("last_run")
-    bulk_at = len(out)
     stageable = set()
     staged = set(_strs(d.get("staged_keep")))
 
@@ -52769,7 +52915,7 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
         note = (f"<p class=warn>{_e(t)} listed no movie or TV library at its last check. Type them below, or check "
                 f"<a href='{_e(ms_datefix_page(name))}'>{_e(t)}</a> again.</p>")
     elif not (known or {}).get("feeds_known"):
-        note = ((f"<p class=warn>No library chosen yet: tick them below, then press Save libraries…. Until then the "
+        note = (("<p class=warn>No library chosen yet: tick them below, then press Save libraries…. Until then the "
                  "date fix saves nothing.</p>" if fresh else "")
                 + help_line("Which Radarr or Sonarr library feeds each one shows after the next "
                             f"{MS_CHECK_JOB_WORDS[name]}."))
@@ -53022,7 +53168,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                             "queue cleaning only takes its downloads off the arr's queue. "
                             + integration_field_help(name, key, kind, dv)) + "</label>"
                         # the legend says where the names come from, so a tick box shows the bare name
-                        + (f"<fieldset class=picks><legend>Seen in your queues and Prowlarr: tick to add</legend>"
+                        + ("<fieldset class=picks><legend>Seen in your queues and Prowlarr: tick to add</legend>"
                            + "".join(f"<label class=tick><input type=checkbox name='{_e(key)}~{i}' value='{_e(x)}'> "
                                      f"{_e(bare_(x))}</label>"
                                      for i, x in enumerate(known_[:30])) + "</fieldset>"
@@ -57980,7 +58126,7 @@ def _call_line(e):
     bug report, out of the way on every screen"""
     c = e.get("call")
     words = call_words(e)
-    return (f"<details class='mut call'><summary>Details</summary>"
+    return ("<details class='mut call'><summary>Details</summary>"
             + (f"<p class=cwords>{_e(words)}</p>" if words else "") + f"<code>{_e(c)}</code></details>"
             if c and c not in e.get("what", "") else "")
 
@@ -61512,7 +61658,7 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
             audit_at = audit_at.isoformat(timespec="seconds")
         when = f" ({when_text(audit_at)})" if audit_at else ""
         if not audit_at:
-            return (f"<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
+            return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
                     "Find has no list of every title. "
                     + ("The titles below come from the other pages. " if others else "") +
                     "Run the audit from <a href='/system/tasks#job-audit'>Tasks</a>.</p></section>")
@@ -62262,7 +62408,7 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
         ep = f"<div>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>"
     kind = f"<div class=mut>{_e(r['kind'])}</div>" if r.get("kind") else ""
     title = str(r.get("title") or "?")
-    where = (f"<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
+    where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + where)
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
@@ -62732,7 +62878,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         add = (f"Add one in <a href='{_e(ui_.rstrip('/') + '/collections')}' target=_blank rel=noopener>Radarr "
                "(Collections) ↗</a>" if ui_.startswith(("http://", "https://")) else "Add one in Radarr (Collections)")
         # V8: with none, the lead above says so: no count of 0 and no second "no gaps" here
-        out.append(f"<section id=collections><h2>Collection gaps"
+        out.append("<section id=collections><h2>Collection gaps"
                    + (f" <span class=mut>({cnt})</span>" if cols else "") + "</h2>"
                    f"<p class=mut>Collections you have part of: the movies in them you don't have. {add} if you want "
                    "it; this page never adds titles.</p>")
@@ -64047,7 +64193,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if code == 200 and self.command in ("GET", "HEAD"):
             # a widget or an open tab polling an unchanged page gets 304 and no body
             etag = '"' + hashlib.sha1(data).hexdigest()[:20] + ('-gz"' if gz else '"')
-            if etag in [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]:
+            early = getattr(self, "_etag_early", None)
+            if early:
+                self._etag_early = None
+                self.service.page_etag_store(early[0], early[1], etag)
+            if etag in self._if_none_match():
                 code, data, gz = 304, b"", False
         if gz:
             data = gzip.compress(data, compresslevel=6, mtime=0)
@@ -64075,6 +64225,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def _if_none_match(self):
+        return [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]
+
+    def _page_request_key(self, path, role):
+        """a digest of everything in a GET that can change the page it gets (PAGE_ETAG_PATHS): the address and query,
+        the role, the peer, url_base and every header but the cache ones (PAGE_ETAG_SKIP_HEADERS; the cookie is in
+        it). None: a request always answered in full (not a GET or HEAD; a flash message or a library choice)"""
+        q = urllib.parse.urlparse(self.path).query
+        if self.command not in ("GET", "HEAD") or PAGE_ETAG_SKIP_Q_RX.search(q):
+            return None
+        hdrs = sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in PAGE_ETAG_SKIP_HEADERS)
+        peer = self.client_address[0] if self.client_address else ""
+        return hashlib.sha256(repr((path, q, role, bool(self._viewer), peer, self._url_base(), hdrs))
+                              .encode("utf-8", "replace")).hexdigest()
+
+    def _send_not_modified(self, etag):
+        """the 304 _send gives an unchanged page, with the same headers, sent without building the page"""
+        self.send_response(304)
+        self.send_header("Content-Length", "0")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
+        for k, v in self.SECURITY_HEADERS:
+            self.send_header(k, v)
+        self.end_headers()
 
     def _session_mac(self, viewer, iat, rid):
         """the HMAC that makes a session cookie: the session secret over the kind, the server-side nonce (rotated by
@@ -64412,6 +64588,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
+        self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         PAGE_FLASH.v = self._flash_of(_fq)
         PAGE_FLASH.info = self._info_of(_fq)
@@ -64462,6 +64639,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._need_login()
         self._viewer = role == "viewer"
         self._readable = True
+        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False):
+            # asked again with the ETag it was answered with, and nothing the page shows has changed since: 304 before
+            # anything is built (the login was checked above, as for every page)
+            req = self._page_request_key(path, role)
+            if req is not None:
+                sk, et = self.service.page_etag_lookup(req)
+                if et and et in self._if_none_match():
+                    return self._send_not_modified(et)
+                self._etag_early = (req, sk)
         if path in PAGE_ALIASES:           # /apps, /indexers: the sidebar's words as addresses
             qs = urllib.parse.urlparse(self.path).query
             tgt = PAGE_ALIASES[path]           # /plex is /media?server=plex: its query joins with &
@@ -65374,6 +65560,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts
+        _page_changed(self.service)                       # and every cached page value is worked out again
         try:
             return self._post()
         except Exception as e:           # an action that fails answers 500 (logged, redacted), not a dropped connection
@@ -65395,6 +65582,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, full or "this action failed; see service.log")
             except Exception:
                 return None
+        finally:
+            _page_changed(self.service)                   # what the press changed, for the page it goes back to
 
     def _flash_of(self, q):
         """(note, error) the ?msg= and ?error= flash ids name: only an id this process handed out shows any text"""
@@ -68160,6 +68349,16 @@ _BUSY_REPLY = (b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 5\r\nContent-T
                b"Content-Length: 31\r\nConnection: close\r\n\r\ntoo many connections; try again\n")
 
 
+def _page_changed(service):
+    """Service.page_changed, for a handler whose service may be a test's stand-in without it"""
+    fn = getattr(service, "page_changed", None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:                # noqa: BLE001  a POST never fails over the page cache
+            pass
+
+
 class PageServer(http.server.ThreadingHTTPServer):
     """the page's server: a longer listen queue, and at most MAX_CONNECTIONS handler threads, so a flood of open
     connections can't grow threads without bound"""
@@ -69441,6 +69640,8 @@ def main(argv=None):
               "and button that changes something off: put a good config back on Settings → General → Roll back… "
               f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
               "restarts on it once it loads.", file=sys.stderr, flush=True)
+    if not isinstance(svc.safe_mode, str):
+        svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now
         one = take_service_lock(svc.state_dir)
         if one is None:

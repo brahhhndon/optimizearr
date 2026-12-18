@@ -46,7 +46,7 @@ ALLOWED = {
     "Service.custom_tier_request": (1, REFUSAL),
     "Service.disk_check": (1, ALERT + " (problem_lines)"),
     "Service.fix_bulk_send": (1, FLASH),
-    "Service.fix_items": (3, FIX_DETAIL),
+    "Service._fix_items_build": (3, FIX_DETAIL),
     "Service.fix_scan": (2, ALERT),
     "Service.keep_fixed_after": (1, ALERT),
     "Service.keep_fixed_date_fix": (2, JOURNAL),
