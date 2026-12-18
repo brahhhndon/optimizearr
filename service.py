@@ -17027,9 +17027,11 @@ def _org_actions(r, v):
                 out.append(post_form(LEGACY_POST, {"key": r["key"], "instance": lib, "place": st[0], "back": "organize"},
                                      "Up" if up else "Down", "small",
                                      aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place"))
-        out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name=key "
-                   f"value='{_e(r['key'])}'><input type=hidden name=instance value='{_e(lib)}'>"
-                   "<input type=hidden name=back value=organize>"
+        # the hidden fields in post_form's quoted shape, so PR 7's in-place gate (script_form_refusal: Place on
+        # Organize) reads them and a Place a drag picked (power-rank.mjs) is sent in place when the owner presses it
+        out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name='key' "
+                   f"value='{_e(r['key'])}'><input type=hidden name='instance' value='{_e(lib)}'>"
+                   "<input type=hidden name='back' value='organize'>"
                    f"{_org_place_select(places, 'place', 'place ' + str(r.get('tag') or r['key']))}"
                    f"<button class=small aria-label='Stage the place of {_e(r.get('tag') or r['key'])}'>Place</button>"
                    "</form>")

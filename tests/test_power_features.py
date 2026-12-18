@@ -106,9 +106,15 @@ class FindApiServed(OX.Base):
             self.assertNotEqual(code, 200, hd)
             self.assertNotIn(b'"titles"', body)
 
-    def test_the_js_route_list_is_unchanged(self):
-        # PR 8 adds no POST for script: dropping a rank picks a Place the owner presses; keys only move the focus
-        self.assertEqual(S.JS_POSTS, frozenset({S.WIDTH_POST}))
+    def test_no_route_of_its_own(self):
+        # PR 8 adds no POST for script: dropping a rank picks a Place the owner presses (PR 7 sends that press in
+        # place, through CTIER_POST / LEGACY_POST, already on JS_POSTS); keys only move the focus or open a link
+        self.assertNotIn(S.FIND_API, S.JS_POSTS)
+        self.assertIn(S.CTIER_POST, S.JS_POSTS)
+        for n in S.JS_FILES:
+            if n.startswith("lib/power-"):
+                with open(os.path.join(ROOT, "ui", "js", n)) as fh:
+                    self.assertNotIn("postForm", fh.read(), n)
 
 
 # ---------------------------------------------------------------- the marks the script reads
@@ -144,6 +150,11 @@ class Marks(unittest.TestCase):
         # every movable row keeps its own Place form: the press that stages stays the owner's
         self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)
         assert_scripts_ok(self, S.page("Organize ranks", h))
+        # a legacy label's Place goes in place (PR 7's gate allows it on Organize); your own rank's Place posts as a
+        # page (that gate takes only Up and Down there)
+        ip = S.inplace_forms(h)
+        self.assertIn(f"<form class='inline lgpick' method=post action='{S.LEGACY_POST}' data-inplace>", ip)
+        self.assertIn(f"<form class='inline lgpick' method=post action='{S.CTIER_POST}'>", ip)
 
     def test_spark(self):
         s = S.spark_svg([3, None, 5, True, 4.5], "mis-scored", days=["2026-12-01", "2026-12-02", "2026-12-03",
