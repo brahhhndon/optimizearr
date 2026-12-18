@@ -1844,6 +1844,11 @@ def profile_resolution_html(lb, qps):
 OWN_ROOM_FROM = {"config": "your config", "arr": "only in the arr"}
 
 
+def pts(n):
+    """a score total with its unit: "3,850 points", "1 point" (Profiles' Used, Left and over)"""
+    return f"{fmt_n(n)} point{'' if n == 1 else 's'}"
+
+
 def own_room_html(r):
     """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
     formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
@@ -1855,9 +1860,9 @@ def own_room_html(r):
     lines = [f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
              "<b>Room for your own formats:</b> none. A positive score doesn't fit here."]
     if fs:
-        lines.append(f"Used: {_e(fmt_n(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
-        lines.append(f"Left: {_e(fmt_n(left))}." if left >= 0 else
-                     f"Left: none. <span class='pill p-warn'>{_e(fmt_n(-left))} over</span>")
+        lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
+        lines.append(f"Left: {_e(pts(left))}." if left >= 0 else
+                     f"Left: none. <span class='pill p-warn'>{_e(pts(-left))} over</span>")
     else:
         lines.append("None of your own formats adds points here.")
     if left < 0:

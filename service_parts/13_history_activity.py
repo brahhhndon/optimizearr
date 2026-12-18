@@ -667,7 +667,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     lib_small = f"scored · {len(ro):,} read only" if ro else "scored"
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + "<div class=wtiles>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
-           f"<div><span>Files</span><b>{tot('files'):,}</b><small>across libraries</small></div>"
+           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
            f"<div><span>Cutoff unmet</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
            "</div></div>") if share is not None else ""

@@ -602,7 +602,10 @@ def storage_hogs_summary(files, libs=None):
         else:
             shrink = (f"; {_e(size_text(x264))} of it is x264, in libraries the upgrade search doesn't search "
                       "(read-only or not Managed)")
-    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{shrink}. To free space now, "
+    # Trends counts only the files the audit scored, so a Read only library's files are in this count and not there
+    ro_n = sum(1 for r in rs if libs and (libs.get(r.get("lib")) or {}).get("mode") == "protect")
+    ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
+    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}{shrink}. To free space now, "
             "see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
