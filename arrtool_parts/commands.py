@@ -1140,11 +1140,12 @@ def cmd_verify(model, args):
                     fails.append(f"{n}: file marker (X9) - {label}")
             untested += [f"{n}: {x}" for x in x9["notes"]]
             if stage == "P1":
-                why = rollout_held_changes(model, n, live)
+                why = rollout_held_changes(model, n, live, R)
                 if why:
                     fails.append(why)
                 rollout_pending.append(n)
-                warns.append(f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
+                warns.append(f"ROLLOUT: {UPDATE_WORDS} on {n}: plan and Apply" if (ops.get("rollout") or {}).get("update")
+                             else f"ROLLOUT: round 2 of 2 pending on {n}: plan and Apply again")
                 # the formats round 2 adds aren't there yet: the parser cases don't ask for them
                 pending_cfs = set(marker_formats(R)) - {c.get("name") for c in live["cfs"] if isinstance(c, dict)}
         # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them (never a failure)

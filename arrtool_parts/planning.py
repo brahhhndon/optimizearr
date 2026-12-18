@@ -1283,7 +1283,23 @@ def rollout_stage(model, name, R, live_cfs):
     return "P2"
 
 
-def hold_for_rollout(ops, stage, checked=False):
+def marker_update_pending(R, live_cfs):
+    """True when a library already past the 1.0.9 rollout (some format that relies on the file marker is live) lacks
+    another one: an update added formats that rely on it (1.1.0's x264 size rules). The plan then holds them like round
+    2, and the words say why (not "the rollout is half done")"""
+    rx = file_marker_rx(R)
+    if not rx:
+        return False
+    by = {c.get("name"): c for c in live_cfs or [] if isinstance(c, dict)}
+    want = marker_formats(R)
+    live = [n for n in want if n in by and _has_marker_spec(by[n], rx)]
+    return bool(live) and len(live) < len(want)
+
+
+UPDATE_WORDS = "new formats in this update rely on the file marker"
+
+
+def hold_for_rollout(ops, stage, checked=False, update=False):
     """round 1 of 2 (or the round-1 view of a library between rounds): only the ops that create or fix 'File on
     disk' stay; every other change is held, counted in one note. ops["rollout"]["held"] makes execute() leave every
     profile as it is too (it re-derives profiles from the desired state)."""
@@ -1304,8 +1320,12 @@ def hold_for_rollout(ops, stage, checked=False):
     ops["own_replaced"] = [r for r in ops.get("own_replaced") or [] if FILE_MARKER_CF in (r.get("name"), r.get("to"))]
     ops["rollout"] = {"stage": stage, "held": True, "held_formats": held_f, "held_profiles": held_p,
                       "held_other": held_o}
+    if update:
+        ops["rollout"]["update"] = True
     what = f"{held_f} format, {held_p} profile changes" + (f", {held_o} other change(s)" if held_o else "")
-    if stage == "P0":
+    if update:
+        ops["notes"].append(f"{UPDATE_WORDS}: held until plan checks the marker: {what}. Plan, then Apply")
+    elif stage == "P0":
         ops["notes"].append(f"rollout round 1 of 2: only '{FILE_MARKER_CF}' (0 points) is planned; held until round "
                             f"2: {what} (the file marker must be proven first). Apply, then plan again")
     else:
@@ -1314,15 +1334,19 @@ def hold_for_rollout(ops, stage, checked=False):
     return ops
 
 
-def rollout_held_changes(model, name, live):
+def rollout_held_changes(model, name, live, R=None):
     """between the file marker's rounds the plan holds every change, so verify's 'live differs from desired' can't
     see a hand edit. None when live is what the last apply left (applied.json rollout_held), else why not, in words
-    (fail closed: no record counts as a change)"""
+    (fail closed: no record counts as a change). With no record and a library already past the rollout, the reason
+    is an update's new formats (marker_update_pending): the words say that"""
     prev = read_json_quiet(state_path(model, "applied.json"))
     held = prev.get("rollout_held") if isinstance(prev, dict) else None
     rec = held.get(name) if isinstance(held, dict) else None
     if rec and rec == fingerprint(live):
         return None
+    if not rec and R is not None and marker_update_pending(R, live.get("cfs")):
+        return (f"{name}: {UPDATE_WORDS} ('{FILE_MARKER_CF}'), and the arr doesn't have them yet: plan and Apply them "
+                "(plan checks the marker first), then verify again")
     return (f"{name}: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles or "
             "settings are not what the last Apply left" + ("" if rec else " (no record of round 1's Apply)")
             + ": plan and Apply round 2 (its plan shows every change), then verify again")
@@ -1333,6 +1357,8 @@ def rollout_words(ops):
     ro = ops.get("rollout") or {}
     if not ro.get("held"):
         return ""
+    if ro.get("update"):
+        return f" ({UPDATE_WORDS}: plan and Apply)"
     return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
 
 
@@ -1862,12 +1888,14 @@ def plan_instance(model, name, app, live, rollout_check=None):
                                    else set())
     # ---- the file marker's two rounds: round 1 writes only 'File on disk'; round 2 only after it is proven live
     stage = rollout_stage(model, name, R, cfs)
+    update = stage == "P1" and marker_update_pending(R, cfs)
     if stage == "P0" or (stage == "P1" and rollout_check is None):
-        hold_for_rollout(ops, stage)
+        hold_for_rollout(ops, stage, update=update)
     elif stage == "P1":
         ok, why = rollout_check(R)
         if not ok:
-            die(f"{name}: the file marker check failed ({why}): plan refuses round 2 of the 1.0.9 rollout. "
+            die(f"{name}: the file marker check failed ({why}): plan refuses "
+                + ("the new formats that rely on it" if update else "round 2 of the 1.0.9 rollout") + ". "
                 + FILE_MARKER_OFF_WORDS.format(name=name))
         ops["rollout"] = {"stage": stage, "held": False}
         ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library ('{FILE_MARKER_CF}' "

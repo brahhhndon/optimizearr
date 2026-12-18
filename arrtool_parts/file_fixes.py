@@ -926,31 +926,38 @@ def cmd_relabel_hq(model, args):
 
 def relabel_size_counts(model, n, app, files, items):
     """1.1.0 (owner's call 22B), read-only, for audit: (starved, hq) from the files the audit saw (snapshot_file
-    rows; runtime from the title). starved: unknown-group x264 1080p files sized like Large x264 but under lo_gbh
-    GB/h (what relabel-lo's twin would label, before it asks the arr). hq: listed-group x264 1080p files at or over
-    the Large size and at or above hq_gbh GB/h (what relabel-hq now takes above that size). None when the library
-    can't be built"""
+    rows; runtime from the title), with the commands' own filters (code review 1.1.0): Standard-profile titles only, a
+    1080p x264 encode (no Remux), no low-quality group, and a count is None while its switch is off
+    (features.lo_label, features.hq_label). starved: what relabel-lo's twin would label: an unknown named group's file
+    sized like Large x264 but under lo_gbh GB/h, not a label already, not a Bluray file inside the lift. hq: what
+    relabel-hq would label: any group's file at or above hq_gbh GB/h, at any size, not a label already. Both are an
+    upper bound: the commands also ask the arr how each file scores. None when the library can't be built"""
     try:
         b = Builder(model, n)
         known = re.compile(b.group_alt(b.x264_known_groups()), re.I)
-        listed = re.compile(b.group_alt(b.listed_x264_groups()), re.I)
     except Exception:
         return None
+    lo_on, hq_on = bool(model.feat(n, "lo_label")), bool(model.feat(n, "hq_label"))
     rt = {i.get("id"): i.get("runtime") for i in items or []}
     lim = model.d["large264"][app]
     lq = {x.lower() for x in model.d["lq_groups"] + model.d["lq_soft"]}
+    hq_skip = ("LEGACY264HQ", "LEGACY264LO", "LEGACY265", "LEGACYREPLACE")
     starved = hq = 0
     for x in files or []:
         g, size = (x.get("group") or "").strip(), x.get("size") or 0
         h = (rt.get(x.get("item")) or 0) / 60
-        if x.get("codec") != "x264" or x.get("res") != 1080 or not g or not h or not size or g.lower() in lq:
+        if x.get("codec") != "x264" or x.get("res") != 1080 or x.get("remux") or not h or not size \
+                or g.lower() in lq or variant_of(x.get("profile") or "") is not None:
             continue
         gbh, gib = size / 1e9 / h, size / 1024 ** 3
-        if lim["min"] < gib <= lim["max"] and gbh < model.d["lo_gbh"] and not known.search(g):
+        lift = ((model.d.get("x264_size") or {}).get(app) or {}).get("lift")
+        in_lift = x.get("src") == "bluray" and bool(lift) and lift[0] < gib <= lift[1]
+        if lo_on and g and g.upper() not in LABEL_GROUPS and lim["min"] < gib <= lim["max"] \
+                and gbh < model.d["lo_gbh"] and not known.search(g) and not in_lift:
             starved += 1
-        if gib >= lim["min"] and gbh >= model.d["hq_gbh"] and listed.search(g):
+        if hq_on and g.upper() not in hq_skip and gbh >= model.d["hq_gbh"]:
             hq += 1
-    return starved, hq
+    return (starved if lo_on else None), (hq if hq_on else None)
 
 
 RELABEL_TITLE_SHAPES = ("Title 2020 [Bluray-2160p][DV HDR10][h265]-{g}.mkv",

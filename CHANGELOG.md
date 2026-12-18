@@ -304,12 +304,22 @@ searches one season or one episode in place.
   file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced:
   at most 50 such files a run in a library (`lo_label_cap` in the library's config, 1 to 500), and the dry run and
   the run say how many more wait. Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
-  counts both first: "N files score Large but are under 2 GB/h; N listed files are over the HQ rate above the
-  Large size".
+  counts both first, with the commands' own filters (Standard titles, the switch on), as "up to N": the dry run then
+  asks the arr how each file scores.
+- `relabel-lo` leaves an unknown-group Bluray file inside the Bluray lift (movies over 7 GiB, episodes 3-12 GiB)
+  alone. Labeled, it would score 1125 under its own release's 1305, and the arr would grab that release again.
+- `relabel-lo` past its cap counts the files that wait without reading each one from the arr ("up to N more wait").
+- **After updating, plan and Apply once.** The new formats rely on the file marker, so the first plan holds them like
+  round 2 of the 1.0.9 rollout, and verify fails until you Apply. verify, doctor and audit now say "new formats in
+  this update rely on the file marker", not that round 1's Apply is missing.
 
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
   so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.
+- arrtool refuses to start when a file in `arrtool_parts/` isn't the one its release shipped (a part edited or copied
+  without the rest), so the tool's sha, which a plan and the verify stamp record, always covers every part.
+- The x264 checks cover the new formats: no WEB-DL lift may match an x265 title, and the WEB-DL lift and season-pack
+  ranges must end above where they start. New fixtures sit at each range's exact edges.
 - The page's CSS moved out of Python into `ui/css/`; the served stylesheet was checked byte for byte at the move.
 - CI checks Python with ruff (syntax and pyflakes rules) and the script with Node (syntax, types, lint and unit
   tests); Node is used only in CI and development.

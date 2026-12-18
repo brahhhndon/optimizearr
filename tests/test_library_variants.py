@@ -316,6 +316,22 @@ class HighBitrateX264(RV.Base):
                  {"item": 1, "group": "RANDOX265", "size": 7.0e9, "res": 1080, "codec": "x265"}]
         items = [{"id": 1, "runtime": 240}, {"id": 2, "runtime": 169}, {"id": 3, "runtime": 240}]
         self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (1, 1))
+        # code review 1.1.0 (arrtool 7): the commands' own filters. A Keep title, a Remux, a label already and a
+        # Bluray file inside the lift are left out; relabel-hq takes any group (not only listed ones) at any size
+        files += [{"item": 1, "group": "RANDOKEEP", "size": 7.0e9, "res": 1080, "codec": "x264",
+                   "profile": "HD-1080p" + T.SEP + "Keep"},
+                  {"item": 1, "group": "RANDOREMUX", "size": 7.0e9, "res": 1080, "codec": "x264", "remux": True},
+                  {"item": 1, "group": "LEGACY264LO", "size": 7.0e9, "res": 1080, "codec": "x264"},
+                  {"item": 4, "group": "RANDOLIFT", "size": 7.5 * 1024 ** 3, "res": 1080, "codec": "x264",
+                   "src": "bluray"},
+                  {"item": 5, "group": "RANDOHQ", "size": 5.0e9, "res": 1080, "codec": "x264"},
+                  {"item": 5, "group": "LEGACY264HQ", "size": 5.0e9, "res": 1080, "codec": "x264"}]
+        items += [{"id": 4, "runtime": 270}, {"id": 5, "runtime": 60}]
+        self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (1, 2))
+        # a switch that is off: no count (the command does nothing there)
+        feats = self.model.c["instances"][RADARR]["features"]
+        feats["lo_label"], feats["hq_label"] = False, False
+        self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (None, None))
 
     def test_relabel_then_x264_cannot_replace_it_but_tier6_x265_can(self):
         rc, out = self.run_cmd(T.cmd_relabel_hq, apply=True)

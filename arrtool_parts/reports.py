@@ -354,9 +354,14 @@ def cmd_audit(model, args):
             rep.append(f"- held as Remux but encoded: {len(remux)} file(s) (repair-quality shows them, --apply fixes)")
         sizes = relabel_size_counts(model, n, app, files, live["items"])
         if sizes:
-            rep.append(f"- x264 sizes by runtime: {sizes[0]} files score Large but are under {model.d['lo_gbh']} GB/h; "
-                       f"{sizes[1]} listed files are over the HQ rate ({model.d['hq_gbh']} GB/h) above the Large size "
-                       "(relabel-lo / relabel-hq show them, only reads without --apply)")
+            lo = (f"up to {sizes[0]} files score Large but are under {model.d['lo_gbh']} GB/h (relabel-lo)"
+                  if sizes[0] is not None else "relabel-lo is off here (features.lo_label)")
+            hq = (f"up to {sizes[1]} x264 files are at or over the HQ rate ({model.d['hq_gbh']} GB/h) (relabel-hq)"
+                  if sizes[1] is not None else "relabel-hq is off here (features.hq_label)")
+            rep.append(f"- x264 sizes by runtime: {lo}")
+            rep.append(f"- x264 sizes by runtime: {hq}")
+            if sizes[0] is not None or sizes[1] is not None:
+                rep.append("  (the commands' dry runs list them: they also ask the arr how each file scores)")
         try:
             history_rollup(model, n, app, cli, files, mis, live["items"])
         except Exception as e:                       # trend data is a side product: never stop the audit
@@ -424,14 +429,17 @@ WHATIF_X264 = {"t1": "br1", "t2": "br2", "t3": "br3"}
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
     # tvdbId/tmdbId: the page stages overlay Keep/Efficient entries from these (ids only, nothing secret)
-    return {"item": it.get("id"), "title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+    row = {"item": it.get("id"), "title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
             "tvdbId": it.get("tvdbId"), "tmdbId": it.get("tmdbId"),
             "name": f.get("sceneName") or f.get("relativePath") or f.get("path") or "",
             # the file name with its extension: offline scoring scores a file as the arr does (File on disk)
             "file": _base_name(f.get("relativePath") or f.get("path") or ""),
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
-            "profile": profiles.get(it.get("qualityProfileId"), "")}
+            "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    if "remux" in json.dumps(f.get("quality") or {}).lower():
+        row["remux"] = True            # audit's x264 size counts leave a Remux out, as relabel-lo / relabel-hq do
+    return row
 
 
 def write_snapshot(model, fname, data):

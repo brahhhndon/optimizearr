@@ -144,6 +144,75 @@ class OneModule(unittest.TestCase):
             self.assertIn(f'\nPARTS_SHA256 = "{sha}"\n', fh.read())    # in arrtool.py's text: its own sha moves
 
 
+class PartsHash(unittest.TestCase):
+    """code review 1.1.0 (arrtool 1): arrtool refuses to run parts that don't match PARTS_SHA256, so arrtool.py's own
+    sha (tool_info, a plan's fingerprint, the verify stamp) covers every part. Each case runs a copy of the tool in a
+    child process"""
+
+    def copy_tool(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        for f in ("arrtool.py", "arrtool_main.py", "statedb.py"):
+            shutil.copy(os.path.join(ROOT, f), d)
+        shutil.copytree(T.PARTS_DIR, os.path.join(d, "arrtool_parts"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        return d
+
+    def run_tool(self, d, *argv):
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run([sys.executable] + list(argv), cwd=d, env=env, capture_output=True, text=True,
+                              timeout=120)
+
+    def edit_part(self, d):
+        path = os.path.join(d, "arrtool_parts", "gates.py")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n# edited by hand\n")
+
+    def test_a_changed_part_refuses_to_run(self):
+        d = self.copy_tool()
+        r = self.run_tool(d, "-c", "import arrtool; print(arrtool.VERSION)")
+        self.assertEqual(r.returncode, 0, r.stderr)          # the copy as shipped runs
+        self.edit_part(d)
+        for argv in (("arrtool.py", "--help"), ("arrtool_main.py", "--help")):
+            r = self.run_tool(d, *argv)
+            self.assertNotEqual(r.returncode, 0, argv)
+            self.assertIn("Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py", r.stderr)
+            self.assertNotIn("usage", r.stdout.lower())
+        r = self.run_tool(d, "-c", "import arrtool")           # the service imports it: the import fails too
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ImportError: Optimizearr can't start", r.stderr)
+        # the message names the value a developer sets after editing a part
+        h = hashlib.sha256()
+        for p in T.PARTS:
+            with open(os.path.join(d, "arrtool_parts", p + ".py"), "rb") as fh:
+                h.update(fh.read())
+        self.assertIn(f'PARTS_SHA256 = "{h.hexdigest()}"', r.stderr)
+
+    def test_the_tool_sha_changes_when_a_part_does(self):
+        d = self.copy_tool()
+        probe = "import arrtool; print(arrtool.sha256_file(arrtool.TOOL_PATH))"
+        before = self.run_tool(d, "-c", probe)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.edit_part(d)
+        h = hashlib.sha256()
+        for p in T.PARTS:
+            with open(os.path.join(d, "arrtool_parts", p + ".py"), "rb") as fh:
+                h.update(fh.read())
+        tool = os.path.join(d, "arrtool.py")
+        with open(tool, encoding="utf-8") as fh:
+            src = fh.read()
+        with open(tool, "w", encoding="utf-8") as fh:
+            fh.write(src.replace(f'PARTS_SHA256 = "{T.PARTS_SHA256}"', f'PARTS_SHA256 = "{h.hexdigest()}"'))
+        after = self.run_tool(d, "-c", probe)
+        self.assertEqual(after.returncode, 0, after.stderr)      # the constant set: it runs again
+        self.assertNotEqual(before.stdout.strip(), after.stdout.strip())
+
+    def test_the_check_is_in_the_loader(self):
+        src = inspect.getsource(T._load_parts)
+        self.assertLess(src.index("parts_sha256()"), src.index("exec("))     # hashed before any part runs
+        self.assertEqual(T.parts_sha256(), T.PARTS_SHA256)
+
+
 class Names(unittest.TestCase):
     """ruff's F821 (an undefined name) and F401 (an unused import), across all of arrtool's files"""
 
