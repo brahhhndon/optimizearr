@@ -345,7 +345,7 @@ Only want the formats? `tools/generate.py` writes them for Configarr, Recyclarr,
 <table>
   <tr><th align="left">Set up</th><th align="left">Use it</th></tr>
   <tr>
-    <td valign="top"><a href="docs/install.md">Install</a><br><a href="docs/install-truenas.md">TrueNAS</a><br><a href="docs/kubernetes.md">Kubernetes</a><br><a href="docs/switching.md">Switching</a><br><a href="docs/import.md">Import</a><br><a href="docs/integrations.md">Integrations</a><br><a href="docs/notifications.md">Notifications</a><br><a href="docs/cloudflare.md">Cloudflare</a></td>
+    <td valign="top"><a href="docs/install.md">Install</a><br><a href="docs/install-truenas.md">TrueNAS</a><br><a href="docs/kubernetes.md">Kubernetes</a><br><a href="docs/switching.md">Switching</a><br><a href="docs/import.md">Import</a><br><a href="docs/integrations.md">Integrations</a><br><a href="docs/https.md">HTTPS</a><br><a href="docs/notifications.md">Notifications</a><br><a href="docs/cloudflare.md">Cloudflare</a></td>
     <td valign="top"><a href="docs/status-page.md">Status&nbsp;page</a><br><a href="docs/upgrade-search.md">Upgrade&nbsp;search</a><br><a href="docs/queue-cleaning.md">Queue&nbsp;cleaning</a><br><a href="docs/download-clients.md">Download&nbsp;clients</a><br><a href="docs/storage.md">Storage</a><br><a href="docs/leaving-soon.md">Leaving&nbsp;Soon</a><br><a href="docs/trends.md">Trends</a><br><a href="docs/dashboards.md">Dashboards</a></td>
   </tr>
   <tr><th align="left" colspan="2">Reference</th></tr>

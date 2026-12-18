@@ -1763,6 +1763,9 @@ one (a new token is there at once). Either one stops every dashboard that uses t
 
 ### Behind a reverse proxy or a host name
 
+- **HTTPS:** examples for SWAG, Nginx Proxy Manager, Caddy and Traefik are in [https.md](https.md). The page has no
+  HTTPS of its own. Settings → General shows one quiet line while the page is open over plain HTTP on a LAN address,
+  because browsers turn some safeguards off there.
 - Behind an HTTPS reverse proxy, set `"service": {"secure_cookies": true}` so the cookie gets the `Secure` flag (a
   `trusted_proxy` that sends `X-Forwarded-Proto: https` sets it too; the header from anyone else is ignored). When
   the page is reached through a reverse proxy without a token, the status page and `doctor` warn.

@@ -51424,7 +51424,8 @@ def _render_config_tab(tab, v, auth):
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
                                                 "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
-        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form></section>")
+        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form>"
+                   + (https_hint_html() if v.get("plain_http") else "") + "</section>")
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_quarantine_switch(v, auth))
@@ -53466,6 +53467,38 @@ def page_origin(host, proto=None):
         return None
     scheme = "https" if str(proto or "").strip().lower() == "https" else "http"
     return f"{scheme}://{h}"
+
+
+HTTPS_GUIDE_URL = REPO_URL + "/blob/main/docs/https.md"
+
+
+def secure_context_host(host):
+    """the Host header names an address browsers treat as secure even over plain HTTP: localhost, a name under
+    .localhost, 127.0.0.0/8 or ::1. -> bool"""
+    try:
+        h = urllib.parse.urlsplit("//" + str(host or "").strip()).hostname or ""
+    except ValueError:
+        return False
+    h = h.lower().rstrip(".")
+    if h == "localhost" or h.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def plain_http_hint(host, https):
+    """1.1.0 (decision 10): Settings → General says once, quietly, that the page is open over plain HTTP on a LAN
+    address, where browsers turn off Fetch Metadata and the in-page confirm. Not over HTTPS (secure_cookies or a
+    trusted proxy that says https) and not on localhost, which browsers already treat as secure"""
+    return not https and not secure_context_host(host)
+
+
+def https_hint_html():
+    """the one quiet line under General (no warning color): what is off and where the guide is"""
+    return ("<p class=mut id=https-hint>This page is open over plain HTTP, so a few browser safeguards are off. "
+            f"<a href='{_e(HTTPS_GUIDE_URL)}' target=_blank rel='noopener noreferrer'>How to add HTTPS ↗</a></p>")
 
 
 def render_detect_bar(v):
@@ -66375,6 +66408,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view.update(connection_kept(svc.typed_for(q.get("typed")).get("connection"), err)
                             if q.get("typed") else {})
                 view["arr_roots"] = fleet_arr_roots(svc)
+                view["plain_http"] = plain_http_hint(self.headers.get("Host"), self._https())
                 view["folders_suggest"] = q.get("folders_suggest") == "1"
                 if view.get("method") == "local":
                     view["pools"] = arrtool.pool_candidates()
