@@ -34,7 +34,7 @@ class Glossary(unittest.TestCase):
 
 
 class QuotedMessages(unittest.TestCase):
-    CODE = _testenv.arrtool_source() + _read("service.py")
+    CODE = _testenv.arrtool_source() + _testenv.service_source()
     # the part of a quoted line that is a placeholder, not words the code prints
     HOLE = re.compile(r"\bNAME\b|\bURL\b|\bN\b|\.\.\.|…|\([^)]*\)|\bCMD\b|<[^>]*>")
 

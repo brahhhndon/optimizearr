@@ -12,6 +12,7 @@ RUN apk add --no-cache tzdata su-exec ffmpeg
 WORKDIR /app
 COPY arrtool.py arrtool_main.py service.py cfcache.py statedb.py docker-entrypoint.sh ./
 COPY arrtool_parts/ ./arrtool_parts/
+COPY service_parts/ ./service_parts/
 COPY LICENSE NOTICE ./
 COPY LICENSES/ ./LICENSES/
 COPY data/ ./data/
@@ -24,8 +25,9 @@ COPY ui/ ./ui/
 LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/brahhhndon/optimizearr/main/unraid/icon.png"
 # compiled here, once: PYTHONDONTWRITEBYTECODE (below) and a read-only /app mean nothing is compiled at run time. The
 # service starts each job through arrtool_main.py, which imports arrtool, so its .pyc is used (a script run directly
-# is compiled again on every start). arrtool.py loads its parts (arrtool_parts/) from their .pyc files too
-RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py
+# is compiled again on every start). arrtool.py and service.py load their parts (arrtool_parts/, service_parts/) from
+# their .pyc files too
+RUN chmod 0755 /app/docker-entrypoint.sh && python3 -m py_compile /app/arrtool.py /app/arrtool_parts/*.py /app/arrtool_main.py /app/service.py /app/cfcache.py /app/statedb.py /app/service_parts/*.py
 
 # Unraid's nobody:users by default; TZ UTC until you set yours (job times are local to it)
 ENV PUID=99 PGID=100 TZ=UTC HOME=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

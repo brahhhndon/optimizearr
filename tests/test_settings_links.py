@@ -138,8 +138,7 @@ class EmptyStates(unittest.TestCase):
         for h in (S.render_profiles({"libraries": []}),):
             self.assertIn("Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the "
                           "<a href='/wizard'>setup wizard</a>.", h)
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("Add one on Settings → Libraries, or run the setup wizard.", src)
 
     def test_integrity_scan_without_a_folder_map_names_folders(self):

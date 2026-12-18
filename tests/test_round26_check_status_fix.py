@@ -174,8 +174,7 @@ class ReplaceLabel(C.ServiceBase):
         # R6: the row names the episode, so the button is "Replace file…"; a wait note goes under the words on a
         # phone so More fits beside the button
         self.assertIn("td.act.fx .acts button .wt{display:block;", S.CSS)
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertNotIn("'s file…\" if ep", fh.read())
+        self.assertNotIn("'s file…\" if ep", _testenv.service_source())
 
 
 class JumpLinks(unittest.TestCase):

@@ -193,8 +193,7 @@ class Roles(unittest.TestCase):
         self.assertIn("<button class='q'", S.run_now_cell("audit", {"run_now": True}))
 
     def test_turning_the_cloudflare_cache_off_is_not_green(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("<button class='small sec'>Turn the Cloudflare cache off…</button>", fh.read())
+        self.assertIn("<button class='small sec'>Turn the Cloudflare cache off…</button>", _testenv.service_source())
 
 
 class Color(unittest.TestCase):

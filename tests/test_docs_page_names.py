@@ -41,7 +41,7 @@ class DocsPageNames(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_help_and_messages_use_the_sidebar_names(self):
-        src = _read("service.py")
+        src = _testenv.service_source()
         for old in ("TRaSH compare (Profiles)", "(Changes page)", "the Backups page lists"):
             self.assertNotIn(old, src)
         self.assertIn("TRaSH compare (Ranks)", src)

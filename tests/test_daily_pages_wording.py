@@ -174,8 +174,7 @@ class SmallWords(unittest.TestCase):
         self.assertIn("Turn on and run now…", h2)
 
     def test_plex_empty_card_and_jobs_fold(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("<section class=fold id=jobs><details><summary><h2>Jobs", src)
         self.assertNotIn("Nothing has run yet:", src)
 

@@ -12,7 +12,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC = _testenv.service_source()
 
 
 def alert_keys():

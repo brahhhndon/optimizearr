@@ -546,7 +546,7 @@ class StepWords(unittest.TestCase):
         tabs = [t for _h, _n, sub in S.HUB_TABS for t in sub]
         self.assertIn(("/wizard", "Setup wizard"), tabs)
         self.assertNotIn("Guided setup", repr(S.HUB_TABS))
-        self.assertNotIn("<th>mode</th>", _testenv.read(S.__file__, encoding="utf-8"))
+        self.assertNotIn("<th>mode</th>", _testenv.service_source())
 
 
 if __name__ == "__main__":

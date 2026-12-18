@@ -24,8 +24,7 @@ class TimeNotEscaped(unittest.TestCase):
         self.assertNotIn("&lt;time", h)
 
     def test_no_time_is_escaped_twice_in_the_source(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read().split("\n")
+        src = _testenv.service_source().split("\n")
         bad = []
         for i, line in enumerate(src):
             for f in HTML_TIME:

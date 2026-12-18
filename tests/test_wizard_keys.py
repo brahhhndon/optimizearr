@@ -14,7 +14,7 @@ import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 import test_page_routes as PR  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+SRC = _testenv.service_source()
 TYPED = "http://10.0.0.5:7878"
 
 

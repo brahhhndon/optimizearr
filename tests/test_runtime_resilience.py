@@ -125,8 +125,7 @@ class Signals(C.ServiceBase):
         self.assertIsNotNone(seen[0])
 
     def test_main_installs_flag_only_handlers(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signaled", True))', src)
         self.assertNotIn("signal.signal(signal.SIGTERM, lambda *_: svc.begin_shutdown())", src)
 

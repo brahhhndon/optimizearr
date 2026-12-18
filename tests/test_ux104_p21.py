@@ -490,8 +490,7 @@ class QuarantineConfirmsAndCard(unittest.TestCase):
     def test_to_fix_row_names_no_key(self):
         self.assertNotIn("quarantine.expire_days", S.quarantine_expire_words(30, False))
         self.assertIn("30 days", S.quarantine_expire_words(30, True))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("past quarantine.expire_days (asks first)", src)
 
 

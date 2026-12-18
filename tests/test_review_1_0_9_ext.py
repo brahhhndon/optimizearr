@@ -217,8 +217,7 @@ class SmallFixes(unittest.TestCase):
         # quiet (never filled), but the facts above Changes' table say how to spot it, and the CSS keeps that true
         self.assertIn("table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover"
                       "{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}", S.CSS)
-        with open(S.__file__, encoding="utf-8") as f:
-            src = f.read()
+        src = _testenv.service_source()
         self.assertNotIn("The filled button on each row", src)
         self.assertIn("The button outlined in green on each row is the choice we recommend.", src)
 

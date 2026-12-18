@@ -11,7 +11,7 @@ import service as S  # noqa: E402
 import test_access_and_bundle as AB  # noqa: E402
 import test_container as C  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC = _testenv.service_source()
 
 
 def lum(h):

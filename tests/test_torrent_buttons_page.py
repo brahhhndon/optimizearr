@@ -120,7 +120,7 @@ class Wording(unittest.TestCase):                        # 4-3, 4-4
         for _k, _lbl, does in got:
             self.assertNotIn("qBittorrent", does)
             self.assertIn("torrent clients", does)
-        self.assertIn('("torrents", "Torrent clients: torrents to tidy")', _testenv.read(S.__file__))
+        self.assertIn('("torrents", "Torrent clients: torrents to tidy")', _testenv.service_source())
         self.assertNotIn("qBittorrent", S.render_writer_switch("queue_clean.remove_from_client", True, False))
         self.assertNotIn("qBittorrent", S.writer_switch_confirm_text("queue_clean.remove_from_client", "on", {}))
 
@@ -165,7 +165,7 @@ class ToFixOtherClient(D.HttpBase):                      # 4-6, and the signals 
         self.assertFalse(any("No button for the" in r["fix"] for r in rows))
 
     def test_signals_row_names_no_config_file_switch(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertNotIn("buttons in the config file", src)
         self.assertNotIn("The qBittorrent tags job", src)
 

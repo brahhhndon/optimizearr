@@ -330,7 +330,7 @@ class Words(unittest.TestCase):
         self.assertEqual(S.want_value("tags", ["a", "b"]), "a, b")
 
     def test_stale_step_3_wording_gone(self):
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+        src = _testenv.service_source()
         self.assertNotIn("run the command in step 3", src)
 
     def test_contrast(self):

@@ -244,7 +244,7 @@ class Words(unittest.TestCase):
 
     def test_every_pill_class_has_a_rule(self):
         # a pill class with no CSS is white text on the panel: invisible in the light theme
-        used = set(re.findall(r"pill p-([a-z]+)", _testenv.read(S.__file__)))
+        used = set(re.findall(r"pill p-([a-z]+)", _testenv.service_source()))
         used |= {"usenet", "torrent"}                                   # proto_pill's p-{usenet|torrent}
         for c in sorted(used):
             self.assertRegex(S.CSS, r"\.p-%s[{,]" % c, c)

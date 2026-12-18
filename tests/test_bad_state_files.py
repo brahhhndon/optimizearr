@@ -377,7 +377,7 @@ class Bidi(Demo):
                   "⁩"):
             self.assertNotIn(c, S._e(f"a{c}b"))
         self.assertEqual(S._e("שלום (2020) <b>"), "שלום (2020) &lt;b&gt;")      # RTL letters stay
-        self.assertIn("unicode-bidi:isolate", S.CSS if hasattr(S, "CSS") else _testenv.read(S.__file__))
+        self.assertIn("unicode-bidi:isolate", S.CSS if hasattr(S, "CSS") else _testenv.service_source())
 
     def test_a_queue_release_name_never_reaches_the_page_raw(self):
         p = os.path.join(self.sd, "queue-clean.json")

@@ -56,8 +56,7 @@ def text(h):
     return " ".join(_html.unescape(re.sub(r"<[^>]+>", "", h)).split())
 
 
-with open(S.__file__, encoding="utf-8") as _fh:
-    SRC = _fh.read()
+SRC = _testenv.service_source()
 
 
 def step3_as_shown(draft, cfg):

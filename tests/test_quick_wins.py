@@ -15,7 +15,7 @@ QUICK = ("lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "li
          "lib/quick-header.mjs", "lib/quick-copy.mjs")
 
 
-SRC = _testenv.read(S.__file__)
+SRC = _testenv.service_source()
 
 
 def js(name):

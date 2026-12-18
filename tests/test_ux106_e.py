@@ -127,7 +127,7 @@ class Profiles(unittest.TestCase):
 
 class Libraries(unittest.TestCase):
     def test_m31_suggested_tone(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn('tone = "p-warn" if picked == "tiered" else "p-mut"', src)
 
     def test_m33_other_profiles_and_legend(self):

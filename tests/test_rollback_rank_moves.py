@@ -189,8 +189,7 @@ class WriterSwitches(VR.Base):
         self.assertIn("remove_from_client", T.IMPORT_NEVER)
 
     def test_every_page_says_one_place_for_the_qbit_buttons(self):
-        with open(os.path.join(ROOT, "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("turned on in the config file", src)
         self.assertNotIn("qbit_writes.enabled in the config", src)
         self.assertIn("Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…)", S.QBIT_SWITCH_WHERE)

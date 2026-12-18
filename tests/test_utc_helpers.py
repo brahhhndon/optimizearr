@@ -23,7 +23,7 @@ class UtcHelpers(unittest.TestCase):
 
     def test_no_deprecated_calls_left(self):
         for f in ("arrtool.py", "service.py", "cfcache.py", "statedb.py"):
-            code = _testenv.arrtool_source() if f == "arrtool.py" else _testenv.read(os.path.join(ROOT, f))
+            code = _testenv.source_text(os.path.join(ROOT, f))
             self.assertIsNone(re.search(r"datetime\s*\.\s*(utcnow|utcfromtimestamp)\s*\(", code), f)
 
 

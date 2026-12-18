@@ -394,8 +394,7 @@ class Activity(unittest.TestCase):
         self.assertNotIn("name=lib", c)
 
     def test_changes_link_opens_this_tools_changes(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn('"Changes": (("/what-if", "What if", "what-if"), ("/activity", "Activity log", "activity"))', src)
 
     def test_doubled_prefix_and_call_in_details(self):

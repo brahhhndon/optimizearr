@@ -81,8 +81,7 @@ class WeeklyReadOnly(C.ServiceBase):
 
 class VerifyAfterApply(unittest.TestCase):
     def test_no_page_text_says_nightly_only(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("(it runs nightly; or press Check config", src)
         self.assertNotIn("score as expected. Runs nightly.\"", src)
         self.assertIn("runs nightly and after Apply", src)

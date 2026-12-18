@@ -28,7 +28,7 @@ import service as S  # noqa: E402
 import test_display as TD  # noqa: E402
 import test_settings as TS  # noqa: E402
 
-SRC = open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8").read()
+SRC = _testenv.service_source()
 CSS = S.CSS
 
 

@@ -34,7 +34,7 @@ def page_posts():
 
 def bg_kinds():
     """the slow buttons' kinds act_start runs (job_f = {"do": ...})"""
-    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', inspect.getsource(S.Handler)))
+    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', _testenv.getsource(S.Handler)))
 
 
 def sections():
@@ -85,7 +85,7 @@ class Table(unittest.TestCase):
             self.check_entry("page-write", k, v)
 
     def test_page_write_kinds_covered(self):
-        kinds = set(re.findall(r'kind (?:==|in) \(?"(rename-[a-z]+|restore)"', inspect.getsource(S.Service)))
+        kinds = set(re.findall(r'kind (?:==|in) \(?"(rename-[a-z]+|restore)"', _testenv.getsource(S.Service)))
         kinds |= set(re.findall(r'"(rename-[a-z]+)"', inspect.getsource(S.Service.page_write_refusal)))
         self.assertTrue(kinds)
         self.assertEqual(sorted(k for k in kinds if k not in S.RECHECK_PAGE_WRITES), [])

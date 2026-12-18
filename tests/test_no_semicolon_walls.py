@@ -16,7 +16,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
-SERVICE = os.path.join(HERE, "..", "service.py")
 
 # why a join is not a page wall (one reason a kind)
 REFUSAL = "a refusal (ValueError) said in one flash line, at most three items"
@@ -143,15 +142,13 @@ def semicolon_joins(src):
 
 class NoSemicolonWalls(unittest.TestCase):
     def test_every_semicolon_join_is_allowed_with_a_reason(self):
-        with open(SERVICE, encoding="utf-8") as fh:
-            found = semicolon_joins(fh.read())
+        found = semicolon_joins(_testenv.service_source())
         new = {f: n for f, n in found.items() if n > ALLOWED.get(f, (0, ""))[0]}
         self.assertEqual(new, {}, "a list joined with '; ' in page text: show it one item a line (sc_chips, a <ul>, "
                                   "problem_lines), or add the function to ALLOWED with its reason")
 
     def test_allowlist_has_no_stale_entries(self):
-        with open(SERVICE, encoding="utf-8") as fh:
-            found = semicolon_joins(fh.read())
+        found = semicolon_joins(_testenv.service_source())
         stale = {f: (n, found.get(f, 0)) for f, (n, _) in ALLOWED.items() if found.get(f, 0) < n}
         self.assertEqual(stale, {}, "lower or remove these ALLOWED counts: the joins are gone")
         self.assertTrue(all(isinstance(r, str) and r for _, r in ALLOWED.values()))

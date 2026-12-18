@@ -14,7 +14,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_setup_wizard as W  # noqa: E402
 
-SRC = _testenv.read(S.__file__)
+SRC = _testenv.service_source()
 
 
 class NavButtons(unittest.TestCase):

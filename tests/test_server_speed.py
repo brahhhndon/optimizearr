@@ -47,7 +47,7 @@ class PageMemo(C.ServiceBase):
         self.svc.fix_items()
         self.svc.fix_items()
         self.assertEqual(self.build.n, 2)                  # a test's Service works it out every time
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         main = src[src.index("def main(argv=None):"):]
         self.assertIn("svc.page_cache = True", main)        # the real service: on (not in safe mode)
         self.assertLess(main.index("isinstance(svc.safe_mode, str)"), main.index("svc.page_cache = True"))
@@ -356,7 +356,7 @@ class Launcher(unittest.TestCase):
             self.assertEqual(S.launch_argv([sys.executable, S.ARRTOOL, "x"]), [sys.executable, S.ARRTOOL, "x"])
 
     def test_every_child_start_goes_through_it(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertEqual(len(re.findall(r"subprocess\.(?:run|Popen)\(", src)), 7)   # six arrtool starts, a regex child
         self.assertEqual(len(re.findall(r"subprocess\.(?:run|Popen)\(launch_argv\(args\)", src)), 6)
         seen = []
@@ -403,6 +403,7 @@ class Launcher(unittest.TestCase):
         comp = next(ln for ln in df.splitlines() if "py_compile" in ln)
         self.assertIn("/app/arrtool.py", comp)                        # the .pyc the launcher's import loads
         self.assertIn("/app/arrtool_main.py", comp)
+        self.assertIn("/app/service_parts/*.py", comp)                # service.py's parts load from their .pyc too
 
 
 # ---------------------------------------------------------------- ruff in CI

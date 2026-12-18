@@ -418,8 +418,7 @@ class BigDemo(unittest.TestCase):
     def test_setup_and_schedule_say_the_same_gate(self):
         st, page = get(self.demo.port, "/setup")
         self.assertNotIn("once Check config passes", text(page))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("Turns on after Check config passes", src)
         self.assertNotIn("Check config passes", src)              # the config save's refusal too (5.8)
         self.assertIn('f"the upgrade search waits: {SWEEP_GATE_WORDS}; nothing was changed"', src)

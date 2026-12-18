@@ -6,7 +6,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
-SRC = os.path.join(os.path.dirname(HERE), "service.py")
 
 
 def _name(fn):
@@ -15,8 +14,7 @@ def _name(fn):
 
 class ConfirmPagesAreHtml(unittest.TestCase):
     def test_every_render_confirm_send_is_text_html(self):
-        with open(SRC) as fh:
-            tree = ast.parse(fh.read())
+        tree = ast.parse(_testenv.service_source())
         sends = []
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and _name(node.func) == "_send" and len(node.args) >= 2):
@@ -37,8 +35,7 @@ def _segment(lines, node):
 
 def render_confirm_calls():
     """every render_confirm call in service.py: (line, enclosing function, what makes the body, says the undo)"""
-    with open(SRC) as fh:
-        src = fh.read()
+    src = _testenv.service_source()
     lines, tree = src.split("\n"), ast.parse(src)
     funcs = {}
     for n in ast.walk(tree):
