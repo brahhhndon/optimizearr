@@ -2112,10 +2112,10 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
 # do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
 # "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
-# only), and the staging buttons Keep all formats, /changes/score, /changes/decision and Keep/Efficient in bulk
-# (BULK_POST). Each writes this tool's own state or a staged change (pending files), never the config.
-# SEARCH_NOW_POST is the ONE route here that reaches an app: Search now of one title in one library, approved by the
-# owner on 2026-12-18 (decision 8). It is /act's own code (Handler._act_post): the same checks, rate limits, arrtool
+# only), and the staging buttons Keep all formats, Use the recommendations, /changes/score, /changes/decision and
+# Keep/Efficient in bulk (BULK_POST). Each writes this tool's own state or a staged change (pending files), never the config.
+# SEARCH_NOW_POST is the ONE route here that reaches an app: Search now of one title, one season or one episode in one
+# library, approved by the owner on 2026-12-18 (decision 8, widened to a season and an episode the same day). It is /act's own code (Handler._act_post): the same checks, rate limits, arrtool
 # subprocess and journal; /act itself never joins this list
 # 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
@@ -2130,39 +2130,47 @@ SCRIPT_FORM_MAX_FOR = {BULK_HIDE_POST: BULK_HIDE_FORM_MAX, BULK_POST: BULK_FORM_
 # the routes whose form may name a field more than once (their ticked rows); on every other a repeated field is refused
 SCRIPT_REPEATS_OK = frozenset({BULK_HIDE_POST, BULK_POST})
 FIX_IGNORE_DAYS = ("0", "30", "7", "90", "forever")
-# Search now's own route takes exactly the fields /act's Search now button sends (act_form, tb_act): no season (Search
-# season N stays a page load), no episode, nothing else
+# Search now's own route takes exactly the fields /act's search buttons send (act_form, tb_act): Search now of one title,
+# Search season N (one season number with it) or an episode's Search now (episode-search, one episode id; the owner's
+# answer of 2026-12-18), nothing else
 SEARCH_NOW_FIELDS = frozenset({"do", "instance", "item", "title", "back"})
+SEARCH_NOW_EXTRA = {"search": "season", "episode-search": "episode"}
 
 
 def search_now_refusal(f):
-    """why SEARCH_NOW_POST may not take this form ("" when it may): Search now of one title in one library, the
-    fields /act's Search now button sends and nothing more. /act's own checks run after this (Service.act_args: the
-    library is one in the config, the title's id a number), then arrtool's"""
-    if f.get("do") != "search":
+    """why SEARCH_NOW_POST may not take this form ("" when it may): Search now of one title, one season of one series
+    or one episode, in one library, the fields /act's search buttons send and nothing more. /act's own checks run
+    after this (Service.act_args: the library is one in the config, the ids numbers, an episode only on Sonarr), then
+    arrtool's"""
+    do = f.get("do")
+    if do not in SEARCH_NOW_EXTRA:
         return "only Search now"
-    extra = sorted(set(f) - SEARCH_NOW_FIELDS)
+    extra = sorted(set(f) - SEARCH_NOW_FIELDS - {SEARCH_NOW_EXTRA[do]})
     if extra:
         return "only the fields Search now sends"
     if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
         return "one library"
     if not re.match(r"^[1-9]\d{0,8}\Z", str(f.get("item") or "")):
         return "one title"
+    if do == "search" and "season" in f and not re.match(r"^\d{1,4}\Z", str(f.get("season"))):
+        return "one season"
+    if do == "episode-search" and not re.match(r"^[1-9]\d{0,8}\Z", str(f.get("episode") or "")):
+        return "one episode"
     return ""
 
 
 def script_form_refusal(path, f):
     """why page script may not send this form to this JS_POSTS route ("" when it may): the narrow shape each in-place
     button has. The same function marks the forms script takes over (inplace_forms), so a form script sends in place
-    always fits. Everything else on these routes (Setup's "No private trackers", Search season N, add/edit/remove a
-    rank, the preset, Use the recommendations, Setup's focused decision card) stays a form a person submits, answered
+    always fits. Everything else on these routes (Setup's "No private trackers", add/edit/remove a rank, the
+    preset, Setup's focused decision card) stays a form a person submits, answered
     with a page as before. A bulk form's ticked rows and a typed form's values are not hidden fields: marking reads
     what is there, and the handler checks every value as it always did"""
     f = f if isinstance(f, dict) else {}
     if path in (WIDTH_POST, "/api/stop-sweep", "/changes/overlay", SETUP_HIDE_POST, "/changes/score"):
         return ""
     if path == THEME_POST:
-        return "" if f.get("theme") in UI_THEMES else "theme must be dark, light or auto"
+        return "" if f.get("theme") in THEME_CHOICES else "theme must be dark, light, auto or settings"
     if path == SEARCH_NOW_POST:
         return search_now_refusal(f)
     if path == "/fix/ignore":
@@ -2193,7 +2201,11 @@ def script_form_refusal(path, f):
     if path == FMTKEEP_POST:
         if f.get("all") == "1":
             return "" if f.get("choice", "keep") == "keep" else "only Keep all"
-        return "" if "all" not in f and f.get("name") else "only one format's choice or Keep all"
+        if f.get("all") == "recommended":
+            # Use the recommendations (the owner's answer of 2026-12-18): the server works the choices out again
+            # from the last plan, never from the form, so the form names at most a library
+            return "" if set(f) <= {"all", "instance"} else "only Use the recommendations"
+        return "" if "all" not in f and f.get("name") else "only one format's choice, Keep all or the recommendations"
     if path == "/changes/decision":
         return "" if "then" not in f else "Setup's card goes on to Run plan: press it on the page"
     return "not a route page script may post to"
@@ -2216,7 +2228,7 @@ def _hidden_fields(inner):
 def inplace_forms(body, dialog=False):
     """a page's forms marked for its script: data-inplace on a JS_POSTS form whose hidden fields fit
     script_form_refusal (script sends it and shows the answer as a toast), and on an /act form that is Search now of
-    one title (search_now_refusal: script sends it to SEARCH_NOW_POST); with dialog, data-dialog on an /act form
+    one title, one season or one episode (search_now_refusal: script sends it to SEARCH_NOW_POST); with dialog, data-dialog on an /act form
     that opens a confirm page. Inert without script: the forms post as they always did"""
     def one(m):
         tag_a, act, tag_b, inner = m.groups()
@@ -2226,7 +2238,7 @@ def inplace_forms(body, dialog=False):
     body = _INPLACE_FORM_RX.sub(one, body)
 
     def search(m):
-        # /act's Search now of one title: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
+        # /act's Search now of one title, season or episode: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
         # script off it is the same /act form as ever
         tag_a, tag_b, inner = m.groups()
         if "data-inplace" in tag_a + tag_b or search_now_refusal(_hidden_fields(inner)):

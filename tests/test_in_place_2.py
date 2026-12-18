@@ -17,6 +17,9 @@ import test_viewer_rollback as OX  # noqa: E402
 FETCH = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
 JS = dict(FETCH, **{S.SCRIPT_HEADER: "1", "Accept": "application/json"})
 SEARCH = {"do": "search", "instance": "radarr", "item": "12", "title": "Heat", "back": "/fix"}
+# the owner's answer of 2026-12-18: Search season N (one season of one series) and an episode's Search now too
+SEASON = {"do": "search", "instance": "sonarr", "item": "7", "title": "Andor", "season": "2", "back": "/fix"}
+EPISODE = {"do": "episode-search", "instance": "sonarr", "item": "7", "title": "Andor", "episode": "301", "back": "/fix"}
 
 
 def search_form(**kw):
@@ -26,12 +29,21 @@ def search_form(**kw):
 
 # ---------------------------------------------------------------- Search now: the shape
 class SearchShape(unittest.TestCase):
-    def test_only_search_now_of_one_title(self):
+    def test_only_search_now_of_one_title_season_or_episode(self):
         ok = S.search_now_refusal
         self.assertEqual(ok(SEARCH), "")
         self.assertEqual(ok({"do": "search", "instance": "radarr", "item": "12"}), "")
+        self.assertEqual(ok(SEASON), "")
+        self.assertEqual(ok(dict(SEASON, season="0")), "")                  # Specials
+        self.assertEqual(ok(EPISODE), "")
+        for bad in (dict(SEASON, season=""), dict(SEASON, season="*"), dict(SEASON, season="1,2"),
+                    dict(SEASON, season="-1"), dict(SEASON, season="12345"), dict(SEASON, episode="301"),
+                    dict(EPISODE, season="2"), dict(EPISODE, episode="0"), dict(EPISODE, episode="1,2"),
+                    dict(EPISODE, episode=""), {k: v for k, v in EPISODE.items() if k != "episode"},
+                    dict(EPISODE, do="episode-releases"), dict(EPISODE, item="0"), dict(EPISODE, confirmed="1")):
+            self.assertTrue(ok(bad), bad)
         for bad in (dict(SEARCH, do="releases"), dict(SEARCH, do="episode-search"), dict(SEARCH, do="grab"),
-                    dict(SEARCH, do="delete-file"), dict(SEARCH, season="1"), dict(SEARCH, episode="5"),
+                    dict(SEARCH, do="delete-file"), dict(SEARCH, episode="5"),
                     dict(SEARCH, guid="x"), dict(SEARCH, confirmed="1"), dict(SEARCH, understood="1"),
                     dict(SEARCH, item="0"), dict(SEARCH, item="1,2"), dict(SEARCH, item=""),
                     dict(SEARCH, instance=""), dict(SEARCH, instance="../x"), {}):
@@ -46,9 +58,10 @@ class SearchShape(unittest.TestCase):
         season = search_form(season="2", label="Search season 2")
         ia = search_form(do="releases", label="Interactive Search")
         ep = search_form(do="episode-search", episode="9")
-        out = S.inplace_forms(now + season + ia + ep)
+        ep_ia = search_form(do="episode-releases", episode="9")
+        out = S.inplace_forms(now + season + ia + ep + ep_ia)
         forms = re.findall(r"<form\b[^>]*>", out)
-        self.assertEqual([("data-inplace" in f) for f in forms], [True, False, False, False])
+        self.assertEqual([("data-inplace" in f) for f in forms], [True, True, False, True, False])
         self.assertIn("action='/act' data-inplace>", out)             # the form still posts to /act without script
         self.assertNotIn(S.SEARCH_NOW_POST, out)
         # the title page's toolbar button too
@@ -100,6 +113,40 @@ class SearchRoute(TS.Page):
         self.assertEqual(code, 200)
         self.assertEqual(self.ran[1], argv)
 
+    def test_a_season_and_an_episode_run_acts_own_command(self):
+        ck = self.set_password()
+        self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s:8989"}
+        code, a = self.js(SEASON, ck)
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertIn("--do=search", self.ran[-1])
+        self.assertIn("--season=2", self.ran[-1])
+        self.assertIn("--item=7", self.ran[-1])
+        code, a = self.js(EPISODE, ck)
+        self.assertEqual(code, 200, a)
+        self.assertIn("--do=episode-search", self.ran[-1])
+        self.assertIn("--episode=301", self.ran[-1])
+        self.assertEqual(len(self.ran), 2)
+        # the same presses through /act run exactly the same commands: one path, arrtool journals each
+        season_argv, ep_argv = self.ran
+        self.svc.act_at.clear()
+        self.assertEqual(self.req("POST", S.ACT_POST, dict(self.origin, **ck), SEASON)[0], 200)
+        self.svc.act_at.clear()
+        self.assertEqual(self.req("POST", S.ACT_POST, dict(self.origin, **ck), EPISODE)[0], 200)
+        self.assertEqual(self.ran[2:], [season_argv, ep_argv])
+        # an episode on a Radarr library: /act's own check refuses it (Service.act_args), nothing is sent
+        code, a = self.js(dict(EPISODE, instance="radarr"), ck)
+        self.assertFalse(a["ok"])
+        self.assertIn("episode", a["error"])
+        self.assertEqual(len(self.ran), 4)
+
+    def test_a_slow_season_search_names_the_season(self):
+        ck = self.set_password()
+        self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s:8989"}
+        self.svc.act_start = lambda f, back, fn=None: ("0123456789abcdef", False)
+        self.assertIn("Andor, season 2 was sent", self.js(SEASON, ck)[1]["message"])
+        self.assertIn("Andor, one episode was sent", self.js(EPISODE, ck)[1]["message"])
+
     def test_its_limits_are_acts(self):
         ck = self.set_password()
         self.assertEqual(self.js(SEARCH, ck)[0], 200)
@@ -111,7 +158,8 @@ class SearchRoute(TS.Page):
     def test_refused_shapes_send_nothing(self):
         ck = self.set_password()
         for form in (dict(SEARCH, do="releases"), dict(SEARCH, do="delete-file", file="1", after="search"),
-                     dict(SEARCH, season="1"), dict(SEARCH, guid="g", indexer="1"), dict(SEARCH, extra="1"),
+                     dict(SEARCH, season="x"), dict(SEARCH, guid="g", indexer="1"), dict(SEARCH, extra="1"),
+                     dict(EPISODE, do="episode-releases"), dict(EPISODE, season="1"), dict(EPISODE, episode="0"),
                      dict(SEARCH, instance="nope!"), dict(SEARCH, item="x")):
             code, a = self.js(form, ck)
             self.assertEqual(code, 403, form)
@@ -283,6 +331,41 @@ class Routes(OX.Base):
         # staging writes the pending files only: the config is the same file
         self.assertEqual(_testenv.read(self.svc.config_path), cfg_before)
 
+    def test_use_the_recommendations_in_place_stages_only_and_counts(self):
+        cfg_before = _testenv.read(self.svc.config_path)
+        staged, asked = [], []
+        self.svc.fmt_recommended_picks = lambda inst=None: asked.append(inst) or [
+            ("radarr", "Foo", "keep"), ("radarr", "Bar", "zero"), ("radarr", "Baz", "zero")]
+        self.svc.stage = lambda e: staged.append(e) or [e]
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended"})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertTrue(a["message"].startswith("Staged 3 recommendations: 1 kept scored, 2 to stop scoring."),
+                        a["message"])
+        self.assertEqual(a["link"]["href"], "/changes")
+        # the choices come from the server's own list, never the form; each is one staged fmtkeep
+        self.assertEqual(asked, [None])
+        self.assertEqual([(e["kind"], e["name"], e["choice"]) for e in staged],
+                         [("fmtkeep", "Foo", "keep"), ("fmtkeep", "Bar", "zero"), ("fmtkeep", "Baz", "zero")])
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended", "instance": "radarr"})
+        self.assertEqual(asked[-1], "radarr")
+        # nothing left to decide: the handler's own refusal, as JSON
+        self.svc.fmt_recommended_picks = lambda inst=None: []
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended"})
+        self.assertFalse(a["ok"])
+        self.assertIn("nothing left to decide", a["error"])
+        # a form that names a format or a choice is not this button: refused before anything is staged
+        n = len(staged)
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended", "name": "Foo", "choice": "zero"})
+        self.assertEqual(code, 403)
+        self.assertEqual(len(staged), n)
+        self.assertEqual(_testenv.read(self.svc.config_path), cfg_before)
+        # without script: the page load as before (back to Changes with the long words)
+        self.svc.fmt_recommended_picks = lambda inst=None: [("radarr", "Foo", "keep")]
+        code, _, hd = self.req("POST", S.FMTKEEP_POST, dict(self.origin, Accept="text/html"), {"all": "recommended"})
+        self.assertEqual(code, 303)
+        self.assertIn("/changes", hd["Location"])
+
     def test_bulk_stage_refuses_as_its_handler(self):
         code, a = self.js(S.BULK_POST, [("variant", "Keep"), ("back", "/upgrades")])
         self.assertFalse(a["ok"])                         # nothing ticked: stage_bulk says so
@@ -333,7 +416,10 @@ class Marking(unittest.TestCase):
         keep = S.post_form(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}, "Keep all")
         rec = S.post_form(S.FMTKEEP_POST, {"all": "recommended"}, "Use the recommendations")
         out = S.inplace_forms(keep + rec + S.setup_hide_form())
-        self.assertEqual([("data-inplace" in f) for f in re.findall(r"<form\b[^>]*>", out)], [True, False, True])
+        self.assertEqual([("data-inplace" in f) for f in re.findall(r"<form\b[^>]*>", out)], [True, True, True])
+        # the Changes page's own button (fmt_bulk_button), for every library or one
+        for n in (None, "radarr"):
+            self.assertIn("data-inplace", S.inplace_forms(S.fmt_bulk_button(n, 3)))
 
 
 if __name__ == "__main__":

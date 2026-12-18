@@ -36,8 +36,10 @@ to an arr or a client, and nothing turns itself on.
 - More buttons work in place too: Place for your own ranks on Organize, Hide selected and Stage selected on To fix
   and Upgrades, a review card's Hide, Setup's Hide and "No thanks", Run all and Check again, Keep all formats, and the
   Score override and Decision forms on Changes.
-- **Search now** works in place. It has its own route that takes one title in one library. It runs the same checks,
-  limits and journal as before. This is the one in-place button that sends something to Radarr or Sonarr.
+- **Search now** works in place, and so do **Search season N** and an episode's **Search now**. They have their own
+  route that takes one title, one season or one episode in one library. It runs the same checks, limits and journal
+  as before. This is the one in-place button that sends something to Radarr or Sonarr.
+- **Use the recommendations** on Changes works in place too. A message says how many choices it staged.
 - Interactive Search shows its progress in the button.
 - Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
   preferred and max are out of order; number fields show their limits under the field.
@@ -113,8 +115,12 @@ to an arr or a client, and nothing turns itself on.
 - A closed result message stays closed after a reload.
 - Copy buttons beside the commands to paste and the full paths.
 - A Full width switch in the header (the Settings → General choice, a cookie for this browser).
-- A theme switch in the header (dark, light, follow the browser). It is a cookie for this browser only, and works
-  with script off too. Settings → General's theme stays the choice for every browser without it.
+- A theme switch in the header (dark, light, follow the browser, Settings' theme). It is a cookie for this browser
+  only, and works with script off too. Settings' theme clears the cookie, so the browser follows Settings → General
+  again.
+- The theme switch shows on phones too.
+- A read-only viewer can use the theme switch and Full width. Each changes only that viewer's own browser.
+- The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
 - Add a notification target sends only the fields of the type you picked.
 
 **Under the hood**

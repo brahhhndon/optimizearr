@@ -75,7 +75,12 @@ class Shapes(unittest.TestCase):
         self.assertEqual(ok(S.FMTKEEP_POST, {"instance": "radarr", "name": "x", "choice": "keep"}), "")
         self.assertEqual(ok(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}), "")   # Keep all
         self.assertTrue(ok(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "zero"}))
-        self.assertTrue(ok(S.FMTKEEP_POST, {"all": "recommended"}))
+        # Use the recommendations (the owner's answer of 2026-12-18): in place, the form names at most a library
+        self.assertEqual(ok(S.FMTKEEP_POST, {"all": "recommended"}), "")
+        self.assertEqual(ok(S.FMTKEEP_POST, {"all": "recommended", "instance": "radarr"}), "")
+        for bad in ({"all": "recommended", "name": "x"}, {"all": "recommended", "choice": "zero"},
+                    {"all": "recommended", "back": "/x"}, {"all": "everything"}):
+            self.assertTrue(ok(S.FMTKEEP_POST, bad), bad)
         # the typed Score override and Decision forms; Setup's focused card goes on to Run plan, so it stays a page
         self.assertEqual(ok("/changes/score", {"instance": "radarr", "key": "x", "value": "5"}), "")
         self.assertEqual(ok("/changes/decision", {"key": "require_x264_text", "enabled": "on"}), "")
@@ -190,7 +195,7 @@ class Routes(OX.Base):
                            ("/jobs/run", {"job": "run-all-nope"}), ("/jobs/run", {"job": "queue-clean"}),
                            (S.CTIER_POST, {"do": "add", "instance": "radarr", "key": "x"}),
                            (S.LEGACY_POST, {"instance": "radarr", "preset": "low", "back": "organize"}),
-                           (S.FMTKEEP_POST, {"all": "recommended"}),
+                           (S.FMTKEEP_POST, {"all": "recommended", "name": "x", "choice": "zero"}),
                            ("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"}),
                            ("/changes/move", {"group": "SEV"})):
             code, a = self.js(path, form)

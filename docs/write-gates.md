@@ -33,8 +33,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
-  The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (Safe commands,
-  below).
+  The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
+  season or one episode; Safe commands, below).
 
 ## Formats and profiles: plan → apply → verify
 
@@ -682,17 +682,27 @@ everywhere.
   redirects back to Settings → General. It changes only this browser's page layout; nothing is written to the config.
   Since 1.0.8 it is a field of the General card: that card's Save… takes `width` out of the config save and sets the
   same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
+- With script on, the header's **Full width** button sends the same POST in place and gets JSON instead of the
+  redirect. A read-only viewer may use it too (the owner's answer of 2026-12-18): it writes only that browser's own
+  cookie. Every other check still runs (same origin, safe mode, the script's shape, never a confirm).
 
 ### Theme switch (the header)
 
-- **The sun/moon button** in the header sets one cookie (`oa_theme`: `dark`, `light` or `auto`, HttpOnly,
-  SameSite=Strict, a year) through a same-origin POST to `/ui/theme` (`_theme_post`). Any other value is refused
-  (400) and sets nothing. It changes only this browser's theme; nothing is written to the config, and Settings →
-  General's theme stays the one for every browser without the cookie.
+- **The theme button** in the header sets one cookie (`oa_theme`: `dark`, `light` or `auto`, HttpOnly,
+  SameSite=Strict, a year) through a same-origin POST to `/ui/theme` (`_theme_post`). `theme=settings` clears the
+  cookie (Max-Age=0), so the browser follows Settings → General's theme again. Any other value is refused (400) and
+  sets nothing. It changes only this browser's theme; nothing is written to the config, and Settings → General's
+  theme stays the one for every browser without the cookie.
 - With script off it is a plain form: the answer redirects to `back`, a same-origin path `login_next` takes (else
-  Status). With script on it is in `JS_POSTS`; its shape (`script_form_refusal`) is one `theme` of the three, and it
-  answers JSON. A viewer gets no switch (viewer pages have no POST form) and the route refuses a viewer (403).
-- Undo: press it again (it goes dark → light → follow the browser → dark), or clear the cookie.
+  Status). The page builds `back` from its own path and query (`theme_back`), without a result's `msg`, `error` or
+  `note`; a query with a `..`, a slash or a control character in any value is dropped whole, and a page that isn't a
+  200 (a refusal, not found) comes back to Status. So a query a page refused never reappears in it. With script on
+  it is in `JS_POSTS`; its shape (`script_form_refusal`) is one `theme` of the four, and it answers JSON.
+- A read-only viewer keeps the switch (viewer pages keep only it and Log out) and the route takes a viewer
+  (`VIEWER_OWN_POSTS`, the owner's answer of 2026-12-18): it writes only that browser's own cookie. Every other check
+  still runs.
+- On a phone the button stays in the header (40 px, beside Help and Settings).
+- Undo: press it again (it goes dark → light → follow the browser → Settings' theme → dark).
 
 ## Jobs, Run now and webhooks
 
@@ -777,12 +787,14 @@ These may act on any library in the config, protect mode included, unless noted.
   can read; arrtool checks it as it checks `--guid` (one line, at most `SAFE_GUID_MAX`, no control characters).
   A Grab of a torrent the indexer reported with no seeders (the list's `seeds=0`) shows a confirm page first that
   says so; the write is the same Grab.
-- **Search now in place** (1.1.0, the owner's decision 8 of 2026-12-18): with the page script on, Search now of one
-  title is sent to `POST /act/search-now` instead of `/act`. Gate: `search_now_refusal` and `_script_shape_gate`
-  (only `do=search`, one library, one title id, no season, each field once, never `confirmed` or `understood`; only
-  the page script's request), then `/act`'s own `_act_post` and `Service.act`. Journal: arrtool's
-  `act --do=search`, as from `/act`. Undo: none, like any search; a download it starts shows on Queue. With script
-  off the button is the same `/act` form.
+- **Search now in place** (1.1.0, the owner's decision 8 of 2026-12-18, widened the same day): with the page
+  script on, Search now of one title, Search season N (one season of one series) and an episode's Search now (one
+  episode) are sent to `POST /act/search-now` instead of `/act`. Gate: `search_now_refusal` and `_script_shape_gate`
+  (only `do=search` with at most one `season` number, or `do=episode-search` with one `episode` id; one library, one
+  title id, each field once, never `confirmed` or `understood`; only the page script's request), then `/act`'s own
+  `_act_post` and `Service.act`. Journal: arrtool's `act --do=search` or `act --do=episode-search`, as from `/act`.
+  Undo: none, like any search; a download it starts shows on Queue. With script off the button is the same `/act`
+  form.
 - **episode search** and **episode releases** (`POST /command {"name": "EpisodeSearch", "episodeIds": [one id]}`,
   `GET /release?episodeId=`; the episode is checked to be the series' own).
 - **queue Grab now** (`POST /queue/grab/<id>` for one item the arr lists as `delay` or `pending`, checked to be the
@@ -2111,11 +2123,14 @@ starting app said it, and the arr may have applied the write.
     `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
     or config save, an import, a writer switch, a danger confirm, `/login` or `/logout`.
   - **The one app write: Search now** (`/act/search-now`, `SEARCH_NOW_POST`), approved by the owner on 2026-12-18
-    (decision 8). It takes only Search now of one title in one library: `do=search`, `instance`, `item` (one id),
-    `title` and `back`, each once (`search_now_refusal`); no season, episode, release or anything else. It answers
+    (decision 8). It takes only Search now of one title, one season or one episode in one library: `do=search`,
+    `instance`, `item` (one id), `title`, `back` and at most one `season` (a number); or `do=episode-search` with
+    the same and one `episode` id instead of a season; each field once (`search_now_refusal`); no release or anything
+    else. It answers
     only the page script (a request without `X-Optimizearr-Fetch: 1` gets a 404: a person's form and an API client
     use `/act`). After that it is `/act`'s own code (`Handler._act_post`): same origin, the login, a page password,
-    Report only, `Service.act_args`, `ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`, `act --do=search` as a subprocess and
+    Report only, `Service.act_args`, `ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`, `act --do=search` (or
+    `--do=episode-search`) as a subprocess and
     its journal. `JS_APP_WRITES` names it, and a test fails if any other `JS_POSTS` route reaches an app.
   - `_script_gate` in `_post`, right after the route check: a request `script_sent` says script sent (the
     `X-Optimizearr-Fetch` header, or `Sec-Fetch-Mode` other than `navigate`) gets a 403 on any route outside
@@ -2127,9 +2142,9 @@ starting app said it, and the arr may have applied the write.
     in-place shape (`script_form_refusal`): one To fix row's Hide or Show again, a review card's Hide or Setup's
     "No thanks" (not "No private trackers"), Hide selected for 30 days or for good, Run now of a `RUN_NOW` job or
     Run all and Check again (read-only checks only), Up, Down and Place (not add, change, remove or the preset), one
-    staged move, one format's choice or Keep all (not Use the recommendations), a Decision without Setup's "then
-    Run plan", Stage selected as Keep or Efficient, and Search now of one title. A field sent twice is refused, but on
-    the two bulk bars (their ticked rows). The form may be at most 8 KiB, or the bulk handler's own limit. Anything
+    staged move, one format's choice, Keep all or Use the recommendations, a Decision without Setup's "then
+    Run plan", Stage selected as Keep or Efficient, and Search now of one title, one season or one episode. A
+    field sent twice is refused, but on the two bulk bars (their ticked rows). The form may be at most 8 KiB, or the bulk handler's own limit. Anything
     else gets a 403 and nothing is done. The same function marks the forms the page script takes over (`data-inplace`, `inplace_forms`), so every
     other form on those routes stays a page load. A script's request gets JSON (`{"ok", "message" or "error"}`, and
     for Hide the same Undo the page offers), never a redirect; every gate, cap, re-check and journal is unchanged.

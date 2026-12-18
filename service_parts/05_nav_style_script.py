@@ -148,6 +148,8 @@ UI_ICONS = {
     "theme-light": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2"
                    "M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>",
     "theme-auto": "<circle cx='12' cy='12' r='8'/><path fill='#000' d='M12 4a8 8 0 0 1 0 16z'/>",
+    # no theme of its own: this browser follows Settings → General's (sliders, as a setting)
+    "theme-settings": "<path d='M4 7h9M17 7h3M4 17h3M11 17h9'/><circle cx='15' cy='7' r='2'/><circle cx='9' cy='17' r='2'/>",
 }
 NAV_ICON = {"/": "status", "/fix": "fix", "/queue": "queue", "/changes": "changes", "/apps": "fleet",
             "/indexers": "scorecard", "/report/weekly": "weekly", "/system/tasks": "tasks", "/system/logs": "logs",
@@ -2104,11 +2106,19 @@ THEME_COOKIE = "oa_theme"
 THEME_POST = "/ui/theme"
 _THEME_COOKIE_RX = re.compile(r"(?:^|;)\s*" + THEME_COOKIE + r"=(dark|light|auto)\s*(?:;|$)")
 _HTML_THEME_RX = re.compile(r"<html lang=en data-theme=(dark|light|auto)>")
-# the switch goes round: dark → light → follow the browser → dark
-THEME_NEXT = {"dark": "light", "light": "auto", "auto": "dark"}
-THEME_NOW_WORDS = {"dark": "dark", "light": "light", "auto": "follows your browser"}
-THEME_TO_WORDS = {"dark": "dark", "light": "light", "auto": "follow your browser"}
+# what the switch may be set to: one of the three themes, or "settings" (the owner's answer of 2026-12-18): clear the
+# cookie, so this browser follows Settings → General's theme again
+THEME_SETTINGS = "settings"
+THEME_CHOICES = UI_THEMES + (THEME_SETTINGS,)
+# the switch goes round: dark → light → follow the browser → Settings' theme → dark
+THEME_NEXT = {"dark": "light", "light": "auto", "auto": THEME_SETTINGS, THEME_SETTINGS: "dark"}
+THEME_NOW_WORDS = {"dark": "dark", "light": "light", "auto": "follows your browser", THEME_SETTINGS: "Settings' theme"}
+THEME_TO_WORDS = {"dark": "dark", "light": "light", "auto": "follow your browser", THEME_SETTINGS: "Settings' theme"}
 _THEME_BACK_DROP = frozenset({"msg", "error", "note"})     # a result shown once is not shown again after a switch
+# a query value the switch never carries back: a step up (..), a slash or backslash (a path inside a value, which no
+# page's own link puts there), a control character. A page that refused such a value shows it nowhere, so its
+# way back is its path alone
+_THEME_BACK_BAD_RX = re.compile(r"\.\.|[/\\\x00-\x1f\x7f]")
 
 
 def cookie_theme(cookie):
@@ -2118,29 +2128,38 @@ def cookie_theme(cookie):
 
 
 def theme_cookie(want, https=False):
-    """the theme cookie's Set-Cookie value for one of UI_THEMES (THEME_POST)"""
+    """the theme cookie's Set-Cookie value for one of THEME_CHOICES (THEME_POST): "settings" clears it"""
     secure = "; Secure" if https else ""
     # HttpOnly like the width cookie: the server reads it on each page; script never needs to
+    if want == THEME_SETTINGS:
+        return f"{THEME_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}"
     return f"{THEME_COOKIE}={want}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}"
 
 
-def theme_back(path, query=""):
+def theme_back(path, query="", ok=True):
     """the page the theme switch comes back to: this page's own path and query (a result's msg/error/note left out),
-    "/" for anything login_next wouldn't take"""
-    q = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(str(query or ""), keep_blank_values=True)
-                                if k not in _THEME_BACK_DROP])
+    "/" for anything login_next wouldn't take. ok: the page was a 200; any other answer (a refusal, not found) comes
+    back to Status, never to the address that was refused. A query with a value no page link carries
+    (_THEME_BACK_BAD_RX: "..", a slash, a control character) is dropped whole: the path alone"""
+    if not ok:
+        return "/"
+    pairs = urllib.parse.parse_qsl(str(query or ""), keep_blank_values=True)
+    if any(_THEME_BACK_BAD_RX.search(k) or _THEME_BACK_BAD_RX.search(v) for k, v in pairs):
+        pairs = []
+    q = urllib.parse.urlencode([(k, v) for k, v in pairs if k not in _THEME_BACK_DROP])
     return login_next(str(path or "/") + (f"?{q}" if q else "")) or "/"
 
 
-def theme_switch_html(theme, back="/"):
+def theme_switch_html(now, back="/"):
     """the header's theme switch: one form, one button, so it works with script off (a navigation that comes back to
-    back). Its icon (CSS, from <html data-theme>) is the theme shown now; pressing goes to the next one"""
-    theme = theme if theme in THEME_NEXT else "dark"
-    nxt = THEME_NEXT[theme]
-    words = f"Theme: {THEME_NOW_WORDS[theme]}. Switch to {THEME_TO_WORDS[nxt]} (this browser only)"
+    back). now: what this browser has chosen (dark, light, auto, or "settings": no cookie, Settings' theme). Its icon
+    (CSS, from the button's data-now) shows that; pressing goes to the next one"""
+    now = now if now in THEME_NEXT else THEME_SETTINGS
+    nxt = THEME_NEXT[now]
+    words = f"Theme: {THEME_NOW_WORDS[now]}. Switch to {THEME_TO_WORDS[nxt]} (this browser only)"
     return (f"<form class=thm method=post action='{THEME_POST}'><input type=hidden name=back "
-            f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} title='{_e(words)}' "
-            f"aria-label='{_e(words)}'></button></form>")
+            f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} data-now={now} "
+            f"title='{_e(words)}' aria-label='{_e(words)}'></button></form>")
 
 
 def page_prefs_html(body, cookie, report_only=False, back="/"):
@@ -2155,9 +2174,8 @@ def page_prefs_html(body, cookie, report_only=False, back="/"):
     if m and want and want != theme:
         body = body.replace(m.group(0), f"<html lang=en data-theme={want}>", 1)
         body = body.replace(THEME_COLOR[theme], THEME_COLOR[want], 1)
-        theme = want
     if THEME_SLOT in body:
-        body = body.replace(THEME_SLOT, theme_switch_html(theme, back), 1)
+        body = body.replace(THEME_SLOT, theme_switch_html(want or THEME_SETTINGS, back), 1)
     if report_only and "id=report-only-on" not in body:
         body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
     return body
