@@ -18080,8 +18080,10 @@ NAV = NAV_MAIN + tuple(x for _, links in NAV_MORE for x in links) + NAV_END
 NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, _ in tabs if u not in {x for x, _ in NAV}}
 # every page the sidebar reaches, its hubs' tabs included: the fixed list a Run now / toolbar back may name
 NAV_PAGES = frozenset({u.split("?", 1)[0] for u, _ in NAV} | {u.split("?", 1)[0] for u in NAV_HUB})
-# Settings' sidebar link goes to its landing tab (/settings?tab=…): its icon matches the prefix, like the header gear
-CSS = CSS.replace("ICONCSS", "".join(f"nav .links a[href{'^' if u == '/settings' else ''}='{u}']"
+# Settings' sidebar link goes to its landing tab (/settings?tab=…): its icon matches the prefix, like the header gear.
+# A link a badge points into a part of its page (/changes#staged, /system/tasks?show=failed, 1.0.10) keeps its icon
+CSS = CSS.replace("ICONCSS", "".join(f"nav .links a[href{'^' if u == '/settings' else ''}='{u}'],"
+                                     f"nav .links a[href^='{u}#'],nav .links a[href^='{u}?']"
                                      f"{{--ic:url(/ui/{nav_icon(u)}.svg)}}" for u, _ in NAV) +
                   "".join(f"nav summary.gp.gi-{i}{{--ic:url(/ui/{i}.svg)}}" for i in sorted(set(NAV_GROUP_ICON.values()))))
 
@@ -18609,9 +18611,9 @@ CSS += (
     "{width:310px}}"
     # 1.0.10 (32): a toolbar button with a wait under its word (Interactive Search's 1–2 min) gets room on each side
     # and grows to hold its second line, never pressed against the next button or its own edge
-    ".toolbar .tb form.tba>button:has(.wt){height:auto;min-height:60px;padding:9px 12px 7px;margin:0 4px}"
-    ".toolbar .tb form.tba>button:has(.wt) .wt{margin-top:2px}"
-    "@media (max-width:760px){.toolbar .tb form.tba>button:has(.wt){min-height:44px;padding:5px 8px 5px;margin:0 2px}}"
+    ".toolbar .tb form.tba>button:has(.wt){padding-left:12px;padding-right:12px;margin:0 4px;padding-top:6px}"
+    ".toolbar .tb form.tba>button:has(.wt) .wt{line-height:1;padding-bottom:2px}"
+    "@media (max-width:760px){.toolbar .tb form.tba>button:has(.wt){padding-left:8px;padding-right:8px;margin:0 2px}}"
     # small spacing: the bulk bar's text off its edge, one chevron gap, a command block off the next heading
     "form.bulk.stick{padding-left:12px;padding-right:12px}details.icard>summary::before{margin-right:0}"
     "details.cmd{margin-bottom:10px}"
