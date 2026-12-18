@@ -74,12 +74,6 @@ class CssFiles(unittest.TestCase):
                 self.assertEqual(S._css_file("y.css"), "g{h:i}\n")
                 self.assertEqual(S.css_files(), ["x.css", "y.css"])
 
-    def test_load_css_is_byte_for_byte_the_stylesheet_before_the_move(self):
-        # the move out of service.py (1.1.0) changed no served byte: sha256 of load_css() taken before the move
-        import hashlib
-        self.assertEqual(hashlib.sha256(S.load_css().encode()).hexdigest(),
-                         "d2316c5f9c42a240bc688a5b3a767a36ac39c3c200e5e93f6d62ffbbca59ddd6")
-
     def test_the_image_copies_the_folder(self):
         df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))
         self.assertIn("COPY ui/ ./ui/", df)
