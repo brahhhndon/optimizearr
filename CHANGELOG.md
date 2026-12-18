@@ -6,7 +6,8 @@ minor, and 2.0.0 is kept for a major update.
 ## Version 1.0.10 (2026-12-17)
 
 Easier-to-read pages on servers with many libraries, two fixes for names the page had defined twice, and one new
-switch that stops the upgrade search from looping on titles a search can't fix. No new write. Nothing turns itself on.
+switch that stops the upgrade search from looping on titles a search can't fix. One new write, only with that switch
+on: a season pack grab on Sonarr. Nothing turns itself on.
 
 **Upgrade search: skip titles a search can't fix**
 - **`sweep.skip_file_only`** (off by default; a tick on Settings → Schedule, in the upgrade search row). When it is on,
@@ -16,8 +17,15 @@ switch that stops the upgrade search from looping on titles a search can't fix. 
   is, says plainly when it is more than 7 days old, names every title it skips and why, and says when a library's
   list hit its 200-row cap. With no list it skips nothing and searches as before. Turned off, nothing is skipped
   from the next run.
-- On Sonarr a whole season is skipped when any episode in it is flagged. Title pages say why a title is held and
-  link to the setting. Removing or lowering the format that causes the penalty ends the loop for good.
+- **On Sonarr, pack first.** A season where only some of the episodes needing an upgrade are flagged is not skipped
+  whole: the sweep runs one interactive search for the season and grabs the best season pack Sonarr approves (and,
+  with `sweep_min_tier` set, one at that tier). With no such pack it searches only the unflagged episodes, by
+  episode; it never sends a season search for such a season, since Sonarr would grab the flagged episode again. The
+  grab is a new write with its own gate (`POST /release`, exactly the release it picked), journaled before it is sent
+  (the release's guid as a hash, since a guid can carry a passkey), counted in the sweep's caps and guards; undo:
+  none, like any grab (the arr's History and Blocklist). A season is skipped whole when every episode is flagged or a
+  flagged file can't be matched to its episodes, and says why. A preview lists these seasons but never runs the
+  interactive search. Title pages say why a title is held and link to the setting. Removing or lowering the format that causes the penalty ends the loop for good.
 
 **Easier to read**
 - **Config check failed** on Status and To fix shows one library a line (its name and "N changes not applied"), the
