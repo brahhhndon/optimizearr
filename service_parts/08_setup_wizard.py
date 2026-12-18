@@ -2826,6 +2826,14 @@ WIZ_MAP_FATES = {
 WIZ_MAP_ORDER = ("Renamed", "Replaced", "Deleted", "Held", "Kept")
 
 
+def wizard_map_libraries(cfg):
+    """the libraries the map page can say something about: in the saved config, a library (config_library) that
+    isn't Read only. Setup links the map only while there is one (decision 5)"""
+    insts = (cfg or {}).get("instances") if isinstance((cfg or {}).get("instances"), dict) else {}
+    return [n for n, c in insts.items() if isinstance(c, dict) and config_library(n, c)
+            and c.get("mode") not in (None, "protect")]
+
+
 def wiz_map_fate(f):
     """(word, sentence) for one ladder_map row; a fate this page doesn't know is shown as Kept, never guessed"""
     fate = f.get("fate") if isinstance(f, dict) else None
@@ -2888,8 +2896,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
     if plan_at:
         lead.append(f"<li class=mut>Plan made {_e(str(plan_at)[:16].replace('T', ' '))}.</li>")
     out = ["".join(lead) + "</ul>"]
-    managed = [n for n, c in insts.items() if isinstance(c, dict) and config_library(n, c)
-               and c.get("mode") not in (None, "protect")]
+    managed = wizard_map_libraries(cfg)
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
     if busy:
         out.append("<section class=info><h2>A plan is being made…</h2><p>This page reloads until it is ready."

@@ -3251,6 +3251,17 @@ def setup_hint_html(hint):
             f"<li>{settings_links_html(a)}</li><li>{settings_links_html(b)}</li></ul>")
 
 
+SETUP_MAP_WORDS = "See how your formats line up with the ladder"
+
+
+def setup_map_line(st):
+    """decision 5: one line under Setup's checklist linking the formats-and-ladder map (/wizard?map=1), only while
+    the map can say something (a saved library that isn't Read only). Not a step: never numbered or counted"""
+    if not (st or {}).get("ladder_map"):
+        return ""
+    return f"<p class=st-map><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
@@ -3333,6 +3344,7 @@ def render_setup(st):
         offer += wiz_staged_note(st.get("pending_changes"), back="/setup")   # said before the wizard's seven steps, not only on its last
     body = (head + warn + zone_note("Job times and dates") + offer +
             (f"<section><table class=setupt>{th}" + "".join(open_rows) + "</table></section>" if open_rows else "") +
+            setup_map_line(st) +
             # a finished checklist folds away under the all-clear above it (B30)
             (f"<section class=fold><details><summary><h2>{done} done"
              + (f", {n_na} not needed" if n_na else "") + f" ✓</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"

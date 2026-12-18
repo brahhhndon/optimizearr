@@ -12873,6 +12873,11 @@ class Service:
         }
         st["checklist"] = self.checklist(st)
         st["setup_na"] = self.setup_not_needed()
+        # decision 5: Setup links the formats-and-ladder map while a saved library isn't Read only (not a step)
+        try:
+            st["ladder_map"] = bool(wizard_map_libraries(self.cfg))
+        except Exception:
+            st["ladder_map"] = False
         # the sidebar's Setup badge reads this (nav_state runs on every page and can't build the checklist itself)
         counted = setup_counted(st["checklist"], st["setup_na"])                # as Setup counts them
         self._setup_progress = (sum(1 for x in counted if x[1]), len(counted))
