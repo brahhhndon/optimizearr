@@ -89,9 +89,10 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
             if miss:
                 fails.append(f"{name}: x264 Tier 2 lacks {miss[:5]}{'...' if len(miss) > 5 else ''}")
         # no x264-family format may match an x265 title
-        fam = [c for c in cfs if c["name"].startswith(("x264 Tier", "Large x264", "x264 Bluray", "x264 kept"))]
+        fam = [c for c in cfs if c["name"].startswith(("x264 Tier", "Large x264", "x264 Bluray", "x264 kept",
+                                                          "x264 WEB-DL"))]
         for t in ("Movie.2020.1080p.BluRay.x265-FLUX", "Movie 2020 (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]",
-                  "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb"):
+                  "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-RANDOW"):
             hit = evaluate(fam, t, app, size_gib=9, group=_parse_ctx(t)["group"] or "QxR")
             if hit:
                 fails.append(f"{name}: x264 formats {sorted(hit)} match the x265 title '{t}'")
@@ -363,6 +364,10 @@ def x264_size_invariants(model, name, R, eff, step):
                 any(lims[k][0] >= lims[k][1] for k in ("small", "sweet", "big", "lift")):
             fails.append(f"{name}: x264_size bands {[lims[k] for k in ('small', 'sweet', 'big')]} must ascend "
                          "without overlapping")
+        # 1.1.0: the WEB-DL lift and the season-pack band are ranges too: one that ends where it starts never matches
+        for k in ("web_lift", "pack"):
+            if k in lims and not lims[k][0] < lims[k][1]:
+                fails.append(f"{name}: x264_size {k} {lims[k]} must end above where it starts")
         if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
             fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
                          "sweet spot must score more than the bands beside it")

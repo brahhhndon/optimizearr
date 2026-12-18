@@ -803,7 +803,21 @@ def lo_large_candidate(model, app, f, h):
     lim, size = model.d["large264"][app], f.get("size") or 0
     if not h or not (lim["min"] * 1024 ** 3 < size <= lim["max"] * 1024 ** 3):
         return False
+    if in_bluray_lift(model, app, f):
+        return False
     return size / 1e9 / h < model.d["lo_gbh"]
+
+
+def in_bluray_lift(model, app, f):
+    """a Bluray file whose size is inside the unknown-group Bluray lift (x264_size lift, the arr's min < size <= max):
+    labeled LEGACY264LO it would score under its own release (the lift beats the label by more than the upgrade step),
+    so the arr would grab the same release again and the next run would label it again. relabel-lo leaves it alone.
+    The WEB-DL lift needs no such skip: the file keeps its service tag"""
+    lift = ((model.d.get("x264_size") or {}).get(app) or {}).get("lift")
+    if file_source(f) != "bluray" or not lift:
+        return False
+    gib = (f.get("size") or 0) / 1024 ** 3
+    return lift[0] < gib <= lift[1]
 
 
 def cmd_relabel_lo(model, args):
@@ -831,12 +845,14 @@ def cmd_relabel_lo(model, args):
                 if args.apply:
                     write_label(cli, app, journal, n, f, "LEGACY264LO", "LEGACY264")
             elif lo_large_candidate(model, app, f, h):
+                # past the cap a candidate is counted without asking the arr how it scores (no read per file): the
+                # count is an upper bound, and the next run checks each one
+                if sum(big.values()) >= cap:
+                    waiting += 1
+                    continue
                 # 1.1.0 (22B twin): only a file the arr itself scores Large x264 (other group)
                 scored = cli.get(f"{ep}/{f['id']}") or {}
                 if LARGE_OTHER_CF not in {c.get("name") for c in scored.get("customFormats") or []}:
-                    continue
-                if sum(big.values()) >= cap:
-                    waiting += 1
                     continue
                 big[it["title"]] += 1
                 if args.apply:
@@ -847,7 +863,7 @@ def cmd_relabel_lo(model, args):
         print(f"  {n}: {sum(big.values())} x264 files scoring Large x264 by size but under {model.d['lo_gbh']} GB/h "
               f"in {len(big)} titles {'relabeled' if args.apply else '(dry run)'} (at most {cap} a run)")
         if waiting:
-            print(f"  {n}: {waiting} more wait past the cap of {cap}: run relabel-lo again for them")
+            print(f"  {n}: up to {waiting} more wait past the cap of {cap}: run relabel-lo again for them")
     print(f"{total} file(s); journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
 

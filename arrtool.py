@@ -104,18 +104,42 @@ def now():
 # arrtool.X would miss their calls). A part's compiled .pyc is used as an imported module's is; the image compiles
 # them at build time. gates.py holds the write gates (the arr client, Report only, the journal), the version gate and
 # protect mode's refusals. PARTS_SHA256 is the sha of the parts' text, so arrtool.py's own sha (tool_info, a plan's
-# fingerprint, the page's "Optimizearr was updated") changes whenever a part does: tests/test_arrtool_parts.py checks
-# it and prints the new value.
+# fingerprint, the page's "Optimizearr was updated") changes whenever a part does: _load_parts refuses to run parts
+# that don't match it, and tests/test_arrtool_parts.py prints the new value.
 PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "d3436c8bcaa90039a1b003529ceba5de83b56abe49118fb643b1fb44212c6be7"
+PARTS_SHA256 = "ec3c8b7ad034527d28be62ced420627c35f3979e68a64005880c6f7558ccbf29"
+
+
+def parts_sha256():
+    """the sha of the parts' text, in PARTS order (what PARTS_SHA256 must be)"""
+    h = hashlib.sha256()
+    for path in PART_FILES:
+        with open(path, "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()
+
+
+PARTS_MISMATCH = ("Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py (a part was changed "
+                  "or copied without the rest).\nInstall the whole release again (every file, the same version).\n"
+                  "Developers: after editing a part, set PARTS_SHA256 = \"{sha}\" in arrtool.py.")
 
 
 def _load_parts():
+    """fail closed: a part that isn't the one PARTS_SHA256 names never runs (arrtool.py's own sha, which the plan's
+    fingerprint, the verify stamp and the page's "was updated" notice read, then covers every part). The text is read
+    to hash it; the code still comes from a part's .pyc when it is current"""
     import importlib.machinery
+    sha = parts_sha256()
+    if sha != PARTS_SHA256:
+        msg = PARTS_MISMATCH.format(sha=sha)
+        if __name__ == "__main__":
+            print(msg, file=sys.stderr)
+            sys.exit(3)
+        raise ImportError(msg)
     for path in PART_FILES:
         name = "arrtool_parts." + os.path.basename(path)[:-3]
         exec(importlib.machinery.SourceFileLoader(name, path).get_code(name), globals())

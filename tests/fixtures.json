@@ -232,7 +232,10 @@
   {"t": "Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 8}, "score": 10},
   {"t": "Movie.2019.1080p.WEBRip.x264-RANDOW", "not": ["x264 WEB-DL (other group, release)", "x264 Bluray (other group, release)"], "ctx": {"size_gib": 8}, "score": 0},
   {"t": "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX", "must": ["x264 Tier 1"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 9}, "score": 1870},
-  {"t": "Movie (2019) [WEBDL-1080p][EAC3 5.1][x264]-RANDOW.mkv", "file": true, "must": ["File on disk", "Large x264 (other group)"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 8}}
+  {"t": "Movie (2019) [WEBDL-1080p][EAC3 5.1][x264]-RANDOW.mkv", "file": true, "must": ["File on disk", "Large x264 (other group)"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 8}},
+  {"t": "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 7}, "score": 70},
+  {"t": "Movie.2019.1080p.BluRay.x264-RANDOLONG", "must": ["x264 Bluray (other group, release)"], "ctx": {"size_gib": 7.5}, "score": 1305},
+  {"t": "Movie (2019) [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 7.5}, "score": 1125}
  ],
  "sonarr": [
   {"t": "Show.S01E01.1080p.WEB.x265-Prof", "must": ["x265 Prof"]},
@@ -315,7 +318,14 @@
   {"t": "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "must": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 3.1}, "score": 1070},
   {"t": "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 12.5}, "score": 70},
   {"t": "Show.S01E01.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 5}, "score": 10},
-  {"t": "Show.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 30}}
+  {"t": "Show.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 30}},
+  {"t": "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 3}, "score": 70},
+  {"t": "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "must": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 12}, "score": 1070},
+  {"t": "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES", "must": ["Season pack (prefer)"], "not": ["x264 Bluray season pack"], "ctx": {"size_gib": 15}, "score": 1885},
+  {"t": "Show - S01E01 - Pilot [WEBDL-1080p][EAC3 5.1][h264]-RANDOW.mkv", "file": true, "must": ["File on disk", "Large x264 (other group)"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 5}, "score": 2460},
+  {"t": "Show.S01E01-02.1080p.BluRay.DD5.1.x264-KNiVES", "not": ["x264 Bluray size: too big", "x264 Bluray size: a bit big"], "ctx": {"size_gib": 11}, "score": 1835},
+  {"t": "Show.S01E01.1080p.BluRay.x264-RANDOLONG", "must": ["x264 Bluray (other group, release)"], "ctx": {"size_gib": 4}, "score": 1365},
+  {"t": "Show - S01E01 - Pilot [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 4}, "score": 1125}
  ]
 ,
  "packs": {

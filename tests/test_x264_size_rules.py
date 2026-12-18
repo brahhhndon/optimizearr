@@ -280,12 +280,31 @@ class Scoring110(unittest.TestCase):
         for app, key, bad, why in (("radarr", "web_lift", [6.5, 1000], "web_lift"),
                                    ("sonarr", "web_lift", [2.9, 12], "web_lift"),
                                    ("radarr", "too_big", [19, 1000], "too_big"),
-                                   ("sonarr", "pack", [8, 10000], "pack floor")):
+                                   ("sonarr", "pack", [8, 10000], "pack floor"),
+                                   # code review 1.1.0 (arrtool 6): a range that ends where it starts never matches
+                                   ("sonarr", "web_lift", [12, 3], "web_lift [12, 3] must end above"),
+                                   ("radarr", "web_lift", [8, 8], "web_lift [8, 8] must end above"),
+                                   ("sonarr", "pack", [15, 15], "pack [15, 15] must end above")):
             m = model()
             m.d = copy.deepcopy(m.d)
             m.d["x264_size"][app][key] = bad
             got = T.tiered_score_invariants(m, app, T.Builder(m, app).build())
             self.assertTrue(any(why in x for x in got), (app, key, got))
+
+
+class X265Family(unittest.TestCase):
+    def test_the_web_dl_lift_is_in_the_x264_family_check(self):
+        """code review 1.1.0 (arrtool 5): "no x264-family format matches an x265 title" covers the WEB-DL lift: the
+        format as built passes, and the same format without its codec conditions ("Not x265" and "x264") fails
+        the check"""
+        for app in ("radarr", "sonarr"):
+            cfs = copy.deepcopy(list(R[app]["cfs"].values()))
+            msg = lambda fails: [f for f in fails if "match the x265 title" in f]
+            self.assertEqual(msg(T.invariants(M, app, R[app], cfs, [])), [], app)
+            web = next(c for c in cfs if c["name"] == T.X264_WEB_LIFT_CF)
+            web["specifications"] = [sp for sp in web["specifications"] if sp["name"] not in ("Not x265", "x264")]
+            got = msg(T.invariants(M, app, R[app], cfs, []))
+            self.assertTrue(any(T.X264_WEB_LIFT_CF in f for f in got), (app, got))
 
 
 class PageWords(unittest.TestCase):

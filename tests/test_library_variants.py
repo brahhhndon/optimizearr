@@ -219,6 +219,45 @@ class HighBitrateX264(RV.Base):
         rc, out = self.run_cmd(T.cmd_undo_labels, journal=js[-1], apply=True)
         self.assertEqual(next(f for f in self.radarr.files if f["id"] == 130)["releaseGroup"], "RANDOLONG")
 
+    def test_lo_twin_skips_a_bluray_file_inside_the_lift(self):
+        """code review 1.1.0 (arrtool 2): an unknown-group Bluray file inside the Bluray lift range (Radarr over 7 GiB),
+        labeled LEGACY264LO, would score 1125 while its own release scores 1305 (tests/fixtures.json): the arr would
+        grab it again and the next run label it again. relabel-lo leaves it alone. A WEB-DL file of the same size
+        keeps its service tag (no such loop), and a Bluray file under the lift is still labeled"""
+        self.add_movie(60, "Long Cut", 270, 7.5 * 1024 ** 3, "RANDOLIFT", "4:30:00")      # 7.5 GiB, 1.79 GB/h
+        self.add_movie(61, "Long Web", 270, 7.5 * 1024 ** 3, "RANDOWEB", "4:30:00")
+        f61 = next(f for f in self.radarr.files if f["id"] == 161)
+        f61["quality"] = {"quality": {"name": "WEBDL-1080p", "source": "webdl", "resolution": 1080, "modifier": "none"}}
+        f61["relativePath"] = "Long Web (2014) [WEBDL-1080p][DTS][x264]-RANDOWEB.mkv"
+        self.add_movie(62, "Under Lift", 240, 6.5 * 1024 ** 3, "RANDOUNDER", "4:00:00")   # 6.5 GiB: under 7
+        for f in self.radarr.files:
+            if f["id"] in (160, 162):
+                f["quality"]["quality"]["source"] = "bluray"
+        self.assertTrue(T.in_bluray_lift(self.model, "radarr", next(f for f in self.radarr.files if f["id"] == 160)))
+        self.assertFalse(T.in_bluray_lift(self.model, "radarr", f61))
+        self.assertFalse(T.in_bluray_lift(self.model, "radarr", next(f for f in self.radarr.files if f["id"] == 162)))
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        grp = {f["id"]: f["releaseGroup"] for f in self.radarr.files}
+        self.assertEqual((grp[160], grp[161], grp[162]), ("RANDOLIFT", "LEGACY264LO", "LEGACY264LO"))
+
+    def test_lo_twin_reads_no_candidate_past_the_cap(self):
+        """code review 1.1.0 (arrtool 8): past the cap a candidate is counted without reading its scored record"""
+        self.model.c["instances"][RADARR]["lo_label_cap"] = 2
+        self.starved(5)
+        reads = []
+        real = self.radarr.get
+
+        def get(path):
+            if path.startswith("/moviefile/"):
+                reads.append(path)
+            return real(path)
+        self.radarr.get = get
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(reads), 2, reads)
+        self.assertIn("radarr: up to 3 more wait past the cap of 2", out)
+
     def starved(self, k, start=40):
         for i in range(k):
             self.add_movie(start + i, f"Starved {i:03d}", 240, 7.0e9, f"RANDO{i:03d}", "4:00:00")
@@ -234,11 +273,11 @@ class HighBitrateX264(RV.Base):
         rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
         self.assertIn("radarr: 50 x264 files scoring Large x264 by size but under 2.0 GB/h in 50 titles (dry run) "
                       "(at most 50 a run)", out)
-        self.assertIn("radarr: 3 more wait past the cap of 50: run relabel-lo again for them", out)
+        self.assertIn("radarr: up to 3 more wait past the cap of 50: run relabel-lo again for them", out)
         rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.lo_labeled()), 50)
-        self.assertIn("radarr: 3 more wait past the cap of 50", out)
+        self.assertIn("radarr: up to 3 more wait past the cap of 50", out)
         rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)          # the next run takes the rest
         self.assertEqual(len(self.lo_labeled()), 53)
         self.assertNotIn("more wait past the cap", out)
@@ -249,7 +288,7 @@ class HighBitrateX264(RV.Base):
         rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.lo_labeled()), 2)
-        self.assertIn("radarr: 3 more wait past the cap of 2", out)
+        self.assertIn("radarr: up to 3 more wait past the cap of 2", out)
 
     def test_lo_label_cap_bad_values_refused(self):
         for bad in (0, -1, 501, 2.5, "50", True):
