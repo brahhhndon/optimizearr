@@ -154,6 +154,43 @@ class DeployTests(unittest.TestCase):
         for name, body in jobs:
             self.assertIn("timeout-minutes:", body, name)       # never GitHub's 6-hour default
 
+    def test_ci_runs_the_suite_with_the_state_database_on_too(self):
+        # an owner's container reads the state database first (statedb.py: on by default); the suite runs with it off
+        # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one 3.12 leg says 1
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        test_job = wf.split("\n  test:\n")[1].split("\n  js:\n")[0]
+        self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0"]\n', test_job)
+        self.assertIn('include:\n          - python: "3.12"\n            statedb: "1"\n', test_job)
+        self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
+        self.assertIn("timeout-minutes: 45", test_job)                  # per leg: each matrix entry is its own job
+        self.assertIn("python3 -m unittest discover -s tests", test_job)
+        self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0'", test_job)    # ruff once
+        self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
+
+    def test_image_check_starts_the_built_image(self):
+        # a module the Dockerfile doesn't copy passes every test (they run from the tree): the PR check runs the image
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        job = wf.split("\n  image-check:\n")[1].split("\n  helm:\n")[0]
+        self.assertIn("load: true", job)
+        self.assertIn("tags: optimizearr:check", job)
+        runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
+        self.assertEqual(len(runs), 3, runs)
+        for ln in runs:
+            self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
+            self.assertNotIn(" -e ", ln)
+            self.assertNotIn("-v ", ln)
+        self.assertIn("import service, arrtool, arrtool_main, cfcache, statedb;", runs[0])
+        self.assertIn("service.page(", runs[0])
+        self.assertTrue(runs[1].endswith("/app/arrtool_main.py --help > /dev/null"))
+        self.assertTrue(runs[2].endswith("/app/service.py --help > /dev/null"))
+        # every top-level module the image ships is imported there
+        df = read(ROOT, "Dockerfile")
+        copy = next(ln for ln in df.splitlines() if ln.startswith("COPY arrtool.py"))
+        mods = {f[:-3] for f in copy.split()[1:-1] if f.endswith(".py")}
+        self.assertTrue(mods)
+        imported = set(runs[0].split("import ", 1)[1].split(";", 1)[0].replace(" ", "").split(","))
+        self.assertEqual(mods - imported, set(), "a module the image ships that the smoke step doesn't import")
+
     def test_old_chart_names_can_be_kept(self):
         helpers = read(CHART, "templates", "_helpers.tpl")
         self.assertIn(".Values.nameOverride", helpers)
