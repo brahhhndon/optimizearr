@@ -8915,6 +8915,10 @@ class Service:
                      # 1.1.0 (backlog 29): the room for the owner's own formats, as the plan worked it out
                      "own_room": inst["ops"].get("own_room") if isinstance(inst["ops"].get("own_room"), dict)
                      else None,
+                     # 1.1.0 (backlog 34): the setup wizard's map of the library's own formats, and the rollout
+                     "map": inst["ops"].get("ladder_map") if isinstance(inst["ops"].get("ladder_map"), dict) else None,
+                     "rollout": inst["ops"].get("rollout") if isinstance(inst["ops"].get("rollout"), dict) else None,
+                     "pack": inst["ops"].get("pack"),
                      "notes": [str(x) for x in inst["ops"].get("notes") or [] if isinstance(x, (str, int, float))]}
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
@@ -32370,6 +32374,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                 else "nothing to change")
         out.append(f"<section><h2>Next: review the plan on Changes</h2><p>The plan is ready: {_e(what)}. Read it and "
                    "its Estimate on Changes. Nothing changes until you press Apply there.</p>"
+                   f"<p><a href='{WIZARD_MAP_PATH}'>See how your formats line up with the ladder →</a></p>"
                    "<p><a class=btn href='/changes#plan'>Read the plan →</a></p></section>")
     else:
         out.append("<section class=warn><h2>Next: the plan</h2><p>The plan stopped before it was ready: Changes shows "
@@ -32428,6 +32433,191 @@ def wizard_verify_section(st, state):
     return ("<section class=warn id=wiz-verify><h2>The config check didn't pass yet</h2><p>That is usual before the "
             "plan is applied: after Apply on Changes it runs again by itself, and every night. The upgrade search "
             "waits until it passes. <a href='/system/logs?job=verify'>Config check log</a></p></section>", False)
+
+# ---- the setup wizard's map: the formats a library already has and what the plan does with each (backlog 34).
+# Read-only: it reads the plan file the Changes page reads (arrtool's ladder_map), and links to the controls that
+# already exist (Keep mine separate, Keep it scored, Move a group, Score override). No form, no write.
+WIZARD_MAP_PATH = "/wizard?map=1"
+# a format's fate (arrtool.ladder_map) -> (the column's word, the sentence)
+WIZ_MAP_FATES = {
+    "renamed": ("Renamed", "Becomes the ladder's {to}. The ladder's conditions and scores replace yours."),
+    "replaced": ("Replaced", "The ladder's format of this name. The plan rewrites it to the ladder's version."),
+    "ladder": ("Kept", "Already the ladder's. No change."),
+    "fixed": ("Kept", "Kept, with one fix: {why}."),
+    "deleted": ("Deleted", "Deleted: {why}."),
+    "held_delete": ("Held", "Would be deleted, but deleting unused formats is off. It stays."),
+    "held_shape": ("Held", "Stays: its conditions don't look like this tool's old format of that name."),
+    "kept_choice": ("Kept", "Kept as it is, as you chose."),
+    "zeroed": ("Kept", "Stays, scored 0 in the scored profiles, as you chose."),
+    "kept_scored": ("Kept", "Stays and still scores. Its points add to the ladder's."),
+    "kept": ("Kept", "Stays as it is. It scores nothing."),
+}
+WIZ_MAP_ORDER = ("Renamed", "Replaced", "Deleted", "Held", "Kept")
+
+
+def wiz_map_fate(f):
+    """(word, sentence) for one ladder_map row; a fate this page doesn't know is shown as Kept, never guessed"""
+    fate = f.get("fate") if isinstance(f, dict) else None
+    word, t = WIZ_MAP_FATES.get(fate) or ("Kept", "Stays as it is.")
+    why = str(f.get("why") or "").strip().rstrip(".") if isinstance(f, dict) else ""
+    m = re.match(r"superseded by '(.+)'\Z", why)
+    if m:
+        why = f"the ladder's {m.group(1)} replaces it"
+    if fate == "fixed" and not why:
+        t = "Kept, with a fix to its conditions."
+    if fate == "replaced" and why:
+        t = f"The ladder's format of this name. The plan changes it: {why}."
+    if fate == "deleted" and not why:
+        t = "Deleted."
+    return word, t.format(to=str((f or {}).get("to") or "the ladder's format"), why=why)
+
+
+def wiz_map_scores(scores):
+    """a format's scores as lines: "HD-1080p: 100 → 0", "not scored" when it has none"""
+    out = []
+    for x in scores or ():
+        if not (isinstance(x, list) and len(x) == 3 and isinstance(x[1], int)):
+            continue
+        after = "deleted" if x[2] is None else (fmt_n(x[2]) if isinstance(x[2], int) else "?")
+        out.append(f"{x[0]}: {fmt_n(x[1])}" + ("" if x[2] == x[1] else f" → {after}"))
+    return out or ["not scored"]
+
+
+def wiz_map_rollout(ro, file_only):
+    """the 1.0.9 two-round rollout for one library, one fact a line ([] when it isn't in a round)"""
+    ro = ro if isinstance(ro, dict) else {}
+    later = "round 2" if ro.get("held") else "this plan"
+    lines = []
+    if ro.get("stage") == "P0":
+        lines = ["This plan is round 1 of 2.",
+                 f"Round 1 adds only {arrtool.FILE_MARKER_CF} (0 points). It marks files on disk.",
+                 "Apply it, then run plan again.",
+                 "Round 2 makes the changes listed here."]
+    elif ro.get("stage") == "P1" and ro.get("held"):
+        lines = ["Round 1 is applied.",
+                 "Round 2 waits: run plan again on Changes. The plan checks the file marker first.",
+                 "Round 2 makes the changes listed here."]
+    elif ro.get("stage") == "P1":
+        lines = ["This plan is round 2 of 2. The file marker was checked on your library."]
+    if file_only:
+        lines.append(f"File-only formats score files on disk, never a release. {later.capitalize()} adds them.")
+    return lines
+
+
+def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=False):
+    """/wizard?map=1: per library, the formats it already has and what the plan does with each (kept, replaced,
+    renamed, deleted, held), what the ladder adds (with the file-only formats of the 1.0.9 rollout's round 2), and
+    which profiles get Upgrades Allowed turned on. Then where to change it: links to the existing controls only"""
+    insts = (cfg or {}).get("instances") if isinstance((cfg or {}).get("instances"), dict) else {}
+    lead = ["<ul class=wwords>", "<li>What the plan would do with the formats your libraries already have.</li>",
+            "<li>Nothing has changed yet: the plan only reads.</li>",
+            "<li>Nothing is sent until you press Apply on Changes.</li>"]
+    if applied:
+        lead.append("<li>A plan was applied before. This shows the newest plan.</li>")
+    if plan_at:
+        lead.append(f"<li class=mut>Plan made {_e(str(plan_at)[:16].replace('T', ' '))}.</li>")
+    out = ["".join(lead) + "</ul>"]
+    managed = [n for n, c in insts.items() if isinstance(c, dict) and config_library(n, c)
+               and c.get("mode") not in (None, "protect")]
+    libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
+    if busy:
+        out.append("<section class=info><h2>A plan is being made…</h2><p>This page reloads until it is ready."
+                   "</p></section>")
+    elif not managed:
+        out.append("<section class=warn><h2>Nothing is managed yet</h2><ul class=wwords>"
+                   "<li>Every library is Read only, so the plan changes no format.</li>"
+                   "<li>Make one library Managed on <a href='/wizard?step=3'>wizard step 3</a>.</li>"
+                   "<li>Name its quality profile on <a href='/wizard?step=4'>step 4</a>.</li></ul></section>")
+    elif plan_rc not in (None, 0) or (pd or {}).get("error"):
+        out.append("<section class=warn><h2>The plan didn't finish</h2><p>Changes shows why, with Run plan to try "
+                   "again.</p><p><a class=btn href='/changes#plan'>Open Changes →</a></p></section>")
+    elif not libs:
+        out.append("<section><h2>No plan yet</h2><p>Run plan on Changes. It only reads.</p>"
+                   "<p><a class=btn href='/changes#plan'>Open Changes →</a></p></section>")
+    shown = 0
+    for lib in libs if not busy else ():
+        n = str(lib.get("instance"))
+        if lib.get("mode") == "protect":
+            continue
+        c = insts.get(n) if isinstance(insts.get(n), dict) else {}
+        head = (f"<section id='map-{_e(fmt_slug(n))}'><h2>{_e(n)} <span class=mut>"
+                f"{_e(mode_words(lib.get('mode'), c.get('ladder'), lib.get('pack')))}</span></h2>")
+        m = lib.get("map")
+        if not isinstance(m, dict):
+            out.append(head + "<p>This plan was made before this page could read it. Run plan again on "
+                       "<a href='/changes#plan'>Changes</a>.</p></section>")
+            shown += 1
+            continue
+        shown += 1
+        fmts = [f for f in m.get("formats") or [] if isinstance(f, dict) and f.get("name")]
+        file_only = [str(x) for x in m.get("file_only") or []]
+        added = [str(x) for x in m.get("added") or [] if str(x) not in file_only]
+        sec = [head]
+        ro = wiz_map_rollout(lib.get("rollout"), file_only)
+        if ro:
+            sec.append("<ul class=wwords>" + "".join(f"<li>{_e(t)}</li>" for t in ro) + "</ul>")
+        words = [(f, *wiz_map_fate(f)) for f in fmts]
+        counts = collections.Counter(w for _f, w, _t in words)
+        if fmts:
+            sec.append("<h3>Your formats</h3><ul class=wwords>" + "".join(
+                f"<li>{_e(plural(counts[w], 'format'))}: {_e(w.lower())}</li>" for w in WIZ_MAP_ORDER if counts[w])
+                + (f"<li class=mut>{_e(plural(_int(m.get('more')), 'more format'))} not listed.</li>"
+                   if _int(m.get("more")) else "") + "</ul>")
+            rows = []
+            for w in WIZ_MAP_ORDER:
+                for f, fw, t in words:
+                    if fw != w:
+                        continue
+                    name = str(f["name"])
+                    fate = f.get("fate")
+                    if fate in ("renamed", "deleted"):
+                        ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Keep mine separate on Changes</a>"
+                              if fmt_anchor(pd, n, name) != "formats" else "")
+                    elif fate == "kept_scored":
+                        ch = f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}'>Keep it scored, or stop scoring it</a>"
+                    elif fate == "held_delete":
+                        ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
+                    else:
+                        ch = ""
+                    rows.append(f"<tr><td>{_e(name)}</td><td>" + "<br>".join(_e(x) for x in wiz_map_scores(
+                        f.get("scores"))) + f"</td><td><b>{_e(fw)}</b><br>{_e(t)}</td><td>{ch}</td></tr>")
+            sec.append("<table class=wmap><tr><th>Format</th><th>Score now → after</th><th>What the plan does</th>"
+                       "<th>Change it</th></tr>" + "".join(rows) + "</table>")
+        else:
+            sec.append("<p>This library has no formats of its own yet.</p>")
+        if added:
+            sec.append(f"<h3>The ladder adds {_e(plural(len(added), 'format'))}</h3><ul class=wwords>"
+                       + "".join(f"<li>{_e(x)}</li>" for x in added[:60])
+                       + (f"<li class=mut>and {len(added) - 60} more</li>" if len(added) > 60 else "") + "</ul>")
+        ro_ = lib.get("rollout") if isinstance(lib.get("rollout"), dict) else {}
+        # round 1 adds the marker alone (said in the lines above); the rest of the file-only formats wait for round 2
+        fo = [x for x in file_only if not (ro_.get("held") and x == arrtool.FILE_MARKER_CF)]
+        if fo:
+            sec.append(f"<h3>File-only formats {'round 2 adds' if ro_.get('held') else 'it adds'} ({len(fo)})</h3>"
+                       "<ul class=wwords>" + "".join(f"<li>{_e(x)}</li>" for x in fo) + "</ul>")
+        up = [str(x) for x in m.get("upgrades_on") or []]
+        if up:
+            sec.append("<h3>Upgrades Allowed turned on</h3><ul class=wwords>"
+                       + "".join(f"<li>{_e(x)}</li>" for x in up)
+                       + "<li class=mut>A profile with it off is never searched for upgrades.</li></ul>")
+        out.append("".join(sec) + "</section>")
+    ro_libs = [str(x.get("instance")) for x in libs if x.get("mode") == "protect"]
+    if ro_libs and not busy:
+        out.append("<p class=mut>Read only, so not planned: " + _e(", ".join(ro_libs[:10])) + ".</p>")
+    if shown:
+        out.append("<section id=map-change><h2>Change it before Apply</h2><ul class=wwords>"
+                   "<li>Keep one of your formats: Keep mine separate on <a href='/changes#own-formats'>Changes</a>."
+                   "</li><li>Keep a format you didn't build scored, or stop scoring it: "
+                   "<a href='/changes#formats'>Changes</a>.</li>"
+                   "<li>Move a release group to another rank: try it on <a href='/what-if'>What if</a>, then Move a "
+                   "group on <a href='/changes#add'>Changes</a>.</li>"
+                   "<li>Change one format's score: Score override on <a href='/changes#add'>Changes</a>.</li>"
+                   "<li>Then run plan again on Changes. This page shows the new plan.</li></ul>"
+                   "<p><a class=btn href='/changes#plan'>Read the plan on Changes →</a></p></section>")
+    out.append("<p><a href='/wizard?done=1'>← Back to the wizard's summary</a></p>")
+    return page("Setup wizard", "".join(out), refresh=10 if busy else False,
+                h1="Setup wizard: your formats and the ladder", current="/wizard")
+
 
 LOG_EXTRA = ("sweep", "service", "plan", "apply", "page-write", "cfcache")
 LOG_LINES = 400
@@ -64358,6 +64548,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc = self.service
             svc.reload_if_changed()                     # its rows and key slots read the file as it is now
             state, draft = svc.wizard_current()
+            if q.get("map") == "1":
+                pr = svc.plan_result if isinstance(svc.plan_result, dict) else {}
+                pbusy = "plan" in svc.queue or svc.running == "plan"
+                try:
+                    pd = svc.plan_details() if pr and not pbusy else None
+                except Exception:                        # noqa: BLE001  an odd plan file: the page says so
+                    pd = {"error": "cannot read the plan file", "libraries": []}
+                applied = os.path.exists(os.path.join(svc.state_dir, "verified.json")) or \
+                    bool((svc.apply_result or {}).get("at"))
+                return self._send(200, render_wizard_map(pd, svc.cfg or {}, pbusy, pr.get("at"),
+                                                         pr.get("rc") if pr else None, applied),
+                                  "text/html; charset=utf-8")
             if q.get("done") == "1":
                 managed = [n for n, c in ((svc.cfg or {}).get("instances") or {}).items()
                            if isinstance(c, dict) and c.get("mode") not in (None, "protect")]

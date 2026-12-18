@@ -4735,6 +4735,63 @@ def rollout_gate(model, name, cli, app, live, say=print):
     return check
 
 
+LADDER_MAP_MAX = 300      # formats a library's ladder map lists at most (the rest are counted)
+
+
+def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed, zero):
+    """what the plan does with each format the library already has, read-only (the setup wizard's map step): for
+    each live format its scores now and after, in the profiles the plan scores, and its fate: "renamed" (into the
+    ladder's format "to"), "replaced" (the ladder's format of that name, rewritten), "ladder" (already the ladder's,
+    unchanged), "fixed" (yours, a condition fixed: "why"), "deleted" ("why"), "held_delete" (would be deleted, but
+    decisions.delete_unmanaged_formats is off), "held_shape" (a cleanup name whose conditions look like yours),
+    "kept_choice" (keep_formats), "zeroed" (zero_formats: stays, scores 0), "kept_scored" (stays and still scores,
+    so its points add to the ladder's) or "kept" (stays, scores nothing). Plus the formats the plan adds, the
+    file-only ones among them (the 1.0.9 rollout's round 2, after 'File on disk') and the profiles whose Upgrades
+    Allowed it turns on. Made before hold_for_rollout, so a round-1 plan still shows round 2's map."""
+    dels = {c.get("id"): c for c in ops["cf_delete"]}
+    upd = {u.get("id"): u for u in ops["cf_update"]}
+    rows = []
+    for c in sorted((c for c in cfs if isinstance(c, dict) and c.get("name")), key=lambda c: str(c["name"]).lower()):
+        n = c["name"]
+        target = renames.get(n, n)
+        scores = []
+        for p in scored_profiles:
+            now = next((fi["score"] for fi in p["formatItems"] if fi["name"] == n), 0)
+            sc = after_sc.get(p["name"]) or {}
+            after = None if c.get("id") in dels else sc.get(target, now)
+            if now or after:
+                scores.append([p["name"], now, after])
+        row = {"name": n, "scores": scores}
+        u = upd.get(c.get("id"))
+        if c.get("id") in dels:
+            row.update(fate="deleted", why=str(dels[c["id"]].get("why") or ""))
+        elif u and (u.get("body") or {}).get("name") != n:
+            row.update(fate="renamed", to=str((u.get("body") or {}).get("name")))
+        elif n in held.get("off", ()):
+            row["fate"] = "held_delete"
+        elif n in held.get("shape", ()):
+            row["fate"] = "held_shape"
+        elif n in keep or n in held.get("keep", ()):
+            row["fate"] = "kept_choice"
+        elif n in managed:
+            row.update(fate="replaced" if u else "ladder", **({"why": str(u["why"])} if u and u.get("why") else {}))
+        elif u:
+            row.update(fate="fixed", why=str(u.get("why") or ""))
+        elif n in zero and R.get("mode") == "tiered":
+            row["fate"] = "zeroed"
+        elif any(s[1] for s in scores):
+            row["fate"] = "kept_scored"
+        else:
+            row["fate"] = "kept"
+        rows.append(row)
+    added = [str(b.get("name")) for b in ops["cf_create"] if isinstance(b, dict) and b.get("name")]
+    file_only = set(FILE_MARKER_FILE_ONLY) | set(marker_formats(R))
+    return {"formats": rows[:LADDER_MAP_MAX], "more": max(0, len(rows) - LADDER_MAP_MAX), "added": added,
+            "file_only": [n for n in added if n in file_only],
+            "upgrades_on": [str(q.get("name")) for q in ops["profile_update"] if isinstance(q, dict) and any(
+                str(x).startswith("Upgrades Allowed:") and "-> on" in str(x) for x in q.get("changes") or [])]}
+
+
 def plan_instance(model, name, app, live, rollout_check=None):
     """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure, but for rollout_check: a read-only callable(R) ->
     (ok, why) that proves the file marker before round 2. Without one, a library between rounds gets its round-1
@@ -4902,6 +4959,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         die(f"{name}: quality_profiles names profile(s) that don't exist: {missing_qp}")
     # a declared profile is managed whether or not it carries scores (its settings only, then)
     scored_ids = {p["id"] for p in scored_profiles}
+    after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:
         q = copy.deepcopy(p)
@@ -4913,6 +4971,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         for fi in q["formatItems"]:
             fi["name"] = renames.get(fi["name"], fi["name"])
         sc, th, fl = profile_target(R, q, b)
+        after_sc[p["name"]] = sc
         ch = apply_profile(q, sc, th, fl, R)
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
@@ -5044,6 +5103,11 @@ def plan_instance(model, name, app, live, rollout_check=None):
             if base not in live_names:
                 die(f"{name}: variant '{to}' needs base profile '{base}', which does not exist")
             ops["profile_create"].append({"name": to, "base": base, "variant": v})
+    # ---- the ladder map (read-only, for the setup wizard's "your formats and the ladder"): made before the rollout
+    # holds round 2, so a first plan still says what happens to each of the library's own formats
+    ops["ladder_map"] = ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed,
+                                   set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list)
+                                   else set())
     # ---- the file marker's two rounds: round 1 writes only 'File on disk'; round 2 only after it is proven live
     stage = rollout_stage(model, name, R, cfs)
     if stage == "P0" or (stage == "P1" and rollout_check is None):
