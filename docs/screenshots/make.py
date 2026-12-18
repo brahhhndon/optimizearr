@@ -4080,7 +4080,7 @@ class DemoHandler(S.Handler):
         if self.path.startswith("/__theme"):         # the review scripts' theme switch: /__theme?t=light
             t = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("t", [""])[0]
             if t in S.UI_THEMES:
-                self.service.svc["ui_theme"] = t
+                set_theme(self.service, t)
             self.send_response(204)
             self.end_headers()
             return None
@@ -4133,7 +4133,8 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("status-light.png", "/", 1160, "light", 1440),
          ("mobile.png", "/__phone?u=/fix&h=800", 800, "dark", 390),
          # the README tour's six: 1100 wide at 2x, so a half-width cell on GitHub stays readable
-         ("fix.png", "/fix", 895, "dark", 1100),
+         # 1280 wide (review 3, C20): at 1100 the Prisoners row's More dropped under its two buttons
+         ("fix.png", "/fix", 895, "dark", 1280),
          ("queue.png", "/queue", 1175, "dark", 1100),
          ("upgrades.png", "/upgrades", 1150, "dark", 1100),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
@@ -4165,8 +4166,12 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          # mid-drag with the cutoff lines' live note, and Trends' chart with the pointer on a day
          ("jump-to.png", "/", 620, "dark", 1100, ("type", "header.top form.find input[name=q]", "in"),
           ("wait", 1.0), ("key", "header.top form.find input[name=q]", "ArrowDown", 2)),
-         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "p.rkstatus"), ("drag", ORGANIZE_DRAG, 4)),
-         ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section.tchart"), ("hover", "svg.tcsvg", 0.62))]
+         # each from its card's top edge (review 3, C20): the Organize card, and the Per library card the chart is
+         # in (from the chart itself the shot began with half a line of that card's words under the head)
+         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "section.ladder.organize"),
+          ("drag", ORGANIZE_DRAG, 4)),
+         ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section:has(> section.tchart)"),
+          ("hover", "svg.tcsvg", 0.62))]
 
 
 # shots only cut from, never kept: rendered into a temp folder (same fields as SHOTS). The Upgrades page tall enough
@@ -4334,6 +4339,21 @@ def shoot_driven(port, out, path, h, w, steps, tries=3):
         chrome.close()
 
 
+def set_theme(svc, theme):
+    """a shot's theme as a saved Settings choice (review 3, A5): the header's theme word reads the running settings
+    (svc.svc) and Settings → General's Theme field the config the page holds (svc.cfg), so both are set; setting
+    only the first made a light shot's header say "Theme: Light (Settings)" over a Theme field saying Dark. In memory
+    only: the config file is left as it is (a changed file would read as an edit since the config check)"""
+    svc.svc["ui_theme"] = theme
+    sv = svc.cfg.get("service") if isinstance(svc.cfg.get("service"), dict) else None
+    if sv is None:
+        sv = svc.cfg["service"] = {}
+    if theme == "dark":
+        sv.pop("ui_theme", None)            # the default, not written (as a Settings save leaves it)
+    else:
+        sv["ui_theme"] = theme
+
+
 def shoot(svc, port, outdir, only=None, tries=3, shots=None):
     """each shot is rendered until two renders in a row agree (at most tries), keeping the largest: a render that
     lost icons or rows is smaller. A page that never settles is named, so it is checked by eye before a commit."""
@@ -4342,7 +4362,7 @@ def shoot(svc, port, outdir, only=None, tries=3, shots=None):
     for name, path, h, theme, w, *steps in shots or SHOTS:
         if only and name not in only:
             continue
-        svc.svc["ui_theme"] = theme
+        set_theme(svc, theme)
         out = os.path.abspath(os.path.join(outdir, name))
         # every shot but the phone's frame is taken over DevTools, with the page script on and started: Chrome's
         # own --screenshot could catch a page before its script ran (the header box's old words) and left a scroll
@@ -4380,7 +4400,7 @@ def shoot(svc, port, outdir, only=None, tries=3, shots=None):
         if os.path.getsize(out) > 600 * 1024:            # README weight: a palette-free re-encode keeps text sharp
             subprocess.run(["sips", "-s", "format", "png", "-s", "formatOptions", "low", out], capture_output=True)
         print(f"{name}: {os.path.getsize(out) // 1024} KB", flush=True)
-    svc.svc["ui_theme"] = "dark"
+    set_theme(svc, "dark")
     if unsteady:
         print("check these by eye: their renders differed (a dropped icon or row?): " + "; ".join(unsteady),
               file=sys.stderr, flush=True)

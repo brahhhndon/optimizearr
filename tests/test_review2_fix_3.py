@@ -22,7 +22,8 @@ def tasks_tile(tiles):
 
 
 def tile_line(t):
-    return S.html.unescape(re.search(r"</b><span>([^<]*)</span></a>", t).group(1))
+    # a short name is kept on one line with no-break spaces (review 3, A2): read as plain spaces here
+    return S.html.unescape(re.search(r"</b><span>([^<]*)</span></a>", t).group(1)).replace("\u00a0", " ")
 
 
 class TasksTile(unittest.TestCase):
@@ -57,9 +58,9 @@ class TasksTile(unittest.TestCase):
 
     def test_fit_names(self):
         self.assertEqual(S.fit_names("", ["a", "b"]), "a, b")
-        self.assertEqual(S.fit_names("x: ", ["aaaa", "bbbb", "cccc"], cap=16), "x: aaaa +2 more")
+        self.assertEqual(S.fit_names("x: ", ["aaaa", "bbbb", "cccc"], cap=16), "x: aaaa +2\u00a0more")
         self.assertEqual(S.fit_names("lead · with: ", ["a" * 50], cap=20), "lead · with: " + "a" * 50)   # whole
-        self.assertEqual(S.fit_names("", ["a" * 50, "b"], cap=20), "a" * 50 + " +1 more")
+        self.assertEqual(S.fit_names("", ["a" * 50, "b"], cap=20), "a" * 50 + " +1\u00a0more")
         self.assertEqual(S.fit_names("6 jobs scheduled: ", []), "6 jobs scheduled")
 
     def test_the_scheduled_line_is_whole_names_too(self):

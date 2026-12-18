@@ -1288,8 +1288,9 @@ def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
-    # the recommended one is the quiet row primary outlined in green, with "(recommended)" in its words (round 2:
-    # a tick reads as "already picked"; never color alone); its aria label says "recommended"
+    # the recommended one says "(recommended)" in its words (round 2: a tick reads as "already picked"; never color
+    # alone); its aria label says "recommended". Review 3 (B4): it looks like its neighbor (29-review3-pages.css: a
+    # green outline read as "already chosen" beside "0 of 7 decided"), green is for a staged choice
     return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c},
                              f"{lab[c]} (recommended)" if c == first else lab[c],
                              "small pri rowpri fkrec" if c == first else "small",
@@ -1512,7 +1513,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
-           "does this).</li><li>The button marked (recommended), outlined in green, on each row is the choice we recommend.</li></ul>",
+           "does this).</li><li>The button marked (recommended) on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":

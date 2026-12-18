@@ -30,10 +30,11 @@ class GeneralCards(unittest.TestCase):
 
     def test_report_only_help_sits_in_its_line(self):
         h = S.render_report_only_switch({"report_only": False}, True)
-        # a <details> inside a <p> would close the paragraph: the line is a div
         self.assertNotRegex(h, r"<p>[^<]*(<b>[^<]*</b>[^<]*)?<details")
         self.assertIn("<div class=ropara>Report only is <b>off</b>", h)
-        self.assertLess(h.index("details class="), h.index("</div>"))
+        # review 3 (B10): its meaning is the link beside it, never a "?" too; the help is plain lines under it
+        self.assertNotIn("details class=", h)
+        self.assertIn("<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>", h)
 
 
 

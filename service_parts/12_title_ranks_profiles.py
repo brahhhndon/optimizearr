@@ -879,8 +879,9 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
                 if r.get("staged"):
                     why.append(f"staged: {tier_word(r['staged'])}")
             elif r.get("staged"):
-                # a gray pill that says itself what it is (a phone card has no column label for it)
-                act = f"<td class=act><span class='pill p-mut'>Staged: {_e(tier_word(r['staged']))}</span></td>"
+                # a pill that says itself what it is (a phone card has no column label for it); one staged look
+                # everywhere, To fix's green one with its dot (review 3, B9)
+                act = f"<td class=act><span class='pill p-ok'>Staged: {_e(tier_word(r['staged']))}</span></td>"
             else:
                 lbl = LQ_STAGE if r["tier"] == "lq" else "Stage"
                 act = "<td class=act>" + post_form(

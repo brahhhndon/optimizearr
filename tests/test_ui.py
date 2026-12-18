@@ -239,7 +239,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(order[0], "drift")                                      # failing first
         self.assertLess(order.index("plex-check"), order.index("verify"))          # findings before OK
         self.assertIn("(exit code 2); its log has the details'>failed", jobs)
-        self.assertIn("<a class='pill p-note' href='/fix?area=plex'>Findings</a>", jobs)
+        self.assertIn("<a class='pill p-warn' href='/fix?area=plex'>Findings</a>", jobs)
         self.assertIn("<span class='pill p-ok'>OK</span>", jobs)
         # the log is in its own row
         row = re.search(r"<tr id='job-drift'.*?</tr>", jobs, re.S).group(0)

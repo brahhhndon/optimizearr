@@ -1,0 +1,40 @@
+/** Optimizearr's stylesheet, part 29: the 1.1.0 third screenshot review's fixes on Status, Tasks, Trends, Changes,
+    Apps, Templates and Settings (review3-fix-3: A2, B4, B5, B7, B10, C13, C16, C18). Every rule here works with
+    script off too, unless it names an element only script makes (the Trends chart's .tchart). */
+/** C16: Status tiles on one grid. A wide screen has four columns and a last row of fewer tiles keeps their edges:
+    the last tile takes the rest of the row (4 + 3 is 1 1 2; 4 + 2 is 2 2; 4 + 1 is 4). Between a phone and a wide
+    screen two columns, the last one alone taking its row. A phone keeps 11-phone-round26.css's two columns */
+@media (min-width:761px){.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tiles>a.tile:last-child:nth-child(odd){grid-column:1/-1}}
+@media (min-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tiles>a.tile:last-child:nth-child(odd){grid-column:auto}
+.tiles>a.tile:last-child:nth-child(4n+1){grid-column:1/-1}
+.tiles>a.tile:nth-last-child(2):nth-child(4n+1),.tiles>a.tile:last-child:nth-child(4n+2),.tiles>a.tile:last-child:nth-child(4n+3){grid-column:span 2}}
+/** C16: Problems' last row of two keeps the first tile's edge on the six-column grid (todo_row_widths: w4) */
+@media (min-width:1280px){ol.todo>li.dec.w4{grid-column:span 4}}
+/** B4: Changes' recommended format choice looks like its neighbor: "(recommended)" is in its words, green is for a
+    staged choice. The action column is wide enough for both buttons side by side */
+table.fmttab td button.pri.rowpri.fkrec{color:var(--hi);border-color:var(--btnb)}
+table.fmttab td button.pri.rowpri.fkrec:hover{color:var(--hi);border-color:var(--btnhb)}
+@media (min-width:761px){table.fmttab col.c-fn{width:36%}table.fmttab col.c-act{width:38%}
+table.fmttab td.act.fx .acts>form{flex:none}}
+/** B5: Apps' recommendations line is its own line, not glued under the chips above it */
+section.fleetsum p.recsum{margin:14px 0 0}
+/** B7: Templates' Stage buttons are outlined, as Stage is on every other page; filled green is a page's one main
+    action */
+form.ctl:not(.inline):not(.find):not(.filters):not(.frow)>button.stg{background:var(--btn);border-color:var(--btnb);color:var(--hi)}
+form.ctl:not(.inline):not(.find):not(.filters):not(.frow)>button.stg:hover{background:var(--btnh);border-color:var(--btnhb)}
+/** B10: Report only's help lines under its state line */
+section.rocard p.ronote{margin:4px 0 0}
+/** C13: the Trends chart. sonarr-anime (c3) is the x264 slate, not a second blue; c5 a dash-only gray. The
+    libraries under the picker are a key: plain chips with their line's sample, struck through when hidden, never
+    the picker's outlined buttons. With the chart drawn, the free space sparkline above it is left out (the chart
+    has a Free space line); with script off it stays */
+html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--x264);border-left-color:var(--x264)}
+html.js .tcl.c5,html.js .tcleg.c5{stroke:var(--mut);border-left-color:var(--mut)}
+html.js .tchart .tcbar.tclegs{gap:4px 16px}
+html.js .tchart .tcbar.tclegs>button.tcleg{background:transparent;border-color:transparent;padding:2px 4px;font-weight:500;color:var(--text);opacity:1}
+html.js .tchart .tcbar.tclegs>button.tcleg:hover{background:var(--wash);border-color:transparent}
+html.js .tchart .tcbar.tclegs>button.tcleg[aria-pressed=false]{color:var(--mut);text-decoration:line-through}
+html.js section:has(section.tchart) p.fsone>:is(br,svg.spark){display:none}
+/*@light review3*/

@@ -4437,7 +4437,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                         "scan</span> <span class=mut>a newer file arrived; this row goes at the next check</span>")
             if i.get("staged"):
                 new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
-                        f"is applied'>staged: move to {_e(i['staged'])}</a>")
+                        f"is applied'>Staged: move to {_e(i['staged'])}</a>")
             ign, hide = "", ""
             if i["ignored"]:
                 until = i.get("ignored_until")

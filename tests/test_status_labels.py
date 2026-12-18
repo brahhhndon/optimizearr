@@ -76,7 +76,7 @@ class Tiles(unittest.TestCase):
         msg = "Propers and Repacks is 'preferAndUpgrade' while a Repack/Proper format carries a score"
         st = status(fleet={"rows": [{"instance": "sonarr-anime", "health_errors": [], "danger": 0, "warn": 1,
                                      "warn_msgs": [msg]}], "unreachable": []})
-        h = S.status_tiles(st)
+        h = S.status_tiles(st).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         self.assertIn("<span>sonarr-anime: 1 warning</span>", h)
         self.assertIn(S._e('sonarr-anime: ' + msg) + "'", h)                    # the message is the hover text
         # two lines at most, never the whole row stretched; six tiles fit a laptop row; the value takes its color

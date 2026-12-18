@@ -302,7 +302,7 @@ class Round26Check(unittest.TestCase):
         h = S.suggested_ranks_html(rows)
         self.assertNotIn("<td>suggested: ", h)
         self.assertIn("<td>x264 Tier 2 (TRaSH)</td>", h)
-        self.assertIn("<span class='pill p-mut'>Staged: ", h)
+        self.assertIn("<span class='pill p-ok'>Staged: ", h)
 
     def test_ls_why_column_room(self):
         self.assertIn("col.ls-t{width:22%}", S.CSS)

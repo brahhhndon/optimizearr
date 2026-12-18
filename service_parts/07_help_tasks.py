@@ -662,6 +662,10 @@ NOTHING_COMPARED_PILL = ("<span class='pill p-mut' title='It ran, but no media s
                          "folders, so it checked nothing'>nothing compared</span>")
 
 
+# a job's Findings pill: amber like Status' Tasks tile for the same state (review 3, C17; it was the blue note pill)
+FINDINGS_PILL = "pill p-warn"
+
+
 def _job_pill(name, j, rc, counts=None):
     if rc == 0 and _NOTHING_COMPARED_RX.match(str(j.get("summary") or "")):
         return "unchecked", NOTHING_COMPARED_PILL
@@ -677,13 +681,14 @@ def _job_pill(name, j, rc, counts=None):
     if rc == 0:
         link = report_findings(name, j.get("summary"))
         if link:
-            return "findings", f"<a class='pill p-note' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
+            # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
+            return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
         return "ok", "<span class='pill p-ok'>OK</span>"
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
     # never "exit code 1" under Findings
     if rc == 1 and ((not fails and name in FINDINGS_LINK) or job_found_something(name, j)):
-        return "findings", (f"<a class='pill p-note' href='{_e(findings_href(name, j.get('summary'), counts))}'>"
+        return "findings", (f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>"
                             "Findings</a>")
     what = "timed out" if rc == 124 else ("stopped" if rc == 1 and name == "queue-clean" and not fails
                                           else "failed")
@@ -1052,7 +1057,8 @@ TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
 TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|writers|off)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
 TASKS_SHOW_WORDS = (("", "All"), ("findings", "Findings"), ("failed", "Failed or needs a setting"),
-                    ("ood", "Out of date"), ("writers", "Writers (change things)"), ("off", "Off"))
+                    ("ood", "Out of date"), ("writers", "Writers: they change things"), ("off", "Off"))
+# the writers filter says what the section and Schedule say (SCHEDULE_WRITERS_GROUP; review 3, C17: one form)
 
 
 def tasks_view(q):
@@ -1771,15 +1777,18 @@ def status_lists(st):
 
 
 def todo_row_widths(rows):
-    """Status' Problems tiles with the classes that let the last row fill its width (review C15): three a row on a
-    wide screen (w3: the last two share a row, w6: the last one alone takes it), two a row below that (w2: the last
-    one alone). rows: the "<li class='dec prob'>" strings, in order"""
+    """Status' Problems tiles with the classes that let the last row fill its width (review C15) on the grid the rows
+    above it use (review 3, C16): three a row on a wide screen (6 columns, each tile 2). A last row of two keeps the
+    first tile's edge and the last one takes the rest (w4); one alone takes the row (w6); two in all share it (w3).
+    Two a row below that (w2: the last one alone). rows: the "<li class='dec prob'>" strings, in order"""
     n = len(rows)
     out = []
     for i, r in enumerate(rows):
         cls = []
-        if n % 3 == 2 and i >= n - 2:
+        if n == 2:
             cls.append("w3")
+        elif n % 3 == 2 and i == n - 1:
+            cls.append("w4")
         elif n % 3 == 1 and i == n - 1:
             cls.append("w6")
         if n % 2 == 1 and i == n - 1:
@@ -2074,23 +2083,39 @@ def apps_tile_words(worst, one, fl):
     a broken line), else the worst row's words, cut at a word"""
     if str(worst[0]) == "unreachable":
         return plural(len(fl.get("unreachable") or []), "library", "libraries") + " couldn't be read"
-    t = one or str(worst[1])
+    if one:
+        # a library and its one check: said whole, never cut (review 3, A2); the check's gloss in brackets is on
+        # hover and on Apps ("propers and repacks (re-releases that fix a flaw)" -> "propers and repacks")
+        return _TILE_GLOSS_RX.sub("", one)
+    t = str(worst[1])
     return t if len(t) <= 40 else t[:40].rsplit(" ", 1)[0].rstrip(":,·") + "…"
 
 
+# a trailing "(…)" gloss on a check's name: left off a Status tile's line (its hover says it whole)
+_TILE_GLOSS_RX = re.compile(r"\s*\([^()]*\)\Z")
+
+
+def _nb(name):
+    """a short name kept on one line (a tile's line never breaks inside "Apps check", review 3, A2): its spaces are
+    no-break spaces. A long one may still wrap, so a narrow tile never overflows"""
+    return name.replace(" ", "\u00a0") if len(name) <= TILE_NB_MAX else name
+
+
 TILE_SUB_MAX = 56         # characters under a Status tile's value (two lines at the narrowest tile)
+TILE_NB_MAX = 24          # a name up to this long is kept on one line of a tile (_nb)
 
 
-def fit_names(lead, names, cap=None):
+def fit_names(lead, names, cap=None, sep=", "):
     """lead + as many whole names as fit `cap` characters, then "+N more" for the rest: a Status tile's line is never
     cut inside a name (review 2, item 5). The first name is always said whole, even past cap (the tile then takes a
-    third line: status_tiles passes whole=True, so tile() doesn't cut it)"""
+    third line: status_tiles passes whole=True, so tile() doesn't cut it). A short name and "+N more" never break
+    across a line (_nb, review 3, A2). sep: between names (the Apps tile's phrases are " · ")"""
     cap = TILE_SUB_MAX if cap is None else cap
     names = [str(n) for n in names]
     if not names:
         return lead.rstrip(": ·")
     for k in range(len(names), 0, -1):
-        t = lead + ", ".join(names[:k]) + (f" +{len(names) - k} more" if k < len(names) else "")
+        t = lead + sep.join(_nb(n) for n in names[:k]) + (f" +{len(names) - k}\u00a0more" if k < len(names) else "")
         if len(t) <= cap or k == 1:
             return t
     return lead.rstrip(": ·")
@@ -2183,12 +2208,14 @@ def status_tiles(st):
             one = (f"{r0['instance']}: {str(r0['warn_checks'][0]).lower()}" if r0 and _int(r0.get("warn")) == 1
                    and not (r0["health_errors"] or r0["danger"] or _int(r0.get("health_warnings")))
                    and r0.get("warn_checks") else "")
+            # review 3 (A2): whole phrases, then "+N more", as the Tasks tile does: never two "…" in one line
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
                  f"{look_count(probs, fl.get('unreachable'))} to look at",
-                 " · ".join([apps_tile_words(worst, one, fl)] + ([ixs] if ixs else [])), "bad" if bad else "warn",
+                 fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=" · "),
+                 "bad" if bad else "warn",
                  " · ".join([str(t) for _, t in probs] + [wm for wm in [next(
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
-                     "")] if wm]))
+                     "")] if wm] + ([ixs] if ixs else [])), whole=True)
         elif ix:
             tile("/indexers#health", "Apps", "healthy", ixs, "warn")
         else:
@@ -2231,6 +2258,7 @@ def status_tiles(st):
     else:
         line = sched if not jobs else "all jobs off"
     whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
+    plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
          else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
@@ -2239,8 +2267,8 @@ def status_tiles(st):
          line,
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
          "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
-         (whole + " · " + sched if found and not (failing or setup) else whole) if named and line != whole
-         else sched if on and line != sched else "", whole=True)
+         (whole + " · " + sched if found and not (failing or setup) else whole) if named and plain_ != whole
+         else sched if on and plain_ != sched else "", whole=True)
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

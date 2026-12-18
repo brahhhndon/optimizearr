@@ -116,7 +116,7 @@ class AppsTile(unittest.TestCase):
     def test_the_prowlarr_error_is_named_not_lidarrs_warning(self):
         fl = fl_rows(arow("music", "lidarr", health_warnings=1),
                      prowlarr={"health_errors": ["IndexerStatusCheck"], "warn": 0, "indexers": 0, "error": None})
-        h = self.tile(fl, [("i-music", "music: 1 warning")], True)
+        h = self.tile(fl, [("i-music", "music: 1 warning")], True).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         tile = re.search(r"<a class='tile bad' href='([^']*)'.*?</a>", h, re.S)
         self.assertIsNotNone(tile, h)
         self.assertEqual(tile.group(1), "/apps#prowlarr")

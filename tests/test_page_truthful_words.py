@@ -106,7 +106,7 @@ class ToFix(unittest.TestCase):
     def test_staged_group_is_marked_and_not_counted(self):
         rows = [item("newgroups", "PixelForge", staged="x264 Tier 2"), item("newgroups", "QuietStorm")]
         h = S.render_fix(rows, tab="suggestions")
-        self.assertIn("staged: move to x264 Tier 2", h)
+        self.assertIn("Staged: move to x264 Tier 2", h)
         self.assertRegex(h, r"Suggestions(<span class=sr> </span>)?<span class=c>1</span>")
 
 

@@ -137,11 +137,13 @@ def render_report_only_switch(v, auth):
             "<div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
                "are refused." if on else "writers that are on send as usual.")
-            + field_help("A pause for every writer at once, for troubleshooting. Each job keeps its own "
-                         "setting, so turning report only off brings back exactly what was on. Turning it "
-                         "on is a plain save; turning writers back on asks first on a red confirm page.")
-            + " " + gloss_link("What report only means", "report-only")
-            + "</div>" + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
+            # review 3 (B10): no "?" beside the link to its meaning (on a phone it sat alone at a line's start); what
+            # it held is said in plain lines
+            + " " + gloss_link("What report only means", "report-only") + "</div>"
+            + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
+            + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
+              "what was on.</p>"
+            + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
 
 
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one

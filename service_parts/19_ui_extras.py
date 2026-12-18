@@ -2465,7 +2465,7 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                     pick = (_sel("instance", [(n, n) for n in libs[a]], "library") +
                             "<input name=profile required maxlength=120 placeholder='base profile name' "
                             "aria-label='base profile'>")
-                stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button>Stage</button></form>"
+                stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
             out.append(f"<tr><td><span class=t>{name}</span>{flag}"
                        f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"
@@ -2622,10 +2622,12 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
         if ov:
             body.append(f"<p class=mut>Already covered by this tool's own: {_e(', '.join(ov))}.</p>")
         n_std = sum(1 for m in shown if m["required"] or m["default"])
+        # review 3 (B7): Stage is outlined, as on every other page (stg: 29-review3-pages.css); filled green is a
+        # page's one main action
         if ls and n_std:
             body.append(f"<form class=ctl method=post action='{TRASH_FORMAT_POST}'>{hid}"
                         f"<input type=hidden name=group value='{_e(g['id'])}'>{pick}"
-                        f"<button>Stage the group</button><span class=hint>{_e(plural(n_std, 'format'))}, at "
+                        f"<button class=stg>Stage the group</button><span class=hint>{_e(plural(n_std, 'format'))}, at "
                         "score 0</span></form>")
         # one column layout for every group's table, so the columns line up card to card
         body.append("<table class=tfmt><colgroup><col><col class=tf-s><col class=tf-u><col class=tf-st></colgroup>"
@@ -2651,7 +2653,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
                 stage = (f"<form class=ctl method=post action='{TRASH_FORMAT_POST}'>{hid}"
                          f"<input type=hidden name=format value='{_e(f['id'])}'>{pick}"
                          "<input name=score inputmode=numeric maxlength=6 size=6 value='0' "
-                         f"aria-label='score for {_e(f['name'])}' title='{_e(rng)}'><button>Stage</button>"
+                         f"aria-label='score for {_e(f['name'])}' title='{_e(rng)}'><button class=stg>Stage</button>"
                          f"<span class=hint>{_e(rng)}</span></form>")
             body.append(f"<tr><td><span class=t>{_e(f['name'])}</span>"
                         + "".join(f" <span class='pill p-run'>{_e(t)}</span>" for t in tags)
@@ -2786,7 +2788,7 @@ def render_trash_sizes(cat, libs, have=None, note="", err="", insts=None):
                             f"<input type=hidden name=preset value='{_e(z['name'])}'>"
                             "<input type=hidden name=back value='/templates?show=sizes'>"
                             + _sel("instance", [(n, n) for n in ls], "library") +
-                            "<button>Stage</button></form>")
+                            "<button class=stg>Stage</button></form>")
             elif not all_:
                 head.append(f"<p class=mut>No {_e(APP_NAMES[app])} library that may be staged.</p>")
             title = f"{APP_NAMES[app]} · {size_preset_words(z['name'])}" + (

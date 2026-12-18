@@ -163,7 +163,8 @@ function bigChart(table, lines, pageLibs) {
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "What the chart shows");
   const legend = document.createElement("div");
-  legend.className = "tcbar";
+  // tclegs: the libraries are key chips, not a second picker like the one above (review 3, C13)
+  legend.className = "tcbar tclegs";
   legend.setAttribute("role", "group");
   legend.setAttribute("aria-label", "Libraries (each line's color and dash)");
   const svg = /** @type {SVGSVGElement} */ (
@@ -218,7 +219,8 @@ function bigChart(table, lines, pageLibs) {
       shown.flatMap((l) => l.vals),
       kind,
     );
-    for (const y of [PAD, H / 2, H - PAD]) {
+    // no line at the bottom: a flat 0 line would sit on it and read as the axis (review 3, C13)
+    for (const y of [PAD, H / 2]) {
       svg.append(svgEl("line", { class: "tcgrid", x1: "0", x2: String(W), y1: String(y), y2: String(y) }));
     }
     const g = svgEl("g", { transform: `translate(0 ${PAD})` });

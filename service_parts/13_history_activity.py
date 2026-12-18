@@ -681,7 +681,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     out = [top, audit, f"<section><h2>Per library <span class=mut>({_e(span_head)} · {_e(point)})</span></h2>"]
     if one_share:
         v = next(iter(libs.values()))
-        out.append(f"<p>Free space <span class=mut>({'the same for every library' if same_free else 'one share for every library'})</span>: {free_html(v)}</p>")
+        # fsone: with script on, the chart below has a Free space line, so this sparkline is hidden (review 3, C13)
+        out.append(f"<p class=fsone>Free space <span class=mut>({'the same for every library' if same_free else 'one share for every library'})</span>: {free_html(v)}</p>")
     if no_mis:
         na_ = [n_ for n_ in libs if n_ in set(not_audited or ())]
         out.append("<p><span class=ok>No mis-scored files</span> in any library checked, now or in this history"

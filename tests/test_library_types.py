@@ -316,7 +316,7 @@ class PlanNotes(unittest.TestCase):
         mv = html[html.index("ts-radarr-movie"):html.index("ts-radarr-sqp-streaming")]
         self.assertIn("can&#x27;t be staged: it refuses small x265 encodes", mv)        # said once, on the header
         self.assertEqual(mv.count("refuses small x265 encodes"), 1)
-        self.assertNotIn("<button>Stage</button>", mv)
+        self.assertNotIn("<button class=stg>Stage</button>", mv)
 
     def test_x264_text_losses_from_the_audit(self):
         m = T.Model(config_path=W.FIXTURE, need_overlay=False)

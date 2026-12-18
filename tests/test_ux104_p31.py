@@ -38,12 +38,13 @@ def gloss(term):
 
 
 class AmberMeansNeedsYou(unittest.TestCase):
-    def test_2_2_findings_pill_is_not_amber(self):
+    def test_2_2_findings_pill_is_not_the_needs_setup_pill(self):
+        # review 3 (C17): amber (p-warn) like Status' Tasks tile for the same state; never p-find (needs setup, held)
         kind, pill = S.job_pill("audit", {"rc": 0, "summary": "AUDIT: 3 mis-scored files"}, {})
         if kind != "findings":
             kind, pill = S._job_pill("x", {"rc": 1, "summary": "found 2"}, 1, {"x": 1})
         self.assertEqual(kind, "findings")
-        self.assertIn("pill p-note", pill)
+        self.assertIn("pill p-warn", pill)
         self.assertNotIn("p-find", pill)
 
     def test_2_2_needs_setup_and_held_stay_amber(self):
@@ -90,9 +91,9 @@ class AmberMeansNeedsYou(unittest.TestCase):
         self.assertIn(".sbar.up>span{background:var(--x264)}", S.CSS)
         self.assertEqual(css_winner(".sbar.up>span", ".sbar.up>span", "background"), ".sbar.up>span")
 
-    def test_2_2_tasks_page_findings_are_blue_on_the_big_demo(self):
+    def test_2_2_tasks_page_findings_are_amber_on_the_big_demo(self):
         h = get(DEMO.port, "/system/tasks")[1]
-        self.assertIn("pill p-note", h)
+        self.assertRegex(h, r"<a class='pill p-warn' href='[^']*'>Findings</a>")     # review 3 (C17)
         self.assertNotRegex(h, r"p-find'[^>]*>Findings")
 
     def test_2_2_no_amber_pill_on_a_neutral_state_in_the_big_demo(self):

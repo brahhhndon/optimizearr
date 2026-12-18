@@ -216,12 +216,13 @@ class SmallFixes(unittest.TestCase):
                                                                   first="keep"))
 
     def test_m9_the_recommended_format_choice_is_still_told_apart(self):
-        # quiet (never filled), but the facts above Changes' table say how to spot it, and the CSS keeps that true
+        # quiet (never filled); the facts above Changes' table say how to spot it: by its words (review 3, B4: the
+        # green outline is overridden in 29-review3-pages.css, tests/test_review3_fix_3.py)
         self.assertIn("table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover"
                       "{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}", S.CSS)
         src = _testenv.service_source()
         self.assertNotIn("The filled button on each row", src)
-        self.assertIn("The button marked (recommended), outlined in green, on each row is the choice we recommend.", src)
+        self.assertIn("The button marked (recommended) on each row is the choice we recommend.", src)
 
     def test_m10_running_and_queued_is_phone_cards(self):
         h = S.page("Tasks", S.run_queue_html([{"job": "audit", "state": "waiting", "pos": 1, "src": "Run all"}],

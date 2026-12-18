@@ -361,7 +361,8 @@ def rec_summary_html(recs):
     if not shown:
         return ""
     n_seen = sum(1 for c in shown if c.get("seen"))
-    return (f"<p class=mut><a href='#recommendations'>{plural(len(shown), 'recommendation')} about other apps ↓</a>"
+    # recsum: its own line, spaced from the chips above it (review 3, B5)
+    return (f"<p class='mut recsum'><a href='#recommendations'>{plural(len(shown), 'recommendation')} about other apps ↓</a>"
             + (f" · <span class=warn>{n_seen} linked to a warning seen now</span>" if n_seen else "") + "</p>")
 
 

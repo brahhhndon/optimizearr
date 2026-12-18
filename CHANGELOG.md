@@ -266,6 +266,20 @@ to an arr or a client, and nothing turns itself on.
   daily limit", the note under its table says why Status counts differently, and Changes' formats-of-yours sentence
   reads plainly.
 - Activity's tab counts are the lines in the table under them (a run's writes count once), not the raw entries.
+- Status' Apps tile says whole phrases and counts the rest ("+1 more"), never two cut phrases. A short name such as
+  "Apps check" never breaks across a line. The tiles and Problems' tiles share one grid: a last row keeps the edges
+  of the row above it.
+- Tasks: "Findings" is amber, as Status says it, and the writers filter says "Writers: they change things".
+- Changes: the recommended choice looks like the other button and sits beside it; "(recommended)" says which.
+- Apps' summary card puts what to look at first and the Read only note after it.
+- Templates: Stage is an outlined button, as on every other page. Staged pills have one look: "Staged:" in green.
+- Settings → General: Report only has no "?" beside its own "What report only means" link.
+- Trends' chart: sonarr-anime's line is slate, not a second blue. The libraries under the picker are a key, struck
+  through when hidden. A line at 0 no longer sits on a grid line that reads as the axis. The free space sparkline
+  above the chart is left out while the chart shows free space.
+- Light theme: an amber pill's words ("after Apply", "needs setup") are darker, for contrast on their tint.
+- Screenshots: a light shot's Settings shows the theme its header says. fix.png, organize-drag.png and
+  trends-chart.png are framed to show whole rows and card edges.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

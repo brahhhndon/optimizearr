@@ -59,7 +59,7 @@ class StatusTasksTile(unittest.TestCase):
         jobs = {"audit": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
                 "verify": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
                 "fleet": {"enabled": False}}
-        h = S.status_tiles({"jobs": jobs, "strip": {}})
+        h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         want = f"2 reports scheduled: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
         self.assertIn(S._e(want), h)
         self.assertNotIn(S.job_label("fleet")[0] + "<", h)
@@ -67,7 +67,7 @@ class StatusTasksTile(unittest.TestCase):
     def test_more_than_three_failing_named_on_hover(self):
         names = ["audit", "verify", "fleet", "drift"]
         jobs = {n: {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00", "summary": "x"} for n in names}
-        h = S.status_tiles({"jobs": jobs, "strip": {}})
+        h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         self.assertIn("4 failing", h)
         self.assertIn("+1 more", h)
         self.assertIn(S._e("Failing: " + ", ".join(S.job_label(n)[0] for n in sorted(names))), h)
