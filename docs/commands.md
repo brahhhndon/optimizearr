@@ -100,7 +100,13 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `sub-audit` | Titles with no subtitle in your language; Bazarr health | Reads | Tasks and logs: Subtitle check |
 | `requests-audit` | Why each open Seerr request isn't there yet | Reads | Tasks and logs: Requests check |
 
-The status page runs ten more, which print one JSON line for it; run by hand they do the same:
+The status page runs ten more, which print one JSON line for it; run by hand they do the same.
+These ten are page-only: the page calls each one itself, and you never need one to set anything up.
+- `title-info`, `wanted`, `discover`, `detect-apps`, `profile-usage` and `posters` only read, for a page or card.
+- `test-key` and `test-client` make one read to check a key or a login.
+- `act` and `ls-delete` run one page button behind its confirm page.
+
+Each one:
 
 - `title-info --instance NAME --item ID [--why-not]` (only reads): one movie or series for `/title`: profile, files,
   MediaInfo and history.

@@ -31,7 +31,7 @@ The Library audit card's age is the one Mis-scored files gives the same audit. U
 - **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
   should fall to near zero after the naming fix.
-- **Cutoff unmet,** with a burn-down: "412 → 371 in 14 days, about 19 weeks at this pace". The ETA is the last 14
+- **Below your quality** (the arrs' Cutoff unmet), with a burn-down: "412 → 371 in 14 days, about 19 weeks at this pace". The ETA is the last 14
   days' pace, so it moves as the search speeds up or a batch of new titles arrives.
 - **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
 - **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.

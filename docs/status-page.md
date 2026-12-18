@@ -1272,7 +1272,7 @@ The jobs in detail:
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
   back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every job that only reads (the config check, edits in the arrs, the Apps check, the audit and
-  every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
+  every report job, 35 in all: `RUN_NOW` in `service_parts/01_helpers.py`), once per job per 2 minutes; while it cools down the button
   is grayed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it
   only once it is on (it sends only Refresh). Jobs that
   write (the upgrade search, repair-imports, queue-clean, plex-addedat, media-addedat, leaving-soon, qbit-tag,
@@ -1631,7 +1631,8 @@ for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**
 ticked for 30 days…**: a blue confirm listing each command, its button behind the tick box *I checked the list*, 10 to
 40 a press, the undo of each row's own button), and **Rename selected…** on Mis-scored files. **Select all on this
 page** is a plain link (`?select_all=1`) that renders every
-tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); there is no script.
+tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); it works with script off,
+and with script on the ticks happen in place.
 
 ### Apps fix buttons
 
@@ -1710,13 +1711,55 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   letters stay in view while the words scroll.
 - **Keyboard:** every link, button, fold and field shows a ring when the keyboard reaches it, and changes on hover.
 - **Works without JavaScript.** Every page works with script off. From 1.1.0 most pages load the page's own small
-  script (no third party, strict CSP), which only makes them quicker.
+  script (no third party, strict CSP), which only makes them quicker. [What the page script adds](#what-the-page-script-adds)
+  lists what it does.
 - **Old addresses** keep working: /fleet, /scorecard, /plex, /why-not, /history, /activity-log,
   `/settings?tab=backups` and the old queue-cleaning and Leaving Soon cards on `/settings?tab=integrations` redirect,
   with their query, to Apps, Indexers, Media servers → Plex, Upgrade search, the Activity log, Settings → General →
   Config backups and Settings → Rules.
 - To serve the page under a path on a reverse proxy (`service.url_base`), or to have About say when a newer release
   is out (`service.update_check`, off by default), see [integrations.md](integrations.md).
+- **`service.exec_prefix`** is the text the page puts in front of the commands it shows you to copy. Outside a
+  container it is empty. In the container it defaults to `docker exec -u <your user>:<your group> <container name>`.
+  Set it when your container runs under another name or another way (`"exec_prefix": "docker exec -u 99:100 optimizearr"`).
+  It may hold only letters, digits, spaces and `_ . : / @ = -`. It only changes the text shown. The page never runs it.
+- **`service.ui_theme`** is the page's color theme when your browser has not chosen one: `"dark"` (the default),
+  `"light"` or `"auto"` (follow the browser's setting). The switch in the header overrides it for that browser, and its
+  "from Settings" choice returns to this value.
+
+### What the page script adds
+
+Everything here also works without script. The script only makes it quicker, and it never presses a button for you.
+
+- **Drag to rank.** On Ranks → Organize, drag a rank of your own (or a legacy label) by its grip to a new place on the
+  ladder. A live preview shows how many files would sit under each cutoff line.
+  - Dropping a row only picks its **Place**. You still press that row's **Place** button, which stages the change.
+  - By keyboard: focus the grip, press Space to pick the row up, the arrow keys to move it, Space or Enter to drop it,
+    Escape to put it back.
+- **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
+  The arrow keys pick, Enter opens. Enter with nothing picked searches as before.
+- **Keys.** Keys do nothing while you type in a field. A key never presses a button.
+  - Every page: `/` goes to the Find box, `?` shows the keys.
+  - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
+    row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
+- **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
+  and Running and queued and the Working page follow their jobs.
+  - When what a page shows has changed, a quiet **Updated: reload** link appears beside the heading. The page never
+    reloads by itself. You follow the link.
+  - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
+- **In place.** Hide, Show again, Run now, Stop upgrade search, the Changes staging buttons, the theme and page width
+  switches and Search now of one title, season or episode work without a page load, with an Undo toast where there
+  is an undo. Anything that needs a confirm stays a form you press.
+- **Long lists** (Space hogs, Upgrades' flagged titles) get a filter box from 30 rows. Past 120 rows only the rows on
+  screen are drawn. **Show every row** puts them all back, for the browser's own find.
+- **Trends.** Point at a small chart, or use the arrow keys once it has focus, to read the value and day. The large
+  chart above the table has a toggle for each measure and each library.
+- **Small things.** A Copy button follows each command, and Esc closes an open menu.
+
+The formats and ladder map is a plain page, not script: **/wizard?map=1**, linked under Setup's checklist. Per library
+it shows the formats it already has, what the plan would do with each (kept, replaced, renamed, deleted, held), what
+the ladder adds and which profiles get Upgrades Allowed. It only reads. Nothing is sent until you press Apply on
+Changes.
 
 ## Login
 

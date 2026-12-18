@@ -69,7 +69,7 @@ page, and every action is still a link or a form. Script only makes that quicker
 **Where it lives**
 - First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
   types and `// @ts-check` on the first line. No build step: the browser loads the files as they are.
-- service.py serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
+- service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
   goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
   (`./lib/net.mjs`), never a bare name.
 - `page()` adds the one `<script type=module>` tag through `page_script()`. Never write a `<script>` anywhere else.
@@ -94,14 +94,14 @@ hash instead):
 **Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...` and
 `/ui/api/pulse` (the live updates' poll); `openStream` opens the one stream, `/ui/api/log-stream` (a log's new lines,
 with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
-only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in service.py (a test compares them), and sends the
+only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts/19_ui_extras.py` (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
 carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
 an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. The
 one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
 It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
 never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
-route that joins also gets its in-place shape in `script_form_refusal` (service.py): the server refuses a script's
+route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
 request that doesn't fit it, and marks only the forms that fit with `data-inplace`, which `lib/dialog-inplace.mjs`
 sends.
 
@@ -214,7 +214,7 @@ and a weekly report for this week only. `tests/test_big_demo.py` checks each of 
 
 ## Layout check
 
-The page's stylesheet is `ui/css/*.css`, joined in name order (`load_css()` in service.py); the light theme's rules are in
+The page's stylesheet is `ui/css/*.css`, joined in name order (`load_css()` in `service_parts/05_nav_style_script.py`); the light theme's rules are in
 `ui/css/light/`. A `/** ... */` note in those files is for the reader and is not served.
 
 Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test

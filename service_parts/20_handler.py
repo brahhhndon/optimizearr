@@ -1638,7 +1638,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         the service log (path and header values only) and the POST goes on. Enforce: a 403 and nothing is sent.
         No Fetch Metadata (plain HTTP on the LAN, curl), or a press that passes: nothing read ahead, as before.
         A confirmed POST page script sent (script_sent: SCRIPT_HEADER, or not a navigation) is refused in every mode,
-        plain HTTP included: script never confirms, even on a JS_POSTS route (1.1.0).
+        even on a JS_POSTS route (1.1.0). On plain HTTP the browser sends no Fetch Metadata, so script that leaves
+        SCRIPT_HEADER off isn't seen here: there the guard is CSP_SCRIPT, not Fetch Metadata.
         True when it has answered the request"""
         why = fetch_metadata_unpressed(self.headers)
         js = script_sent(self.headers)

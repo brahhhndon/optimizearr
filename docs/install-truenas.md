@@ -12,6 +12,8 @@ There are two ways in. **Install via YAML** is shorter and keeps the stop timeou
 - **A dataset for its config.** Make one, for example `tank/apps/optimizearr` (mounted at
   `/mnt/tank/apps/optimizearr`). It holds `instances.json`, `overlay.json`, keys saved on the page (`secrets.json`,
   mode 0600) and the state and history. Nothing else on the pool is needed.
+- **Keep the dataset local.** Use a dataset on the NAS itself, not an NFS or SMB mount of another machine. The state
+  database needs a local disk for WAL ([the state database](safety.md#the-state-database)).
 - **The addresses of your Radarr and Sonarr.** Each TrueNAS app runs in its own Docker network, so Optimizearr can't
   reach `http://radarr:7878` by name. Use the TrueNAS server's LAN IP and the port the arr app publishes (shown on its
   card under Apps; catalog apps often use a port other than 7878 and 8989). Open that address from a browser to check.

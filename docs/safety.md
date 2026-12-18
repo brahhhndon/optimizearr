@@ -148,5 +148,21 @@ again instead).
   one-line note of what the save changed (area names and a count, never a value; an Apply that puts a staged config
   live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back.
 
+## The state database
+
+From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps the journals, the
+Trends history and Find's title index in a form that is quicker to read.
+
+- **The files stay the record.** Every journal and history line is still written to its own file first, so a downgrade
+  to 1.0.10 loses nothing. If the database is missing, damaged or made by a newer version, the page reads the files
+  as before.
+- **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept.
+  Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
+- **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
+  (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
+  "Local storage is recommended". Nothing is lost.
+- **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. The tool then reads only the
+  files, as 1.0.10 did.
+
 Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
 your server: [SECURITY.md](../SECURITY.md).

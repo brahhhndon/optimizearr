@@ -720,12 +720,12 @@ everywhere.
   `rtorrent.writes` (`qbit_writes_conf(...)["any"]`); each job writes only to the clients whose switch is on.
   `apply` is taken by queue-clean, qbit-tag, qbit-signals and qbit-category only (`APPLY_JOBS`); the service adds
   `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`), never `JOB_ARGS`.
-- **Run now** takes only the jobs in `RUN_NOW` in service.py, a fixed list in code that a test checks. Adding a
+- **Run now** takes only the jobs in `RUN_NOW` in service (`service_parts/01_helpers.py`), a fixed list in code that a test checks. Adding a
   job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off.
-- **Re-checks and Run all** (`RECHECK_*`, `run_all` in service.py) queue only jobs `recheck_ok_job` allows:
+- **Re-checks and Run all** (`RECHECK_*`, `run_all` in service) queue only jobs `recheck_ok_job` allows:
   `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
   queued or running); every page POST, button and Settings section has a row in those tables, or `()` with the reason
@@ -769,7 +769,7 @@ season's flag a true/false; the one file `delete_file` names; the one `POST /his
 `history_failed` names; only the one queue removal `queue_remove` holds, which
 also checks the protocol; the one blocklist entry `unblock` names; the one `RenameFiles` body `rename_cmd` holds, set
 only where `rename_ok`; the one add body `add_title` holds, through `Client._add_title_write`), `Client._grab_write` (the one `queue_grab` path), `side_action`'s fixed calls,
-`PlexClient.put`'s two exact shapes, `MediaServerClient.write_refusal`, `Client._fix_write`, and in service.py `PAGE_ACTS`,
+`PlexClient.put`'s two exact shapes, `MediaServerClient.write_refusal`, `Client._fix_write`, and in service `PAGE_ACTS`,
 `CONFIRM_ACTS` and `Service.act_args`. A client with `safe_actions` set refuses every other write, on any library.
 `release_grab`, `monitor_target`, `queue_remove`, `delete_file`, `history_failed`, `unblock`, `rename_cmd`,
 `add_title` and `queue_grab` are set
@@ -2119,12 +2119,12 @@ starting app said it, and the arr may have applied the write.
   **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn
   it from `"enforce"` back to `"report"` to get a request through, and never widen what passes.
 - **Page script and `JS_POSTS` (1.1.0).** Pages may load first-party script from `ui/js` (CONTRIBUTING.md, "Page
-  script"). Two fixed CSPs in service.py: `CSP_SCRIPT` (`script-src 'self'`, `connect-src 'self'`, `object-src
+  script"). Two fixed CSPs in service (`service_parts/01_helpers.py`): `CSP_SCRIPT` (`script-src 'self'`, `connect-src 'self'`, `object-src
   'none'`, Trusted Types `'none'`; no `unsafe-inline`, `unsafe-eval`, nonce or host) only on a page whose head has
   the page script's tag, and `CSP` (no script source) on everything else. A confirm page, the login, the setup code,
   a secret shown once, any page with a `confirmed`, `understood`, setup-code or password field, and (1.1.0, decision
   6) the page with the support bundle's form (About) load no script (`page_script`, `NO_SCRIPT_RX`).
-  - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
+  - `JS_POSTS` (a frozenset in `service_parts/19_ui_extras.py`, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again), `/api/stop-sweep`,
@@ -2148,7 +2148,11 @@ starting app said it, and the arr may have applied the write.
     `JS_POSTS`, and on a `JS_POSTS` route unless it carries `X-Optimizearr-Fetch: 1`. This holds in every
     `fetch_metadata_gate` mode: no form a person submits is ever anything but a navigation.
   - `_press_gate` refuses a script-sent request whose form carries `confirmed=1` or `understood=1` (403, every mode,
-    plain HTTP included, `JS_POSTS` routes included): script never confirms.
+    `JS_POSTS` routes included): script never confirms. "Script-sent" means the request carries the page script's
+    `X-Optimizearr-Fetch` header, or the browser's Fetch Metadata says it is not a navigation. On plain HTTP the
+    browser sends no Fetch Metadata, so a script that leaves the header off looks like a person's form to this gate.
+    There the guard is `CSP_SCRIPT` (only the page's own first-party script can run, and no page that carries a
+    confirm loads script), not Fetch Metadata.
   - `_script_shape_gate`, after the login: a script's request to a `JS_POSTS` route must also fit that route's
     in-place shape (`script_form_refusal`): one To fix row's Hide or Show again, a review card's Hide or Setup's
     "No thanks" (not "No private trackers"), Hide selected for 30 days or for good, Run now of a `RUN_NOW` job or
@@ -2213,7 +2217,7 @@ starting app said it, and the arr may have applied the write.
   confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
   `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."
   if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit.
-- **Connection limits** (service.py; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
+- **Connection limits** (service; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers
   and `BODY_DEADLINE = 20` seconds for a POST body, in all (the 30 s socket timeout is per read).

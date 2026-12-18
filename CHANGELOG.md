@@ -7,8 +7,10 @@ minor, and 2.0.0 is kept for a major update.
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every
 page still works fully with script off, and every write still goes through its gate on the server. Also a state
-database, faster pages, a stricter check on confirmed writes, and the two big files split into parts. No new write
-to an arr or a client, and nothing turns itself on.
+database, faster pages, a stricter check on confirmed writes, new scoring (data version 2026.12.18), and the two big
+files split into parts. No new kind of write to an arr or a client, and nothing turns itself on. Two existing
+writes reach further, by the owner's approval: `relabel-hq` and `relabel-lo` (under Scoring), and Search now now also
+searches one season or one episode in place.
 
 **The page script (works without it)**
 - The page now loads one small script of its own, served from the container (Preact 11.3.0 and htm 3.1.1, vendored
@@ -49,15 +51,14 @@ to an arr or a client, and nothing turns itself on.
 **Power features (with the script)**
 - **Drag to rank** on Ranks → Organize, by mouse, finger or keyboard, with the new score and the files below each
   cutoff shown while you drag. A drop picks the place; you still press Place.
-- **Jump to** in the header: page names and titles as you type; a pasted release name offers Explain.
+- **Jump to** in the header: page names and titles as you type; a pasted release name offers Explain. The box says
+  "Jump to a page or title", with a `/` hint on a wide screen, and Help points to `?` for the keys.
 - **Keys**: `/` goes to Find and `?` lists the keys. On To fix, `j`/`k` move between rows, `o` opens the title and
   `e` Explain; `s` and `h` move to the row's Search or Hide button for you to press.
 - **Trends**: values under the pointer, and a larger chart with lines you can turn on and off.
 - **What if** preview on Ranks, answered in place.
 - **Long lists** (Storage's space hogs, Upgrades) draw only the rows on screen, with a filter and a **Show every row**
   button.
-- Jump to says so in the header box ("Jump to a page or title"), with a `/` hint on a wide screen. Help points to
-  `?` for the keys.
 - Trends' chart has a key: each library's button shows its line's color and dash. The chart has its top and bottom
   values, its first and last day and a caption saying what it plots, and it uses the card's full width.
 - What if has one name and one **Show** button on both tabs, its longer notes under **More about this**, and an
@@ -83,6 +84,9 @@ to an arr or a client, and nothing turns itself on.
   count of steps done stays the same.
 - **HTTPS**: a new guide ([docs/https.md](docs/https.md)) for SWAG, Nginx Proxy Manager, Caddy and Traefik, and a
   quiet line on Settings → General when the page is opened over plain HTTP from another machine.
+- Docs: "What the page script adds" on the page guide (drag to rank, Jump to, keys, live updates, long lists), a
+  "The state database" section in docs/safety.md (what it holds, `db-backups/`, local storage, turning it off with
+  `OPTIMIZEARR_STATE_DB=0`), and the page guide's notes on `service.exec_prefix` and `service.ui_theme`.
 
 **Safety**
 - **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that
@@ -128,9 +132,9 @@ to an arr or a client, and nothing turns itself on.
   again.
 - The theme switch shows on phones too.
 - The theme switch has its own icon for each state. Settings' theme is a screen with a gear, no longer the sliders
-  of Changes. A wide screen shows a short word beside it (Dark, Light, Auto, Settings).
+  of Changes.
 - Settings → General says when this browser uses its own theme from the header switch, and which one.
-- A read-only viewer can use the theme switch and Full width. Each changes only that viewer's own browser.
+- A viewer login can use the theme switch and Full width. Each changes only that viewer's own browser.
 - The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
 - Add a notification target sends only the fields of the type you picked.
 
@@ -138,7 +142,6 @@ to an arr or a client, and nothing turns itself on.
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
-- Setup counts one way: "9 of 10 steps done. Next: step 9, ...", with not-needed steps in a sentence of their own.
 - One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in the
   arrs", and the Activity tab is "Changes by jobs". The loop card's next step names Stop skipping.
 - Profiles' Used, Left and over are in points. Storage says how many of its files are in Read only libraries, which
@@ -154,8 +157,8 @@ to an arr or a client, and nothing turns itself on.
 - Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
 - Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
   24 h" differs, a line under it says why.
-- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The last
-  row of Problems fills its width.
+- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The tiles
+  and Problems' tiles share one grid, so a last row of fewer tiles lines up with the row above and leaves no hole.
 - To fix: a row's rank picker no longer covers the row's text. The sticky Hide selected bar has an edge. With script
   it waits at the end of its list until a row is ticked.
 - To fix on a wide screen folds the filter, sort and Check all again behind "Filter, sort and checks", as on a phone.
@@ -166,16 +169,14 @@ to an arr or a client, and nothing turns itself on.
   off. The page head is one height on every tab, so a page no longer jumps when you switch tabs.
 - Phone: the running pill is a dot beside Find, and a page's head buttons stay on one row that scrolls. Settings'
   tabs scroll in one row too.
-- Phone: a strip that scrolls sideways fades at the edge that has more.
 - A path's Copy button sits on the path's line.
 - Queue: a row's state and buttons line up at the top, the release name wraps instead of being cut, and the ⓘ
   button says Explain.
 - Short label columns (Upgrade search's kinds, rank names, Profiles' Set by Optimizearr, episode titles) no longer
   wrap a word or two a line.
-- Every fold heading has one look: plain text with its arrow, never blue or underlined like a link. Folds in a card
-  have even gaps.
-- Keys: the Test button sits under a key's state, not in the middle of it. Media servers: the date fix card is
-  left-aligned like every other card.
+- Every fold heading has one look: plain text with its arrow, never blue or underlined like a link. Folds have one
+  spacing and one left edge, in a card and on Profiles, Activity, Settings → Rules and Settings → General.
+- Keys: the Test button sits under a key's state, not in the middle of it.
 - The formats-and-ladder map says once, at the top, when the plan is older than the map, with a link to make a new
   plan. Its heading matches the links to it, and the plan time is in the page's usual date style.
 - One name for titles replaced with worse or swapped back and forth, on To fix, Status, Upgrades, Help and the docs.
@@ -195,7 +196,7 @@ to an arr or a client, and nothing turns itself on.
   full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
   "Read only" capitalized as a status word.
 - Organize: the line where upgrades stop after the next Apply is a dashed line with an "after Apply" pill, not text
-  on stripes. Your own and legacy rows are as tall as the others, their buttons on the name's line.
+  on stripes.
 - A time like "2 h ago" never breaks between the number and its unit.
 - The page head's buttons fit inside the head band, lined up with the links beside them.
 - Phone: a strip that scrolls sideways fades clearly at its edge, also when the browser asks for less motion. Report
@@ -203,22 +204,21 @@ to an arr or a client, and nothing turns itself on.
   Profiles' library chips give their change pill room, and Trends' chart toggles are one scrolling row each.
 - Sortable column headings have one look everywhere (gray, the sorted one with its arrow), and Profiles' column heads
   no longer look like links. A phone's Sort row marks "Default" when no column is sorted.
-- Upgrade search's kind names, rank names, episode titles and Profiles' Set by Optimizearr column get more room.
-- Queue: a row's buttons sit at the top with its state, and the Fake row's buttons stay on one line. Changes' format
+- Queue: the Fake row's buttons stay on one line. Changes' format
   rows put their buttons at the top too.
-- Folds have one spacing and one left edge. The Plex date fix card is one left-aligned column. "Keep this fixed" is the
+- "Keep this fixed" is the
   size of the row's other actions. Activity shows a run's result in the Result column. Jump to's list is as wide as
   its box. Settings → General's update check has its help right under the switch.
 - Trends' chart: its key names only lines it draws, and a library with no data for that chart is said under the key
-  ("No data yet"), never drawn as 0. A library's toggle shows on (filled) and off (dashed) apart, the middle grid
-  line has its value, and the fourth line is violet instead of a second green.
+  ("No data yet"), never drawn as 0. The middle grid
+  line has its value, and each line has its own dash pattern, so lines don't rely on color alone.
 - The sticky page head is solid: text scrolled under it no longer shows through.
 - Organize: the row you drag is lifted, not dimmed.
 - Space hogs' table fits its card when its rows have Stage: Efficient buttons.
 - README screenshots are taken with the page script started, without the empty strip on the right, with the
   sidebar's names on one line. The Organize drag and Trends chart shots show the drag and the pointer's values.
 - Status' Tasks tile names whole jobs and counts the rest ("+6 more"), never a name cut short. "N with findings" is
-  amber, like Apps' "to look at". A last row of fewer tiles shares the row's width, with no hole at the right.
+  amber, like Apps' "to look at".
 - The header's theme switch says what it is: "Theme: Dark", or "Theme: Dark (Settings)" while it follows Settings.
 - Phone: the running dot is green and round while the upgrade search runs, blue and a triangle while a job runs, and
   a screen reader hears its name. The About this page "i" has no ring until it has focus.
@@ -238,8 +238,6 @@ to an arr or a client, and nothing turns itself on.
   beside the drag grip.
 - Small alignment fixes: Schedule's "recommended" pill, a Suggestions row with a rank list, the score range on
   Templates, the Queue's head row at middle widths, a phone's Setup next step and the "i" beside a phone page title.
-- Fold spacing: Profiles' last three folds, Activity's runs fold (now its card's heading), the fold after a list on
-  Settings → Rules and the help under a switch on Settings → General.
 - To fix: a group's What to do in the middle of a list is a sub-heading row, with Select all for that group at its
   right. A row's own What to do is as wide as the row, and row buttons sit on the title's line.
 - Narrow columns: Queue's Why column is wider (a Fake row's Remove and blocklist… is under More). Upgrade search's
@@ -267,8 +265,7 @@ to an arr or a client, and nothing turns itself on.
   reads plainly.
 - Activity's tab counts are the lines in the table under them (a run's writes count once), not the raw entries.
 - Status' Apps tile says whole phrases and counts the rest ("+1 more"), never two cut phrases. A short name such as
-  "Apps check" never breaks across a line. The tiles and Problems' tiles share one grid: a last row keeps the edges
-  of the row above it.
+  "Apps check" never breaks across a line.
 - Tasks: "Findings" is amber, as Status says it, and the writers filter says "Writers: they change things".
 - Changes: the recommended choice looks like the other button and sits beside it; "(recommended)" says which.
 - Apps' summary card puts what to look at first and the Read only note after it.

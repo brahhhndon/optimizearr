@@ -50,7 +50,8 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   scheme, no host, no `//`, no backslash).
 - POSTs must come from the same origin. Unknown `Host` names get a 421, to stop DNS rebinding.
 - Every value on the page is escaped.
-- A read-only viewer login (password or token) can see every page except Settings and press nothing.
+- A viewer login (password or token) can see every page except Settings and press nothing, apart from the theme and
+  page-width switches, which change only that browser's own cookie.
 
 **Security headers:**
 - Every answer carries the Content-Security-Policy (above), `X-Frame-Options: DENY`, `X-Content-Type-Options:
@@ -64,10 +65,21 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
-- Page script may POST only to a short fixed list, `JS_POSTS` in service.py: the page-width cookie, Hide and Show
-  again of one To fix row, Run now of a job that only reads, Stop upgrade search, Up and Down on Ranks → Organize,
-  and the Changes staging buttons. None of them writes to an app, a download client, a file or the config. A staged
-  change still waits for plan and Apply.
+- Page script may POST only to a short fixed list of 16 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and
+  the same list in `ui/js/lib/net.mjs`; a test compares them):
+  - the page-width and theme cookies (`/ui/width`, `/ui/theme`);
+  - Hide and Show again on To fix, one row or the ticked rows (`/fix/ignore`, `/fix/ignore-bulk`), and Setup's Hide
+    (`/status/hide-setup`);
+  - Run now, Run all and Check again of jobs that only read (`/jobs/run`), and Stop upgrade search
+    (`/api/stop-sweep`);
+  - Up, Down and Place on Ranks → Organize (`/changes/custom-tier`, `/changes/legacy`);
+  - the Changes staging buttons (`/changes/move`, `/changes/format-choice`, `/changes/overlay`,
+    `/changes/overlay-bulk`, `/changes/score`, `/changes/decision`);
+  - Search now (`/act/search-now`).
+- Only the last one writes to an app, and the owner approved that one exception on 2026-12-18. It sends one search
+  for one title, one season or one episode in one library to Radarr or Sonarr, through the same checks, limits and
+  journal as the page's own button. None of the others writes to an app, a download client, a file or the config.
+  A staged change still waits for plan and Apply.
 - Each of those routes takes from script only its one in-place shape (one row, one read-only job, one place). Any
   other form on them stays a form you press.
 - `service.confirm_dialog` (off by default) opens an `/act` button's confirm in a box on the page, over HTTPS or
@@ -76,15 +88,20 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   framed, and only by the page itself.
 - Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser
   says isn't a navigation (`Sec-Fetch-Mode` other than `navigate`), gets a 403 on any other route.
-- Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route,
-  over plain HTTP too. Every write that needs a confirm stays a form you press.
+- Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route.
+  Every write that needs a confirm stays a form you press.
+- On plain HTTP the browser sends no Fetch Metadata, so the check above sees a script only by its
+  `X-Optimizearr-Fetch` header. There the guard is the Content-Security-Policy: only the page's own script can run,
+  and no page that carries a confirm loads script.
 
 **Writes:**
 - Every write is a fixed shape with its own gate in code. They are listed in
   [docs/write-gates.md](docs/write-gates.md).
 - Format, score, profile and naming changes go plan → apply → verify. `apply` refuses a stale plan.
 - Page buttons that change something show a confirm page first and are journaled before they are sent; the
-  Activity log lists them. What each one can undo: [docs/safety.md](docs/safety.md).
+  Activity log lists them. The big confirms (Apply, a Settings save with a danger tick box, removing a saved key, the
+  viewer token and password, a webhook's Rotate and Remove) also need that confirm page's own single-use token, kept in
+  memory for 10 minutes, so a bare `confirmed=1` POST writes nothing. What each one can undo: [docs/safety.md](docs/safety.md).
 - Destructive buttons are off by default, capped per confirm, re-checked right before each send, and never run on a
   schedule.
 - Some jobs write on a schedule once you turn them on, each off by default: the upgrade search (searches, with

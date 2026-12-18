@@ -49,7 +49,9 @@ tests, regex fixes, pull requests and versions.
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
    `sweep.repair_quality`, `sweep.skip_file_only`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
    `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
-   `keep_fixed.audio_language`, ...), and never turns `report_only` off (Report only on Settings → General: off sends
+   `keep_fixed.audio_language`, ...), never sets the page's security settings (`service.fetch_metadata_gate`: never
+   loosen it, never turn it from `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it
+   needs the gate on `"enforce"`), and never turns `report_only` off (Report only on Settings → General: off sends
    again from every writer that is on).
 
 ## Refusals: never do these, even if asked casually
@@ -111,7 +113,7 @@ tests, regex fixes, pull requests and versions.
 
 ## Page writes
 
-The page (service.py) writes only through the gates in docs/write-gates.md. When you change or add one:
+The page (service.py and `service_parts/`) writes only through the gates in docs/write-gates.md. When you change or add one:
 
 - **Fixed shapes.** A new write gets its own exact-shape gate in the client (method, path, parameters, body); never
   widen an existing gate or reuse it for something else.

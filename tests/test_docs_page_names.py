@@ -91,7 +91,10 @@ class WriteGatesComplete(unittest.TestCase):
                 n.endswith(".*") and key.startswith(n[:-1]) for n in named)
             self.assertTrue(ok, f"AGENTS.md rule 8 doesn't name the writer switch {key}")
         # sweep.skip_file_only (1.0.10) is no writer: it only makes the upgrade search skip titles (the Schedule's tick)
-        own_checks = {"sweep.repair_quality", "sweep.skip_file_only"}
+        # service.fetch_metadata_gate and service.confirm_dialog (1.1.0) are page security settings, not writer switches:
+        # rule 8 names them so an agent never loosens or sets them
+        own_checks = {"sweep.repair_quality", "sweep.skip_file_only", "service.fetch_metadata_gate",
+                      "service.confirm_dialog"}
         for n in sorted(named):
             if "." not in n or n.startswith("service.jobs.") or n in own_checks:
                 continue

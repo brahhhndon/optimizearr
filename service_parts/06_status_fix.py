@@ -4661,6 +4661,8 @@ GLOSSARY = (
      "the higher score."),
     ("Cutoff", "The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's "
      "Cutoff unmet list."),
+    ("Below your quality", "What Trends calls the arr's Cutoff unmet: titles whose file is still under the quality "
+     "(and score) the profile wants. The arr keeps looking for an upgrade to them."),
     ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in the arr: "
      "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (the arr "
      "stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat "
