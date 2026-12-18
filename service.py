@@ -64119,37 +64119,56 @@ def run_batch_html(rb, back="/system/tasks"):
     return run_queue_html([], rb, back, section=False)
 
 
-def run_queue_html(live, rb, back="/system/tasks", section=True):
-    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
-    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
-    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+def run_queue_rows(live, rb):
+    """Tasks' Running and queued rows as data, in order (run_queue_html draws them; the page script redraws them from
+    pulse, pulse_view): [{"pos" its place ("" running or done), "job", "label", "chip" (from Run all, shown while
+    something runs or waits), "state" (a BATCH_PILLS key), "src" what started it, "time" words, "log" (a failed check's
+    log link), "since" HH:MM and "started" (epoch seconds) for the running one, so a page can count up from it}]"""
     rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
     batch = {str(r.get("job")): r for r in (rb or {}).get("jobs") or []}
-    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
-    chip = " <span class='pill p-mut rbchip'>from Run all</span>" if live else ""
-    rows = []
-    shown = set()
-    for r in live if isinstance(live, list) else []:
+    live = live if isinstance(live, list) else []
+    rows, shown = [], set()
+    for r in live:
         n, stt = str(r.get("job")), str(r.get("state"))
         shown.add(n)
         at = local_dt(r.get("started"))
         el = r.get("elapsed")
         b = batch.get(n)
-        if stt == "running" and at and el is not None:
+        run = stt == "running"
+        if run and at and el is not None:
             t = f"since {at:%H:%M}, {fmt_secs(el)} so far"
         else:
             t = _batch_time(b) if b else ""
-        pill = BATCH_PILLS["running" if stt == "running" else "waiting"]
-        rows.append((f"{'' if stt == 'running' else _e(r.get('pos'))}",
-                     f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip if b else ''}", pill,
-                     _e(r.get("src")), _e(t)))
+        try:
+            started = int(at.timestamp()) if run and at else None
+        except (OverflowError, OSError, ValueError):
+            started = None
+        rows.append({"pos": "" if run else str(r.get("pos") if r.get("pos") is not None else ""), "job": n,
+                     "label": job_label(n)[0], "chip": bool(b), "state": "running" if run else "waiting",
+                     "src": str(r.get("src") or ""), "time": t, "log": False,
+                     "since": f"{at:%H:%M}" if run and at else None, "started": started})
     for n, b in batch.items():                   # the Run all's checks that are not running or waiting any more
         if n in shown:
             continue
         stt = str(b.get("state"))
-        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if stt == "failed" else ""
-        rows.append(("", f"<a href='#job-{_e(n)}'>{_e(job_label(n)[0])}</a>{chip}",
-                     BATCH_PILLS.get(stt, _e(stt)) + extra, "", _e(_batch_time(b))))
+        rows.append({"pos": "", "job": n, "label": job_label(n)[0], "chip": bool(live), "state": stt, "src": "",
+                     "time": _batch_time(b), "log": stt == "failed", "since": None, "started": None})
+    return rows
+
+
+def run_queue_html(live, rb, back="/system/tasks", section=True):
+    """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
+    and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
+    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+    rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
+    # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
+    chip = " <span class='pill p-mut rbchip'>from Run all</span>"
+    rows = []
+    for r in run_queue_rows(live, rb):
+        n, stt = r["job"], r["state"]
+        extra = f" <a href='/system/logs?job={_e(n)}'>log</a>" if r["log"] else ""
+        rows.append((_e(r["pos"]), f"<a href='#job-{_e(n)}'>{_e(r['label'])}</a>{chip if r['chip'] else ''}",
+                     BATCH_PILLS.get(stt, _e(stt)) + extra, _e(r["src"]), _e(r["time"])))
     has_t = any(r[4] for r in rows)
     has_src = any(r[3] for r in rows)
     has_p = any(r[0] for r in rows)
