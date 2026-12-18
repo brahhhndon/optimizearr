@@ -1706,6 +1706,7 @@ def status_lists(st):
                  + (f" <span class='mut dsub'>{_e(mismatch_count_words(mc))}</span>"
                     if a == "misscored" and _int(mc.get("files")) else ""))
              for a, n in shown]
+    probs = todo_row_widths(probs)
     olds = []
     for a, n in sorted(((a, _int(n)) for a, n in tf.items() if (a in old or a in old_dec) and _int(n)),
                        key=lambda x: (x[0] in old_dec, problem_rank(x[0]))):
@@ -1745,6 +1746,24 @@ def status_lists(st):
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
                                  and n >= PROBLEM_ONE_CHECK_MIN), None)}
     return broken, probs, decide, counts, _int(st.get("pending_changes"))
+
+
+def todo_row_widths(rows):
+    """Status' Problems tiles with the classes that let the last row fill its width (review C15): three a row on a
+    wide screen (w3: the last two share a row, w6: the last one alone takes it), two a row below that (w2: the last
+    one alone). rows: the "<li class='dec prob'>" strings, in order"""
+    n = len(rows)
+    out = []
+    for i, r in enumerate(rows):
+        cls = []
+        if n % 3 == 2 and i >= n - 2:
+            cls.append("w3")
+        elif n % 3 == 1 and i == n - 1:
+            cls.append("w6")
+        if n % 2 == 1 and i == n - 1:
+            cls.append("w2")
+        out.append(r.replace("<li class='dec prob'>", f"<li class='dec prob {' '.join(cls)}'>", 1) if cls else r)
+    return out
 
 
 # Status' Problems, most important first: downloads stuck, files that won't play, loops, then the rest
@@ -2154,22 +2173,26 @@ def status_tiles(st):
     word = "report" if not any(n in SCHEDULE_WRITERS or n == "sweep" for n in on) else "job"
     # a job the owner turned on that stops for a missing setting has never done its work: not "all OK"
     setup = sorted(n for n in on if job_pill(n, jobs[n])[0] == "setup")
+    # jobs whose last run found something, as Tasks counts them ("N with findings"): never "all OK" beside them
+    # (review A3). Findings are To fix's rows, not a fault, so the tile is plain, not amber
+    found = [n for n in on if job_pill(n, jobs[n])[0] == "findings"]
     # 1.0.9 (16): every count here names its jobs: the first three under the value, all of them on hover; the jobs
     # scheduled by name too (cut at a word, whole on hover), never a bare "6 reports scheduled"
-    named = [job_label(n)[0] for n in (failing or setup)]
+    named = [job_label(n)[0] for n in (failing or setup or found)]
     sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
     # (one job: its own row)
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed" if failing or setup
-         else "/system/tasks", "Tasks",
+         else "/system/tasks?show=findings" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
-         f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else "all OK" if ran else "not run yet",
+         f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
+         f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
          ", ".join(named[:3]) + (f" +{len(named) - 3} more" if len(named) > 3 else "") if named else
          sched if n_on or not jobs else "all jobs off",
-         "bad" if failing else "warn" if setup else "ok" if ran else "warn",
-         (("Failing: " if failing else "Need setup: ") + ", ".join(named)) if len(named) > 3 else
-         sched if on and not named else "")
+         "bad" if failing else "warn" if setup else "" if found else "ok" if ran else "warn",
+         (("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named))
+         if len(named) > 3 else sched if on and not named else "")
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

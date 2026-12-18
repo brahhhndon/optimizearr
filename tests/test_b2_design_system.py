@@ -158,8 +158,10 @@ class ReadMore(unittest.TestCase):
         # a <p> block becomes a div (a list can't sit in a <p>)
         self.assertTrue(S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>").startswith(
             "<div class=fxp><b>What to do:</b> Queue cleaning"))
-        # the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while ticked
-        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        # script off: the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while
+        # ticked. With script (1.1.0 review A2) it sticks only while ticked on every width
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)
+        self.assertIn("html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;", S.CSS)
         self.assertIn("@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
                       S.CSS)
 

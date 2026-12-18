@@ -2215,6 +2215,20 @@ def render_fix_lanes(fx, libs=None):
     return "".join(out)
 
 
+def lanes_count_note(rep, lanes_, st):
+    """what the lanes table counts, said under it (review A4): titles in the 24 h before the search report, so its
+    sum is not the "N searches in 24 h" Status and Tasks give (every search in the 24 h before now, from the search
+    history). The second line only when the two numbers differ"""
+    total = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
+    out = [f"These count titles searched in the 24 h before the search report ({when_text(rep.get('at'))})."]
+    day = (st or {}).get("sweep_day") if isinstance(st, dict) else None
+    if isinstance(day, dict) and day.get("searches") is not None and _int(day.get("searches")) != total:
+        n = _int(day.get("searches"))
+        out.append(f"Status says {_e(plural(n, 'search', 'searches'))} in 24 h: that counts every search in the "
+                   "24 h before now.")
+    return "<p class='mut lanesum'>" + "<br>".join(out) + "</p>"
+
+
 def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
@@ -2237,7 +2251,8 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
            "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine. <b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
-           "<table><tr><th>kind</th><th>what it looks for</th><th>searched in 24 h</th><th>daily limit</th></tr>"]
+           "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "
+           "before this search report'>titles searched</th><th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
     for k in sorted(lanes_, key=lambda x: (x in SWEEP_FIX_LANES, list(SWEEP_LANE_WORDS).index(x)
                                            if x in SWEEP_LANE_WORDS else 99)):
@@ -2249,7 +2264,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td><td>{_e(v.get('today'))}</td>"
                    f"<td>{limit}</td></tr>")
-    out.append("</table><p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
+    out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row: each starts off; give "
                "one a few searches a day to turn it on. The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence

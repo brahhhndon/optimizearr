@@ -1759,7 +1759,8 @@ def wanted_fresh_html(at, fresh_href, link=True):
 def wanted_check_again(fresh_href):
     """Wanted's Check again in the toolbar, where every other page has it: the same read-only GET (fresh=1) that
     reads the arrs' lists again"""
-    return tb_link(fresh_href, "Check again", "refresh", "Read the Wanted lists from Radarr and Sonarr again (read-only)")
+    return tb_link(fresh_href, "Check again", "refresh", "Read the Wanted lists from Radarr and Sonarr again (read-only)",
+                   act=True)
 
 
 def _render_wanted_all(out, every, choices, libs, tab, sort):

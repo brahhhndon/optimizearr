@@ -117,10 +117,12 @@ def tb_act(a, back, icon):
             f"aria-label='{_e(lbl)}'>{_e(lbl)}{wait}</button></form>")
 
 
-def tb_link(href, label, icon, hint="", ext=False):
-    """a link in a page's toolbar (icon over a word); ext opens a new tab"""
+def tb_link(href, label, icon, hint="", ext=False, act=False):
+    """a link in a page's toolbar (icon over a word); ext opens a new tab. act: a read-only action that is a GET (Wanted's
+    Check again), boxed like the toolbar's action buttons (class tbact)"""
     tgt = " target=_blank rel='noopener noreferrer'" if ext else ""
-    return (f"<a href='{_e(href)}' style='--ic:url(/ui/{_e(icon)}.svg)' title='{_e(hint or label)}'{tgt}>"
+    cls = " class=tbact" if act else ""
+    return (f"<a{cls} href='{_e(href)}' style='--ic:url(/ui/{_e(icon)}.svg)' title='{_e(hint or label)}'{tgt}>"
             f"{_e(label)}</a>")
 
 
