@@ -84,6 +84,26 @@ to an arr or a client, and nothing turns itself on.
 - **HTTPS**: a new guide ([docs/https.md](docs/https.md)) for SWAG, Nginx Proxy Manager, Caddy and Traefik, and a
   quiet line on Settings → General when the page is opened over plain HTTP from another machine.
 
+**Polish: clearer words**
+- The formats-and-ladder map says once, at the top, when the plan is older than the map, with a link to make a new
+  plan. Its heading matches the links to it, and the plan time is in the page's usual date style.
+- One name for titles replaced with worse or swapped back and forth, on To fix, Status, Upgrades, Help and the docs.
+  Queue's Grab loops are said apart: a download grabbed again and again that never imports.
+- Changes: the answer says how many changes Apply makes, then your staged changes apart. The own-formats note no
+  longer says "doing nothing is the usual choice"; the map uses the buttons' words.
+- Profiles: a fold under the quality profile table says what each column means, with points as the unit. Size
+  suggestions use one unit a line (GB, no GiB).
+- Ranks opens on three short lines ("Higher rows win"); the notes on one library, a studio's own Radarr and Organize
+  are in How to read the ladder.
+- Stop upgrade search says first that it is a pause that starts again after the nightly config check.
+- Tasks says what jobs on, All, Writers, Off and the Run all number count, and that the Run all time is an estimate.
+- Settings: Static, Local and the appdata folder each get a short line; the safety checks are one fact a line;
+  Folder paths is a short label; Rules says what the mover and mover.py are.
+- Smaller fixes: To fix's Queue link says See it on Queue; Wanted says "No missing titles in …" and heads its date
+  column "release or air date"; Activity log's All changes and Job writes, with empty kinds in one line; LQ said in
+  full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
+  "Read only" capitalized as a status word.
+
 **Safety**
 - **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that
   wasn't a person's own press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it
