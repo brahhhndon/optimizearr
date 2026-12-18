@@ -5,7 +5,18 @@
 // numbers the page already has; with script off the page is as the server drew it.
 
 import { setText } from "./dom.mjs";
-import { andList, chartRange, nearestIndex, parseVals, polyPoints, sameLines, valueText } from "./power-calc.mjs";
+import {
+  andList,
+  chartKey,
+  chartRange,
+  EVERY_LIBRARY,
+  midValue,
+  nearestIndex,
+  parseVals,
+  polyPoints,
+  sameLines,
+  valueText,
+} from "./power-calc.mjs";
 
 // SVG's namespace, read from the server's own charts (so no address is written here)
 let SVG = "";
@@ -127,10 +138,12 @@ function swatch(i) {
 /**
  * @param {HTMLTableElement} table
  * @param {Line[]} lines
+ * @param {string[]} pageLibs every library the table lists (one with no line for a series is named as no data yet)
  */
-function bigChart(table, lines) {
+function bigChart(table, lines, pageLibs) {
   const kinds = Object.keys(SERIES_WORDS).filter((k) => lines.some((l) => l.series === k));
-  const libs = [...new Set(lines.map((l) => l.lib))];
+  // a library's color is its place here, the same whichever series is shown
+  const libs = [...new Set([...lines.map((l) => l.lib), ...pageLibs])];
   if (!kinds.length) {
     return;
   }
@@ -169,8 +182,9 @@ function bigChart(table, lines) {
   yAxis.className = "tcy mut";
   yAxis.setAttribute("aria-hidden", "true");
   const yHi = document.createElement("span");
+  const yMid = document.createElement("span");
   const yLo = document.createElement("span");
-  yAxis.append(yHi, yLo);
+  yAxis.append(yHi, yMid, yLo);
   const xAxis = document.createElement("div");
   xAxis.className = "tcx mut";
   xAxis.setAttribute("aria-hidden", "true");
@@ -183,7 +197,10 @@ function bigChart(table, lines) {
   const read = document.createElement("p");
   read.className = "mut tcread";
   read.setAttribute("aria-live", "polite");
-  sec.append(h, bar, legend, plot, cap, read);
+  // the libraries with no line for this series: named, never drawn as a 0 line (B1, review 2)
+  const none = document.createElement("p");
+  none.className = "mut tcnone";
+  sec.append(h, bar, legend, none, plot, cap, read);
   table.before(sec);
 
   /** @type {Line[]} */
@@ -193,6 +210,7 @@ function bigChart(table, lines) {
   const REST = "Point at the chart for each day's values.";
 
   function draw() {
+    const key = chartKey(lines, kind, pageLibs);
     shown = lines.filter((l) => l.series === kind && on.has(l.lib));
     svg.replaceChildren();
     n = Math.max(0, ...shown.map((l) => l.vals.length));
@@ -225,6 +243,7 @@ function bigChart(table, lines) {
     const to = dayText(days[days.length - 1]);
     setText(h, `Chart: ${SERIES_TITLE[kind].toLowerCase()} per library`);
     setText(yHi, shown.length ? valueText(hi, kind) : "");
+    setText(yMid, shown.length ? valueText(midValue(lo, hi), kind) : "");
     setText(yLo, shown.length ? valueText(lo, kind) : "");
     setText(xFrom, shown.length ? from : "");
     setText(xTo, shown.length ? to : "");
@@ -244,8 +263,13 @@ function bigChart(table, lines) {
       b.setAttribute("aria-pressed", b.getAttribute("data-k") === kind ? "true" : "false");
     }
     for (const b of legend.querySelectorAll("button")) {
-      b.setAttribute("aria-pressed", on.has(b.getAttribute("data-k") || "") ? "true" : "false");
+      const lib = b.getAttribute("data-k") || "";
+      b.hidden = !key.drawn.includes(lib);
+      b.setAttribute("aria-pressed", on.has(lib) ? "true" : "false");
+      b.title = on.has(lib) ? `${lib}: shown. Press to hide its line.` : `${lib}: hidden. Press to show its line.`;
     }
+    setText(none, key.none.length ? `No data yet: ${andList(key.none)}.` : "");
+    none.hidden = !key.none.length;
   }
 
   for (const k of kinds) {
@@ -261,6 +285,9 @@ function bigChart(table, lines) {
     bar.append(b);
   }
   libs.forEach((lib, i) => {
+    if (!lines.some((l) => l.lib === lib)) {
+      return;
+    }
     const b = document.createElement("button");
     b.type = "button";
     b.className = "small tcleg";
@@ -323,12 +350,13 @@ if (table instanceof HTMLTableElement && first?.namespaceURI) {
     const series = svg.getAttribute("data-series") || "";
     if (vals.length >= 2 && series in SERIES_WORDS) {
       lines.push({
-        lib: svg.closest("tr[data-lib]")?.getAttribute("data-lib") || "every library",
+        lib: svg.closest("tr[data-lib]")?.getAttribute("data-lib") || EVERY_LIBRARY,
         series,
         vals,
         days: (svg.getAttribute("data-days") || "").split(","),
       });
     }
   }
-  bigChart(table, lines);
+  const pageLibs = [...table.querySelectorAll("tr[data-lib]")].map((tr) => tr.getAttribute("data-lib") || "");
+  bigChart(table, lines, pageLibs.filter(Boolean));
 }

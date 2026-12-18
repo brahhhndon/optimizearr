@@ -230,6 +230,35 @@ export function chartRange(vals, series) {
   return { lo, hi };
 }
 
+// the Trends chart's name for a line drawn from the one share every library is on (its free space)
+export const EVERY_LIBRARY = "every library";
+
+/**
+ * The Trends chart's key for one series (B1, review 2): the libraries with a line for it (each a toggle with a
+ * swatch), and the libraries the page lists that have no line for it yet (named once as "no data yet", never drawn
+ * as a 0 line). The line for every library at once (one share's free space) leaves none missing. A library keeps its own color whichever series is shown: its place in libs.
+ * @param {{ lib: string, series: string }[]} lines
+ * @param {string} kind
+ * @param {string[]} libs every library the page lists, in order
+ * @returns {{ drawn: string[], none: string[] }}
+ */
+export function chartKey(lines, kind, libs) {
+  const has = new Set(lines.filter((l) => l.series === kind).map((l) => l.lib));
+  const drawn = [...new Set([...lines.map((l) => l.lib), ...libs])].filter((n) => has.has(n));
+  // one line for every library (one share's free space) covers them all: none is missing
+  return { drawn, none: has.has(EVERY_LIBRARY) ? [] : [...new Set(libs)].filter((n) => !has.has(n)) };
+}
+
+/**
+ * The value at the chart's middle grid line, for its label: halfway between the bottom and the top
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number}
+ */
+export function midValue(lo, hi) {
+  return lo + (hi - lo) / 2;
+}
+
 /**
  * Lines drawn on top of each other: the libraries whose shown values are all the same, in groups of two or more.
  * @param {{ lib: string, vals: number[] }[]} lines

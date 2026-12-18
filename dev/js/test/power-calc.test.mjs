@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   andList,
+  chartKey,
   chartRange,
   cutsAfter,
   holdsAll,
   matchPages,
+  midValue,
   nearestIndex,
   parseVals,
   placeBetween,
@@ -175,6 +177,27 @@ test("the Trends chart's y axis: counts from 0, free space its own span, never o
   const flat = chartRange([5e12, 5e12], "free");
   assert.ok(flat.hi > flat.lo);
   assert.deepEqual(chartRange([], "misscored"), { lo: 0, hi: 1 });
+});
+
+test("the Trends key: only libraries with a line get a swatch, the rest are named as no data yet", () => {
+  const lines = [
+    { lib: "every library", series: "free" },
+    { lib: "radarr", series: "misscored" },
+    { lib: "radarr", series: "cutoff" },
+    { lib: "sonarr-4k", series: "cutoff" },
+  ];
+  const libs = ["radarr", "sonarr-4k"];
+  assert.deepEqual(chartKey(lines, "misscored", libs), { drawn: ["radarr"], none: ["sonarr-4k"] });
+  assert.deepEqual(chartKey(lines, "cutoff", libs), { drawn: ["radarr", "sonarr-4k"], none: [] });
+  // the one-share free space line is drawn for free space only and covers every library
+  assert.deepEqual(chartKey(lines, "free", libs), { drawn: ["every library"], none: [] });
+  assert.deepEqual(chartKey(lines.slice(1), "free", libs), { drawn: [], none: ["radarr", "sonarr-4k"] });
+});
+
+test("the Trends chart's middle grid line is halfway", () => {
+  assert.equal(midValue(0, 12), 6);
+  assert.equal(midValue(0, 11), 5.5);
+  assert.equal(midValue(5e12, 8e12), 6.5e12);
 });
 
 test("lines drawn on top of each other are named, in groups", () => {
