@@ -83,13 +83,13 @@ class M15StagedCount(unittest.TestCase):
     def test_answer_counts_the_staged(self):
         pd = {"libraries": [{"changes": 3}, {"changes": 2}]}
         self.assertEqual(S.changes_ready_words(pd, {}, 2),
-                         "5 changes ready in 2 libraries (your 2 staged changes are in this plan): review them, "
-                         "then Apply.")
+                         "Apply will make 5 changes in 2 libraries: review them, then press Apply. This plan "
+                         "includes your 2 staged changes.")
         self.assertNotIn("staged", S.changes_ready_words(pd, {}, 0))
-        self.assertIn("(your 1 staged change is in this plan)", S.changes_ready_words(pd, {}, 1))
+        self.assertIn("This plan includes your 1 staged change.", S.changes_ready_words(pd, {}, 1))
 
     def test_big_demo_says_it(self):
-        self.assertIn("(your 2 staged changes are in this plan)", text(page(BIG, "/changes")))
+        self.assertIn("This plan includes your 2 staged changes.", text(page(BIG, "/changes")))
 
 
 class M16RenamedUpdated(unittest.TestCase):

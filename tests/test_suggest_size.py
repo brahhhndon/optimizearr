@@ -35,8 +35,9 @@ class Data(unittest.TestCase):
 class ProfilesHint(unittest.TestCase):
     def test_hint_beside_the_sizes_with_a_link_to_the_filled_in_form(self):
         h = S.render_profiles({"libraries": [lib()]})
-        self.assertIn("<b>Suggested:</b> Bluray-1080p preferred size 95 MB per minute (5.7 GB per hour).", h)
-        self.assertIn("About 11 GiB for a 2-hour movie, 4.2 GiB for a 45-minute episode.", h)
+        self.assertIn("<b>Suggested:</b> Bluray-1080p preferred size 95 MB per minute.</p>", h)
+        self.assertIn("That is about 11 GB for a 2-hour movie, 4.3 GB for a 45-minute episode.", h)
+        self.assertNotIn("GiB", h)                                          # one size unit a line (E31)
         self.assertIn("No score and no upgrade changes.", h)
         self.assertIn("<a href='/profiles?suggest_size=radarr#qs-radarr'>Fill in the form below</a>", h)
         # not filled in until the link is followed
@@ -91,8 +92,8 @@ class ProfilesHint(unittest.TestCase):
 class FirstSetup(unittest.TestCase):
     def test_proposal_for_a_managed_library(self):
         h = S.wiz_size_suggestion("radarr", "radarr", "tiered", {})
-        self.assertIn("Suggested after setup: a preferred size for Bluray-1080p of 95 MB per minute (about 11 GiB for "
-                      "2 hours).", h)
+        self.assertIn("Suggested after setup: a preferred size for Bluray-1080p of 95 MB per minute.", h)
+        self.assertIn("That is about 11 GB for a 2-hour movie.", h)
         self.assertIn("Nothing is set for you: <a href='/profiles?suggest_size=radarr#qs-radarr'>stage it on "
                       "Profiles</a>", h)
 
@@ -108,6 +109,17 @@ class FirstSetup(unittest.TestCase):
         src = _testenv.getsource(S.wiz_size_suggestion)
         self.assertNotIn("quality_sizes\"] =", src)
         self.assertNotIn("<form", src)
+
+
+
+class ProfileColumns(unittest.TestCase):
+    def test_each_score_column_is_said_with_its_unit(self):
+        # E31: Min score, Upgrade until score, Min upgrade step and Quality cutoff in plain words, points as the unit
+        h = S.PROFILE_COLUMNS_HELP
+        for words in ("Quality cutoff:", "Min score, in points:", "Upgrade until score, in points:",
+                      "Min upgrade step, in points:"):
+            self.assertIn(words, h)
+        self.assertTrue(h.startswith("<details"))                         # folded: the table stays first
 
 
 if __name__ == "__main__":

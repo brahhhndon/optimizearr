@@ -362,7 +362,9 @@ class RunAll(Base):
         row = S.run_all_row(dict(c, old=2, minutes=6, new=[]))
         self.assertIn("Run all out of date (2)", row)
         self.assertIn(f"Run all read-only checks ({c['checks']})", row)
-        self.assertIn("about 6 minutes", row)
+        # E34: the time is an estimate, and the button's number is said in words
+        self.assertIn("About 6 minutes in all. That is an estimate from their last runs.", row)
+        self.assertIn(f"runs the {c['checks']} jobs that are on and only read", row)
         # checks that never ran (an update added them): the update bar's button, set and words, as on Status
         self.assertEqual(c["new"], self.svc.new_jobs())
         row = S.run_all_row(dict(c, minutes=6, old_jobs=[("audit", "apply")], new=["arr-settings"]))

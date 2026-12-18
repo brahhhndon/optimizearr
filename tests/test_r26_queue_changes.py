@@ -159,7 +159,7 @@ class ChangesPage(unittest.TestCase):
                          "7 changes planned in 2 libraries; 1 format delete")
         self.assertEqual(S.plan_total_words({"libraries": [{"instance": "radarr", "changes": 0}]}), "nothing to change")
         self.assertEqual(S.plan_total_words({}), "")
-        self.assertTrue(S.changes_ready_words(PD, {}).startswith("7 changes ready in 2 libraries"))
+        self.assertTrue(S.changes_ready_words(PD, {}).startswith("Apply will make 7 changes in 2 libraries"))
         self.assertEqual(S.apply_confirm_label(PD), "Apply 7 changes")
 
     def test_f5_step_3_has_the_same_apply_form(self):

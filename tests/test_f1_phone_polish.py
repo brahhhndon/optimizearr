@@ -126,6 +126,10 @@ class PhoneRules(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertLess(h.index("<form class=wsel"), h.index("class='mut wzero'"))
         self.assertIn("form.wsel+p.wzero", css())
+        # E36: the empty libraries said plainly, and the date column says which dates it holds
+        self.assertIn("<p class='mut wzero'>No missing titles in ", h)
+        self.assertNotIn("Nothing on this list in", h)
+        self.assertIn(">release or air date</th>", h)
 
 
 class EmptyStates(unittest.TestCase):

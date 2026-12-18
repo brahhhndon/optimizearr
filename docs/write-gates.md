@@ -1941,7 +1941,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   check saw, the check that listed it, release group now → after), the files left as they are with why, the cap,
   the undo, what happens later (new copies downloaded at the upgrade search's pace replace these files), and that
   nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
-  blocklisted, it says the upgrade search can grab that same release again and that Looping titles shows it if so
+  blocklisted, it says the upgrade search can grab that same release again and that To fix → Replaced with worse, or back and forth shows it if so
   (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
   subtitles, so the new copy may arrive without them too (N4). The tick box is *I checked the list and the warnings:
   give these N files the low score, so the upgrade search replaces them* (with the count, `realow_check`; the row and

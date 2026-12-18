@@ -269,7 +269,8 @@ class Table(unittest.TestCase):
         self.assertIn(">Keep mine separate</button>", rows[1])
         self.assertIn("aria-label='Keep mine separate: x265 Sev stays; the tool&#x27;s x265 SEV is added beside it; "
                       "both score'", rows[1])
-        self.assertIn("Doing nothing is the usual choice.", h)
+        self.assertIn("If you press nothing, the plan takes them over: that is the recommended choice.", h)
+        self.assertNotIn("Doing nothing is the usual choice", h)
         st = S.own_replaced_html({"libraries": [{"instance": "lib-a", "own": own}]}, {("lib-a", "Mine"): "keep"},
                                  ("own-lib-a-1", "<section class=ok id=msg>done</section>"))
         self.assertIn("<details class=ownfmt open>", st)
@@ -804,6 +805,19 @@ class FoldersHelp(unittest.TestCase):
         self.assertIn("Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data).", h)
         self.assertIn("Example: <code>/data = /host/media</code>", h)
         self.assertNotIn("placeholder=", h)                  # a gray example in the box looks filled in
+        # E35: a short label; the sentence it was is its help line
+        self.assertIn("<label>Folder paths <textarea", h)
+        self.assertIn("One line per folder: the arrs&#x27; path = this machine&#x27;s path.", h)
+
+    def test_safety_checks_one_fact_a_line(self):
+        h = S.render_host_guards_form({"method": "static"})
+        self.assertIn("<li>Static connection: Unraid&#x27;s cache, mover and parity checks don&#x27;t run.</li>", h)
+        self.assertIn("still pause searches.</li>", h)
+        self.assertNotIn("; ", S.arrtool.STATIC_GUARDS_WORDS)
+
+    def test_connection_says_what_appdata_is(self):
+        h = S.render_connection_form({})
+        self.assertIn("The appdata folder is where Unraid keeps each container's own settings", h)
 
     def test_suggestion_when_media_is_mounted(self):
         self.assertEqual(S.folder_suggestion(self.ROOTS), "/data = /host/media")

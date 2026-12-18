@@ -103,10 +103,10 @@ no restart):
 - `ignore` / `ignore_clients`: torrents (by tracker, category or tag) or whole download clients it never touches.
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count).
 
-## Looping titles
+## Grab loops
 
-A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Looping titles**
-on To fix, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
+A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Grab loops**
+on Queue, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
 grabs a removal no longer searches again, so the same title isn't grabbed over and over.
 
 ## Coming from Cleanuparr or Decluttarr

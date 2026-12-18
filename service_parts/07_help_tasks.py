@@ -1282,7 +1282,11 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (f": {_e(', '.join(names))}" if names else "") + ".</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
-    legend = ["Findings: the report found something to look at; the job itself worked."]
+    # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
+    legend = ["Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+              "Writers: the jobs that can change something. Off: the jobs not turned on.",
+              "Run all read-only checks runs only the jobs that are on and only read, so its number is smaller.",
+              "Findings: the report found something to look at. The job itself worked."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
                       "filter shows only those.")
@@ -1294,7 +1298,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut>{_e(tally)}</p>"
            + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
-           "<details class=hmore><summary>What the pills and dots mean</summary><ul class=mut>"
+           "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
         return _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now)
@@ -2615,15 +2619,18 @@ def render_sweep_block(st, libs=None, lead_said=False):
     if sw.get("state") in ("running", "waiting") and sw.get("enabled") and not sw.get("stop_requested") \
             and not sweep_report_only_now(sw):     # Report only stops it already
         # A10: the words, then the button on its own row; a neutral button (green means go)
-        out.append("<p class=mut>Stop upgrade search ends it after the current batch; it stays stopped until the next "
-                   "nightly config check passes. Nothing it already grabbed is undone. To stop it for good, turn it "
-                   "off on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</p><div class=btnrow>"
-                   "<form class=inline method=post action='/api/stop-sweep'><button title='The search finishes the "
-                   "batch it is on, then stays stopped until the next nightly config check passes'>Stop upgrade "
-                   "search</button></form></div>")
+        # E33: the surprise first (a Stop that starts again by itself), then how to keep it off, then the how
+        out.append("<ul class=wwords><li><b>Stop upgrade search is a pause:</b> it starts again by itself after the "
+                   "next nightly config check passes.</li>"
+                   "<li>To keep it off, turn it off on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</li>"
+                   "<li>It stops after the batch it is on. Nothing it already grabbed is undone.</li></ul>"
+                   "<div class=btnrow><form class=inline method=post action='/api/stop-sweep'><button title='A pause: "
+                   "it finishes the batch it is on, then starts again after the next nightly config check passes'>"
+                   "Stop upgrade search</button></form></div>")
     elif sw.get("stop_requested"):
-        out.append("<p class=warn>Stop requested: the upgrade search ends after its current batch and starts again "
-                   f"after the next nightly config check passes · <a href='{schedule_href('sweep')}'>Schedule</a></p>")
+        out.append("<p class=warn>Stop requested. The upgrade search starts again after the next nightly config "
+                   "check passes. It stops after its current batch. To keep it off: "
+                   f"<a href='{schedule_href('sweep')}'>Schedule</a></p>")
     out.append("<p class=mut><a href='/system/logs?job=sweep'>Upgrade search log</a></p></section>")
     return "".join(out)
 
@@ -3290,7 +3297,7 @@ def setup_hint_html(hint):
             f"<li>{settings_links_html(a)}</li><li>{settings_links_html(b)}</li></ul>")
 
 
-SETUP_MAP_WORDS = "See how your formats line up with the ladder"
+SETUP_MAP_WORDS = "How your formats line up with the ladder"
 
 
 def setup_map_line(st):

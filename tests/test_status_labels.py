@@ -89,7 +89,9 @@ class Tiles(unittest.TestCase):
         st["sweep"]["stop_requested"] = True
         self.assertIn("<b>stopping</b><span>after this batch</span>", S.status_tiles(st))
         page = S.render_search(None, st=st)                                  # its own page: Upgrade search
-        self.assertIn("starts again after the next nightly config check passes · <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Schedule</a>", page)
+        # E33: the restart is said first, then how to keep it off
+        self.assertIn("Stop requested. The upgrade search starts again after the next nightly config check passes.", page)
+        self.assertIn("To keep it off: <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Schedule</a>", page)
         self.assertIn("<span class='pill p-find'>stopping</span>", page)
 
 

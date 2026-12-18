@@ -672,6 +672,8 @@ class StatusServer(ServiceBase):
         self.assertEqual(code, 200)
         self.assertIn(b">Stop upgrade search</button>", page)
         self.assertNotIn(b">Stop upgrade search</button>", self.req("GET", "/")[1])   # Status: a summary
+        # E33: that Stop is a pause is said before the button
+        self.assertLess(page.index(b"is a pause:</b> it starts again by itself"), page.index(b">Stop upgrade search</button>"))
         assert_scripts_ok(self, page)
         self.assertNotIn(b"http", page.split(b"<body>")[1].replace(b"http-equiv", b""))   # no external assets
 

@@ -250,13 +250,14 @@ def ladder_spellings(rows):
 
 
 def tiers_lead(d, lib, vs):
-    """the Rank ladder's lead: top is what the library prefers and # is the order, which column a title's profile
+    """the Rank ladder's lead: higher rows win (what the library prefers, in order), which column a title's profile
     uses, and when the arr replaces a file. The rest of "how to read this" is tiers_notes, in the bullets under it"""
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
-    std = (f"Titles on {_e(', '.join(profs[:3]))}{' …' if len(profs) > 3 else ''} use the <b>Standard</b> column"
-           if profs else "Its titles use the <b>Standard</b> column")
-    return (f"<p class=pans><b>Top = the files {_e(lib)} prefers; # is the order.</b> {std}; the arr replaces a file "
-            "when a release on a better rank scores at least the profile's minimum upgrade step more.</p>")
+    std = (f"Titles on {_e(', '.join(profs[:3]))}{' …' if len(profs) > 3 else ''} use the <b>Standard</b> column."
+           if profs else "Its titles use the <b>Standard</b> column.")
+    return (f"<p class=pans><b>Higher rows win: {_e(lib)} prefers files from the ranks near the top.</b> {std} The arr "
+            "replaces a file when a release on a better rank scores at least the profile's minimum upgrade step more."
+            "</p>")
 
 
 def tiers_notes(d, vs):

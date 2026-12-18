@@ -62,12 +62,13 @@ class RanksLead(unittest.TestCase):
         lead = S.tiers_lead(ladder(), "radarr", ["Keep"])
         t = text(lead)
         self.assertNotIn("rung", lead)
-        self.assertIn("# is the order", t)
+        self.assertIn("Higher rows win", t)                                 # E32: no "Top = …; # is the order"
+        self.assertNotIn("# is the order", t)
         self.assertIn("at least the profile's minimum upgrade step more", t)
         self.assertNotIn("a higher rung appears", t)
         self.assertNotIn("the rank's name says which", t)          # untrue for a group on two x265 ranks
         self.assertIn("Titles on 1080p use the Standard column", t)
-        self.assertEqual(t.strip().count(". "), 1)                         # two sentences: the rest is in the bullets
+        self.assertEqual(t.strip().count(". "), 2)                         # three short sentences: the rest is in the bullets
         notes = " ".join(S.tiers_notes(ladder(), ["Keep"]))
         self.assertIn("“x265 Tier 5 (TAoE)” is the format's name", notes)   # a name on this ladder, not a fixed one
         self.assertIn("Keep for titles on 1080p · Keep", notes)

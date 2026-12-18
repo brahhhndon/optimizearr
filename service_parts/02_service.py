@@ -8495,7 +8495,8 @@ class Service:
         msg = "Let the upgrade search replace: " + "; ".join(summ[1:] or summ or ["done"]) + "."
         if done:
             msg += (" The upgrade search looks for new copies of these at its normal pace; each new copy replaces the "
-                    "file when it is imported. Looping titles shows a title that gets the same release again.")
+                    "file when it is imported. To fix → Replaced with worse, or back and forth shows a title that gets the "
+                    "same release again.")
         if REALLOW_JOURNAL_RX.match(j):
             msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old release groups "
                     "back on the files not replaced yet, after its own confirm.")
@@ -10788,8 +10789,8 @@ class Service:
                 d = dict(d, suggest="lq")
             add("newgroups", None, str(name).lower(), str(name),
                 (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
-                "Stage it in a rank or as LQ, blocked, or leave it unranked: that is fine, a group nothing ranks "
-                "scores 0.",
+                "Stage it in a rank, or as LQ, blocked: LQ means low quality, and a blocked group is never "
+                "grabbed. Or leave it unranked: that is fine, a group nothing ranks scores 0.",
                 link="/changes", go="Open Changes",
                 stage=(new_group_pick(name, d) or new_group_stage(name, d)) if ai else
                 new_group_stage(name, d) or new_group_pick(name, d))

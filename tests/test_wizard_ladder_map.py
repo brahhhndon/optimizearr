@@ -156,7 +156,26 @@ class MapPage(unittest.TestCase):
         ro = {"instances": {"radarr": {"app": "radarr", "mode": "protect"}}}
         self.assertIn("Nothing is managed yet", text(S.render_wizard_map(None, ro)))
         old = {"libraries": [lib(map=None)]}
-        self.assertIn("Run plan again", text(S.render_wizard_map(old, CFG, plan_rc=0)))
+        self.assertIn("Make a new plan on Changes", text(S.render_wizard_map(old, CFG, plan_rc=0)))
+
+    def test_an_old_plan_is_said_once_at_the_top(self):
+        # A5: every library of a 1.0.10 plan has no map: one notice with a link, not one sentence a card
+        a, b = lib(map=None), lib(map=None)
+        b["instance"] = "sonarr"
+        h = S.render_wizard_map({"libraries": [a, b]}, CFG, plan_rc=0)
+        t = text(h)
+        self.assertEqual(t.count("Make a new plan"), 2)                   # the heading and its one link
+        self.assertIn("Not shown: radarr, sonarr.", t)
+        self.assertEqual(h.count("href='/changes#plan'"), 1)
+        self.assertNotIn("This plan was made before", t)
+
+    def test_plan_time_in_the_pages_date_style(self):
+        h = S.render_wizard_map(PD, CFG, plan_at="2026-12-17T09:00:00", plan_rc=0)
+        self.assertIn("title='2026-12-17 09:00'", h)
+        self.assertNotIn("Plan made 2026-12-17 09:00", text(h))
+
+    def test_heading_matches_the_link_to_it(self):
+        self.assertIn(f"<h1>{S.SETUP_MAP_WORDS}</h1>", S.render_wizard_map(PD, CFG, plan_rc=0))
         self.assertIn("A plan was applied before", text(S.render_wizard_map(PD, CFG, plan_rc=0, applied=True)))
 
     def test_rounds_in_words(self):
@@ -186,7 +205,7 @@ class MapRoute(W.Page):
         c, body, _ = self.req("GET", "/wizard?map=1", self.h)
         self.assertEqual(c, 200)
         t = text(body.decode())
-        self.assertIn("Setup wizard: your formats and the ladder", t)
+        self.assertIn(S.SETUP_MAP_WORDS, t)
         self.assertIn("Becomes the ladder's x265 SEV", t)
         self.assertEqual(_testenv.read(self.svc.config_path), before)
         with self.svc.lock:

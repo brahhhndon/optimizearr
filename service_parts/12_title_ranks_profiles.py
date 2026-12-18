@@ -609,7 +609,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     pills = [f"<span class='pill p-mut'>{_e(lib)}</span>"]
     if res.get("protected"):
         pills.append("<a class='pill p-mut' href='/help#read-only-and-managed' title='Read only: the tool never "
-                     "changes its settings; the page still sends safe commands'>read only</a>")
+                     "changes its settings; the page still sends safe commands'>Read only</a>")
     if res.get("profile"):
         pills.append(f"<span class='pill p-run'>{_e(arrtool.base_of(res['profile']))}</span>" +
                      (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(VARIANT_PILL_WORDS.get(variant, variant))}</span>"
@@ -1108,14 +1108,15 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
-    # B12 (1.1.0 review): the studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
-    out.append(f"<p class=mut>{ONE_LIBRARY_RANK_NOTE}</p>")
-    out.append(f"<p class=mut>Your legacy labels, your own ranks and the cutoff, placed by score, with file counts "
-               f"before and after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a></p>")
-    # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone
+    # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone. E32:
+    # the notes on one library and Organize are in it too: the page opens on two lines. B12 (1.1.0 review): the
+    # studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
     guide = help_list(
         ["A file scores its rank's format plus the smaller formats: source, service, audio, repack."]
-        + tiers_notes(d, vs),
+        + tiers_notes(d, vs)
+        + [Html(ONE_LIBRARY_RANK_NOTE),
+           Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
+                f"after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a>")],
         lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
                   "(no arr call)."))
     if notes and any(notes.get(v) for v in vs):
@@ -1407,6 +1408,16 @@ def lang_form_words(lb):
 SUGGEST_SIZE_QUALITY = "Bluray-1080p"
 
 
+# E31: what the quality profile table's columns mean, in plain words with their unit (the arr's own names in Help)
+PROFILE_COLUMNS_HELP = ("<details class=hmore><summary>What these columns mean</summary>" + help_list([
+    "Quality cutoff: the quality at which the arr stops upgrading a title for a better quality.",
+    "Upgrades: whether the arr upgrades files in this profile at all. With it off, the upgrade search skips them.",
+    "Min score, in points: a release that scores less is never grabbed.",
+    "Upgrade until score, in points: once a file scores this much, the arr stops upgrading it.",
+    "Min upgrade step, in points: a new release must score at least this many points more than the file.",
+]) + "</details>")
+
+
 def suggested_preferred():
     """1.1.0 (backlog 22A): the suggested Bluray-1080p preferred size in MB per minute (data/tiers.json
     suggested_quality_sizes), or None when the data has none"""
@@ -1435,10 +1446,11 @@ def suggest_size_html(lb):
         return ""
     n = str(lb.get("instance"))
     href = page_url("/profiles", suggest_size=n) + "#qs-" + n
+    # one size unit a line (E31): the rate in the arr's own unit, then what it comes to in GB, as Storage says sizes
     return ("<div><p><b>Suggested:</b> Bluray-1080p preferred size "
-            f"{v:g} MB per minute ({v * 60 / 1000:.1f} GB per hour).</p>"
-            f"<p class=mut>About {v * 120 / 1024:.0f} GiB for a 2-hour movie, {v * 45 / 1024:.1f} GiB for a 45-minute "
-            "episode.</p>"
+            f"{v:g} MB per minute.</p>"
+            f"<p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie, {v * 45 / 1000:.1f} GB for a "
+            "45-minute episode.</p>"
             "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
             "x264 size sweet spot. No score and no upgrade changes.</p>"
             f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
@@ -1930,7 +1942,7 @@ def render_profiles(d, note="", err=""):
                        + "</span></h2></summary>")
         if lb.get("protected"):
             # where the mode is changed, one link away
-            out.append("<p><span class='pill p-mut'>read only</span> <span class=mut>Its profiles are "
+            out.append("<p><span class='pill p-mut'>Read only</span> <span class=mut>Its profiles are "
                        "never written, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
                        f"#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → Libraries</a>.</span></p>")
         elif lb.get("mode") == "addon":
@@ -1960,6 +1972,7 @@ def render_profiles(d, note="", err=""):
                                          for k in ("min_score", "until_score", "min_upgrade"))
                                + f"<td>{tool_sets_cell(lb, p)}</td></tr>")
                 out.append("</table>")
+                out.append(PROFILE_COLUMNS_HELP)
                 out.append(profile_resolution_html(lb, qps))
             dps = [x for x in live.get("delay") or [] if isinstance(x, dict)]
             if dps:

@@ -12,7 +12,7 @@ ALERT_FIX = {
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
-    "upgrade loops": ("Replaced with worse, or back and forth", "/upgrades", "Upgrades"),
+    "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     "drift found": ("Edits in the arrs", "/fix?area=drift", "To fix"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
@@ -1317,7 +1317,7 @@ def fix_ref(i):
             re.match(r"^[1-9]\d{0,8}\Z", str(r[1])) and not isinstance(r[1], bool):
         return r[0], int(r[1])
     return None
-FIX_GO = {"/": "See it on Status", "/queue": "Open Queue", "/changes": "Plan it on Changes", "/apps": "Open Apps",
+FIX_GO = {"/": "See it on Status", "/queue": "See it on Queue", "/changes": "Plan it on Changes", "/apps": "Open Apps",
           "/mismatches": "Open Mis-scored files", "/upgrades": "See the grabs", "/indexers": "Open Indexers",
           "/trash": "Review on TRaSH", "/dict": "Review on Dictionarry", "/search": "Open Upgrade search", "/why-not": "Why not?", "/title": "Open the title",
           "/settings": "Open its settings"}
@@ -2171,7 +2171,7 @@ def render_realow_confirm(p):
         alerts += (f"<div class='banner warn' role=alert><b>The same release can come back.</b> The arr's history "
                    f"shows {'this file' if one else plural(len(grabs), 'file')} came from a release that is still "
                    "allowed, and nothing here blocklists it: the upgrade search may grab that same release again. "
-                   "If it does, the title shows under <a href='/fix?area=loop'>Looping titles</a> on To fix.</div>")
+                   "If it does, the title shows on To fix under <a href='/fix?area=loop'>Replaced with worse, or back and forth</a>.</div>")
     if "no-subtitle" in have:
         alerts += ("<div class='banner warn' role=alert><b>The new copy may have no subtitles either.</b> Nothing in "
                    "the scoring looks for subtitles, and release names rarely say which they have: the upgrade search "
@@ -3879,7 +3879,7 @@ LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Librari
 
 
 def loop_steps_once(rows):
-    """Looping titles' steps said once above the section's rows (A1), not on every row: each kind of step once, in a
+    """Replaced with worse's steps said once above the section's rows (A1), not on every row: each kind of step once, in a
     fixed order; the Keep profile step names every library without one; See the grabs is each row's own button"""
     by, libs = {}, []
     for r in rows:
@@ -4320,7 +4320,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         steps_all = {json.dumps(i.get("steps"), sort_keys=True) for i in rows}
         one_steps = rows[0].get("steps") if len(rows) > 1 and len(steps_all) == 1 else None
         if a == "loops" and len(rows) > 1:
-            # A1: Looping titles' help is said once above the rows (each row says what replaced what instead)
+            # A1: Replaced with worse's help is said once above the rows (each row says what replaced what instead)
             one_steps = loop_steps_once(rows)
         cmd_all = {i.get("cmd") for i in rows}
         one_cmd = next(iter(cmd_all)) if len(rows) > 1 and len(cmd_all) == 1 else None
@@ -4427,7 +4427,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid):
             """one row of the section's table (a group row's members too, in its fold)"""
             nonlocal hideable
-            # item 10: a Looping titles row says its verdict and its Was / Now pair (the finding card's), not its flags
+            # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
             i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
             sa_row = sa or (not member and isinstance(select_all, str) and
                             select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
@@ -4722,9 +4722,10 @@ GLOSSARY = (
      "this tool's; nothing is copied from the network."),
     ("Skip in upgrade search", "Rest one title in the upgrade search for 7, 30 or 90 days or for good. "
      "Only this tool's own search state changes; Stop skipping ends it (the upgrade search may then pick it again)."),
-    ("Looping titles", "Titles the arr replaced again and again, or replaced with a lower-scoring copy: two formats keep outscoring each other, "
-     "or a release keeps coming back under a new name. They are on To fix with a search and Skip in upgrade search, "
-     "and their chain of grabs is on Upgrades."),
+    (LOOPS_NAME, "Titles the arr replaced with a lower-scoring copy, or swapped back and forth again and again: two "
+     "formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a "
+     "search and Skip in upgrade search, and their chain of grabs is on Upgrades. Not the same as Grab loops on Queue: "
+     "a download grabbed again and again that never imports."),
     ("Keep this copy and Hold out (Leaving Soon)", "Keep this copy takes a title off Leaving Soon for good: it is "
      "staged on Changes and stays once you Apply it. Hold out (this run only) is what a library with no Keep profile "
      "shows: the title leaves the list for now and can come back at the next run."),

@@ -163,6 +163,24 @@ to an arr or a client, and nothing turns itself on.
   have even gaps.
 - Keys: the Test button sits under a key's state, not in the middle of it. Media servers: the date fix card is
   left-aligned like every other card.
+- The formats-and-ladder map says once, at the top, when the plan is older than the map, with a link to make a new
+  plan. Its heading matches the links to it, and the plan time is in the page's usual date style.
+- One name for titles replaced with worse or swapped back and forth, on To fix, Status, Upgrades, Help and the docs.
+  Queue's Grab loops are said apart: a download grabbed again and again that never imports.
+- Changes: the answer says how many changes Apply makes, then your staged changes apart. The own-formats note no
+  longer says "doing nothing is the usual choice"; the map uses the buttons' words.
+- Profiles: a fold under the quality profile table says what each column means, with points as the unit. Size
+  suggestions use one unit a line (GB, no GiB).
+- Ranks opens on three short lines ("Higher rows win"); the notes on one library and Organize are in How to read
+  the ladder.
+- Stop upgrade search says first that it is a pause that starts again after the nightly config check.
+- Tasks says what jobs on, All, Writers, Off and the Run all number count, and that the Run all time is an estimate.
+- Settings: Static, Local and the appdata folder each get a short line; the safety checks are one fact a line;
+  Folder paths is a short label; Rules says what the mover and mover.py are.
+- Smaller fixes: To fix's Queue link says See it on Queue; Wanted says "No missing titles in …" and heads its date
+  column "release or air date"; Activity log's All changes and Job writes, with empty kinds in one line; LQ said in
+  full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
+  "Read only" capitalized as a status word.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

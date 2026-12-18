@@ -527,7 +527,9 @@ def _storage_hogs(d, q):
                                               for i, r in enumerate(page_rows))
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs data-oa=virt><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
-               sort_th("hours", "hours", sort, dd, href, "num") + sort_th("GB/h", "gbh", sort, dd, href, "num") +
+               # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
+               sort_th("run time (h)", "hours", sort, dd, href, "num") +
+               sort_th("GB per hour", "gbh", sort, dd, href, "num") +
                sort_th("score", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
@@ -1292,7 +1294,7 @@ def sweep_lane_words(lane):
 
 # Upgrades' section of titles the arr replaced with a lower-scoring copy or swapped back and forth: the same name as
 # To fix's list of them
-UPGRADE_LOOP_HEAD = "Replaced with worse, or back and forth"
+UPGRADE_LOOP_HEAD = LOOPS_NAME
 UPGRADE_FLAG_FILTERS = ("real", "legacy")       # ?kind= on Upgrades' list (A22)
 # Find's result line for that section: named as the page names it
 UPGRADE_FIND_LABEL = f"Upgrades ({UPGRADE_LOOP_HEAD.lower()})"
@@ -1324,7 +1326,7 @@ def upgrade_flag_kind(it):
 
 
 def upgrade_flagged(r):
-    """a library's flagged titles as Upgrades and To fix's Looping titles both list them: a steady climb an older
+    """a library's flagged titles as Upgrades and To fix's Replaced with worse list both list them: a steady climb an older
     report still flagged (flags, none of them a loop now) is left out by both, so one title is counted once on each
     page (A8: Upgrades listed it, To fix didn't)"""
     return [it for it in ((r.get("flagged") or []) if isinstance(r, dict) and isinstance(r.get("flagged"), list) else [])
@@ -1332,7 +1334,7 @@ def upgrade_flagged(r):
 
 
 def upgrade_flag_counts(insts):
-    """{kind: count} over every library's flagged titles: all of them, the set To fix's Looping titles counts too (the
+    """{kind: count} over every library's flagged titles: all of them, the set To fix's Replaced with worse list counts too (the
     list on Upgrades shows ROW_CAP a library and says how many more there are)"""
     out = collections.Counter()
     for r in (insts or {}).values():
@@ -1447,7 +1449,7 @@ LEGACY_CHIP = ("<span class='pill p-off' title='The file it replaced scored only
 
 # ---- 1.0.9 item 10: the finding card. One card per title: a plain one-line verdict first, then the facts (a Was / Now
 # pair), quiet lines, an optional small timeline beside them, why it matters and the next step, and the buttons with
-# the one recommended action filled. Upgrades' Replaced with worse list uses all of it; To fix's Looping titles row
+# the one recommended action filled. Upgrades' Replaced with worse list uses all of it; To fix's Replaced with worse list row
 # uses the verdict and the pair (its advice is said once above the rows, A1). Another To fix section adopts it by
 # building its own verdict and facts and calling finding_card.
 
@@ -1573,7 +1575,7 @@ LOOP_TONE = {"down": "bad", "loop": "warn", "x264": "warn"}
 
 
 def loop_row_item(i):
-    """To fix's Looping titles row as the finding card says it (1.0.9 item 10): (the row with its flags line emptied
+    """To fix's Replaced with worse list row as the finding card says it (1.0.9 item 10): (the row with its flags line emptied
     and its first button, Interactive Search, the filled recommended one unless the title only lost to a legacy
     label; the html of its verdict and Was / Now pair). The actions themselves are the row's own, unchanged"""
     pick = i.get("chain") if isinstance(i.get("chain"), dict) else None
@@ -1672,7 +1674,7 @@ def upgrade_space_html(r, n):
 
 
 def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, now=None, skipped=None, loops=None):
-    """loops: To fix's Looping titles counts (Service.fix_area_tally's "loops"), said beside this list's"""
+    """loops: To fix's Replaced with worse list counts (Service.fix_area_tally's "loops"), said beside this list's"""
     rep = clean_report("upgrades", rep) if rep else None
     if not rep:
         return page("Upgrades", empty_state("No upgrade report yet", "What Radarr and Sonarr upgraded in the last "
@@ -1704,7 +1706,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         if len(fl_) > ROW_CAP:
             over.append((n, len(fl_) - ROW_CAP))
         for k_, it in enumerate(fl_):
-            # every flagged title counts (the number To fix's Looping titles says too); the list shows ROW_CAP a
+            # every flagged title counts (the number To fix's Replaced with worse list says too); the list shows ROW_CAP a
             # library
             nflag += 1
             pick = loop_chain_pick(it) or {}
@@ -1778,7 +1780,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 + fold_rows(("upgrades", "needs"), "", frows, what="titles") + "</div>"
                 + "".join(f"<p class=mut>{_e(n_)}: {more_:,} more {'title is' if more_ == 1 else 'titles are'} "
                           f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library); "
-                          "To fix's Looping titles lists them all.</p>" for n_, more_ in over)
+                          "the same list on To fix has them all.</p>" for n_, more_ in over)
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
                 "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
                 "new name. A single lower-scoring copy is often a release the arr grabbed on its own (an RSS grab) or "

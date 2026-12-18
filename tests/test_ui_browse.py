@@ -340,7 +340,7 @@ class Render(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=5'", h)
         self.assertIn("Heat &lt;1995&gt;", h)
         self.assertIn("<table class=cards><tr><td data-label='Page'", h)          # "On other pages" as cards
-        self.assertIn("<p class=mut>Not looping and nothing on To fix.</p>", h)       # zero-match pages: one line
+        self.assertIn("<p class=mut>Not replaced with worse and nothing on To fix.</p>", h)       # zero-match pages: one line
         self.assertIn("There is no audit yet", S.render_find("zzz", [], [], {}, ([], 0)))
 
     def test_poster_img_only_valid(self):

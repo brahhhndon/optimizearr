@@ -133,6 +133,17 @@ class Activity(unittest.TestCase):
         self.assertIn("<option value='sonarr' selected>sonarr</option>", h)
         self.assertIn("href='/activity?lib=sonarr&amp;sort=when&amp;dir=asc'", h)      # the sort heading keeps it
 
+    def test_empty_kinds_fold_into_one_line(self):
+        # E36: a kind at zero is a link in one quiet line, not a tab; All changes and the open tab always show
+        h = S.render_history(self.EV, libs=LIBS)
+        bar = h[h.index("<div class='qf kinds'"):h.index("</div>", h.index("<div class='qf kinds'"))]
+        self.assertIn(">All changes<", bar)
+        self.assertIn(">Job writes<", bar)
+        self.assertNotIn(">Webhooks<", bar)
+        self.assertIn("<p class='mut kzero'>Empty so far: ", h)
+        self.assertIn("href='/activity?kind=webhook'>Webhooks</a>", h)
+        self.assertIn(">Webhooks<", S.render_history(self.EV, "webhook", libs=LIBS).split("kzero")[0])
+
     def test_pager_keeps_the_filter(self):
         ev = [dict(self.EV[0], at=f"2026-12-12T10:{i % 60:02d}:00") for i in range(S.HISTORY_PAGE + 5)]
         h = S.render_history(ev, libs=LIBS, q="search")

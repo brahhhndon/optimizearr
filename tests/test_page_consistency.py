@@ -126,13 +126,17 @@ class FindOnce(C.ServiceBase):
 class Words(unittest.TestCase):
     def test_one_name_per_thing(self):
         terms = [t for t, _ in S.GLOSSARY]
-        for t in ("Skip in upgrade search", "Release-group rank", "Looping titles", "Keep this copy and Hold out (Leaving Soon)",
+        for t in ("Skip in upgrade search", "Release-group rank", S.LOOPS_NAME, "Keep this copy and Hold out (Leaving Soon)",
                   "x265 share", "Overnight", "Interactive Search", "Delay profile", "Remove Failed",
                   "Staged changes"):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
         self.assertNotIn("Tier ladder", SRC)
-        self.assertTrue(S.FIX_AREAS["loops"].startswith("Looping titles"))
+        # E29: one name for this idea on To fix, Status, Upgrades and Help
+        self.assertEqual(S.FIX_AREAS["loops"], S.LOOPS_NAME)
+        self.assertEqual(S.UPGRADE_LOOP_HEAD, S.LOOPS_NAME)
+        self.assertEqual(S.ALERT_FIX["upgrade loops"][0], S.LOOPS_NAME)
+        self.assertNotIn("Looping titles", SRC)
         for page_words in S.PAGE_GLOSS.values():
             for _, gid in page_words:
                 self.assertIn(gid, S.GLOSSARY_IDS)
@@ -233,7 +237,9 @@ class LaterNits(unittest.TestCase):
         self.assertNotIn("The arr deletes it: into its", t)
 
     def test_stop_says_it_comes_back_and_where_to_turn_it_off(self):
-        self.assertIn("To stop it for good, turn it \"\n                   \"off on <a href='/settings?tab=schedule'>", SRC)
+        # E33: the restart said first, then how to keep it off
+        self.assertIn("it starts again by itself after the \"\n                   \"next nightly config check passes.", SRC)
+        self.assertIn("To keep it off, turn it off on <a href='/settings?tab=schedule'>", SRC)
 
     def test_leaving_soon_points_at_its_own_check_not_a_command(self):
         self.assertIn("<a href='#why'>Check one title ↓</a>", SRC)

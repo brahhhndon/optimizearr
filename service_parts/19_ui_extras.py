@@ -166,7 +166,7 @@ JOB_WORDS = {
     "queue-clean": "Reads only unless you tick the box below. Checks the arrs' download queues for stuck, fake or "
                    "failed downloads and lists them on [[queue|Queue]]; ticked, it removes them.",
     "upgrade-report": "Reads only. Lists what was upgraded in the last 30 days and the titles that keep being replaced "
-                      "with worse copies or swapped back and forth, under [[fix:loops|To fix → Looping titles]].",
+                      "with worse copies or swapped back and forth, under [[fix:loops|To fix → Replaced with worse, or back and forth]].",
     "import-check": "Reads only. Checks the media info each arr stored for every file and flags ones that look "
                     "broken: no runtime, cut short, no audio track, far too small for its resolution, a picture "
                     "size that doesn't match its label, or audio in an unexpected language. They are listed under "
@@ -1126,7 +1126,9 @@ def _num_or_none(v):
 def render_load_report(rep, job=None):
     """Indexers → RSS load per library (the load-report job's last report): how often each library asks its indexers
     for new releases, how much it grabbed in 30 days, and the idle ones, where RSS can be turned off in the arr"""
-    head = "<section id=rss-load><h2>RSS load per library</h2>"
+    # E36: RSS in one plain line, said before anything uses the word
+    head = ("<section id=rss-load><h2>RSS load per library</h2><p class=help>RSS is the list of new releases each "
+            "indexer publishes. Radarr and Sonarr read it every few minutes and grab a match without a search.</p>")
     if not isinstance(rep, dict):
         if not job:
             return ""
@@ -1397,6 +1399,10 @@ WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutof
                                        ("gaps", "Collection gaps")])
 
 
+# a library with nothing on the list shown, in words (the every-library view's line under its tabs)
+WANTED_ZERO_WORDS = {"missing": "No missing titles in", "cutoff": "No titles below their quality cutoff in",
+                     "calendar": "Nothing coming out in the next two weeks in"}
+
 WANTED_SORT_LABELS = collections.OrderedDict([("newest", "Newest first"), ("oldest", "Oldest first"),
                                               ("title", "Title A–Z")])
 
@@ -1496,7 +1502,9 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
         num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
                if r.get("season") is not None and r.get("episode") is not None else "")
         ep = f"<div>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>"
-    kind = f"<div class=mut>{_e(r['kind'])}</div>" if r.get("kind") else ""
+    # E36: which date it is in words ("Digital release"), not the arr's bare id ("digital")
+    kind = (f"<div class=mut>{_e(RELEASE_KIND_WORDS.get(str(r['kind']), str(r['kind'])))}</div>"
+            if r.get("kind") else "")
     title = str(r.get("title") or "?")
     where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
@@ -1818,7 +1826,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
                f"({arrtool.WANTED_PAGE}) of each library, merged; open a library for the rest of its list.</p>"
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
-                   _wanted_merge(items, sort), back, libs, True, "date") if items else
+                   _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
                   "<p class='mut emptyl'>Nothing on this list in the libraries that were read.</p>") + "</section>")
     return wanted_all_href(tab, sort) + "&fresh=1"
 
@@ -1874,8 +1882,11 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         f"<a href='{_e(wanted_href(n, None, None, sort))}'{' aria-current=page' if n == lib else ''}>{_e(n)}{tab_c(n)}</a>"
         for n in choices if n not in zero) + "</div>"
     # after the phone's library picker too (F1): a wide screen hides the picker, so it still follows the tabs there
-    wzero = ("<p class='mut wzero'>Nothing on this list in " + ", ".join(
-        f"<a href='{_e(wanted_href(n, None, None, sort))}'>{_e(n)}</a>" for n in zero) + ".</p>" if zero else "")
+    # E36: what is empty, said plainly ("No missing titles in radarr-4k or sonarr-4k.")
+    zlinks = [f"<a href='{_e(wanted_href(n, None, None, sort))}'>{_e(n)}</a>" for n in zero]
+    zwords = (", ".join(zlinks[:-1]) + " or " + zlinks[-1]) if len(zlinks) > 1 else "".join(zlinks)
+    wzero = (f"<p class='mut wzero'>{WANTED_ZERO_WORDS.get(tab, WANTED_ZERO_WORDS['missing'])} {zwords}.</p>"
+             if zero else "")
     if len(choices) > 1:
         # a phone: the library tabs fold into one select (a GET form, no script); the empty value is every library
         tabs = tabs.replace("<div class=hub ", "<div class='hub wtabs' ", 1) + (
@@ -3155,9 +3166,11 @@ def run_all_row(ra, back="/system/tasks"):
     allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
-            "<p class=mut>Read-only checks only, one after another"
-            + (f" (all of them about {plural(mins, 'minute')}, from their last runs)" if mins else "") + ".</p>"
-            "<p class=mut>The jobs that change things never run from here.</p></section>")
+            + (f"<p class=mut>Run all read-only checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
+               "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
+            + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
+               if mins else "")
+            + "<p class=mut>The jobs that change things never run from here.</p></section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
