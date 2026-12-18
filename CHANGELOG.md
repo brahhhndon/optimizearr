@@ -138,6 +138,17 @@ to an arr or a client, and nothing turns itself on.
 - The recommended choice on Changes has a ✓ in its words, not only a green outline.
 - A bulk bar's buttons stay readable before a row is ticked, and a filter's selected segment is clearly marked.
 - Light theme: card edges stand out from the page.
+- Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
+- Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
+  24 h" differs, a line under it says why.
+- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The last
+  row of Problems fills its width.
+- To fix: a row's rank picker no longer covers the row's text. The sticky Hide selected bar has an edge. With script
+  it waits at the end of its list until a row is ticked.
+- To fix on a wide screen folds the filter, sort and Check all again behind "Filter, sort and checks", as on a phone.
+- Run now, Check again and Wanted's Check again look like buttons.
+- Phone: the Status card is left-aligned, with Hide beside Next step. Row tick boxes, the Storage pager, the drag grip
+  and Run now are at least 40 px to tap.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
@@ -167,19 +178,6 @@ to an arr or a client, and nothing turns itself on.
   the run say how many more wait. Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
   counts both first: "N files score Large but are under 2 GB/h; N listed files are over the HQ rate above the
   Large size".
-
-**Polish**
-- Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
-- Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
-  24 h" differs, a line under it says why.
-- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The last
-  row of Problems fills its width.
-- To fix: a row's rank picker no longer covers the row's text. The sticky Hide selected bar has an edge. With script
-  it waits at the end of its list until a row is ticked.
-- To fix on a wide screen folds the filter, sort and Check all again behind "Filter, sort and checks", as on a phone.
-- Run now, Check again and Wanted's Check again look like buttons.
-- Phone: the Status card is left-aligned, with Hide beside Next step. Row tick boxes, the Storage pager, the drag grip
-  and Run now are at least 40 px to tap.
 
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
