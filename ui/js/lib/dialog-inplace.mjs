@@ -8,7 +8,7 @@
 // before the server has said it is done. With script off, the same forms post as they always did.
 
 import { routeOf } from "./dialog-rules.mjs";
-import { showToast } from "./dialog-toast.mjs";
+import { clearBusy, showToast } from "./dialog-toast.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
 
 /** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean,
@@ -91,6 +91,8 @@ async function send(form, route, fields, button) {
   } finally {
     delete form.dataset.busy;
     button?.removeAttribute("aria-busy");
+    // quick-forms.mjs set its "Working…" right after the press (a timer of 0): wait for it, then give the button back
+    setTimeout(() => clearBusy(form), 0);
   }
   if (!a.ok) {
     showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });

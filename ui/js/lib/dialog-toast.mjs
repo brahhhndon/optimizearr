@@ -82,3 +82,25 @@ export function showToast(text, opts = {}) {
   }
   return t;
 }
+
+/**
+ * Give a form's buttons back once its answer is in: quick-forms.mjs (PR 5) marks a pressed form busy ("Working…",
+ * a second press ignored for a few seconds) because a press usually leaves the page. A button sent in place, or a
+ * confirm that opened in the dialog, keeps the page, so its button works again as soon as there is an answer.
+ * @param {HTMLFormElement} form
+ */
+export function clearBusy(form) {
+  delete form.dataset.qkBusy;
+  for (const b of Array.from(document.querySelectorAll(".qk-busy"))) {
+    if (!(b instanceof HTMLButtonElement || b instanceof HTMLInputElement) || b.form !== form) {
+      continue;
+    }
+    b.disabled = false;
+    b.removeAttribute("aria-busy");
+    b.classList.remove("qk-busy");
+    if (b instanceof HTMLButtonElement && b.dataset.qkWords !== undefined) {
+      b.textContent = b.dataset.qkWords;
+      delete b.dataset.qkWords;
+    }
+  }
+}

@@ -9,6 +9,8 @@
 // whole tab (target=_top), so pressing its button is a real top-level navigation, which the server's "a person
 // pressed this" gate checks. This script never reads, parses or writes the confirm's HTML, and never submits a form.
 
+import { clearBusy } from "./dialog-toast.mjs";
+
 const FRAME_NAME = "oa-confirm";
 
 /** @returns {boolean} the server offered the dialog on this page, and the page is a secure context */
@@ -20,8 +22,9 @@ function offered() {
 /**
  * Open the dialog with an empty frame the press will load. One at a time.
  * @param {string} label what the dialog is for (the pressed button's words)
+ * @param {HTMLFormElement} form the pressed form
  */
-function openDialog(label) {
+function openDialog(label, form) {
   document.getElementById("oa-confirm-dlg")?.remove();
   const dlg = document.createElement("dialog");
   dlg.id = "oa-confirm-dlg";
@@ -46,7 +49,10 @@ function openDialog(label) {
     note.textContent = "Nothing happens until you press the button on the confirm page.";
   });
   dlg.append(bar, frame);
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    clearBusy(form); // the page stayed: its button works again (quick-forms.mjs marked it busy)
+  });
   document.body.append(dlg);
   dlg.showModal();
 }
@@ -61,7 +67,7 @@ function onSubmit(ev) {
   if (by?.hasAttribute("formtarget") || form.hasAttribute("target")) {
     return; // a form that already says where it opens: left alone
   }
-  openDialog((by?.textContent ?? "").trim().slice(0, 120));
+  openDialog((by?.textContent ?? "").trim().slice(0, 120), form);
   // this press only: the browser reads the target after the submit event, then it is taken off again
   form.setAttribute("target", FRAME_NAME);
   setTimeout(() => form.removeAttribute("target"), 0);
