@@ -32,7 +32,8 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
                                (--set-format: "primary"/"rename" instances unless --only / --all-instances;
                                a protected instance with "rename": true accepts ONLY naming + rename writes)
   repair-names [--apply]       fallback: give mis-scored files a scene name the parser scores correctly
-  relabel-lo [--apply]         legacy x264 under lo_gbh GB/h -> LEGACY264LO (Standard titles only)
+  relabel-lo [--apply]         legacy x264 under lo_gbh GB/h, and x264 the arr scores Large x264 by size but under
+                               lo_gbh GB/h -> LEGACY264LO (Standard titles only)
   repair-imports [--days N] [--apply]  imports that lost their group: set it from the history, rename (the sweep does
                                this itself for new imports every batch)
   repair-quality [--apply] [--undo JOURNAL]  files held as Remux-1080p/2160p that are encodes (Radarr trusted the
@@ -48,7 +49,7 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
   relabel-groups [--apply]     group_relabel (e.g. "E" -> "Wrath"); refused where it would change any score
   relabel-files --library L --stored S --found F [--page] [--apply --understood] [--max N]
                                the page's Relabel…: files stored as S but named …-F (a known group) get F
-  relabel-hq [--apply]         x264 at/above hq_gbh GB/h but under the Large size -> LEGACY264HQ, scored like a
+  relabel-hq [--apply]         x264 at/above hq_gbh GB/h, at any size -> LEGACY264HQ, scored like a
                                Large x264 file: no x264 replaces it, Tier 6 x265 and up still do (Standard titles)
   label-imports [--apply]      files with no release group -> LEGACY264 / LEGACY265
   label-fragments [--apply]    x265 episodes whose "group" is an episode-title fragment -> LEGACY265
@@ -110,7 +111,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "fa04a0a3940bed5fda07d8a0884164d60bab6436110563ad0fe3bd133b5f5129"
+PARTS_SHA256 = "69e43424e9642ae79a63f8e476cc38d4274ae6eedd62d68b14e25f60e97b18f0"
 
 
 def _load_parts():

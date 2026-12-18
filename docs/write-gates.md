@@ -1978,8 +1978,15 @@ starting app said it, and the arr may have applied the write.
 - **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
   read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what
   the run expected.
-  - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files); `relabel-hq`: a big x264 file (at or above
-    `hq_gbh` GB/h, under the Large x264 size, not a low-quality group) → `LEGACY264HQ`.
+  - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files), and a named group's x264 1080p non-Remux file
+    the arr itself scores `Large x264 (other group)` (sized between `large264` min and max) but under `lo_gbh`
+    GB/h for its runtime → `LEGACY264LO` (not a low-quality group, not a legacy label). `relabel-hq`: an x264 1080p
+    non-Remux file at or above `hq_gbh` GB/h, at any size, not a low-quality group → `LEGACY264HQ`.
+  - The range of both was widened in 1.1.0, with the owner's approval (backlog 22B): before, `relabel-hq` took only
+    files under the Large x264 size and `relabel-lo` only `LEGACY264` files. Nothing else changed: each still needs
+    `features.hq_label` / `features.lo_label`, skips protected libraries and non-Standard profiles, prints a dry run
+    without `--apply`, journals every write and is undone by `undo-labels`. Cap: none, as before (a command the
+    owner runs; `audit` counts both sets first).
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
