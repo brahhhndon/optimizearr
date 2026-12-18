@@ -2615,15 +2615,18 @@ def render_sweep_block(st, libs=None, lead_said=False):
     if sw.get("state") in ("running", "waiting") and sw.get("enabled") and not sw.get("stop_requested") \
             and not sweep_report_only_now(sw):     # Report only stops it already
         # A10: the words, then the button on its own row; a neutral button (green means go)
-        out.append("<p class=mut>Stop upgrade search ends it after the current batch; it stays stopped until the next "
-                   "nightly config check passes. Nothing it already grabbed is undone. To stop it for good, turn it "
-                   "off on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</p><div class=btnrow>"
-                   "<form class=inline method=post action='/api/stop-sweep'><button title='The search finishes the "
-                   "batch it is on, then stays stopped until the next nightly config check passes'>Stop upgrade "
-                   "search</button></form></div>")
+        # E33: the surprise first (a Stop that starts again by itself), then how to keep it off, then the how
+        out.append("<ul class=wwords><li><b>Stop upgrade search is a pause:</b> it starts again by itself after the "
+                   "next nightly config check passes.</li>"
+                   "<li>To keep it off, turn it off on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</li>"
+                   "<li>It stops after the batch it is on. Nothing it already grabbed is undone.</li></ul>"
+                   "<div class=btnrow><form class=inline method=post action='/api/stop-sweep'><button title='A pause: "
+                   "it finishes the batch it is on, then starts again after the next nightly config check passes'>"
+                   "Stop upgrade search</button></form></div>")
     elif sw.get("stop_requested"):
-        out.append("<p class=warn>Stop requested: the upgrade search ends after its current batch and starts again "
-                   f"after the next nightly config check passes · <a href='{schedule_href('sweep')}'>Schedule</a></p>")
+        out.append("<p class=warn>Stop requested. The upgrade search starts again after the next nightly config "
+                   "check passes. It stops after its current batch. To keep it off: "
+                   f"<a href='{schedule_href('sweep')}'>Schedule</a></p>")
     out.append("<p class=mut><a href='/system/logs?job=sweep'>Upgrade search log</a></p></section>")
     return "".join(out)
 
