@@ -27839,14 +27839,15 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                        f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
             # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
             det_plain, _sep, det_exact = plural_fix(i["detail"] or "")[:400].partition(" The exact error: ")
-            det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact and not lines else ""
+            # (a row with lines keeps its exact error too, under them, as Status → Broken now shows it)
+            det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact else ""
             cls_ = " ".join(x for x in (("ign" if i["ignored"] else ""), ("gm" if member else ""),
                                         ("grow" if group is not None else "")) if x)
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                     f"{' · ' if i['library'] and i['detail'] and not lines else ''}"
                     f"{'' if lines else _e(det_plain)}"
-                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{det_exact}{lines}{means}"
+                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{lines}{det_exact}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
                     f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")
@@ -64064,8 +64065,10 @@ def render_blocklist_report(rep, job=None):
         trs.append(f"<tr><td>{_e(n)}<div class=mut>{plural(_int(v.get('count')), 'release')} blocked</div></td><td>"
                    # 1.0.10 (36): one reason, one indexer a line, never a run-on list
                    + ln_html(f"{_e(_reason_words(r))} <span class=mut>{_int(c):,}</span>" for r, c in reasons[:12])
-                   + "</td><td>" + ("<span class=warn>" + ln_html(_e(f"{ix} {c:,}") for ix, c in sorted(
-                       gone.items(), key=lambda x: -x[1])[:12]) + "</span>" if gone else "<span class=mut>-</span>")
+                   + "</td><td>" + ("<span class=warn>" + ln_html([_e(f"{ix} {c:,}") for ix, c in sorted(
+                       gone.items(), key=lambda x: -x[1])[:12]] + ([f"<span class=mut>and {len(gone) - 12} more</span>"]
+                                                                  if len(gone) > 12 else [])) + "</span>"
+                                    if gone else "<span class=mut>-</span>")
                    + "</td><td class=mut>" + (ln_html(_e(f'{i} {_int(c):,}') for i, c in ixs[:12]) or "-")
                    + "</td></tr>")
     if gone_n:
