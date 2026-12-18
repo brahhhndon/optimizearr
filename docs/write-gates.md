@@ -29,7 +29,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files stay the record during
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
-  is gone and the journal is over 60 days old. If the database can't be opened, the files alone are used.
+  is gone and the journal is over 60 days old (the nightly housekeep drops them then, if the file went earlier). If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
@@ -2127,7 +2127,8 @@ starting app said it, and the arr may have applied the write.
   - `JS_POSTS` (a frozenset in `service_parts/19_ui_extras.py`, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
-    `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again), `/api/stop-sweep`,
+    `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
+    only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
     `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
     `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
@@ -2142,7 +2143,8 @@ starting app said it, and the arr may have applied the write.
     use `/act`). After that it is `/act`'s own code (`Handler._act_post`): same origin, the login, a page password,
     Report only, `Service.act_args`, `ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`, `act --do=search` (or
     `--do=episode-search`) as a subprocess and
-    its journal. `JS_APP_WRITES` names it, and a test fails if any other `JS_POSTS` route reaches an app.
+    its journal. `JS_APP_WRITES` names it, and a test fails if any other `JS_POSTS` route reaches an app (and one
+    if script may start a job that writes, `detect-deletions` included).
   - `_script_gate` in `_post`, right after the route check: a request `script_sent` says script sent (the
     `X-Optimizearr-Fetch` header, or `Sec-Fetch-Mode` other than `navigate`) gets a 403 on any route outside
     `JS_POSTS`, and on a `JS_POSTS` route unless it carries `X-Optimizearr-Fetch: 1`. This holds in every
