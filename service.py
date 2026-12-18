@@ -8895,6 +8895,9 @@ class Service:
                                        for u in inst["ops"].get("cf_update") or [] if isinstance(u, dict)
                                        and _cf_adopted(u)],
                      "own": [o for o in inst["ops"].get("own_replaced") or [] if isinstance(o, dict)],
+                     # 1.1.0 (backlog 29): the room for the owner's own formats, as the plan worked it out
+                     "own_room": inst["ops"].get("own_room") if isinstance(inst["ops"].get("own_room"), dict)
+                     else None,
                      "notes": [str(x) for x in inst["ops"].get("notes") or [] if isinstance(x, (str, int, float))]}
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
@@ -10375,6 +10378,33 @@ class Service:
                                      if c.get("mode") == "tiered" and isinstance(c.get("score_profiles"), list)
                                      else [],
                                      "live": live if isinstance(live, dict) else None, "want": want, "staged": staged})
+        rooms = self.own_format_rooms([lb["instance"] for lb in out["libraries"] if lb.get("mode") == "tiered"])
+        for lb in out["libraries"]:
+            if lb["instance"] in rooms:
+                lb["own_room"] = rooms[lb["instance"]]
+        return out
+
+    def own_format_rooms(self, names):
+        """1.1.0 (backlog 29), read-only: {library: arrtool.own_format_room} for the Managed libraries names, from the
+        config as it is now and the formats only in the arr that the last good plan read ("plan": False when there
+        is no plan to read them from). A library whose room can't be worked out is left out."""
+        if not names:
+            return {}
+        try:
+            m = self.load_model()             # the live config: a GET writes nothing
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+            return {}
+        pd = self.plan_details() or {}
+        have_plan = bool(pd.get("libraries"))
+        foreign = collections.defaultdict(list)
+        for f in pd.get("foreign") or []:
+            if isinstance(f, dict):
+                foreign[str(f.get("instance"))].append(f)
+        out = {}
+        for n in names:
+            r = arrtool.own_format_room(m, n, foreign.get(n))
+            if isinstance(r, dict):
+                out[n] = dict(r, plan=have_plan)
         return out
 
     @staticmethod
@@ -45088,6 +45118,44 @@ def profile_resolution_html(lb, qps):
                    "rel='noopener noreferrer'>How resolution is ranked ↗</a></div>" for w in ws[:6])
 
 
+OWN_ROOM_FROM = {"config": "your config", "arr": "only in the arr"}
+
+
+def own_room_html(r):
+    """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
+    formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
+    could rank above a better one (a config format past it is refused by plan; one only in the arr nothing holds)"""
+    if not isinstance(r, dict) or not isinstance(r.get("room"), int):
+        return ""
+    room, left = r["room"], _int(r.get("left"))
+    fs = [f for f in r.get("formats") or [] if isinstance(f, dict) and f.get("name")]
+    lines = [f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
+             "<b>Room for your own formats:</b> none. A positive score doesn't fit here."]
+    if fs:
+        lines.append(f"Used: {_e(fmt_n(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
+        lines.append(f"Left: {_e(fmt_n(left))}." if left >= 0 else
+                     f"Left: none. <span class='pill p-warn'>{_e(fmt_n(-left))} over</span>")
+    else:
+        lines.append("None of your own formats adds points here.")
+    if left < 0:
+        lines.append("A release your formats match could rank above one from a better rank.")
+        lines.append("Lower their scores, or stop scoring the ones only in the arr on "
+                     "<a href='/changes#formats'>Changes</a>.")
+    if not r.get("plan"):
+        lines.append("<span class=mut>Formats only in the arr are counted once a plan has read them.</span>")
+    out = "<div><p>" + "<br>".join(lines) + "</p>"
+    if fs:
+        rows = "".join(f"<tr><td>{_e(f['name'])}</td><td class=num>{_e(fmt_n(_int(f.get('score'))))}</td>"
+                       f"<td class=mut>{_e(OWN_ROOM_FROM.get(f.get('from'), ''))}</td></tr>" for f in fs[:100])
+        out += ("<details class=hfold><summary>Which formats use it</summary><table class=pft><tr><th>Format</th>"
+                "<th class=num>Score</th><th>Set in</th></tr>" + rows + "</table></details>")
+    out += ("<details class=hfold><summary>What the room is</summary><p class=mut>Points from formats you made "
+            "add to the rank scores.<br>Together they must stay under the gap between two x265 ranks.<br>They must "
+            "also keep an unknown group's x264 release below the listed x264 groups.<br>A blocked release must stay "
+            "blocked.<br>The room is the smallest of these.</p></details>")
+    return out + "</div>"
+
+
 def render_profiles(d, note="", err=""):
     """/profiles: per library, the live quality, delay and release profiles (as the fleet job last read them) next to
     what instances.json asks for, and the forms that stage an override into the pending instances.json"""
@@ -45154,6 +45222,7 @@ def render_profiles(d, note="", err=""):
         elif lb.get("mode") == "addon":
             out.append("<p class=mut>This library only gets the language guards; a profile setting you stage here "
                        "is added to it on the next Apply.</p>")
+        out.append(own_room_html(lb.get("own_room")))
         if not live:
             out.append("<p class=mut>Not read yet: the Apps check reads them. Press Check again above."
                        "</p>")
@@ -51820,7 +51889,8 @@ def _render_config_tab(tab, v, auth):
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "
                                                 "proxy's optimizearr.example.lan: one name a line. Blank: none.")
                    + "</label></details>")
-        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form></section>")
+        out.append(_pw_field() + "<div class=saverow><button>Save general…</button></div></form>"
+                   + (https_hint_html() if v.get("plain_http") else "") + "</section>")
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_quarantine_switch(v, auth))
@@ -53876,6 +53946,38 @@ def page_origin(host, proto=None):
         return None
     scheme = "https" if str(proto or "").strip().lower() == "https" else "http"
     return f"{scheme}://{h}"
+
+
+HTTPS_GUIDE_URL = REPO_URL + "/blob/main/docs/https.md"
+
+
+def secure_context_host(host):
+    """the Host header names an address browsers treat as secure even over plain HTTP: localhost, a name under
+    .localhost, 127.0.0.0/8 or ::1. -> bool"""
+    try:
+        h = urllib.parse.urlsplit("//" + str(host or "").strip()).hostname or ""
+    except ValueError:
+        return False
+    h = h.lower().rstrip(".")
+    if h == "localhost" or h.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def plain_http_hint(host, https):
+    """1.1.0 (decision 10): Settings → General says once, quietly, that the page is open over plain HTTP on a LAN
+    address, where browsers turn off Fetch Metadata and the in-page confirm. Not over HTTPS (secure_cookies or a
+    trusted proxy that says https) and not on localhost, which browsers already treat as secure"""
+    return not https and not secure_context_host(host)
+
+
+def https_hint_html():
+    """the one quiet line under General (no warning color): what is off and where the guide is"""
+    return ("<p class=mut id=https-hint>This page is open over plain HTTP, so a few browser safeguards are off. "
+            f"<a href='{_e(HTTPS_GUIDE_URL)}' target=_blank rel='noopener noreferrer'>How to add HTTPS ↗</a></p>")
 
 
 def render_detect_bar(v):
@@ -66855,6 +66957,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view.update(connection_kept(svc.typed_for(q.get("typed")).get("connection"), err)
                             if q.get("typed") else {})
                 view["arr_roots"] = fleet_arr_roots(svc)
+                view["plain_http"] = plain_http_hint(self.headers.get("Host"), self._https())
                 view["folders_suggest"] = q.get("folders_suggest") == "1"
                 if view.get("method") == "local":
                     view["pools"] = arrtool.pool_candidates()

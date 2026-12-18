@@ -4939,6 +4939,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
             if more:
                 row["more"] = more
         ops["foreign_scored"].append(row)
+    # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
+    if R["mode"] == "tiered":
+        ops["own_room"] = own_format_room(model, name, ops["foreign_scored"])
     # the library's own formats this plan takes over (renamed into the ladder) or deletes: the page offers to keep each,
     # and says how yours differs from the ladder's ("case": only the name's capital letters, "same", "differs")
     ops["own_replaced"] = []
@@ -5487,6 +5490,39 @@ def cf_score_headroom(model, name, R=None, fmt=None):
         others = sum(max(S.get(n, 0), 0) for n in R.get("user_cfs") or []) - own
         lims.append(room[1] - 1 - room[0] - others)
     return min(lims) if lims else None
+
+
+def own_format_room(model, name, foreign=None):
+    """1.1.0 (backlog 29), read-only: the room a Managed library leaves for the owner's own formats, and which of them
+    use it. room: what every own format together may add (cf_score_headroom with none of them counted; the smallest
+    of the x265 tier gap, the unknown-group x264 room (I4) and the block limit, less the ladder's own bonuses);
+    formats: each own format with a positive score, from the config (custom_formats: plan and verify hold them to
+    the room) or only in the arr (foreign: plan's foreign_scored rows, its highest score in a scored profile; nothing
+    holds those, so the page says when they pass it). left: room less every listed score. None where no limit applies
+    (not a Managed library) or the config doesn't build."""
+    try:
+        if (model.inst(name) or {}).get("mode") != "tiered":
+            return None
+        R = Builder(library_model(model, name), name).build()
+        left = cf_score_headroom(model, name, R)
+    except (Abort, KeyError, TypeError, ValueError):
+        return None
+    if left is None:
+        return None
+    S = R["scores"]
+    rows = [{"name": n, "score": S[n], "from": "config"} for n in R.get("user_cfs") or ()
+            if isinstance(S.get(n), int) and S[n] > 0]
+    room = left + sum(r["score"] for r in rows)
+    for f in foreign or ():
+        if not isinstance(f, dict) or not f.get("name") or f.get("zeroed"):
+            continue
+        sc = [p[1] for p in f.get("profiles") or () if isinstance(p, (list, tuple)) and len(p) == 2
+              and isinstance(p[1], int)]
+        if sc and max(sc) > 0:
+            rows.append({"name": str(f["name"]), "score": max(sc), "from": "arr"})
+    rows.sort(key=lambda r: (-r["score"], r["name"].lower()))
+    used = sum(r["score"] for r in rows)
+    return {"room": room, "used": used, "left": room - used, "formats": rows}
 
 
 def tiered_score_invariants(model, name, R):

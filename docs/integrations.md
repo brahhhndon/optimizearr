@@ -485,7 +485,7 @@ The page normally lives at the root of its own host name or port. To serve it un
 - Set `notify.base_url` to the full address with the base, so alert links open the right page.
 
 Example proxy blocks for `"url_base": "/optimizearr"`, with the page at `http://192.168.1.10:8484`. Add your own TLS
-and login in front as usual. With a login proxy (Authentik, Authelia), also see [ForwardAuth](status-page.md#single-sign-on-behind-authentik-or-authelia-forwardauth).
+([https.md](https.md)) and login in front as usual. With a login proxy (Authentik, Authelia), also see [ForwardAuth](status-page.md#single-sign-on-behind-authentik-or-authelia-forwardauth).
 
 **nginx:**
 
