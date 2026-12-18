@@ -3290,7 +3290,7 @@ def setup_hint_html(hint):
             f"<li>{settings_links_html(a)}</li><li>{settings_links_html(b)}</li></ul>")
 
 
-SETUP_MAP_WORDS = "See how your formats line up with the ladder"
+SETUP_MAP_WORDS = "How your formats line up with the ladder"
 
 
 def setup_map_line(st):

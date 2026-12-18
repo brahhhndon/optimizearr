@@ -2760,7 +2760,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                 else "nothing to change")
         out.append(f"<section><h2>Next: review the plan on Changes</h2><p>The plan is ready: {_e(what)}. Read it and "
                    "its Estimate on Changes. Nothing changes until you press Apply there.</p>"
-                   f"<p><a href='{WIZARD_MAP_PATH}'>See how your formats line up with the ladder →</a></p>"
+                   f"<p><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"
                    "<p><a class=btn href='/changes#plan'>Read the plan →</a></p></section>")
     else:
         out.append("<section class=warn><h2>Next: the plan</h2><p>The plan stopped before it was ready: Changes shows "
@@ -2908,11 +2908,21 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
             "<li>Nothing is sent until you press Apply on Changes.</li>"]
     if applied:
         lead.append("<li>A plan was applied before. This shows the newest plan.</li>")
-    if plan_at:
-        lead.append(f"<li class=mut>Plan made {_e(str(plan_at)[:16].replace('T', ' '))}.</li>")
     out = ["".join(lead) + "</ul>"]
+    if plan_at:
+        # the page's normal date style ("today 10:55 · 3 h ago", the full date on hover), a plain line
+        out.append(f"<p class=mut>Plan made {when_rel_html(plan_at, datetime.datetime.now())}.</p>")
     managed = wizard_map_libraries(cfg)
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
+    # A5: a plan made before this page could read it (1.0.10 and older) has no map: one notice at the top, not the
+    # same sentence in every library's card
+    stale = [str(x.get("instance")) for x in libs if x.get("mode") != "protect" and not isinstance(x.get("map"), dict)]
+    if stale and not busy:
+        out.append("<section class=info><h2>Make a new plan to see this map</h2><ul class=wwords>"
+                   "<li>The newest plan is older than this page, so it can't show how your formats line up.</li>"
+                   f"<li>Not shown: {_e(', '.join(stale[:10]))}.</li>"
+                   "<li>A new plan only reads. Nothing is sent until you press Apply.</li></ul>"
+                   "<p><a class=btn href='/changes#plan'>Make a new plan on Changes →</a></p></section>")
     if busy:
         out.append("<section class=info><h2>A plan is being made…</h2><p>This page reloads until it is ready."
                    "</p></section>")
@@ -2937,10 +2947,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                 f"{_e(mode_words(lib.get('mode'), c.get('ladder'), lib.get('pack')))}</span></h2>")
         m = lib.get("map")
         if not isinstance(m, dict):
-            out.append(head + "<p>This plan was made before this page could read it. Run plan again on "
-                       "<a href='/changes#plan'>Changes</a>.</p></section>")
-            shown += 1
-            continue
+            continue                                    # said once, in the notice at the top
         shown += 1
         fmts = [f for f in m.get("formats") or [] if isinstance(f, dict) and f.get("name")]
         file_only = [str(x) for x in m.get("file_only") or []]
@@ -3008,8 +3015,9 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                    "<li>Then run plan again on Changes. This page shows the new plan.</li></ul>"
                    "<p><a class=btn href='/changes#plan'>Read the plan on Changes →</a></p></section>")
     out.append("<p><a href='/wizard?done=1'>← Back to the wizard's summary</a></p>")
+    # the heading is the words of the links that lead here (Setup, the wizard's summary)
     return page("Setup wizard", "".join(out), refresh=10 if busy else False,
-                h1="Setup wizard: your formats and the ladder", current="/wizard")
+                h1=SETUP_MAP_WORDS, current="/wizard")
 
 
 LOG_EXTRA = ("sweep", "service", "plan", "apply", "page-write", "cfcache")
