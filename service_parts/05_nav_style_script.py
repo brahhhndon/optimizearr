@@ -148,8 +148,10 @@ UI_ICONS = {
     "theme-light": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2"
                    "M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>",
     "theme-auto": "<circle cx='12' cy='12' r='8'/><path fill='#000' d='M12 4a8 8 0 0 1 0 16z'/>",
-    # no theme of its own: this browser follows Settings → General's (sliders, as a setting)
-    "theme-settings": "<path d='M4 7h9M17 7h3M4 17h3M11 17h9'/><circle cx='15' cy='7' r='2'/><circle cx='9' cy='17' r='2'/>",
+    # no theme of its own: this browser follows Settings → General's (a screen with a small gear: the theme Settings
+    # sets for every browser). Never the sliders: those are Changes
+    "theme-settings": "<rect x='3' y='4' width='18' height='12' rx='2'/><path d='M8 20h8M12 16v4'/>"
+                      "<circle cx='12' cy='10' r='2'/><path d='M12 6.5v1M12 12.5v1M8.5 10h1M14.5 10h1'/>",
 }
 NAV_ICON = {"/": "status", "/fix": "fix", "/queue": "queue", "/changes": "changes", "/apps": "fleet",
             "/indexers": "scorecard", "/report/weekly": "weekly", "/system/tasks": "tasks", "/system/logs": "logs",
@@ -2114,6 +2116,8 @@ THEME_CHOICES = UI_THEMES + (THEME_SETTINGS,)
 THEME_NEXT = {"dark": "light", "light": "auto", "auto": THEME_SETTINGS, THEME_SETTINGS: "dark"}
 THEME_NOW_WORDS = {"dark": "dark", "light": "light", "auto": "follows your browser", THEME_SETTINGS: "Settings' theme"}
 THEME_TO_WORDS = {"dark": "dark", "light": "light", "auto": "follow your browser", THEME_SETTINGS: "Settings' theme"}
+# B8 (1.1.0 review): the short word beside the switch's icon on a wide screen (CSS hides it on a phone)
+THEME_SHORT = {"dark": "Dark", "light": "Light", "auto": "Auto", THEME_SETTINGS: "Settings"}
 _THEME_BACK_DROP = frozenset({"msg", "error", "note"})     # a result shown once is not shown again after a switch
 # a query value the switch never carries back: a step up (..), a slash or backslash (a path inside a value, which no
 # page's own link puts there), a control character. A page that refused such a value shows it nowhere, so its
@@ -2175,7 +2179,17 @@ def theme_switch_html(now, back="/", settings_theme=None):
     return (f"<form class=thm method=post action='{THEME_POST}'><input type=hidden name=back "
             f"value='{_e(login_next(back) or '/')}'><button class=thm name=theme value={nxt} data-now={now} "
             + (f"data-settings={settings_theme} " if settings_theme in UI_THEMES else "")
-            + f"title='{_e(words)}' aria-label='{_e(words)}'></button></form>")
+            + f"title='{_e(words)}' aria-label='{_e(words)}'><span class=thw>{THEME_SHORT[now]}</span></button></form>")
+
+
+def theme_cookie_note(choice):
+    """B10 (1.1.0 review): under Settings → General's Theme, when this browser has its own theme from the header's
+    switch (its cookie), the lines that name it: that browser shows it whatever Theme says. "" without a cookie"""
+    if choice not in UI_THEMES:
+        return ""
+    word = {"dark": "Dark", "light": "Light", "auto": "Auto (follow the browser)"}[choice]
+    return (f"<span class='fhelp thmown'>This browser uses its own theme: <b>{word}</b>, from the switch in the "
+            "header.<br>To use the theme set here, press that switch until it says Settings.</span>")
 
 
 def page_prefs_html(body, cookie, report_only=False, back="/"):

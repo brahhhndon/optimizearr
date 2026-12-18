@@ -5,6 +5,7 @@
 // in the config) and changes <html data-theme> at once. The button's data-now is what this browser chose (dark,
 // light, auto, or "settings": no cookie, Settings' theme); its icon follows data-now in the stylesheet.
 
+import { setText } from "./dom.mjs";
 import { postForm } from "./net.mjs";
 
 export const THEME_PATH = "/ui/theme";
@@ -14,6 +15,9 @@ export const THEME_NEXT = Object.freeze({ dark: "light", light: "auto", auto: "s
 
 /** @typedef {"dark" | "light" | "auto"} Theme */
 /** @typedef {Theme | "settings"} Choice */
+
+/** the short word beside the icon on a wide screen: service.py THEME_SHORT */
+export const THEME_SHORT = Object.freeze({ dark: "Dark", light: "Light", auto: "Auto", settings: "Settings" });
 
 /**
  * Is this one of the three themes a page can show?
@@ -96,6 +100,10 @@ function init() {
         const told = a && typeof a === "object" && "next" in a ? a.next : undefined;
         btn.value = isChoice(told) ? told : nextTheme(want, settings);
         const words = themeWords(want, settings);
+        const short = btn.querySelector(".thw");
+        if (short) {
+          setText(short, THEME_SHORT[want]);
+        }
         btn.title = words;
         btn.setAttribute("aria-label", words);
       }

@@ -119,7 +119,13 @@ class Pages(unittest.TestCase):
         st, h = get(DEMO.port, "/tiers")
         self.assertEqual(st, 200)
         self.assertIn("To change one library only, override the rank&#39;s score on", h.replace("rank's", "rank&#39;s"))
-        self.assertIn("A library here is one whole Radarr or Sonarr", h)
+        # B12 (1.1.0 review): the studio note is printed once, on What if under More about this, not on Ranks too
+        self.assertNotIn("A library here is one whole Radarr or Sonarr", h)
+        st, w = get(DEMO.port, "/what-if")
+        self.assertEqual(st, 200)
+        fold = w[w.index("<summary>More about this</summary>"):]
+        self.assertIn("A library here is one whole Radarr or Sonarr", fold[:fold.index("</details>")])
+        self.assertEqual(w.count("A library here is one whole Radarr or Sonarr"), 1)
 
     def test_media_snapshot_table_has_its_class(self):
         st, h = get(DEMO.port, "/media")

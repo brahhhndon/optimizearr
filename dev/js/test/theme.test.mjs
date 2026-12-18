@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JS_POSTS } from "../../../ui/js/lib/net.mjs";
-import { isChoice, isTheme, nextTheme, THEME_NEXT, THEME_PATH, themeWords } from "../../../ui/js/lib/quick-theme.mjs";
+import {
+  isChoice,
+  isTheme,
+  nextTheme,
+  THEME_NEXT,
+  THEME_PATH,
+  THEME_SHORT,
+  themeWords,
+} from "../../../ui/js/lib/quick-theme.mjs";
 
 test("the switch posts only to its own route, which is in JS_POSTS", () => {
   assert.equal(THEME_PATH, "/ui/theme");
@@ -38,4 +46,8 @@ test("a press skips a step that shows the same theme as now", () => {
   assert.equal(nextTheme("light", "light"), "auto");
   assert.equal(nextTheme("dark", "dark"), "light");
   assert.equal(nextTheme("settings"), "dark");
+});
+
+test("each state has its own short word beside the icon (service.py THEME_SHORT)", () => {
+  assert.deepEqual({ ...THEME_SHORT }, { dark: "Dark", light: "Light", auto: "Auto", settings: "Settings" });
 });

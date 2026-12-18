@@ -5,13 +5,19 @@
 // numbers the page already has; with script off the page is as the server drew it.
 
 import { setText } from "./dom.mjs";
-import { nearestIndex, parseVals, polyPoints, valueText } from "./power-calc.mjs";
+import { andList, chartRange, nearestIndex, parseVals, polyPoints, sameLines, valueText } from "./power-calc.mjs";
 
 // SVG's namespace, read from the server's own charts (so no address is written here)
 let SVG = "";
 const SERIES_WORDS = /** @type {Record<string, string>} */ ({
   misscored: "Mis-scored",
   cutoff: "Cutoff unmet",
+  free: "Free space",
+});
+// the chart's heading and caption: what a line counts (B9, 1.1.0 review)
+const SERIES_TITLE = /** @type {Record<string, string>} */ ({
+  misscored: "Mis-scored files",
+  cutoff: "Files below the cutoff",
   free: "Free space",
 });
 const COLORS = 6;
@@ -108,6 +114,17 @@ function svgEl(name, attrs) {
 }
 
 /**
+ * a line's sample (its color and dash), for a library's toggle: the toggles are the chart's key
+ * @param {number} i the library's color
+ * @returns {SVGElement}
+ */
+function swatch(i) {
+  const sw = svgEl("svg", { viewBox: "0 0 24 8", class: "tcsw", "aria-hidden": "true", focusable: "false" });
+  sw.append(svgEl("line", { x1: "1", y1: "4", x2: "23", y2: "4", class: `tcl c${i % COLORS}` }));
+  return sw;
+}
+
+/**
  * @param {HTMLTableElement} table
  * @param {Line[]} lines
  */
@@ -119,13 +136,15 @@ function bigChart(table, lines) {
   }
   let kind = kinds[0];
   const on = new Set(libs);
+  // the drawing's own units: the SVG stretches to the card's width and a fixed height (no inset), its lines keep
+  // their width (non-scaling-stroke) and its words are page text around it, so nothing in it is distorted
   const W = 640;
   const H = 180;
+  const PAD = 4;
 
   const sec = document.createElement("section");
   sec.className = "tchart";
   const h = document.createElement("h2");
-  setText(h, "Chart");
   const bar = document.createElement("div");
   bar.className = "tcbar";
   bar.setAttribute("role", "group");
@@ -133,41 +152,94 @@ function bigChart(table, lines) {
   const legend = document.createElement("div");
   legend.className = "tcbar";
   legend.setAttribute("role", "group");
-  legend.setAttribute("aria-label", "Libraries");
+  legend.setAttribute("aria-label", "Libraries (each line's color and dash)");
   const svg = /** @type {SVGSVGElement} */ (
-    svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "tcsvg", role: "img", "aria-label": "" })
+    svgEl("svg", {
+      viewBox: `0 0 ${W} ${H}`,
+      preserveAspectRatio: "none",
+      class: "tcsvg",
+      role: "img",
+      "aria-label": "",
+    })
   );
+  // the axes' words: the top and bottom values left of the plot, the first and last day under it
+  const plot = document.createElement("div");
+  plot.className = "tcplot";
+  const yAxis = document.createElement("div");
+  yAxis.className = "tcy mut";
+  yAxis.setAttribute("aria-hidden", "true");
+  const yHi = document.createElement("span");
+  const yLo = document.createElement("span");
+  yAxis.append(yHi, yLo);
+  const xAxis = document.createElement("div");
+  xAxis.className = "tcx mut";
+  xAxis.setAttribute("aria-hidden", "true");
+  const xFrom = document.createElement("span");
+  const xTo = document.createElement("span");
+  xAxis.append(xFrom, xTo);
+  plot.append(yAxis, svg, xAxis);
+  const cap = document.createElement("p");
+  cap.className = "tccap";
   const read = document.createElement("p");
   read.className = "mut tcread";
   read.setAttribute("aria-live", "polite");
-  sec.append(h, bar, legend, svg, read);
+  sec.append(h, bar, legend, plot, cap, read);
   table.before(sec);
 
   /** @type {Line[]} */
   let shown = [];
   let n = 0;
   const cross = svgEl("line", { class: "tccross", y1: "0", y2: String(H), x1: "0", x2: "0" });
+  const REST = "Point at the chart for each day's values.";
 
   function draw() {
     shown = lines.filter((l) => l.series === kind && on.has(l.lib));
     svg.replaceChildren();
     n = Math.max(0, ...shown.map((l) => l.vals.length));
-    const all = shown.flatMap((l) => l.vals);
-    const lo = Math.min(...all);
-    const hi = Math.max(...all);
-    svg.setAttribute("aria-label", `${SERIES_WORDS[kind]}, ${shown.length} of ${libs.length} libraries`);
+    const { lo, hi } = chartRange(
+      shown.flatMap((l) => l.vals),
+      kind,
+    );
+    for (const y of [PAD, H / 2, H - PAD]) {
+      svg.append(svgEl("line", { class: "tcgrid", x1: "0", x2: String(W), y1: String(y), y2: String(y) }));
+    }
+    const g = svgEl("g", { transform: `translate(0 ${PAD})` });
     for (const l of shown) {
-      svg.append(
+      g.append(
         svgEl("polyline", {
           class: `tcl c${libs.indexOf(l.lib) % COLORS}`,
-          points: polyPoints(l.vals, lo, hi, W, H - 8, n),
+          points: polyPoints(l.vals, lo, hi, W, H - 2 * PAD, n),
           fill: "none",
         }),
       );
     }
+    svg.append(g);
     cross.setAttribute("visibility", "hidden");
     svg.append(cross);
-    setText(read, shown.length ? `Range ${valueText(lo, kind)} to ${valueText(hi, kind)}.` : "No library picked.");
+    // the longest line's days: the others end on the same last day
+    const days = shown.reduce(
+      (a, l) => (l.days.length === l.vals.length && l.days.length > a.length ? l.days : a),
+      [""],
+    );
+    const from = dayText(days[0]);
+    const to = dayText(days[days.length - 1]);
+    setText(h, `Chart: ${SERIES_TITLE[kind].toLowerCase()} per library`);
+    setText(yHi, shown.length ? valueText(hi, kind) : "");
+    setText(yLo, shown.length ? valueText(lo, kind) : "");
+    setText(xFrom, shown.length ? from : "");
+    setText(xTo, shown.length ? to : "");
+    const said = [];
+    if (shown.length) {
+      said.push(`${SERIES_TITLE[kind]} per library${from && to ? `, ${from} to ${to}` : ""}.`);
+      for (const same of sameLines(shown)) {
+        said.push(`${andList(same)}: the same every day, so their lines are drawn on top of each other.`);
+      }
+    } else {
+      said.push("No library picked: press one above.");
+    }
+    setText(cap, said.join(" "));
+    svg.setAttribute("aria-label", said.join(" "));
+    setText(read, shown.length ? REST : "");
     for (const b of bar.querySelectorAll("button")) {
       b.setAttribute("aria-pressed", b.getAttribute("data-k") === kind ? "true" : "false");
     }
@@ -191,9 +263,11 @@ function bigChart(table, lines) {
   libs.forEach((lib, i) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = `small tcleg c${i % COLORS}`;
+    b.className = "small tcleg";
     b.setAttribute("data-k", lib);
-    setText(b, lib);
+    const t = document.createElement("span");
+    setText(t, lib);
+    b.append(swatch(i), t);
     b.addEventListener("click", () => {
       if (on.has(lib)) {
         on.delete(lib);
@@ -226,7 +300,10 @@ function bigChart(table, lines) {
     }
     setText(read, `${day ? `${day}: ` : ""}${parts.join(" · ")}`);
   });
-  svg.addEventListener("pointerleave", () => cross.setAttribute("visibility", "hidden"));
+  svg.addEventListener("pointerleave", () => {
+    cross.setAttribute("visibility", "hidden");
+    setText(read, shown.length ? REST : "");
+  });
   draw();
 }
 

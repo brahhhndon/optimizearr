@@ -53,7 +53,10 @@ def render_help():
                 "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
                 "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
                 "nothing. A gray button is off: the line at the top of its page says why. "
-                "<a href='#buttons'>More under Buttons</a>.</p></section>" + where +
+                "<a href='#buttons'>More under Buttons</a>.</p>"
+                # B11 (1.1.0 review): the keys, which only the page script adds
+                "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need the page's script).<br>"
+                "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title.</p></section>" + where +
                 "<section id=words><h2>Words, A–Z</h2>" + help_index() + glossary_html() + "</section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About and support → Get help</a>.</p>")
 
@@ -144,7 +147,9 @@ def whatif_lib_select(libs, lib="", name="lib"):
             + "</select> ")
 
 
-def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None):
+def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None, example=True):
+    """What if's form, its read-only line, an example answer (example: before anything is asked) and its notes folded
+    under More about this"""
     opts = whatif_options(tiers, tier or now, now, by_lib)
     groups = "".join(f"<option value='{_e(g)}'>" for g in known_groups()[:400])
     # a phone: the words above, the field and the rank list full width, "to" left out (as Add a change's form)
@@ -154,16 +159,24 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"placeholder='e.g. Tigole' pattern='[A-Za-z0-9._+-]+' size=14><datalist id=wgroups>{groups}</datalist> "
             f"<span class=wto>to</span> <select name=tier required aria-label='Rank (best first)'>{opts}</select> "
             f"{whatif_lib_select(libs, lib)}<button>Show</button></form>"
-            "<p class=mut>Read only: scores the files from the last library audit and the grabs from the last "
-            "release-group report with the group moved. Nothing is changed. New groups the jobs found are on "
-            "<a href='/fix?area=newgroups'>To fix → New release groups</a>; every rank is on "
-            "<a href='/tiers'>Ranks</a>.</p>"
-            f"<p class=mut>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</p>"
-            f"<p class=mut>{OWN_ARR_NOTE}</p>" + (
-                "<p class=mut>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
+            "<p class=mut>Read only: nothing is changed.</p>" + (WHATIF_EXAMPLE if example else "") +
+            # B12 (1.1.0 review): the longer notes folded, one fact a line, the studio note only here
+            "<details class=hmore><summary>More about this</summary><ul class='help mut'>"
+            "<li>It scores the files from the last library audit and the grabs from the last release-group report "
+            "with the group moved.</li>"
+            "<li>New groups the jobs found are on <a href='/fix?area=newgroups'>To fix → New release groups</a>. "
+            "Every rank is on <a href='/tiers'>Ranks</a>.</li>"
+            f"<li>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</li>"
+            f"<li>{OWN_ARR_NOTE}</li>" + (
+                "<li>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
                 "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule "
-                "for files you own; the streaming-service, source and HONE bonuses): they don't follow group lists.</p>"
-                if by_lib else "") + "</section>")
+                "for files you own; the streaming-service, source and HONE bonuses): they don't follow group lists.</li>"
+                if by_lib else "") + "</ul></details></section>")
+
+
+# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
+WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
+                  "or down.<br>For example: radarr: 0 files would score up and 4 down (of 12).</p>")
 
 
 def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
@@ -174,15 +187,16 @@ def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
         return ""
     keep = (f"<input type=hidden name=lib value='{_e(lib)}'>" if lib and libs and len(libs) > 1 and lib in libs
             else "")
-    return ("<section class=wipv data-oa=whatif hidden><h2>Preview a move</h2>"
+    # B12 (1.1.0 review): the same name and button word as the What if tab's form
+    return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
             "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
             "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
             "pattern='[A-Za-z0-9._+-]+' size=14> <span class=wto>to</span> "
             f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, '', '', by_lib)}"
-            f"</select> {keep}<button>Preview</button></form>"
+            f"</select> {keep}<button>Show</button></form>"
             "<p class=mut>Read only: the files of the last library audit and the grabs of the last release-group "
             "report, scored with the group moved. A group chip below fills in the group.</p>"
-            "<div class=wipo aria-live=polite></div></section>")
+            "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
 CODEC_RX = {"x265": re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I), "x264": re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)}
@@ -253,7 +267,8 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
     where_ = f" in {lib}" if lib else ""
     lead = (f"<p class=pans><b>Nothing would change</b>: {_e(group)} is already in {_e(whatif_now_words(now))}"
             f"{_e(where_)}. Pick another rank to see what a move would do.</p>" if same else whatif_lead(r, group, tier))
-    out = [lead, LADDER_NOTE, whatif_form(tiers, group, tier, now=now, by_lib=by_lib, lib=lib, libs=libs),
+    out = [lead, LADDER_NOTE, whatif_form(tiers, group, tier, now=now, by_lib=by_lib, lib=lib, libs=libs,
+                                            example=False),
            whatif_codec_note(r, tier)]
     if lib:
         out.append(f"<p class=mut>A move for {_e(lib)} only: only {_e(lib)} is scored below, every other library keeps "

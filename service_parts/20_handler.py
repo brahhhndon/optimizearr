@@ -603,6 +603,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         PAGE_FLASH.v = self._flash_of(_fq)
         PAGE_FLASH.info = self._info_of(_fq)
         PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
+        PAGE_PREFS.theme = cookie_theme(self.headers.get("Cookie"))
         if not self._host_ok():
             return
         path = urllib.parse.urlparse(self.path).path
@@ -1791,6 +1792,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         PAGE_FLASH.v = None
         PAGE_FLASH.info = ""
         PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
+        PAGE_PREFS.theme = cookie_theme(self.headers.get("Cookie"))
         self._admin_ok = False
         if not self._host_ok():
             return

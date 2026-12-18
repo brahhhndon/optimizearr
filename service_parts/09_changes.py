@@ -1279,12 +1279,14 @@ def fmtkeep_state(cs):
 def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     """the choice buttons a format row shows: every allowed choice but the one it has now, always in one order (Keep,
     Stop scoring, Decide later: the columns line up from row to row, G1 S10); first: the recommended choice, marked
-    (a filled pri button; its aria label says recommended)"""
+    (a quiet pri button with a ✓ before its words; its aria label says recommended)"""
     lab = dict((c, w[0]) for c, w in FMTKEEP_WORDS.items())
     lab.update(labels or {})
     order = [c for c in FMTKEEP_WORDS if c in allowed and c != now]
-    # the recommended one is the quiet row primary outlined in green (its aria label says "recommended"): no tag
-    return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
+    # the recommended one is the quiet row primary outlined in green, with a tick in its words (D26, 1.1.0 review:
+    # never color alone); its aria label says "recommended"
+    return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c},
+                             f"✓ {lab[c]}" if c == first else lab[c],
                              "small pri rowpri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
                                                           f"{name} in {n}")
@@ -1505,7 +1507,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
-           "does this).</li><li>The button outlined in green on each row is the choice we recommend.</li></ul>",
+           "does this).</li><li>The button with a ✓, outlined in green, on each row is the choice we recommend.</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
