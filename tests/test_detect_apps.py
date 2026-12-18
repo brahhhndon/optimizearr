@@ -12,6 +12,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -331,7 +332,7 @@ class Cards(unittest.TestCase):
         mains = re.findall(r"name=section value=integration><input type=hidden name=block value='[a-z_]+'>(?!<input "
                            r"type=hidden name=part)", html)
         self.assertEqual(len(mains), len(S.INTEGRATION_ORDER))
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_use_this_address_fills_and_opens(self):
         html = self.html(detected=DETECTED, prefill=S.detect_prefill("qbit", DETECTED))

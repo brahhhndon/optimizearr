@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 
@@ -224,7 +225,7 @@ class StatusPage(C.ServiceBase):
         self.assertIn("Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … asks first</a>", html)   # footer
         self.assertNotIn("Read-only towards", html)                             # outdated since Apply (audit #3)
         self.assertEqual(html.count(S.access_note()), 1)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_jobs_panel(self):
         svc = self.svc()
@@ -320,7 +321,7 @@ class Pages(C.ServiceBase):
                 # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)
                 self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
                               "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)
-                self.assertNotIn("<script", body, u)
+                assert_scripts_ok(self, body, u)
         finally:
             srv.close()
 
@@ -430,7 +431,7 @@ class PlexPage(C.ServiceBase):
         self.assertEqual(html.count("method=post"), 2)
         self.assertEqual(html.count(f"action='{S.UNDO_POST}'"), 1)
         self.assertIn("name='job' value='plex-check'", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         cmds = re.findall(r"<code class=cmd>(.*?)</code>", html)
         self.assertEqual(len(cmds), 2)                                           # a dry run and the undo dry run
         self.assertFalse([c for c in cmds if "--apply" in c])
@@ -561,7 +562,7 @@ class WhyNot(C.ServiceBase):
 
     def test_page_escapes_everything(self):
         html = S.render_why_not(WHY, EVIL, "2")
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         for raw in ("<b>401</b>", "<i>", "<check>", "<HD>", "<x264>", "<u>one</u>", "<file>", "<2 d>", "<found>",
                     "R<1>", "<2160p>", "<big>", "t<1>", "<searched>", "<a>"):
             self.assertNotIn(raw, html, raw)
@@ -587,7 +588,7 @@ class WhyNot(C.ServiceBase):
             self.assertEqual(self.seen, [])
             code, body = srv.req("GET", "/why-not?" + urllib.parse.urlencode({"title": EVIL, "season": "1"}))
             self.assertEqual(code, 200)
-            self.assertNotIn("<script", body)
+            assert_scripts_ok(self, body)
             self.assertIn("--season", self.seen[-1])
             code, body = srv.req("GET", "/api/why-not?title=Heat")
             self.assertEqual(code, 200)

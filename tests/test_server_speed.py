@@ -249,7 +249,7 @@ class EarlyEtag(C.ServiceBase):
         return r.status, data, {k: v for k, v in r.getheaders()}
 
     def test_asked_again_unchanged_is_304_without_building(self):
-        code, body, h = self.req("GET", "/fix")
+        code, page, h = self.req("GET", "/fix")
         self.assertEqual((code, len(self.built)), (200, 1))
         et = h["ETag"]
         code, body, h2 = self.req("GET", "/fix", {"If-None-Match": et})
@@ -258,6 +258,9 @@ class EarlyEtag(C.ServiceBase):
         self.assertEqual(h2["Cache-Control"], "private, no-cache")
         self.assertEqual(h2["Vary"], "Cookie, Authorization, Accept-Encoding")
         self.assertIn("Content-Security-Policy", h2)                                    # the security headers too
+        # 1.1.0: the same CSP the page itself was sent with (the page script's, when its head loads it)
+        self.assertEqual(h2["Content-Security-Policy"], h["Content-Security-Policy"])
+        self.assertEqual(h["Content-Security-Policy"], S.CSP_SCRIPT if S.script_html() in page.decode() else S.CSP)
         self.assertEqual(self.req("HEAD", "/fix", {"If-None-Match": et})[0], 304)
         self.assertEqual(len(self.built), 1)
         # a stale ETag: the page, built

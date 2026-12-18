@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -256,7 +257,7 @@ class QualitySizeStaging(UX3.Base):
         self.assertIn("no limit", html)
         self.assertIn("name=section value=sizes", html)
         self.assertIn("Profile 1080p", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         sec = html.split("id='lib-radarr-4k'")[1].split("</section>")[0]
         self.assertNotIn("value=sizes", sec)                                     # protected: no form
 

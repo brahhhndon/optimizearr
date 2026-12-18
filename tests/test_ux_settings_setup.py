@@ -30,7 +30,8 @@ class Stylesheet(PA.Base):
         csp = h["Content-Security-Policy"]
         self.assertIn("style-src 'self' 'unsafe-inline'", csp)
         self.assertIn("default-src 'none'", csp)
-        self.assertNotIn("script", csp)                                    # no script source of any kind
+        # 1.1.0: script-src only where the head loads the page script, and then 'self' alone (tests/test_page_script.py)
+        self.assertEqual(csp, S.CSP_SCRIPT if S.script_html() in page else S.CSP)
         code, sheet, sh = self.req("GET", href)                            # before any login: it is public
         self.assertEqual((code, sh["Content-Type"]), (200, "text/css; charset=utf-8"))
         self.assertIn("immutable", sh["Cache-Control"])

@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
@@ -446,7 +447,7 @@ class Render(unittest.TestCase):
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="gaps")
         self.assertIn("Fast Six (2013)", h)
         self.assertNotIn("Hacksaw", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="cutoff")
         self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Cutoff unmet", h)
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=cutoff&page=2"), "/wanted?lib=radarr&tab=cutoff&page=2")
@@ -721,7 +722,7 @@ class Http(D.HttpBase):
         for path in ("/find?q=heat", "/wanted", "/fleet", "/", "/system/tasks", "/settings?tab=schedule"):
             body = self.req("GET", path, ck)[1].decode()
             self.assertNotIn(KEY, body, path)
-            self.assertNotIn("<script", body, path)
+            assert_scripts_ok(self, body, path)
             self.assertNotIn("X-Api-Key", body, path)
 
 

@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 import test_settings as ST  # noqa: E402
@@ -79,7 +80,7 @@ class ErrorFix(unittest.TestCase):
 
     def test_names_never_become_links(self):
         h = S.error_fix_html("timed out", "evil'><script>", "a'b")
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
         self.assertNotIn("a'b", h)
         self.assertIn("href='/settings?tab=libraries'", h)
         self.assertEqual(S.error_fix_html("something else"), "<span class=errp>something else</span>")

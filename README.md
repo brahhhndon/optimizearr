@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
   Sonarr back as they were, and removing the container removes everything else.<br>
-  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -198,7 +198,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **My indexers?** | 5 searches every 15 minutes by default; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
-| **The page?** | No JavaScript (CSP <code>default-&#8288;src&nbsp;'none'</code>), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
+| **The page?** | Works fully without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
 | **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run read-only jobs |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 

@@ -1,6 +1,6 @@
 # The status page
 
-Nearly the whole app without a terminal, on port 8484: no JavaScript, a phone layout and a read-only viewer login.
+Nearly the whole app without a terminal, on port 8484: works without JavaScript, a phone layout and a read-only viewer login.
 This page goes through it page by page: what each one shows, what its buttons do, and the confirm page and undo behind
 every button that writes (the short version: [safety.md](safety.md)). The [README's tour](../README.md#tour) has the
 screenshots. New here? Read [Setup wizard](#setup-wizard) and [Finding your way around](#finding-your-way-around); the
@@ -1701,7 +1701,8 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 - **Long tables** (16 rows or more) keep their header row in view while they scroll on a wide screen, and Help's A–Z
   letters stay in view while the words scroll.
 - **Keyboard:** every link, button, fold and field shows a ring when the keyboard reaches it, and changes on hover.
-- **No JavaScript.** Every page works without a script.
+- **Works without JavaScript.** Every page works with script off. From 1.1.0 most pages load the page's own small
+  script (no third party, strict CSP), which only makes them quicker.
 - **Old addresses** keep working: /fleet, /scorecard, /plex, /why-not, /history, /activity-log,
   `/settings?tab=backups` and the old queue-cleaning and Leaving Soon cards on `/settings?tab=integrations` redirect,
   with their query, to Apps, Indexers, Media servers → Plex, Upgrade search, the Activity log, Settings → General →

@@ -244,7 +244,8 @@ These are design choices, not missing features:
   as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
   clients aren't read.
 - **No poster overlays or countdown badges.** Kometa can draw them on the Leaving Soon collection.
-- **No JavaScript on the page,** so no drag and drop and no live updates.
+- **No drag and drop or live updates yet.** The page works fully without JavaScript; from 1.1.0 its own small
+  script starts making it quicker.
 - **No cloud relay or chat bot.** Alerts go only to the targets you configure.
 - **No cross-seed injection.** It keeps cross-seeds safe; run cross-seed itself for that. With
   `cross_seed.trigger_after_upgrade` on, it asks your cross-seed to search after an upgrade it caused (one info

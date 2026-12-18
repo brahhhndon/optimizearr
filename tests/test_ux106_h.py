@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
@@ -241,7 +242,7 @@ class Block(CH.Base):
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
         self.assertIn("<li>radarr: Legacy import x264 (LEGACY264) 1,990 → 2,350</li>", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
         self.svc.stage_legacy("legacy264", "radarr", "above:mid")
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
         self.assertIn("<span class='pill p-run'>staged: 2,350</span>", h)

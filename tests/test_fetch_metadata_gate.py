@@ -87,13 +87,15 @@ class Gate(D.HttpBase):
         self.assertEqual(self.logout({}), 303)                      # no Fetch Metadata: as before, nothing logged
         self.assertEqual(self.logout(PRESSED), 303)                 # a press
         self.assertNotIn("fetch metadata", self.log())
-        self.assertEqual(self.logout(FETCHED), 303)                 # flagged, still done: the handler got the form
-        self.assertEqual(self.logout(SCRIPTED), 303)
+        self.assertEqual(self.logout(SCRIPTED), 303)                # flagged, still done: the handler got the form
         log = self.log()
-        self.assertEqual(log.count("fetch metadata: a confirmed POST to /logout"), 2)
-        self.assertIn("Sec-Fetch-Mode cors", log)
+        self.assertEqual(log.count("fetch metadata: a confirmed POST to /logout"), 1)
         self.assertIn("Sec-Fetch-User none", log)
         self.assertIn("allowed: service.fetch_metadata_gate is report", log)
+        # 1.1.0 (PR 4): a fetch() isn't a navigation at all: /logout isn't in JS_POSTS, so it is refused in report
+        # mode too (_script_gate; tests/test_page_script.py)
+        self.assertEqual(self.logout(FETCHED), 403)
+        self.assertIn("page script: a POST to /logout was refused (Sec-Fetch-Mode cors)", self.log())
 
     def test_enforce_refuses_what_no_person_pressed(self):
         self.start(fetch_metadata_gate="enforce")
@@ -108,7 +110,7 @@ class Gate(D.HttpBase):
 
     def test_only_the_confirmed_post_is_judged(self):
         self.start(fetch_metadata_gate="enforce")
-        self.assertEqual(self.logout(FETCHED, confirmed=False), 200)    # the confirm page itself is not a write
+        self.assertEqual(self.logout(SCRIPTED, confirmed=False), 200)   # the confirm page itself is not a write
         self.assertNotIn("fetch metadata", self.log())
 
     def test_the_danger_tick_box_counts_as_confirmed(self):

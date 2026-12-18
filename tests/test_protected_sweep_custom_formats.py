@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_integration as I  # noqa: E402
@@ -361,7 +362,7 @@ class SimulatePage(C.ServiceBase):
         html = S.render_changes(cs, svc.change_choices(), "")
         self.assertIn("<details class=estimate id=estimate><summary><b>Estimate</b>", html)   # folded, even first
         self.assertIn("ESTIMATE, not a promise", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_escaped_and_failed_estimates(self):
         html = S.render_simulate({"error": "<b>x</b>"}, True)

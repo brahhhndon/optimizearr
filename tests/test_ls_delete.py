@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import ls_fakes as F  # noqa: E402
@@ -502,7 +503,7 @@ class Render(unittest.TestCase):
         self.assertIn("Delete ticked…", html)
         self.assertIn(f"action='{S.LS_DELETE_POST}'", html)
         self.assertIn("Clear in Seerr…", html)                              # Bravo was unmonitored by plan
-        self.assertNotIn("<script", html.lower())
+        assert_scripts_ok(self, html)
 
     def test_no_seerr_no_clear_button(self):
         self.assertNotIn("Clear in Seerr…", self.page(True, seerr=False))

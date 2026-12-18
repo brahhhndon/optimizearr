@@ -7,8 +7,8 @@ Thanks for helping. Bug reports, wrong-tier reports and pull requests are all we
 The rules every change follows, whether a person or an AI assistant writes it, live in one place:
 [AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
 [docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read both before you write code. The
-short version: Python 3.9 standard library only, no JavaScript on the page, every write behind its own exact-shape
-gate, fail closed, and tests with every change.
+short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
+makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
 
 ## Running the tests
 
@@ -28,11 +28,69 @@ python3 -m unittest tests.test_display -v
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
-CI runs the suite on Python 3.9 and 3.12, lints and renders the Helm chart, and builds the image for amd64 and arm64.
+CI runs the suite on Python 3.9 and 3.12, checks the page script (below), lints and renders the Helm chart, and builds
+the image for amd64 and arm64.
 
 ### Regression corpus
 
 Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpus/trash.json` (TRaSH's own test names, MIT). `python3 tools/import_corpus.py dictionarry` fetches Dictionarry's into `tests/corpus/local/`, which is gitignored and never shipped (that repo has no license file); `tests/test_corpus.py` uses it when present. Intended differences are in `tests/corpus/allow.json`.
+
+## Page script
+
+From 1.1.0 most pages load a little JavaScript. The page must still work fully without it: the server builds every
+page, and every action is still a link or a form. Script only makes that quicker.
+
+**Where it lives**
+- First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
+  types and `// @ts-check` on the first line. No build step: the browser loads the files as they are.
+- service.py serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
+  goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
+  (`./lib/net.mjs`), never a bare name.
+- `page()` adds the one `<script type=module>` tag through `page_script()`. Never write a `<script>` anywhere else.
+  A confirm, the login, a secret shown once (`page(..., script=False)`) and any page with `confirmed`,
+  `understood`, the setup code or a password box get no script and the script-free CSP. `Handler._send` picks the
+  CSP from the page's head.
+- Page data for script comes from the page's own markup (`data-*` attributes the server escaped with `_e`) or a
+  `GET` of `/api/...`. The address prefix (`service.url_base`) is in `<meta name=url-base>`; `lib/net.mjs` reads it.
+
+**What the scan refuses** (`tests/test_page_script.py`, on every first-party module; the vendored files are pinned by
+hash instead):
+- `eval`, `new Function`, a string timer, a dynamic `import()`, `with`;
+- `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `document.write`, `DOMParser`,
+  `srcdoc`: write text with `textContent` (`lib/dom.mjs` `setText`) or let Preact render;
+- `javascript:` URLs and inline handlers (`onclick=` and the like): use `addEventListener`;
+- `localStorage`, `sessionStorage`, `document.cookie`;
+- `.submit()`, `.requestSubmit()`, `.click()`: script never presses for the owner;
+- the words `confirmed` and `understood`: script never confirms;
+- any `http:`, `https:` or `//` address: script talks only to its own page;
+- `postMessage`, `WebSocket`, `sendBeacon`, `XMLHttpRequest`, and `fetch` anywhere but `lib/net.mjs`.
+
+**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...`. `postForm` posts
+only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in service.py (a test compares them), and sends the
+`X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
+carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
+an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm.
+
+**Checks.** The Python tests run everywhere. CI's `js` job also runs these; to run them yourself (Node 22 or later,
+for development only):
+
+```bash
+cd dev/js
+npm ci --ignore-scripts     # TypeScript and Biome, pinned by package-lock.json; nothing here ships
+npm run check               # node --check on every module
+npm test                    # node:test unit tests in dev/js/test
+npm run types               # tsc with JSDoc types, on every // @ts-check file
+npm run lint                # Biome lint and format check
+```
+
+**Updating Preact or htm.** They are copied, never fetched at run time:
+
+1. Change the version and npm integrity in `tools/vendor_js.py` (`npm view preact@<version> dist.integrity`).
+2. In an empty folder of its own, `npm pack preact@<version> htm@<version>`.
+3. `python3 tools/vendor_js.py <the two .tgz files>`. It checks each tarball's integrity, copies the files, makes
+   the two small changes it lists (a relative import, no source map line), copies the licenses to `LICENSES/` and
+   writes `ui/js/vendor/MANIFEST.json`.
+4. Update the versions in `NOTICE`, run `tests.test_page_script`, and read the diff of the vendored files.
 
 ## Fixing a tier or regex
 

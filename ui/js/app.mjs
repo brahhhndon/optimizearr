@@ -1,0 +1,11 @@
+// @ts-check
+// Optimizearr's page script: the one module a page loads (service.py script_html puts its tag in the page's head).
+//
+// The page works the same with script off: every page is built by the server, every link and form works without
+// this file, and every write is still a form a person submits. Script only makes the page quicker to use.
+// The rules it follows are in CONTRIBUTING.md ("Page script") and checked by tests/test_page_script.py.
+//
+// For now it does one thing: it marks the page as having script (<html class="js">), so the stylesheet can show
+// what only works with script and hide what script replaces. Later features are modules under lib/, imported here.
+
+document.documentElement.classList.add("js");

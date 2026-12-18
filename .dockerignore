@@ -8,6 +8,9 @@ tests/
 dist/
 docs/
 deploy/
+# JavaScript dev tools (tsc, Biome) for CI only: nothing from Node ships in the image
+dev/
+**/node_modules/
 state/
 arrtool-state/
 **/__pycache__/
