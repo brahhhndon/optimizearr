@@ -19762,9 +19762,13 @@ def css_href():
 # matches ui/js); a vendored one also goes in ui/js/vendor/MANIFEST.json (tools/vendor_js.py)
 JS_DIR = os.path.join(HERE, "ui", "js")
 JS_FILES = ("app.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.mjs",
+            # PR 5, quick wins: each module wires itself up when app.mjs imports it
+            "lib/quick-table.mjs", "lib/quick-forms.mjs", "lib/quick-bulk.mjs", "lib/quick-menus.mjs",
+            "lib/quick-header.mjs", "lib/quick-copy.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
-JS_PATH_RX = re.compile(r"/ui/js/([0-9a-f]{12})/([a-z]+(?:/[a-z]+)?\.mjs)\Z")
+# a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"
+JS_PATH_RX = re.compile(r"/ui/js/([0-9a-f]{12})/([a-z]+(?:-[a-z]+)*(?:/[a-z]+(?:-[a-z]+)*)?\.mjs)\Z")
 JS_TYPE = "text/javascript; charset=utf-8"
 _JS_CACHE = {}
 
@@ -45735,7 +45739,11 @@ def render_ls_past_grace(d, libs=None, filt=None):
     for n, x in rows:
         tick = ""
         if on and x["ok"] and auth:
-            tick = (f"<input type=checkbox form=lsdel name=sel value='{_e(n)}:{_e(x['key'])}' class=bsel "
+            # data-bytes: the page script's live "N selected · X GB" (1.1.0 PR 5); the confirm page says the real total
+            size_ = x.get("size")
+            nb_ = (f" data-bytes={int(size_)}" if isinstance(size_, (int, float)) and not isinstance(size_, bool)
+                   and size_ >= 0 else "")
+            tick = (f"<input type=checkbox form=lsdel name=sel value='{_e(n)}:{_e(x['key'])}' class=bsel{nb_} "
                     f"aria-label='Select {_e(x['title'])} for deleting'>")
             tick_any = True
         btn = ""
@@ -45754,7 +45762,7 @@ def render_ls_past_grace(d, libs=None, filt=None):
                          "<th>why</th><th class=act><span class=sr>Actions</span></th></tr>", trs))
     if on and tick_any:
         out.append(f"<form id=lsdel class='bulk inline' method=post action='{LS_DELETE_POST}'><input type=hidden "
-                   f"name=op value=delete><span class=tkn></span><button class=danger>Delete ticked…</button> <span class=mut>up to {cap} per "
+                   f"name=op value=delete><span class=tkn></span><button class=danger data-cap={int(cap)}>Delete ticked…</button> <span class=mut>up to {cap} per "
                    "confirm; a confirm page comes first</span></form>")
     if on and auth:
         out.append("<div class=mut>" + post_form(CONFIG_POST, {"section": "ls_delete", "enabled": "off"},
@@ -49241,6 +49249,24 @@ def preview_body_lines(body, titles=None):
     return first + nl + rest
 
 
+def target_field_types(cls):
+    """the notification types a field of Add a notification target belongs to (its label's class), from the same
+    tables the server checks the form with: the page script sends only the chosen type's fields (1.1.0 PR 5); the
+    server still refuses or ignores the rest as before"""
+    if cls == "f-chat":
+        return ("telegram",)
+    if cls == "f-embed":
+        return ("discord",)
+    if cls == "f-url":
+        return tuple(t for t in NOTIFY_TYPES if t not in TARGET_NO_URL)
+    var = {"f-token": "token_env", "f-user": "user_env", "f-urls": "urls_env"}.get(cls)
+    return tuple(t for t in NOTIFY_TYPES if var in TARGET_TYPE_VARS.get(t, ())) if var else NOTIFY_TYPES
+
+
+def target_types_attr(cls):
+    return f" data-types='{_e(' '.join(target_field_types(cls)))}'"
+
+
 def render_notify_preview(pv, targets=None):
     """Settings -> Notifications: what the digest and the weekly report would send now (read-only; no Send here, the
     targets' Send test is above). Quiet hours are set above, not repeated. targets: how many notification targets
@@ -50059,7 +50085,7 @@ def _render_config_tab(tab, v, auth):
             f"name=section value=notify_add><label>Type <select name=type>{opts}</select>"
             # R3: no name to pick: the URL and token are asked for on the confirm page, pasted in the same step
             "<span class=fhelp>Its URL, token or key is asked for on the next page</span></label>"
-            "<label class=f-chat>Chat id <input name=chat_id size=20><span "
+            "<label class=f-chat" + target_types_attr("f-chat") + ">Chat id <input name=chat_id size=20><span "
             "class=fhelp>Telegram: a chat id (e.g. -1001234567890) or @channel</span></label>"
             "<label>Send <select name=min_level><option value=low>everything</option><option value=high>high alerts "
             "only</option></select><span class=fhelp>High and low alerts are explained under <a href='#what-sent'>What "
@@ -50071,20 +50097,20 @@ def _render_config_tab(tab, v, auth):
             "</label><label>For one requester only <input name=requester size=16 maxlength=100>"
             "<span class=fhelp>Optional, a Seerr user name: this target gets only that person's Leaving Soon "
             "notice (the titles they requested that are leaving), nothing else. Sends titles. With Leaving Soon only "
-            "ticked too, this one applies</span></label><label class=f-embed><input type=checkbox name=embeds> Discord: as an embed colored by "
+            "ticked too, this one applies</span></label><label class=f-embed" + target_types_attr("f-embed") + "><input type=checkbox name=embeds> Discord: as an embed colored by "
             # A17/K16: Add target… in the save row at the card's left edge, as every other Save… (K13)
             "severity</label>"
             # R3: a name of the owner's own (a variable already set on the container) in a closed fold
             "<details class='hmore flat lgadv'><summary>Advanced: a name of your own for its secrets</summary>"
             "<p class=help>Only if you set the secret on the container yourself under another name. Blank: "
             "Optimizearr makes the name (DISCORD_URL, NTFY_TOKEN, ...).</p>"
-            "<label class=f-url>Name for its URL <input name=url_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
+            "<label class=f-url" + target_types_attr("f-url") + ">Name for its URL <input name=url_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
             "autocomplete=off spellcheck=false></label>"
-            "<label class=f-token>Name for its token <input name=token_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
+            "<label class=f-token" + target_types_attr("f-token") + ">Name for its token <input name=token_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
             "autocomplete=off spellcheck=false></label>"
-            "<label class=f-user>Name for its user key <input name=user_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
+            "<label class=f-user" + target_types_attr("f-user") + ">Name for its user key <input name=user_env size=20 pattern='[A-Z][A-Z0-9_]{1,63}' "
             "autocomplete=off spellcheck=false></label>"
-            "<label class=f-urls>Name for its Apprise URLs <input name=urls_env size=20 "
+            "<label class=f-urls" + target_types_attr("f-urls") + ">Name for its Apprise URLs <input name=urls_env size=20 "
             "pattern='[A-Z][A-Z0-9_]{1,63}' autocomplete=off spellcheck=false></label></details>"
             + _pw_field() + "<div class=saverow><button>Add target…</button></div></form>"
             # S12: that it is asked for on the next page is said once, under Type; here only where it is kept
