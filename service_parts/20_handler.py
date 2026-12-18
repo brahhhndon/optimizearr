@@ -2402,7 +2402,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = os.path.join(self.service.state_dir, "logs", f"{job}.log")
         given = str(self.headers.get("Last-Event-ID") or (q.get("at") or [""])[0])
         at = given if SSE_AT_RX.match(given) else log_stream_at(path)
-        addr = str(self.client_address[0] if self.client_address else "")
+        # per browser, not per reverse proxy: _peer reads X-Forwarded-For only from a listed service.trusted_proxy
+        addr = str(self._peer() or "")
         if not sse_enter(addr):
             return self._send(503, "too many live logs are open; reload the page to see new lines\n",
                               extra={"Retry-After": "30"})

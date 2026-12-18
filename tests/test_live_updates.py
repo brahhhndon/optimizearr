@@ -385,6 +385,19 @@ class Stream(OX.Base):
         S._SSE_OPEN.clear()
         self.assertEqual(self.stream()[0], 200)
 
+    def test_per_address_cap_counts_the_browser_behind_a_trusted_proxy(self):
+        self.go(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.1/32"], "header": None}))
+        S._SSE_OPEN["127.0.0.1"] = S.SSE_PER_ADDRESS               # the proxy's own address: not who is counted
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.20"})[0], 200)
+        S._SSE_OPEN["192.168.1.20"] = S.SSE_PER_ADDRESS            # that browser's places taken
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.20"})[0], 503)
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.21"})[0], 200)
+
+    def test_a_forwarded_for_from_an_unlisted_peer_is_ignored(self):
+        self.go()
+        S._SSE_OPEN["127.0.0.1"] = S.SSE_PER_ADDRESS
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.20"})[0], 503)
+
     def test_caps_stay_inside_the_page_servers(self):
         self.assertLessEqual(S.SSE_PER_ADDRESS * 4, S.PER_ADDRESS)          # most of one address's slots stay for pages
         self.assertLessEqual(S.SSE_MAX * 4, S.MAX_CONNECTIONS)
