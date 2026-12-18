@@ -1947,6 +1947,10 @@ def toolbar_actions(title, back=None):
     return "".join(out)
 
 
+# a toolbar link whose word needs a plain phrase (on hover)
+TOOLBAR_LINK_HINTS = {"Overnight": "What ran and changed between 8 pm and 8 am"}
+
+
 def toolbar_links(title, extra="", back=None, acts_title=None, drop=()):
     """the toolbar's right-hand side: the page's actions, then its links. extra: a page's own buttons (the /title
     page's safe commands), placed first. back: where a Refresh comes back to when it isn't the page's own path (a
@@ -1958,7 +1962,9 @@ def toolbar_links(title, extra="", back=None, acts_title=None, drop=()):
     acts = extra + toolbar_actions(acts_title or title, back)
     if not tools and not acts:
         return ""
-    links = "".join(f"<a href='{_e(u)}' style='--ic:url(/ui/{_e(ic)}.svg)'>{_e(t)}</a>" for u, t, ic in tools or ())
+    links = "".join(f"<a href='{_e(u)}' style='--ic:url(/ui/{_e(ic)}.svg)'"
+                    + (f" title='{_e(TOOLBAR_LINK_HINTS[t])}'" if t in TOOLBAR_LINK_HINTS else "") + f">{_e(t)}</a>"
+                    for u, t, ic in tools or ())
     return "<div class=tb>" + acts + ("<i></i>" if acts and links else "") + links + "</div>"
 
 

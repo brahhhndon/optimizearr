@@ -13154,10 +13154,11 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
                    f"<td class=nw>{codec}</td><td class=num>{score}{tier}</td></tr>")
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table
-    key_ = (" The bar beside a size: left (green) the new file is smaller than the one it replaced, right (amber) "
-            "bigger; half the bar is 10 GB." if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+    key_ = ("<span class=ln>The bar beside a size: left (green) means the new file is smaller than the one it "
+            "replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar is "
+            "10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
-    out.append(f"</table><p class=mut>From last night's upgrade report.{key_} " +
+    out.append(f"</table><p class=mut><span class=ln>From last night's upgrade report.</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
                "<a class=nw href='/upgrades'>All upgrades →</a></p></section>")
     return "".join(out)

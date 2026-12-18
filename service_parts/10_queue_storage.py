@@ -1985,13 +1985,16 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None):
     saved_w = ""
     if sized:
         grown = "library" if len(insts) == 1 else "libraries"
-        saved_w = (f"; replacements saved {_e(bytes_signed(t_saved))}" if t_saved >= 0
-                   else f"; replacements grew the {grown} by {_e(bytes_signed(-t_saved))}")
-    nxt = (f" {count_words(nflag, 'title')} to look at" + (f": {_e(kinds)}." if kinds else ".") + see if nflag
-           else " Nothing for you to do.")
+        saved_w = (f"Replacements saved {_e(bytes_signed(t_saved))}." if t_saved >= 0
+                   else f"Replacements grew the {grown} by {_e(bytes_signed(-t_saved))}.")
+    nxt = (f"{count_words(nflag, 'title')} to look at" + (f": {_e(kinds)}." if kinds else ".") + see if nflag
+           else "Nothing for you to do.")
     where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""
-    lead = (f"<p class=pans><b>Last {days} days{where}: {count_words(t_up, 'upgrade')}{saved_w}.</b>{nxt} "
-            f"<span class=mut>As of {when_text(rep.get('at'))}.</span></p>")
+    # round 2: one fact a line (the saved space, the titles to look at and the date were one chained sentence)
+    lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {count_words(t_up, 'upgrade')}.</b></span> "
+            + (f"<span class=ln>{saved_w}</span> " if saved_w else "")
+            + f"<span class=ln>{nxt}</span> "
+            f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
              "<th class=num>replaced with worse</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
              "<p class='mut uphone'><a href='#per-library'>Per library ↓</a></p>"

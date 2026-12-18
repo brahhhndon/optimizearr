@@ -369,10 +369,13 @@ def profiles_lead(libs, plan=None, read_at=None):
     cap = 30
     items = "".join(f"<li>{_e(one(n, x))}</li>" for n, x in diffs[:cap]) + (
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
-    return (f"<p class=pans><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
-            f"will change on the next Apply</b> on <a href='/changes'>Changes</a>. Everything else "
-            f"matches. They are in {plural(profs_n, 'profile')}: Changes counts each profile once (as “profiles "
-            f"changed”, with its format scores), not each setting.{where}</p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
+    # round 2: one fact a line, not one chained sentence
+    return (f"<p class=pans><span class=ln><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
+            f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
+            f"<span class=ln>Everything else matches.</span> "
+            f"<span class=ln>They are in {plural(profs_n, 'profile')}.</span> "
+            "<span class=ln>Changes counts each profile once (as “profiles changed”, with its format scores), "
+            f"not each setting.</span> <span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
             + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
@@ -798,9 +801,10 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
                 f"<p class=pans><b>No collection gaps</b> {_e(where)}.</p>")
     if not missing and not cutoff:
         return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
-    return (f"<p class=pans><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> (the arr's Cutoff "
-            f"Unmet) {_e(where)}. The arrs and the upgrade search work through these on their own; Search now here "
-            "asks for one title right away.</p>")
+    return (f"<p class=pans><span class=ln><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> "
+            f"(the arr's Cutoff Unmet) {_e(where)}.</span> "
+            "<span class=ln>The arrs and the upgrade search work through these on their own.</span> "
+            "<span class=ln>Search now here asks for one title right away.</span></p>")
 
 
 # To fix's areas that Status says under Broken now (open alerts, arr health errors): its headline's split names the rest

@@ -506,12 +506,20 @@ def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog
 
 
 # E35: what mover.py is, said where it is named (the mover moves new files from the cache pool to the array)
-MOVER_SCRIPT_WORDS = ("The mover is Unraid's job that moves new files from the fast cache pool to the array. A mover "
-                      "user script (for example qbit_manage's mover.py, a script that pauses torrents and runs the "
-                      "mover, in User Scripts) may run it on its own schedule. Unraid's mover schedule (Settings → "
-                      "Scheduler → Mover) may then be weekly or off, and mover pause would stop torrents at the wrong "
-                      "time. Mover pause follows Unraid's schedule, or the Mover's schedule field here: set it to when "
-                      "the mover really runs. Stop the script's own torrent pausing too, so they don't fight.")
+MOVER_SCRIPT_LINES = (
+    "The mover is Unraid's job that moves new files from the fast cache pool to the array.",
+    "A mover user script (for example qbit_manage's mover.py, a script that pauses torrents and runs the mover, in "
+    "User Scripts) may run it on its own schedule.",
+    "Unraid's mover schedule (Settings → Scheduler → Mover) may then be weekly or off.",
+    "Mover pause would then stop torrents at the wrong time.",
+    "Mover pause follows Unraid's schedule, or the Mover's schedule field here: set it to when the mover really runs.",
+    "Stop the script's own torrent pausing too, so they don't fight.")
+MOVER_SCRIPT_WORDS = " ".join(MOVER_SCRIPT_LINES)
+
+
+def mover_script_html():
+    """the mover note one fact a line (round 2: it was one six-clause paragraph)"""
+    return "".join(f"<span class=ln>{_e(x)}</span>" for x in MOVER_SCRIPT_LINES)
 
 
 # the mover pause form's fields (section mover_pause): (form field, key in qbit_writes.mover_pause, label, help).
@@ -666,7 +674,7 @@ def render_torrent_jobs(v):
             "→ Schedule, and its own switch at the bottom of this card (turning one on asks first).</p>"
             "<h3 id=mover-pause>Mover pause</h3><p class=help>Unraid's mover can't move a file a "
             "torrent is seeding. Mover pause stops those torrents just before the mover runs and starts them after."
-            "</p><p class=help>" + _e(MOVER_SCRIPT_WORDS) + "</p>" + lead + form
+            "</p><p class=help>" + mover_script_html() + "</p>" + lead + form
             + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
@@ -747,7 +755,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                    "fill it in (Settings → Rules → Torrent jobs → Mover pause).</p>")
                 + mover_preview_html(preview)
                 # a mover script that runs the mover on its own schedule: a warning to read first, not an undo matter
-                + f"<p class=warn>{_e(MOVER_SCRIPT_WORDS)}</p>" + confirm_lines(
+                + f"<p class=warn>{mover_script_html()}</p>" + confirm_lines(
                     does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
                          f"mover starts; each is started again once the mover is idle, or after "
                          f"{mp['max_pause_hours']} hours, whatever the mover says. Each one is journaled.",

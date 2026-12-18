@@ -82,7 +82,7 @@ class MoverPauseConfirm(unittest.TestCase):
         self.assertIn("<p class=mut>Would stop 2 seeding torrents", h)
         self.assertIn("hours, whatever the mover says", h)
         self.assertNotIn("dlg-risk", h)
-        self.assertIn(S._e(S.MOVER_SCRIPT_WORDS), h)
+        self.assertIn(S.mover_script_html(), h)
 
 
 class TorrentJobsCard(unittest.TestCase):
