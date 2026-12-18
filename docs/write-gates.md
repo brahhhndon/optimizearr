@@ -2048,6 +2048,39 @@ starting app said it, and the arr may have applied the write.
   `TOKEN_MIN` (16 characters) gets a warning on the status page.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
   an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
+- **"A person pressed this" (Fetch Metadata, 1.1.0).** A confirmed POST is one whose form carries `confirmed=1` or
+  `understood=1` (a danger tick box). Where the browser sends Fetch Metadata
+  (`Sec-Fetch-*`: HTTPS and localhost; plain HTTP on a LAN address gets none), `_press_gate` in `_post` judges it
+  before its handler runs: it must be `Sec-Fetch-Mode: navigate` with `Sec-Fetch-User: ?1` (a form a person submitted
+  with a click or a key press), and `Sec-Fetch-Site`, when sent, `same-origin` (as `_same_origin()` already asks).
+  Page script can't set these headers, so a `fetch()` or a script's `form.submit()` can't confirm by itself.
+  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default until the check in
+  Chrome, Firefox and Safari) writes one line in the service log (the path and the header values, nothing from the
+  form) and lets it go on; `"enforce"` answers 403 and sends nothing. A request with no Fetch Metadata at all (plain
+  HTTP, curl, an older browser) and a press that passes are never read ahead and behave exactly as before. Import's
+  **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn
+  it from `"enforce"` back to `"report"` to get a request through, and never widen what passes.
+- **One-shot confirms from non-browser clients.** These POSTs answer a client that doesn't ask for HTML ("add
+  confirmed=1 to …") instead of showing the confirm page, so a logged-in script (session cookie and the page's own
+  `Origin`; never a bearer token) can send `confirmed=1` in one step. Each keeps its own checks either way: the model
+  check, the stamp, the tick box for its danger cases, the journal. Unchanged in 1.1.0; listed so a change to any of
+  them is a reviewed one:
+  - `POST /settings/config`, Settings saves (`_settings_post`): `confirmed=1`; `understood=1` too when the save
+    turns a writer on, stops waiting for a check (mover, parity), or adds a read-only library to a protect-mode
+    exception.
+  - `POST /settings/config`, `section=stop_checking` and `stop_checking_undo` (`_stop_checking_post`, Apps → Stop
+    checking…): `confirmed=1`; it takes an archived library out of the config, with a backup to put it back.
+  - `POST /settings/remove` (a key saved on Settings): `confirmed=1`; the key leaves `secrets.json`.
+  - `POST /wizard`, `go=save` (the setup wizard's last step): `confirmed=1`; the wizard's config save.
+  - `POST /settings/viewer`, `/settings/rollback`, `/settings/rollback-moves`, `/settings/notify-mute` (`_ops_post`'s
+    confirm): `confirmed=1`; the viewer token and password, Roll back… a config backup or rank moves, Mute… an alert.
+  - `POST /settings/rollback` when the backup turns a writer back on: `confirmed=1` and `understood=1`.
+  - `POST /changes/apply` (Apply): `confirmed=1`; a plan that deletes formats is refused here either way (the CLI only).
+  - `POST /changes/custom-tier` (Organize → your own ranks: add, change, remove): `confirmed=1`; it only stages.
+  - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
+  - `POST /settings/webhook`, `action=remove` or `rotate`: `confirmed=1`.
+  A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
+  a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.
 - **Connection limits** (service.py; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers

@@ -740,7 +740,45 @@ GZIP_TYPES = ("text/", "application/json", "image/svg+xml")
 
 
 SERVICE_KEYS = frozenset({"port", "jobs", "allowed_hosts", "exec_prefix", "retention", "bind", "token_for",
-                          "trusted_proxy", "ui_theme", "url_base", "update_check", "secure_cookies"})      # the "service" block (config/schema reads this too)
+                          "trusted_proxy", "ui_theme", "url_base", "update_check", "secure_cookies",
+                          "fetch_metadata_gate"})      # the "service" block (config/schema reads this too)
+# service.fetch_metadata_gate: what a confirmed POST that a browser says no person pressed gets (fetch_metadata_unpressed).
+# "report" (the default until the three-browser check): a line in the service log, the POST goes on as today.
+# "enforce": refused with a 403. A request with no Fetch Metadata at all (plain HTTP on the LAN, curl) is never touched
+FETCH_GATE_MODES = ("report", "enforce")
+FETCH_META_HEADERS = ("Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-User", "Sec-Fetch-Dest")
+# the form fields that make a POST the final, confirmed one: the confirm page's hidden confirmed=1 and the danger tick
+# box's understood=1 (no page form sends --confirm-deletes: Apply refuses such a plan and names the CLI command)
+CONFIRM_FIELDS = ("confirmed", "understood")
+# bytes of a form the gate reads ahead of its handler: the largest form any confirmed POST takes (the To fix bulk bar's);
+# a longer body is treated as confirmed (its handler refuses it as too large anyway)
+FETCH_PEEK_MAX = 128 * 1024
+_FETCH_VALUE_RX = re.compile(r"[^A-Za-z0-9?_.-]")
+
+
+def fetch_metadata_unpressed(headers):
+    """why a POST isn't a person's press, from the Fetch Metadata the browser sent ("" when it is one). The browser
+    sets these headers and page script can't: a form a person submits by a click or a key press is Sec-Fetch-Mode
+    navigate with Sec-Fetch-User ?1; a fetch() is cors or same-origin, and a script's form.submit() has no ?1.
+    None: no Fetch Metadata at all (plain HTTP on the LAN, curl, an older browser), so nothing to judge"""
+    got = {h: headers.get(h) for h in FETCH_META_HEADERS}
+    if all(v is None for v in got.values()):
+        return None
+    word = lambda v: "none" if v is None else _FETCH_VALUE_RX.sub("", v)[:24] or "blank"  # noqa: E731  safe to log
+    why = []
+    if got["Sec-Fetch-Site"] is not None and got["Sec-Fetch-Site"] != "same-origin":
+        why.append(f"Sec-Fetch-Site {word(got['Sec-Fetch-Site'])}")
+    if got["Sec-Fetch-Mode"] != "navigate":
+        why.append(f"Sec-Fetch-Mode {word(got['Sec-Fetch-Mode'])}")
+    if got["Sec-Fetch-User"] != "?1":
+        why.append(f"Sec-Fetch-User {word(got['Sec-Fetch-User'])}")
+    return ", ".join(why)
+
+
+def confirmed_form(body):
+    """the POSTed form (bytes) is a final, confirmed one: it carries confirmed=1 or understood=1"""
+    pairs = urllib.parse.parse_qsl(body.decode("utf-8", "replace"))
+    return any(k in CONFIRM_FIELDS and v == "1" for k, v in pairs)
 
 
 URL_BASE_RX = re.compile(r"(?:/[A-Za-z0-9._~-]{1,64}){0,4}\Z")
@@ -801,6 +839,10 @@ def _service_config(cfg):
     out["secure_cookies"] = sv.get("secure_cookies", False)
     if not isinstance(out["secure_cookies"], bool):
         raise ValueError("service.secure_cookies must be true or false")
+    out["fetch_metadata_gate"] = sv.get("fetch_metadata_gate", "report")
+    if out["fetch_metadata_gate"] not in FETCH_GATE_MODES:
+        raise ValueError('service.fetch_metadata_gate must be "report" (log a confirm no person pressed) or "enforce" '
+                         '(refuse it)')
     out["trusted_proxy"] = trusted_proxy_config(sv.get("trusted_proxy"))
     # a reverse proxy that serves the page under a path (https://host/optimizearr/), as the arrs' URL Base: the
     # proxy passes the path on unchanged; the page strips it from requests and adds it to its links
@@ -2508,9 +2550,9 @@ class Runner:
 SAFE_MODE_WHY_MAX = 600
 SAFE_MODE_FN = lambda: None  # noqa: E731  the running Service's safe_mode_info: every page's red banner
 # the service block keys safe mode keeps from a refused config, each only if it passes the check on its own: the
-# page must answer on the same port and host names, behind the same proxy, with the same login rule
+# page must answer on the same port and host names, behind the same proxy, with the same login rule and write gate
 SAFE_MODE_KEEP = ("port", "bind", "allowed_hosts", "token_for", "secure_cookies", "trusted_proxy", "url_base",
-                  "ui_theme")
+                  "ui_theme", "fetch_metadata_gate")
 
 
 class SafeModeRunner:
@@ -66087,6 +66129,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body dripped a byte at a time held its connection slot for hours). Too slow: ValueError, connection closed."""
         if n <= 0:
             return b""
+        if getattr(self, "_body_peek", None) is not None:      # _press_gate read it already: the same bytes
+            return self._body_peek
         deadline, buf = time.monotonic() + BODY_DEADLINE, b""
         try:
             while len(buf) < n:
@@ -67411,6 +67455,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(405, "use GET", extra={"Allow": "GET"})     # don't run explain / what-if for a HEAD
         return self._get_safe()
 
+    def _press_gate(self, path):
+        """the "a person pressed this" gate on a confirmed POST (confirmed_form): where the browser sends Fetch Metadata,
+        the final POST of a confirm must be a navigation a person started (fetch_metadata_unpressed), so a script on
+        the page can't confirm by itself. Report mode (service.fetch_metadata_gate "report", the default): a line in
+        the service log (path and header values only) and the POST goes on. Enforce: a 403 and nothing is sent.
+        No Fetch Metadata (plain HTTP on the LAN, curl), or a press that passes: nothing read ahead, as before.
+        True when it has answered the request"""
+        why = fetch_metadata_unpressed(self.headers)
+        if not why or path == IMPORT_POST:     # Import's Read the file: multipart, no confirm, its own size limit
+            return False
+        if self.headers.get("Transfer-Encoding"):
+            return False                       # _form refuses a chunked body before it reads a field
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return False                       # _form refuses it too
+        if 0 < n <= FETCH_PEEK_MAX:
+            try:
+                self._body_peek = self._read_body(n)
+            except ValueError:
+                return False                   # too slow: the connection is closed, and _form says so again
+            confirmed = confirmed_form(self._body_peek)
+        else:
+            confirmed = n > FETCH_PEEK_MAX
+        if not confirmed:
+            return False
+        enforce = self.service.svc.get("fetch_metadata_gate") == "enforce"
+        try:
+            self.service.log("service").write(
+                f"fetch metadata: a confirmed POST to {arrtool.redact(path)} wasn't a person's press ({why}); "
+                + ("refused (service.fetch_metadata_gate enforce)\n" if enforce else
+                   "allowed: service.fetch_metadata_gate is report\n"))
+        except OSError:
+            pass
+        if not enforce:
+            return False
+        self.close_connection = True           # its body may be unread
+        self._refused_page(403, "This confirm has to be pressed on the page. The browser said this request didn't "
+                                "come from a person pressing the button, so nothing was done. Open the confirm "
+                                "page again and press its button.", self._referer_back("/"))
+        return True
+
     def _same_origin(self):
         """writes need an Origin header naming this page (browsers send it on every POST) and, where the browser
         sends Sec-Fetch-Site, "same-origin". The Host check has already run, so a rebinding page fails earlier."""
@@ -67424,6 +67510,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         self._nav_current = None
+        self._body_peek = None        # the body _press_gate read ahead of its handler, for this request only
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts
@@ -67586,6 +67673,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Report only: every page button that changes an app, a torrent or a file is refused here (arrtool's
             # report_only_gate refuses the write too)
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
+        if self._press_gate(path):
+            return None
         if path == "/logout":
             if "text/html" in (self.headers.get("Accept") or ""):
                 try:

@@ -410,6 +410,12 @@
      "type": "string"
     },
     "exec_prefix": {},
+    "fetch_metadata_gate": {
+     "enum": [
+      "report",
+      "enforce"
+     ]
+    },
     "jobs": {
      "type": "object"
     },
