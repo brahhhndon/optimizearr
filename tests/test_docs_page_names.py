@@ -79,7 +79,7 @@ class WriteGatesComplete(unittest.TestCase):
     def test_agents_rule8_and_the_writer_switch_lists_agree(self):
         """AGENTS.md rule 8 names every switch in service.WRITER_SWITCH_KEYS (by its dotted name, a `block.part.*`
         wildcard, or a bare key name it lists, such as `allow_protected`), every dotted switch rule 8 names is in
-        WRITER_SWITCH_KEYS (the Schedule's jobs and sweep.repair_quality have their own checks), and Roll back's
+        WRITER_SWITCH_KEYS (the Schedule's jobs, sweep.repair_quality and sweep.skip_file_only have their own checks), and Roll back's
         words cover exactly the same switches"""
         rule8 = _read("AGENTS.md").split("8. **The owner presses every button.**", 1)[1].split("\n## ", 1)[0]
         named = set(re.findall(r"`([a-z_][a-z0-9_.*-]*)`", rule8))
@@ -90,7 +90,8 @@ class WriteGatesComplete(unittest.TestCase):
             ok = key in named or bare or any(
                 n.endswith(".*") and key.startswith(n[:-1]) for n in named)
             self.assertTrue(ok, f"AGENTS.md rule 8 doesn't name the writer switch {key}")
-        own_checks = {"sweep.repair_quality"}
+        # sweep.skip_file_only (1.0.10) is no writer: it only makes the upgrade search skip titles (the Schedule's tick)
+        own_checks = {"sweep.repair_quality", "sweep.skip_file_only"}
         for n in sorted(named):
             if "." not in n or n.startswith("service.jobs.") or n in own_checks:
                 continue

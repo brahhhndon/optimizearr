@@ -351,7 +351,7 @@ class NoWriterGainsAField(unittest.TestCase):
         extra = {x for x in names if not S._SCHED_TYPED_RX.match(x)} - {"section"}
         self.assertEqual(extra, set())
         self.assertEqual(S.form_config_paths(h), ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause",
-                                                  "sweep.max_searches_per_day"])
+                                                  "sweep.max_searches_per_day", "sweep.skip_file_only"])
 
 
 class BigDemo(unittest.TestCase):

@@ -83,7 +83,8 @@ def instances_schema():
     lane = {"type": ["integer", "null"]}
     props["sweep"] = closed(T.KNOWN_SWEEP_KEYS, {"lanes": closed(T.LANE_ORDER, {k: lane for k in T.LANE_ORDER}),
                                                  "lane_exclude_tags": closed(T.LANE_ORDER, {k: STRS for k in
-                                                                                            T.LANE_ORDER})})
+                                                                                            T.LANE_ORDER}),
+                                                 "skip_file_only": BOOL})
     props["service"] = closed(S.SERVICE_KEYS, {"port": {"type": "integer"}, "token_for": {"enum": ["post", "all"]},
                                                "ui_theme": {"enum": sorted(S.UI_THEMES)}, "bind": STR,
                                                "allowed_hosts": STRS, "jobs": OBJ, "update_check": {"type": "boolean"},

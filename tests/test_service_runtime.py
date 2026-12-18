@@ -1,7 +1,7 @@
 """The service's runtime under stress: config reloads, child processes, notifications, proxies, the page's commands.
 Each test is one failure mode from the deep review of f2f807c. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import http.client, io, json, os, subprocess, sys, threading, unittest, urllib.parse, urllib.request
+import http.client, io, json, os, subprocess, sys, threading, time, unittest, urllib.parse, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -112,6 +112,18 @@ class ChildProcess(unittest.TestCase):
         rc, lines = r.run("x", [], log, should_abort=seen)            # aborted once the child has printed
         self.assertEqual(rc, -15)
         self.assertEqual(lines, ["started"])
+
+    def test_a_short_run_returns_when_the_child_exits_not_at_the_next_check(self):
+        """1.0.10: the wait ends the moment arrtool exits; it used to sleep out the rest of a half-second poll"""
+        r = S.Runner([sys.executable, "-c", "import sys; print('done'); sys.exit(3)"])
+        asked = []
+        with mock.patch.object(S, "RUN_ABORT_EVERY", 30):            # a check that would show a 30 s wait plainly
+            t0 = time.monotonic()
+            rc, lines = r.run("x", [], io.StringIO(), should_abort=lambda: asked.append(1) or False)
+            took = time.monotonic() - t0
+        self.assertEqual((rc, lines), (3, ["done"]))
+        self.assertLess(took, 15)
+        self.assertLessEqual(len(asked), 2)                           # asked before each wait, not in a busy loop
 
 
 class Notify(unittest.TestCase):
