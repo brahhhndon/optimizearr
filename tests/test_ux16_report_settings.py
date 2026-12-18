@@ -139,7 +139,7 @@ class ReportLeads(unittest.TestCase):
     def test_ladder_says_how_to_read_it(self):
         d = {"rows": [{"groups": ["A", "B"]}, {"groups": ["A"]}]}
         lead = S.tiers_lead(d, "radarr", ["Efficient"])
-        self.assertIn("Top = the files radarr prefers", lead)
+        self.assertIn("Higher rows win: radarr prefers files from the ranks near the top.", lead)
         self.assertIn("1 group is on more than one rank (A)", " ".join(S.tiers_notes(d, ["Efficient"])))
 
     def test_profiles_lead_lists_what_apply_changes(self):

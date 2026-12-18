@@ -911,7 +911,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   by its profile's name (`1080p · Keep`); the copies it doesn't use fold under the table with what they would change.
   It is worked out offline by arrtool's own builder, with the release groups at each rank (each links to What if), a
   sample release to Explain, and a search box that filters the ladder and Suggested ranks (its Show all link keeps the
-  library). The lead says # is the order and that the arr replaces a file only when a release on a better rank scores
+  library). The lead says higher rows win and that the arr replaces a file only when a release on a better rank scores
   at least the profile's minimum upgrade step more; the points under it say that the "Tier N" in a format's name is
   only its name, what the other columns are, which groups are on more than one rank, and where a name spelled more
   than one way (Kira, KIRA) sits. On a phone each score's label reads its kind and profile (`Standard 1080p`). The
