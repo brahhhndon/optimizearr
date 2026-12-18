@@ -151,6 +151,8 @@ SKIP_QUERY = re.compile(r"(?:^|&)(?:download|format|fmt)=")
 
 # an element's place among its siblings, as the selector path writes it when there are several of its kind
 _N = r"(?::nth-of-type\(\d+\))?"
+# an element's classes, as the selector path writes them (its first two, each after a dot)
+_C = r"(?:\.[\w-]+)*"
 
 # Intentional cases: (rule, page regex, selector regex, reason). Each must say why the layout is right as it is.
 # A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
@@ -158,14 +160,18 @@ _N = r"(?::nth-of-type\(\d+\))?"
 ALLOWLIST = [
     ("wall", r"^/system/tasks", r"details\.jmore > div",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
-    ("wall", r".", r"details\.hcmd > p",
+    ("wall", r".", r"details\.hcmd" + _N + r" > p" + _C + _N + r"\Z",
      "the paragraph under a Command line fold that says what the command does: help prose, opened on purpose"),
     # --- help folds: prose behind a fold the reader opens to read it
     ("wall", r".", r"details\.fq(?:\.\w+)*" + _N + r" > span\.fhelp" + _N + r"\Z",
      "a setting's help behind its ? fold: fixed prose the reader opens on purpose"),
-    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|mmcause|lsrules|what|setup)" + _N + r" > (?:p|dl > dd|ul(?:\.\w+)* > li|"
-     r"form\.frow > span\.hint)",
+    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|lsrules|what|setup)" + _N + r" > (?:p" + _C + r"|dl > dd" + _C
+     + r"|ul(?:\.\w+)* > li" + _C + r"|form\.frow > span\.hint" + _C + r")" + _N + r"\Z",
      "a help fold (how it works, More, why, what it changes, setup): fixed prose the reader opens on purpose"),
+    # a mismatch cause's fold also holds built text (counts and library words, no_release_name_words): only its
+    # fixed p.mut lines are allowed, the cause's meaning and the scene-name repair or Renaming fixes these too
+    ("wall", r"^/mismatches", r"details\.mmcause" + _N + r" > p\.mut" + _N + r"\Z",
+     "a mismatch cause's fixed meaning and its fixed note on what fixes it"),
     ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut",
      "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
     ("wall", r"^/changes", r"section#apply > details > p",
@@ -192,7 +198,7 @@ ALLOWLIST = [
      r"\Z",
      "a job's description next to its switch: fixed prose saying what it reads or changes, said once in full here"),
     # --- What to do and What it means: fixed advice for a kind of problem
-    ("wall", r".", r"div\.howto > div" + _N + r" > p",
+    ("wall", r".", r"div\.howto > div" + _N + r" > p" + _C + _N + r"\Z",
      "a section's What it means / What to do: fixed explanation of that kind of problem"),
     ("wall", r"^/(?:fix|title)", r"> div\.(?:fxone|mut\.fxadv)" + _N + r"\Z",
      "a row's What to do: fixed advice for its kind of problem (advice over 480 characters is shown as steps)"),

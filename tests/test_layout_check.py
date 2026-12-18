@@ -231,6 +231,30 @@ class Rules(unittest.TestCase):
             self.assertEqual(len(entry), 4, entry)
             self.assertGreater(len(entry[3]), 10, f"an allowlist entry needs a reason: {entry}")
 
+    def test_help_prose_entries_stop_at_the_paragraph(self):
+        # the entries that apply on every page end at the element they name (its classes and place allowed): never
+        # a <pre>, a child inside the paragraph, or a mismatch cause's built text
+        def ok(sel, page="/x"):
+            return bool(L.allowed({"rule": "wall", "page": page, "sel": sel}))
+        for sel in ("main > section > details.hcmd > p", "main > details.hcmd:nth-of-type(2) > p.mut:nth-of-type(1)",
+                    "details.hfold > p.help", "details.hfold > ul.help > li:nth-of-type(3)",
+                    "details.what > dl > dd:nth-of-type(2)", "details.setup > form.frow > span.hint",
+                    "div.howto > div > p:nth-of-type(2)", "div.howto > div > p.mut"):
+            self.assertTrue(ok(sel), sel)
+        for sel in ("main > details.hcmd > pre", "main > details.hcmd > p.mut > b", "details.hfold > p > span",
+                    "details.hmore > ul > li > div", "div.howto > div > p > a", "div.howto > div > pre",
+                    "details.mmcause > p", "details.mmcause > p.mut"):
+            self.assertFalse(ok(sel), sel)
+        # a mismatch cause: only its fixed p.mut lines, only on Mismatches
+        self.assertTrue(ok("details.mmcause:nth-of-type(2) > p.mut", "/mismatches"))
+        self.assertFalse(ok("details.mmcause > p", "/mismatches"))                  # built: counts, library words
+        self.assertFalse(ok("details.mmcause > p.mut > a", "/mismatches"))
+        for rule, page, sel, _ in L.ALLOWLIST:
+            if rule == "wall" and page == r".":
+                self.assertTrue(sel.endswith(r"\Z"), sel)
+            self.assertNotIn("mmcause|", sel)
+            self.assertNotIn("|mmcause", sel)
+
 
 def ev(method, **params):
     return {"method": method, "params": params}
