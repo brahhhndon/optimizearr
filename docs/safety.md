@@ -1,7 +1,7 @@
 # Safety and undo
 
 A tool that writes to Radarr, Sonarr, your torrent client and your media server can do a lot of damage in one bad night. So
-Optimizearr starts read-only: nothing writes on a schedule until you turn that job on, and nothing else writes until
+Optimizearr starts Read only: nothing writes on a schedule until you turn that job on, and nothing else writes until
 you press a button. A button that changes something shows a confirm page first, saying what it will do and how to
 undo it (the one-click commands for one title, such as a search, are the exception). Every write is journaled before
 it is sent, and the **Activity log** lists them all in words. Most changes can be undone from the page; this page lists which can't, and why.
@@ -50,7 +50,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin.
 - **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
   config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
-  every page, stage changes, run read-only jobs, hide rows and stop the upgrade search, so set a password first and
+  every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and
   keep the page on your LAN.
 - **The upgrade search waits for proof.** It starts only after **Check config** (`verify`) passes for the exact config
   in use, and every apply locks it again until the next pass.
@@ -87,7 +87,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   credential in another app.
 - **Newer arr versions:** writes to a Radarr or Sonarr major version newer than the one tested are refused until an
   update, or until you list it in `decisions.allow_untested_arr_versions` (your call;
-  [diagnostics.md](diagnostics.md)). HolyArrs, Readarr and Whisparr stay read-only whatever that list says, and so
+  [diagnostics.md](diagnostics.md)). HolyArrs, Readarr and Whisparr are only read, whatever that list says, and so
   does Lidarr, apart from the queue cleaning you allow in `queue_clean.protected_libraries`.
 
 ## The Activity log and the journal

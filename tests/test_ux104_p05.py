@@ -526,7 +526,7 @@ class ViewerHelp(unittest.TestCase):
         self.assertNotIn("403", head)
         self.assertIn("Authorization: Bearer", fold)
         self.assertIn("X-Optimizearr-Token", fold)
-        self.assertIn("target=_blank rel=noopener>Read-only viewer in the docs ↗</a>", fold)
+        self.assertIn("target=_blank rel=noopener>Viewer login in the docs ↗</a>", fold)
 
     def test_token_page_links_the_docs_and_names_both_headers(self):
         h = S.render_viewer_token("t0k")

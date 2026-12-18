@@ -102,11 +102,11 @@ class UndoWords(unittest.TestCase):
         self.assertIn("the nightly config check fails and the upgrade search waits", t)
 
     def test_rollback_warning_says_modes_take_effect_at_once(self):
-        t = S.rollback_change_html(["sonarr-anime: mode: read only → managed"], True)
-        self.assertIn("sonarr-anime: mode: read only → managed", t)
+        t = S.rollback_change_html(["sonarr-anime: mode: Read only → managed"], True)
+        self.assertIn("sonarr-anime: mode: Read only → managed", t)
         self.assertIn("class=bad", t)
         self.assertIn("until you plan and Apply", t)
-        self.assertIn("takes effect at once, read only → managed too", t)
+        self.assertIn("takes effect at once, Read only → managed too", t)
 
 
 class WriterSwitches(VR.Base):

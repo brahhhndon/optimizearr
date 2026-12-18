@@ -130,7 +130,7 @@ class WhatIf(unittest.TestCase):
         self.assertIn("<button>Show</button>", h)
         self.assertIn(S.WHATIF_EXAMPLE, h)
         lead, fold = h.split("<details class=hmore><summary>More about this</summary>", 1)
-        self.assertIn("Read only: nothing is changed.", lead)
+        self.assertIn("It only reads: nothing is changed.", lead)
         for note in ("A library here is one whole Radarr or Sonarr", "To move the group in one library only",
                      "can't be picked here", "New groups the jobs found"):
             self.assertNotIn(note, lead)

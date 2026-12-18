@@ -319,7 +319,7 @@ class ConfigWords(unittest.TestCase):
         words, arr = S.rollback_words(self.p, old)
         self.assertTrue(arr)
         self.assertIn("radarr-remux: taken out", words)
-        self.assertIn("sonarr-anime: mode: read only → managed", words)
+        self.assertIn("sonarr-anime: mode: Read only → managed", words)
         self.assertFalse([w for w in words if w.startswith("radarr-remux: mode")])
         h = S.rollback_confirm("instances-x.json", 1, words, arr)
         self.assertIn("radarr-remux: taken out", h)
@@ -360,7 +360,7 @@ class TrendsReadOnly(unittest.TestCase):
              "free_now": 7.9e12, "free": [8e12, 7.9e12], "days_left": 400}
         libs = {"radarr": dict(v), "radarr-4k": dict(v, x265_now=100.0, misscored_now=0)}
         h = S.render_trends(libs, [], None, "", read_only=["radarr-4k"])
-        self.assertIn("Not checked: radarr-4k (read-only)", h)
+        self.assertIn("Not checked: radarr-4k (Read only)", h)
         self.assertNotIn(">radarr-4k<", h)
         self.assertIn(">radarr<", h)
 

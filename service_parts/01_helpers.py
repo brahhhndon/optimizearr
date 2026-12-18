@@ -347,8 +347,8 @@ def stop_line_words(line):
         if n:
             why = (f"it runs {n.group(1)} {n.group(2)}, newer than the {n.group(3)} Optimizearr was tested on, so it "
                    "writes nothing there yet")
-        elif "is read-only in this tool" in why:
-            why = f"{why.split(' is read-only', 1)[0]} is read only in Optimizearr: it is read, never written"
+        elif "is only read in this tool" in why:
+            why = f"{why.split(' is only read', 1)[0]} is only read by Optimizearr: it is read, never written"
         elif why.startswith("HolyArrs is not supported"):
             why = "it is HolyArrs, which Optimizearr only reads"
         elif "not one of the page's safe commands" in why:
@@ -2394,7 +2394,7 @@ def quarantine_mount_fix(roots):
     where = ", ".join(roots) or "/host/media"
     return (f"Make the mount at {where} read/write. Unraid: Docker → optimizearr → Edit → that path's Access Mode → "
             "Read/Write, then Apply. Docker compose: drop :ro from that volume. Kubernetes: media.readOnly: false. "
-            "Only quarantine needs it: the Storage check, Torrent check and Integrity scan work read-only.")
+            "Only quarantine needs it: the Storage check, Torrent check and Integrity scan only read.")
 _HOST_PREFIX = re.compile(r"^/host/")
 
 

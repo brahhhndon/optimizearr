@@ -13,8 +13,7 @@ pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, T
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
 the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block. The page's
 **What gets sent** list names every kind of message (high and low alerts, the 24 h and 72 h reminders, the "fixed"
-message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, read
-only: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
+message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, not editable: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
 messages carry no links, and the page says so. The target table says "Everything" or "High alerts only" in its Sends
 column. **Add target…** opens its confirm page, which asks for the URL (and the token, for the types that take one):
 paste it there and the target is added with it saved, in one step. Left blank, the page says "Added. Next: paste your

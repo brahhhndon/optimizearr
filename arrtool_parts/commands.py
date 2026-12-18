@@ -102,7 +102,7 @@ def docker_socket_note(model):
     if not socks:
         return ""
     out = (f"{run} (the mover guard's mount) shows {len(socks)} host socket(s): {', '.join(socks[:8])}"
-           + (", ..." if len(socks) > 8 else "") + ". Read-only doesn't stop a socket connect")
+           + (", ..." if len(socks) > 8 else "") + ". A read-only mount doesn't stop a socket connect")
     if "docker.sock" in socks:
         out += ": a root shell in this container could control Docker on the host"
     out += ("; this tool's own user can open " + ", ".join(open_) + " (emhttpd.socket is Unraid's management daemon)"
@@ -404,7 +404,7 @@ def cmd_doctor(model, args):
         bad.append(str(e))
         clients = {}
     for n, (cli, app, ver) in clients.items():
-        tag = ("PROTECTED (read-only; renames allowed)" if model.rename_ok(n) else "PROTECTED (read-only)") \
+        tag = ("PROTECTED (Read only; renames allowed)" if model.rename_ok(n) else "PROTECTED (Read only)") \
             if model.protected(n) else model.inst(n)["mode"]
         print(f"  live    {n:30} {app:7} v{ver:12} {tag}")
         if app == "sonarr" and str(ver).startswith("5") and model.dec.get("season_pack_release_types") == [3]:
@@ -468,7 +468,7 @@ def cmd_doctor(model, args):
             print(f"  note: Lidarr/Readarr/Whisparr not looked for: {redact(str(e))[:100]}")
         for n, r in others.items():
             errs = sum(1 for h in r["health"] if h.get("type") == "error")
-            print(f"  live    {n:30} {r['app']:7} v{str(r.get('version') or '?'):12} READ-ONLY (health: {errs} "
+            print(f"  live    {n:30} {r['app']:7} v{str(r.get('version') or '?'):12} ONLY READ (health: {errs} "
                   f"error(s); {len(r['findings'])} finding(s), see fleet)")
     # invariants of the desired state on top of each live instance
     for n, (cli, app, ver) in clients.items():

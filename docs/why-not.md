@@ -75,7 +75,7 @@ scores 0, and the arr happily "upgrades" it to a worse x264 release. `audit` cou
 The fix is a naming format that carries the quality, the video codec and the release group. The page walks it on
 **Mis-scored files → Naming fix** (`/naming`), one step at a time:
 
-1. **Preview the renames** (reads only).
+1. **Preview the renames** (only reads).
 2. **Set the format…**: a confirm page with each library's change (new titles only; folders untouched).
 3. **Rename this one…**: one pilot title. Open it in your media server and check it still plays and matches.
 4. Tick **I checked it in my media server…** and press **I checked the pilot**. Only then **Rename the next batch…** (10, 25 or 50 titles, a red confirm page).

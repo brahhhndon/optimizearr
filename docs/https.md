@@ -120,7 +120,7 @@ Traefik keeps the `Host` header (`passHostHeader` is on by default) and sets `X-
 
 1. Open `https://optimizearr.example.com` and log in.
 2. Settings → General: the plain HTTP line is gone.
-3. Press a harmless button, such as Run now on a read-only job. It works.
+3. Press a harmless button, such as Run now on a job that only reads. It works.
 
 If something is off:
 

@@ -473,7 +473,7 @@ class ReviewGroups(unittest.TestCase):
     def test_review_is_grouped_and_says_where_keys_go_once(self):
         cfg, d = self.draft()
         html = S._wiz_review(d, W.ctx(cfg, key_rows=[{"env": "SEERR_API_KEY", "state": "env"}]))
-        heads = [h for h in ("Libraries", "Apps to connect", "Reports turned on (all read only)", "Other")]
+        heads = [h for h in ("Libraries", "Apps to connect", "Reports turned on (all only read)", "Other")]
         pos = [html.index(f"<h3 class=igrp>{h}</h3>") for h in heads]
         self.assertEqual(pos, sorted(pos))
         self.assertIn("<b>Language guards only</b>: radarr", html)
@@ -485,7 +485,7 @@ class ReviewGroups(unittest.TestCase):
                       "them on step 5)</div></td><td data-label=Address>http://10.0.0.2:6768</td>"
                       "<td data-label=Key><code>BAZARR2_API_KEY</code>", html)
         self.assertIn("<span class='pill p-ok'>Saved</span>", html)  # Seerr's key is set already
-        self.assertNotIn("(reads only)", html)
+        self.assertNotIn("(only reads)", html)
         self.assertIn("<h3>What happens on Save</h3><ol", html)
         self.assertIn("The config change, line by line", html)
 
@@ -497,7 +497,7 @@ class ReviewGroups(unittest.TestCase):
         self.assertIn("Connects 4 apps: Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2; the keys not "
                       "saved yet go on Settings → Keys", body.replace("Bazarr 1, Bazarr 2, Seerr (Overseerr, Jellyseerr), Tautulli",
                                                          "Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2"))
-        self.assertIn("Turns on 2 read-only reports: ", body)
+        self.assertIn("Turns on 2 reports that only read: ", body)
         self.assertIn("<b>What happens:</b>", body)
         self.assertIn("<b>Undo:</b>", body)
         self.assertNotIn("(its key or password goes on", body)

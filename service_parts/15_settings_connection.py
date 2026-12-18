@@ -78,7 +78,7 @@ def host_guards_form(f, cfg):
             raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: read or none")
         if choice == "read" and path and path != cur[g]["path"]:       # a path sent back unchanged isn't re-checked
             if method != "local":
-                raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: a path is read only with the local connection "
+                raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: a path is Read only with the local connection "
                                  "(Method above)")
             bad = host_guard_path_error(g, path)
             if bad:

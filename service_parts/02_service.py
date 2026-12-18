@@ -2201,7 +2201,7 @@ class Service:
         if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
             raise ValueError("library: a Radarr or Sonarr library in the config")
         if ic.get("mode") == "protect":
-            raise ValueError(f"{n} is read only: its profiles are never written, so nothing can be "
+            raise ValueError(f"{n} is Read only: its profiles are never written, so nothing can be "
                              "staged for it")
         if sec not in PROFILE_KEYS:
             raise ValueError("section: quality_profiles, quality_sizes, delay_profiles or release_profiles")
@@ -2448,7 +2448,7 @@ class Service:
             if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
                 raise ValueError(f"import: {n} is not a Radarr or Sonarr library in the config")
             if ic.get("mode") == "protect":
-                raise ValueError(f"import: {n} is read only: nothing can be staged for it")
+                raise ValueError(f"import: {n} is Read only: nothing can be staged for it")
             if not isinstance(v, dict) or any(k not in arrtool.IMPORT_INSTANCE_KEYS for k in v):
                 raise ValueError(f"import: {n}: only quality_profiles, quality_sizes and keep_formats")
             for k in ("quality_profiles", "quality_sizes"):
@@ -2464,7 +2464,7 @@ class Service:
                 for k, v in o.items():
                     if str(k) in arrtool.IMPORT_NEVER:
                         raise ValueError(f"import: {'.'.join(path + [str(k)])} turns a writer on or names "
-                                         "read-only libraries: set it yourself on Settings")
+                                         "Read only libraries: set it yourself on Settings")
                     never(v, path + [str(k)])
             elif isinstance(o, list):
                 for x in o:
@@ -2503,7 +2503,7 @@ class Service:
         inst = str(f.get("instance") or "")
         if inst not in self.trash_format_libraries(app):
             raise ValueError(f"library: a Managed or Language guards only {APP_NAMES.get(app, app)} library "
-                             "(read-only libraries and libraries with their own ladder take no custom formats)")
+                             "(Read only libraries and libraries with their own ladder take no custom formats)")
         fid, gid = str(f.get("format") or ""), str(f.get("group") or "")
         if fid:
             if fid not in ca["formats"]:
@@ -2587,7 +2587,7 @@ class Service:
             raise ValueError("preset: not one the Templates page lists")
         inst = str(f.get("instance") or "")
         if inst not in self.trash_size_libraries(app):
-            raise ValueError(f"library: a {APP_NAMES.get(app, app)} library that isn't read only")
+            raise ValueError(f"library: a {APP_NAMES.get(app, app)} library that isn't Read only")
         why = trash_size_fit(z, inst, ((self.cfg or {}).get("instances") or {}).get(inst))
         if why:
             raise ValueError(f"{inst}: TRaSH's {size_preset_words(z['name'])} preset {why}. Nothing was staged.")
@@ -5633,7 +5633,7 @@ class Service:
         if not isinstance(ic, dict):
             return f"{instance} is not in the config now"
         if ic.get("mode") == "protect":
-            return f"{instance} is read only: restore never writes to it"
+            return f"{instance} is Read only: restore never writes to it"
         snap = self.backup_snapshot(name, instance)
         if not isinstance(snap, dict):
             return "that backup's file can't be read"
@@ -7894,7 +7894,7 @@ class Service:
             raise ValueError("set a page password first (Settings → Login): a relabel changes your arr")
         t = self.relabel_rows().get(str(row or "")[:200])
         if not t:
-            raise ValueError("That row is not on To fix any more (or its library is read only): check again")
+            raise ValueError("That row is not on To fix any more (or its library is Read only): check again")
         return t
 
     def _relabel_argv(self, t):
@@ -7952,7 +7952,7 @@ class Service:
                 continue
             ic = insts.get(n)
             if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
-                ok, why = False, "this library is not a Radarr or Sonarr in the config (read only)"
+                ok, why = False, "this library is not a Radarr or Sonarr in the config (Read only)"
             else:
                 ok, why = arrtool.quality_repair_writable(shim, n)
                 if not ok:
@@ -8058,7 +8058,7 @@ class Service:
                 continue
             ic = insts.get(n)
             if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
-                ok, why = False, "this library is not a Radarr or Sonarr in the config (read only)"
+                ok, why = False, "this library is not a Radarr or Sonarr in the config (Read only)"
             else:
                 ok, why = arrtool.quality_repair_writable(shim, n)
                 if not ok:
@@ -8704,7 +8704,7 @@ class Service:
             raise ValueError("library: not one in the config")
         if do == "import":
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is read only: import it in the arr (Activity → Queue → Manual Import)")
+                raise ValueError(f"{inst} is Read only: import it in the arr (Activity → Queue → Manual Import)")
             if not re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", f.get("download", "")):
                 raise ValueError("download: the download client's id for it")
             return (["import-as", f"--instance={inst}", f"--download={f['download']}"],
@@ -8733,13 +8733,13 @@ class Service:
             args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
         if do in arrtool.REPLACE_ACTIONS:
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is read only: its files are not replaced from here (delete it in the arr)")
+                raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in the arr)")
             if not num("file"):
                 raise ValueError("file: the arr's id for the file that fails to decode")
             args.append(f"--file={f['file']}")
         if do == "force-import":
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is read only: import it in the arr (Activity → Queue → Manual Import)")
+                raise ValueError(f"{inst} is Read only: import it in the arr (Activity → Queue → Manual Import)")
             if not num("queue"):
                 raise ValueError("queue: the arr's queue id")
             args.append(f"--queue={f['queue']}")
@@ -8769,7 +8769,7 @@ class Service:
             args += [f"--blk={f['blk']}"] + (["--after=search"] if f.get("after") == "search" else [])
         if do == "rename":
             if icfg.get("mode") == "protect" and icfg.get("rename") is not True:
-                raise ValueError(f"{inst} is read only and its renames are off (\"rename\": true in the config): "
+                raise ValueError(f"{inst} is Read only and its renames are off (\"rename\": true in the config): "
                                  "rename it in the arr")
             if app == "radarr" and f.get("season"):
                 raise ValueError("a movie has no season")
@@ -8809,7 +8809,7 @@ class Service:
         if app not in arrtool.ADD_TITLE_PATH:
             raise ValueError(f"{inst}: only a Radarr or Sonarr library takes a title from here")
         if icfg.get("mode") == "protect":
-            raise ValueError(f"{inst} is read only: add the title in the arr itself")
+            raise ValueError(f"{inst} is Read only: add the title in the arr itself")
         tgt = f.get("target", "")
         if not arrtool.QUARANTINE_ID_RX.match(tgt):
             raise ValueError("target: the id of an untracked folder from the last storage-audit")
@@ -11973,7 +11973,7 @@ class Service:
         if qr["enabled"]:
             ro = [r for r in qr["roots"] if not arrtool.quarantine_writable(r)]
             if ro:
-                add("storage", None, "quarantine-mount", "The media share is read-only in this container",
+                add("storage", None, "quarantine-mount", "The media share is Read only in this container",
                     "Quarantine moves files, so it needs " + ", ".join(ro) + " read/write.", quarantine_mount_fix(ro))
             for b, rs in self._undo_batches(jdir, "quarantine", QUARANTINE_UNDO_DAYS).items():
                 if not any(os.path.lexists(str(q.get("dst") or "")) for q in rs[:200]):
@@ -12008,7 +12008,7 @@ class Service:
                 # Lidarr is read-only here: no Delete or Refresh button, the fix is made in Lidarr
                 add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}",
                     _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}",
-                    "ffprobe can't read this track cleanly: it is likely corrupt or cut short. Lidarr is read-only "
+                    "ffprobe can't read this track cleanly: it is likely corrupt or cut short. Lidarr is only read "
                     "here: delete the track in Lidarr and search for the album again, or play it to check.",
                     path=short_path(str(r.get("path") or "")))
                 continue

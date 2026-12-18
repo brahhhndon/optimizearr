@@ -94,7 +94,7 @@ class Instances(unittest.TestCase):
         i = c["instances"]["radarr_uhd"]
         self.assertEqual((i["app"], i["mode"], i["url"], i["api_key_env"]),
                          ("radarr", "protect", "http://10.0.0.5:7879", "RADARR_UHD_API_KEY"))
-        self.assertIn("read only", what)
+        self.assertIn("Read only", what)
         self.assertIn("features", i)
 
     def test_add_refusals(self):

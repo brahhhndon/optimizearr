@@ -11,7 +11,7 @@ Mechanics live here; policy lives in data files:
 Every command prints which file, version and data it is running. Nothing silently falls back: a missing or invalid
 data/config file, an unknown instance or a failed invariant stops the run with a message.
 
-Read-only commands
+Commands (they only read unless you add --apply)
   doctor                       self-check: files, versions, reachability, invariants
   plan [--only N ...]          compute desired state, diff against live, check invariants, write a plan file
   verify                       live parser tests + live invariants + "plan is empty"; unlocks the sweep
@@ -57,7 +57,7 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
                                and three fix lanes, off until given searches a day (language, hdr, badfile)
   overlay-pin [--apply]        resolve overlay titles to tvdbIds and write them into overlay.json
   backup | restore DIR [--apply --understood] | undo-labels JOURNAL [--apply]
-  plex-snapshot                record every Plex movie's/episode's date added (read-only; nightly in the container)
+  plex-snapshot                record every Plex movie's/episode's date added (it only reads; nightly in the container)
   plex-addedat [--days N] [--include-renames] [--apply] | --undo JOURNAL [--apply]
                                upgraded (with --include-renames, also renamed) titles get their original Plex date
                                added back, locked (dry run first)
@@ -65,7 +65,7 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
                                titles the leaving_soon rules pick go into a Plex collection for a grace period; after
                                it, plan offers to unmonitor them (never deletes; dry run without --apply)
 
-Suggestions only (read-only, nothing is changed)
+Suggestions only (they only read, nothing is changed)
   watch-audit [--show N]       from Tautulli watch history: big unwatched titles for Efficient (GB reclaimable),
                                rewatched titles for Keep, transcoded 4K titles with no 1080p copy
 
@@ -111,7 +111,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "cf88074cab96f4961062f603fde9b87f7eb34acb8766bf222b82e70b369cbc30"
+PARTS_SHA256 = "253742c90670945c5ce3073b71338d424a5cd6f8bc1282e3a965a0485e21c33d"
 
 
 def _load_parts():

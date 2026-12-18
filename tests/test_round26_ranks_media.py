@@ -175,7 +175,7 @@ class PlexCard(unittest.TestCase):
 
     def test_h6_check_reads_only_said_once(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(True, False)})
-        self.assertNotIn("reads only</div>", h)
+        self.assertNotIn("only reads</div>", h)
         self.assertIn("&nbsp;·&nbsp;daily</div>", h)
 
     def test_h6_lead_keeps_the_link_without_the_card(self):

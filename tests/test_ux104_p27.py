@@ -288,7 +288,7 @@ class Words(unittest.TestCase):
             self.assertNotIn("sweep.", str(cm.exception))
 
     def test_repair_imports_says_it_renames_and_where(self):
-        self.assertIn("renames the file, in every library that isn't read only", S.job_label("repair-imports")[1])
+        self.assertIn("renames the file, in every library that isn't Read only", S.job_label("repair-imports")[1])
         self.assertEqual(S.writer_does("repair-imports")[0], S.REPAIR_IMPORTS_DOES)
         self.assertIn(S._e(S.REPAIR_IMPORTS_DOES), S.schedule_danger_text([("repair-imports", "Repair imports")], []))
         h = sched({"repair-imports": {}}, modes={"radarr": {"mode": "tiered"}, "sonarr-ro": {"mode": "protect"},
@@ -304,7 +304,7 @@ class Words(unittest.TestCase):
         self.assertIn("torrent jobs under Downloads", lead)
         h = sched({"qbit-tag": {}, "qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
         for n in ("qbit-tag", "qbit-category"):
-            self.assertIn("Reads only until you tick the box below", row(h, n), n)
+            self.assertIn("Only reads until you tick the box below", row(h, n), n)
             self.assertNotIn("Settings → Schedule is ticked", row(h, n), n)
         self.assertNotIn("qbit_writes.category_moves", S.APPLY_TICK["qbit-category"][1])
 
@@ -419,7 +419,7 @@ class CompareJobsSayWhatAndWhere(unittest.TestCase):
     def test_rows(self):
         h = sched({"trash-watch": {}, "dict-watch": {}}, blocks={})
         t, d = row(h, "trash-watch"), row(h, "dict-watch")
-        self.assertIn("Reads only.", words(t))
+        self.assertIn("Only reads.", words(t))
         self.assertIn("<a href='/trash'>See its results →</a>", t)
         self.assertIn("<a href='/dict'>See its results →</a>", d)
         self.assertIn("Nothing changes unless you stage a fix", words(d))
@@ -442,7 +442,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
             if n == "posters":
                 continue
             # Round 26 J10: the backup writes only its own folder, so it says plainly it doesn't change the arrs
-            self.assertRegex(line, r"^(Reads only|Changes things|Doesn't change your arrs:)", n)
+            self.assertRegex(line, r"^(Only reads|Changes things|Doesn't change your arrs:)", n)
             self.assertNotIn("[[", line, n)
             self.assertIn(n, S.JOB_WORDS)
 

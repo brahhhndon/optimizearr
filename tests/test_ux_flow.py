@@ -222,9 +222,9 @@ class Storage(unittest.TestCase):
         self.assertIn("replaced since the audit", h)
         self.assertIn("had its files replaced since the storage report", h)          # a full sentence
         self.assertIn("Stage: Efficient (prefer smaller)", h)                               # sonarr takes the list
-        self.assertIn("1 file in read-only libraries hidden", h)
+        self.assertIn("1 file in Read only libraries hidden", h)
         self.assertIn("ro=1", h)
-        self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "read-only library")
+        self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "Read only library")
         self.assertEqual(S.hog_no_action(dict(FILES[0], lib="x"), LIBS, {}), "not in this tool's config")
         self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no arr id for it")
         self.assertEqual(S.hog_no_action(FILES[0], LIBS, {}), "Efficient isn't turned on")

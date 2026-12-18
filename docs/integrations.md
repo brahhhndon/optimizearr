@@ -13,7 +13,7 @@ URLs, webhooks and a reverse proxy. Notifications are in [notifications.md](noti
 [Prowlarr](#prowlarr) · [Several servers of one app](#several-servers-of-one-app) ·
 [Status URLs](#status-urls) · [Homepage](#homepage) · [Uptime Kuma](#uptime-kuma) ·
 [Prometheus and Grafana](#prometheus-and-grafana) · [Notifications](notifications.md) ·
-[With a page token](#with-a-page-token) · [Read-only viewer](#read-only-viewer) · [Webhooks](#webhooks) ·
+[With a page token](#with-a-page-token) · [Viewer login](#viewer-login) · [Webhooks](#webhooks) ·
 [Downloads](#downloads-csv-and-json) · [Under a path on a reverse proxy](#under-a-path-on-a-reverse-proxy) ·
 [Update check](#update-check-off-by-default)
 
@@ -26,7 +26,7 @@ opens with the address filled in. **Save…** it: the confirm page asks for the 
 if it has one), so you paste it in the same step; it is saved and tested with the card, and the old config is kept.
 You never pick a name for it (a name of your own goes in the card's **Advanced** fold). Later, a new key goes in the
 key field on its card (or on Settings → Keys) with **Save and test**. The setup wizard's Apps step does the
-same. With no server address set yet (Settings → General → Connection), Look for apps reads only the appdata folders
+same. With no server address set yet (Settings → General → Connection), Look for apps only reads the appdata folders
 and says so.
 
 **Other apps on this server** (1.0.7). Look for apps also finds apps that share Optimizearr's work, the same way (a
@@ -41,7 +41,7 @@ here is a **Recommendation:** line linking **Apps → Recommendations**, and the
 (`state/apps-seen.json`: names, folders and addresses) so Recommendations can name the tool later.
 
 **Suggested from Radarr's download client.** Radarr and Sonarr already know where your download clients are (Settings
-→ Download Clients there). Look for apps reads only each one's host, port, SSL tick and URL base (never its user name
+→ Download Clients there). Look for apps only reads each one's host, port, SSL tick and URL base (never its user name
 or password) from `GET /api/v3/downloadclient` and `/notification`, and marks what it found that way **Suggested from
 Radarr's download client** (or Sonarr's, or "connections" for a media server). When the arr names a container
 (`qbittorrent`) or `localhost`, this container may not reach it by that name, so both are tried with the app's
@@ -78,7 +78,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 
 **The card.** Plex's card on Settings → Integrations (Jellyfin's and Emby's are the same) says first what it is
 for: the **libraries check** (Plex sees the same files as Radarr and Sonarr: titles Plex is missing, old paths
-after a rename, lost watched marks; weekly, reads only) and the **date fix** (an upgrade or a re-import makes a title
+after a rename, lost watched marks; weekly, only reads) and the **date fix** (an upgrade or a re-import makes a title
 jump to the top of Recently Added; the date fix puts its original date added back). Then come its connection
 (Address, Folders, the check's wait), **How does it log in?** and the date fix.
 
@@ -116,7 +116,7 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   pill reads **Set up · libraries not picked**. The libraries chosen don't change what the check compares: a library
   no Plex library covers is fixed by **Folders**; the check then says **nothing compared** (a gray pill, never a green
   OK) until one is covered.
-- `plex-check` runs weekly and reads only. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
+- `plex-check` runs weekly and only reads. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
   [commands.md](commands.md#media-servers-and-leaving-soon).
 
@@ -272,7 +272,7 @@ undo exists ([write-gates.md](write-gates.md#apps-fix-buttons)).
 
 ## Status URLs
 
-These URLs are read-only. They read files the service has already written, so polling them never calls Radarr or
+These URLs only read. They read files the service has already written, so polling them never calls Radarr or
 Sonarr. Use the server's IP address in these URLs, or list the host name you use in `service.allowed_hosts`; other
 names get a 421.
 
@@ -386,12 +386,12 @@ the digest, the household Leaving Soon target and the delivery log moved to [not
 
 ## With a page token
 
-Once the page has a login (a password or `OPTIMIZEARR_TOKEN`), dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a read-only viewer token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
+Once the page has a login (a password or `OPTIMIZEARR_TOKEN`), dashboards and Prometheus need a token too (`service.token_for` is `"all"` by default): send `Authorization: Bearer <token>`, the owner's or a viewer login token (Prometheus: `authorization: {credentials: <token>}` in the scrape config). `/healthz` never needs it. With `"token_for": "post"`, only actions need a login and these read endpoints stay open on your LAN.
 
-## Read-only viewer
+## Viewer login
 
 Rather than hand your own token or password to a dashboard, make a **viewer token** on Settings → Login →
-Read-only viewer (**Make a token…**, after a confirm page; the page needs a password or `OPTIMIZEARR_TOKEN` first).
+Viewer login (**Make a token…**, after a confirm page; the page needs a password or `OPTIMIZEARR_TOKEN` first).
 It is shown once, when it is made; `secrets.json` keeps only its hash. Send it the same way (`Authorization: Bearer
 <viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
 and `/metrics`; every POST it sends gets 403. **Rotate…** makes a new one and the old one
@@ -427,7 +427,7 @@ Radarr, Sonarr, Tautulli, Seerr, Jellyfin and Emby can call the service when som
    - **Radarr / Sonarr:** Settings › Connect › + › Webhook. URL: the one above, Method: POST, no user name or password. Tick On Grab, On File Import, On File Upgrade, On Rename, On Health Issue, On Health Restored, On Manual Interaction Required (Sonarr: also On Import Complete). Press Test: the call shows on the Activity log as `Test`.
    - **Tautulli:** Settings › Notification Agents › Add a new notification agent › Webhook. Webhook URL: the one above, Method: POST. Triggers: Recently Added. Data › Recently Added: `{"event": "{action}", "rating_key": "{rating_key}"}`.
    - **Seerr (Overseerr/Jellyseerr):** Settings › Notifications › Webhook. Enable it, paste the URL, keep the default JSON payload (it carries `notification_type`), tick the request and issue types you want.
-   - **Jellyfin:** install the **Webhook** plugin (Dashboard › Plugins › Catalog › Webhook, then restart Jellyfin). Dashboard › Plugins › Webhook › Add Generic Destination. Webhook Url: the one above. Notification types: Item Added, Playback Stop (and Test). Item types: Movies, Episodes. Template: `{"NotificationType": "{{NotificationType}}"}`. Add a request header `Content-Type: application/json`. No header with a key: the URL is the login. The service reads only `NotificationType`.
+   - **Jellyfin:** install the **Webhook** plugin (Dashboard › Plugins › Catalog › Webhook, then restart Jellyfin). Dashboard › Plugins › Webhook › Add Generic Destination. Webhook Url: the one above. Notification types: Item Added, Playback Stop (and Test). Item types: Movies, Episodes. Template: `{"NotificationType": "{{NotificationType}}"}`. Add a request header `Content-Type: application/json`. No header with a key: the URL is the login. The service only reads `NotificationType`.
    - **Emby:** Settings › Webhooks (Emby Server 4.7+; on newer versions under Notifications) › Add Webhook. URL: the one above, Request content type: `application/json`. Events: Library › New Media Added and Playback › Stop. Press **Send Test**: it shows on the Activity log as `system.notificationtest` (or `system.webhooktest`).
 
 What each event queues (after 30 s, so a burst queues each job once; Plex jobs wait 5 minutes for Plex to scan):
@@ -450,7 +450,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 
 † only when the config has a `jellyfin` or `emby` block; otherwise the call records it as not set up.
 
-‡ read-only, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
+‡ It only reads, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
 import has finished moving the file.
 
 Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 30 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.

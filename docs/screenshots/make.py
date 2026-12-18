@@ -2888,7 +2888,7 @@ def big_tasks(svc, sd):
     sab = ('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
            '(SABnzbd > Config > General > API Key), or an nzbget block: {"url": "http://nzbget:6789", '
            '"user_env": "NZBGET_USER", "pass_env": "NZBGET_PASSWORD"}. Optional: path_map to check complete/ '
-           'folders, read-only.')
+           'folders, only reads.')
     _job(svc, "usenet-audit", 7, 0, S.summary_of([sab]), 2, log_lines=[sab])
     # the scan ran before Folders (storage.path_map) was filled in on Settings: it still says to set it
     integ = "INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned"
@@ -3812,10 +3812,10 @@ def big_agree(svc, sd):
             "groups-report": f"GROUPS REPORT: {len(rd('groups-report.json')['new'])} new group(s): "
                              + ", ".join(rd("groups-report.json")["new"]),
             "requests-audit": f"REQUESTS AUDIT: {len(rd('requests-audit.json')['requests'])} open request(s) from "
-                              "the last 60 days. Read-only.",
+                              "the last 60 days. It only reads.",
             "sub-audit": "SUB AUDIT: " + str(sum(x["files"] for v in rd("sub-audit.json")["instances"].values()
                                                  for x in v["missing"]))
-                         + " file(s) with no subtitle in a wanted language; 0 Bazarr finding(s). Read-only.",
+                         + " file(s) with no subtitle in a wanted language; 0 Bazarr finding(s). It only reads.",
             "watch-audit": f"WATCH AUDIT: 0 Efficient (0 GB reclaimable), {rd('watch-audit.json')['totals']['keep']} "
                            "Keep, 0 transcoded 4K suggestion(s). Suggestions only: no file, profile or list was "
                            "changed.",
@@ -3824,7 +3824,7 @@ def big_agree(svc, sd):
                              f"{len(fs_['untracked'])} untracked file(s) "
                              f"({sum(x['gb'] for x in fs_['untracked']):.1f} GB), {len(fs_['not_linked'])} not "
                              f"hardlinked ({sum(x['gb'] for x in fs_['not_linked']):.1f} GB on disk twice). "
-                             "Read-only: nothing was deleted, moved or renamed.",
+                             "It only reads: nothing was deleted, moved or renamed.",
             "upgrade-report": f"UPGRADE REPORT: {loops} title(s) looping or downgraded, 0 new"}
     hours = {"audit": BIG_AUDIT_H, "import-check": 3, "groups-report": 9, "requests-audit": 7, "sub-audit": 11,
              "watch-audit": 13, "group-audit": 26, "storage-audit": 27, "upgrade-report": 2}
@@ -4398,7 +4398,7 @@ def main():
                     help="the local connection (Unraid): apps found in a made-up appdata folder, the cache, mover and "
                          "parity checks, the clock on UTC (for review shots)")
     ap.add_argument("--big", action="store_true",
-                    help="twelve libraries (four read-only, two 4K pairs), a Lidarr, an archived copy, current arr "
+                    help="twelve libraries (four Read only, two 4K pairs), a Lidarr, an archived copy, current arr "
                          "versions, optional features off, results from an older version (for review shots)")
     ap.add_argument("--state", choices=("applied", "staged"),
                     help="applied: just applied, nothing staged (the --big default); staged: mid-review Changes "
@@ -4406,7 +4406,7 @@ def main():
     ap.add_argument("--jellyfin", action="store_true",
                     help="with --big: a connected Jellyfin beside Plex (its snapshot, a dry run, the weekly check)")
     ap.add_argument("--out-of-step", action="store_true",
-                    help="with --big: every Managed library out of step with the plan, two read-only ones down and "
+                    help="with --big: every Managed library out of step with the plan, two Read only ones down and "
                          "a job stopped by a long exact error (Status, Tasks and To fix with long per-library lists)")
     ap.add_argument("--many", action="store_true",
                     help="two Bazarrs and two qBittorrents, for reviews of Settings → Integrations' several-servers "

@@ -9,7 +9,7 @@ SETTINGS_TAB_LEAD = {
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
-    "schedule": "When each job runs. Read-only jobs are safe to leave on. Jobs under Writers change things in your "
+    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs under Writers change things in your "
                 "apps, and so does a box marked changes things (Queue cleaning, and the torrent jobs under "
                 "Downloads); turning one on asks first.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
@@ -588,7 +588,7 @@ def mismatch_count_words(c):
     return f"{plural(_int(c.get('files')), 'file')} in {plural(_int(c.get('groups')), 'group')}"
 
 
-UNCHECKED_WORDS = {"read_only": "read only", "not_audited": "not in the last audit"}
+UNCHECKED_WORDS = {"read_only": "Read only", "not_audited": "not in the last audit"}
 
 
 def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None):
@@ -655,7 +655,7 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     if lib and lib in allc["unchecked"]:
         why = allc["unchecked"][lib]
         return showing + (
-            f"<p class=pans><b>{_e(lib)} is not checked</b> (read only): the audit doesn't score a read-only "
+            f"<p class=pans><b>{_e(lib)} is not checked</b> (Read only): the audit doesn't score a Read only "
             "library's files, so this page can't say whether they score right.</p>" if why == "read_only" else
             f"<p class=pans><b>{_e(lib)} is not checked</b>: the last audit didn't look at it (it was added since, "
             "or didn't answer). Check again runs the audit now.</p>") + src

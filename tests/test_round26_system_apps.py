@@ -132,7 +132,7 @@ class AppsPieces(unittest.TestCase):
 
 class TasksWords(unittest.TestCase):
     def test_box_is_on_schedule_and_no_guide_link(self):
-        t = S.tasks_words("Reads only unless you tick the box below. [[g:x|Guide ↗]]")
+        t = S.tasks_words("Only reads unless you tick the box below. [[g:x|Guide ↗]]")
         self.assertIn("tick its box on Settings → Schedule", t)
         self.assertNotIn("Guide", t)
 

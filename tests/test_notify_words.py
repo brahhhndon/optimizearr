@@ -30,7 +30,7 @@ ARRTOOL_LINES = {
     "new release groups": "GROUPS REPORT: 2 new group(s): FLUX, NTb",
     "TRaSH lists changed": "TRASH WATCH: 3 new since the last run, 9 difference(s) in all",
     "Dictionarry lists changed": "DICT WATCH: 4 change(s) in Dictionarry's group lists",
-    "arr settings changed": "ARR SETTINGS: 2 change(s) since the last run. Read-only: nothing was changed; no secret "
+    "arr settings changed": "ARR SETTINGS: 2 change(s) since the last run. It only reads: nothing was changed; no secret "
                             "was read",
     "fleet problems": "FLEET: 1 danger, 2 warning(s), 1 health error(s) on 3 instance(s), 1 new: radarr "
                       "IndexerStatusCheck",

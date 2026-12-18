@@ -363,7 +363,7 @@ class Model:
                                                c["instances"][x].get("rename") is True)]
             if bad:
                 die(f"config: quality_repair.rename_only_libraries names {bad}: it is for protect-mode libraries with "
-                    '"rename": true only (a managed library is repaired already; a read-only one never is)')
+                    '"rename": true only (a managed library is repaired already; a Read only one never is)')
         rq = (c.get("sweep") or {}).get("repair_quality") if isinstance(c.get("sweep"), dict) else None
         if rq is not None and not isinstance(rq, bool):
             die("config: sweep.repair_quality is true or false (off by default)")

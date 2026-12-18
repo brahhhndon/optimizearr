@@ -305,7 +305,7 @@ class WhyNot(unittest.TestCase):
     def test_off_the_list_says_why_in_words(self):
         cases = [("a protected library in sweep.protected_libraries: the sweep searches only its Missing and Cutoff "
                   "Unmet lists", "Read only"),
-                 ("a protected library: the sweep never searches it (read-only here)", "never searches it"),
+                 ("a protected library: the sweep never searches it (Read only here)", "never searches it"),
                  ("the sweep only searches tiered and add-on libraries; this one is in protect mode", "Read only"),
                  ("not a sweep target: nothing to upgrade or fetch under the current rules", "nothing to search for"),
                  ("not a sweep target: its profile 'HD' is a Keep variant, and sweep.skip_keep leaves Keep titles "

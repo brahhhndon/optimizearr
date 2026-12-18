@@ -24,7 +24,7 @@ guess, and the page labels every number an estimate.
 **Trends** (`/trends`, Library in the sidebar) draws a line per library from each nightly audit (kept in
 `state/history/`, up to 90 days; Read only libraries aren't drawn, and the page says "Not checked" for them). It
 says how much history there really is (the Per library heading: "since Dec 9 · as of Dec 15", the history's last point
-said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 read only").
+said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 Read only").
 The Library audit card's age is the one Mis-scored files gives the same audit. Until a forecast can be drawn it says
 "Forecasts appear after about 2 weeks of history" instead of explaining one that isn't there:
 

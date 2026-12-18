@@ -1378,7 +1378,7 @@ def cmd_queue_clean(model, args):
     --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it."""
     if getattr(args, "preview", False):
         if args.apply or getattr(args, "only_ids", None) is not None:
-            die("--preview reads only: not with --apply or --only-ids")
+            die("--preview only reads: not with --apply or --only-ids")
         return _cmd_queue_clean(model, args)
     if getattr(args, "only_ids", None) is None and (getattr(args, "max", None) is not None or
                                                     getattr(args, "understood", False)):

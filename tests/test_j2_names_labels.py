@@ -115,7 +115,7 @@ class Words(unittest.TestCase):
 
     def test_library_type_words_do_not_leak_the_config_value(self):
         src = SRC
-        for old in ("is added read only (protect)", "(not protected, and the variant is in its features)",
+        for old in ("is added Read only (protect)", "(not protected, and the variant is in its features)",
                     "'archived instance'"):
             self.assertNotIn(old, src)
 

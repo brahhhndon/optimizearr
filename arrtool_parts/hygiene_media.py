@@ -463,7 +463,7 @@ def cmd_hygiene_audit(model, args):
               f"{c['hd_only']} in 1080p only, {c['profile']} profile disagreement(s)")
         for x in p["profile"][:20]:
             print(f"  PROFILE {x['title']}: {x['why']}")
-    print(f"\nHYGIENE AUDIT: {found} finding(s). Read-only: no tag, list or title was changed.")
+    print(f"\nHYGIENE AUDIT: {found} finding(s). It only reads: no tag, list or title was changed.")
     return 1 if found else 0
 
 
@@ -859,7 +859,7 @@ def cmd_arr_settings(model, args):
     write_json_atomic(rp, rep)
     print(f"\nARR SETTINGS: {found} change(s) since the last run"
           + (f" ({ours_n} more made by Optimizearr itself, filed as fine)" if ours_n else "")
-          + ". Read-only: nothing was changed; no secret was kept.")
+          + ". It only reads: nothing was changed; no secret was kept.")
     return 1 if found else 0
 
 

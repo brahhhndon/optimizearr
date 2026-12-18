@@ -265,7 +265,7 @@ class DownloadClientDocs(unittest.TestCase):
     dl = _testenv.read(os.path.join(ROOT, "docs", "download-clients.md"))
 
     def test_every_read_method_is_listed(self):
-        section = self.dl.split('## What "read-only" means in code', 1)[1].split("\n## ", 1)[0]
+        section = self.dl.split('## What "only reads" means in code', 1)[1].split("\n## ", 1)[0]
         for cls in (T.TransmissionClient, T.DelugeClient, T.RTorrentClient, T.NzbgetClient):
             for method in sorted(cls.READ_METHODS):
                 self.assertIn(f"`{method}`", section, f"{cls.__name__}: {method}")
@@ -280,8 +280,8 @@ class DownloadClientDocs(unittest.TestCase):
 
     def test_no_doc_calls_the_other_torrent_clients_read_only(self):
         stale = ("torrent clients other than\nqBittorrent", "torrent clients other than qBittorrent",
-                 "tested against fakes only (qBittorrent", "They stay read only", "Torrent clients it writes to | qBittorrent |",
-                 "the three in the middle are read only")
+                 "tested against fakes only (qBittorrent", "They stay Read only", "Torrent clients it writes to | qBittorrent |",
+                 "the three in the middle are Read only")
         for path in DOCS + [os.path.join(ROOT, "CHANGELOG.md")]:
             text = _testenv.read(path)
             for phrase in stale:

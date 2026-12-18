@@ -87,7 +87,7 @@ class OwnRefusals(unittest.TestCase):
         m = SimpleNamespace(inst=lambda n: {"app": "lidarr", "mode": "tiered"})
         args = SimpleNamespace(do="mm-propers", instance="music", preview=True, target=None)
         with mock.patch.object(T, "connect", lambda *a, **k: self.fail("connected")):
-            with self.assertRaisesRegex(T.Abort, "read-only in this tool"):
+            with self.assertRaisesRegex(T.Abort, "only read in this tool"):
                 T.act_fix(m, args, None, lambda **r: None)
 
 

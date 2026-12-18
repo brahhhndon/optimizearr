@@ -41,7 +41,7 @@ class StorageCounts(unittest.TestCase):
         files = [f("radarr", 1, 961e9), f("radarr-ro", 2, 409e9)]
         h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": libs, "ov": {}}, {})
         t = text(h)
-        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB); 1 file in read-only libraries hidden: show them. "
+        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB); 1 file in Read only libraries hidden: show them. "
                       "From the storage report,", t)
 
 
@@ -170,7 +170,7 @@ class Trends(unittest.TestCase):
 
     def test_tiles_and_one_age(self):
         h = S.render_trends({"radarr": self.lib(), "sonarr": self.lib()}, [], read_only=["radarr-4k"])
-        self.assertIn("<b>2</b><small>scored · 1 read only</small>", h)
+        self.assertIn("<b>2</b><small>scored · 1 Read only</small>", h)
         self.assertEqual(h.count("as of "), 1)                                # once, in the Per library heading
         self.assertRegex(h, r"<h2>Per library <span class=mut>\([^)]*as of [^)]*\)</span></h2>")
 

@@ -485,7 +485,7 @@ def seed_config(config_path, appdata="/host/appdata", probe=None):
               "config)." if con.get("method") == "local" and not con.get("host") else "")
     print(f"No config found: wrote {config_path} with {what}. Open this container's page (port 8484 unless "
           "service.port says otherwise) and follow the setup wizard; it asks for the setup code printed below. The "
-          f"jobs stay quiet (read only, no alerts) until the wizard's Save.{nohost}", flush=True)
+          f"jobs stay quiet (Read only, no alerts) until the wizard's Save.{nohost}", flush=True)
 
 
 def config_state_dir(config_path):

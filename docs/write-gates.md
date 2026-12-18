@@ -235,7 +235,7 @@ everywhere.
   last plan marked out of date), must pass `service_config` and the arrtool model check before anything is written,
   keeps the old file in `state/config-backups/`, and never touches an arr. A library's Type on Settings → Libraries:
   **managed → Read only** is saved at once as this same save (backup, model check; the plan has nothing to do for a
-  read-only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
+  Read only library, and its formats stay in the arr), taking out any mode change staged for that library first (and
   staging it again if the save is refused); **Read only → Managed** is not saved there: it is staged on Changes to
   apply (`kind: "mode"`) and planned and applied with the rest (the first-start config and the setup wizard still save
   it). The server decides that: any `general` save holding a `mode_` field stages, whatever tab or `next` the request
@@ -275,7 +275,7 @@ everywhere.
   turned on (below). They only search. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
   the file holds stays while unticked. It only makes the search skip titles, so it is a plain save.
-- **Integrations** reads only the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
+- **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
   `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
@@ -391,7 +391,7 @@ everywhere.
   its tick box (`understood`), checked by the service (`torrent_job_switch_confirm_text`: what it stops or changes,
   its caps, what it never touches, the seed-goal risk, a mover user script running the mover on its own schedule, and
   whether a torrent client's buttons and its job are on); mover pause's also shows its dry run (`mover-pause` without
-  `--apply`, reads only, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
+  `--apply`, only reads, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). Each job still needs its own Schedule switch (`service.jobs.<job>.enabled`; category moves
   also its write tick). Undo: Turn off; the torrents they hold are started by their jobs' next run or To fix's Start
   the torrents paused… buttons. `qbit_writes.remove_files_to_quarantine` stays file-only.
@@ -438,7 +438,7 @@ everywhere.
   Like Remove…, it is refused while another block still names the library (`config_refs`, the same words), checked
   again on the file under the write lock. Apps offers the button only when that check passes (`render_fleet` gets the
   config): a library a setting names shows that setting, linked when the page has one (`config_refs_where`), instead.
-  `config_refs` reads only the fields that name libraries: `sweep.protected_libraries`,
+  `config_refs` only reads the fields that name libraries: `sweep.protected_libraries`,
   `queue_clean.protected_libraries`, `quality_repair.rename_only_libraries`, `leaving_soon.libraries`' keys,
   `watch_audit.variant_rules[].libraries`, `bazarr` `instances` (one block or a list), `sub_audit.instances`' keys and
   `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
@@ -553,7 +553,7 @@ everywhere.
   when it is read (`wizard_clean` drops such a row), and `save_key` refuses a hand-added library's key whose variable
   the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
-  (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a read-only job only), each checked
+  (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a job that only reads only), each checked
   by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
@@ -579,11 +579,11 @@ everywhere.
   while a change is staged (it leaves `/config/pending/` alone, and says so). It goes through `save_config`: the current
   file is backed up first and replaced in one step. Journaled in the actions journal (attempt → ok / error, the
   backup's name and the copy it kept), so the Activity log shows it. Undo: roll back to the copy it kept. Never `secrets.json`
-  and never overlay.json. The **Diff** beside each backup is read-only (a GET) and redacted the support bundle's way
+  and never overlay.json. The **Diff** beside each backup only reads (a GET) and redacted the support bundle's way
   (`Scrubber.config`: keys, passwords, tokens, URL paths and host names hidden). Its confirm lists every change in
   the page's words (`rollback_words`, `config_change_words`) above the diff, and when a mode, ladder, score
   override, decision, custom format or library changes it says in red that until a plan and Apply on Changes the
-  nightly config check fails and the upgrade search waits. A mode it sets takes effect at once, read only → managed too.
+  nightly config check fails and the upgrade search waits. A mode it sets takes effect at once, Read only → managed too.
 - **Config backups → Rank moves copies → Roll back…** (`POST /settings/rollback-moves`, `moves_rollback`) puts one
   `rank-moves.json` copy that Apply kept (`_keep_config_copy`) back as
   `rank-moves.json`. Only a name the list gives (`rank-moves-YYYYmmdd-HHMMSS.json`, `MOVES_BACKUP_RX`, a regular
@@ -626,7 +626,7 @@ everywhere.
   an address) it runs `arrtool.py test-client KIND`, and for one NZBGet server of several (its row's Test, `server`)
   `test-client nzbget --client=NAME`, the name checked against the config's own server names (`block_confs`) in the
   service and again in arrtool:
-  one allowlisted version read through the client's read-only class. Undo: none needed.
+  one allowlisted version read through the client's class that only reads. Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
   amber confirm (`confirmed=1` and, 1.1.0, that page's own single-use token; the key can be saved again); only a
   name already saved there. Keys also lists the saved keys no setting names
@@ -639,7 +639,7 @@ everywhere.
   `key` one of the curated tools or generic cards in code, `REC_KEYS`; `hide` `1` or `0`; any other field refuses the
   form) writes only the page's own state: `rec:<key>` in the same ignored map as To fix's Hide for good
   (`service.json`), and one `STATE` row in that day's actions journal. **Show again** under *Hidden* takes it out.
-  Nothing is sent to any app: Recommendations is read only and suggestion only, from local data (each arr's
+  Nothing is sent to any app: Recommendations only reads and only suggests, from local data (each arr's
   connections in the `arr-settings` snapshot, Look for apps' last answer kept in `state/apps-seen.json`, the queue
   report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
   Undo: Show again.
@@ -684,7 +684,7 @@ everywhere.
   same cookie with its answer when the value changed (alone, with no confirm page; a refused save sets nothing).
 - The header's **Full width** (every page but a phone's, beside the theme switch) is a form with the same POST and
   a `back` field: with script off it comes back to its page (the theme switch's way back), and with script on it is
-  sent in place and gets JSON instead of the redirect. A read-only viewer may use it too (the owner's answer of 2026-12-18): it writes only that browser's own
+  sent in place and gets JSON instead of the redirect. A viewer login may use it too (the owner's answer of 2026-12-18): it writes only that browser's own
   cookie. Every other check still runs (same origin, safe mode, the script's shape, never a confirm).
 
 ### Theme switch (the header)
@@ -699,7 +699,7 @@ everywhere.
   `note`; a query with a `..`, a slash or a control character in any value is dropped whole, and a page that isn't a
   200 (a refusal, not found) comes back to Status. So a query a page refused never reappears in it. With script on
   it is in `JS_POSTS`; its shape (`script_form_refusal`) is one `theme` of the four, and it answers JSON.
-- A read-only viewer keeps the switch (viewer pages keep only it and Log out) and the route takes a viewer
+- A viewer login keeps the switch (viewer pages keep only it and Log out) and the route takes a viewer
   (`VIEWER_OWN_POSTS`, the owner's answer of 2026-12-18): it writes only that browser's own cookie. Every other check
   still runs.
 - On a phone the button stays in the header (40 px, beside Help and Settings).
@@ -721,7 +721,7 @@ everywhere.
   `apply` is taken by queue-clean, qbit-tag, qbit-signals and qbit-category only (`APPLY_JOBS`); the service adds
   `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`), never `JOB_ARGS`.
 - **Run now** takes only the jobs in `RUN_NOW` in service.py, a fixed list in code that a test checks. Adding a
-  read-only job is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
+  job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off.
@@ -743,7 +743,7 @@ everywhere.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
   Emby). The secret in the path
   is their only login, and the only reason they skip the page login and the same-origin check.
-  - A webhook only queues jobs from `WEBHOOK_JOBS`, a fixed list in code: read-only jobs, and the scheduled writers
+  - A webhook only queues jobs from `WEBHOOK_JOBS`, a fixed list in code: jobs that only read, and the scheduled writers
     (`repair-imports`, `plex-addedat`, `media-addedat`: `WEBHOOK_WRITERS`) only when the owner has already turned
     them on. Jellyfin and Emby events queue only `media-check`, `media-addedat` (when on) and `watch-audit`. `queue-clean` removes only
     with the owner's own `apply: true`. Never add `apply`, `plan`, the sweep or a new write to that list.
@@ -831,7 +831,7 @@ These may act on any library in the config, protect mode included, unless noted.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
-    shown only when `blocklist_release_check` (read-only, run for the confirm page) finds in the arr's history the
+    shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
     never shown, for a Usenet grab (protocol 1, or a SABnzbd/NZBGet download id), a grab or import not in history, a
     file whose history names more than one download, a release already marked failed, or `--after unmonitor`. The
@@ -846,7 +846,7 @@ These may act on any library in the config, protect mode included, unless noted.
   again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library).
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
-  matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (reads only): each
+  matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
   file, its quality, size, episodes and what blocked it, and the files left out. The one write is `POST /command`
   `{"name": "ManualImport", "importMode": "copy", "files": [...]}` with the arr's own match only (the queue record's
   movie, or its series and the episodes the arr matched: never another title, that is `import`), each entry exactly
@@ -868,7 +868,7 @@ These may act on any library in the config, protect mode included, unless noted.
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
 - **Refresh in Jellyfin/Emby…** for one item (`ms-refresh`): see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
-  page sends the folder's id, never a path). The confirm page is `--preview` (reads only): the arr's root folder that
+  page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that
   holds the folder, the arr's own `GET /movie/lookup?term=` / `/series/lookup?term=` of the folder's name (an id in
   the name, such as `{tmdb-603}`, is looked up as `tmdb:603`), and its quality profiles; the owner picks the match,
   the profile and monitored or not. The one write is `POST /movie` or `POST /series` with exactly the fields in
@@ -1021,7 +1021,7 @@ and never `indexer-delete`.
 - **What the request carries:** one kind (`APPS_BULK_KIND_RX`) and library names. The ids and values (indexer ids,
   the delay profile and its protocol) come from the last Apps check's report through `fleet_acts`, never from the
   request; a library the report doesn't flag for that kind is refused (`apps_bulk_pick`).
-- **Confirm:** each library's `act --preview` (read only), shown now → after, a tick box per library; the same tone as
+- **Confirm:** each library's `act --preview` (only reads), shown now → after, a tick box per library; the same tone as
   the single button's confirm (blue). A library already set, or one that can't be read, has no tick box.
 - **Re-check:** right before each library's send a fresh `--preview`; when every record already has the value the
   library is skipped and named, nothing sent. arrtool reads the record again inside the gate as always.
@@ -1037,12 +1037,12 @@ and never `indexer-delete`.
   that Changed from this page offers (`fix_recent`: the same act with the old value, only where this press's change is
   still the newest), Reject Blocklisted's indexers of one library in one act (at most 20). A setting changed again
   since is left and said.
-- After a press with a change, the Apps check (read-only) is queued, so the box catches up.
+- After a press with a change, the Apps check (only reads) is queued, so the box catches up.
 
 ### Recommended setup
 
 `POST /setup/recommended` (`RECOMMEND_POST`), System → Setup → **Recommended setup** → **Apply the ticked…**. The
-page gathers its rows read-only from the saved reports (`recommendations`: the fleet, scorecard, search and media
+page gathers its rows by only reading the saved reports (`recommendations`: the fleet, scorecard, search and media
 server check reports, and the config); the request carries only row ids (`DECISION_ID_RX`, at most `RECOMMEND_MAX`),
 matched to what the page offers now (a row gone since is left out and said). Each ticked row goes through a gate that
 exists:
@@ -1146,10 +1146,10 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 - **Undo an apply → Restore…** (`POST /backups/restore`, one backup, one library): the backup name must match
   `BACKUP_DIR_RX` and be one the page lists; the library must be in that backup, in the config, not `mode: protect`,
   and the same app as the backup's snapshot. The confirm page shows `restore <dir> --only <library>` (the dry run,
-  reads only) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
+  only reads) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
   journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run's report also counts
-  the titles that go back to their old profile (reads only: `/qualityprofile` and the title list), which the confirm
+  the titles that go back to their old profile (only reads: `/qualityprofile` and the title list), which the confirm
   and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
   its confirm (and the Status card after the restore) says the config still asks for that Apply's changes
   (rank-moves.json, instances.json) and points to Settings → General → Config backups, where both copies the Apply
@@ -1157,7 +1157,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
   took.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
-  - `rename-plan` (reads only; no confirm).
+  - `rename-plan` (only reads; no confirm).
   - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
     formats apart, "new titles only"), then `rename-apply --set-format --apply`. The PUT is journaled first with the
     old values of the fields it changes; arrtool then keeps the old formats and the naming hash in
@@ -1229,12 +1229,12 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--apply` prints, for each requester named on a target, the titles they requested that entered the collection or
   reached a warning (`LEAVING SOON FOR <hash>`: counts and titles only, the name hashed); the service pushes it only
   to that requester's target(s) (`target_takes`), never to another target or the digest. A message, not an arr or
-  Seerr write; Seerr is read only.
+  Seerr write; Seerr is Read only.
 - **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts
   unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
   title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
   (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr is otherwise
-  read-only.
+  only read.
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,
@@ -1243,19 +1243,19 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `skip_in_collections`) only narrow, order or time what Leaving Soon picks; `tag_schedules` only adds candidates, as
   the two play rules do, and every exclusion still wins; each reads (Seerr, Tautulli, the arr) and fails closed. `efficient_first`
   only lengthens the time to the deadline (`grace_days` + `second_grace_days`) and marks titles to stage as Efficient
-  on the page; the owner stages them, and the job never writes the overlay or the config. `leaving-soon --title` is
-  read-only.
+  on the page; the owner stages them, and the job never writes the overlay or the config. `leaving-soon --title` only
+  reads.
 
 ## Media servers
 
-- **Plex and Tautulli** are read-only except, in the sections `plex.sections` lists:
+- **Plex and Tautulli** are only read, except in the sections `plex.sections` lists:
   - `plex-addedat --apply` sets a locked "date added" on items an arr upgraded, and nothing else (external-id match
     only, never later than Plex's date, the field locked and read back). Show the dry run first; the job stays off
     until the owner turns it on. Undo: **Undo this run…** on Media servers → Plex (below), or `plex-addedat --undo JOURNAL --apply`.
   - `PlexClient.put`: `/library/sections/<n>/all` with exactly `{type, id, addedAt.value, addedAt.locked}` for one
     item (the date; `plex_put_refusal`), and `/library/metadata/<n>/refresh` with no parameters.
   - The Leaving Soon collection (above).
-- **Jellyfin and Emby** are read-only (`MediaServerClient`: GETs, a redirect refused) with exactly three
+- **Jellyfin and Emby** are only read (`MediaServerClient`: GETs, a redirect refused) with exactly three
   writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
   - **Refresh one item** (`ms-refresh`, To fix and the media page, after a confirm page): `POST /Items/<id>/Refresh`
     with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
@@ -1292,7 +1292,7 @@ an undo (`…-undo-…` journal).
   job is running, cross-origin, and for a viewer.
 - `journal` is a file name, never a path: it must match one of the five run-journal patterns (an undo's own
   journal never does) and be in the service's own journals folder, which the service lists itself.
-- The first press runs the undo's dry run (reads only) and shows every item it would put back (title, what, now →
+- The first press runs the undo's dry run (only reads) and shows every item it would put back (title, what, now →
   after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
   refuses without it, and arrtool refuses `--undo --page --apply` without `--understood` before it reads anything.
   The plain CLI `--undo JOURNAL --apply` is unchanged.
@@ -1308,7 +1308,7 @@ an undo (`…-undo-…` journal).
   - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
     Status strip and the playback warnings on the Delete, Rename, Fix date and Leaving Soon delete confirms. Only
     titles and a count of people are kept: never user names, devices or addresses.
-- **Read-only audits**: sub-audit's Bazarr findings (low subtitle scores, language-profile drift) read
+- **Audits that only read**: sub-audit's Bazarr findings (low subtitle scores, language-profile drift) read
   only `/api/movies`, `/api/episodes`, their history and `/api/system/languages/profiles`; Bazarr's
   `/api/system/settings` (it holds provider passwords) is never read. `hygiene-audit` reads `/tag/detail`,
   `/importlist` (cut to id, name, enabled and tags at once, so list credentials never reach a report) and the
@@ -1339,7 +1339,7 @@ stored group, so these score as the wrong group.
   itself, only for a Radarr/Sonarr library in the config that isn't protected; library, stored and found never come
   from the request. Stored and found must match `RELABEL_STORED_RX` / `RELABEL_GROUP_RX` (ending in `\Z`); arrtool
   checks them again, and that found is a group in the tier data.
-- The first press runs the dry run (reads only) and shows each file (title, file, stored → new group), counted, on a
+- The first press runs the dry run (only reads) and shows each file (title, file, stored → new group), counted, on a
   **danger confirm** with the tick box *I read the list: change the stored release group of these files*. The
   service refuses without it, and arrtool refuses `relabel-files --apply` without `--understood` before it reads
   anything.
@@ -1373,7 +1373,7 @@ the arr labels Remux-1080p / Remux-2160p that is an encode.
 - **The write:** repair-quality's, its gate unchanged (`repair_quality_write`, `quality_editor_refusal`): the file
   editor PUT, one file a call, the arr's own quality object with the revision kept, then `RenameFiles` for those
   files only.
-- **Confirm:** the dry run (reads only) lists each file (title, file, library, label now → after) and the files left
+- **Confirm:** the dry run (only reads) lists each file (title, file, library, label now → after) and the files left
   as they are with why, on an amber confirm with the tick box *I read the list: set the quality label of these files
   and rename them*; the service refuses without it, and arrtool refuses `--page --apply` without `--understood`
   before it reads anything.
@@ -1415,7 +1415,7 @@ it wrongly.
   file's revision kept. Nothing else: no rename, no search, no delete. No exact match in the arr's list (or more than
   one), a 4K frame, no measured resolution or a label under 2160p: the file is left as it is, with the reason. Never
   upward. The version gate applies.
-- **Confirm:** the first press runs the dry run (reads only) and shows each file (title, file, library, measured
+- **Confirm:** the first press runs the dry run (only reads) and shows each file (title, file, library, measured
   frame, label now → after) and the files left as they are with why, on an amber confirm (the change can be undone)
   with the tick box *I read the list: set the quality label of these files*. The service refuses without it, and
   arrtool refuses `fix-resolution-label --apply` without `--understood` before it reads anything.
@@ -1429,7 +1429,7 @@ it wrongly.
 - **Undo:** **Undo this run…** on Activity log → Undo (Runs you can undo), the journal-undo gate of
   "Undo a media-server run" below with this journal kind added (`undo_spec`: only `res-label-YYYYmmdd-HHMMSS.jsonl`
   in the service's own journals folder, never an undo's journal or a path from the request). Its first press runs
-  `fix-resolution-label --undo JOURNAL --page` (a dry run, reads only) and lists each file still at the label the run
+  `fix-resolution-label --undo JOURNAL --page` (a dry run, only reads) and lists each file still at the label the run
   set, label now → after, on the danger confirm with *I read the list: undo these changes*; the service and arrtool
   (`--page --apply` refuses without `--understood`) both check the tick box. The apply reads each file again right
   before its write and leaves one whose label changed since; at most 200 files a run (`RESLABEL_MAX`, the rest are
@@ -1440,7 +1440,7 @@ it wrongly.
 
 ## Download clients
 
-- **Read-only:** SABnzbd and NZBGet, and the reader classes of Transmission, Deluge and rTorrent
+- **Only read:** SABnzbd and NZBGet, and the reader classes of Transmission, Deluge and rTorrent
   (`TransmissionClient`, `DelugeClient`, `RTorrentClient`: an allowlist of read methods, checked before a byte is
   sent). "Resume SABnzbd" and "Resume NZBGet" go through `side_action`, not the client classes. Don't add write
   methods to a reader, don't call Deluge's `web.connect` for the owner, and never read a client's own config file
@@ -1629,13 +1629,13 @@ it wrongly.
   - **Mover pause** (`mover-pause`, the one scheduled qBittorrent write): off until
     its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. Each
     run reads the Unraid mover's schedule (`qbit_writes.mover_pause.schedule`, else `shareMoverSchedule` from
-    share.cfg over SSH or the read-only file `connection.share_cfg`; unreadable: it stops nothing) and the mover
+    share.cfg over SSH or the file `connection.share_cfg` (read, never written); unreadable: it stops nothing) and the mover
     guard. Within `lead_minutes` before a scheduled start, the mover idle, it stops only torrents seeding now
     (`uploading`, `stalledUP`, fully downloaded) whose payload maps through `cache_map` to a path that exists on the
     cache pool, at most `max_per_run` (hard max 1000), never one under `usenet`. A torrent past its seed goal (the
     arrs' own rule, `qb_seed_limit_reached`: ratio, seeding time, inactive seeding time, each its own or the global
     one) or whose goal can't be read stays seeding unless every Radarr, Sonarr, Readarr and Lidarr found is known
-    to have Remove Completed off on its qBittorrent clients (`arrs_remove_completed`, reads only): an arr removes a stopped
+    to have Remove Completed off on its qBittorrent clients (`arrs_remove_completed`, only reads): an arr removes a stopped
     torrent past its goal, files and all. The run says how many it left seeding. Each hash is written to
     `state/mover-pause.json` before the send and journaled (attempt → ok / error / unknown). Once the mover is idle
     after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
@@ -1699,7 +1699,7 @@ it wrongly.
   unknown, the hash and the release name only). Dry run: `arrtool.py cross-seed-trigger` lists what would be sent
   and sends nothing. Turning it on is the owner's config edit (Roll back… lists it in its danger confirm, as every
   writer switch). Undo: none (cross-seed may inject a matching torrent; remove it in the client by hand).
-- **Read only:** Unpackerr (`unpackerr.url`: `GET /metrics`, or `unpackerr.log_path`: its log file) and cross-seed's
+- **Only read:** Unpackerr (`unpackerr.url`: `GET /metrics`, or `unpackerr.log_path`: its log file) and cross-seed's
   `GET /api/ping`, and with `cross_seed.config_path` its `config.js`, from which only `linkType` and `linkDirs` are
   taken (never `apiKey` or a tracker URL).
 
@@ -1747,7 +1747,7 @@ it wrongly.
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
 - **Empty expired…** (off until `quarantine.cleanup_enabled`, set in the config file only; no page switch:
   `quarantine.enabled` doesn't turn it on). On Storage → Quarantine, which lists each `<root>/.optimizearr-quarantine/
-  <YYYYMMDD>/` folder read-only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
+  <YYYYMMDD>/` folder as a list only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
   files whose dated folder is older than `quarantine.expire_days` (default 30; the code never takes less than 7):
   `act --do=quarantine-expire --target=<file ids>` (`act_quarantine_expire`).
   - A page button the owner presses, behind a danger confirm (red banner saying it can't be undone, the `--preview`
@@ -1767,7 +1767,7 @@ it wrongly.
   - Afterwards the file's now-empty folders are removed with `os.rmdir` up to and including the dated folder, never
     above it; a folder that isn't empty stays. Nothing outside the quarantine folders is ever deleted.
   - No undo: the confirm page says so plainly. Move back… can't bring a deleted file back.
-- **integrity-scan** runs ffprobe on library files: read-only, off by default (Run now allowed), at most
+- **integrity-scan** runs ffprobe on library files: it only reads, off by default (Run now allowed), at most
   `integrity_scan.files_per_run` (200) a run, cached by path, size and mtime, saved as it goes, stopping before the
   job's time limit. ffprobe runs as an argv list (`-protocol_whitelist file`), never through a shell. Without it the
   job says "ffprobe not installed" and exits 0. It is in `WEBHOOK_JOBS` (an arr Download queues it) only once
@@ -1778,7 +1778,7 @@ it wrongly.
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play (integrity scan)" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
   (`act_replace_corrupt`) deletes that one file through the arr, then searches for its movie or its season, as one
-  confirmed action. A danger confirm (`--preview` reads only: the file, the scan's finding, the Recycle Bin, the space
+  confirmed action. A danger confirm (`--preview` only reads: the file, the scan's finding, the Recycle Bin, the space
   freed) with the tick box "I understand the file is deleted, then a new copy is searched for", which the service
   (`act`) and arrtool (`--understood`) both require; one file a confirm (`REPLACE_CORRUPT_MAX`); never scheduled,
   never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
@@ -1823,7 +1823,7 @@ pace.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace it… / these N… | To fix → Audio language (each such row with a legacy-labeled file) and Encodes far smaller (each `LEGACY265` row), of a library that isn't Read only or add-on; the title page's Diagnostics | `/fix/replace-label` `id=` | `relabel-replace --page --max=200 --file=LIB:FILE:LABEL:REASON …` (dry run), then `… --apply --understood` |
 | Let the upgrade search replace the ticked… | the Audio language and Encodes far smaller sections' bars (their ticked rows) | `/fix/replace-label` `id=` (several) | the same, one `--file` per legacy-labeled file of the ticked rows |
 | Let the upgrade search replace these N… (a group row) | To fix → Audio language's group row of a library's legacy-labeled "just not first" titles (one per language in the file), and a season's Encodes far smaller group row when each of its episodes has the button | `/fix/replace-label` `id=` (the group row's id) | the same as ticking every title of the group: one `--file` per file, at most 200 |
 
@@ -1841,7 +1841,7 @@ pace.
   by the reports now, so a report that changed between the confirm and the press can add nothing the owner didn't
   see. Only files whose stored
   label is one of the four legacy labels (`LEGACY265` alone for `small`), only a Radarr/Sonarr library in
-  the config that isn't read only (protect mode) or add-on. A ticked row it can't act on is left out and counted. A
+  the config that isn't Read only (protect mode) or add-on. A ticked row it can't act on is left out and counted. A
   report from before 1.0.6 has no label per file: no button until the next check. arrtool checks the same again
   (`REPLABEL_FILE_RX`, ending in `\Z`, the reason one of the three; a protected or add-on library, or one not in the config, is refused).
 - **The format first:** `relabel-replace` reads the arr's custom formats and the title's profile; a file is left as it
@@ -1859,13 +1859,13 @@ pace.
   (every episode of the file; one `/episode?seriesId=` read per series): monitor it in Sonarr (the page has no
   one-episode monitor button) and a link to the title. The plan not applied yet: **Apply the plan first** (a link
   to Changes). A file whose label changed since the check or whose reason no longer holds: no step. A ticked row of
-  a read-only or add-on library is counted with its library's reason; on To fix such a legacy row says why it has
+  a Read only or add-on library is counted with its library's reason; on To fix such a legacy row says why it has
   no button.
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete. The version gate applies.
   The replacement happens later through the upgrade search's own searches and the arr's own upgrade, by the profile's
   usual rules.
-- **Confirm:** the first press runs the dry run (reads only) and shows each file (title, file, library, its audio,
+- **Confirm:** the first press runs the dry run (only reads) and shows each file (title, file, library, its audio,
   reason, label now → after) and the files left as they are with why, on an amber confirm (the label can be put back) with the
   tick box *I read the list: give these files the low score, so the upgrade search replaces them*. It says what
   happens later (new copies are downloaded at the upgrade search's pace and replace these files), what stays (nothing
@@ -1907,7 +1907,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
+| Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't Read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
 | Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
 | Let the upgrade search replace the ticked… / try other copies of the ticked… (1.0.9) | the Dubbed and Foreign-language sections' bulk bar, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row (up to 200 row ids, `REALLOW_FORM_MAX`) | the same, with every ticked row's files: at most 50 files a press |
 
@@ -1936,7 +1936,7 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete, no blocklist. The
   version gate applies.
-- **Confirm:** a danger (red) confirm. The first press runs the dry run (reads only: each file, and the arr's history
+- **Confirm:** a danger (red) confirm. The first press runs the dry run (only reads: each file, and the arr's history
   for the release it came from, `own_grab_release`) and lists each file (title, file, library, reason and what the
   check saw, the check that listed it, release group now → after), the files left as they are with why, the cap,
   the undo, what happens later (new copies downloaded at the upgrade search's pace replace these files), and that
@@ -2006,7 +2006,7 @@ starting app said it, and the arr may have applied the write.
   - Undo: `undo-labels JOURNAL --apply`.
 - **overlay-pin** (`--apply`): writes `config/overlay.json` (`write_json_atomic`), adding only the TVDB / TMDB id
   to each overlay entry whose title (and year) matches exactly one series or movie in the arr; an ambiguous or
-  unmatched entry is left as it is and listed. Reads only from the arrs (no arr write). Undo: take the ids out of
+  unmatched entry is left as it is and listed. Only reads from the arrs (no arr write). Undo: take the ids out of
   overlay.json by hand (each entry keeps its title).
 - **repair-names** (`scenenames-…jsonl`): `PUT` of one file record with only `sceneName` changed, to a name the arr's
   own `/parse` scores as the intended tier; read back. Undo: `undo-labels JOURNAL --apply`.
@@ -2043,7 +2043,7 @@ starting app said it, and the arr may have applied the write.
     before its write and left alone when it changed since. Journal: an attempt / ok / error / unknown row per file with
     the ids, the title, the new quality and the old one, never the record.
   - Protect mode: report only. A rename-only library (`"rename": true`) is report only too, unless the owner lists
-    it in `quality_repair.rename_only_libraries` (the config check refuses a managed or read-only library there):
+    it in `quality_repair.rename_only_libraries` (the config check refuses a managed or Read only library there):
     then its client (`Client._rename_write`) takes this one editor shape as well. The version gate applies.
   - The sweep looks for recent imports held as Remux after each batch, next to the import repair, and logs them; it
     sets them right only with `sweep.repair_quality: true` (off by default; the owner turns it on), journaled in
@@ -2152,7 +2152,7 @@ starting app said it, and the arr may have applied the write.
   - `_script_shape_gate`, after the login: a script's request to a `JS_POSTS` route must also fit that route's
     in-place shape (`script_form_refusal`): one To fix row's Hide or Show again, a review card's Hide or Setup's
     "No thanks" (not "No private trackers"), Hide selected for 30 days or for good, Run now of a `RUN_NOW` job or
-    Run all and Check again (read-only checks only), Up, Down and Place (not add, change, remove or the preset), one
+    Run all and Check again (checks that only read), Up, Down and Place (not add, change, remove or the preset), one
     staged move, one format's choice, Keep all or Use the recommendations, a Decision without Setup's "then
     Run plan", Stage selected as Keep or Efficient, and Search now of one title, one season or one episode. A
     field sent twice is refused, but on the two bulk bars (their ticked rows). The form may be at most 8 KiB, or the bulk handler's own limit. Anything
@@ -2174,7 +2174,7 @@ starting app said it, and the arr may have applied the write.
     now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a
   Settings save with a danger tick box (`POST /settings/config` with `understood=1`: it turns a writer or quarantine
-  on, turns Report only off, stops waiting for a check, switches to Static, or adds a read-only library to a
+  on, turns Report only off, stops waiting for a check, switches to Static, or adds a Read only library to a
   protect-mode exception), Remove a saved key (`POST /settings/remove`), the viewer token and password (`POST
   /settings/viewer`) and a webhook's Rotate… and Remove… (`POST /settings/webhook`, `action=rotate` or `remove`) go
   through only with the single-use token their confirm page carries (`ctok`, `ConfirmTokens`, `Handler._ctok`):
@@ -2221,7 +2221,7 @@ starting app said it, and the arr may have applied the write.
   (`setup-code.txt` in the state folder, 0600, printed to the container log at start, never to service.log, the
   status API or the support bundle; compared with `compare_digest`, deleted once used). An agent never reads it or
   types it: setting the password is the owner's.
-- **Read-only viewer** : a viewer token (a header, for Homepage, Uptime Kuma,
+- **Viewer login** : a viewer token (a header, for Homepage, Uptime Kuma,
   Prometheus) and an optional viewer password (a `/login` for people), made, rotated and removed on Settings → Login
   (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from
   1.1.0 only with that page's own single-use token).
@@ -2236,11 +2236,11 @@ starting app said it, and the arr may have applied the write.
   it, never add a header the browser can set, and never let it skip Apply's confirm page. It is a login, not a
   replacement for the page password. `"header": null` lists a proxy that logs nobody in (Cloudflare Tunnel, plain
   nginx): it is then trusted only for `X-Forwarded-For` and `X-Forwarded-Proto`, never as a login.
-- **Storage page** (`/storage`) is read-only: storage-audit's file list (`storage-files.json.gz`, written by
-  the same read-only job from the reads it already makes), integrity-scan's report and a listing of the quarantine
+- **Storage page** (`/storage`) only reads: storage-audit's file list (`storage-files.json.gz`, written by
+  the same job that only reads from the reads it already makes), integrity-scan's report and a listing of the quarantine
   folders. Its buttons are existing ones: Stage: Efficient (pending overlay.json only), **Delete this copy…** (the
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
-- **Undo an apply** (`/backups`, Changes to apply's second tab) is read-only apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
+- **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
 - **Support bundle**: a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
@@ -2250,7 +2250,7 @@ starting app said it, and the arr may have applied the write.
 - **`GET /img/<lib>/<id>.jpg`** serves only `state/posters/<lib>/<id>.jpg` for a library in the config and a
   digits-only id, a regular file (not a link) under that folder, at most 2 MiB, starting with JPEG, PNG or WebP bytes (served with that type). No
   path from the request, no other types, CSP `img-src 'self'` unchanged.
-- Read-only pages that need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
+- Pages that only read and need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
   Title page `/title?lib=&id=`, with `write_block` set, under the Explain lock; the library a Radarr/Sonarr in the
   config and the id a plain positive integer; it also caches posters), `arrtool.py wanted`, `arrtool.py now-playing`,
   and the `posters` and `backup-check` jobs. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only

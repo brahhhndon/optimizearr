@@ -1883,7 +1883,7 @@ _WHY_KEY_RX = re.compile(r"\b(?:sweep|decisions)\.[A-Za-z_][\w.]*(?: / [A-Za-z_]
 _WHY_LANE_RX = re.compile(r"\b(?:the|a|an) (x264|cf_score|cutoff|missing|language|hdr|badfile) lane\b")
 _WHY_KEY_WORDS = {"sweep.skip_keep": "the upgrade search's Keep setting",
                   "sweep.include_tags / exclude_tags": "tag rules for the upgrade search",
-                  "sweep.protected_libraries": "the read-only libraries the upgrade search may search",
+                  "sweep.protected_libraries": "the Read only libraries the upgrade search may search",
                   "decisions.sweep_min_tier": "the lowest rank it grabs"}
 
 

@@ -179,7 +179,7 @@ class PageBulk(H.Hub):
              "kind": "timeout", "error": "y"}]})
         rows = [i for i in svc.fix_items() if i["area"] == "decode"]
         self.assertEqual(len(rows), 2)
-        self.assertTrue(any("Lidarr is read-only here" in r["fix"] for r in rows))
+        self.assertTrue(any("Lidarr is only read here" in r["fix"] for r in rows))
         self.assertFalse(any(r.get("acts") for r in rows))
 
 

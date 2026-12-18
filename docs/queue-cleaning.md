@@ -127,7 +127,7 @@ That means something besides Optimizearr took it out of the queue: another queue
 - Each card says what the tool is, which warnings it can cause, what turning it off would change, and how to turn it
   off in that tool's own settings.
 - When no tool is recognized, a generic card says the same in general words.
-- It is read only and suggestion only. Optimizearr never changes another app's settings or logins.
+- It only reads and only suggests. Optimizearr never changes another app's settings or logins.
 - If the tool is yours on purpose, press **This is mine, stop telling me** on its card. **Show again** under
   *Hidden* brings it back.
 - To keep the other tool instead, turn Optimizearr's queue cleaning off on Settings → Schedule. Either way, one tool

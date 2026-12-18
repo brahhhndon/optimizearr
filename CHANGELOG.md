@@ -148,6 +148,9 @@ to an arr or a client, and nothing turns itself on.
   fact a line.
 - A bulk bar's buttons stay readable before a row is ticked, and a filter's selected segment is clearly marked.
 - Light theme: card edges stand out from the page.
+- "Read only" names one thing, a library's mode (written the same way everywhere, like "Report only"). A job, command,
+  page or key that doesn't write now says it only reads, its badge says "Only reads", and the viewer login is no
+  longer called read-only.
 - Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
 - Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
   24 h" differs, a line under it says why.

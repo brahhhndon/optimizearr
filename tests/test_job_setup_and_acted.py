@@ -62,7 +62,7 @@ class Jobs(unittest.TestCase):
             self.assertTrue(S.needs_setup({"rc": 2, "summary": summ}), summ)
 
     def test_hygiene_findings_are_findings(self):
-        j = {"rc": 1, "summary": "HYGIENE AUDIT: 11 finding(s). Read-only: no tag, list or title was changed.",
+        j = {"rc": 1, "summary": "HYGIENE AUDIT: 11 finding(s). It only reads: no tag, list or title was changed.",
              "fails": 0}
         self.assertEqual(S.job_pill("hygiene-audit", j)[0], "findings")
 

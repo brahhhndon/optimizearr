@@ -122,7 +122,7 @@ class ScheduleRows(unittest.TestCase):
                         ("removal-regret", "/queue#q-regret")):
             r = row(h, n)
             self.assertTrue(r, n)
-            self.assertIn("Reads only.", r)
+            self.assertIn("Only reads.", r)
             self.assertEqual(S.SCHEDULE_RESULTS_PAGE[n], href)
             self.assertEqual(r.count(f"href='{S._e(href)}'"), 1, n)
             self.assertNotIn("[[", r)

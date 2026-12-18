@@ -260,7 +260,7 @@ class Repair(unittest.TestCase):
         rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None, only=["radarr-archive"])
         self.assertEqual(rc, 0, out)
         self.assertIn("radarr-archive: 1 file(s)", out)
-        self.assertIn("protected (read-only): report only", out)
+        self.assertIn("protected (Read only): report only", out)
         self.assertEqual(self.disney.writes, [])
         self.assertEqual(self.file(91, self.disney)["quality"]["quality"], REMUX)
         # and the write itself is refused by the protected client, whatever calls it
@@ -323,7 +323,7 @@ class Repair(unittest.TestCase):
 
     def test_the_total_leaves_out_report_only_libraries(self):
         real = T.quality_repair_writable
-        T.quality_repair_writable = lambda m, n: (False, "protected (read-only): report only")
+        T.quality_repair_writable = lambda m, n: (False, "protected (Read only): report only")
         try:
             rc, out = self.run_cmd(T.cmd_repair_quality, apply=False, undo=None)
             self.assertIn("0 file(s) to fix (dry run: nothing was sent; add --apply); 1 more in report-only", out)
@@ -337,7 +337,7 @@ class Repair(unittest.TestCase):
         rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None)
         journal = out.split("journal: ")[1].split()[0]
         real = T.quality_repair_writable
-        T.quality_repair_writable = lambda m, n: (False, "protected (read-only): report only")
+        T.quality_repair_writable = lambda m, n: (False, "protected (Read only): report only")
         try:
             rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=journal)
         finally:

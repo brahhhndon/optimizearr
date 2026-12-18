@@ -54,7 +54,7 @@ class Table(unittest.TestCase):
             return
         self.assertIsInstance(jobs, tuple, f"{where} {key}")
         for n in jobs:
-            self.assertTrue(S.recheck_ok_job(n), f"{where} {key}: {n} is not a read-only check Run now allows")
+            self.assertTrue(S.recheck_ok_job(n), f"{where} {key}: {n} is not a check that only reads Run now allows")
         if not jobs:
             self.assertTrue(isinstance(why, str) and len(why) > 8, f"{where} {key}: no re-check needs a reason")
 
@@ -361,7 +361,7 @@ class RunAll(Base):
         self.assertGreater(c["checks"], 0)
         row = S.run_all_row(dict(c, old=2, minutes=6, new=[]))
         self.assertIn("Run all out of date (2)", row)
-        self.assertIn(f"Run all read-only checks ({c['checks']})", row)
+        self.assertIn(f"Run all checks ({c['checks']})", row)
         # E34: the time is an estimate, and the button's number is said in words
         self.assertIn("About 6 minutes in all. That is an estimate from their last runs.", row)
         self.assertIn(f"runs the {c['checks']} jobs that are on and only read", row)
@@ -475,7 +475,7 @@ class QueueView(Base):
         live = self.svc.run_queue_view()
         self.assertEqual(live[0]["job"], "plan")
         self.assertEqual(live[0]["pos"], 1)
-        self.assertEqual(live[1]["src"], "Run all read-only checks")
+        self.assertEqual(live[1]["src"], "Run all checks")
         rb = self.svc.run_batch_view()
         self.assertTrue(rb["pending"])
         self.assertTrue(all(r["state"] == "waiting" for r in rb["jobs"]))
@@ -493,7 +493,7 @@ class QueueView(Base):
         self.svc.queue.remove(first)
         self.svc.running = first
         self.svc.running_at = self.clock()
-        self.svc.running_src = "Run all read-only checks"
+        self.svc.running_src = "Run all checks"
         self.assertEqual(self.svc.run_queue_view()[0]["state"], "running")
         self.svc.running = None
         self.svc.jobs[first] = {"last": S.iso(self.clock()), "rc": 1, "summary": "boom", "duration": 3}

@@ -1675,11 +1675,11 @@ def top_answer(cs, pl, pd, fresh, card):
     if ap.get("running") or ap.get("queued"):
         return "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
     if pl.get("running") or pl.get("queued"):
-        return "run", f"Planning (read-only on Radarr and Sonarr): this page refreshes every {REFRESH_EVERY} s."
+        return "run", f"Planning (only reads Radarr and Sonarr): this page refreshes every {REFRESH_EVERY} s."
     if card:
         return None
     if fresh[0] == "none":
-        return "plain", "No plan yet: run plan to see what Optimizearr would change in Radarr and Sonarr (read-only)."
+        return "plain", "No plan yet: run plan to see what Optimizearr would change in Radarr and Sonarr (only reads)."
     if fresh[0] == "failed":
         return "warn", "The last plan failed: read what it printed under 2. Plan, then run it again."
     if (pd or {}).get("error"):
@@ -1816,7 +1816,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     if rows:
         ro = [str(x) for x in cs.get("read_only") or []]
         # two facts, two lines (1.0.9)
-        ro_line = (f"<p class=mut>{plural(len(ro), 'read-only library', 'read-only libraries')} "
+        ro_line = (f"<p class=mut>{plural(len(ro), 'Read only library', 'Read only libraries')} "
                    f"{'is' if len(ro) == 1 else 'are'} left out: <a href='#readonly'>why ↓</a></p>" if ro else "")
         out.append("<p class=mut>Each library's changes, line by line, are in <a href='#plan'>the Plan step</a>, with the "
                    f"<a href='#estimate'>Estimate</a>.</p>{ro_line}")
@@ -2050,7 +2050,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                                      "pri") + " <span class=mut>" + (
             "the last plan stopped on a missing key: once it is saved on <a href='/settings?tab=keys'>Settings → "
             "Keys</a>, run it again" if stopped else
-            "see what Optimizearr would set up in each managed library (read-only)") + "</span></div>")
+            "see what Optimizearr would set up in each managed library (only reads)") + "</span></div>")
     # forms: adding a change is part of step 1 (staging), inside its card, so the steps read 1 → 2 → 3
     tiers = choices.get("tiers") or []
     libs = choices.get("libraries") or {}
@@ -2124,7 +2124,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     out.append(line("st-done" if st1 == "st-past" else st1) + opening("plan", 2, st2, "Plan", sum2, "<!--nofold-->")
                + here("plan"))
     if busy:
-        out.append(job_running_html("Planning… (read-only on Radarr and Sonarr)", PLAN_STEPS, pl.get("started"),
+        out.append(job_running_html("Planning… (only reads Radarr and Sonarr)", PLAN_STEPS, pl.get("started"),
                                 not pl.get("running")))
     elif ap_busy:
         out.append("<p class=mut>Run plan waits for Apply to finish.</p>")
@@ -2133,7 +2133,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                                                                 (" for the staged changes" if len(cs["edits"]) > 1 else " for the staged change")
                                                                 if cs["edits"] else ""),
                              "pri" if fresh[0] in ("stale", "none") and not moved else "") +
-                   " <span class='mut bhint'>read-only: reads Radarr/Sonarr and writes a plan file</span>")
+                   " <span class='mut bhint'>reads Radarr/Sonarr, writes only a plan file</span>")
     if pl.get("at"):
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
@@ -2346,7 +2346,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
         f"<option{' selected' if n == instance else ''}>{_e(n)}</option>" for n in libs)
     out = [explain_switch(), "<section><form method=get action='/explain' class=lfl><label>Release name <input name=title size=60 maxlength=300 "
            f"value='{_e(title)}' required placeholder='{EXAMPLE_RELEASE}'></label><label>Library <select name=instance>{opts}</select></label>"
-           "<button>Explain</button></form><p class=mut>Asks Radarr/Sonarr how it reads the name (read-only) "
+           "<button>Explain</button></form><p class=mut>Asks Radarr/Sonarr how it reads the name (only reads) "
            "and compares it with what this tool's formats expect. To try titles or a regex of your own without asking "
            "an arr, use the <a href='/explain?sandbox=1'>sandbox</a>.</p></section>"]
     several = ("<section><h2>Several at once</h2><form method=get action='/explain'><label>Release names, one per line "
@@ -2445,7 +2445,7 @@ def sandbox_form(titles="", regex="", instance=None, libs=(), arr=False):
             f"</textarea></label><label>Your own regex (optional, up to {REGEX_MAX} characters, case-insensitive)<br>"
             f"<input name=regex size=70 maxlength={REGEX_MAX} value='{_e(regex)}' placeholder='e.g. \\bSEV\\b'></label>"
             f"<label>Library <select name=instance>{opts}</select></label><label><input type=checkbox name=arr value=1"
-            f"{' checked' if arr else ''}> also check with Radarr/Sonarr (their own parser, read-only)</label>"
+            f"{' checked' if arr else ''}> also check with Radarr/Sonarr (their own parser; it only reads)</label>"
             "<button>Test</button></form><p class=mut>Uses this tool's ranks and formats with your config, as the "
             "plan would build them; no arr is asked unless you tick the box. Your regex runs in Python with a "
             f"{REGEX_TIMEOUT}-second limit; Radarr and Sonarr use .NET regexes, which agree on almost every pattern "
@@ -3304,7 +3304,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     read_client = bool((rep.get("qbit") or {}).get("configured")) or any(
         isinstance(r.get("qb"), dict) and r["qb"] for r in rep["rows"])
     no_client = ("No download client is set up here now. The rows below are from a check that still read one; the "
-                 "next check reads only Radarr/Sonarr's queues, so stalled torrents, cross-seeds and SABnzbd's own "
+                 "next check only reads Radarr/Sonarr's queues, so stalled torrents, cross-seeds and SABnzbd's own "
                  "state won't show." if read_client else
                  "No download client is set up here. The queue and each download's state come from Radarr/Sonarr, "
                  "but stalled torrents, cross-seeds and SABnzbd's own state can't be read.")

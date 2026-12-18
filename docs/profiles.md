@@ -77,7 +77,7 @@ here) before you paste this, or the config won't load.
 - `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
   managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
   `PROFILE` line (`Upgrades Allowed: off -> on`): a scored profile with upgrades off never upgrades, and the
-  upgrade search skips its titles. Keep copies stay off; add-on and read-only libraries are never changed.
+  upgrade search skips its titles. Keep copies stay off; add-on and Read only libraries are never changed.
   Set `upgrade_allowed: false` to keep a profile's upgrades off; your value wins.
 - `language` (Radarr only; Sonarr 4+ profiles have none): `"Any"`, `"Original"` or `{"id": N, "name": "..."}` with
   the id from `/api/v3/language`. Not together with `features.profile_language_any`.

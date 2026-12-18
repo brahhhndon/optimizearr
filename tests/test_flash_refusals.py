@@ -30,7 +30,7 @@ RAW = (
     "radarr is protected: add the title in the arr itself",
     "STOP: kids is protected without \"rename\": true: its files are not renamed from here",
     "STOP: kids is protected: its files are not replaced from here (delete the file in the arr). Nothing was deleted",
-    "STOP: relabel-files: kids is protected (read-only): its files' groups are never changed here",
+    "STOP: relabel-files: kids is protected (Read only): its files' groups are never changed here",
     "STOP: BLOCKED: POST /command on radarr: Radarr 7.0.1 is newer than this tool was tested on (Radarr 6); it writes "
     "nothing there until decisions.allow_untested_arr_versions lists \"radarr 7\"",
     "STOP: BLOCKED: POST /command on protected instance radarr (no code path may write here)",
@@ -131,7 +131,7 @@ class StopWords(unittest.TestCase):
                            ("kids is protected: add the title in the arr itself", "add titles"),
                            ("kids is protected without \"rename\": true: its files are not renamed from here",
                             "rename"),
-                           ("relabel-files: kids is protected (read-only): its files' groups are never changed here",
+                           ("relabel-files: kids is protected (Read only): its files' groups are never changed here",
                             "relabel")):
             w = S.stop_line_words(line)
             self.assertTrue(w.startswith("kids is a Read only library"), w)

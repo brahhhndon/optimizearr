@@ -399,7 +399,7 @@ class OtherArrs(unittest.TestCase):
         r = out["readarr"]
         self.assertTrue(r["read_only"])
         self.assertEqual(r["version"], "1.2.3")
-        self.assertIn("read-only", r["writes"])
+        self.assertIn("only read", r["writes"])
         checks = {f["check"] for f in r["findings"]}
         self.assertTrue({"recycle-bin", "hardlinks", "naming"} <= checks, checks)
         self.assertEqual(r["settings"]["naming"]["standardBookFormat"], "{Book Title}")
@@ -421,7 +421,7 @@ class OtherArrs(unittest.TestCase):
     def test_version_gate_refuses_writes_whatever_the_list_says(self):
         self.model.c.setdefault("decisions", {})["allow_untested_arr_versions"] = ["readarr 1", "whisparr 2"]
         for app, ver in (("readarr", "0.4.0"), ("readarr", "1.0"), ("whisparr", "2.0.0")):
-            self.assertIn("read-only", T.version_gate(self.model, app, ver)[0])
+            self.assertIn("only read", T.version_gate(self.model, app, ver)[0])
         self.assertIsNone(T.version_gate(self.model, "lidarr", "3.1.6")[0])
 
     def test_config_accepts_the_new_names_only(self):
@@ -452,7 +452,7 @@ class OtherArrs(unittest.TestCase):
                                                     "settings": {"naming": {"renameBooks": False},
                                                                  "mediamanagement": {"recycleBin": ""}}}}}
         html = S.render_fleet(S.clean_report("fleet", rep))
-        self.assertIn("Read only: never written", html)
+        self.assertIn("Only reads: never written", html)
         self.assertIn("Lidarr, Readarr and Whisparr", html)
         self.assertIn("renameBooks", html)
 

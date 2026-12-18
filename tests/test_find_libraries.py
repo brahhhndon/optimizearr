@@ -171,7 +171,7 @@ class AddMany(unittest.TestCase):
              "add_app~binhex-sonarr-bravo": "sonarr"}                       # not ticked: not added
         mutate, what = S.config_mutation(f, c)
         self.assertIn("binhex-radarr4k (radarr)", what)
-        self.assertIn("read only", what)
+        self.assertIn("Read only", what)
         mutate(c)
         for n, app in (("binhex-radarr4k", "radarr"), ("binhex-sonarr-kids", "sonarr")):
             i = c["instances"][n]

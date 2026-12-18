@@ -163,14 +163,14 @@ class JobCell(unittest.TestCase):
     def test_badges_and_one_line(self):
         h = html()
         self.assertEqual(h.count("Changes things</span>"), 2)             # queue-clean, and sweep (off)
-        self.assertIn(">Reads only</span>", h)
-        self.assertNotIn("Reads only. ", h)
-        self.assertNotIn("<div class=mut>Reads only. ", h)
+        self.assertIn(">Only reads</span>", h)
+        self.assertNotIn("Only reads. ", h)
+        self.assertNotIn("<div class=mut>Only reads. ", h)
 
     def test_first_line_is_short_and_full_text_kept(self):
-        short, cut = S.tasks_first_line("Reads only. " + "word " * 40)
+        short, cut = S.tasks_first_line("Only reads. " + "word " * 40)
         self.assertTrue(short.endswith("…") and len(short) <= 92 and cut)
-        self.assertEqual(S.tasks_first_line("Reads only. Counts every title that was seen again. Then more.")[0], "Counts every title that was seen again.")
+        self.assertEqual(S.tasks_first_line("Only reads. Counts every title that was seen again. Then more.")[0], "Counts every title that was seen again.")
         h = S.task_name_html("verify", "")
         self.assertIn("<details class=jmore>", h)
 

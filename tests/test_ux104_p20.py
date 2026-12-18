@@ -198,7 +198,7 @@ class PlexPage(unittest.TestCase):
         self.assertIn("the weekly Plex check", h)
         # H6: the check's sentence says "Reads only" itself: the cadence alone after it
         self.assertIn("&nbsp;·&nbsp;weekly</div>", h)
-        self.assertNotIn("reads only</div>", h)
+        self.assertNotIn("only reads</div>", h)
         self.assertIn("the daily Plex check", S.plex_lead({}, self.jobs(True, False, cadence="daily")))
         self.assertEqual(S.job_cadence({"weekday": "sun", "at": "06:45"}), "weekly")
         self.assertEqual(S.job_cadence({"at": "05:10"}), "daily")

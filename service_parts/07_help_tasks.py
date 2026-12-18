@@ -174,7 +174,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
 
 
 # review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
-WHATIF_READ_ONLY = "<p class=mut>Read only: nothing is changed.</p>"
+WHATIF_READ_ONLY = "<p class=mut>It only reads: nothing is changed.</p>"
 # B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): radarr: 0 files would score up and 4 down (of 12).</p>")
@@ -1136,7 +1136,7 @@ def tasks_tally_lines(on, counts):
 def tasks_first_line(line):
     """a job's sentence as one short line on Tasks: the lead-in "Reads only." dropped (its badge says it), the first
     sentence, held to about 90 characters -> (the line, whether words were left out of it)"""
-    t = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
+    t = re.sub(r"^Only reads\.\s+", "", str(line or "").strip())
     first = job_line_split(t)[0] or t
     if len(first) > 90:
         return first[:90].rsplit(" ", 1)[0].rstrip(",;:- ") + "…", True
@@ -1178,9 +1178,9 @@ def job_badge_html(n, j=None):
     if w is True:
         return " <span class='pill p-warn jbadge'>Changes things</span>"
     if w is False:
-        return (f" <span class='pill p-mut jbadge'>Reads only ({_e(j.get('writes_off') or 'its writing switch is off')})"
+        return (f" <span class='pill p-mut jbadge'>Only reads ({_e(j.get('writes_off') or 'its writing switch is off')})"
                 "</span>")
-    return " <span class='pill p-mut jbadge'>Reads only</span>"
+    return " <span class='pill p-mut jbadge'>Only reads</span>"
 
 
 def task_name_html(n, jlog="", j=None):
@@ -1193,7 +1193,7 @@ def task_name_html(n, jlog="", j=None):
     # the badge says it: the sentence's own "Reads only." or "Changes things:" lead-in goes
     line = re.sub(r"^Changes things:\s+(.)", lambda m: m.group(1).upper(), str(line or "").strip())
     short, cut = tasks_first_line(line)
-    full = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
+    full = re.sub(r"^Only reads\.\s+", "", str(line or "").strip())
     desc = ""
     more = (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}</div></details>"
             if short and cut and full else "")
@@ -1288,7 +1288,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
     legend = ["Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
-              "Run all read-only checks runs only the jobs that are on and only read, so its number is smaller.",
+              "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
               "Findings: the report found something to look at. The job itself worked."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
@@ -2876,7 +2876,7 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
     libs, total, n, with_ = [], 0, 0, 0
     for lib, v in sorted(a["libraries"].items(), key=lambda kv: (kv[1]["protected"], -(kv[1]["misscored"] or 0))):
         if v["protected"]:
-            libs.append(f"<li>{_e(lib)} <span class=mut>(read only: not checked)</span></li>")
+            libs.append(f"<li>{_e(lib)} <span class=mut>(Read only: not checked)</span></li>")
             continue
         if unchecked.get(lib) == "not_audited":
             # Mis-scored files says "Not checked (not in the last audit)": the same words here, not "none mis-scored"
@@ -2899,7 +2899,7 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
         skipped = len(libs) - n
         found = ("<span class=ok>0 mis-scored</span> in "
                  + (f"all {n:,} libraries" if n > 1 else "the library") + " it checked"
-                 + (f"; {skipped:,} not checked (read only or not in the last audit)" if skipped else ""))
+                 + (f"; {skipped:,} not checked (Read only or not in the last audit)" if skipped else ""))
         lst = f"<details class=hfold><summary>The libraries</summary>{lst}</details>"
     elif n and with_ < len(libs):
         # F25 (1.0.8): the libraries with mis-scored files are listed; the ones with none, and the ones not checked,

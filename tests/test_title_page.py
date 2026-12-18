@@ -437,7 +437,7 @@ class Profiles(Base):
         with self.assertRaises(ValueError) as cm:
             self.svc.stage(S.profile_form_edit({"section": "quality", "instance": "radarr-4k", "profile": "2160p",
                                                 "upgrade_allowed": "off"}))
-        self.assertIn("read only", str(cm.exception))
+        self.assertIn("Read only", str(cm.exception))
         bad = [{"section": "release", "instance": "radarr", "name": "x", "enabled": "on"},          # Sonarr only
                {"section": "quality", "instance": "radarr", "profile": "1080p", "cutoff": "Remux-1080p",
                 "qualities": "Bluray-1080p"},                                     # cutoff not an allowed entry

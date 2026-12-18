@@ -194,7 +194,7 @@ class NamingFix(unittest.TestCase):
         self.assertIn("<section class='step st-done'>", h)
         self.assertIn("<section class='step st-now'><h2><span class=stn aria-hidden=true>2</span>Set the naming format", h)
         self.assertIn("st-later", h)
-        self.assertNotIn("1. Preview the renames (reads only)", h)            # the intro no longer lists the steps
+        self.assertNotIn("1. Preview the renames (only reads)", h)            # the intro no longer lists the steps
 
     def test_format_set_is_shown_as_done(self):
         h = S.render_naming(naming(run={"kind": "rename-format", "rc": 0, "at": "2026-12-04T11:00:00"}))

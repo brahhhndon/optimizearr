@@ -574,7 +574,7 @@ def wizard_word_items(draft, cfg, noted=False):
     for f in wizard_forms(draft, cfg):
         s = f["section"]
         if s == "instance_add":
-            add("lib", f"Add the {f['new_app'].capitalize()} library {f['new_name']}, read only to start"
+            add("lib", f"Add the {f['new_app'].capitalize()} library {f['new_name']}, Read only to start"
                        + (f", at {f['new_url']} (its key goes in {f['new_key_env']}, saved on Settings → Keys)"
                           if f.get("new_url") else "") + ".")
         elif s == "general":
@@ -641,7 +641,7 @@ def wizard_word_items(draft, cfg, noted=False):
                 f"{', '.join(serves[k]) if serves[k] else 'no library yet'})" for k, u in enumerate(urls))
                 + ". Keys go on Settings → Keys.", {"block": f["block"], "urls": urls, "serves": serves})
         elif s == "job_on":
-            add("report", f"Turn on the {job_label(f['job'])[0]} report (reads only).", job_label(f["job"])[0])
+            add("report", f"Turn on the {job_label(f['job'])[0]} report (only reads).", job_label(f["job"])[0])
     if wizard_notes_no_trackers(draft, noted):
         add("tracker", "No private trackers (noted for Setup; nothing in the config changes).")
     if draft.get("files") == "keep" and out:
@@ -847,7 +847,7 @@ def wizard_groups_html(g):
                            "on <a href='/settings?tab=keys'>Settings → Keys</a> after Save.</p>")
         out.append("".join(f"<p>{_e(t)}</p>" for t in g["trackers"]))
     if g["reports"]:
-        out.append("<h3 class=igrp>Reports turned on (all read only)</h3><p>" + _e(", ".join(g["reports"])) + "</p>")
+        out.append("<h3 class=igrp>Reports turned on (all only read)</h3><p>" + _e(", ".join(g["reports"])) + "</p>")
     if g["other"]:
         out.append("<h3 class=igrp>Other</h3>" + "".join(f"<p class=mut>{_e(t)}</p>" for t in g["other"]))
     if g.get("stay"):
@@ -881,7 +881,7 @@ def wizard_groups_summary(g):
                                "; its key isn't sent there until it is saved for it") + ")")
     out += g["trackers"]
     if g["reports"]:
-        out.append(f"Turns on {plural(len(g['reports']), 'read-only report')}: " + ", ".join(g["reports"]))
+        out.append(f"Turns on {plural(len(g['reports']), 'report')} that only {'reads' if len(g['reports']) == 1 else 'read'}: " + ", ".join(g["reports"]))
     return out
 
 
@@ -938,7 +938,7 @@ def _wiz_found_libs(found, cfg):
             # Prowlarr, Lidarr, Readarr: never a library here; said why, as the other rows are
             ok, why = False, f"{APP_NAMES.get(r.get('app'), str(r.get('app') or 'this app'))}: not a library " \
                 + ("(connected on step 5)" if r.get("app") == "prowlarr" else
-                   f"({FOUND_OTHER.get(r.get('app'), 'read only')})")
+                   f"({FOUND_OTHER.get(r.get('app'), 'only read')})")
         out.append((r, ok, why))
     return out
 
@@ -1553,7 +1553,7 @@ def _wiz_libraries(draft, ctx):
                 note = f"<div class=mut>{_e(why)}</div>"
             body.append(f"<tr><td>{tick}</td><td>{_e(n)}{note}</td><td>{_e(r.get('app') or '?')}</td>"
                         f"<td>{_e(r.get('version') or '')}</td><td>{key}</td></tr>")
-        body.append("</table><p class=help>Added libraries start read only; the next step says which ones to "
+        body.append("</table><p class=help>Added libraries start Read only; the next step says which ones to "
                     "manage.</p>")
     elif not found:
         body.append("<p class=mut>Press Find libraries to see what this server has.</p>")
@@ -2710,7 +2710,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                 if isinstance(x, dict) and x.get("cause"):
                     causes[x["cause"]] += 1
         # the audit skips Read only libraries, so a count over none of them is "not checked", never a 0
-        ro_p = ("<p class=mut>" + (f"Not checked: {_e(', '.join(ro[:10]))} (read-only). " if scored else "")
+        ro_p = ("<p class=mut>" + (f"Not checked: {_e(', '.join(ro[:10]))} (Read only). " if scored else "")
                 + RO_NOT_SCORED_HTML + "</p>") if ro else ""
         if scored and all(n in unscored for n in scored) and not mis:
             # a 0 over profiles that carry no scores at all is no all-clear: nothing can score wrong yet

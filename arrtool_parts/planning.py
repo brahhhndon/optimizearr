@@ -278,7 +278,7 @@ def profile_conf_errors(inst, cfg):
     keys = [k for k in ("quality_profiles", "delay_profiles", "release_profiles", "quality_sizes")
             if cfg.get(k) is not None]
     if keys and cfg.get("mode") == "protect":
-        errs.append(f"instance {inst} is protected (read-only): {', '.join(keys)} would never be written; remove "
+        errs.append(f"instance {inst} is protected (Read only): {', '.join(keys)} would never be written; remove "
                     "them or change the mode")
     qp = cfg.get("quality_profiles")
     if qp is not None:

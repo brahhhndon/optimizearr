@@ -426,7 +426,7 @@ HOG_EXPORT_COLS = (("library", "lib"), ("title", "title"), ("year", "year"), ("s
 def _storage_hogs(d, q):
     sf = d.get("files")
     if not sf:
-        return empty_state("No file list yet", "The Storage check (read-only, weekly) lists every library file with its "
+        return empty_state("No file list yet", "The Storage check (only reads, weekly) lists every library file with its "
                            "size, codec and run time; this page sorts them.", "storage-audit", "/storage?view=hogs",
                            d.get("setup") or "")
     libs, ov = d.get("libs") or {}, d.get("ov") or {}
@@ -452,10 +452,10 @@ def _storage_hogs(d, q):
         count_words_ = plural(len(rows), unit)
     ro_note = ""
     if hidden:
-        ro_note = (f"; {plural(hidden, 'file')} in read-only libraries hidden: "
+        ro_note = (f"; {plural(hidden, 'file')} in Read only libraries hidden: "
                    f"<a href='{_e(page_url('/storage', **dict(keep, ro='1')))}'>show them</a>")
     elif ro and storage_read_only(libs):
-        ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide read-only libraries</a>"
+        ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
     out = [storage_hogs_summary(sf["files"], libs),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
@@ -595,13 +595,13 @@ def storage_hogs_summary(files, libs=None):
         rest = x264 - mine
         if mine and rest:
             shrink = (f"; {_e(size_text(x264))} of it is x264: the upgrade search shrinks {_e(size_text(mine))} of "
-                      f"that over time, and {_e(size_text(rest))} is in libraries it doesn't search (read-only or "
+                      f"that over time, and {_e(size_text(rest))} is in libraries it doesn't search (Read only or "
                       "not Managed)")
         elif mine:
             shrink = f"; {_e(size_text(x264))} of it is x264, which the upgrade search shrinks over time"
         else:
             shrink = (f"; {_e(size_text(x264))} of it is x264, in libraries the upgrade search doesn't search "
-                      "(read-only or not Managed)")
+                      "(Read only or not Managed)")
     # Trends counts only the files the audit scored, so a Read only library's files are in this count and not there
     ro_n = sum(1 for r in rs if libs and (libs.get(r.get("lib")) or {}).get("mode") == "protect")
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
@@ -642,7 +642,7 @@ def hog_why_words(w):
     """a Space hogs row's few words for why it has no button (hog_no_action) as the end of a sentence about its
     library -> (for one library, for several): "radarr-4k is a read-only library", "2 libraries are read-only"."""
     w = str(w or "")
-    fixed = {"read-only library": ("is a read-only library", "are read-only"),
+    fixed = {"Read only library": ("is a Read only library", "are Read only"),
              "not in this tool's config": ("is not in this tool's config", "are not in this tool's config"),
              "the audit has no arr id for it": ("has files the storage report has no arr id for",
                                                 "have files the storage report has no arr id for"),
@@ -675,7 +675,7 @@ def hog_no_action(r, libs, ov, replaced=None):
     if n not in (libs or {}):
         return "not in this tool's config"
     if (libs.get(n) or {}).get("mode") == "protect":
-        return "read-only library"
+        return "Read only library"
     if _int(r.get("item")) <= 0:
         return "the audit has no arr id for it"
     adv = variant_unavailable(n, "Efficient", libs, ov)
@@ -700,7 +700,7 @@ def variant_unavailable(n, want, libs, ov):
     mode = inst.get("mode")
     if mode == "protect":
         return (f"{n} is Read only, so nothing is staged for it: Keep and Efficient are for Managed libraries.",
-                "", "", "read-only library")
+                "", "", "Read only library")
     if library_is_4k(n, inst):
         return (f"{n} is a 4K library: it gets no Efficient or Keep copy, so there is nothing to stage here.",
                 "", "", "4K library: no Keep or Efficient copy")
@@ -879,7 +879,7 @@ def _counted(vals):
 def _storage_copies(d, q):
     sf = d.get("files")
     if not sf:
-        return empty_state("No file list yet", "The Storage check (read-only, weekly) lists every library file; this view "
+        return empty_state("No file list yet", "The Storage check (only reads, weekly) lists every library file; this view "
                            "puts the copies of a title kept in more than one library side by side.", "storage-audit",
                            "/storage?view=copies")
     libs = d.get("libs") or {}
@@ -1189,7 +1189,7 @@ def _storage_quarantine(d, q):
 def _storage_integrity(d, q):
     rep = d.get("integrity")
     if not rep:
-        return empty_state("No integrity scan yet", "Checks every video file once for damage (read-only; it opens each "
+        return empty_state("No integrity scan yet", "Checks every video file once for damage (it only reads; it opens each "
                            "file with ffprobe, a video checker, and remembers it). This view shows how much it has checked.",
                            "integrity-scan", "/storage?view=integrity")
     out = [f"<p class=mut>Last run {when_text(rep.get('at'))}. Each run checks a set number of files it hasn't "

@@ -223,7 +223,7 @@ class StatusPage(C.ServiceBase):
         self.assertIn("<nav aria-label=Main>", html)
         self.assertIn("<title>Status · Optimizearr</title>", html)
         self.assertIn("Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … asks first</a>", html)   # footer
-        self.assertNotIn("Read-only towards", html)                             # outdated since Apply (audit #3)
+        self.assertNotIn("Read only towards", html)                             # outdated since Apply (audit #3)
         self.assertEqual(html.count(S.access_note()), 1)
         assert_scripts_ok(self, html)
 
