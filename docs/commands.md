@@ -38,7 +38,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `plan` | Every change the config would make, as a plan file | Reads | Changes to apply → **Run plan** |
 | `apply PLAN` | Writes exactly that plan, backed up first | Writes formats, profiles, naming | Changes to apply → **Apply…** |
 | `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
-| `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in the arrs |
+| `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
 | `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
 | `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Arr backup check |

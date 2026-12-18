@@ -195,7 +195,7 @@ class OldDecisionAndAreaLinks(C.ServiceBase):
         row = re.search(r"<div class=sidx role=navigation aria-label='Problems: sections'>(.*?)</div>", html, re.S)
         self.assertIsNotNone(row, "no pill row of the areas")
         pills = re.findall(r"<a class='sp[^']*' href='([^']*)'>([^<]*)", row.group(1))
-        self.assertEqual([t for _, t in pills], ["Broken now ", "Edits in the arrs ", "Audio language ", "Top ↑"])
+        self.assertEqual([t for _, t in pills], ["Broken now ", "Edits in Radarr or Sonarr ", "Audio language ", "Top ↑"])
         self.assertTrue(all(h.startswith(("/fix?tab=problems", "#top")) for h, _ in pills))
         for _, t in pills:
             self.assertNotIn("\n", t)

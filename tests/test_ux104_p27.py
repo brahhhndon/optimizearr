@@ -119,7 +119,7 @@ class AppNotSetUp(unittest.TestCase):
         # the row says "Not running", so its fold's summary does too: not "waiting"
         h = sched({"media-check": {}, "sub-audit": {}, "audit": {}}, blocks={})
         self.assertNotIn("waiting for an app", h)
-        self.assertRegex(words(h), r"\d+ of \d+ ticked, none running \(app not set up\)|"
+        self.assertRegex(words(h), r"\d+ of \d+ ticked: none run until the app is set up|"
                                    r"\d+ running, \d+ not running \(app not set up\)")
 
     def test_a_torrent_writer_without_a_client_points_to_finishing_its_block(self):

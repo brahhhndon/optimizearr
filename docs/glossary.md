@@ -12,7 +12,7 @@ Every write this tool makes is logged with what was there before, so it can be u
 
 ## Apps
 
-Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In logs and the config file, the Apps check is called fleet.
+Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings.
 
 ## Arr (the arrs)
 
@@ -62,7 +62,7 @@ An arr setting that holds a new release back for a while (minutes or hours) so a
 
 A community database of custom formats and quality profiles, like TRaSH's. This tool reads it (Templates, Tasks and logs: Dictionarry compare) and never copies anything in without you staging it.
 
-## Edits in the arrs
+## Edits in Radarr or Sonarr
 
 A format, score or profile was edited in the arr since the last apply. The next plan shows how to put it back, or you keep the edit. In logs and the config file: drift.
 
@@ -184,7 +184,7 @@ A torrent the indexer reports with no seeders will likely stall, so its row is d
 
 ## Organize
 
-Ranks → Organize: one library's whole ladder by score (this version's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
+Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
 
 ## Overlay
 

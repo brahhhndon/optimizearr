@@ -992,7 +992,7 @@ def conversion_html(cv):
     return ("<section id=convert class=warn><h2>Your rank moves are in an old full copy</h2><p><code>/config/tiers.json"
             "</code> replaces this version's rank data whole, so tier, regex and score fixes in newer versions don't "
             f"reach you. Converting keeps only your moves ({plural(cv.get('moves') or 0, 'group')}) in "
-            "<code>/config/rank-moves.json</code>, on top of this version's ranks. It is staged like any change: you "
+            "<code>/config/rank-moves.json</code>, on top of this tool's ranks. It is staged like any change: you "
             "read each move in step 1, Run plan, then Apply. Nothing is dropped: the copy stays in use until you Apply, "
             "then it is kept in state/config-backups.</p>" + conversion_note_html(cv)
             + "<div class=pline>" + post_form(CONVERT_POST, {}, "Stage the conversion", "pri") + "</div></section>")
@@ -1061,7 +1061,7 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                        f"{' (not used)' if r.get('unused') else ''}</td>"
                        f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
                        f"<td class=act>{act}</td></tr>")
-        out.append("</table><p class=mut>Only your moves are saved; every other group follows this version's ranks, "
+        out.append("</table><p class=mut>Only your moves are saved; every other group follows this tool's ranks, "
                    "so rank fixes in a new version still reach you. A move goes through Changes like any change." +
                    (" A move for one library only is laid on after the moves for every library, so it wins in that "
                     "library; every other library keeps its ranks." if per_lib else "") + "</p>")
@@ -1147,7 +1147,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         # own short label, the profile(s) it stands for on hover
         return f" data-k='{_e(v)}'" + (f" title='{_e(v + ': ' + ', '.join(names))}'" if names else "")
     # M26 (1.0.6): what the bar under each rank means, its colors named once
-    legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard; 0 means no points there. "
+    legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard. A bold 0 means no points there. "
               "The bar under a rank: its Standard score against the top one. Its color: "
               "<span class=nw><i class=lt-t1></i><i class=lt-t3></i><i class=lt-t6></i> x265, best to lower</span> · "
               "<span class=nw><i class=lt-x1></i><i class=lt-x3></i> x264</span> · "
@@ -1229,9 +1229,11 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                            (["“= 7”: the same score as rank 7. The arr treats ranks with the same score as equal: it "
                              "won't replace a file of one with a release of the other."] if ties else []) +
                            (["A bold score in a variant's column differs from Standard's: that variant scores this "
-                             "rank differently (a bold 0 means it gives no points for it)."] if vs else []) +
-                           (["Explain parses a sample release with your arr; “no sample” where the tool has none "
-                             "for that format."] if explain else [])) + ladder_other_variants(d, others, notes)
+                             "rank differently.", "A bold 0 means that variant gives no points for this rank."]
+                            if vs else []) +
+                           (["Explain parses a sample release with Radarr/Sonarr.",
+                             "“No sample” means the tool has no example release name for that format."]
+                            if explain else [])) + ladder_other_variants(d, others, notes)
                + "</section>" + ranks)
     return page("Rank ladder", "".join(out), current="/tiers")
 
@@ -1302,7 +1304,7 @@ def profile_lang_words(lb, p):
     now = str(p.get("language"))
     if not profile_tool_sets(lb, p)["language"]:
         return now
-    return now + (" (Apply keeps it Any)" if now == "Any" else "; Apply sets Any")
+    return now + (" (Apply keeps it Any)" if now == "Any" else " → Any on Apply")
 
 
 def tool_sets_cell(lb, p):
@@ -1844,13 +1846,21 @@ def profile_resolution_html(lb, qps):
         for s_ in re.split(r"(?<=\.) (?=[A-Z])", w[:1].upper() + w[1:] + "."):
             head, sep, tail = s_.partition(" decides: ")
             out += [head + " decides:", tail[:1].upper() + tail[1:]] if sep else [s_]
-        return ln_html(_e(x) for x in out)
-    return "".join(f"<div class=pres><b class='warn ln'>One rank for several resolutions:</b>{lines(w)}"
+        return out
+
+    def shown(w):
+        # round 4 (D4): what it does and what it leads to, then the last line; the how-to steps between fold away
+        out = lines(w)
+        if len(out) < 4:
+            return ln_html(_e(x) for x in out)
+        return (ln_html(_e(x) for x in out[:2]) + "<details class='hmore flat'><summary>How to prefer one</summary>"
+                + ln_html(_e(x) for x in out[2:-1]) + "</details>" + ln_html(_e(x) for x in out[-1:]))
+    return "".join(f"<div class=pres><b class='warn ln'>One rank for several resolutions:</b>{shown(w)}"
                    f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#how-resolution-is-ranked' target=_blank "
                    "rel='noopener noreferrer'>How resolution is ranked ↗</a></div>" for w in ws[:6])
 
 
-OWN_ROOM_FROM = {"config": "your config", "arr": "only in the arr"}
+OWN_ROOM_FROM = {"config": "your config", "arr": "only in Radarr/Sonarr"}
 
 
 def pts(n):
@@ -1866,20 +1876,22 @@ def own_room_html(r):
         return ""
     room, left = r["room"], _int(r.get("left"))
     fs = [f for f in r.get("formats") or [] if isinstance(f, dict) and f.get("name")]
-    lines = [f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
-             "<b>Room for your own formats:</b> none. A positive score doesn't fit here."]
+    # round 4 (D4): past the room the verdict is the first line, then the facts under it, one a line
+    lines = [f"<b>Your own formats use {_e(pts(_int(r.get('used'))))}: <span class='pill p-warn'>{_e(pts(-left))} "
+             "over</span> the room.</b>"] if left < 0 and fs else []
+    lines.append(f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
+                 "<b>Room for your own formats:</b> none. A positive score doesn't fit here.")
     if fs:
         lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
-        lines.append(f"Left: {_e(pts(left))}." if left >= 0 else
-                     f"Left: none. <span class='pill p-warn'>{_e(pts(-left))} over</span>")
+        lines.append(f"Left: {_e(pts(left))}." if left >= 0 else "Left: none.")
     else:
         lines.append("None of your own formats adds points here.")
     if left < 0:
         lines.append("A release your formats match could rank above one from a better rank.")
-        lines.append("Lower their scores, or stop scoring the ones only in the arr on "
+        lines.append("Lower their scores, or stop scoring the ones only in Radarr/Sonarr on "
                      "<a href='/changes#formats'>Changes</a>.")
     if not r.get("plan"):
-        lines.append("<span class=mut>Formats only in the arr are counted once a plan has read them.</span>")
+        lines.append("<span class=mut>Formats only in Radarr/Sonarr are counted once a plan has read them.</span>")
     # one fact a list item: as a <p> with <br>s it read as one block of text (the layout check's wall)
     out = "<div><ul class='alist oroom'>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
     # review 2 (19): one fold for the room (what it is, then the formats that use it), not two
@@ -1900,7 +1912,7 @@ def render_profiles(d, note="", err=""):
     what instances.json asks for, and the forms that stage an override into the pending instances.json"""
     out = [flash_html(note, err)]
     if d.get("at"):
-        out.append(f"<p class=mut>Read from the arrs {when_text(d['at'])} by the Apps check · Check again (above) "
+        out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
                    "reads them again.</p>")
     out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at")))
     if not d.get("libraries"):

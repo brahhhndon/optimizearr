@@ -409,7 +409,7 @@ class ReviewFixes(unittest.TestCase):
             # the lead only points to it
             self.assertNotIn("is picked yet", lead)
             self.assertNotIn("settings?tab=schedule", lead)
-            self.assertIn(f"how to turn it on is under {sv} date fix, below", lead)
+            self.assertIn(f"How to turn it on is under {sv} date fix, below", lead)
             card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
             self.assertIn(f"open={kind}#int-{kind}'>Settings → Integrations → {sv}</a>", card)
             # the library step comes before the Schedule step

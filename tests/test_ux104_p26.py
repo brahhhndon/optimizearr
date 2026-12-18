@@ -189,7 +189,7 @@ class ProblemsAndDecide(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_status_toolbar(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits<span class=tbl> in the arrs</span></span>", tb)   # phone: the short label
+        self.assertIn(">Check for edits<span class=tbl> in Radarr or Sonarr</span></span>", tb)   # phone: the short label
         self.assertNotIn("href='/fix'", tb)
         self.assertIn("<i></i>", tb)                       # jobs, then a divider, then links
         self.assertLess(tb.index("<i></i>"), tb.index("Last night"))

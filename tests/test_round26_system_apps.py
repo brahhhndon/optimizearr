@@ -1,5 +1,5 @@
 """Round 26, Batch I: System and apps (Apps, Indexers, Tasks and logs, About and support, Help, Undo an apply, the
-weekly report). The phone matrix cards, the Retest and Try it last confirms, the findings' fix lines, the state
+weekly report). The phone matrix cards, the Retest and Lower its priority confirms, the findings' fix lines, the state
 pills, the lone-library matrix, coverage for a library that couldn't be read, Lidarr's settings in words, download
 client versions and activity, the Tasks words, the Logs list and the backups headings."""
 import os
@@ -58,7 +58,7 @@ class FixConfirms(unittest.TestCase):
         self.assertIn("not only the one that failed", h)
 
     def test_priority_words(self):
-        self.assertEqual(S.FIX_CONFIRM_LABEL["indexer-priority"], "Try it last")
+        self.assertEqual(S.FIX_CONFIRM_LABEL["indexer-priority"], "Lower its priority")
         self.assertEqual(S.FIX_HEADINGS["indexer-priority"][0].format(name="X"),
                          "Try X last in Prowlarr (priority 50, the lowest)?")
 

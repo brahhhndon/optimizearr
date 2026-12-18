@@ -399,8 +399,9 @@ class Words(unittest.TestCase):
     """1.F25, 1.35, 1.F22, 1.F20, 1.F23, 1.F26"""
     def test_rules_lead_and_its_jobs(self):
         lead = S.settings_tab_lead("rules")
-        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app. Queue rules sort the Queue "
-                      "page right away; removals and Leaving Soon act once their job is on.", lead)
+        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.</span><span class=ln>Queue rules "
+                      "sort the Queue page right away.</span><span class=ln>Removals and Leaving Soon act once their job "
+                      "is on.", lead)
         self.assertNotIn("Saving changes nothing", lead)
         h = S.render_integration_forms({"blocks": {}}, rules=True)
         self.assertIn(f"<a href='{S.schedule_href('queue-clean')}'>Queue cleaning</a>", h)
@@ -426,7 +427,7 @@ class Words(unittest.TestCase):
     def test_needs_an_app_counts_every_job(self):
         got = self.schedule({}, {})
         w = got["Needs an app first"]
-        self.assertRegex(w, r"^\d+ of \d+ ticked, none running \(app not set up\)|^0 of \d+ ticked; each needs an app first")
+        self.assertRegex(w, r"^\d+ of \d+ ticked: none run until the app is set up|^0 of \d+ ticked. Each needs an app first")
         self.assertNotRegex(w, r"\d+ running")         # never claims a job in it runs
 
     def test_4k_rows_say_none_on_a_4k_library(self):
@@ -501,7 +502,7 @@ class BigDemo(unittest.TestCase):
         st, page = get(DEMO.port, "/settings?tab=schedule")
         summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", page))
         self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ of \d+ on · \d+ can change your apps")
-        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ ticked, none running \(app not set up\)")
+        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ ticked: none run until the app is set up")
 
 
 if __name__ == "__main__":

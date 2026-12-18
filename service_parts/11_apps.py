@@ -343,7 +343,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         if key in ("prowlarr-failing", "indexer-failing"):
             out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest…"})
         if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:
-            out.append({"do": "indexer-priority", "target": str(ix), "label": "Try it last…"})
+            out.append({"do": "indexer-priority", "target": str(ix), "label": "Lower its priority…"})
         if key in ("prowlarr-failing", "indexer-failing", "indexer-slow", "indexer-zero-yield"):
             if ref.get("enable") is not False:
                 out.append({"do": "indexer-disable", "target": str(ix), "label": "Disable…"})
@@ -437,7 +437,7 @@ def _fix_words(v):
 FIX_CHANGED_LINK = "<a href='/apps#changed'>Changed from this page</a>"
 FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {lib} the library, {after} the new value
     "indexer-disable": ("Turn off the indexer {name} in Prowlarr?", "Disable it"),
-    "indexer-priority": ("Try {name} last in Prowlarr (priority 50, the lowest)?", "Try it last"),
+    "indexer-priority": ("Try {name} last in Prowlarr (priority 50, the lowest)?", "Lower its priority"),
     "indexer-reject-blocklisted": ("Have {lib} refuse torrents you already blocklisted?", "Turn it on"),
     "delay-protocol": ("Have {lib} prefer {after} when both are found?", "Prefer {after}"),
     "mm-propers": ("Stop {lib} upgrading to Propers and Repacks on its own?", "Set Do not Prefer"),

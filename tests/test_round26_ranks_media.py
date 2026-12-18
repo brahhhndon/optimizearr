@@ -164,7 +164,7 @@ class PlexCard(unittest.TestCase):
     def test_h6_turn_on_step_once_in_the_card(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(False, False)})
         lead = h.split("<section", 1)[0]
-        self.assertIn("how to turn it on is under Plex date fix, below", lead)
+        self.assertIn("How to turn it on is under Plex date fix, below", lead)
         self.assertNotIn("turn on its dates snapshot", lead)
         card = h.split("<h2>Plex date fix</h2>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Turn on <a href='" + S.schedule_href("plex-snapshot") + "'>the dates snapshot</a> first, then "
@@ -194,8 +194,8 @@ class LeavingSoon(unittest.TestCase):
         r = LS_RULES["radarr"]
         self.assertEqual(S.ls_skip_words("played 12 d ago", r), "played in the last 3 months")
         self.assertEqual(S.ls_skip_words("played within 90 days", r), "played in the last 3 months")
-        self.assertEqual(S.ls_skip_words("added 40 d ago (min_age_days 365)", r), "added in the last year")
-        self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last year")
+        self.assertEqual(S.ls_skip_words("added 40 d ago (min_age_days 365)", r), "added in the last 1 year")
+        self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last 1 year")
         self.assertEqual(S.ls_skip_words("in Keep", r), "Keep this copy or a Keep profile")
         self.assertEqual(S.ls_skip_words("no rule matches", r), "no rule matches")
         self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played 12 d ago")     # no rule: as it is
@@ -203,7 +203,7 @@ class LeavingSoon(unittest.TestCase):
     def test_h11_tag_schedule_sentence(self):
         line = S.ls_rule_line("tag_schedules", {"kids-temp": 30})
         self.assertEqual(line, "Tagged <b>kids-temp</b>, added over <b>30 days</b> ago → goes in")
-        self.assertIn("Added in the last <b>year</b>", S.ls_rule_line("min_age_days", 365))
+        self.assertIn("Added in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
 
     def test_h11_episodes_plural(self):
         src = _testenv.arrtool_source()
@@ -256,7 +256,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("picked", lead)
         self.assertNotIn("Tick them", lead)
         self.assertNotIn("settings?tab=schedule", lead)                  # the card owns the Schedule step
-        self.assertIn("how to turn it on is under Plex date fix, below", lead)
+        self.assertIn("How to turn it on is under Plex date fix, below", lead)
         card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Pick them on <a class=nw href='" + S._e(S.PLEX_SECTIONS_HREF)
                       + "'>Settings → Integrations → Plex</a>", card)

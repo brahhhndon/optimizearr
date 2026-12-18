@@ -81,7 +81,7 @@ class FixPills(unittest.TestCase):
         self.assertNotIn("class=arealinks", h)
         self.assertIn("<div class=sidx role=navigation aria-label='Problems: sections'>", h)
         # each pill's count is its section's (the heading's), and it opens a folded section (at=) on this page
-        self.assertIn("<a class='sp hot' href='/fix?tab=problems&amp;at=queue#queue'>Downloads waiting for you "
+        self.assertIn("<a class='sp hot' href='/fix?tab=problems&amp;at=queue#queue'>Downloads that need you "
                       "<b class=c>2</b></a>", h)
         self.assertIn("href='/fix?tab=problems&amp;at=misscored#misscored'>Mis-scored files <b class=c>1</b></a>", h)
 

@@ -1660,13 +1660,13 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Try it last… (sets its priority to 50, so Prowlarr uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest…, Lower its priority… (sets its priority to 50, so Prowlarr uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
                 "press Apply. "
                 "Nothing reaches the arrs before Apply."),
-    "Organize ranks": ("One library's ladder by score: this version's ranks, your legacy labels, your own ranks and "
+    "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
                        "the cutoff, with the files on each.",
                        "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
                        "on Changes; nothing reaches the arrs before Apply."),
@@ -1878,7 +1878,7 @@ PAGE_TOOLS = {
 # the other server's check. A lookup here must never strip the suffix.
 NO_ACTIONS_SUFFIX = ": not connected"
 PAGE_ACTIONS = {
-    "Status": (("job", "verify", "Check config", "verify"), ("job", "drift", "Check for edits in the arrs", "drift")),
+    "Status": (("job", "verify", "Check config", "verify"), ("job", "drift", "Check for edits in Radarr or Sonarr", "drift")),
     # Changes: no Run plan up here: step 2 of the page has the one Run plan button
     "Apps": (("job", "fleet", "Check again", "refresh"),),
     "Plex": (("job", "plex-check", "Check again", "refresh"),),
@@ -1905,7 +1905,7 @@ if not TOOLBAR_JOBS <= set(RUN_NOW) or not TOOLBAR_POSTS <= {"/api/stop-sweep", 
 
 
 # a toolbar label's words from here on show only above the phone line (M10)
-TOOLBAR_PHONE_CUT = " in the arrs"
+TOOLBAR_PHONE_CUT = " in Radarr or Sonarr"
 
 
 def toolbar_actions(title, back=None):

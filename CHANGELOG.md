@@ -303,6 +303,13 @@ searches one season or one episode in place.
 - Light theme: an amber pill's words ("after Apply", "needs setup") are darker, for contrast on their tint.
 - Screenshots: a light shot's Settings shows the theme its header says. fix.png, organize-drag.png and
   trends-chart.png are framed to show whole rows and card edges.
+- Words, round 4 (same rules: plain, one fact a line): the "; " joins on Queue's Needs you, To fix's What to do,
+  Organize's cutoff row, Storage's count line, the Plex/Jellyfin date fix notes and Settings' intros are lines or
+  sentences. One name each: "Downloads that need you", "Edits in Radarr/Sonarr", "1 year" in Leaving Soon's rules,
+  "Your formats and the ladder" on the wizard map. "the arr" says Radarr/Sonarr on Status, Queue, Wanted and
+  Profiles. Profiles' own-formats block opens with its verdict and folds the long resolution advice. Changes says
+  "a check of what was written" and "3 renamed". Indexers: "Lower its priority…", "queries (including RSS)", and the
+  opening line leaves the numbers to the table. Activity's Type column says change and button, not write and command.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

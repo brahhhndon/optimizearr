@@ -369,7 +369,7 @@ class DemoIsHermeticBroken(DemoIsHermetic):
         self.assertEqual(self.svc.jobs["trash-watch"]["rc"], 124)
         # two jobs stopped by the down library: said with its row, and on Tasks named for it, never "Refused" taken
         # for an app
-        self.assertIn("Failed because of it too: <span class=chip>4K HDR check</span><span class=chip>Edits in the arrs</span>", status)
+        self.assertIn("Failed because of it too: <span class=chip>4K HDR check</span><span class=chip>Edits in Radarr or Sonarr</span>", status)
         _, _, tasks = self.req("/system/tasks")
         for page in (status, tasks):
             self.assertNotIn("Refused isn", page)

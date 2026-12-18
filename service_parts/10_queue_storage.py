@@ -452,7 +452,7 @@ def _storage_hogs(d, q):
         count_words_ = plural(len(rows), unit)
     ro_note = ""
     if hidden:
-        ro_note = (f"; {plural(hidden, 'file')} in Read only libraries hidden: "
+        ro_note = (f". {plural(hidden, 'file')} in Read only libraries hidden: "
                    f"<a href='{_e(page_url('/storage', **dict(keep, ro='1')))}'>show them</a>")
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
@@ -1288,8 +1288,8 @@ SWEEP_LANE_WORDS = {"x264": "x264 files", "cf_score": "x265 below its best rank"
 SWEEP_LANE_WHAT = {
     "x264": "x264 files an x265 rank would replace",
     "cf_score": "x265 files scoring well below the best rank their profile reaches",
-    "cutoff": "the arr's own Cutoff unmet list",
-    "missing": "the arr's own Missing list (released, no file)",
+    "cutoff": "Radarr/Sonarr's own Cutoff unmet list",
+    "missing": "Radarr/Sonarr's own Missing list (released, no file)",
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",

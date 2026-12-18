@@ -120,7 +120,7 @@ class Digest(unittest.TestCase):
         self.assertNotIn("verify failed: verify failed", body)
         self.assertIn("- Fixed: Config check: ", body)
         self.assertIn("  · 1 title in 'LS' (radarr): A (2001)", body)
-        self.assertIn("- Edits in the arrs: ", body)
+        self.assertIn("- Edits in Radarr or Sonarr: ", body)
         self.assertNotIn("DRIFT:", body)
         # the no-details target still reads the counts from the new title
         self.assertEqual(S.public_body(title, body, "low", "digest"),

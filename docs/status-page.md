@@ -147,7 +147,7 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 | When | Job that only reads | Where to look |
 |:---|:---|:---|
 | Every 30 minutes | Queue cleaning, report only | **Queue** |
-| Every 6 hours | Apps check, **Edits in the arrs** | **Apps**, **Status** |
+| Every 6 hours | Apps check, **Edits in Radarr or Sonarr** | **Apps**, **Status** |
 | Daily 03:30 | **Config check** | **Status** |
 | Daily 04:00 | Library audit | **Mis-scored files** |
 | Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
@@ -242,10 +242,10 @@ A few things work the same on every page:
 - A page whose report hasn't been written yet says what it will show, when its job runs next, and offers **Run
   now**. An empty page whose job is off offers **Turn on and run now…** (a Settings save, confirm page first), only
   for jobs that only read. While Changes to apply holds staged changes that button shows grayed, with why beside it
-  ("Only this button waits while Changes to apply has 2 staged changes (apply or discard them first); Settings →
+  ("Only this button waits, until the 2 staged changes on Changes to apply are applied or discarded. Settings →
   Schedule works as usual."); the page names Settings → Schedule once.
 - Each page's toolbar has its actions next to its links, a divider between them (the actions start a job that only reads;
-  the links open a page): Check config and Check for edits in the arrs on Status (*Check for edits*
+  the links open a page): Check config and Check for edits in Radarr or Sonarr on Status (*Check for edits*
   on a phone; its To fix link is the sidebar's), and **Check again** (re-runs that page's report that only reads; once per 2 minutes) on Apps, Media
   servers, Upgrades, Upgrade search, Indexers, Mis-scored files, Profiles, Lidarr, Templates and Storage. Changes to
   apply has its one Run plan button in its step 2, not up here.
@@ -360,7 +360,7 @@ find anything.
   re-encode suspects, and the title page's files); it links to Help, which says what the label means.
   Nothing is wrong with the file: the label only sets its score. Mis-scored files and a title's files show it too.
 - **The headline** of Problems says Status' numbers: *9 broken now · 11 more problems*, then the areas under them
-  (*Broken now comes first, as on Status; then downloads waiting for you (4), …*). Filtered by text or library, it
+  (*Broken now comes first, as on Status. Then downloads that need you (4), …*). Filtered by text or library, it
   counts the rows shown instead.
 - **Three tabs:** **Problems** (wrong now; only these count on the sidebar badge), **Suggestions**, and **Storage
   ideas** (duplicates, untracked files grouped by title folder with one Hide per folder, watch-history ideas,
@@ -615,7 +615,7 @@ Settings' Save buttons are off, with links to review or discard them.
    from the scores already live.
 2. When the plan passes and the page has a login, **Apply…** applies that plan, puts the staged files in place and
    runs the config check, after a confirm page. While it runs, the top box and step 3 show **Applying the plan…**
-   with a small spinner (still when the system asks for less motion), its steps (backups → write → read-back →
+   with a small spinner (still when the system asks for less motion), its steps (backups → write → check what was written →
    config check) and when it started, and step 2's Run plan waits for it (the page refuses a plan meanwhile). Wait
    for **Applied and checked** on Changes, or **Config check: passed** on Status. If the writes landed but a check
    after them found something, the result says **applied, check found something** with each thing found on its own
@@ -940,7 +940,7 @@ no key enters the page). It starts with the way back to the page it was opened f
     version's rank**; until then the group has this version's rank.
   - **Ranks in use:** the image's ranks or your edited copy in `/config` (see
     [What a rank move writes](#changes-to-apply)).
-- **Organize** (`/tiers/organize`): one Managed library's ladder by score, with this version's ranks, your legacy
+- **Organize** (`/tiers/organize`): one Managed library's ladder by score, with this tool's ranks, your legacy
   labels, your own ranks and a dashed line for each cutoff read from the last Apps check. Each row counts its files
   from the last audit, and the count once staged changes are applied. Your own rows have **Up**, **Down** and
   **Place** (staged at once); **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing
@@ -1175,7 +1175,7 @@ button at all.
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
   area that has rows (the scorecard's flagged indexers: *See them on Indexers →*); gray **from before the update** for
-  findings an older version made, or **from before the last Apply or settings change** for Edits in the arrs, each with
+  findings an older version made, or **from before the last Apply or settings change** for Edits in Radarr or Sonarr, each with
   **Check again**;
   **needs setup** when a setting it needs is missing (the row says which), gray **probably fixed** once the folders it
   asked for are saved; gray **waiting for SABnzbd or NZBGet** (or its app) while its app isn't set up; or **failed** /
@@ -1268,7 +1268,7 @@ The jobs in detail:
   config check after its first look and plan; the wizard's done page says it is checking, then whether it passed. A
   pass lets an upgrade search that is on start by its own rules (Report only, its safety checks); a failure of that
   first check, before any check has passed, is said there and on Setup, not pushed. An Apply
-  that passed runs Edits in the arrs and the audit again. Reports cover every library, so the whole report is
+  that passed runs Edits in Radarr or Sonarr and the audit again. Reports cover every library, so the whole report is
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
   back) until then; if the check finds it again it says **Still found after the fix**.
 - **Run now** is offered for every job that only reads (the config check, edits in the arrs, the Apps check, the audit and
@@ -1430,7 +1430,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   built-in limit, shown gray in the field): a run that takes longer is stopped and alerts. A job that ran out of time
   on Tasks links straight to this field. Each fold says how many of its jobs are on; Writers says how many of those
   can change your apps ("3 of 5 on · 2 can change your apps": Queue cleaning with its remove tick off only reports),
-  and Needs an app first counts every job in it ("2 of 4 ticked, none running (app not set up)"; another fold with a
+  and Needs an app first counts every job in it ("2 of 4 ticked: none run until the app is set up"; another fold with a
   ticked job whose app isn't set up says "3 running, 1 not running (app not set up)", the words its row uses). A
   torrent writer with no client yet says so, then points to the guide for finishing its config block. Turning on a job
   that writes on its own is a danger confirm; it lists every change in the same save (a job that only reads turned on with
@@ -1658,7 +1658,7 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
 | **Retest indexers…** | The arr's Test All |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
-| **Try it last…** (Indexers: **Set it to 50 (lowest)…**) | A slow indexer's priority, to 50 |
+| **Lower its priority…** (Indexers: **Set it to 50 (lowest)…**) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
 | **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers |

@@ -9,16 +9,17 @@ SETTINGS_TAB_LEAD = {
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
-    "schedule": "When each job runs. Jobs that only read are safe to leave on. Jobs under Writers change things, and "
-                "so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads). Turning "
-                "one on asks first.",
+    # round 4 (D4): one fact a line ("\n" starts a new line)
+    "schedule": "When each job runs.\nJobs that only read are safe to leave on.\nJobs under Writers change things, "
+                "and so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads).\n"
+                "Turning one on asks first.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
                     "turn them on, each on its own card.",
-    "rules": "Rules for queue cleaning and Leaving Soon. Saving here changes nothing in Radarr, Sonarr or any other app. Queue rules sort the Queue page right "
-             "away; removals and Leaving Soon act once their job is on.",
-    "general": "Theme, how Optimizearr finds your apps, quarantine and config backups.",
+    "rules": "Rules for queue cleaning and Leaving Soon.\nSaving here changes nothing in Radarr, Sonarr or any other "
+             "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
+    "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
 }
 
@@ -26,7 +27,7 @@ SETTINGS_TAB_LEAD = {
 def settings_tab_lead(tab):
     """a Settings tab's plain answer, its first line"""
     t = SETTINGS_TAB_LEAD.get(tab)
-    return f"<p class=pans>{_e(t)}</p>" if t else ""
+    return "<p class=pans>" + "".join(f"<span class=ln>{_e(x)}</span>" for x in t.split("\n")) + "</p>" if t else ""
 
 
 _IMPORT_UNIT_RX = re.compile(r"^[A-Za-z%]{1,8}(/[A-Za-z]{1,6})?\Z")
@@ -522,10 +523,8 @@ def indexers_lead(rep, fleet):
                 # I7: the button sets every one in the batch, so the lead names them all, not only this one's
                 said_batch = True
                 bl = scorecard_batch_list(rep)
-                moves = [f"{_e(x)} {_e(score[x].get('priority'))} → {_e(score[x].get('suggest'))}" for x in bl[:4]
-                         if isinstance(score.get(x), dict)]
-                step = (f". Suggested priorities for {plural(len(bl), 'indexer')}"
-                        + (f" ({', '.join(moves)}{', …' if len(bl) > 4 else ''})" if moves else "")
+                # round 4 (D4): the numbers are in the table below, not in the opening line
+                step = (f". {plural(len(bl), 'suggested priority change')}"
                         # M24 (1.0.6): a link that jumps to the button, not one that reads as the button
                         + ": <a href='#suggested'>see them below ↓</a>.")
         one.append(f"<b>{_e(nm)}</b> {_e(' and '.join(why) or 'needs a look')}{step or '.'}")
@@ -775,7 +774,7 @@ def plex_lead(d, jobs, now=None, card=False):
            " (<a href='" + schedule_href("plex-snapshot") + "'>turn on its dates snapshot, then the date fix, under "
            "Settings → Schedule</a>).")
     if card and not fix_on:
-        how = "; how to turn it on is under Plex date fix, below."
+        how = ". How to turn it on is under Plex date fix, below."
     bits.append(f"Date fix: <b>{'on' if fix_on else 'off'}</b>. It keeps upgraded titles from showing as new in "
                 "Plex" + ("." if fix_on else how))
     # the where-to line on its own line, under the answer: small type mid-paragraph reads as a broken line
@@ -792,7 +791,7 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
         if not n_tab:
             return f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days {_e(where)}.</p>"
         return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days "
-                f"{_e(where)}. The arrs grab each one on their own once it is out; until then there is nothing to "
+                f"{_e(where)}. Radarr/Sonarr grab each one on their own once it is out; until then there is nothing to "
                 "search.</p>")
     if tab == "gaps":
         return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b> {_e(where)}. This page "
@@ -827,7 +826,7 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
     total = sum(n for n, _ in parts)
     named = names(parts)
     if tab == "problems":
-        tail = ("Start at the top. Most rows have a button that fixes it; a few only open the place it is "
+        tail = ("Start at the top. Most rows have a button that fixes it. A few only open the place it is "
                 "fixed. A button that changes something asks first.</p>")
         if split is not None:
             b, m = (_int(x) for x in split)
@@ -838,7 +837,7 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
                 return (f"<p class=pans><b><span class=nw>{b} broken now</span>"
                         + (f" · <span class=nw>{_e(plural(m, 'more problem'))}</span>" if m else "") + "</b>. "
                         "Broken now comes first, as on <a href='/'>Status</a>"
-                        + (f"; then {_e(rest)}" if rest else "") + ". " + tail)
+                        + (f". Then {_e(rest)}" if rest else "") + ". " + tail)
             return (f"<p class=pans><b>{_e(plural(m, 'problem'))} need{'s' if m == 1 else ''} you</b>"
                     + (f": {_e(rest)}" if rest else "") + ". " + tail)
         if not total:

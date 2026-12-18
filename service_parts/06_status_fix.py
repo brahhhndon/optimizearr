@@ -13,7 +13,7 @@ ALERT_FIX = {
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
-    "drift found": ("Edits in the arrs", "/fix?area=drift", "To fix"),
+    "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "fleet problems": ("App problems", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
@@ -37,7 +37,7 @@ ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusi
 # what the owner does about each kind: the last sentence of its push and of its digest line
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
-    "drift found": "Open To fix → Edits in the arrs to put them back, or keep them.",
+    "drift found": "Open To fix → Edits in Radarr or Sonarr to put them back, or keep them.",
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
@@ -1596,7 +1596,7 @@ def stop_understood(name=""):
 STOP_UNDERSTOOD = stop_understood()
 FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "Test the indexers now",
                      "prowlarr-sync": "Sync the indexers now",
-                     "indexer-disable": "Disable it", "indexer-priority": "Try it last",
+                     "indexer-disable": "Disable it", "indexer-priority": "Lower its priority",
                      "indexer-reject-blocklisted": "Turn it on", "delay-protocol": "Prefer it",
                      "mm-propers": "Set Do not Prefer", "mm-episode-title": "Set Only for Bulk Season Releases",
                      "indexer-delete": "Delete the indexer",
@@ -3832,7 +3832,7 @@ def fix_howto(area, shared, back, means=None, cmd=None):
         ([f"<p class=mut><b>What it means:</b> {_e(means)}</p>"] if means else [])
     cmd = (fix_area_cmd(area, shared) if shared else "") + fix_cmd_html(area, cmd)
     old = stale_report_html(job, j.get("last")) if j and j.get("last") else ""
-    # a list an older version made (or Edits in the arrs from before the last Apply) says so first (1.2, 1.3)
+    # a list an older version made (or Edits in Radarr or Sonarr from before the last Apply) says so first (1.2, 1.3)
     if j and old_result_kind(job, j):
         old = (f"<p class=mut><b>{_e(OLD_RESULT_WORDS[old_result_kind(job, j)][:1].upper() + OLD_RESULT_WORDS[old_result_kind(job, j)][1:])}"
                f":</b> {_e(OLD_RESULT_WHY[old_result_kind(job, j)])} Check again makes it anew.</p>") + old
@@ -4701,7 +4701,7 @@ GLOSSARY = (
     ("Config check", "Checks that the custom formats and scores in Radarr/Sonarr match what this tool set "
      "up, and that its sample release names score as expected. Runs nightly and right after each Apply. In logs "
      "and the config file: verify."),
-    ("Edits in the arrs", "A format, score or profile was edited in the arr since the last apply. The "
+    ("Edits in Radarr or Sonarr", "A format, score or profile was edited in the arr since the last apply. The "
      "next plan shows how to put it back, or you keep the edit. In logs and the config file: drift."),
     ("Stage", "Add a change to the list on Changes instead of sending it to the arr. Nothing changes until you run "
      "the plan, read it and press Apply. Unstage takes one back; Discard staged changes… drops them all."),
@@ -4755,8 +4755,7 @@ GLOSSARY = (
      "period the plan offers to unmonitor them, and you apply it or stage Keep this copy. Nothing is deleted unless "
      "you turn Delete on and then delete each title yourself, behind a confirm page."),
     ("Grace period", "The days a title stays on Leaving Soon before anything is offered."),
-    ("Apps", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. In "
-     "logs and the config file, the Apps check is called fleet."),
+    ("Apps", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings."),
     ("Activity log and backups", "Every write this tool makes is logged with what was there before, so it can be "
      "undone. Before each Apply, a snapshot of each arr's settings is saved; Undo an apply (on Changes) puts it "
      "back. Config backups (Settings → General) are copies of this tool's own config file."),
@@ -4793,7 +4792,7 @@ GLOSSARY = (
     ("Your own rank", "A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one "
      "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
      "that library; if you remove the rank later, they stay on no rank until you move them back."),
-    ("Organize", "Ranks → Organize: one library's whole ladder by score (this version's ranks, your legacy labels, "
+    ("Organize", "Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, "
      "your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on "
      "Changes."),
     ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When the arr "

@@ -6,7 +6,7 @@
 - 1.2: a result an older version made is "from before the update · Check again" (Tasks, the To fix area head, Status)
   and stays out of Status' problem total; import rows fold per season; Problems sorted by importance with "N of these
   come from one check".
-- 1.3 (+ext) / 3.14: Tasks says Edits in the arrs is from before the last Apply (drift_stale); the empty area explains
+- 1.3 (+ext) / 3.14: Tasks says Edits in Radarr or Sonarr is from before the last Apply (drift_stale); the empty area explains
   itself; a Findings link opens an area that has rows, the scorecard's flagged indexers Indexers.
 - 1.4: the Apps check's and Upgrade report's counts are Findings with their links. 7.3: "difference(s)" in words.
 - 1.11 rows on To fix beside a report's count; 4K copies as inventory. 1.13 digest says alerts. 1.14 bytes. 1.36 "just
@@ -252,7 +252,7 @@ class FindingsLinks(unittest.TestCase):
 
     def test_big_demo_tasks(self):
         t = text(get(DEMO.port, "/system/tasks")[1])
-        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in the arrs
+        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in Radarr or Sonarr
         self.assertIn("from before the update", t)                # 1.2: hygiene-audit, made by 1.0.1
         self.assertNotIn("exit code 1", t)
         self.assertNotIn('needs a sab block: {', t)               # 1.F57: no config example under a green OK

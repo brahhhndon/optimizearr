@@ -1095,9 +1095,10 @@ def ls_days_words(d):
 
 
 def ls_last_words(d):
-    """"in the last …": "year", "6 months", "2 weeks" (never "the last 1 year")"""
+    """"in the last …": "1 year" (never "the last year": the rule beside it says "over 1 year"), "6 months", "2 weeks",
+    "day" ("the last day")"""
     w = ls_days_words(d)
-    return w[2:] if w.startswith("1 ") else w
+    return w[2:] if w.startswith("1 ") and "year" not in w else w
 
 
 def ls_days_text(t):

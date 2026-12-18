@@ -2049,6 +2049,8 @@ HISTORY_EMPTY = {
     "config": ("No config saves yet", Html("Each save from Settings keeps the old config: "
                                            "<a href='/settings?tab=general#config-backups'>Config backups</a>.")),
 }
+# round 4 (D5): the Type column in plain words ("write" and "command" are the code's words)
+HISTORY_TYPE_WORDS = {"write": "change", "command": "button"}
 HISTORY_PAGE = 100
 # the tabs that list the runs (journals) and their undo, and that list's name (J8)
 HISTORY_RUN_KINDS = frozenset({"", "write", "undo"})
@@ -2094,7 +2096,7 @@ def history_row_html(e, now, libs):
     sub = (f"<div class='mut hchg'>{_e(change)}</div>" if change else
            f"<div class='mut hchg'>{_e(e['doing'])}</div>" if e.get("kind") == "write" and e.get("title")
            and e.get("doing") else "")
-    return (f"<tr{_call_title(e)}><td>{when_text(e['at'], now)}</td><td>{_e(e['kind'])}</td><td>"
+    return (f"<tr{_call_title(e)}><td>{when_text(e['at'], now)}</td><td>{_e(HISTORY_TYPE_WORDS.get(e['kind'], e['kind']))}</td><td>"
             f"{history_what(e, libs)}{sub}{_call_line(e)}</td><td class='{'bad' if e.get('bad') else 'mut'}'>"
             f"{OK_PILL if e['result'] == 'ok' else history_result_html(e)}</td></tr>")
 
@@ -2131,7 +2133,7 @@ def history_unit_html(u, now, libs, runs=()):
         + " · " + (OK_PILL if e["result"] == "ok" else f"<span class={'bad' if e.get('bad') else 'mut'}>"
                    f"{history_result_html(e)}</span>") + "</li>" for e in es)
     # review 2 (19): the run's result sits in the Result column, as a single entry's does, never inside What
-    return (f"<tr class=hrun><td>{when_text(es[0]['at'], now)}</td><td>write</td><td>"
+    return (f"<tr class=hrun><td>{when_text(es[0]['at'], now)}</td><td>change</td><td>"
             f"<details class=hrun{' open' if bad else ''}><summary><b>{_e(journal_words(j))}</b> · "
             f"{plural(len(es), 'change')}{_e(where)}</summary><ul class='alist hrows'>{inner}</ul></details>"
             + (f"<div class=mut><a href='#{run_row_id(j)}'>Its undo ↑</a></div>" if j in runs else "")
@@ -3347,7 +3349,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             (" <span class='ok small'>set just now</span>" if r.get("set_now") else "")
         pid = pids.get(str(r.get("indexer")))
         # with Set the suggested priorities… below, the row has no button of its own: one number per indexer
-        # (Try it last… on its health row still sets 50)
+        # (Lower its priority… on its health row still sets 50)
         if not batch and not r.get("set_now") and pid and isinstance(sug, int) and isinstance(pr, int) and \
                 sug > pr and pr != arrtool.INDEXER_LOW_PRIORITY:
             # the gate's one fixed value: the button says it, whatever the suggestion is
@@ -3940,7 +3942,7 @@ def unread_logs_link(n, err, cfg, ui=""):
 
 
 def scorecard_acted_over(rep, acted):
-    """the scorecard with the priorities set since it ran (Set the suggested priorities…, Try it last…, an
+    """the scorecard with the priorities set since it ran (Set the suggested priorities…, Lower its priority…, an
     Undo: acted is Service.ix_acted, by Prowlarr id): each row shows its new priority, "set just now" and no arrow,
     until the next scorecard reads Prowlarr again. Ids map to names through the scorecard's own indexer_health rows"""
     made = local_dt(rep.get("at"))
@@ -4915,7 +4917,7 @@ def render_fleet_indexers(rep, total=None):
     # C23 (1.0.8): each row as its cells by column, so a column that says the same for every indexer is left out
     # and said once above the table
     cols = (("name", "<th>indexer</th>"), ("enable", "<th>enabled</th>"), ("till", "<th>disabled till</th>"),
-            ("fails", "<th class=num>failed queries</th>"), ("queries", "<th class=num>queries (incl. RSS)</th>"),
+            ("fails", "<th class=num>failed queries</th>"), ("queries", "<th class=num>queries (including RSS)</th>"),
             ("grabs", "<th class=num>grabs Prowlarr counted</th>"), ("avg", "<th class=num>average answer time</th>"),
             ("flags", "<th>flags</th>"), ("act", "<th class=act><span class=sr>actions</span></th>"))
     labels = []
@@ -4931,7 +4933,7 @@ def render_fleet_indexers(rep, total=None):
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
         labels.extend(a["label"] for a in acts if a.get("label") not in labels)
         rid = f"r-ix-{_int(r.get('id'))}"
-        # the first (recommended) button is the row's primary; Disable… and Try it last… stay plain, as on Apps
+        # the first (recommended) button is the row's primary; Disable… and Lower its priority… stay plain, as on Apps
         btns = (f"<div class=acts>{''.join(act_form(a, '/indexers#' + rid, 'small pri rowpri' if i_ == 0 and a.get('do') not in ('indexer-disable', 'indexer-priority') else 'small') for i_, a in enumerate(acts))}</div>"
                 if acts else "")
         if r.get("acted"):

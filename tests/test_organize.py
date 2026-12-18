@@ -1,4 +1,4 @@
-"""1.0.9 item 12: Ranks → Organize. One Managed library's ladder (this version's ranks, legacy labels and the owner's
+"""1.0.9 item 12: Ranks → Organize. One Managed library's ladder (this tool's ranks, legacy labels and the owner's
 own ranks) by score, the cutoff lines from the Apps check, file counts now and with the staged changes, and the
 owner's own ranks (custom_tiers): built as "Your rank: NAME" formats, staged through POST /changes/custom-tier (a
 confirm page for add, change and remove; journaled; never an arr call). Offline: the test config (made-up names)."""

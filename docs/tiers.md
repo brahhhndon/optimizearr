@@ -251,7 +251,7 @@ Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) wha
 **Ranks → Organize** (`/tiers/organize`) shows one Managed library's whole ladder by score, worked out offline by
 the same builder the plan uses:
 
-- this version's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
+- this tool's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
 - your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
 - your own ranks (below)
 - the cutoff: a dashed line where Radarr/Sonarr stops upgrading, one line per cutoff when profiles differ

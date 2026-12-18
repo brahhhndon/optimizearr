@@ -1,7 +1,7 @@
 """Round 26 check, system-apps: the items the screenshot check found still open. Sync now's confirm says it syncs (no
 "it tests:"), the demo's Delete… confirm names the row's own indexer, a job that ran never says "run it from Tasks",
 "· exit code 2" and "· log ●●●" stay whole, Tasks' last column, the short unread pill, the Indexers lead naming every
-suggested priority, Try it last… plain on both pages, relative times on Changed and About, the weekly tile and minus
+suggested priority, Lower its priority… plain on both pages, relative times on Changed and About, the weekly tile and minus
 signs, the setup-code list inside step 5, one Backups card, the coverage pair on one line, the phone rules for links in
 running text and a lone Filter button, and a library that couldn't be read marked "not compared" on Prowlarr sync."""
 import datetime
@@ -159,7 +159,7 @@ class AppsPieces(Auth):
         rep = {"prowlarr": {"indexer_health": {"rows": [
             {"id": 3, "name": "Orbit NZB", "enable": True, "priority": 20, "flags": ["SLOW"], "queries": 40}]}}}
         h = S.render_fleet_indexers(rep)
-        self.assertIn("Try it last…", h)
+        self.assertIn("Lower its priority…", h)
         self.assertNotIn("rowpri", h)
 
 

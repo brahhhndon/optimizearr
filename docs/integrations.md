@@ -67,7 +67,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 | **Tautulli** | Watch history for every Plex user: the upgrade search searches recently watched titles first, `watch-audit` storage ideas, Leaving Soon's play rules | None |
 | **Seerr** (Overseerr, Jellyseerr) | `requests-audit` (why each open request isn't there yet), `sweep.seerr_first`, Leaving Soon's request rules | Only Leaving Soon's **Clear in Seerr…** (a confirm page) |
 | **Bazarr** | `sub-audit` (titles with no subtitle in your language, Bazarr's health), **Search subtitles** | Only Search subtitles (one title) |
-| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Try it last…**, **Set it to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
+| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Lower its priority…**, **Set it to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
 
 ### Plex
 

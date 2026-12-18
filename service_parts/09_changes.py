@@ -139,7 +139,7 @@ def apply_words(summary):
     return summary_text(t)
 
 
-APPLY_STEPS = ("backups", "write", "read-back", "config check")
+APPLY_STEPS = ("backups", "write", "check what was written", "config check")
 PLAN_STEPS = ("read Radarr and Sonarr", "work out the changes", "write the plan file")
 REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Apply runs
 
@@ -587,7 +587,7 @@ def render_apply_form(cs, pl, short=False):
                 "<a href='#summary' class=nw>what it changes ↑</a></span></p></form>")
     return ("<form method=post action='/changes/apply' class=applyform>"
             f"<input type=hidden name=plan value='{_e(pl.get('at'))}'>"
-            "<p>Apply the plan: backups first, then the writes, a read-back, "
+            "<p>Apply the plan: backups first, then the writes, then a check of what was written, "
             + ("copying the staged files into place, " if pl.get("promote") else "") +
             ("keeping the old tiers copy in state/config-backups (it is no longer read), " if pl.get("convert") else "")
             + "and the config check." + ("" if plan_other_config(cs) else " Apply refuses if anything changed since the plan.")
@@ -1222,7 +1222,7 @@ def apply_lib_cells(lib, est):
         _int(sm.get("deleted"))
     fm = []
     if made or took:
-        fm.append(", ".join([f"{made} new"] * bool(made) + [f"{took} of its own renamed in"] * bool(took)))
+        fm.append(", ".join([f"{made} new"] * bool(made) + [f"{took} renamed"] * bool(took)))
     if upd:
         fm.append(f"{upd} updated")
     if gone:
@@ -1591,13 +1591,15 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                    f"{plural(len(own), 'format')}</summary><ul class=fmtrows>{''.join(rows)}</ul></details>")
     if not out:
         return ""
-    return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>These are formats already in "
-            "the library that match one of this tool's rank formats. The plan renames each one to the tool's name and "
-            "gives it the tool's conditions and scores, so you end up with one format, not two. If the plan deletes one "
-            "of yours, the tool's format takes its place.</p><p class=mut>The choices are <b>" + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP +
-            "</b>.</p><p class=mut><b>" + OWN_TAKE_OVER + "</b> is recommended, and it is what happens if you press "
-            "nothing.</p><p class=mut><b>" + OWN_KEEP + "</b> leaves yours as it is and adds the tool's own format "
-            "beside it, so both score.</p>"
+    # round 4 (D4): the choices first, one fact a paragraph; why these formats are listed folds away
+    return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>The choices are <b>"
+            + OWN_TAKE_OVER + "</b> and <b>" + OWN_KEEP + "</b>.</p><p class=mut><b>" + OWN_TAKE_OVER
+            + "</b> is recommended, and it is what happens if you press nothing.</p><p class=mut><b>" + OWN_KEEP
+            + "</b> leaves yours as it is and adds the tool's own format beside it, so both score.</p>"
+            "<details class=hfold><summary>Why these formats are listed</summary><p class=mut>These are formats "
+            "already in the library that match one of this tool's rank formats.<br>The plan renames each one to the "
+            "tool's name and gives it the tool's conditions and scores, so you end up with one format, not two.<br>If "
+            "the plan deletes one of yours, the tool's format takes its place.</p></details>"
             + "".join(out))
 
 
@@ -2249,7 +2251,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                            "the FORMAT DELETES block of the plan output above first; the command includes "
                            "--confirm-deletes.</p>")
             out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
-                       "read-back" + (", copies the staged files into place" if pl.get("promote") else "") +
+                       "a check of what it wrote" + (", copies the staged files into place" if pl.get("promote") else "") +
                        (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +
                        ", then runs the config check. Apply refuses if anything changed since the plan.</p>")
             if (cs.get("plan_details") or {}).get("deletes"):
@@ -2272,7 +2274,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     out.append(("</details>" if fold3 else "") + "</section>")
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
     if cs.get("tiers_diff"):
-        out.append(f"<p class=mut>Your old tiers copy differs from this version's ranks in "
+        out.append(f"<p class=mut>Your old tiers copy differs from this tool's ranks in "
                    f"{plural(len(cs['tiers_diff']), 'group')}: <a href='/tiers#ranks-in-use'>Ranks →</a></p>")
     ap = cs.get("apply") or {}
     # a plan takes seconds: look again every 5 s while it runs, as while Apply runs
@@ -2902,9 +2904,10 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                 # line that points to it
                 out.append("<p class=mut>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
                            "fix</a>).</p>" if rename_said else
-                           "<p>Renaming fixes these: Rename… on a row shows the new names and asks first. The "
-                           "<a href='/naming'>Naming fix</a> sets the naming format, renames one pilot title, then "
-                           "the rest in batches, in the libraries it covers (its step 1 lists them).</p>")
+                           "<p><span class=ln>Renaming fixes these.</span><span class=ln>Rename… on a row shows the "
+                           "new names and asks first.</span><span class=ln>The <a href='/naming'>Naming fix</a> sets "
+                           "the naming format, then renames one pilot title, then the rest in batches.</span>"
+                           "<span class=ln>It covers the libraries its step 1 lists.</span></p>")
                 rename_said = True
             elif cause == "no_release_name":
                 out.append(no_release_name_words(app_, rows, bool(libs and n in libs and rename_ok(libs, n))))
@@ -3466,7 +3469,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         head = queue_head(cat)
-        intro = f"<p class=mut>{_e(sentence(what))}. {_e(sentence(how))}.</p>".replace(
+        # round 4 (D1, D3): the meaning's "; " clauses are sentences of their own, and Radarr/Sonarr, not "the arr"
+        what_s = ". ".join(sentence(w) for w in re.sub(r"\bthe arr\b", "Radarr/Sonarr", what).split("; "))
+        intro = f"<p class=mut>{_e(what_s)}. {_e(sentence(how))}.</p>".replace(
             "→ Queue cleaning rules)", f"→ <a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>)")
         if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block

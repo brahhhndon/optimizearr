@@ -507,7 +507,7 @@ class Render(unittest.TestCase):
             self.assertIn(f"id={i}", f)
 
     def test_words(self):
-        self.assertEqual(S.FIX_AREAS["drift"], "Edits in the arrs")
+        self.assertEqual(S.FIX_AREAS["drift"], "Edits in Radarr or Sonarr")
         self.assertEqual(S.FIX_AREAS["usenet"], "Usenet (SABnzbd, NZBGet)")
         self.assertEqual(S.FIX_AREAS["requests"], "Requests not in your media server yet")
         words = " ".join(k for k, _ in S.GLOSSARY)

@@ -1289,7 +1289,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
            " (<a href='" + schedule_href("media-snapshot") + "'>turn on its dates snapshot, then the date fix, under "
            "Settings → Schedule</a>).")
     if card and not fix_on and d.get("sections_set") is False:
-        how = f"; how to turn it on is under {_e(sv)} date fix, below."
+        how = f". How to turn it on is under {_e(sv)} date fix, below."
     bits.append(f"Date fix: <b>{'on' if fix_on else 'off'}</b>. It keeps upgraded titles from showing as new in "
                 f"{_e(sv)}" + ("." if fix_on else how))
     return ("<p class=pans>" + " ".join(bits) + f"</p><p class=mut>{_e(sv)}&#x27;s address and key are on "
@@ -4011,8 +4011,8 @@ def _render_config_tab(tab, v, auth):
             if grp == "Needs an app first":
                 # 1.F22: every job in it is counted, ticked or not, as the other folds count theirs
                 # 2.6: the rows say 'Not running', so the summary does too
-                state = (f"{on_n} of {k} ticked, none running (app not set up)" if on_n else
-                         f"0 of {k} ticked; each needs an app first")
+                state = (f"{on_n} of {k} ticked: none run until the app is set up" if on_n else
+                         f"0 of {k} ticked. Each needs an app first")
             elif grp == SCHEDULE_WRITERS_GROUP:
                 # SCH-writers: the other groups' "N of K on", then how many of those can change an app now (an
                 # on writer whose remove/write tick is off only lists)
@@ -4276,7 +4276,7 @@ def _render_config_tab(tab, v, auth):
                    "once a day</label>" + help_line("One request a day to api.github.com for the latest release. "
                                                     "Nothing about your server is sent. About shows the answer.")
                    .replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>"))
-        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other names for this page"
+        out.append(f"<details class='hmore flat hosts'{' open' if hosts else ''}><summary>Advanced: other web addresses for this page"
                    + (f" ({len(v.get('allowed_hosts') or [])} set)" if hosts else "") + "</summary>"
                    "<label>Other host names<br><textarea name=allowed_hosts rows=3 cols=40>" + _e(hosts)
                    + "</textarea>" + field_help("Only when this page is reached by another name, e.g. a reverse "

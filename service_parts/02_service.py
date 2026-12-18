@@ -157,7 +157,7 @@ class Service:
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
         self.act_at, self.act_times = {}, collections.deque()
         self._ui_extras_init()
-        # Prowlarr indexer id -> (when, do, value read back): Try it last…, Disable…, an Undo and Set the
+        # Prowlarr indexer id -> (when, do, value read back): Lower its priority…, Disable…, an Undo and Set the
         # suggested priorities… alike; laid over the Apps check and the scorecard until each reads Prowlarr again
         self.ix_acted = {}
         self.queue_acted = {}      # "instance:queue id" / "instance:download id" -> (when, what): the Queue page's marks
@@ -1230,7 +1230,7 @@ class Service:
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
             if extra and name == "queue-clean" and (self.jobs.get("drift") or {}).get("rc") == 1:
-                extra += ["--hold-not-upgrade", "the last Edits in the arrs check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
+                extra += ["--hold-not-upgrade", "the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
                 # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
@@ -3637,7 +3637,7 @@ class Service:
         return f"{n} is back in the config (from {backup})."
 
     def ix_acted_journal(self, days=7):
-        """the Prowlarr priorities set from the page (Try it last…, Set the suggested priorities…, their Undo),
+        """the Prowlarr priorities set from the page (Lower its priority…, Set the suggested priorities…, their Undo),
         read back from the actions journals the way fix_recent reads them -> {Prowlarr id: (time, "indexer-priority",
         "N")}, the newest ok write of each id: what ix_acted held before a restart. Retention stays the journals'.
         Pages read reports many times each, so the answer is kept until a journal file's name, size or time changes;
@@ -4956,7 +4956,7 @@ class Service:
 
     def out_of_date_jobs(self):
         """the read-only checks that are on and whose result is out of date: from before the update, from before the
-        last Apply (Edits in the arrs, the audit), or stopped on a setting saved since (a key, a path map). Not ones
+        last Apply (Edits in Radarr or Sonarr, the audit), or stopped on a setting saved since (a key, a path map). Not ones
         queued or running"""
         with self.lock:
             return [n for n in RUN_NOW if self._ood_reason(n, self._job_view(n))]
@@ -5544,7 +5544,7 @@ class Service:
                        res.get("summary") or "")
         elif res["rc"] == 0:
             self.resolve("apply from the page failed", "the next Apply passed")
-            # Edits in the arrs and the audit are from before this Apply now: they run again by themselves
+            # Edits in Radarr or Sonarr and the audit are from before this Apply now: they run again by themselves
             self.recheck_after("post", APPLY_POST, delay=5)
         self.save()
         return res["rc"]
@@ -8603,7 +8603,7 @@ class Service:
             raise ValueError("the confirm page's count doesn't match its list: nothing was removed")
         args = ["--apply", "--only-ids=" + ",".join(ids), f"--max={len(ids)}", "--understood"]
         if (self.jobs.get("drift") or {}).get("rc") == 1:      # as the job: the live formats differ from the config
-            args += ["--hold-not-upgrade", "the last Edits in the arrs check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
+            args += ["--hold-not-upgrade", "the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
         return args
 
     def queue_bulk(self, args):
@@ -10509,8 +10509,8 @@ class Service:
                 add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
                     str(r.get("title") or "?"), plain_ or raw,
                     "These finished downloading, but Radarr/Sonarr didn't import them. Import… shows what it would "
-                    "import and asks first; one without it is imported by hand in the arr (Activity → Queue → Manual "
-                    "Import).",
+                    "import and asks first. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
+                    "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
                     arr_says=raw if plain_ else None)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
@@ -12328,7 +12328,7 @@ class Service:
         ko, last = getattr(self, "key_ok_at", None), parse_iso(j.get("last"))
         j["key_fixed"] = bool(ko and last and j.get("rc") not in (None, 0) and last < ko
                               and _ERR_UNSET_RX.search(str(j.get("summary") or "")))
-        # made by an older version (after an update), or Edits in the arrs from before the last Apply: not current
+        # made by an older version (after an update), or Edits in Radarr or Sonarr from before the last Apply: not current
         j["old"] = self.result_is_old(n)
         if n == "drift":
             j["stale"] = self.drift_stale()

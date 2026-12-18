@@ -84,7 +84,7 @@ class OnProfiles(unittest.TestCase):
         self.assertIn("Room for your own formats:</b> 20 points together.", h)
         self.assertIn("Used: 8 points, by 2 formats.", h)
         self.assertIn("Left: 12 points.", h)
-        self.assertIn("<td>PMTP</td><td class=num>3</td><td class=mut>only in the arr</td>", h)
+        self.assertIn("<td>PMTP</td><td class=num>3</td><td class=mut>only in Radarr/Sonarr</td>", h)
         self.assertNotIn("p-warn", h)
         self.assertNotIn("could rank above", h)
         self.assertNotIn("once a plan has read them", h)

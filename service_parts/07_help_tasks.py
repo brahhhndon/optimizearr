@@ -3,7 +3,7 @@ REPO_URL = "https://github.com/brahhhndon/optimizearr"
 HELP_PAGE_WORDS = {
     "/": "How things are right now, and the one list of what needs you. Start here each day.",
     "/fix": "Everything that needs a person: problems first, then suggestions and storage ideas.",
-    "/queue": "Downloads the arrs are waiting on or stuck with, and what to do about each.",
+    "/queue": "Downloads Radarr/Sonarr are waiting on or stuck with, and what to do about each.",
     "/changes": "What this tool will change in Radarr/Sonarr: stage, plan, read, Apply. Nothing reaches the arrs "
                 "before Apply. Undo an apply is its second tab.",
     "/wanted": "The arr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
@@ -619,7 +619,7 @@ OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older
 
 
 def old_result_kind(name, j):
-    """'apply' for Edits in the arrs' result from before the last Apply (or a config check that passed since; the
+    """'apply' for Edits in Radarr or Sonarr' result from before the last Apply (or a config check that passed since; the
     job view's "stale"), 'update' for a result an older version made, else None"""
     if name == "drift" and j.get("stale"):
         return "apply"
@@ -1995,7 +1995,7 @@ def needs_you_html(st, hide=False):
     if staged:
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
-                     f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each would change in the arrs."
+                     f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
                      "</span><span class=ln>Nothing is written until Apply is pressed and confirmed.</span></span><span class=tda><a "
                      "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
@@ -2567,7 +2567,7 @@ def sweep_progress_html(sw, day=None, eta=True):
         h = left / per_h
         eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
-            f"</span>{_int(done)} of {_int(total)} titles searched; {left} remaining{eta}")
+            f"</span>{_int(done)} of {_int(total)} titles searched · {left} remaining{eta}")
 
 
 def stopped_now(word):
@@ -3354,7 +3354,7 @@ def setup_hint_html(hint):
             f"<li>{settings_links_html(a)}</li><li>{settings_links_html(b)}</li></ul>")
 
 
-SETUP_MAP_WORDS = "How your formats line up with the ladder"
+SETUP_MAP_WORDS = "Your formats and the ladder"
 
 
 def setup_map_line(st):

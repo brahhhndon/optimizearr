@@ -36,7 +36,7 @@ class Verdict(unittest.TestCase):
         self.assertIn("<section class='needs hero warn haslist'>", h)
         self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>5 to decide</span> <span class=nw><span class=vdot>· </span>1 change staged</span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
-        self.assertIn("<a href='/fix?area=queue'>Downloads waiting for you</a> <b class=tn>2</b>", h)
+        self.assertIn("<a href='/fix?area=queue'>Downloads that need you</a> <b class=tn>2</b>", h)
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
                       "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span><span class=sr>, </span>"
                       "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span>"

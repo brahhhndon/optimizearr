@@ -160,7 +160,7 @@ class V16Wording(unittest.TestCase):
 class V17Queue(unittest.TestCase):
     def test_one_without_it(self):
         full = _testenv.service_source()
-        self.assertIn("one without it is imported by hand", full)
+        self.assertIn("A download without Import… is imported by hand", full)
         self.assertNotIn("a row without it is imported by hand", full)
 
 

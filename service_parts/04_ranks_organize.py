@@ -458,7 +458,7 @@ def _org_place_select(places, name, aria, current=None):
 
 def _org_actions(r, v):
     """a row's buttons: Up, Down and Place for the owner's rows (their own ranks: the custom-tier gate; legacy labels:
-    the Rank it like staging); none for this version's ranks (their name is the link to their groups)"""
+    the Rank it like staging); none for this tool's ranks (their name is the link to their groups)"""
     lib, places = v["library"], v["places"]
     if r["kind"] == "own" and not r.get("gone"):
         sc = r["after"] if r.get("after") is not None else r["score"]
@@ -521,13 +521,14 @@ def _org_cut_row(c, total_cols=5):
     if not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
     elif c.get("differs"):
-        lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])}; the next Apply sets {fmt_n(c['apply'])}.")
+        lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
     if c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
         w = (f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below it now (upgrade "
              f"{'candidate' if b == 1 else 'candidates'})")
         if a is not None and a != b:
-            w += f"; with the staged changes applied, {fmt_n(a)}"
+            lines.append(w + ".")
+            w = f"With the staged changes applied: {fmt_n(a)}"
         lines.append(w + ".")
     sub = "".join(f"<br><span class=mut>{_e(x)}</span>" for x in lines)
     # data-cut / data-below: the line's score and the files under it, for the drag preview (power-rank.mjs)
@@ -577,10 +578,10 @@ def render_organizer(v, note="", err=""):
         out.append(f"<form class=filters method=get action='{ORGANIZE_PATH}'><select name=lib aria-label=library>"
                    f"{opts}</select><button>Show</button></form>")
     out.append(help_list(
-        [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this version's ranks, your legacy labels and your own ranks, "
+        [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this tool's ranks, your legacy labels and your own ranks, "
               "each placed by its score."),
          "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
-         "replaced; a file below it is an upgrade candidate.",
+         "replaced. A file below it is an upgrade candidate.",
          Html("Move your own rows with Up, Down or Place. Each press is staged on <a href='/changes'>Changes</a>. "
               "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
@@ -884,7 +885,7 @@ def _describe_edit(e):
         year = f" ({e['year']})" if e.get("year") else ""
         return f"{e['instance']}: {e['title']}{year} to {e['variant']} (overlay.json)"
     if e["kind"] == "convert":
-        return ("Use this version's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
+        return ("Use this tool's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
                 "is kept in state/config-backups on Apply and no longer read")
     if e["kind"] == "move":
         if e.get("instance"):            # a move for one library only (rank-moves.json schema 2)

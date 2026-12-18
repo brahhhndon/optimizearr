@@ -28,7 +28,7 @@ JOB_BLURB = {
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
-    "drift": ("Edits in the arrs", "Looks for formats, scores or profiles edited in Radarr/Sonarr since the last "
+    "drift": ("Edits in Radarr or Sonarr", "Looks for formats, scores or profiles edited in Radarr/Sonarr since the last "
               "apply."),
     "fleet": ("Apps check", "Reads every arr's health, version and risky settings (the Apps page)."),
     "audit": ("Library audit", "Reads every file's name and score and finds the mis-scored ones."),
@@ -152,7 +152,7 @@ JOB_WORDS = {
               "them (the arr's own name parser, the rank rules, and a plan that would change nothing). A failure "
               "shows on [[status|Status]] under Broken now.",
     "drift": "Only reads. Compares each arr's custom formats, scores and profiles with what this app last applied and "
-             "lists edits made in the arr since, under [[fix:drift|To fix → Edits in the arrs]].",
+             "lists edits made in the arr since, under [[fix:drift|To fix → Edits in Radarr or Sonarr]].",
     "fleet": "Only reads. Reads each arr's health messages, version and risky settings and reports what is new, on "
              "[[apps|Apps]].",
     "audit": "Only reads. Reads every library file's name and checks it scores the way its rank says, then lists the "
@@ -431,8 +431,8 @@ def turn_on_off_html(staged):
     return ("<div class='pline offbtn'><button type=button disabled>Turn on and run now…</button> "
             # M25 (1.0.6): it is only this button that waits; turning the job on under Settings → Schedule (the
             # caller's sentence) works as usual, so the two lines no longer seem to contradict each other
-            f"<span class=mut>Only this button waits while <a href='/changes'>Changes to apply</a> has {what} (apply "
-            "or discard them first); Settings → Schedule works as usual.</span></div>")
+            f"<span class=mut>Only this button waits, until the {what} on <a href='/changes'>Changes to apply</a> "
+            f"{'is' if n == 1 else 'are'} applied or discarded. Settings → Schedule works as usual.</span></div>")
 
 
 def turn_on_back(b):
@@ -1742,10 +1742,9 @@ def title_mon_pill(mon):
     return f"<span class=pill-mon>{mon_icon(mon)}{'monitored' if mon else 'not monitored'}</span> "
 
 
-WANTED_MISSING_WORDS = ("Monitored, no file yet. Titles that aren't out yet are folded at the end, with no Search "
-                        "now.")
-WANTED_CUTOFF_WORDS = Html("Has a file below the profile's cutoff: the arr still upgrades it, and this tool's "
-                           "<a href='/search'>upgrade search</a> works through these at its own pace.")
+WANTED_MISSING_WORDS = Html("Monitored, no file yet.<br>Titles not out yet are listed last, without Search now.")
+WANTED_CUTOFF_WORDS = Html("Has a file below the profile's cutoff.<br>Radarr/Sonarr still upgrades it, and this "
+                           "tool's <a href='/search'>upgrade search</a> works through these at its own pace.")
 WANTED_ALL_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutoff unmet"),
                                            ("calendar", "Calendar")])
 
@@ -1828,8 +1827,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         f"first {len(items):,} of {tot:,}" if len(items) < tot else f"{tot:,}"
     out.append(f"<section id={tab}><h2>{WANTED_ALL_TABS[tab]}, every library <span class=mut>"
                f"({shown_n}{', without ' + _e(', '.join(failed)) if failed else ''})"
-               f"</span></h2><p class=mut>{_help_h(what)} The first page "
-               f"({arrtool.WANTED_PAGE}) of each library, merged; open a library for the rest of its list.</p>"
+               f"</span></h2><p class=mut>{_help_h(what)}<br>Shows the first "
+               f"{arrtool.WANTED_PAGE} of each library; open a library for the rest of its list.</p>"
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
@@ -2963,7 +2962,7 @@ UPDATE_STAGGER = 60              # seconds between the re-runs of the reports fr
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
 # while it is on), and the other three are not checks (a backup, posters, the template lists)
 RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
-# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in the arrs, the audit)
+# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit)
 AFTER_APPLY_JOBS = ("drift", "audit")
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")

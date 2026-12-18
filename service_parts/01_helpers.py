@@ -1990,7 +1990,7 @@ def tree_size(path):
 # Grab loops are another thing: a download grabbed again and again that never imports
 LOOPS_NAME = "Replaced with worse, or back and forth"
 FIX_AREAS = collections.OrderedDict([
-    ("problem", "Broken now"), ("queue", "Downloads waiting for you"), ("drift", "Edits in the arrs"),
+    ("problem", "Broken now"), ("queue", "Downloads that need you"), ("drift", "Edits in Radarr or Sonarr"),
     ("health", "Arr health errors and dangers"), ("misscored", "Mis-scored files"),
     ("mislabeled-remux", "Encodes the arr holds as Remux"),
     ("import", "Files that look broken (import check)"), ("language", "Audio language"), ("hdr", "4K HDR"),

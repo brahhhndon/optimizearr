@@ -99,10 +99,10 @@ class PlaceholderWalk(unittest.TestCase):
 
     def test_general_host_names_are_folded(self):
         h = S.render_config_tab("general", {"allowed_hosts": []}, True)
-        self.assertIn("<details class='hmore flat hosts'><summary>Advanced: other names for this page</summary>", h)
+        self.assertIn("<details class='hmore flat hosts'><summary>Advanced: other web addresses for this page</summary>", h)
         self.assertNotIn("optimizearr.example.lan'", h)                    # not a gray value in the field
         h = S.render_config_tab("general", {"allowed_hosts": ["media.example.lan"]}, True)
-        self.assertIn("<details class='hmore flat hosts' open><summary>Advanced: other names for this page (1 set)", h)
+        self.assertIn("<details class='hmore flat hosts' open><summary>Advanced: other web addresses for this page (1 set)", h)
         self.assertIn(">media.example.lan</textarea>", h)
 
     def test_plex_libraries_and_leaving_soon_rows_say_blank_in_words(self):

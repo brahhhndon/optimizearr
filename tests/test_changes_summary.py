@@ -75,7 +75,7 @@ class Words(unittest.TestCase):
 
     def test_library_row(self):
         c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
-        self.assertEqual(c, ("7 new, 3 of its own renamed in, 30 updated", "Upgrades Allowed turns on for 1080p",
+        self.assertEqual(c, ("7 new, 3 renamed, 30 updated", "Upgrades Allowed turns on for 1080p",
                              "", "2,053 x264 files → x265", "about 5.9 TB smaller"))
         self.assertIsNone(S.apply_lib_cells(lib("x", changes=0), None))
         small = S.apply_lib_cells(dict(lib("x", changes=2, created=0, adopted=0, updated=1, profiles=0),

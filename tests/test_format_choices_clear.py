@@ -428,7 +428,7 @@ class Running(unittest.TestCase):
     def test_apply_running_is_work_not_a_warning(self):
         h = S.render_apply_state({"running": True, "started": "2026-12-10T10:05:00"})
         self.assertIn("<div class=running role=status>", h)
-        self.assertIn("backups → write → read-back → config check", h)
+        self.assertIn("backups → write → check what was written → config check", h)
         self.assertIn("started <time title=", h)
         self.assertNotIn("warn", h)
         self.assertIn("@media (prefers-reduced-motion:reduce){span.spin{animation:none", S.CSS)

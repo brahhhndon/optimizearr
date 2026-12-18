@@ -184,7 +184,7 @@ class L8Words(unittest.TestCase):
     def test_toolbar_and_off_note(self):
         self.assertIn("To fix", [x[1] for x in S.PAGE_TOOLS["Upgrades"]])
         self.assertNotIn("On To fix", [x[1] for x in S.PAGE_TOOLS["Upgrades"]])
-        self.assertIn("waits while <a href='/changes'>Changes to apply</a> has 2 staged changes", S.turn_on_off_html(2))
+        self.assertIn("waits, until the 2 staged changes on <a href='/changes'>Changes to apply</a> are applied or discarded", S.turn_on_off_html(2))
 
     def test_clear_capitalized(self):
         import inspect
@@ -283,7 +283,7 @@ class R8Seasons(unittest.TestCase):
 class S93Mismatches(unittest.TestCase):
     def test_rename_said_once(self):
         h = page(DEMO, "/mismatches")
-        self.assertEqual(h.count("Renaming fixes these: Rename… on a row shows the new names"), 1)
+        self.assertEqual(h.count("Rename… on a row shows the new names and asks first"), 1)
         self.assertIn("Renaming fixes these too (Rename… on a row, or the", h)
 
 

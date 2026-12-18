@@ -69,7 +69,7 @@ class D5D6Words(Base):
         self.assertIn('sort_th("score (points)"', s)
         self.assertIn('sort_th("Score change (points)"', s)
         self.assertIn("<th class=num>score (points)</th>", s)
-        self.assertIn("Scores are points. A bold score differs from Standard; 0 means no points there.", s)
+        self.assertIn("Scores are points. A bold score differs from Standard. A bold 0 means no points there.", s)
 
     def test_last_night_not_overnight(self):
         self.assertIn(("overnight", "Last night"), S.HISTORY_KINDS)

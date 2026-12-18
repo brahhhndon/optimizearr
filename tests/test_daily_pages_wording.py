@@ -150,8 +150,8 @@ class SmallWords(unittest.TestCase):
             self.assertNotIn("Turn on and run now… waits", h)
             # A7: the button is shown grayed, with why beside it; it sends nothing (no form)
             self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
-            self.assertIn("Only this button waits while <a href='/changes'>Changes to apply</a> has staged changes "
-                          "(apply or discard them first); Settings → Schedule works as usual.", h)    # M25 (1.0.6)
+            self.assertIn("Only this button waits, until the staged changes on <a href='/changes'>Changes to apply</a> "
+                          "are applied or discarded. Settings → Schedule works as usual.", h)    # M25 (1.0.6)
             self.assertNotIn("<form", h)
 
     def test_empty_state_with_staged_edits_says_where_once(self):
@@ -168,8 +168,8 @@ class SmallWords(unittest.TestCase):
         self.assertNotIn("has to wait", h)
         self.assertIn("is off. Turn it on under", h)
         self.assertNotIn("one-press button", h)
-        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Only this button waits while <a "
-                      "href='/changes'>Changes to apply</a> has staged changes (apply or discard them first)", h)
+        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Only this button waits, until the "
+                      "staged changes on <a href='/changes'>Changes to apply</a> are applied or discarded.", h)
         self.assertEqual(h2.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
         self.assertIn("Turn on and run now…", h2)
 

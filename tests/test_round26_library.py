@@ -41,7 +41,7 @@ class StorageCounts(unittest.TestCase):
         files = [f("radarr", 1, 961e9), f("radarr-ro", 2, 409e9)]
         h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": libs, "ov": {}}, {})
         t = text(h)
-        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB); 1 file in Read only libraries hidden: show them. "
+        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB). 1 file in Read only libraries hidden: show them. "
                       "From the storage report,", t)
 
 
