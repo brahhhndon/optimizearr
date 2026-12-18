@@ -554,9 +554,9 @@ staged changes…** (a danger confirm that lists everything it throws away) drop
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (read-only). The page then leads with **one answer**, a single sentence for where things
-   stand: **Everything is applied: Radarr and Sonarr match your settings.**, **12 changes ready in 2 libraries: review
-   them, then Apply.**, **Plan is out of date: …**, **No plan yet: …**, **The last plan failed: …** or **Apply is
-   running**. When your staged changes are in the plan it says so: "(your 2 staged changes are in this plan)". Under
+   stand: **Everything is applied: Radarr and Sonarr match your settings.**, **Apply will make 12 changes in 2 libraries:
+   review them, then press Apply.**, **Plan is out of date: …**, **No plan yet: …**, **The last plan failed: …** or **Apply is
+   running**. When your staged changes are in the plan it says so: "This plan includes your 2 staged changes." Under
    it at most one line, for the optional choices (**6 optional choices about formats you didn't build ↓**), then a
    summary strip: what the upgrade search may save over time and **Apply…**, the same form, confirm page and checks
    as the Apply further down (with a ⚠ line, format deletes or held moves it says **Read first, then Apply ↓**

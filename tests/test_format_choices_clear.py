@@ -269,7 +269,8 @@ class Table(unittest.TestCase):
         self.assertIn(">Keep mine separate</button>", rows[1])
         self.assertIn("aria-label='Keep mine separate: x265 Sev stays; the tool&#x27;s x265 SEV is added beside it; "
                       "both score'", rows[1])
-        self.assertIn("Doing nothing is the usual choice.", h)
+        self.assertIn("If you press nothing, the plan takes them over: that is the recommended choice.", h)
+        self.assertNotIn("Doing nothing is the usual choice", h)
         st = S.own_replaced_html({"libraries": [{"instance": "lib-a", "own": own}]}, {("lib-a", "Mine"): "keep"},
                                  ("own-lib-a-1", "<section class=ok id=msg>done</section>"))
         self.assertIn("<details class=ownfmt open>", st)

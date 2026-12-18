@@ -56,7 +56,7 @@ class OneAnswer(unittest.TestCase):
     def test_each_state_has_one_answer_at_the_top(self):
         states = {
             "everything applied": (nothing_page(apply=dict(GOOD_APPLY)), S.NOTHING_TO_APPLY),
-            "changes ready": (CS.page(), "52 changes ready in 2 libraries: review them, then Apply."),
+            "changes ready": (CS.page(), "Apply will make 52 changes in 2 libraries: review them, then press Apply."),
             "no plan yet": (render(), "No plan yet: run plan to see what Optimizearr would change in Radarr and "
                                       "Sonarr (read-only)."),
             "plan failed": (render(plan={"at": PL["at"], "rc": 1, "edits": []}),

@@ -275,7 +275,7 @@ class TheBigInstall(unittest.TestCase):
         for n in managed:
             self.assertIn(f"===== {n} (", log)
         words = text(get(STAGED.port, "/changes")[1])
-        self.assertIn(f"{total} changes ready in {len(managed)} libraries", words)
+        self.assertIn(f"Apply will make {total} changes in {len(managed)} libraries", words)
         # step 2 counts it the same way (round 26 E/F: plan_total_words, "planned in")
         # 1.0.9 item 17: the result and the count each on a line of their own
         self.assertIn(f"{total} changes planned in {len(managed)} libraries.", words)

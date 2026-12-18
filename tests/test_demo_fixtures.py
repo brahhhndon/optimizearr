@@ -121,7 +121,7 @@ class StagedPlan(unittest.TestCase):
 
     def test_changes_page_says_one_number(self):
         words = text(get(DEMO.port, "/changes")[1])
-        self.assertIn("7 changes ready in 3 libraries", words)
+        self.assertIn("Apply will make 7 changes in 3 libraries", words)
         self.assertIn("7 changes planned in 3 libraries.", words)       # step 2 (round 26 E/F: plan_total_words)
         self.assertNotIn("5 change", words)
 

@@ -1587,9 +1587,10 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
         return ""
     return ("<h3 id=own-formats>Formats of yours this tool takes over</h3><p class=mut>These are formats already in "
             "the library that match one of this tool's rank formats. The plan renames each to the tool's name and "
-            "sets its conditions and scores to the tool's, so you end up with one format, not two; one it deletes is "
-            "replaced by one of the tool's formats. <b>Doing nothing is the usual choice.</b> <b>Keep mine "
-            "separate</b> leaves yours as it is and adds the tool's own format beside it, so both score.</p>"
+            "sets its conditions and scores to the tool's, so you end up with one format, not two. One it deletes is "
+            "replaced by one of the tool's formats. If you press nothing, the plan takes them over: that is the "
+            "recommended choice. <b>Keep mine separate</b> leaves yours as it is and adds the tool's own format "
+            "beside it, so both score.</p>"
             + "".join(out))
 
 
@@ -1646,16 +1647,16 @@ def plan_total_words(pd):
 
 
 def changes_ready_words(pd, pl, staged=0):
-    """the answer when the plan has something to apply: "12 changes ready in 2 libraries: review them, then Apply."
-    staged: how many staged changes this (current) plan holds; the sidebar's gray number counts those, so the answer
-    says which number is which (1.0.6 M15)"""
+    """the answer when the plan has something to apply: "Apply will make 12 changes in 2 libraries: review them,
+    then press Apply." staged: how many staged changes this (current) plan holds; the sidebar's gray number counts
+    those, so the answer says which number is which (1.0.6 M15, E30): the first counts what Apply sends to the arrs,
+    the second the changes you staged"""
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
     n = sum(_int(x.get("changes")) for x in libs)
     if n:
-        held = (f" (your {plural(_int(staged), 'staged change')} {'is' if _int(staged) == 1 else 'are'} in this plan)"
-                if _int(staged) > 0 else "")
-        return (f"{plural(n, 'change')} ready in {plural(len(libs), 'library', 'libraries')}{held}: review "
-                f"{'it' if n == 1 else 'them'}, then Apply.")
+        held = (f" This plan includes your {plural(_int(staged), 'staged change')}." if _int(staged) > 0 else "")
+        return (f"Apply will make {plural(n, 'change')} in {plural(len(libs), 'library', 'libraries')}: review "
+                f"{'it' if n == 1 else 'them'}, then press Apply.{held}")
     if (pd or {}).get("deletes"):
         return "Format deletes ready: read them, then Apply."
     return "Ready to apply: your staged settings are saved into place; Radarr and Sonarr don't change. Review, then Apply."
