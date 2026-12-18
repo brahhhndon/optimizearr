@@ -211,7 +211,6 @@ class PageWords(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, HERE)
-        import _testenv  # noqa: F401  each test starts clean (tests/_testenv.py)
         import service
         cls.S = service
 

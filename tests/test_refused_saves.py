@@ -6,7 +6,6 @@ import sys
 import unittest
 import unittest.mock
 
-import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: F401,E402
 import service as S  # noqa: E402

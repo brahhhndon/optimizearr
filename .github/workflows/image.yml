@@ -30,6 +30,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
+      # ruff (ruff.toml: syntax errors and pyflakes only, never formatting): a dev-only check, installed here and
+      # nowhere else. Pinned by version and by the hash of its Linux x86_64 wheel, so a new release changes it only
+      # by a reviewed commit. Once is enough: ruff.toml checks the code against Python 3.9 either way
+      - name: ruff
+        if: matrix.python == '3.12'
+        run: |
+          echo "ruff==0.17.8 --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824" > /tmp/ruff-req.txt
+          python3 -m pip install --no-cache-dir --disable-pip-version-check --require-hashes -r /tmp/ruff-req.txt
+          ruff --version && ruff check .
       - run: python3 --version && python3 -m unittest discover -s tests -v
 
   # pull requests: build the image for both platforms without pushing, so a Dockerfile or COPY mistake shows up

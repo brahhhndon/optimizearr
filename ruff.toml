@@ -1,0 +1,11 @@
+# ruff: a dev-only check, never a runtime dependency (CI installs a pinned version; see .github/workflows/image.yml).
+# Syntax errors (E9) and pyflakes (F: undefined names, unused imports and variables, a name bound twice) only.
+# It never formats: `ruff check .`, never `ruff format`.
+target-version = "py39"
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# the tests: an unused import, variable or f-string there costs nothing at run time; the rest of F applies
+"tests/*" = ["F401", "F541", "F841"]

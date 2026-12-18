@@ -5438,7 +5438,7 @@ class Service:
         try:
             r = self._run_import(args, data)
         except subprocess.TimeoutExpired:
-            raise ValueError(said_with(f"Reading the file took too long, so nothing was imported. Nothing was changed.",
+            raise ValueError(said_with("Reading the file took too long, so nothing was imported. Nothing was changed.",
                                        f"import --from {source}: over {IMPORT_TIMEOUT} s"))
         out = (r.stdout or b"").decode("utf-8", "replace") if isinstance(r.stdout, bytes) else (r.stdout or "")
         err = (r.stderr or b"").decode("utf-8", "replace") if isinstance(r.stderr, bytes) else (r.stderr or "")
@@ -18849,7 +18849,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
-            f"<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
+            "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
     out.append("<table><tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
@@ -20525,7 +20525,7 @@ def version_note_html(app, ver, holyarrs=False):
     if not w:
         return ""
     # the config key on hover, not in the sentence: where it is set, in words
-    return (f"<div class='warn vnote'" + (f" title='Config file: {_e(key)}'" if key else "") + f">{_e(w)}"
+    return ("<div class='warn vnote'" + (f" title='Config file: {_e(key)}'" if key else "") + f">{_e(w)}"
             + (" <small class=mut>(set in the config file)</small>" if key else "") + "</div>")
 _ENV_ANCHOR_RX = re.compile(r"^[A-Z][A-Z0-9_]{1,63}\Z")
 _LIB_ANCHOR_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
@@ -28324,7 +28324,6 @@ def status_tiles(st):
     """the Status page's dashboard: one tile per thing worth a glance, each a link to its page"""
     s = st.get("strip") or {}
     jobs = st.get("jobs") or {}
-    tc = tab_counts(st.get("to_fix"))
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
@@ -29104,7 +29103,7 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
     if n and not total:
         # B29: nothing mis-scored anywhere is one line, not a bullet per library saying "none"; the list in a fold
         skipped = len(libs) - n
-        found = (f"<span class=ok>0 mis-scored</span> in "
+        found = ("<span class=ok>0 mis-scored</span> in "
                  + (f"all {n:,} libraries" if n > 1 else "the library") + " it checked"
                  + (f"; {skipped:,} not checked (read only or not in the last audit)" if skipped else ""))
         lst = f"<details class=hfold><summary>The libraries</summary>{lst}</details>"
@@ -31608,9 +31607,9 @@ def _wiz_profiles(draft, ctx):
         body.append("</fieldset>")
     if ro and not body:
         # nothing to pick: no Read the profiles card, a plain notice and the two ways on
-        return (f"<section class=info><p>Nothing to pick here: every library is Read only, and only the other "
-                f"types have their profiles scored.</p><p><a class='btn small' href='/wizard?step=3'>‹ Back to step "
-                f"3</a></p></section>" + host_warn
+        return ("<section class=info><p>Nothing to pick here: every library is Read only, and only the other "
+                "types have their profiles scored.</p><p><a class='btn small' href='/wizard?step=3'>‹ Back to step "
+                "3</a></p></section>" + host_warn
                 + _wiz_form(4, wiz_name_fold(ro, "Read only library isn't scored", "Read only libraries aren't scored"),
                             next_label="Skip this step"))
     if ro:
@@ -32334,7 +32333,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
                 top, c = causes.most_common(1)[0]
                 line += f", mostly because: {arrtool.MISMATCH_CAUSES.get(top, top)} ({c})"
             out.append(f"<section><h2>What it found</h2><p>{_e(line)}.</p>"
-                       + (f"<p><a href='/mismatches'>See them on Mis-scored files →</a></p>" if mis else "") + ro_p
+                       + ("<p><a href='/mismatches'>See them on Mis-scored files →</a></p>" if mis else "") + ro_p
                        + "</section>")
         elif libs:
             out.append("<section><h2>What it found</h2><p>Files that would score wrong: not checked, every library is "
@@ -32750,7 +32749,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         showing = (f"<p class='mut logshow'>Showing {'errors only' if level else 'every line'}"
                    + (f" that contains “{_e(q)}”" if q else "") + ".</p>")
         form = (f"<form method=get action='/system/logs' class=filters><input type=hidden name=job value='{_e(job)}'>"
-                + (f"<input type=hidden name=level value=error>" if level else "")
+                + ("<input type=hidden name=level value=error>" if level else "")
                 + f"<label class=sr for=lq>Find in this log</label><input type=search id=lq name=q maxlength=100 "
                 f"value='{_e(q)}' placeholder='find in this log'><button>Find</button>"
                 + (f" <a href='{_e(page_url('/system/logs', job=job, level=level or None))}'>Clear</a>" if q else "")
@@ -33117,7 +33116,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     # the summary card pattern: each fact its own line (Apply, then the config check, then the files updated)
     found = apply_check_items(ap.get("summary")) if landed else []
     facts = [f"Last Apply {_when(ap['at'])}: "
-             + (f"<span class='pill p-warn'>applied, check found something</span> " if landed else
+             + ("<span class='pill p-warn'>applied, check found something</span> " if landed else
                 f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
              # 1.0.9 item 17: what the check found, one a line (Run plan again is the button under the card)
              + (f"Applied, but a check after it found {plural(len(found), 'thing')}:<ul class=sc-sub>"
@@ -34001,7 +34000,7 @@ def render_simulate(sim, first=False, nothing=False):
                f"({when_text(sim.get('files_at')) if sim.get('files_at') else 'never'}), with "
                + ("the scores that are live now (this plan changes none of them)" if nothing else
                   "this plan's scores and moves") + ". Sizes come from your own "
-               f"files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
+               "files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
     notes = [x for x in sim.get("notes") or [] if not sim_no_snapshot(x)]
     if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
         out.append(no_estimate_html())
@@ -34148,7 +34147,7 @@ def apply_unusual_note(n, est):
         return ""
     x = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
     k = _int((x or {}).get("files"))
-    return (f"<div class=warn>⚠ Its name suggests concerts, music or sports"
+    return ("<div class=warn>⚠ Its name suggests concerts, music or sports"
             + (f": {k:,} x264 files would become upgrade candidates" if k else "")
             + ". Check this library should be Managed: "
             f"<a href='/settings?tab=libraries#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → "
@@ -34871,7 +34870,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         tone = "plain" if pnote else tone
         out.append(f"<section class='applysum tone-{tone}' id=summary>"
                    + answer_html(text, tone, fmt_optional_line(n_open)) + pnote + here("summary")
-                   + (f"<p class=mut>Your format choices below are staged as you make them; run plan again once.</p>"
+                   + ("<p class=mut>Your format choices below are staged as you make them; run plan again once.</p>"
                       + fb if fb else "") + "</section>")
     elif card:
         out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")
@@ -35764,7 +35763,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         out.append(f"<section class=fold id='s-{_e(fid)}'><details{' open' if opn else ''}><summary><h2>{_e(n)} "
                    f"<span class=mut>({total:,})</span></h2></summary><p>{plural(total, 'mis-scored file')}"
                    + (f"; {plural(rs, 're-encode suspect')}" if rs else "") + "</p>")
-        cmds, naming = [], False
+        cmds = []
         # G13: each cause's table is filled in after the loop, so every table in the card gets the tick-box column
         # when any has one (the columns line up); the bulk bar follows the last cause with tick boxes
         tables, last_tick = [], None
@@ -35780,7 +35779,6 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                        f"{_e(filter_word(cause))}</summary><p class=mut>"
                        f"{_e(sentence_case(arrtool.MISMATCH_CAUSES.get(cause, cause)))}.</p>")
             if cause in MISMATCH_NAMING_CAUSES:
-                naming = True
                 # 1.0.6 §9.3: the whole sentence under the first naming cause on the page; the later ones a short
                 # line that points to it
                 out.append("<p class=mut>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
@@ -36991,8 +36989,8 @@ def _storage_hogs(d, q):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide read-only libraries</a>"
     replaced = d.get("replaced") or {}
     out = [storage_hogs_summary(sf["files"], libs),
-           f"<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
-           + (f"<input type=hidden name=ro value=1>" if ro else "")
+           "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
+           + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
            + _storage_select("show", STORAGE_SHOWS.items(), show, "Show")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in libs_all], lib, "Library")
@@ -37455,14 +37453,14 @@ def _storage_copies(d, q):
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
                                     f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>") + "</section>")
-    out = [lead, f"<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
-           + (f"<input type=hidden name=show4k value=1>" if show4k else "")
+    out = [lead, "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
+           + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
            + q_input(fq, "filter by title or library") + " "
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in lib_all], lib, "Library")
            + "<button>Filter</button>"
            + (f" <a href='{_e(clear_url('/storage', {'view': 'copies'}))}'>Clear</a>" if fq or lib else "") + "</form>",
-           f"<details class=hfold><summary>About this list</summary>" + help_list(
+           "<details class=hfold><summary>About this list</summary>" + help_list(
                [f"Titles with files in more than one library (the same TMDB or TVDB id), the most space you'd get "
                 f"back first. From the storage report, {when_plain(sf.get('at'))}.",
                 "A 4K library next to an HD one (1080p or less) is usually on purpose: those pairs are hidden until "
@@ -39947,7 +39945,7 @@ def apps_bulk_confirm(p):
     """Apps → Apply to N libraries…'s confirm page: each library's setting now → after (the indexers, for an indexer
     setting), a tick box per library (all ticked) the owner can untick; the same color as the single button's
     confirm. A library already set, or that can't be read now, has no tick box and is said"""
-    do, kind = p["do"], p["kind"]
+    do = p["do"]
     spec = arrtool.FIX_FIELD_ACTIONS.get(do)
     todo = [x for x in p["libs"] if not x["set"] and not x["error"]]
     words = APPS_BULK_CHECK.get(do, do)
@@ -41045,7 +41043,7 @@ def render_search_caps(caps):
             f"{schedule_href('sweep')}'>Settings → Schedule</a> (the upgrade search's row); the hourly cap and each "
             "kind's daily limit in the config file. Hover a name for its setting.</p>"
             "<table><tr><th>setting</th><th>now</th></tr>" + "".join(
-                f"<tr><td>" + (f"<span title='Config file: sweep.{_e(k)}'>{_e(a)}</span>" if k else _e(a))
+                "<tr><td>" + (f"<span title='Config file: sweep.{_e(k)}'>{_e(a)}</span>" if k else _e(a))
                 + f"</td><td>{_e(b)}</td></tr>" for a, b, k in facts) + "</table></section>")
 
 
@@ -41920,7 +41918,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     mis = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
     if mis:
         x = mis[0]
-        fix = (f" <a href='#seasons'>Rename… is on each season</a>" if not movie else
+        fix = (" <a href='#seasons'>Rename… is on each season</a>" if not movie else
                " Rename… is under Files." if rename_ok(libs, lib) else "")
         d.append(f"<div class=warn><p><b>Scores wrong:</b> {_e(arrtool.MISMATCH_CAUSES.get(x.get('cause'), x.get('cause')))}"
                  f" ({plural(len(mis), 'file')}). {mismatch_now_should(x)}</p><p>{fix} "
@@ -44830,7 +44828,6 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     d, filt = ls_filter(d, q or {})
     filt_on = bool(filt["q"] or filt["lib"])
     show_all = page_url("/leaving-soon")
-    now = d.get("now")
     out = [flash_html(note, err)]
     col = d.get("collection") or "Leaving Soon"
     off = not d.get("enabled")
@@ -44871,7 +44868,6 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                + (f"last run {pill} {when_text(j.get('last'))}" if j.get("last") else "never run")
                + (f" · {_e(summary_text(j.get('summary')))}" if j.get('summary') else "") + "</p></section>")
     lr = d.get("last_run")
-    bulk_at = len(out)
     stageable = set()
     staged = set(_strs(d.get("staged_keep")))
 
@@ -52579,7 +52575,7 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
         note = (f"<p class=warn>{_e(t)} listed no movie or TV library at its last check. Type them below, or check "
                 f"<a href='{_e(ms_datefix_page(name))}'>{_e(t)}</a> again.</p>")
     elif not (known or {}).get("feeds_known"):
-        note = ((f"<p class=warn>No library chosen yet: tick them below, then press Save libraries…. Until then the "
+        note = (("<p class=warn>No library chosen yet: tick them below, then press Save libraries…. Until then the "
                  "date fix saves nothing.</p>" if fresh else "")
                 + help_line("Which Radarr or Sonarr library feeds each one shows after the next "
                             f"{MS_CHECK_JOB_WORDS[name]}."))
@@ -52832,7 +52828,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                             "queue cleaning only takes its downloads off the arr's queue. "
                             + integration_field_help(name, key, kind, dv)) + "</label>"
                         # the legend says where the names come from, so a tick box shows the bare name
-                        + (f"<fieldset class=picks><legend>Seen in your queues and Prowlarr: tick to add</legend>"
+                        + ("<fieldset class=picks><legend>Seen in your queues and Prowlarr: tick to add</legend>"
                            + "".join(f"<label class=tick><input type=checkbox name='{_e(key)}~{i}' value='{_e(x)}'> "
                                      f"{_e(bare_(x))}</label>"
                                      for i, x in enumerate(known_[:30])) + "</fieldset>"
@@ -57790,7 +57786,7 @@ def _call_line(e):
     bug report, out of the way on every screen"""
     c = e.get("call")
     words = call_words(e)
-    return (f"<details class='mut call'><summary>Details</summary>"
+    return ("<details class='mut call'><summary>Details</summary>"
             + (f"<p class=cwords>{_e(words)}</p>" if words else "") + f"<code>{_e(c)}</code></details>"
             if c and c not in e.get("what", "") else "")
 
@@ -61322,7 +61318,7 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
             audit_at = audit_at.isoformat(timespec="seconds")
         when = f" ({when_text(audit_at)})" if audit_at else ""
         if not audit_at:
-            return (f"<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
+            return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
                     "Find has no list of every title. "
                     + ("The titles below come from the other pages. " if others else "") +
                     "Run the audit from <a href='/system/tasks#job-audit'>Tasks</a>.</p></section>")
@@ -62072,7 +62068,7 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
         ep = f"<div>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>"
     kind = f"<div class=mut>{_e(r['kind'])}</div>" if r.get("kind") else ""
     title = str(r.get("title") or "?")
-    where = (f"<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
+    where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + where)
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
@@ -62542,7 +62538,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         add = (f"Add one in <a href='{_e(ui_.rstrip('/') + '/collections')}' target=_blank rel=noopener>Radarr "
                "(Collections) ↗</a>" if ui_.startswith(("http://", "https://")) else "Add one in Radarr (Collections)")
         # V8: with none, the lead above says so: no count of 0 and no second "no gaps" here
-        out.append(f"<section id=collections><h2>Collection gaps"
+        out.append("<section id=collections><h2>Collection gaps"
                    + (f" <span class=mut>({cnt})</span>" if cols else "") + "</h2>"
                    f"<p class=mut>Collections you have part of: the movies in them you don't have. {add} if you want "
                    "it; this page never adds titles.</p>")

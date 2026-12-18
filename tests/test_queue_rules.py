@@ -150,7 +150,6 @@ class QuietHours(unittest.TestCase):
             T.in_quiet_hours = orig
 
     def test_a_typo_is_a_config_error(self):
-        import tempfile
         with open(I.CONFIG) as fh:
             cfg = json.load(fh)
         tmp = tempfile.mkdtemp()
@@ -169,7 +168,6 @@ class QuietHours(unittest.TestCase):
 
 class Examples(unittest.TestCase):
     def test_examples_load(self):
-        import tempfile
         root = os.path.dirname(HERE)
         with open(os.path.join(root, "config", "instances.example.json")) as fh:
             base = json.load(fh)
