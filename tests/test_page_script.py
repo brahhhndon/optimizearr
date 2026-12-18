@@ -10,7 +10,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_viewer_rollback as OX  # noqa: E402
-from _scripts import assert_no_script, assert_scripts_ok, script_tags  # noqa: E402
+from _scripts import assert_no_script, assert_scripts_ok, needs_no_script, script_tags  # noqa: E402
 
 JS_DIR = os.path.join(ROOT, "ui", "js")
 MANIFEST = os.path.join(JS_DIR, "vendor", "MANIFEST.json")
@@ -456,6 +456,63 @@ class Served(OX.Base):
         code, body, h = self.req("GET", "/login", self.html())
         assert_no_script(self, body)
         self.assertEqual(h["Content-Security-Policy"], S.CSP)
+
+
+class RealPagesLoadNone(OX.Base):
+    """the real pages AGENTS.md says load no script, each through the handler: no script tag at all (not even the
+    page script's) and the script-free CSP. NO_SCRIPT_RX is one way the service gets there; these hold the result
+    whatever a future confirm's fields are named"""
+
+    def none(self, res, what, want=None, marked=True):
+        code, body, h = res
+        text = body.decode("utf-8", "replace")
+        self.assertEqual(code, 200, what)
+        if want:
+            self.assertIn(want, text, what)               # the page meant, not an error or a redirect target
+        assert_no_script(self, text, what)
+        self.assertEqual(h["Content-Security-Policy"], S.CSP, what)
+        if marked:                                        # a secret shown once has no field to read it by
+            self.assertTrue(needs_no_script(text), what)  # the test helper's own reading agrees
+
+    def test_each_real_page(self):
+        self.go()
+        # the setup code box (no password yet)
+        self.none(self.req("GET", "/settings?tab=login", self.html()), "setup code", "name=code")
+        ck = self.set_password()
+        self.none(self.req("GET", "/login", self.html()), "login", "type=password")
+        self.none(self.req("GET", "/settings?tab=login", self.html(ck)), "password change", "type=password")
+        # confirms: the viewer's token and password (typed on the confirm itself), a webhook's rotate, Log out
+        for form, want in (({"action": "token-create"}, "name=confirmed value=1"),
+                           ({"action": "password-set"}, "type=password name=new")):
+            self.none(self.req("POST", S.VIEWER_POST, self.html(ck), form), form["action"], want)
+        self.none(self.req("POST", S.WEBHOOK_POST, self.html(ck), {"source": "radarr", "action": "rotate"}),
+                  "webhook rotate", "name=confirmed value=1")
+        self.none(self.req("POST", "/logout", self.html(ck), {}), "logout", "name=confirmed value=1")
+        # a Settings danger save: Report only off (its red tick box)
+        self.req("POST", S.CONFIG_POST, dict(self.origin, **ck), {"section": "report_only", "enabled": "on",
+                                                                  "confirmed": "1"})
+        self.none(self.req("POST", S.CONFIG_POST, self.html(ck), {"section": "report_only", "enabled": "off"}),
+                  "report only off", "name=understood value=1 required")
+        # the secret shown once: a viewer token
+        res = self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-create"})
+        self.none(self.req("POST", S.VIEWER_POST, self.html(ck), {"action": "token-create", "confirmed": "1",
+                                                                  "ctok": _testenv.ctok(res[1])}),
+                  "viewer token", "it is not shown again", marked=False)
+
+    def test_render_confirm_loads_none_whatever_its_fields(self):
+        # render_confirm (every confirm page) under any caller title: no script
+        for title in ("Confirm", "Queue", "Settings"):
+            h = S.render_confirm(title, "<h2>Sure?</h2>", "/x", {"op": "go"}, "Go", "/queue")
+            assert_no_script(self, h, title)
+
+    def test_the_helper_holds_confirms_to_no_script(self):
+        # assert_scripts_ok, which most page tests call, refuses the page script on a confirm
+        bad = S.page("Queue", "<section><p>x</p></section>").replace(
+            "</main>", "<section class='dlg dlg-bad'><form><input type=hidden name=confirmed value=1></form>"
+                       "</section></main>")
+        self.assertIn(S.script_html(), bad)
+        with self.assertRaises(AssertionError):
+            assert_scripts_ok(self, bad)
 
 
 class UrlBase(OX.Base):
