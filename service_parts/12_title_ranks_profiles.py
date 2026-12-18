@@ -1360,13 +1360,14 @@ def _sel(name, opts, label):
 ONOFF = (("", "leave as it is"), ("on", "on"), ("off", "off"))
 
 
-def profile_stage_note(stop=True):
-    """the help above Profiles' staging forms; stop: say what Stop managing does (only when some form offers it)"""
+def profile_stage_note(stop=True, lead=True):
+    """the help above Profiles' staging forms; stop: say what Stop managing does (only when some form offers it).
+    lead: the line that names the forms (left out inside a library's own Stage a profile setting fold, review 2)"""
     return help_list(
-        ["Each form changes one setting in your config; blank fields are left as they are.",
+        ["Each form changes one setting in your config. Blank fields are left as they are.",
          "Stop managing hands the setting back to the arr, which keeps it as it is." if stop else "",
          Html("Nothing reaches the arr until you Apply on <a href='/changes'>Changes</a>: plan, read, Apply.")],
-        lead=Html("<b>Stage a profile setting</b> under each library:"))
+        lead=Html("<b>Stage a profile setting</b> under each library:") if lead else None)
 
 
 PROFILE_STAGE_NOTE = profile_stage_note()
@@ -1484,7 +1485,10 @@ def profile_forms(lb, prefill=False):
         # only where the config (or the staged one) manages something of that kind: with nothing there, nothing to stop
         return ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
                 if profile_manages(lb, key) else "")
-    out = [f"<details{' open' if prefill else ''}><summary>Stage a profile setting</summary>" + dl]
+    # review 2 (19): how staging works opens this fold (it was a second, nearly same-named fold at the page's top)
+    out = [f"<details{' open' if prefill else ''}><summary>Stage a profile setting</summary>" + dl
+           + profile_stage_note(any(profile_manages(lb, k) for k in ("quality_profiles", "delay_profiles",
+                                                                     "release_profiles", "quality_sizes")), False)]
     out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Quality profile</b>" + hid +
                "<input type=hidden name=section value=quality><span class=ctl>" + prof +
                _fl("Quality cutoff", f"<input name=cutoff maxlength=80{lst}>",
@@ -1875,15 +1879,16 @@ def own_room_html(r):
         lines.append("<span class=mut>Formats only in the arr are counted once a plan has read them.</span>")
     # one fact a list item: as a <p> with <br>s it read as one block of text (the layout check's wall)
     out = "<div><ul class='alist oroom'>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
-    if fs:
-        rows = "".join(f"<tr><td>{_e(f['name'])}</td><td class=num>{_e(fmt_n(_int(f.get('score'))))}</td>"
-                       f"<td class=mut>{_e(OWN_ROOM_FROM.get(f.get('from'), ''))}</td></tr>" for f in fs[:100])
-        out += ("<details class=hfold><summary>Which formats use it</summary><table class=pft><tr><th>Format</th>"
-                "<th class=num>Score</th><th>Set in</th></tr>" + rows + "</table></details>")
-    out += ("<details class=hfold><summary>What the room is</summary><p class=mut>Points from formats you made "
+    # review 2 (19): one fold for the room (what it is, then the formats that use it), not two
+    rows = "".join(f"<tr><td>{_e(f['name'])}</td><td class=num>{_e(fmt_n(_int(f.get('score'))))}</td>"
+                   f"<td class=mut>{_e(OWN_ROOM_FROM.get(f.get('from'), ''))}</td></tr>" for f in fs[:100])
+    out += (f"<details class=hfold><summary>What the room is{' and which formats use it' if fs else ''}</summary>"
+            "<p class=mut>Points from formats you made "
             "add to the rank scores.<br>Together they must stay under the gap between two x265 ranks.<br>They must "
             "also keep an unknown group's x264 release below the listed x264 groups.<br>A blocked release must stay "
-            "blocked.<br>The room is the smallest of these.</p></details>")
+            "blocked.<br>The room is the smallest of these.</p>"
+            + ("<table class=pft><tr><th>Format</th><th class=num>Score</th><th>Set in</th></tr>" + rows + "</table>"
+               if fs else "") + "</details>")
     return out + "</div>"
 
 
@@ -1895,13 +1900,6 @@ def render_profiles(d, note="", err=""):
         out.append(f"<p class=mut>Read from the arrs {when_text(d['at'])} by the Apps check · Check again (above) "
                    "reads them again.</p>")
     out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at")))
-    if any(not lb.get("protected") for lb in d.get("libraries") or []):
-        # R5 (1.0.6): how staging works, folded (closed): the libraries start on the first screen of a phone
-        out.append("<details class='hfold pstage'><summary>How to stage a profile setting</summary>"
-                   + profile_stage_note(any(
-                       not lb.get("protected") and profile_manages(lb, k) for lb in d.get("libraries") or []
-                       for k in ("quality_profiles", "delay_profiles", "release_profiles", "quality_sizes")))
-                   + "</details>")
     if not d.get("libraries"):
         out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
     libs = d.get("libraries") or []
