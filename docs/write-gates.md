@@ -553,7 +553,7 @@ everywhere.
   when it is read (`wizard_clean` drops such a row), and `save_key` refuses a hand-added library's key whose variable
   the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
-  (`instance_add`, `general`, `integration`, `integration_many`, `job_on` for a job that only reads only), each checked
+  (`instance_add`, `general`, `integration`, `integration_many`, `job_on` only for a job that only reads), each checked
   by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
@@ -1229,7 +1229,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--apply` prints, for each requester named on a target, the titles they requested that entered the collection or
   reached a warning (`LEAVING SOON FOR <hash>`: counts and titles only, the name hashed); the service pushes it only
   to that requester's target(s) (`target_takes`), never to another target or the digest. A message, not an arr or
-  Seerr write; Seerr is Read only.
+  Seerr write; Seerr is only read.
 - **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts
   unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
   title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
