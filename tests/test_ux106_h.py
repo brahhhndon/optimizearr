@@ -228,7 +228,9 @@ class Block(CH.Base):
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
         self.assertIn("<section id=legacy class=legacy><h2>Legacy labels</h2>", h)
         self.assertIn("<b>Legacy import x265</b> <span class=mut>(LEGACY265)</span>", h)
-        self.assertIn("sits above x264 Tier 1: a release ranked x265 Tier 7 (all three rows) or higher replaces it", h)
+        # where it sits, what replaces it, what doesn't: a line each (1.0.10)
+        self.assertIn("<span class=ln>sits above x264 Tier 1:</span><span class=ln>a release ranked x265 Tier 7 (all "
+                      "three rows) or higher replaces it</span>", h)
         self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
         self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
         self.assertIn("<option value='never'>never replaced · 5,600</option>", h)

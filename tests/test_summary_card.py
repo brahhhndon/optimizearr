@@ -63,7 +63,7 @@ class AppsSummaryPieces(unittest.TestCase):
     def test_footer_and_quiet_note_are_their_own_classes(self):
         self.assertIn("class=sc-foot", S.FLEET_DISK_LINK)
         self.assertEqual(S.apps_summary_html([], {}), "")
-        self.assertIn("<div class=sc-block>", S.apps_summary_html([("i-x", "x: 1 warning")], {"instances": {}}))
+        self.assertIn("<div class=sc-block id=look>", S.apps_summary_html([("i-x", "x: 1 warning")], {"instances": {}}))
 
 
 class ApplyStateNextSteps(unittest.TestCase):
@@ -133,14 +133,16 @@ class ConfirmCountsNames(unittest.TestCase):
 class StatusRowLines(unittest.TestCase):
     def test_same_cause_says_each_thing_on_its_line(self):
         h = S._same_cause_html("radarr: HTTP 401 Unauthorized", ["audit", "verify"])
-        tail = h[h.index("<span class='fixline mut'>Failed:"):]
-        self.assertEqual(tail.count("<span class='fixline mut'>"), 3 if "Fix the cause first" in tail else 2)
+        tail = h[h.index("<span class='fixline mut vnames'>Failed:"):]
+        # 1.0.10: the jobs as chips on their own line, then one line each
+        self.assertIn("Failed: <span class=chip>", tail)
+        self.assertEqual(tail.count("<span class='fixline mut'>"), 2 if "Fix the cause first" in tail else 1)
         self.assertIn("Each one's Run again is on <a href='/system/tasks'>Tasks</a>.</span>", tail)
 
     def test_also_failing_two_lines(self):
         h = S._also_failing([{"key": "verify failed"}])
-        self.assertEqual(h, "<span class='fixline mut'>Config check failed because of it too.</span>"
-                            "<span class='fixline mut'>Check again runs them again.</span>")
+        self.assertEqual(h, "<span class='fixline mut vnames'>Failed because of it too: <span class=chip>Config check"
+                            "</span></span><span class='fixline mut'>Check again runs them again.</span>")
 
     def test_restore_note_as_lines_says_the_same_words(self):
         for after in (True, False):
@@ -163,7 +165,9 @@ class UpgradeSpaceLines(unittest.TestCase):
         sp = {"7": {"sized": 3, "saved": 5_000_000_000, "grew": 1, "grew_bytes": 1e9},
               "30": {"sized": 5, "saved": -2_000_000_000, "grew": 2, "grew_bytes": 3e9}}
         h = S.upgrade_space_html({"space": sp}, "radarr")
-        self.assertEqual(h.count("<p>"), 2)
+        # saved, grew, then the link to the files that grew on its own line (1.0.10, 32)
+        self.assertEqual(h.count("<p>"), 3)
+        self.assertIn("<p><a href='/upgrades?show=grew&amp;lib=radarr#titles'>See the files that grew →</a></p>", h)
         self.assertEqual(h.count("<p class=mut>"), 2)
         self.assertNotIn(". Replacements", h)
 

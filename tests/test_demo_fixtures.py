@@ -87,7 +87,10 @@ class TitlesMatch(unittest.TestCase):
         self.assertEqual(sev["profile_best"], 5200)
         self.assertEqual([t["lane"] for t in sev["targets"]], ["missing"])     # S01E07 has no file
         self.assertEqual(sev["targets"][0]["season"], 1)
-        self.assertIn("season 1: no x264 episodes; its lowest episode scores 5,200", sev["notes"][0])
+        # its lowest episode's score as arrtool scores the file (the x265 Prof rank and its bonuses)
+        low = min(f["score"] for f in M._title_info("sonarr", 103)["files"] if f["season"] == 1)
+        self.assertGreaterEqual(low, 5200)
+        self.assertIn(f"season 1: no x264 episodes; its lowest episode scores {low:,}", sev["notes"][0])
         words = text(get(DEMO.port, "/why-not?title=Severance&season=1")[1])
         self.assertIn("monitored, released, no file (1 episode(s))", words)
         self.assertNotIn("x264 file", words)

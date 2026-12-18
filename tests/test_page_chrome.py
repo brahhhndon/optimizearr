@@ -217,8 +217,9 @@ class Badges(C.ServiceBase):
         # the queue's waiting downloads are To fix problems: counted there, not again on Queue
         # staged: amber, like To fix's warn count (1.0.7), with its own words
         self.assertEqual({k: v for k, v in ns["badges"].items() if k != "foot"},
-                         {"/changes": (1, "warn", "1 change staged, not applied yet"),
-                          "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr")})
+                         {"/changes": (1, "warn", "1 change staged, not applied yet: move X to x264 Tier 1",
+                                       "/changes#staged"),
+                          "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr", "/apps#look")})
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"

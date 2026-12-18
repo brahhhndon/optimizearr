@@ -324,10 +324,11 @@ class OneCount(unittest.TestCase):
 
     def test_headline_color_from_bad(self):
         h = S.render_fleet(self.rep())
-        self.assertRegex(h, r"<span class=nw>· 2 things to look at</span>")
+        # 1.0.10 (16): the count links to the list it counts
+        self.assertIn("<span class=nw>· <a href='#look'>2 things to look at ↓</a></span>", h)
         rep = self.rep()
         del rep["instances"]["bad"]
-        self.assertRegex(S.render_fleet(rep), r"<span class=nw>· 1 thing to look at</span>")
+        self.assertIn("<span class=nw>· <a href='#look'>1 thing to look at ↓</a></span>", S.render_fleet(rep))
 
     def test_more_fold_says_its_worst(self):
         # more rows than FLEET_SUMMARY_ALL: the first FLEET_SUMMARY_SHOWN show and the rest fold

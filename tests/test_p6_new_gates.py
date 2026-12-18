@@ -237,7 +237,7 @@ class Page(unittest.TestCase):
         rows = S.fleet_rows("arr", "man", [row], "", "radarr", libs)
         self.assertEqual(rows[0]["link"][0], "/changes")
         rows = S.fleet_rows("arr", "ro", [row], "", "radarr", libs)
-        self.assertIn("nothing else in the profile changes", rows[0]["note"])
+        self.assertIn("Nothing else in the profile changes", rows[0]["note"])
 
     def test_confirm_words(self):
         p = {"rows": [{"id": 1, "name": "FlareSolverr", "setting": "Host", "before": "http://byparr:8191/",

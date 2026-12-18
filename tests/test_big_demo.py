@@ -318,9 +318,12 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
     def test_changes_names_the_read_only_count(self):
         _, page = get(APPLIED.port, "/changes")
         t = text(page)
-        self.assertIn("4 libraries are set to Read only and left out (radarr-4k, radarr-docs, sonarr-4k, sonarr-kids): "
-                      "Optimizearr never changes their formats, profiles or scores. To have Optimizearr manage one, "
-                      "change its type from Read only on Settings → Libraries", t)
+        # what, the names as chips, then each fact a line (1.0.10: never one sentence)
+        self.assertIn("4 libraries are set to Read only and left out:", t)
+        for n in READ_ONLY:
+            self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
+        self.assertIn("Optimizearr never changes their formats, profiles or scores.", t)
+        self.assertIn("To have Optimizearr manage one, change its type from Read only on Settings → Libraries", t)
         # nothing to apply: no table, so the count is the fold's name in step 2 (the note inside it)
         self.assertIn("<details class='planlib rofold'><summary>4 Read only libraries left out</summary>", page)
         self.assertNotIn("read-only librar", t)
@@ -345,8 +348,8 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
     def test_the_note_in_words(self):
         self.assertEqual(S.readonly_note_html([]), "")
         one = text(S.readonly_note_html(["radarr-4k"]))
-        self.assertTrue(one.startswith("1 library is set to Read only and left out (radarr-4k): Optimizearr never "
-                                       "changes its formats"), one)
+        self.assertTrue(one.startswith("1 library is set to Read only and left out: radarr-4k Optimizearr never "
+                                       "changes its formats"), one)          # the name a chip (1.0.10)
         self.assertIn("change its type from Read only on Settings → Libraries", one)
         one_app = text(S.readonly_note_html(["radarr-4k"], "apps"))
         self.assertTrue(one_app.startswith("1 Radarr/Sonarr library among them is Read only:"), one_app)
@@ -364,7 +367,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
         self.assertEqual(S.readonly_libraries(libs), ["a"])
         cs = dict(APPLIED.svc.changes_status(), read_only=["a"])
         page = text(S.render_changes(cs, {}))
-        self.assertIn("1 library is set to Read only and left out (a)", page)
+        self.assertIn("1 library is set to Read only and left out: a ", page)
         self.assertIn("1 Read only library left out", page)
 
 
@@ -550,7 +553,8 @@ class TheBigDemoHasRealStates(unittest.TestCase):
     def test_apps_page_shows_each_fleet_state(self):
         t = text(get(APPLIED.port, "/apps")[1])
         # a finding ending in a (reason) clause
-        self.assertIn("Meridian Torrents (a removed release can come straight back under another name)", t)
+        # (1.0.10: the names one a line, the reason a line of its own after them)
+        self.assertIn("Meridian Torrents A removed release can come straight back under another name.", t)
         # folder names with commas in them
         self.assertIn("5 folders in the root folders that no title owns", t)
         self.assertIn("Crimson, Harbor (2004)", t)
@@ -837,7 +841,10 @@ class LegacyImportTag(unittest.TestCase):
         legacy = [r for r in M.ALL_FILES if r["path"][:-4].rsplit("-", 1)[-1] in M.LEGACY_SCORE]
         self.assertTrue(legacy)
         for r in legacy:
-            self.assertEqual(r["score"], M.LEGACY_SCORE[r["path"][:-4].rsplit("-", 1)[-1]], r["path"])
+            # the label's own score, plus what arrtool's other formats add to that file (x264 kept, size bands)
+            self.assertGreaterEqual(r["score"], M.LEGACY_SCORE[r["path"][:-4].rsplit("-", 1)[-1]], r["path"])
+            self.assertEqual(r["score"], M.demo_score(r["lib"], os.path.basename(r["path"]), r["size"], None),
+                             r["path"])
         r = next(r for r in legacy if r["lib"] == "radarr" and r["path"].endswith("-LEGACY265.mkv"))
         f = M.title_info("radarr", r["item"])["files"][0]
         self.assertEqual(f["formats"][0], "Legacy import x265")

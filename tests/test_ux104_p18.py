@@ -136,7 +136,8 @@ class PlanNotes(unittest.TestCase):
         h = changes()
         top = h[:h.index("<section id=staged")]
         self.assertIn("<h3>Held back until you fix it</h3>", top)
-        self.assertIn("<b>radarr</b>: Moves out of Keep or Efficient are held back: 2 titles", top)   # what, why
+        self.assertIn("<b>radarr</b>: Moves out of Keep or Efficient are held back:</span><span class=ln>2 titles",
+                      top)                                  # what, why: a line each
         self.assertIn("<b>To fix it:</b> correct your Keep / Efficient lists", top)                 # what to do
         self.assertIn("<a href='#plan'>run plan again</a>", top)
         fold = top[top.index("<summary>Where the lists are, and the command line</summary>"):]
@@ -146,7 +147,7 @@ class PlanNotes(unittest.TestCase):
         self.assertIn("<b>radarr</b> · no changes · held back: moves out of Keep or Efficient</summary>", h)
         lib = h.split("<b>radarr</b> · no changes · held back: moves out of Keep or Efficient</summary>")[1].split(
             "</details>")[0]
-        self.assertIn("<ul class=plannotes><li>Moves out of Keep or Efficient are held back", lib)
+        self.assertIn("<ul class=plannotes><li><span class=ln>Moves out of Keep or Efficient are held back", lib)
 
 
 class TopAndCard(unittest.TestCase):
@@ -379,7 +380,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("off it", h)
         self.assertIn("A title that was deleted or renamed has no page here: take it out of <code>overlay.json</code>"
                       " or correct it there by hand (or pin it with overlay-pin, below), then Run plan again.", h)
-        self.assertIn("A Film (1999), B Film (1965) and more. Until that is fixed", h)
+        self.assertIn("A Film (1999), B Film (1965) and more.</span><span class='ln mut'>Until that is fixed", h)
         self.assertNotIn(" .... ", h)
 
     def test_earlier_fold_restore_words_only_with_a_restore_line(self):

@@ -154,6 +154,14 @@ class GenerateTests(unittest.TestCase):
                 text = fh.read()
             self.assertIn("    min_upgrade_format_score: 100\n", text, app)
 
+    def test_every_export_carries_the_rollout_note(self):
+        """no two-round rollout outside Optimizearr: each export says so, in the file where comments are possible"""
+        key = "No two-round rollout outside Optimizearr"
+        for f in ("configarr/radarr.yml", "configarr/sonarr.yml", "recyclarr/radarr.yml", "recyclarr/sonarr.yml",
+                  "scores.md", "NOTICE.md", "profilarr/pcd.json", "profilarr/ops/0.optimizearr.sql"):
+            with open(os.path.join(self.out, f)) as fh:
+                self.assertIn(key, fh.read(), f)
+
     def test_duplicate_slugs_are_refused(self):
         from unittest import mock
         out = os.path.join(self.tmp, "dupes")

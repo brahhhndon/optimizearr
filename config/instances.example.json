@@ -173,6 +173,8 @@
   "lanes": {"x264": null, "cf_score": 5, "cutoff": 2, "missing": 2},
   "_lanes_why": "Searches per day for each lane (null = no lane cap, 0 = off). x264: x264 files an x265 rank would replace. cf_score: x265 files scoring cf_score_min_gain or more below the best rank their profile reaches (and seasons fragmented across 3+ groups). cutoff and missing: what the arr's own Wanted lists hold. Three fix lanes are off (0) until you give them a share: language (a file whose name marks a wrong audio language), hdr (a 4K file with poor HDR) and badfile (a file the import check found broken); they only search. A title is in one lane only.",
   "cf_score_min_gain": 500,
+  "skip_file_only": false,
+  "_skip_file_only_why": "Off by default. true: the x264 and cf_score lanes skip a title the last audit found scored down by a format only a stored file can carry (often your own, such as an MP4 format): a new copy would carry the same penalty and the search would loop. It reads audit's list (file-only-penalty.json) as it is, says how old it is, and skips nothing when there is none. Lowering or removing that format's score ends the loop for good. The page's Settings -> Schedule -> Upgrade search tick sets it.",
   "quiet_hours": "",
   "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",
   "skip_recent_grab_days": 3,

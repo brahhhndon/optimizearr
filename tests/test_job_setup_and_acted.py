@@ -166,7 +166,7 @@ class ManyLibraries(unittest.TestCase):
         self.assertLess(len(msg), 400)                        # the alert keeps 400 characters
         body, _ = S.problem_html("verify failed", msg)
         for n in names:
-            self.assertIn(f"<span>{n}: 1 test release didn&#x27;t score as expected</span>", body)
+            self.assertIn(f"<span class=chip>{n}</span> <span>1 test release scored wrong</span>", body)
         self.assertIn("<span class=vlast>The upgrade search waits until it passes.</span>", body)
 
 

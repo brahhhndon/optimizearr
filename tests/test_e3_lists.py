@@ -147,7 +147,7 @@ class QueueBlocklist(unittest.TestCase):
         self.assertEqual(h.count("still block those releases"), 1)
         self.assertIn("17 entries came from indexers you removed", h)
         self.assertEqual(h.count("<table"), 1)
-        self.assertIn("Gone Indexer 12, Old Indexer 3", h)
+        self.assertIn("<span class=ln>Gone Indexer 12</span><span class=ln>Old Indexer 3</span>", h)  # a line each
         self.assertIn("<details><summary>", h)                  # folded: information only
         self.assertNotIn("<details open>", h)
         self.assertIn("(45 blocked · 17 from indexers you removed)", h)

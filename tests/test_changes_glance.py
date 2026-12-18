@@ -178,9 +178,10 @@ class HeldBack(unittest.TestCase):
     def test_held_back_says_what_why_and_the_fix(self):
         h = top(nothing_page(HELD))
         held = h[h.index("<div class=heldmoves"):]
-        self.assertIn("<b>binhex-radarr</b>: Moves out of Keep or Efficient are held back: 2 titles on its Keep / "
-                      "Efficient lists were not found in the library (deleted or renamed): A Film (1999), B Film "
-                      "(1965).", held)
+        # what, why and until when: a line each (1.0.10)
+        self.assertIn("<span class=ln><b>binhex-radarr</b>: Moves out of Keep or Efficient are held back:</span>"
+                      "<span class=ln>2 titles on its Keep / Efficient lists were not found in the library (deleted or "
+                      "renamed): A Film (1999), B Film (1965).</span>", held)
         self.assertIn("<b>To fix it:</b>", held)
         self.assertIn("<a href='#plan'>run plan again</a>", held)
         self.assertNotIn("⚠", held)
@@ -224,7 +225,8 @@ class Steps(unittest.TestCase):
         self.assertIn("<summary>What Apply printed, line by line (last 60)</summary>", h)
         self.assertIn("<details class=earlierapply><summary>An earlier Apply (failed)</summary>", h)
         self.assertIn("<details class='planlib rofold'><summary>2 Read only libraries left out</summary>", h)
-        self.assertIn("binhex-radarr-4k, binhex-sonarr-4k", h)
+        self.assertIn("<li><span class=chip>binhex-radarr-4k</span></li><li><span class=chip>binhex-sonarr-4k</span>"
+                      "</li>", h)                           # the names as chips (1.0.10)
         # with a table at the top, its last line says how many are left out and links to the note
         h = CS.page(read_only=["binhex-radarr-4k", "binhex-sonarr-4k"])
         self.assertIn("<p class=mut>2 read-only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))

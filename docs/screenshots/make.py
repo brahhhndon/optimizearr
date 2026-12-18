@@ -11,6 +11,7 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py --broken                 # the same demo, with things failing (for review shots)
     python3 docs/screenshots/make.py --unraid --big           # a real-sized Unraid install, just applied (review)
     python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
+    python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
 """
 import argparse, collections, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
 import base64, hashlib, html, re, time, urllib.parse, urllib.request
@@ -117,6 +118,80 @@ def fill_posters(sd):
 
 def tier_format(name):
     return TIER_OF.get(os.path.splitext(name)[0].rsplit("-", 1)[-1], "x264 Tier 3")
+
+
+# ------------------------------------------------------------------------------------------------ scores
+# A file's or a release's score is worked out the way arrtool scores one offline (ladder_file_scores, the Organize
+# page's counts): the library's own formats as arrtool builds them, matched against the name, its group, its size and
+# its height, so a demo score carries the 1.0.9 bonuses (x264 kept, Bluray, streaming, size bands, the LEGACY labels),
+# not just the bare rank. Only a Managed library's: a read-only library's scores are the arr's own (the demo keeps the
+# numbers it wrote for those).
+SCORE_MODEL = []       # the demo's arrtool Model (build() sets it before any report is written)
+SCORE_CACHE = {}       # (model id, library) -> (Builder, built formats, their list, app)
+
+
+SCORE_TAIL = re.compile(r"(?:19|20)\d\d\.|S\d\d(?:E\d\d)?\.")   # where a demo name's title ends
+
+
+def _scorer(lib):
+    m = SCORE_MODEL[0] if SCORE_MODEL else None
+    if m is None or (m.inst(lib) or {}).get("mode") != "tiered":
+        return None
+    key = (id(m), lib)
+    if key not in SCORE_CACHE:
+        b = T.Builder(m, lib)
+        R = b.build()
+        cfs = list(R["cfs"].values())
+        sized = [c for c in cfs if any(sp.get("implementation") == "SizeSpecification"
+                                       for sp in c.get("specifications") or [])]
+        SCORE_CACHE[key] = (b, R, [c for c in cfs if c not in sized], sized, (m.inst(lib) or {}).get("app"), {})
+    return SCORE_CACHE[key]
+
+
+def demo_scores(lib, items, profile="1080p", release=False):
+    """[score or None] for items [(name, size in bytes, height)] in library lib: a file on disk (its name with its
+    extension; release=False, as the arr scores a stored file) or a grabbed release (its title; release=True, as the
+    arr scores a grab: no file-only format). None for each when lib is not Managed or the model isn't built yet"""
+    sc = _scorer(lib)
+    if sc is None:
+        return [None] * len(items)
+    b, R, plain, sized, app, memo = sc
+    out = []
+    for name, size, height in items:
+        base = os.path.basename(str(name))
+        title = os.path.splitext(base)[0] if re.search(r"\.(?:mkv|mp4|avi|m2ts|ts)\Z", base, re.I) else base
+        grp = re.search(r"-([A-Za-z0-9]+)\Z", title)
+        kw = dict(group=grp.group(1) if grp else "", size_gib=(size or 0) / 1024 ** 3, release_type=1,
+                  resolution=height or 1080)
+        fname = None if release else base
+        # the formats with no size condition match the same for every name that differs only in its (made-up) title,
+        # so they are matched once per name shape (12,000 files: seconds, not tens); the size formats for each file
+        m = SCORE_TAIL.search(base)
+        k = (release, height, base[m.start():] if m else base)
+        if k not in memo:
+            memo[k] = T.evaluate(plain, title, app, filename=fname, **kw)
+        names = memo[k] | T.evaluate(sized, title, app, filename=fname, **kw)
+        out.append(T._whatif_score(b, R, names, profile))
+    return out
+
+
+def demo_score(lib, name, size, fallback, height=1080, release=False):
+    """one name's score (demo_scores), else fallback"""
+    v = demo_scores(lib, [(name, size, height)], release=release)[0]
+    return fallback if v is None else v
+
+
+def rescore_files(rows):
+    """each file row's "score" as arrtool scores the file (demo_scores), library by library"""
+    by = collections.defaultdict(list)
+    for r in rows:
+        by[r["lib"]].append(r)
+    for lib, rs in by.items():
+        new = demo_scores(lib, [(os.path.basename(r["path"]), r["size"],
+                                 2160 if str(r.get("res", "")).startswith("3840") else 1080) for r in rs])
+        for r, v in zip(rs, new):
+            if v is not None:
+                r["score"] = v
 
 
 
@@ -505,9 +580,27 @@ def write_groups(sd):
         "pixelforge": [{"list": "Quality Tier 2"}]}})
 
 
+# a rank's group and source, for the release a demo upgrade replaced (old_release)
+OLD_OF = {"x264 Tier 1": ("FLUX", "WEB-DL.DDP5.1", "x264"), "x264 Tier 2": ("DON", "BluRay", "x264"),
+          "x265 QxR": ("QxR", "BluRay", "x265"), "x265 SEV": ("SEV", "BluRay", "x265"),
+          "x265 Prof": ("Prof", "BluRay", "x265"), "x265 Tier 6": ("Tigole", "BluRay", "x265")}
+
+
+def old_release(rel, old_tier):
+    """the release a demo upgrade replaced: rel's title and resolution with old_tier's group, source and codec"""
+    g, src, codec = OLD_OF.get(old_tier, ("FLUX", "WEB-DL.DDP5.1", "x264"))
+    m = re.match(r"(.*?\.(?:\d{4}|S\d\d(?:E\d\d)?)(?:\.IMAX)?\.\d{3,4}p)\.", rel)
+    return f"{m.group(1) if m else rel.rsplit('.', 1)[0]}.{src}.{codec}-{g}"
+
+
 def write_upgrades(sd):
     def up(title, rel, days, tier, old_tier, score, old_score, size, old_size, codec="x265", old_codec="x264",
-           change="up"):
+           change="up", lib="radarr"):
+        # the scores the arr's history holds for the two imports, worked out as arrtool scores a release
+        score = demo_score(lib, rel, size * GB, score, release=True)
+        if old_tier and old_size:
+            # the replaced one was a file on disk: scored with its file name, as arrtool's upgrade ledger does
+            old_score = demo_score(lib, old_release(rel, old_tier) + ".mkv", old_size * GB, old_score)
         return {"title": title, "date": at(days, rnd.randint(0, 9)), "release": rel, "change": change, "tier": tier,
                 "old_tier": old_tier, "score": score, "old_score": old_score, "size": int(size * GB),
                 "old_size": int(old_size * GB) if old_size else None, "codec": codec, "old_codec": old_codec}
@@ -531,32 +624,41 @@ def write_upgrades(sd):
     ]
     sonarr_recent = [
         up("Slow Horses S04E06", "Slow.Horses.S04E06.1080p.ATVP.WEB-DL.DDP5.1.H.264-FLUX", 0.2, "x264 Tier 1", None,
-           1800, None, 2.9, None, codec="x264", old_codec="", change="new"),
+           1800, None, 2.9, None, codec="x264", old_codec="", change="new", lib="sonarr"),
         up("The Bear S03", "The.Bear.S03.1080p.BluRay.x265-SEV", 0.9, "x265 SEV", "x264 Tier 1", 4700, 1800, 11.6,
-           24.5),
-        up("Andor S01", "Andor.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200, 1800, 19.8, 41.2),
+           24.5, lib="sonarr"),
+        up("Andor S01", "Andor.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200, 1800, 19.8, 41.2,
+           lib="sonarr"),
         up("Chernobyl S01", "Chernobyl.S01.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 7.4,
-           9.1, old_codec="x265"),
+           9.1, old_codec="x265", lib="sonarr"),
     ]
     anime_recent = [
         up("Frieren: Beyond Journey's End S01", "Sousou.no.Frieren.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
-           "x264 Tier 1", 5200, 1800, 13.1, 31.0),
+           "x264 Tier 1", 5200, 1800, 13.1, 31.0, lib="sonarr-anime"),
     ]
 
     def space(s7, s30, n7, n30, grew=0):
         return {"7": {"sized": n7, "saved": int(s7 * GB), "grew": 0, "grew_bytes": 0},
                 "30": {"sized": n30, "saved": int(s30 * GB), "grew": grew, "grew_bytes": int(grew * 7.1 * GB)}}
+    # the looping title's three imports, each scored as the arr scored the release (a QxR encode, two CtrlHD ones)
+    eot = [demo_score("radarr", n, sz * GB, fb, release=True) for n, sz, fb in (
+        ("Edge.of.Tomorrow.2014.1080p.WEB-DL.DDP5.1.x264-NTb", 9.8, 1800),
+        ("Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR", 6.1, 3700),
+        ("Edge.of.Tomorrow.2014.Live.Die.Repeat.1080p.BluRay.x264-CtrlHD", 13.4, 1800),
+        ("Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD", 13.2, 1800))]
+    eot[3] = eot[2]           # the third import scored what the second did: arrtool calls that "same"
     loop = {"key": 25, "item": 25, "title": "Edge of Tomorrow", "year": 2014,
             # the flags arrtool's upgrade report writes for this chain (arrtool.upgrade_ledger): its words, no scores
             "flags": ["imported 3 times in 30 days", "score went down", "x265 replaced by x264"],
-            "chain": [{"date": at(21), "tier": "x265 QxR", "score": 3700, "change": "up", "old_tier": "x264 Tier 1",
-                       "old_score": 1800, "old": "Edge.of.Tomorrow.2014.1080p.WEB-DL.DDP5.1.x264-NTb",
+            "chain": [{"date": at(21), "tier": "x265 QxR", "score": eot[1], "change": "up", "old_tier": "x264 Tier 1",
+                       "old_score": eot[0], "old": "Edge.of.Tomorrow.2014.1080p.WEB-DL.DDP5.1.x264-NTb",
                        "release": "Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR"},
-                      {"date": at(13), "tier": "x264 Tier 1", "score": 1800, "change": "down", "old_tier": "x265 QxR",
-                       "old_score": 3700, "old": "Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR",
+                      {"date": at(13), "tier": "x264 Tier 1", "score": eot[2], "change": "down",
+                       "old_tier": "x265 QxR", "old_score": eot[1],
+                       "old": "Edge.of.Tomorrow.2014.1080p.BluRay.x265-QxR",
                        "release": "Edge.of.Tomorrow.2014.Live.Die.Repeat.1080p.BluRay.x264-CtrlHD"},
-                      {"date": at(6), "tier": "x264 Tier 1", "score": 1800, "change": "same",
-                       "old_tier": "x264 Tier 1", "old_score": 1800,
+                      {"date": at(6), "tier": "x264 Tier 1", "score": eot[3], "change": "same",
+                       "old_tier": "x264 Tier 1", "old_score": eot[2],
                        "old": "Edge.of.Tomorrow.2014.Live.Die.Repeat.1080p.BluRay.x264-CtrlHD",
                        "release": "Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD"}]}
     wj(os.path.join(sd, "upgrades.json"), {"at": at(0, 2), "days": 30, "instances": {
@@ -1112,7 +1214,10 @@ def _title_info(lib, item):
                 {"date": at(0, 3, 5), "event": "grabbed", "release": files[0]["scene"] if files else "",
                  "quality": files[0]["quality"] if files else "", "score": files[0]["score"] if files else None},
                 {"date": at(13), "event": "downloadFolderImported",
-                 "release": f"{dotted(title)}.{year}.1080p.BluRay.x264-CtrlHD", "quality": "Bluray-1080p", "score": 1800}]
+                 "release": f"{dotted(title)}.{year}.1080p.BluRay.x264-CtrlHD", "quality": "Bluray-1080p",
+                 # the x264 copy the file on disk replaced, scored as the arr scored that release
+                 "score": demo_score(lib, f"{dotted(title)}.{year}.1080p.BluRay.x264-CtrlHD", rt * 0.11 * GB, 1800,
+                                     release=True)}]
         return {"instance": lib, "app": "radarr", "id": item, "title": title, "year": year, "monitored": True,
                 "status": "released", "path": os.path.dirname(sf[0]["path"]) if sf else "", "size": sum(r["size"] for r in sf),
                 "slug": dotted(title).lower(), "tmdbId": tmdb, "tvdbId": None, "imdbId": None,
@@ -1156,13 +1261,16 @@ def _title_info(lib, item):
     season_rows = [{"season": sn, "monitored": True, "files": sum(1 for f in files if f["season"] == sn),
                     "episodes": eps, "size": sum(f["size"] for f in files if f["season"] == sn)}
                    for sn in range(1, seasons + 1)]
+    # the releases' scores as the arr scored them (an episode, then last week's season pack)
+    sev = demo_score(lib, f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV", rt * 0.014 * GB, 4700, release=True)
+    pack = demo_score(lib, f"{dotted(title)}.S01.1080p.BluRay.x265-Prof", rt * 0.012 * GB * eps, 5200, release=True)
     hist = [{"date": at(0, 5), "event": "downloadFolderImported",
              "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV", "quality": "Bluray-1080p",
-             "score": 4700},
+             "score": sev},
             {"date": at(0, 5, 20), "event": "grabbed", "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV",
-             "quality": "Bluray-1080p", "score": 4700},
+             "quality": "Bluray-1080p", "score": sev},
             {"date": at(9), "event": "downloadFolderImported", "release": f"{dotted(title)}.S01.1080p.BluRay.x265-Prof",
-             "quality": "Bluray-1080p", "score": 5200}]
+             "quality": "Bluray-1080p", "score": pack}]
     return {"instance": lib, "app": "sonarr", "id": item, "title": title, "year": year, "monitored": True,
             "status": "continuing", "path": f"/data/media/tv/{title} ({year})", "size": sum(f["size"] for f in files),
             "slug": dotted(title).lower(), "tmdbId": None, "tvdbId": tvdb, "imdbId": None, "profile": "1080p",
@@ -1864,9 +1972,13 @@ BROKEN_DOWN = {"radarr-4k": "<urlopen error [Errno 111] Connection refused>",
                "sonarr-4k": "HTTP 401 Unauthorized",
                "sonarr-anime": "GET /api/v3/system/status: HTTP 500 Internal Server Error"}
 BROKEN_ARR_STOP = "STOP: not found / not reachable: radarr-4k (connection refused)"   # the down library's own line
-BROKEN_VERIFY_SUMMARY = ("VERIFY FAILED - the sweep is locked. Why: radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, "
-                         "expected 4860 (and 1 more)")
-BROKEN_VERIFY_LINES = ["  FAIL radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, expected 4860",
+BROKEN_VERIFY_SUMMARY = ("VERIFY FAILED - the sweep is locked. Why: radarr: live differs from desired (1 change(s)); "
+                         "run plan + apply first (and 3 more)")
+# two libraries out of step with the plan (Apply not pressed yet) and two test releases that scored wrong: Broken now
+# lists them one library a line (1.0.10)
+BROKEN_VERIFY_LINES = ["  FAIL radarr: live differs from desired (1 change(s)); run plan + apply first",
+                       "  FAIL sonarr: live differs from desired (3 change(s)); run plan + apply first",
+                       "  FAIL radarr: Heat.1995.1080p.BluRay.x265-Prof scored 0, expected 4860",
                        "  FAIL sonarr: Severance.S01E01.1080p.WEB.x265-SEV scored 0, expected 4860",
                        BROKEN_VERIFY_SUMMARY]
 # 1.0.5: Plex refuses its token, so Media servers shows a failed Plex check and Leaving Soon a failed sync, each with
@@ -1993,6 +2105,83 @@ def make_broken(svc):
     svc.save()
 
 
+# ------------------------------------------------------------------------------------------------ --out-of-step
+# A realistic server on a bad morning (with --big): every Managed library out of step with the plan (an older plan
+# applied, then Radarr and Sonarr edited by hand and by another tool), the two read-only movie libraries down, and a
+# job stopped by one library's long exact error. Status' Broken now, Tasks' failed rows and To fix's Problems then
+# carry lists that name many libraries, as the layout check's "realistic" demo measures them.
+OOS_RADARR = ("radarr", "radarr-anime", "radarr-classics", "radarr-kids")          # Managed: out of step
+OOS_RADARR_DOWN = {"radarr-4k": "<urlopen error [Errno 113] No route to host>",       # read-only, not read
+                   "radarr-docs": "HTTP 401 Unauthorized"}
+OOS_SONARR = ("sonarr", "sonarr-anime", "sonarr-daily", "sonarr-docs")              # Managed: out of step
+OOS_CHANGES = {"radarr": 48, "radarr-anime": 17, "radarr-classics": 29, "radarr-kids": 12, "sonarr": 61,
+               "sonarr-anime": 9, "sonarr-daily": 23, "sonarr-docs": 14}
+OOS_WRITERS = {"radarr": ["x265 Prof", "x265 SEV", "x264 Tier 1", "LQ (release title)", "Large x264 (other group)"],
+               "sonarr": ["x265 Prof", "x265 QxR", "x264 Tier 2"]}
+# the job one library's exact error stopped: the arr's own answer, as long as the arr sends it
+OOS_ERROR = ("STOP: sonarr-daily: GET /api/v3/episodefile?seriesId=3007: HTTP 500 Internal Server Error: "
+             '{"message":"database disk image is malformed","description":"System.Data.SQLite.SQLiteException '
+             "(0x800007EF): database disk image is malformed\\n   at System.Data.SQLite.SQLite3.Reset(SQLiteStatement "
+             "stmt)\\n   at System.Data.SQLite.SQLite3.Step(SQLiteStatement stmt)\\n   at "
+             'NzbDrone.Core.Datastore.BasicRepository`1.Query(SqlBuilder builder)"}')
+
+
+def out_of_step_lines():
+    """{job: (exit code, printed lines)} as arrtool prints them for this state: verify (cmd_verify's FAIL, note and
+    VERIFY FAILED lines), drift (cmd_drift's DRIFT: list with two writer suspects) and import-check's STOP"""
+    lib_order = OOS_RADARR + OOS_SONARR
+    fails = [f"{n}: live differs from desired ({OOS_CHANGES[n]} change(s)); run plan + apply first" for n in lib_order]
+    notes = [f"{n} (Read only) was not read: {T.connect_error_words(e)}" for n, e in OOS_RADARR_DOWN.items()]
+    verify = ([f"===== {n} (test title: demo)" for n in lib_order] + ["", f"0 parser checks, {len(fails)} failures, "
+                                                                        "0 inconclusive"]
+              + ["  FAIL  " + f for f in fails] + ["  note  " + x for x in notes]
+              + [f"VERIFY FAILED - the sweep is locked. Why: {fails[0]} (and {len(fails) - 1} more)"])
+    drift = [f"{n}: {OOS_CHANGES[n]} difference(s) from desired state" for n in lib_order]
+    for n, keys in OOS_WRITERS.items():
+        drift.append(f"{n}: another tool is probably writing this library: {', '.join(keys[:4])}"
+                     f"{' …' if len(keys) > 4 else ''} came back after being fixed (4 times). Stop its schedule for "
+                     "this library.")
+    drift_lines = [f"  note: {n} (Read only) not read: {T.connect_error_words(e)}" for n, e in OOS_RADARR_DOWN.items()]
+    drift_lines += ["DRIFT:"] + ["  " + x for x in drift]
+    return {"verify": (1, verify), "drift": (1, drift_lines), "import-check": (1, [OOS_ERROR])}
+
+
+class OutOfStepRunner:
+    """the three runs, answered from out_of_step_lines() (the demo's other runs as DemoRunner answers them)"""
+
+    def __init__(self, svc, base):
+        self.svc, self.base, self.answers = svc, base, out_of_step_lines()
+
+    def run(self, name, args, log, should_abort=lambda: False):
+        if name not in self.answers:
+            return self.base.run(name, args, log, should_abort)
+        rc, lines = self.answers[name]
+        log.write(f"\n===== {self.svc.clock():%Y-%m-%d %H:%M:%S} arrtool {name} (demo: answered from memory)\n")
+        log.write("\n".join(lines) + "\n")
+        return rc, lines
+
+    def spawn(self, *a, **k):
+        return self.base.spawn(*a, **k)
+
+
+def make_out_of_step(svc):
+    """`--out-of-step` (with --big): the three jobs run through the service's own run_job, so their results, run dots,
+    alerts and open problems are exactly what the scheduler leaves (verify failed, drift found, a failed job); the
+    upgrade search held by the failed check. Nothing is sent: the runs are answered from memory"""
+    base, clock = svc.runner, svc.clock
+    svc.runner = OutOfStepRunner(svc, base)
+    try:
+        # import-check failed last night too: a second failure in a row opens its problem (alert_level)
+        for name, minutes in (("import-check", 24 * 60 + 50), ("import-check", 50), ("drift", 30), ("verify", 10)):
+            t = NOW - datetime.timedelta(minutes=minutes)
+            svc.clock = lambda t=t: t
+            svc.run_job(name)
+    finally:
+        svc.runner, svc.clock = base, clock
+    svc.sweep.update(state="error", reason=svc.sweep.get("blocked"), proc=None)
+    svc.save()
+
+
 BASE_JOB_RESULTS = dict(JOB_RESULTS)
 # ------------------------------------------------------------------------------------------------ --unraid and --big
 # Two flags for review screenshots and the page tests: a server like the ones real owners run, not the tidy
@@ -2082,6 +2271,9 @@ def big_config(cfg, tmp):
             c["score_profiles"] = ["1080p"]
         else:
             c.pop("score_profiles", None)
+        if n == "radarr-classics":
+            # its big x264 files are labeled LEGACY264HQ (big_files), a label only hq_label gives a format and a score
+            c["features"] = {"hq_label": True}
         inst[n] = c
     for n in ("radarr-4k", "sonarr-4k"):
         inst[n] = {k: v for k, v in inst[n].items() if k not in ("features", "naming", "group_relabel",
@@ -3046,9 +3238,10 @@ def big_title_patch(res):
             {"date": at(2), "event": "downloadFolderImported", "release": f["scene"], "quality": f["quality"],
              "score": f["score"]},
             {"date": at(11), "event": "downloadFolderImported", "release": f"{base}-QxR", "quality": "Bluray-1080p",
-             "score": 3700},
+             "score": demo_score(key[0], f"{base}-QxR", f["size"] * 1.2, 3700, release=True)},
             {"date": at(23), "event": "downloadFolderImported", "release": base.replace("x265", "x264") + "-FLUX",
-             "quality": "WEBDL-1080p", "score": 1800}]
+             "quality": "WEBDL-1080p",
+             "score": demo_score(key[0], base.replace("x265", "x264") + "-FLUX", f["size"] * 2, 1800, release=True)}]
     elif key == BIG_TITLE_ANNOUNCED:
         res.update(status="announced", files=[], files_total=0, size=0, path="", history=[], available=False,
                    release={"cinemas": "2027-03-12T00:00:00Z", "digital": "2027-05-04T00:00:00Z"})
@@ -3172,6 +3365,18 @@ def big_upgrades(svc, sd):
         flagged.setdefault("radarr", []).append({"instance": "radarr", "key": r["item"], "title": r["title"],
                                                  "flags": flags, "imports": len(chain), "item": r["item"],
                                                  "year": r["year"], "season": None, "chain": chain})
+    # the looping titles' scores as the arr scored each import (an x265 QxR, then x264 CtrlHD), at their file's size
+    for it in flagged.get("radarr", []):
+        size = next((r["size"] for r in ALL_FILES if r["lib"] == "radarr" and r["item"] == it["item"]), 8 * GB)
+        rel = {c["release"]: demo_score("radarr", c["release"], size * (2.2 if ".x264-" in c["release"] else 1),
+                                        c["score"], release=True) for c in it["chain"]}
+        for c in it["chain"]:
+            c["score"] = rel[c["release"]]
+            if c.get("old_tier") == "x264 Tier 1" and not c.get("old"):
+                c["old_score"] = demo_score("radarr", f"{dotted(it['title'])}.{it['year']}.1080p.WEB-DL.x264-FLUX.mkv",
+                                            size * 2.2, c["old_score"])
+            elif c.get("old") in rel and "old_score" in c:
+                c["old_score"] = rel[c["old"]]
     # 7,162.2 GB saved in 30 days, to the byte: every upgrade's saving scaled by the same factor (each one still
     # shrank its file), the rounding left on one row
     ups = [r for rs in rows_by.values() for r in rs if r.get("old_size")]
@@ -3179,6 +3384,20 @@ def big_upgrades(svc, sd):
     for r in ups:
         r["old_size"] = r["size"] + int((r["old_size"] - r["size"]) * 7162.2e9 / total)
     ups[0]["old_size"] += int(7162.2e9) - sum(r["old_size"] - r["size"] for r in ups)
+    # each import's score as the arr scored its release, and the replaced file's as arrtool's upgrade ledger scores
+    # a file on disk (its name and size); a same-score swap keeps its old score equal (arrtool's "same")
+    for lib, rows in rows_by.items():
+        new = demo_scores(lib, [(r["release"], r["size"], 1080) for r in rows], release=True)
+        olds = [r for r in rows if r["change"] == "up" and r.get("old") and r.get("old_tier") != "(no rank)"]
+        old = demo_scores(lib, [(r["old"] + ".mkv", r.get("old_size") or r["size"], 1080) for r in olds])
+        for r, v in zip(rows, new):
+            if v is not None:
+                r["score"] = v
+                if r["change"] == "same":
+                    r["old_score"] = v
+        for r, v in zip(olds, old):
+            if v is not None:
+                r["old_score"] = v
     # the looping titles' imports are imports too, as arrtool counts them (no sizes: the space saved stays as above)
     for it in flagged.get("radarr", []):
         for c in it["chain"]:
@@ -3434,7 +3653,7 @@ def big_changes(svc, sd):
              "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None,
              "mm_update": None, "moves": [], "notes": [], "foreign_scored": []}
         if n == tiered[0]:
-            o["notes"] = [f"{len(gone)} overlay titles not found live (deleted or renamed): {', '.join(gone)}",
+            o["notes"] = [f"{len(gone)} overlay titles not found live (deleted or renamed): {', '.join(repr(g) for g in gone)}",
                           "OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles, so no title "
                           "leaves Efficient/Keep this run. Fix overlay.json (or run overlay-pin) and re-plan."]
 
@@ -3663,7 +3882,7 @@ def many_queue(sd):
     wj(p, q)
 
 
-def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False):
+def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False):
     """the demo's Service over made-up files in tmp. unraid, big, state: the --unraid, --big and --state variants
     (state "applied" or "staged"; default "applied" with big, else "staged", the README's). With no flags the demo
     is the README's, unchanged"""
@@ -3689,7 +3908,10 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     svc = S.Service(cpath, runner=None, clock=lambda: NOW, notifier=lambda *a: None)
     sd = svc.state_dir
     ALL_FILES[:] = movie_files() + episode_files() + (big_files() if big else [])
-    hermetic(svc)                                 # before anything can run: every arrtool run answered from memory
+    SCORE_MODEL[:] = [svc.load_model()]
+    SCORE_CACHE.clear()
+    rescore_files(ALL_FILES)
+    hermetic(svc)                                # before anything can run: every arrtool run answered from memory
     write_history(sd, ALL_FILES)
     write_audit(sd)
     write_audit_snapshot(sd, ALL_FILES)
@@ -3749,6 +3971,10 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     svc.demo_scrub = list(SCRUB)                  # this demo's own (two demos served at once keep theirs)
     if broken:
         make_broken(svc)
+    if out_of_step:
+        if not big:
+            raise ValueError("out_of_step needs big (its libraries are the big demo's)")
+        make_out_of_step(svc)
     fill_job_logs(svc)
     return svc
 
@@ -3990,16 +4216,21 @@ def main():
                          "(the default without --big)")
     ap.add_argument("--jellyfin", action="store_true",
                     help="with --big: a connected Jellyfin beside Plex (its snapshot, a dry run, the weekly check)")
+    ap.add_argument("--out-of-step", action="store_true",
+                    help="with --big: every Managed library out of step with the plan, two read-only ones down and "
+                         "a job stopped by a long exact error (Status, Tasks and To fix with long per-library lists)")
     ap.add_argument("--many", action="store_true",
                     help="two Bazarrs and two qBittorrents, for reviews of Settings → Integrations' several-servers "
                          "cards and the Queue naming the qBittorrent")
     a = ap.parse_args()
     if a.jellyfin and not a.big:
         ap.error("--jellyfin needs --big (the Jellyfin demo is part of the big one)")
+    if a.out_of_step and not a.big:
+        ap.error("--out-of-step needs --big (its libraries are the big demo's)")
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
         svc = build(tmp, broken=a.broken, unraid=a.unraid, big=a.big, state=a.state, jellyfin=a.jellyfin,
-                    many=a.many)
+                    many=a.many, out_of_step=a.out_of_step)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()

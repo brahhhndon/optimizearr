@@ -50,6 +50,41 @@ deletes that one file and searches again, and asks first):
 
 A file that is also far below its profile's best rank is usually already in `cf_score` (or `x264`), which come first.
 
+**Titles a search can't fix** (`sweep.skip_file_only`, off unless you tick it; 1.0.10). A file scored down by a format
+only a stored file can carry (often your own format, such as one that marks `.mp4` files) looks like an upgrade, but the
+copy a search brings scores the same again, so the title loops. `audit` lists these files (To fix → Suggestions). Tick
+**skip titles a search can't fix** on **Settings → Schedule**, on the upgrade search's row (a plain confirm, like the
+rest of that row), and the `x264` and `cf_score` lanes skip every title the last audit flagged:
+
+- It reads audit's list (`file-only-penalty.json`) as it is and asks the arr nothing more (on Sonarr, one read of a
+  series' episodes when a season goes pack first, below). `sweep --preview` and each
+  run say how old the list is, and say plainly when it is more than 7 days old: run `audit` for a fresh one.
+- The skipped titles are listed in `sweep --preview` with the reason, and all of them in `sweep-targets.csv`.
+  `why-not` gives the same reason.
+- The list keeps 200 rows per library. When a library had more, the sweep says some flagged titles may not be
+  skipped.
+- With no list yet, or one that can't be read, nothing is skipped and the sweep says so. That is the safe side here:
+  this setting only ever searches less, so without it the search runs as it did before.
+- On Sonarr a season is skipped when every episode that makes it a target is flagged. When only some are, it goes
+  **pack first**: the sweep runs the arr's interactive search for that season and grabs the best season pack the arr
+  approves (with `decisions.sweep_min_tier`, only one at that rank or better). With no such pack it searches only the
+  unflagged episodes, in one episode search; it never sends a season search for that season, because Sonarr would
+  search each episode inside it and take the flagged one again. With `sweep_min_tier` set the episode search still
+  runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
+  - A pack-first season can cost two searches (the interactive search, then the episode search), so it waits until
+    `max_searches_per_hour` and `max_searches_per_day` have room for both. Every guard runs first, and right before
+    each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
+    the season's files haven't changed; if anything changed, it sends nothing and tries next run.
+  - `sweep --preview` lists these seasons under "pack first" with the episodes it would search, and says it "checks
+    for a season pack when it runs": a preview asks no indexer. `why-not` says the same.
+  - When the audit's list can't be matched to the season's files or episodes (an older list without file ids, a
+    flagged file replaced since, episodes that can't be read), the whole season is skipped and the reason is shown.
+  - A grabbed pack has no undo, like any grab: the arr's own History and Blocklist. Nothing is deleted or blocklisted.
+- Untick it and those titles are searched again from the next run.
+
+The skip only stops the loop. To end it, lower or remove that format's score in the arr (often the cause is a
+format you added yourself); the next audit then drops the title from the list.
+
 The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 release still beats every x264 release and replaces every listed x264 file (a Tier 7 release with an edition tag it lacks is the one exception: an edition file is not swapped for a plain cut), and a big x264 file you own from an unknown group keeps Large x264 (2450). What changed is the other way round: a *new* big x264 Bluray release from an unknown group now scores about 1300, under every listed group, so the arr no longer grabs it over a better-ranked file ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.

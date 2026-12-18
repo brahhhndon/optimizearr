@@ -134,6 +134,20 @@ class ReadMore(unittest.TestCase):
         self.assertIn("<a href=", S.fix_advice_block("See Settings → Rules.", "<p>", "</p>"))
         self.assertIn("-webkit-box-orient:vertical;overflow:clip}", S.CSS)
 
+    def test_long_advice_shows_its_first_sentence_and_the_steps_behind_read_more(self):
+        # the owner's call (1.0.10): advice over ADVICE_STEPS_LONG keeps rows short, its steps folded in a <details>
+        t = "Start with the queue. " + " ".join(f"Step {i} says what to do, see Settings → Rules." for i in range(12))
+        self.assertGreater(len(t), S.ADVICE_STEPS_LONG)
+        h = S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>")
+        self.assertTrue(h.startswith("<div class=fxp><b>What to do:</b> Start with the queue.<details class=fxmore>"
+                                     "<summary>Read more <span class=mut>(12 steps)</span></summary><ul class=fxsteps>"))
+        self.assertTrue(h.endswith("</ul></details></div>"))
+        self.assertIn("<a href=", h)                                   # links stay in the steps (hidden while closed)
+        self.assertNotIn("class=rmt", h)
+        r = S.fix_advice_block(t, "<div class=fxone><b>What to do:</b> ", "</div>")
+        self.assertTrue(r.startswith("<div class=fxone><b>What to do:</b> Start") and r.endswith("</details></div>"))
+        self.assertIn("details.fxmore>summary{", S.CSS)
+
     def test_three_sentences_read_as_a_first_line_and_steps(self):
         t = "Queue cleaning would remove these. Remove… on the row takes one out. For a torrent, see Settings → Rules."
         h = str(S.advice_steps_html(t))

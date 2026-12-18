@@ -190,7 +190,7 @@ class M28Indexers(unittest.TestCase):
         import test_daily_pages_wording as DW
         h = S.render_fleet(DW.fleet_rep())
         self.assertIn("<span class=bad>3 couldn't be read</span>".replace("'", "&#x27;"), h.replace("'", "&#x27;"))
-        self.assertIn("· 3 things to look at</span>", h)
+        self.assertIn("· <a href='#look'>3 things to look at ↓</a></span>", h)       # a link to the list (1.0.10)
         self.assertNotIn("<span class=bad>3 things", h)
 
 
