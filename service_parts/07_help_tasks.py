@@ -1194,12 +1194,15 @@ def task_name_html(n, jlog="", j=None):
     short, cut = tasks_first_line(line)
     full = re.sub(r"^Reads only\.\s+", "", str(line or "").strip())
     desc = ""
+    more = (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}</div></details>"
+            if short and cut and full else "")
+    if more and str(jlog).startswith("<div class=jlog>"):
+        # review 2 (19): three lines a job, not five: the name, one line of what it does, then More, its log and
+        # Schedule on one line (the whole sentence opens under it)
+        return (f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}<div class='mut jdesc cut'>"
+                f"{settings_links_html(short)}</div><div class=jfoot>{more}{jlog}</div>")
     if short:
-        desc = f"<div class='mut jdesc'>{settings_links_html(short)}"
-        if cut and full:
-            desc += (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}"
-                     "</div></details>")
-        desc += "</div>"
+        desc = f"<div class='mut jdesc'>{settings_links_html(short)}{more}</div>"
     return f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}{desc}{jlog}"
 
 

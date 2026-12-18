@@ -32,3 +32,14 @@ details.wsame{margin:10px 0 0}
 details.wsame>summary{cursor:pointer;padding:6px 0;color:var(--hi);font-weight:600}
 details.wsame>summary .mut{font-weight:400}
 table.wmap1{width:auto;min-width:min(100%,520px)}
+/** 19: a job on Tasks is three lines: its name, one line of what it does (cut with "…"; More has the whole
+    sentence), then More, its log, dots and Schedule on one line. The legend fold above the table starts at the
+    left edge, with room above it */
+table.tasks .jdesc.cut{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+table.tasks div.jfoot{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-top:2px}
+table.tasks div.jfoot>details.jmore{margin:0}
+table.tasks div.jfoot>details.jmore[open]{order:2;flex:1 1 100%}
+table.tasks div.jfoot>div.jlog{margin:0}
+#jobs div.jtally~details.hmore{margin:10px 0 12px}
+#jobs div.jtally~details.hmore>summary{padding-left:0}
+@media (max-width:760px){table.cards.tasks div.jfoot>details.jmore{display:none}}
