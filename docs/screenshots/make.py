@@ -1349,6 +1349,49 @@ def estimate(svc):
     return SIM_MEMO[key]
 
 
+DEMO_PLAN_SCORE = re.compile(r"score '(.+)': (-?\d+) -> (-?\d+)\Z")
+
+
+def demo_ladder_map(model, ops):
+    """the setup wizard's formats-and-ladder map (/wizard?map=1) for one library's demo plan ops, made by arrtool's
+    own ladder_map from the library the ops imply: the ladder applied before (each format under its old name where
+    the plan renames it), the owner's own scored formats (foreign_scored) and the score changes the plan makes. A
+    plan without it reads as made by an older version ("made before this page could read it")"""
+    n = ops["instance"]
+    R = T.Builder(model, n).build()
+    renames = {u["old_name"]: (u.get("body") or {}).get("name") for u in ops["cf_update"]
+               if u.get("old_name") and (u.get("body") or {}).get("name") not in (None, u["old_name"])}
+    names = [old for old in renames] + [c for c in R["cfs"] if c not in renames.values()]
+    names += [f["name"] for f in ops.get("foreign_scored") or [] if f.get("name") not in names]
+    ids = {nm: i for i, nm in enumerate(names, 1)}
+    cfs = [{"id": ids[nm], "name": nm} for nm in names]
+    profs = list(dict.fromkeys([p for f in ops.get("foreign_scored") or [] for p, _ in f.get("profiles") or []]
+                               + [u.get("name") for u in ops["profile_update"]])) or ["1080p"]
+    moved = {}                                  # (profile, format) -> (now, after) from the plan's score lines
+    for u in ops["profile_update"]:
+        for ch in u.get("changes") or []:
+            m = DEMO_PLAN_SCORE.match(str(ch))
+            if m:
+                moved[(u.get("name"), m.group(1))] = (int(m.group(2)), int(m.group(3)))
+    scored, after_sc = [], {}
+    for p in profs:
+        own = {f["name"]: s for f in ops.get("foreign_scored") or [] for q, s in f.get("profiles") or [] if q == p}
+        items, after = [], {}
+        for nm in names:
+            target = renames.get(nm, nm)
+            now = own.get(nm, R["scores"].get(target, 0) or 0)
+            now, aft = moved.get((p, target), (now, now))
+            items.append({"name": nm, "score": now})
+            after[target] = aft
+        scored.append({"id": len(scored) + 1, "name": p, "formatItems": items})
+        after_sc[p] = after
+    by_name = {c["name"]: c["id"] for c in cfs}
+    plan_ops = dict(ops, cf_update=[dict(u, id=by_name.get(u.get("old_name"))) for u in ops["cf_update"]],
+                    cf_delete=[dict(c, id=by_name.get(c.get("name"))) for c in ops["cf_delete"]])
+    return T.ladder_map(plan_ops, R, cfs, scored, after_sc, renames, {"keep": [], "off": [], "shape": []}, set(),
+                        set(R["cfs"]) | set(R.get("managed_extra") or ()), set())
+
+
 def stage_changes(svc):
     """two staged edits and a plan for them, as the Changes page shows mid-review"""
     svc.stage({"kind": "move", "group": "PixelForge", "tier": "t2"})
@@ -1414,6 +1457,8 @@ def stage_changes(svc):
         if c.get("mode") == "tiered" and n not in plan["instances"]:
             plan["instances"][n] = {"ops": ops(n, c.get("app") or APP.get(n, "radarr"), "tiered",
                                                cf_update=[dict(u) for u in upd])}
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     plan["desired_hash"] = T.desired_hash(model)
     pf = os.path.join(svc.state_dir, "plans", f"plan-{NOW:%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
@@ -1459,6 +1504,8 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
     plan = {"made": svc.clock().isoformat(), "tool": model.tool_info(), "desired_hash": T.desired_hash(model),
             "instances": {n: {"ops": ops(n, model.c["instances"][n]["app"], cf_update=list(upd),
                                          profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": []}
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(svc.state_dir, "plans", f"plan-{svc.clock():%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
     n = sum(len(v["ops"]["cf_update"]) + len(v["ops"]["profile_update"]) for v in plan["instances"].values())
@@ -3673,6 +3720,8 @@ def big_changes(svc, sd):
     plan = {"made": t_plan.isoformat(timespec="seconds"), "tool": model.tool_info(),
             "desired_hash": T.desired_hash(model), "instances": {n: {"ops": ops(n)} for n in tiered},
             "scored_deletes": []}
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(sd, "plans", f"plan-{t_plan:%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
     svc.plan_result = {"at": t_plan.isoformat(timespec="seconds"), "rc": 0, "file": pf, "pending": False, "edits": [],
@@ -4046,19 +4095,6 @@ class DemoHandler(S.Handler):
             self.end_headers()
             self.wfile.write(page)
             return None
-        if self.path.startswith("/__at"):
-            # one section of a long page: the page in a full-window frame opened at the section's #id (the browser
-            # scrolls a frame to its fragment as it loads; no script, the page's CSP covers this wrapper too)
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            src, at_id = q.get("u", ["/"])[0], re.sub(r"[^\w-]", "", q.get("id", [""])[0])
-            page = (f'<!DOCTYPE html><html><body style="margin:0;overflow:hidden"><iframe src="{html.escape(src)}#'
-                    f'{at_id}" style="border:0;width:100vw;height:100vh;display:block"></iframe></body></html>').encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
-            return None
         return super().do_GET()
 
     def _send(self, code, body, *a, **kw):
@@ -4087,7 +4123,12 @@ def serve(svc, port):
     return http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
 
 
-# (file, path, window height, theme, width)
+# the Organize row the README's drag shot holds: a rank of the owner's own (it has a grip with script on)
+ORGANIZE_DRAG = "table[data-oa=organize] tr[data-move] .grip"
+
+# (file, path, window height, theme, width, steps...): a shot with steps is taken over the DevTools protocol (Chrome
+# driven as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then
+# the window is captured. Without steps, Chrome's own --screenshot takes it
 SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("status-light.png", "/", 1160, "light", 1440),
          ("mobile.png", "/__phone?u=/fix&h=800", 800, "dark", 390),
@@ -4098,12 +4139,13 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
          ("storage.png", "/storage?show=holdouts", 1180, "dark", 1440),
          ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
-         # the rules fold shown open (demo_open: the page itself has no way to open it without a click)
-         ("leaving-soon-rules.png", "/__at?u=/leaving-soon%3F__open%3Dlsrules&id=rules", 820, "dark", 1440),
+         # the rules fold shown open (demo_open: the page itself has no way to open it without a click), scrolled
+         # to the rules (a shot with steps is taken over DevTools, below)
+         ("leaving-soon-rules.png", "/leaving-soon?__open=lsrules", 820, "dark", 1440, ("at", "#rules")),
          ("title-movie.png", "/title?lib=radarr&id=5", 1150, "dark", 1440),
          ("title-movie-light.png", "/title?lib=radarr&id=5", 1150, "light", 1440),
          ("tiers.png", "/tiers", 1390, "dark", 1440),
-         ("tiers-suggested.png", "/__at?u=/tiers&id=suggested-ranks", 590, "dark", 1440),
+         ("tiers-suggested.png", "/tiers", 700, "dark", 1440, ("at", "#suggested-ranks")),
          ("storage-copies.png", "/storage?view=copies&show4k=1", 1130, "dark", 1440),
          ("fix-storage.png", "/fix?tab=storage", 1455, "dark", 1440),
          ("apps.png", "/apps", 1110, "dark", 1440),
@@ -4116,7 +4158,13 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("trends.png", "/trends", 1270, "dark", 1440),
          # 1.0.9: Organize (your own ranks and the cutoff lines on one ladder) and Apps' Recommendations card
          ("organize.png", "/tiers/organize", 1150, "dark", 1440),
-         ("apps-recommendations.png", "/__at?u=/apps&id=recommendations", 830, "dark", 1440)]
+         ("apps-recommendations.png", "/apps", 830, "dark", 1440, ("at", "#recommendations")),
+         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, an Organize row held
+         # mid-drag with the cutoff lines' live note, and Trends' chart with the pointer on a day
+         ("jump-to.png", "/", 620, "dark", 1100, ("type", "header.top form.find input[name=q]", "in"),
+          ("wait", 1.0), ("key", "header.top form.find input[name=q]", "ArrowDown", 2)),
+         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "p.rkstatus"), ("drag", ORGANIZE_DRAG, 4)),
+         ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section.tchart"), ("hover", "svg.tcsvg", 0.62))]
 
 
 # shots only cut from, never kept: rendered into a temp folder (same fields as SHOTS). The Upgrades page tall enough
@@ -4156,16 +4204,133 @@ def steady(sizes, tol=0.01):
     return abs(a - b) <= tol * max(a, b, 1)
 
 
+# what a driven shot waits for after load, besides the page script (layout_check's settle): the bundled font and
+# every picture on the page
+READY_JS = ("Promise.all([document.fonts.ready].concat(Array.from(document.images, i => i.decode().catch(() => 0))))"
+            ".then(() => true)")
+
+
+def _center(chrome, sel):
+    """the middle of the first element sel finds, in the window's pixels (scrolled into view only when it is not)"""
+    r = chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; "
+                        "e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); "
+                        "return [r.left, r.top, r.width, r.height]; })()")
+    if not r:
+        raise RuntimeError(f"no element {sel!r} on the page")
+    return r
+
+
+def _mouse(chrome, kind, x, y, buttons=0):
+    chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left" if kind != "mouseMoved"
+                                             or buttons else "none", "buttons": buttons, "clickCount": 1
+                                             if kind != "mouseMoved" else 0, "pointerType": "mouse"}, session=True)
+
+
+def drive(chrome, steps):
+    """a driven shot's steps, in order, as a person would do them (nothing is pressed that sends anything):
+    ("at", sel)              scroll the element to the top of the window, as a link to it would
+    ("type", sel, text)      focus a text box and type text
+    ("key", sel, key, n)     press a key n times in the element (ArrowDown, ArrowUp)
+    ("drag", sel, rows)      press the mouse on the element and move it rows table rows down (up when negative),
+                             without letting go
+    ("hover", sel, fx)       rest the pointer on the element, fx of its width from its left edge
+    ("wait", seconds)"""
+    for st in steps:
+        kind, args = st[0], st[1:]
+        if kind == "at":
+            ok = chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(args[0])}); "
+                                 "if (e) e.scrollIntoView({block: 'start'}); return !!e; })()")
+            if not ok:
+                raise RuntimeError(f"no element {args[0]!r} on the page")
+        elif kind == "type":
+            if not chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(args[0])}); "
+                                   "if (e) e.focus(); return document.activeElement === e; })()"):
+                raise RuntimeError(f"cannot focus {args[0]!r}")
+            for ch in args[1]:
+                chrome.call("Input.insertText", {"text": ch}, session=True)
+        elif kind == "key":
+            sel, key, n = args
+            chrome.evaluate(f"document.querySelector({json.dumps(sel)})?.focus()")
+            for _ in range(n):
+                for t in ("rawKeyDown", "keyUp"):
+                    chrome.call("Input.dispatchKeyEvent", {"type": t, "key": key, "code": key,
+                                                           "windowsVirtualKeyCode": {"ArrowDown": 40, "ArrowUp": 38}
+                                                           .get(key, 0)}, session=True)
+        elif kind == "drag":
+            x, y, w, h = _center(chrome, args[0])
+            x, y = x + w / 2, y + h / 2
+            row = chrome.evaluate(f"document.querySelector({json.dumps(args[0])}).closest('tr')"
+                                  ".getBoundingClientRect().height") or 40
+            _mouse(chrome, "mouseMoved", x, y)
+            _mouse(chrome, "mousePressed", x, y, 1)
+            to = y + args[1] * row
+            for k in range(1, 9):
+                _mouse(chrome, "mouseMoved", x, y + (to - y) * k / 8, 1)
+                time.sleep(0.03)
+        elif kind == "hover":
+            x, y, w, h = _center(chrome, args[0])
+            _mouse(chrome, "mouseMoved", x + w * args[1], y + h / 2)
+        elif kind == "wait":
+            time.sleep(args[0])
+        else:
+            raise ValueError(f"unknown step {kind!r}")
+    time.sleep(0.3)                     # the page's own answer to the last step (a list drawn, a note written)
+
+
+def shoot_driven(port, out, path, h, w, steps, tries=3):
+    """one shot with the page script on, over DevTools (tools/layout_check.py's Chrome: a private profile, every
+    host but 127.0.0.1 resolving to nothing, the main frame's scrollbars hidden). Captured until two captures in a
+    row agree (at most tries) -> the PNG sizes"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import layout_check as L
+    chrome = L.Chrome(CHROME)
+    try:
+        chrome.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "mobile": False,
+                                                           "deviceScaleFactor": 2 if w <= 1200 else 1}, session=True)
+        chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion",
+                                                                 "value": "reduce"}]}, session=True)
+        # a headless window never has the focus: without this a focused box loses it (and its list) at once
+        chrome.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=True)
+        status, err = chrome.load(f"http://127.0.0.1:{port}{path}")
+        if err or status != 200:
+            raise RuntimeError(f"{path}: {err or status}")
+        st = chrome.settle(20)
+        if st.get("script") and not st.get("js"):
+            raise RuntimeError(f"{path}: the page script did not start")
+        chrome.evaluate(READY_JS)
+        drive(chrome, steps)
+        sizes, data = [], b""
+        for _ in range(tries):
+            data = base64.b64decode(chrome.call("Page.captureScreenshot", {"format": "png"}, session=True)["data"])
+            sizes.append(len(data))
+            if len(sizes) >= 2 and steady(sizes):
+                break
+            time.sleep(0.4)
+        with open(out, "wb") as fh:
+            fh.write(data)
+        return sizes
+    finally:
+        chrome.close()
+
+
 def shoot(svc, port, outdir, only=None, tries=3, shots=None):
     """each shot is rendered until two renders in a row agree (at most tries), keeping the largest: a render that
     lost icons or rows is smaller. A page that never settles is named, so it is checked by eye before a commit."""
     os.makedirs(outdir, exist_ok=True)
     unsteady = []
-    for name, path, h, theme, w in shots or SHOTS:
+    for name, path, h, theme, w, *steps in shots or SHOTS:
         if only and name not in only:
             continue
         svc.svc["ui_theme"] = theme
         out = os.path.abspath(os.path.join(outdir, name))
+        if steps:
+            sizes = shoot_driven(port, out, path, h, w, steps, tries)
+            if not steady(sizes):
+                unsteady.append(f"{name} ({', '.join(str(x) for x in sizes)} bytes)")
+            if os.path.getsize(out) > 600 * 1024:
+                subprocess.run(["sips", "-s", "format", "png", "-s", "formatOptions", "low", out], capture_output=True)
+            print(f"{name}: {os.path.getsize(out) // 1024} KB", flush=True)
+            continue
         best, sizes = None, []
         for i in range(tries):
             tmp = f"{out}.{i}.png"
