@@ -649,7 +649,7 @@ def import_target(model, app, want=None):
     insts = model.c.get("instances") or {}
     if want and want in insts and (insts[want] or {}).get("app") == app:
         if insts[want].get("mode") == "protect":
-            return None, f"{want} is protected (read-only): nothing is staged for it"
+            return None, f"{want} is protected (Read only): nothing is staged for it"
         return want, ""
     ok = [n for n, c in insts.items() if isinstance(c, dict) and c.get("app") == app and c.get("mode") != "protect"]
     if not ok:
@@ -773,7 +773,7 @@ def import_recyclarr(res, obj, opts):
     for k in ("lidarr", "readarr", "whisparr"):
         if obj.get(k):
             handled.add(k)
-            res.miss(k, f"{k.capitalize()} stays read-only in Optimizearr (AGENTS.md): nothing to import")
+            res.miss(k, f"{k.capitalize()} is only read by Optimizearr (AGENTS.md): nothing to import")
     if res.source == "configarr":
         for k in ("trashGuideUrl", "recyclarrConfigUrl", "trashRevision", "recyclarrRevision"):
             handled.add(k)
@@ -1042,7 +1042,7 @@ def import_huntarr(res, obj, opts):
                                            else []):
         pre = f"{app}."
         if app in ("lidarr", "readarr", "whisparr", "eros"):
-            res.miss(app, f"{app.capitalize()} is never searched by Optimizearr's upgrade search (read-only)")
+            res.miss(app, f"{app.capitalize()} is never searched by Optimizearr's upgrade search (only read)")
             continue
         if app == "general":
             used = set()
@@ -1232,7 +1232,7 @@ def _huntarr2(res, glob, insts):
         pre = f"instances.{name}."
         if app not in ("radarr", "sonarr"):
             res.miss(pre.rstrip("."), f"{app.split('-')[0].capitalize()} is never searched by Optimizearr's upgrade search "
-                     "(read-only)")
+                     "(only read)")
             continue
         c = dict(_H2_DEFAULTS)
         c.update({k: v for k, v in glob.items() if k in _H2_DEFAULTS})
@@ -1241,7 +1241,7 @@ def _huntarr2(res, glob, insts):
             res.miss(pre.rstrip("."), "this instance is off in Huntarr2: skipped")
             continue
         if "search_limit" in own:
-            res.miss(pre + "search_limit", "Huntarr2 reads only the global hourly limit", import_safe_value(
+            res.miss(pre + "search_limit", "Huntarr2 uses only the global hourly limit", import_safe_value(
                 _imp_num(own["search_limit"])))
         for k in own:
             if k not in _H2_DEFAULTS:
@@ -2513,7 +2513,7 @@ def cmd_import(model, args):
     if args.json:
         print(json.dumps(out, ensure_ascii=False))
         return 0
-    print(f"IMPORT from {IMPORT_LABEL[src]} (read-only: nothing was written)\n")
+    print(f"IMPORT from {IMPORT_LABEL[src]} (it only reads: nothing was written)\n")
     prop = out["proposal"]
     if prop["blocks"] or prop["instances"]:
         print("PROPOSED SETTINGS (stage them on Settings → Import, or add them to config/instances.json yourself):")

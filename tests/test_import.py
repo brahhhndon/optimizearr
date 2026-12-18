@@ -850,8 +850,8 @@ class Databases(unittest.TestCase):
         self.assertEqual(sw["lanes"], {"missing": 30, "cutoff": 150})
         why = {u["from"]: u["why"] for u in out["unmapped"]}
         self.assertIn("off in Huntarr2", why["instances.Old TV"])
-        self.assertIn("read-only", why["instances.Music"])
-        self.assertIn("read-only", why["instances.Adult"])
+        self.assertIn("only read", why["instances.Music"])
+        self.assertIn("only read", why["instances.Adult"])
         self.assertIn("only the global", why["instances.TV.search_limit"])
         for k in T.IMPORT_NEVER:
             self.assertNotIn(k, sw)

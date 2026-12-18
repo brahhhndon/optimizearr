@@ -66,7 +66,7 @@ class KeysAndLogin(SC.Base):
         self.assertNotIn("Download support bundle", keys)
         self.assertIn("Change password", login)
         self.assertIn("action='/logout'", login)
-        self.assertIn("Read-only viewer", login)
+        self.assertIn("Viewer login", login)
         self.assertNotIn("action='/settings/key'", login)
         about = self.req("GET", "/system/about", self.html(self.ck))[1].decode()
         self.assertIn("id=support", about)

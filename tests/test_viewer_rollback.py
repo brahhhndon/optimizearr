@@ -106,7 +106,7 @@ class Viewer(Base):
         tok = self.make_token(ck)
         for p in ("/", "/fix", "/system/tasks", "/queue", "/leaving-soon"):
             body = self.req("GET", p, {"Accept": "text/html", "Authorization": f"Bearer {tok}"})[1].decode()
-            self.assertIn("Read-only viewer", body, p)
+            self.assertIn("Viewer login", body, p)
             posts = [x for x in body.split("<form")[1:] if "method=post" in x.split(">")[0]]
             # Log out, and the header's theme switch and Full width (the viewer's own cookies: the owner's answer of
             # 2026-12-18; Full width a form since the 1.1.0 review, A7)
@@ -116,7 +116,7 @@ class Viewer(Base):
             self.assertIn("action='/find'", body)                           # GET forms stay
         owner = self.req("GET", "/system/tasks", self.html(ck))[1].decode()
         self.assertIn("action='/jobs/run'", owner)
-        self.assertNotIn("Read-only viewer.", owner)
+        self.assertNotIn("Viewer login.", owner)
 
     def test_viewer_html_strips_post_forms_and_bound_inputs(self):
         html = ("<div class=content><form method=get action='/find'><input name=q></form>"
@@ -128,7 +128,7 @@ class Viewer(Base):
         self.assertIn(S.theme_switch_html("dark", "/"), out)                # its own cookie only
         for gone in ("action='/act'", "form=lsdel", "/leaving-soon/delete"):
             self.assertNotIn(gone, out)
-        self.assertIn("Read-only viewer", out)
+        self.assertIn("Viewer login", out)
 
     def test_viewer_password_login(self):
         self.go()
@@ -137,7 +137,7 @@ class Viewer(Base):
         self.assertNotIn(VPW, self.secrets_text())
         self.assertNotEqual(vck, ck)
         body = self.req("GET", "/", dict(vck, Accept="text/html"))[1].decode()
-        self.assertIn("Read-only viewer", body)
+        self.assertIn("Viewer login", body)
         self.assertEqual(self.req("GET", "/settings", dict(vck, Accept="text/html"))[0], 403)
         self.assertEqual(self.req("POST", "/jobs/run", self.html(vck), {"job": "audit"})[0], 403)
         self.assertEqual(self.req("POST", S.CONFIG_POST, self.html(vck), {"section": "general"})[0], 403)
@@ -154,7 +154,7 @@ class Viewer(Base):
         code, _, h = self.sure(ck, {"action": "password-set", "new": TS.PW, "again": TS.PW})
         self.assertIn("error=", h["Location"])
         self.viewer_login(ck, "another viewer pass")
-        self.assertNotIn("Read-only viewer", self.req("GET", "/", dict(vck, Accept="text/html"))[1].decode())
+        self.assertNotIn("Viewer login", self.req("GET", "/", dict(vck, Accept="text/html"))[1].decode())
         self.assertEqual(self.sure(ck, {"action": "password-remove"})[0], 303)
         code, body, _ = self.req("POST", "/login", self.html(), {"token": "another viewer pass"})
         self.assertEqual(code, 401)
@@ -173,7 +173,7 @@ class Viewer(Base):
         self.assertFalse(self.svc.viewer_state()["token"])
         self.assertEqual(self.req("POST", S.VIEWER_POST, self.origin | ck, {"action": "token-create"})[0], 400)
         settings = self.req("GET", "/settings?tab=login", self.html(ck))[1].decode()
-        self.assertIn("Read-only viewer", settings)
+        self.assertIn("Viewer login", settings)
         self.assertIn("Make a token…", settings)
 
     def test_owner_token_page_and_bearer_cannot_manage_the_viewer(self):

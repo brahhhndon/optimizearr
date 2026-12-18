@@ -19,7 +19,7 @@ repair-imports and queue-clean, each only after the owner turns it on in the con
 service holds back while the config can't be read or the last verify failed). The page is for the LAN; set
 OPTIMIZEARR_TOKEN to protect it when it is reachable from elsewhere. plex-addedat also writes, to Plex only (its
 date-added fixes) and leaving-soon (its "Leaving Soon" collection), once turned on; they and repair-imports are held
-while the config can't be read. The page's other writes are "Stop sweep after this batch", staging edits in /config/pending/ and queueing a read-only plan.
+while the config can't be read. The page's other writes are "Stop sweep after this batch", staging edits in /config/pending/ and queueing a plan (it only reads).
 
 Standard library only, like arrtool.py.
 """

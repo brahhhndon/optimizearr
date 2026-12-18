@@ -58,11 +58,11 @@ class OneAnswer(unittest.TestCase):
             "everything applied": (nothing_page(apply=dict(GOOD_APPLY)), S.NOTHING_TO_APPLY),
             "changes ready": (CS.page(), "Apply will make 52 changes in 2 libraries: review them, then press Apply."),
             "no plan yet": (render(), "No plan yet: run plan to see what Optimizearr would change in Radarr and "
-                                      "Sonarr (read-only)."),
+                                      "Sonarr (only reads)."),
             "plan failed": (render(plan={"at": PL["at"], "rc": 1, "edits": []}),
                             "The last plan failed: read what it printed under 2. Plan, then run it again."),
             "plan running": (render(plan=dict(PL, running=True), plan_details=CS.PD),
-                             f"Planning (read-only on Radarr and Sonarr): this page refreshes every "
+                             f"Planning (only reads Radarr and Sonarr): this page refreshes every "
                              f"{S.REFRESH_EVERY} s."),
             "out of date": (render(plan=dict(PL, stale=True, config_moved=True), plan_details=CS.PD,
                                    apply_command="a"), "Plan is out of date: the settings changed after this plan. "
@@ -230,7 +230,7 @@ class Steps(unittest.TestCase):
                       "</li>", h)                           # the names as chips (1.0.10)
         # with a table at the top, its last line says how many are left out and links to the note
         h = CS.page(read_only=["binhex-radarr-4k", "binhex-sonarr-4k"])
-        self.assertIn("<p class=mut>2 read-only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))
+        self.assertIn("<p class=mut>2 Read only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))
         self.assertEqual(h.count("id=readonly"), 1)
 
     def test_steps_that_need_the_owner_stay_open(self):

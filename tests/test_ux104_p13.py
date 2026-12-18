@@ -501,7 +501,7 @@ class ReviewFixes(C.ServiceBase):
         self.assertTrue(d["only_read_only"])
         h = S.render_weekly(d, 3)
         self.assertNotIn("No audit history for this week yet", h)
-        self.assertIn("Not checked: sonarr (read-only)", h)
+        self.assertIn("Not checked: sonarr (Read only)", h)
         self.assertEqual(S.history_weeks_back(self.state, now), 3)
 
     def test_no_free_space_reading(self):

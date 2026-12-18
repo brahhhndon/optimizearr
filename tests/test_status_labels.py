@@ -138,7 +138,7 @@ class Sections(unittest.TestCase):
         h = S.render_status_audit(a)
         self.assertNotIn(">audit-20261209", h)                             # its age, the file name on hover
         self.assertIn("<time title='2026-12-09 04:07'>", h)
-        self.assertIn("radarr-4k <span class=mut>(read only: not checked)</span>", h)
+        self.assertIn("radarr-4k <span class=mut>(Read only: not checked)</span>", h)
         self.assertIn(">11 mis-scored files</a>", h)
         self.assertNotIn("codec mix on Trends", h)                         # it shows on Trends itself
         self.assertIn("No audit yet", S.render_status_audit(None))

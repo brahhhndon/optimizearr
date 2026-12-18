@@ -8,7 +8,7 @@ def ms_card_lead(name):
     t = INTEGRATION_EDITORS[name][0]
     return ("<div class=mslead><p class=help><b>What this card is for</b></p>" + help_list([
         Html(f"<b>Libraries check</b>: checks that {_e(t)} sees the same files as Radarr and Sonarr (titles "
-             f"{_e(t)} is missing, old paths after a rename, lost watched marks). It reads only, once a week."),
+             f"{_e(t)} is missing, old paths after a rename, lost watched marks). It only reads, once a week."),
         Html("<b>Date fix</b>: an upgrade or a re-import makes a title jump to the top of Recently Added as if it "
              "were new; the date fix puts its original date added back. It changes nothing until you turn it on.")])
             + "</div>")
@@ -148,7 +148,7 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
     note = ""
     if libs is None:
         note = (f"<p class=warn>{'No library chosen yet, and ' if fresh else ''}{_e(t)}'s libraries aren't read "
-                f"yet. The libraries check reads them (it reads only): <a href='{_e(ms_datefix_page(name))}'>check "
+                f"yet. The libraries check reads them (it only reads): <a href='{_e(ms_datefix_page(name))}'>check "
                 f"{_e(t)} now</a>, then come back here. Or type them below"
                 + (": until one is saved, the date fix saves nothing" if fresh else "") + ".</p>")
     elif not libs:
@@ -220,7 +220,7 @@ def ms_datefix_parts(name, cur, keys, df, now=None):
                            f"<a href='{_e(page_url('/system/logs', job=check_job))}'>read its log</a>, check the "
                            "address above, then check again."))
     else:
-        out.append((None, f"Not checked yet: <a href='{page}'>check {t} now</a> (it reads only)."))
+        out.append((None, f"Not checked yet: <a href='{page}'>check {t} now</a> (it only reads)."))
     # 2. its login works
     login = f"#int-{_e(name)}-login"
     if not key or key.get("state") not in ("saved", "env"):
@@ -249,7 +249,7 @@ def ms_datefix_parts(name, cur, keys, df, now=None):
                      "dates are kept too.")
         out.append((True, line))
     else:
-        out.append((None, f"No snapshot of the dates yet: <a href='{page}'>take one on its page</a> (it reads only), "
+        out.append((None, f"No snapshot of the dates yet: <a href='{page}'>take one on its page</a> (it only reads), "
                            f"or <a href='{schedule_href(snap_job)}'>turn the nightly snapshot on</a>."))
     # 5. the date fix on its schedule: the owner's own switch, behind its danger confirm
     if df.get("job_on"):
@@ -813,9 +813,9 @@ def ladders_for(app, ladders):
 
 
 FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps); it is never "
-                         "a library here and stays read only",
-               "readarr": "read only, for the cross-seed and Remove Completed checks; never written",
-               "whisparr": "shown on Apps, read only",
+                         "a library here and is only read",
+               "readarr": "only read, for the cross-seed and Remove Completed checks; never written",
+               "whisparr": "shown on Apps, only read",
                "prowlarr": "never a library here; its indexers show on Indexers, and its own card is on Settings → "
                            "Integrations"}
 # 3.F30: where each app Find libraries lists apart is set up or shown
@@ -1000,7 +1000,7 @@ RO_EXCEPTIONS = (
 )
 RO_EXCEPTION_KEYS = tuple(k for k, *_x in RO_EXCEPTIONS)
 RO_EXCEPTIONS_URL = "/settings?tab=libraries#ro-exceptions"
-RO_EXCEPTIONS_UNDERSTOOD = "I understand this lets these changes reach a read-only library"
+RO_EXCEPTIONS_UNDERSTOOD = "I understand this lets these changes reach a Read only library"
 _RO_LIST_PATH = {"quality_repair": ("quality_repair", "rename_only_libraries"),
                  "sweep": ("sweep", "protected_libraries"), "queue_clean": ("queue_clean", "protected_libraries")}
 
@@ -1056,7 +1056,7 @@ def ro_exceptions_form(f, cfg):
             n = k[len("roxshown~"):]
             if n not in offered:
                 why = ("isn't in the config any more" if not isinstance(insts.get(n), dict) else
-                       "isn't read only any more (its exceptions apply only to a read-only library)")
+                       "isn't Read only any more (its exceptions apply only to a Read only library)")
                 raise ValueError(f"{n} {why}: reload the page; nothing was changed")
             # a library that isn't read only keeps its Renames as they are (no box for it on its row)
             want[n] = {x: (now_[n][x] if x == "rename" and not now_[n]["_ro"] else False) for x in RO_EXCEPTION_KEYS}
@@ -1068,7 +1068,7 @@ def ro_exceptions_form(f, cfg):
         if len(parts) != 3 or parts[1] not in RO_EXCEPTION_KEYS or parts[2] not in want or v != "on":
             raise ValueError("no such tick box on this form: reload the page; nothing was changed")
         if not now_[parts[2]]["_ro"] and not now_[parts[2]][parts[1]]:
-            raise ValueError(f"{parts[2]} isn't read only: these exceptions can only be added to a read-only "
+            raise ValueError(f"{parts[2]} isn't Read only: these exceptions can only be added to a Read only "
                              "library; nothing was changed")
         want[parts[2]][parts[1]] = True
     if not want:
@@ -1106,7 +1106,7 @@ def ro_exceptions_mutation(f, cfg):
             if k == "rename":
                 i = insts.get(n)
                 if not isinstance(i, dict) or on and i.get("mode") != "protect":
-                    raise ValueError(f"{n} isn't a read-only library any more: nothing was changed")
+                    raise ValueError(f"{n} isn't a Read only library any more: nothing was changed")
                 if on:
                     i["rename"] = True
                 else:
@@ -1129,18 +1129,18 @@ def ro_exceptions_mutation(f, cfg):
                 else:
                     c.pop(blk, None)          # the block holds only this list: no empty block left behind
     what = "; ".join(f"{n}: {label[k]} {'on' if on else 'off'}" for n, k, on in changes)
-    return mutate, "read-only library exceptions: " + what
+    return mutate, "Read only library exceptions: " + what
 
 
 def ro_exceptions_confirm_text(adding, what):
     """the red confirm for adding a library to a protect-mode exception: each library and what it lets through"""
     by = {k: x for k, *x in RO_EXCEPTIONS}
     rows = "".join(f"<li><b>{_e(n)}</b>: {_e(by[k][0])}: {_e(by[k][2])}.</li>" for n, k in adding)
-    return ("<h2>Let changes reach a read-only library?</h2><p>A read-only library is one this tool only reads. This "
+    return ("<h2>Let changes reach a Read only library?</h2><p>A Read only library is one this tool only reads. This "
             "save lets these changes through:</p><ul>" + rows + "</ul>" + confirm_lines(
                 does="From the next run or button press, the changes listed reach these libraries, each behind its "
                      "own button or job switch as usual. Nothing changes by saving this.",
-                keeps="Everything else stays read only: no formats, profiles or naming settings are written to these "
+                keeps="Everything else stays Read only: no formats, profiles or naming settings are written to these "
                       "libraries, and nothing is deleted from them by this.",
                 undo="untick the box on Settings → Libraries and save (no confirm needed to take one out).",
                 detail="<p>The config keys:</p><ul>" + "".join(
@@ -1152,7 +1152,7 @@ def render_ro_exceptions(v):
     """Settings → Libraries: the protect-mode exceptions, a row per read-only library (none: a line saying so)"""
     rows_ = v.get("ro_exceptions") if isinstance(v.get("ro_exceptions"), dict) else {}
     head = ("<section id=ro-exceptions><h2>Read only libraries: what may still reach them</h2>"
-            "<p class=mut>A read-only library is only read. Tick what may still reach one; each change keeps its "
+            "<p class=mut>A Read only library is only read. Tick what may still reach one; each change keeps its "
             "own button, job switch and confirm. Adding one asks first on a red confirm page.</p>")
     if not rows_:
         return ""                              # no read-only library: nothing to let through
@@ -1163,7 +1163,7 @@ def render_ro_exceptions(v):
             f"<label class=tick><input type=checkbox name='rox~{k}~{_e(n)}'"
             f"{' checked' if row.get(k) else ''} aria-label='{_e(n)}: {_e(w)}'> {_e(w)}</label>"
             for k, w, *_x in RO_EXCEPTIONS if row.get("_ro") or (row.get(k) and k != "rename")) + "</td>"
-        note = "" if row.get("_ro") else "<div class='mut fhelp'>Not read only now: untick to take it out.</div>"
+        note = "" if row.get("_ro") else "<div class='mut fhelp'>Not Read only now: untick to take it out.</div>"
         body += (f"<tr><td><input type=hidden name='roxshown~{_e(n)}' value=1><b>{_e(n)}</b>{note}</td>{cells}</tr>")
     extra = v.get("ro_others") or []
     return (head + "<form method=post action='/settings/config'><input type=hidden name=section "
@@ -1180,11 +1180,11 @@ def render_ro_exceptions(v):
 # where a config block names a library, said in words, and the page that shows it (None: only the config file holds
 # it). config_refs only reports these blocks
 CONFIG_REF_WHERE = {
-    "sweep": ("the upgrade search's read-only libraries (Settings → Libraries → Read only libraries)",
+    "sweep": ("the upgrade search's Read only libraries (Settings → Libraries → Read only libraries)",
               RO_EXCEPTIONS_URL),
     "queue_clean": ("Queue cleaning's protected libraries (Settings → Rules)",
                     "/settings?tab=rules&open=queue_clean#int-queue_clean"),
-    "quality_repair": ("the quality label fix's read-only libraries (Settings → Libraries → Read only libraries)",
+    "quality_repair": ("the quality label fix's Read only libraries (Settings → Libraries → Read only libraries)",
                        RO_EXCEPTIONS_URL),
     "leaving_soon": ("Leaving Soon's libraries (Settings → Rules)", "/settings?tab=rules&open=leaving_soon#ls-libraries"),
     "watch_audit": ("watch-audit's Keep / Efficient rules (watch_audit.variant_rules in the config file)",
@@ -1324,7 +1324,7 @@ def instance_add_mutation(f, cfg):
         c.setdefault("instances", collections.OrderedDict())[name] = copy.deepcopy(entry)
     how = (f"its key is kept under {env} (paste it below, or later on Settings → Keys)" if static else
            "the name must be its folder in the appdata share, which is where its key is read")
-    return mutate, (f"add the {app} library {name} at {url or 'its discovered address'}, read only "
+    return mutate, (f"add the {app} library {name} at {url or 'its discovered address'}, Read only "
                     f"until you make it managed; {how}")
 
 
@@ -1486,8 +1486,8 @@ def instance_add_many_mutation(f, cfg):
     def mutate(c):
         for m in muts:
             m(c)
-    return mutate, (f"add {len(picks)} {'library' if len(picks) == 1 else 'libraries'} discovery found, each read "
-                    f"only until you make it managed: {', '.join(said)}. Each key is read from its "
+    return mutate, (f"add {len(picks)} {'library' if len(picks) == 1 else 'libraries'} discovery found, each Read "
+                    f"only until you make it Managed: {', '.join(said)}. Each key is read from its "
                     "folder in the appdata share")
 
 
@@ -1519,7 +1519,7 @@ def instance_remove_mutation(f, cfg):
 # 7.11: what Repair imports does, one sentence on its Schedule row and on its turn-on confirm: it renames files, and
 # only in the libraries it may write to (arrtool's repair_recent_imports skips read-only ones)
 REPAIR_IMPORTS_DOES = ("writes to Radarr/Sonarr: sets the release group of recent imports that lost it, then renames "
-                       "those files, in every library that isn't read only")
+                       "those files, in every library that isn't Read only")
 SCHEDULE_WRITERS = ("sweep", "repair-imports", "plex-addedat", "leaving-soon", "media-addedat", "detect-deletions",
                     "mover-pause", "space-pause")
 SCHEDULE_WRITER_DOES = {
@@ -1903,7 +1903,7 @@ def config_change_words(path, mutate, cap=8):
 
     def val(x, key=""):
         if key.endswith(".mode") and x in ("protect", "tiered"):
-            return "read only" if x == "protect" else "managed"
+            return "Read only" if x == "protect" else "managed"
         if key in SCHED_LANE_KEYS and x in (None, 0):
             return "off"
         if x is None or x == "":
@@ -2014,11 +2014,11 @@ ROLLBACK_SWITCH_WORDS = {
     ("quarantine", "enabled"): ("Quarantine", "lets the Quarantine buttons move files into the quarantine folder"),
     ("quarantine", "cleanup_enabled"): ("Quarantine: Empty expired…", "offers emptying expired quarantine folders"),
     ("queue_clean", "apply"): ("Queue cleaning: remove downloads", SCHEDULE_WRITER_DOES["qc_apply"]),
-    ("leaving_soon", "allow_protected"): ("Leaving Soon on read-only libraries", "lets it act on read-only libraries"),
-    ("queue_clean", "allow_protected"): ("Queue cleaning on read-only libraries", "lets it remove downloads of "
-                                         "read-only libraries"),
-    ("leaving_soon", "delete.allow_protected"): ("Leaving Soon: Delete ticked… on read-only libraries",
-                                                 "offers deleting titles of read-only libraries"),
+    ("leaving_soon", "allow_protected"): ("Leaving Soon on Read only libraries", "lets it act on Read only libraries"),
+    ("queue_clean", "allow_protected"): ("Queue cleaning on Read only libraries", "lets it remove downloads of "
+                                         "Read only libraries"),
+    ("leaving_soon", "delete.allow_protected"): ("Leaving Soon: Delete ticked… on Read only libraries",
+                                                 "offers deleting titles of Read only libraries"),
     ("leaving_soon", "delete.add_import_exclusion"): ("Leaving Soon: add an import exclusion",
                                                       "adds each deleted title to the arr's import exclusions"),
     ("queue_clean", "change_category"): ("Queue cleaning: change category", "moves a kept torrent to its "

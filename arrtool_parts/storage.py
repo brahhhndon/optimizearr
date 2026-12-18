@@ -783,7 +783,7 @@ def cmd_storage_audit(model, args):
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
              f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
-          + ". Read-only: nothing was deleted, moved or renamed.")
+          + ". It only reads: nothing was deleted, moved or renamed.")
     return 1 if found else 0
 
 
@@ -2086,7 +2086,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
                                                  else "") +
           (f"; {plural_n(len(done), 'replacement')} of a deleted bad file checked" if done else "") +
           (f"; {rep['replacements_waiting']} waiting for a new copy" if rep["replacements_waiting"] else "") +
-          ". New imports are probed first. Read-only: nothing was changed.")
+          ". New imports are probed first. It only reads: nothing was changed.")
     return 1 if rep["failures"] else 0
 
 

@@ -1171,7 +1171,7 @@ def act_fix(model, args, jpath, out):
         if not cfg:
             die(f"{n}: not a library in the config")
         if cfg.get("app") not in ("radarr", "sonarr"):
-            die(f"{n} is read-only in this tool")
+            die(f"{n} is only read in this tool")
         if do == "mm-episode-title" and cfg.get("app") != "sonarr":
             die("Episode Title Required is a Sonarr setting")
         found = connect(model, only=[n])

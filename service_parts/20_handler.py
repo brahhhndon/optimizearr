@@ -906,7 +906,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc = self.service
             if self._viewer:
                 return self._send(403, page("Settings", "<section class=warn><p>Settings is for the owner's login: a "
-                                                        "read-only viewer can't open it. Log out, then log in with "
+                                                        "viewer login can't open it. Log out, then log in with "
                                                         "the owner's password.</p><form class=inline method=post "
                                                         "action='/logout'><button>Log out</button></form></section>"),
                                   "text/html; charset=utf-8")
@@ -1420,7 +1420,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(405, "use POST", extra={"Allow": "POST"})
         if path == ACT_WAIT_PATH:
             if self._viewer:
-                return self._send(403, "read-only viewer: this login can look but not change anything\n")
+                return self._send(403, "viewer login: this login can only look, not change anything\n")
             return self._act_wait_page(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
         return self._send(404, "not found")
 
@@ -1867,7 +1867,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "logged out", extra={
                     "Location": "/login", "Set-Cookie": f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; "
                                                         "Max-Age=0" + ("; Secure" if self._https() else "")})
-            return self._send(403, "read-only viewer: this login can look but not change anything\n")
+            return self._send(403, "viewer login: this login can only look, not change anything\n")
         if role != "admin":
             return self._need_login()
         self._admin_ok = True
@@ -3565,7 +3565,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a read-only library added to a protect-mode exception: a red confirm naming it, and its tick box
                 ro_adding = ro_exceptions_adding(f, svc.cfg) if f.get("section") == "ro_exceptions" else []
                 if ro_adding and f.get("confirmed") == "1" and f.get("understood") != "1":
-                    raise ValueError("tick the box on the confirm page to let changes reach a read-only library; "
+                    raise ValueError("tick the box on the confirm page to let changes reach a Read only library; "
                                      "nothing was changed")
                 if guards_off and f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to stop waiting for a check; nothing was "
@@ -3687,7 +3687,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         lead += start_jobs_warnings(svc.cfg or {}, svc.report("fleet") or {})
                     if f.get("section") == "instance_add":
                         lead.append(f"Adds {f.get('new_name')} ({APP_NAMES.get(f.get('new_app'), f.get('new_app'))}"
-                                    ", read only). " + ("Paste its API key below (or later on Settings → Keys); the Apps "
+                                    ", Read only). " + ("Paste its API key below (or later on Settings → Keys); the Apps "
                                     "check reads it after that." if offered else "The Apps check reads it at its next "
                                     "run."))
                         # the features it is added with act once it is Managed: said here in words
@@ -3804,7 +3804,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = ("Staged on Changes: " + "; ".join(describe_edit(e).split(" (")[0] for e in staged
                                                               if e["mode"] is not None) +
                            (". The rest is saved" if saved else "") + ". Next: Run plan on Changes, then Apply."
-                           + ("".join(f" {n} is read only now." for n in ro_now) if ro_now and saved else ""))
+                           + ("".join(f" {n} is Read only now." for n in ro_now) if ro_now and saved else ""))
                     # 5.14: what the save changed for each library, beside the staged picks
                     said_ = [x for x in libs_said if x.split(":")[0] not in (ro_now or [])]
                     if said_:
@@ -3812,7 +3812,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif ro_now and saved:
                     # 5.14: the other rows this save changed, too
                     rest_ = [x for x in libs_said if x.split(":")[0] not in ro_now]
-                    msg = ("; ".join(f"{n} is read only now" for n in ro_now) + ": the upgrade search and other "
+                    msg = ("; ".join(f"{n} is Read only now" for n in ro_now) + ": the upgrade search and other "
                            "writers stop using it at their next run. " + (f"Saved: {'; '.join(rest_)}. " if rest_
                                                                            else "") + BACKUP_KEPT_WORDS)
                 elif f.get("section") == "notify_add" and saved:
@@ -3824,7 +3824,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         msg, fix_key = f"Added. {key_said}", "notify_test"
                 elif f.get("section") == "instance_add" and saved:
                     fix_key = "keys"
-                    msg = (f"Added {f.get('new_name')} (read only). " + (
+                    msg = (f"Added {f.get('new_name')} (Read only). " + (
                         f"{key_said} The Apps check reads it at its next run." if key_said else
                         "Next: save its key on Settings → Keys; the Apps check reads it after that."))
                 elif key_said and saved:

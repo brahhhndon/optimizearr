@@ -186,8 +186,8 @@ class Clients(unittest.TestCase):
         self.assertIn("<a href='http://qb:8080' target=_blank rel='noopener noreferrer'>Open qBittorrent ↗</a>", h)
         self.assertIn("qBittorrent: its buttons are <b>off</b>", h)
         self.assertIn("<a href='/settings?tab=integrations&amp;open=qbit#int-qbit'>qBittorrent's card</a>", h)
-        self.assertIn("SABnzbd: read only: this tool never changes it", h)
-        self.assertNotIn("Read-only. Fix a client in its own UI.", h)
+        self.assertIn("SABnzbd: this tool only reads it", h)
+        self.assertNotIn("Read only. Fix a client in its own UI.", h)
 
     def test_buttons_on(self):
         cfg = {"qbit": {"url": "http://qb:8080"}, "qbit_writes": {"enabled": True}}

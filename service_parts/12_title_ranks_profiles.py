@@ -601,7 +601,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         tb.append(tb_link("#seasons", "Seasons ↓", "releases", "Interactive Search, one season at a time"))
     tb.append(tb_link(back.replace("&why=1", "") + "&why=1#whynot",
                       "Why isn't it downloaded?" if st["base"] in ("not_out", "missing") else "Why no upgrade?",
-                      "why-not", "why the upgrade search hasn't upgraded or fetched it (read-only)"))
+                      "why-not", "why the upgrade search hasn't upgraded or fetched it (only reads)"))
     for lbl, url in links:
         tb.append(tb_link(url, lbl + " ↗", "open", lbl, ext=True))
     # the hero
@@ -748,7 +748,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         # the page answers it (the same read-only check); the command stays folded for the terminal
         d.append(("" if ls else "<h3>Leaving Soon</h3>") +
                  f"<p><a href='{_e(page_url('/leaving-soon', why=name[:120], lib=lib))}#why'>Why is it in Leaving "
-                 "Soon, or not? →</a> <span class=mut>a read-only check of each rule</span></p>"
+                 "Soon, or not? →</a> <span class=mut>a check of each rule (it only reads)</span></p>"
                  "<details class=hfold><summary>Command line</summary>" + cmd_block(ctx["ls_why"]) + "</details>")
     px = ctx.get("plex") or []
     if px:

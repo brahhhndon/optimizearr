@@ -163,18 +163,18 @@ class Headline(unittest.TestCase):
 # ---------------------------------------------------------------- 7.F22, 2.F5 reasons
 class NoButtonReasons(unittest.TestCase):
     def test_full_sentences(self):
-        self.assertEqual(S.hog_why_words("read-only library"), ("is a read-only library", "are read-only"))
+        self.assertEqual(S.hog_why_words("Read only library"), ("is a Read only library", "are Read only"))
         self.assertEqual(S.hog_why_words("Efficient isn't turned on")[0], "doesn't have Efficient turned on")
         self.assertEqual(S.hog_why_words("4K library: no Keep or Efficient copy")[1],
                          "are 4K libraries: no Keep or Efficient copy")
         files = [mv(1, lib="radarr-ro")]
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {"ro": "1"})
-        self.assertIn("Why some rows have no button: <b>radarr-ro</b> is a read-only library.", h)
+        self.assertIn("Why some rows have no button: <b>radarr-ro</b> is a Read only library.", h)
 
     def test_big_demo_sentence(self):
         st, h = get(DEMO.port, "/storage?by=season&ro=1")
-        self.assertIn("Why some rows have no button: 2 libraries are read-only", text(h))
-        self.assertNotIn("libraries read-only library", text(h))
+        self.assertIn("Why some rows have no button: 2 libraries are Read only", text(h))
+        self.assertNotIn("libraries Read only library", text(h))
 
     def test_one_muted_line_for_several_libraries(self):
         files = [mv(1), mv(2, lib="radarr-b")]

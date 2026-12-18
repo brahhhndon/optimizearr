@@ -261,7 +261,7 @@ class EndToEnd(RV.Base):
         mp4_wrap(self.radarr)
 
     def tearDown(self):
-        self.assertEqual(self.writes, [], "a read-only check must not write")
+        self.assertEqual(self.writes, [], "a check that only reads must not write")
         super().tearDown()
 
     def test_why_not_says_it_plainly(self):

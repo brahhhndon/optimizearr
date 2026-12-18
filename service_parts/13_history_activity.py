@@ -338,14 +338,14 @@ def render_weekly(d, ago=0):
                        + ("" if one_share else f"<td>{_e(_weekly_disk(v))}</td>") + "</tr>")
         # the libraries the report skips: the card's footer
         out.append("</table>" + (f"<p class=mut>Not checked: {_e(', '.join(str(n) for n in d['not_checked'][:20]))} "
-                                 f"(read-only). {RO_NOT_SCORED_HTML}</p>" if d.get("not_checked") else "")
+                                 f"(Read only). {RO_NOT_SCORED_HTML}</p>" if d.get("not_checked") else "")
                    + "</section>")
     elif d.get("past") and not d.get("only_read_only"):
         out.append("<section class=empty><h2>No audit history for this week yet</h2><p>The weekly numbers come from "
                    "the nightly audit; it hadn't run in this week. Newer weeks are behind <b>›</b>.</p></section>")
     if d.get("not_checked") and not d["libraries"]:
         out.append("<section><h2>Libraries</h2><p class=mut>Not checked: "
-                   f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (read-only). {RO_NOT_SCORED_HTML}</p>"
+                   f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
                    "</section>")
     if not d.get("past"):
         areas = d.get("needs_areas") or []
@@ -627,7 +627,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     # leaves the tiles, the table and the share, and is named with the others
     ro = list(read_only or ())
     libs = {n: v for n, v in (libs or {}).items() if n not in set(ro)}
-    ro_p = (f"<p class=mut>Not checked: {_e(', '.join(ro[:20]))} (read-only). {RO_NOT_SCORED_HTML}</p>" if ro else "")
+    ro_p = (f"<p class=mut>Not checked: {_e(', '.join(ro[:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>" if ro else "")
     if not libs and none_managed:
         return page("Trends", audit + empty_state(
             "Not checked", "Every library is Read only, and the audit doesn't score Read only libraries, so there is "
@@ -668,7 +668,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     # the history there really is: "since Dec 9, 5 days", never a 90 days it doesn't have
     _span_txt, span_head = trends_span(libs)
     # Libraries: the ones scored, and the Read only ones beside them (Wanted and Settings count every library)
-    lib_small = f"scored · {len(ro):,} read only" if ro else "scored"
+    lib_small = f"scored · {len(ro):,} Read only" if ro else "scored"
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + "<div class=wtiles>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
            f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
@@ -1145,7 +1145,7 @@ def ls_rules_section(rules):
            "Leaving Soon</a> <span class=mut>(the rarer ones in the config file: <a href='/help#leaving-soon'>Help → "
            f"Leaving Soon</a>, and every rule in the <a href='{REPO_URL}/blob/main/docs/leaving-soon.md#more-rules' "
            "target=_blank rel=noopener>Leaving Soon guide ↗</a>)</span>. Keep "
-           "this copy, the grace period, recent plays and requests and read-only libraries always win.</p>"]
+           "this copy, the grace period, recent plays and requests and Read only libraries always win.</p>"]
     for n, lib in sorted(rules.items()):
         if not isinstance(lib, dict):
             continue
@@ -1270,7 +1270,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         elif ov is not None and n not in ov and n not in (libs or {}):
             # say why there's no tick box: a read-only library takes no Keep or Efficient entry
             return ("<span class=mut title='Keep this copy and Efficient entries are only for managed libraries'>"
-                    "read only: Keep this copy is for Managed libraries</span> ")
+                    "Read only: Keep this copy is for Managed libraries</span> ")
         return c
     # off and never synced: no empty Last run, Past the grace period or Undo sections (the steps above come first)
     quiet = off and not lr
@@ -1384,7 +1384,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                           else ".") + "</p>")
         if why_note:
             out.append("<p class=mut>Why is a title in, or not? <a href='#why'>Check one title ↓</a> "
-                       "(read-only: each rule, one by one).</p>")
+                       "(it only reads: each rule, one by one).</p>")
         for x in lr.get("promote") or []:
             out.append(f"<p class=mut>{_e(x)}</p>")
     elif not quiet:
@@ -1522,7 +1522,7 @@ def ls_why_section(d):
     sel = w.get("lib") if w.get("lib") in libs else libs[0]
     opts = "".join(f"<option value='{_e(x)}'{' selected' if x == sel else ''}>{_e(x)}</option>" for x in libs)
     out = ["<section id=why><h2>Why is it in, or not?</h2><p class=mut>Checks one title against its library's "
-           "rules, one by one: the first one that fails is why it isn't picked. Reads only; nothing is written.</p>"
+           "rules, one by one: the first one that fails is why it isn't picked. Only reads; nothing is written.</p>"
            "<form method=get action='/leaving-soon#why' class=filters><label>Title <input name=why maxlength=120 "
            f"size=40 required placeholder='e.g. Heat (1995)' value='{_e(w.get('title') or '')}'></label> <label>Library <select name=lib>{opts}"
            "</select></label> <button>Check</button></form>"]

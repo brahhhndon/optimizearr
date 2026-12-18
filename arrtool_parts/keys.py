@@ -123,7 +123,7 @@ def key_env_user(c, env):
     return next((s["label"] for s in secret_slots(c) if s["env"] == env and s["kind"] != "arr"), None)
 
 
-WIZARD_URL_HELP = ("read-only runs from the setup wizard: use this address for a configured library (repeat it), as "
+WIZARD_URL_HELP = ("setup wizard runs that only read: use this address for a configured library (repeat it), as "
                    "if the config said so; a key saved for that address is used")
 WIZARD_URL_RX = re.compile(r"(?i)https?://[^\s/@'\"<>?#]{1,120}(?:/[^\s'\"<>?#]{0,80})?\Z")
 
@@ -140,7 +140,7 @@ def draft_urls(c, pairs):
         insts[name]["url"] = url.rstrip("/")
 
 
-WIZARD_LIB_HELP = ("read-only key test from the setup wizard: a Radarr or Sonarr library added by hand on its step 2 and "
+WIZARD_LIB_HELP = ("setup wizard key test that only reads: a Radarr or Sonarr library added by hand on its step 2 and "
                    "not in the config yet, as NAME=APP=VARIABLE=URL, in this run's config only (never written), so "
                    "a key saved for it is tested at its address")
 
@@ -169,7 +169,7 @@ def draft_lib(c, spec):
     insts[name] = {"app": app, "mode": "protect", "url": url.rstrip("/"), "api_key_env": env}
 
 
-WIZARD_HOST_HELP = ("read-only runs from the setup wizard, local connection only: the server's address (a host name or "
+WIZARD_HOST_HELP = ("setup wizard runs that only read, local connection only: the server's address (a host name or "
                     "IP) to reach the arrs at, as if connection.host said so (never written)")
 WIZARD_HOST_RX = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z")
 

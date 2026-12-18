@@ -356,7 +356,7 @@ def cmd_audit(model, args):
         if sizes:
             rep.append(f"- x264 sizes by runtime: {sizes[0]} files score Large but are under {model.d['lo_gbh']} GB/h; "
                        f"{sizes[1]} listed files are over the HQ rate ({model.d['hq_gbh']} GB/h) above the Large size "
-                       "(relabel-lo / relabel-hq show them, read-only without --apply)")
+                       "(relabel-lo / relabel-hq show them, only reads without --apply)")
         try:
             history_rollup(model, n, app, cli, files, mis, live["items"])
         except Exception as e:                       # trend data is a side product: never stop the audit

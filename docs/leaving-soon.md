@@ -18,7 +18,7 @@ page; it is never scheduled.
 
 On the page: the **Plex**, **Jellyfin** or **Emby** card on **Settings → Integrations**, then **Settings → Rules →
 Leaving Soon rules**. Under the collection's name and grace period, **Libraries** has one row per Radarr/Sonarr
-library that isn't read only: its media server (the only one you have is the default), its library there (the names
+library that isn't Read only: its media server (the only one you have is the default), its library there (the names
 the last Plex or Jellyfin/Emby check read are suggested) and the two rules that put a title in (watched more than, and
 never played and added more than, in days). **Save libraries…** shows the change on a confirm page; it also adds the
 library to that server's **Libraries the date fix may change** when it isn't there. A blank library takes it out of Leaving
@@ -59,7 +59,7 @@ below are the same settings in the config file.
 }
 ```
 
-5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (read-only) or open the **Leaving Soon**
+5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (only reads) or open the **Leaving Soon**
    page, and check who would enter and why. Then set `enabled` to `true` and turn on the job on Settings → Schedule.
    `enabled` is a writer switch: from then on the job fills the collection, and the next plan offers the titles past
    their grace period for unmonitoring.
@@ -95,7 +95,7 @@ needs (Tautulli, Seerr, the media server, the arr) that can't be read stops the 
 ## Commands
 
 ```bash
-python3 arrtool.py leaving-soon                      # read-only: what would enter and leave, and why
+python3 arrtool.py leaving-soon                      # only reads: what would enter and leave, and why
 python3 arrtool.py leaving-soon --apply              # sync the media server's collection (journaled)
 python3 arrtool.py leaving-soon --undo JOURNAL       # what an undo would change
 python3 arrtool.py leaving-soon --undo JOURNAL --apply
@@ -183,7 +183,7 @@ Data), so it can be requested again. A season delete keeps the request. A title 
 
 ## More rules
 
-Per library, each optional and read-only:
+Per library, each optional, and it only reads:
 
 - `disk_tiers`: `[[5, 15], [10, 30], [20, 60]]` means below 5 % free on the disk under the library's root folders (the
   arr's `/rootfolder` and `/diskspace`) the day rules become 15 days, below 10 % 30 days, below 20 % 60 days; never
@@ -256,7 +256,7 @@ Top-level, also optional:
 - `plex_promote: {"home": false, "shared_home": false, "recommended": false}`: pin the Leaving Soon collection to
   your Home, your Friends' Home, and/or Recommended in each Plex library. See "Plex promotion" below.
 
-`leaving-soon --title NAME` (read-only) shows, for each title whose name is NAME (or contains it), every check in
+`leaving-soon --title NAME` (only reads) shows, for each title whose name is NAME (or contains it), every check in
 order and the one that keeps it out, with its Leaving Soon dates. Each title's page gives the command to paste.
 
 ## Notifications

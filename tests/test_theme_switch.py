@@ -269,7 +269,7 @@ class ViewerOwn(VR.Base):
 
     def test_viewer_pages_keep_the_switch(self):
         page = self.req("GET", "/queue", self.html(self.vck))[1].decode()
-        self.assertIn("Read-only viewer", page)
+        self.assertIn("Viewer login", page)
         self.assertIn("name=back value='/queue'", switch(page))
         posts = re.findall(r"<form\b[^>]*method=post[^>]*action='([^']*)'", page)
         self.assertEqual(set(posts), {"/logout", S.THEME_POST, S.WIDTH_POST})      # its own cookies only (A7)

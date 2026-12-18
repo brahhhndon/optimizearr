@@ -1,5 +1,5 @@
 {
- "_about": "Leaving Soon's delete after the grace period, its extra library rules, and detect-deletions. Copy the blocks you need into config/instances.json. Everything here is off or read-only until you turn it on. The delete only ever runs from the Leaving Soon page's button, after a danger confirm page; it is never scheduled.",
+ "_about": "Leaving Soon's delete after the grace period, its extra library rules, and detect-deletions. Copy the blocks you need into config/instances.json. Everything here is off or Read only until you turn it on. The delete only ever runs from the Leaving Soon page's button, after a danger confirm page; it is never scheduled.",
  "leaving_soon": {
   "enabled": false,
   "_enabled_why": "Turn Leaving Soon on (true) once its plex (or jellyfin/emby) block is set; skip_requested_days and skip_requesters also need the seerr block.",

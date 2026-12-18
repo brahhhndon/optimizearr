@@ -208,7 +208,7 @@ Jellyfin and Emby have no pinning this tool can set. See [integrations.md](integ
 - **Watched titles first.** With Tautulli, Jellyfin or Emby, titles watched in the last 90 days go first; open Seerr
   requests can too.
 - **No grabs the arr would refuse.** The search waits while a root folder is below the arr's own minimum free space.
-- **A restart doesn't lose a night.** Read-only reports missed while it was down run once at start.
+- **A restart doesn't lose a night.** Reports that only read missed while it was down run once at start.
 
 **Your library and media server**
 
@@ -239,7 +239,7 @@ These are design choices, not missing features:
   staged for you to read and apply.
 - **No Usenet deletes or blocklisting.** `usenet/complete` and `incomplete` are never touched, and a Usenet download is
   never blocklisted, because the arr's Remove Failed would then delete it.
-- **Read-only for Lidarr, Readarr and Whisparr.** Lidarr's queue can be cleaned only if you list it in
+- **Lidarr, Readarr and Whisparr are only read.** Lidarr's queue can be cleaned only if you list it in
   `queue_clean.protected_libraries`. The torrent buttons work in qBittorrent, Transmission, Deluge and rTorrent, as far
   as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
   clients aren't read.
@@ -296,7 +296,7 @@ category and quality profiles. Seerr can send 4K requests to the 4K one.
 Optimizearr then keeps the two apart and in step:
 
 - **Add the sibling as its own library.** `config/examples/extra-libraries.json` has ready entries: `protect`
-  (read-only), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
+  (only reads), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
   1080p ladder never touches a 4K library. For a second 1080p cut (extended editions), copy the main library's entry and
   give it its own name, URL and key variable.
 - **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
@@ -353,4 +353,4 @@ That's a playback question. The policy still values lossless audio for the futur
 
 ### Can a friend's AI run this for me?
 
-Yes. That's what AGENTS.md is for. It audits read-only first, shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.
+Yes. That's what AGENTS.md is for. It audits first (it only reads), shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.

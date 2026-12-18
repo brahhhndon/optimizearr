@@ -242,7 +242,7 @@ class FindingsLinks(unittest.TestCase):
         self.assertIn("143 rows on To fix", h)
 
     def test_4k_copies_are_inventory(self):
-        t = S.summary_text("STORAGE AUDIT: 2 duplicate(s), 867 4K copies, file-system checks not run. Read-only.")
+        t = S.summary_text("STORAGE AUDIT: 2 duplicate(s), 867 4K copies, file-system checks not run. It only reads.")
         self.assertIn("867 titles also kept in 4K (expected)", t)
 
     def test_empty_drift_area_explains_itself(self):

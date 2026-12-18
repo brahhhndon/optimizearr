@@ -832,7 +832,7 @@ def ls_enable_confirm_text(want, cfg):
                      + "the next plan on Changes lists those titles to be unmonitored; nothing changes in Radarr or "
                        "Sonarr until you apply it.",
                 keeps="Nothing is deleted: deleting has its own button and red confirm, and stays off. Titles marked "
-                      "Keep this copy, recently played or requested, and read-only libraries are left out.",
+                      "Keep this copy, recently played or requested, and Read only libraries are left out.",
                 undo="turn it off here at any time; Leaving Soon → Undo takes out what a sync added.",
                 detail="<code>leaving_soon.enabled</code>. " + CONFIG_SAVED_DETAIL))
 
@@ -856,7 +856,7 @@ def rule_switch_confirm_text(sw, want, cfg):
                 "search downloads a new copy that replaces it. Nothing changes by turning this on.</p>" + confirm_lines(
                     does="Each press lists every file (at most " + str(REALLOW_MAX) + "), with what the arr's history "
                          "says about the release it came from, and asks on its own red confirm.",
-                    keeps="Read-only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
+                    keeps="Read only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: the arr replaces each file "
                           "only when a better copy is imported.",
                     risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
@@ -890,7 +890,7 @@ def rule_switch_confirm_text(sw, want, cfg):
             "the arr, then searches for another copy. Nothing is deleted by turning this on.</p>" + confirm_lines(
                 does="Each press deletes one file through the arr (into its Recycle Bin if it has one) and starts one "
                      "search, after its own red confirm.",
-                keeps="Read-only libraries and files in Usenet folders are refused, and so is every file the scan "
+                keeps="Read only libraries and files in Usenet folders are refused, and so is every file the scan "
                       "didn't flag. It never runs on a schedule.",
                 undo="turn it off here at any time; a file deleted without a Recycle Bin can't be brought back.",
                 detail="<code>integrity_scan.replace_corrupt</code>. " + CONFIG_SAVED_DETAIL))
@@ -1888,7 +1888,7 @@ def key_pill(r, now=None):
 # to one (the HTML form attribute). GET forms (Find, filters) stay.
 VIEWER_FORM_RX = re.compile(r"<form\b[^>]*\bmethod=['\"]?post\b[^>]*>.*?</form>", re.S | re.I)
 VIEWER_INPUT_RX = re.compile(r"<input\b[^>]*\sform=[^>]*>", re.I)
-VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Read-only viewer.</b> You can look at every page except "
+VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Viewer login.</b> You can look at every page except "
                "Settings; buttons that change anything are hidden, and the page refuses them.</p>"
                "<form class=inline method=post action='/logout'><button>Log out</button></form></section>")
 
@@ -1914,13 +1914,13 @@ def viewer_html(body):
 
 # the two headers a token may come in (Authorization: Bearer, or this one), said the same on Login and the token page
 VIEWER_TOKEN_HEADER = "X-Optimizearr-Token"
-VIEWER_DOCS_URL = REPO_URL + "/blob/main/docs/integrations.md#read-only-viewer"
+VIEWER_DOCS_URL = REPO_URL + "/blob/main/docs/integrations.md#viewer-login"
 
 
 def render_viewer(v, auth):
     """Settings → Login: the read-only viewer's token (for Homepage, Uptime Kuma, Prometheus) and password
     (for people). Whether each is set and when; never a value or a hash."""
-    out = ["<section id=viewer><h2>Read-only viewer</h2>" + help_list(
+    out = ["<section id=viewer><h2>Viewer login</h2>" + help_list(
         [Html("A <b>viewer password</b> lets someone in your home look at every page without changing anything: they "
               "log in with it on the login page. Settings stays yours."),
          Html("A <b>viewer token</b> is for a dashboard or monitor such as Homepage or Uptime Kuma: paste it there "
@@ -1932,7 +1932,7 @@ def render_viewer(v, auth):
               "(HTTP 403)."),
          Html("Both are kept in <code>secrets.json</code> as hashes. The token is shown once, when it is made."),
          Html(f"Examples for Homepage and Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank "
-              "rel=noopener>Read-only viewer in the docs ↗</a>")],
+              "rel=noopener>Viewer login in the docs ↗</a>")],
         lead="A second login that can look but not change anything.")]
     if not auth:
         out.append("<p>Set a password first: a viewer login is made only on a page that has a login.</p></section>")
@@ -2028,7 +2028,7 @@ def render_viewer_token(tok, rotated=False):
                 f"<code>Authorization: Bearer &lt;token&gt;</code> or <code>{VIEWER_TOKEN_HEADER}: &lt;token&gt;"
                 "</code>. It reads every page except Settings, <code>/api/*</code>, <code>/metrics</code> and "
                 "<code>/healthz</code>; anything that would change something is refused (HTTP 403).</p><p>Examples for Homepage and "
-                f"Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank rel=noopener>Read-only viewer in the docs "
+                f"Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank rel=noopener>Viewer login in the docs "
                 "↗</a></p></details>"
                 "<p><a href='/settings?tab=login#viewer'>Back to Settings</a></p></section>", script=False)
 
@@ -2071,7 +2071,7 @@ def rollback_change_html(words, arr):
         out += ("<p class=bad>This config asks for formats or scores the arrs don't have now (a type, ladder, score "
                 "or library changes back). It changes Optimizearr's config only: until you plan and Apply on "
                 "<a href='/changes'>Changes</a>, the nightly config check fails and the upgrade search waits. A mode "
-                "set here takes effect at once, read only → managed too (Settings → Libraries stages that one for a "
+                "set here takes effect at once, Read only → managed too (Settings → Libraries stages that one for a "
                 "plan).</p>")
     return out
 
@@ -2168,7 +2168,7 @@ def render_webhooks(hooks, auth):
         ["What they report: an import, an upgrade, a rename, a grab, a health issue, a request, a new item, a "
          "finished playback."],
         lead="Radarr, Sonarr, Tautulli, Seerr, Jellyfin and Emby can tell this page when something happens, so the "
-             "matching read-only checks run within minutes instead of at their next timer.")]
+             "matching checks that only read run within minutes instead of at their next timer.")]
     if not auth:
         out.append("<p>Set a password first: webhooks are made only on a page that has a login.</p></section>")
         return "".join(out)
@@ -3828,7 +3828,7 @@ def _render_config_tab(tab, v, auth):
         # C28 (1.0.8): the words Help explains link to it (dotted, not blue)
         note = (f"<p class=mut>Turning on a job under {gloss_link('Writers', 'writers')}, or a tick marked <span "
                 "class='pill p-warn'>changes things</span>, asks first on a red confirm page; turning one off "
-                "doesn't. Read-only checks report " + gloss_link("findings", "findings") + ".</p>")
+                "doesn't. Checks that only read report " + gloss_link("findings", "findings") + ".</p>")
         jobs = v.get("jobs") or {}
         days = "".join(f"<option value={d}>{d.title()}</option>" for d in WEEKDAYS)
         rows = {}
@@ -4041,7 +4041,7 @@ def _render_config_tab(tab, v, auth):
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
-                  f"now ({ra_n})</button> <span class=mut>the read-only checks that are on in this group; nothing "
+                  f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read; nothing "
                   "here changes anything</span></div>") if ra_n else ""
             if ra:
                 ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "
@@ -5448,7 +5448,7 @@ def render_connection_form(v):
     appdata = v.get("conn_appdata") or v.get("appdata") or (APPDATA_MOUNT if appdata_has_configs(APPDATA_MOUNT) else "")
     err = ("<p class=bad id=conn-error role=alert><b>Not saved:</b> " + _e(v["conn_error"]) +
            (f" On Unraid: edit the Optimizearr container, add a Path with the host folder /mnt/user/appdata and the "
-            f"container folder {_e(APPDATA_MOUNT)} (read only), press Apply, then type {_e(APPDATA_MOUNT)} below."
+            f"container folder {_e(APPDATA_MOUNT)} (Read only), press Apply, then type {_e(APPDATA_MOUNT)} below."
             if "appdata" in str(v["conn_error"]).lower() and not appdata_has_configs(APPDATA_MOUNT) else "")
            + "</p>") if v.get("conn_error") else ""
     return ("<section id=connection><h2>Connection</h2><p class=mut>How Optimizearr finds Radarr and Sonarr.</p>"

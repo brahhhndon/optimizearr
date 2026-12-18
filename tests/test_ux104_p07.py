@@ -96,7 +96,7 @@ class Lead(unittest.TestCase):
         t = text(self.page())
         self.assertIn("11 files in 3 groups score wrong", t)
         # mismatches-head (round 26): one line, the audit's age first, each unchecked library with why
-        self.assertRegex(t, r"From the audit [^·]+ · not checked: radarr-uhd \(read only\), sonarr-new \(not in the "
+        self.assertRegex(t, r"From the audit [^·]+ · not checked: radarr-uhd \(Read only\), sonarr-new \(not in the "
                             r"last audit\)\.")
         self.assertNotIn("from the audit", t)
         for n in ("radarr", "sonarr"):
@@ -114,7 +114,7 @@ class Lead(unittest.TestCase):
     def test_a_read_only_library_is_not_checked_and_picked_in_the_menu(self):
         h = self.page({"lib": "radarr-uhd"})
         t = text(h)
-        self.assertIn("radarr-uhd is not checked (read only)", t)
+        self.assertIn("radarr-uhd is not checked (Read only)", t)
         self.assertNotIn("every file there scores", t)
         self.assertIn("<option value='radarr-uhd' selected>", h)
 
@@ -302,7 +302,7 @@ class NamingScope(unittest.TestCase):
         rp = {"libraries": ["radarr", "sonarr"], "skipped": {"radarr-uhd": "read_only", "sonarr-kids": "not_primary"}}
         t = text(S.naming_scope_html(rp))
         self.assertIn("Covers 2 libraries: radarr, sonarr.", t)
-        self.assertIn("read only (file names left as they are): radarr-uhd", t)
+        self.assertIn("Read only (file names left as they are): radarr-uhd", t)
         self.assertIn("not marked as your main Movies or TV library: sonarr-kids", t)
         self.assertEqual(S.naming_scope_html({}), "")
 
@@ -495,8 +495,8 @@ class BigDemoAgrees(unittest.TestCase):
         m = re.search(r"not checked: ([^.]*)\.", t)
         self.assertTrue(m)
         for n in m.group(1).split(", "):
-            self.assertTrue(n.endswith(" (read only)"), n)
-            self.assertEqual((self.demo.svc.libs()[n[:-len(" (read only)")]] or {}).get("mode"), "protect", n)
+            self.assertTrue(n.endswith(" (Read only)"), n)
+            self.assertEqual((self.demo.svc.libs()[n[:-len(" (Read only)")]] or {}).get("mode"), "protect", n)
         self.assertNotIn("not in the last audit", t)
         _, t = self.get("/mismatches?lib=sonarr")
         self.assertRegex(t, r"Showing [\d,]+ of the [\d,]+ mis-scored files \(sonarr only\) · show all")

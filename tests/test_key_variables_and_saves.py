@@ -317,7 +317,7 @@ class StopCheckingAndAdd(SCF.Base):
             c.setdefault("sweep", {})["protected_libraries"] = ["radarr-archive"]
         self.setup_ref(ref)
         want = refused(self, lambda: S.instance_remove_mutation({"instance": "radarr-archive"}, self.svc.cfg),
-                       "radarr-archive is still named in the upgrade search's read-only libraries")
+                       "radarr-archive is still named in the upgrade search's Read only libraries")
         got = refused(self, lambda: self.svc.stop_checking("radarr-archive"))
         self.assertEqual(got, want)
         self.assertIn("radarr-archive", self.file()["instances"])

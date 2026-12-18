@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "_about": "Copy to config/instances.json and edit the url of each library. Most people need only these two. API keys come from environment variables, never from this file. Any Radarr/Sonarr not listed here is never touched. More library types (rename-only 4K, a kids/cartoon ladder, a read-only library, a 4K TV library that only gets the language guards) are in config/examples/extra-libraries.json.",
+ "_about": "Copy to config/instances.json and edit the url of each library. Most people need only these two. API keys come from environment variables, never from this file. Any Radarr/Sonarr not listed here is never touched. More library types (rename-only 4K, a kids/cartoon ladder, a Read only library, a 4K TV library that only gets the language guards) are in config/examples/extra-libraries.json.",
  "connection": {
   "method": "static"
  },
@@ -209,7 +209,7 @@
   "protected_libraries": [],
   "lidarr": true,
   "_lidarr_why": "also report Lidarr's queue (found by the local or SSH connection). Removing anything there needs its name in protected_libraries, e.g. [\"lidarr\"].",
-  "_protected_libraries_why": "Read only or unlisted libraries (4K, music, kids…) whose queue may still be cleaned. Only DELETE of one queued download is allowed there; their formats and profiles stay read-only.",
+  "_protected_libraries_why": "Read only or unlisted libraries (4K, music, kids…) whose queue may still be cleaned. Only DELETE of one queued download is allowed there; their formats and profiles stay Read only.",
   "reset_on_progress": true,
   "stall_min_days": 0,
   "ignore_above_gb": 0,
@@ -249,7 +249,7 @@
   "_extra_malware_patterns_why": "your own, as regexes matched against a file's whole base name, case-insensitive (e.g. \"setup.*\\\\.exe\"); up to 100, checked when the config loads"
  },
  "fleet": {
-  "_about": "fleet / doctor --fleet: read-only checks on every arr. All optional.",
+  "_about": "fleet / doctor --fleet: checks that only read on every arr. All optional.",
   "file_loss_alarm": 20,
   "failing_hours": 6,
   "slow_indexer_ms": 3000,
@@ -289,7 +289,7 @@
   "_fail_closed_why": "The cache's stats unreadable means the sweep waits (like the Prowlarr budget); false lets it go on. Changes here need a container restart."
  },
  "_qbit_example": {
-  "_about": "Rename to \"qbit\" to let queue-clean, fleet and torrent-audit read qBittorrent (read only until qbit_writes.enabled is true). url defaults to the arrs' qBittorrent download client. Login: api_key_env (qB 5.2+), or user_env and pass_env; none if qBittorrent trusts this address. A failed login is never retried.",
+  "_about": "Rename to \"qbit\" to let queue-clean, fleet and torrent-audit read qBittorrent (Read only until qbit_writes.enabled is true). url defaults to the arrs' qBittorrent download client. Login: api_key_env (qB 5.2+), or user_env and pass_env; none if qBittorrent trusts this address. A failed login is never retried.",
   "url": "http://qbittorrent:8080",
   "api_key_env": "QBIT_API_KEY",
   "path_map": {
@@ -298,7 +298,7 @@
   "_path_map_why": "torrent-audit only: the folder qBittorrent calls /data, as this tool sees it (mount it read-only). The Usenet folders are never walked."
  },
  "_plex_example": {
-  "_about": "Rename to \"plex\" for plex-check (read-only) and plex-snapshot / plex-addedat. The token comes from the variable token_env names (default PLEX_TOKEN): copy it from Plex Web (an item's Get Info → View XML, the X-Plex-Token in the address), never from Plex's Preferences.xml. path_map: the folder Plex calls /media, as the arrs call it. sections: the only Plex libraries plex-addedat may change, by name or id; as an object it also names the instances that feed each one, e.g. {\"Movies\": [\"radarr\"], \"TV Shows\": [\"sonarr\"]} (a list, or null for a section, means: the instances whose root folders the library covers). A name two Plex libraries share must be given by id.",
+  "_about": "Rename to \"plex\" for plex-check (only reads) and plex-snapshot / plex-addedat. The token comes from the variable token_env names (default PLEX_TOKEN): copy it from Plex Web (an item's Get Info → View XML, the X-Plex-Token in the address), never from Plex's Preferences.xml. path_map: the folder Plex calls /media, as the arrs call it. sections: the only Plex libraries plex-addedat may change, by name or id; as an object it also names the instances that feed each one, e.g. {\"Movies\": [\"radarr\"], \"TV Shows\": [\"sonarr\"]} (a list, or null for a section, means: the instances whose root folders the library covers). A name two Plex libraries share must be given by id.",
   "url": "http://192.168.1.10:32400",
   "token_env": "PLEX_TOKEN",
   "path_map": {
@@ -373,7 +373,7 @@
   }
  },
  "_sab_example": {
-  "_about": "Rename to \"sab\" for usenet-audit (SABnzbd paused, failing, stuck in post-processing, completed but never imported) and a sweep guard that waits while SABnzbd is paused (sweep.sab_guard false turns it off). Read-only: GET requests only, and nothing in the usenet folders is ever removed. path_map (optional): SABnzbd's paths to the same folders here, mounted read-only.",
+  "_about": "Rename to \"sab\" for usenet-audit (SABnzbd paused, failing, stuck in post-processing, completed but never imported) and a sweep guard that waits while SABnzbd is paused (sweep.sab_guard false turns it off). It only reads: GET requests only, and nothing in the usenet folders is ever removed. path_map (optional): SABnzbd's paths to the same folders here, mounted read-only.",
   "url": "http://192.168.1.10:8080",
   "api_key_env": "SAB_API_KEY",
   "days": 7,
@@ -388,7 +388,7 @@
   "path_map": {"/downloads": "/host/torrents"}
  },
  "_deluge_example": {
-  "_about": "Rename to \"deluge\" for Deluge's Web UI (read only: auth.login, web.update_ui, core.get_torrent_status, core.get_config_values and the like). Its buttons and jobs stay off until \"writes\": true (the card's Turn Deluge buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. pass_env names the variable with the Web UI password. The Web UI must already be connected to its daemon; this tool never connects it.",
+  "_about": "Rename to \"deluge\" for Deluge's Web UI (Read only: auth.login, web.update_ui, core.get_torrent_status, core.get_config_values and the like). Its buttons and jobs stay off until \"writes\": true (the card's Turn Deluge buttons on…); see docs/download-clients.md#the-torrent-buttons-in-each-client. pass_env names the variable with the Web UI password. The Web UI must already be connected to its daemon; this tool never connects it.",
   "url": "http://deluge:8112",
   "pass_env": "DELUGE_PASSWORD",
   "path_map": {"/downloads": "/host/torrents"}
@@ -401,7 +401,7 @@
   "path_map": {"/downloads": "/host/torrents"}
  },
  "_nzbget_example": {
-  "_about": "Rename to \"nzbget\" for usenet-audit and the sweep's pause guard with NZBGet (beside or instead of SABnzbd). Read-only: version, status, listgroups and history; never config (it returns NZBGet's passwords). user_env/pass_env: the variables with NZBGet's ControlUsername and ControlPassword.",
+  "_about": "Rename to \"nzbget\" for usenet-audit and the sweep's pause guard with NZBGet (beside or instead of SABnzbd). It only reads: version, status, listgroups and history; never config (it returns NZBGet's passwords). user_env/pass_env: the variables with NZBGet's ControlUsername and ControlPassword.",
   "url": "http://nzbget:6789",
   "user_env": "NZBGET_USER",
   "pass_env": "NZBGET_PASSWORD",
@@ -410,7 +410,7 @@
   "path_map": {"/downloads": "/data/usenet"}
  },
  "_storage_example": {
-  "_about": "Rename to \"storage\" so storage-audit also checks the folders (read-only; without this block it only reads the arrs: duplicates across libraries and space by codec and variant). path_map: the arrs' paths to the same folders here, mounted read-only. It lists video files under each root folder that no arr tracks (50 MB and up, sample and extras folders left out), library files with one link while a torrent of the same name and size exists (torrent_roots, default: qbit.path_map's folders), and each recycle bin's size. Nothing is ever deleted, moved or renamed, the Usenet folders are never walked, nothing is walked during a parity check, and the walk stops after max_files files.",
+  "_about": "Rename to \"storage\" so storage-audit also checks the folders (Read only; without this block it only reads the arrs: duplicates across libraries and space by codec and variant). path_map: the arrs' paths to the same folders here, mounted read-only. It lists video files under each root folder that no arr tracks (50 MB and up, sample and extras folders left out), library files with one link while a torrent of the same name and size exists (torrent_roots, default: qbit.path_map's folders), and each recycle bin's size. Nothing is ever deleted, moved or renamed, the Usenet folders are never walked, nothing is walked during a parity check, and the walk stops after max_files files.",
   "path_map": {
    "/data": "/host/media"
   },

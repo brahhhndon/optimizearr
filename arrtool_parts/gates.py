@@ -123,7 +123,7 @@ def act_print(**kw):
 
 
 HOLYARRS_MSG = ("HolyArrs is not supported (it answers as Radarr/Sonarr but doesn't apply formats the same way): "
-                "read-only")
+                "it is only read")
 
 
 def is_holyarrs(status):
@@ -145,7 +145,7 @@ def version_gate(model, app, ver, status=None):
     if is_holyarrs(status):
         return HOLYARRS_MSG, {}
     if app in READ_ONLY_APPS:
-        return (f"{app.capitalize()} is read-only in this tool (health, version and settings are read; nothing is "
+        return (f"{app.capitalize()} is only read in this tool (health, version and settings are read; nothing is "
                 "written)"), {}
     try:
         major = int(str(ver or "").split(".")[0])

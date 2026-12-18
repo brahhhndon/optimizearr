@@ -626,8 +626,8 @@ def ls_libraries_html(v):
                                       "Integrations</a> first: the collection is in a media server. Then pick each "
                                       "library's server and library here.")))
     if not rows:
-        return head + help_line("No Radarr or Sonarr library that isn't read only: Leaving Soon never acts on a "
-                                "read-only library.")
+        return head + help_line("No Radarr or Sonarr library that isn't Read only: Leaving Soon never acts on a "
+                                "Read only library.")
     lists, trs = [], []
     for r in rows:
         n = r["instance"]

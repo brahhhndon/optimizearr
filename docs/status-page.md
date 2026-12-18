@@ -1,6 +1,6 @@
 # The status page
 
-Nearly the whole app without a terminal, on port 8484: works without JavaScript, a phone layout and a read-only viewer login.
+Nearly the whole app without a terminal, on port 8484: works without JavaScript, a phone layout and a viewer login.
 This page goes through it page by page: what each one shows, what its buttons do, and the confirm page and undo behind
 every button that writes (the short version: [safety.md](safety.md)). The [README's tour](../README.md#tour) has the
 screenshots. New here? Read [Setup wizard](#setup-wizard) and [Finding your way around](#finding-your-way-around); the
@@ -31,7 +31,7 @@ waits for them, with **Review on Changes** and **Discard staged changes…** bes
 
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
    container log) if there isn't one yet.
-2. **Libraries:** **Find libraries** (read-only, on press) lists every Radarr and Sonarr on the server; one outside
+2. **Libraries:** **Find libraries** (only reads, on press) lists every Radarr and Sonarr on the server; one outside
    the config is unticked and stays untouched unless you tick it. With a static connection the wizard says why it
    can't look, and each library gets a row with its address and a key field: **Save and test** saves the key (for
    that address) and tests it, and Next with keys typed does the same. A library is added by hand with its name, app
@@ -81,11 +81,11 @@ waits for them, with **Review on Changes** and **Discard staged changes…** bes
    English, and a re-run that changes nothing reviews as **Nothing to change**. Own ladders and a second ladder per
    library are set in the config file.
 4. **Quality profiles:** **Read the profiles** asks each library for its profiles and how many titles use each
-   (`arrtool.py profile-usage`, read-only) and ticks the most used one when nothing is picked yet. Until then a wide
+   (`arrtool.py profile-usage`, only reads) and ticks the most used one when nothing is picked yet. Until then a wide
    names field takes the profiles named here; a library that can't be read says "Couldn't read the profiles; type
    their names below", with the reason. With every
    library Read only it says there is nothing to pick, with Back to step 3 and Skip this step.
-5. **Apps:** **Look for apps** (read-only) finds the download clients, media servers and helpers and picks each one it
+5. **Apps:** **Look for apps** (only reads) finds the download clients, media servers and helpers and picks each one it
    found at its address (set Not now on any you don't use; a later look doesn't pick it again); you can pick another
    address, type one (an app on a custom port), or Not now. Each app that takes a key has its field in its own row
    from the start: type the key there and it is saved when you press Next, Back or Update (a blank field changes
@@ -115,7 +115,7 @@ waits for them, with **Review on Changes** and **Discard staged changes…** bes
    private trackers: your indexers as tick boxes (the ones Prowlarr marks private or semi-private first and ticked for
    you, then those whose privacy isn't known, unticked; the public ones folded under "Public indexers (no ratio to
    keep)") and a field for others; ticking or typing one answers Yes.
-6. **Reports:** the read-only jobs that are off by default (format and profile backup, arr backup check, tags and import lists,
+6. **Reports:** the jobs that only read that are off by default (format and profile backup, arr backup check, tags and import lists,
    file integrity, and the torrent check and dates snapshots when those apps are connected), each a tick box; one
    already on has its box ticked and grayed (Settings → Schedule turns it off). Everything that changes something
    stays as it is; the upgrade search stays off until Setup's last step turns it on, once the plan is applied and the
@@ -132,7 +132,7 @@ cookie), so the wizard can be left and picked up again. A re-run starts from the
 would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never
 writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit and Upgrades
-and makes a plan (all read-only), then shows how many files would score wrong and why (Read only libraries aren't
+and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
@@ -144,7 +144,7 @@ error) it shows that word in amber, as Status' Upgrade search tile does, and is 
 
 What runs on its own once the setup wizard has saved (every job here only reads):
 
-| When | Read-only job | Where to look |
+| When | Job that only reads | Where to look |
 |:---|:---|:---|
 | Every 30 minutes | Queue cleaning, report only | **Queue** |
 | Every 6 hours | Apps check, **Edits in the arrs** | **Apps**, **Status** |
@@ -153,11 +153,11 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 | Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
 | Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
 
-**Overnight** shows what ran between 20:00 and 08:00; **Run now** runs any read-only job. Trends draws a disk-full
+**Overnight** shows what ran between 20:00 and 08:00; **Run now** runs any job that only reads. Trends draws a disk-full
 forecast after about two days and a burn-down after about nine; the **Weekly report** comes Sunday at 09:00.
 
 **Off at first:** integrity scan, torrent audit, hygiene audit, backups, the arr backup check, posters (all
-read-only). Turn each on from its empty page or **Settings → Schedule**.
+only read). Turn each on from its empty page or **Settings → Schedule**.
 
 ## Finding your way around
 
@@ -244,9 +244,9 @@ A few things work the same on every page:
   for jobs that only read. While Changes to apply holds staged changes that button shows grayed, with why beside it
   ("Only this button waits while Changes to apply has 2 staged changes (apply or discard them first); Settings →
   Schedule works as usual."); the page names Settings → Schedule once.
-- Each page's toolbar has its actions next to its links, a divider between them (the actions start a read-only
-  job; the links open a page): Check config and Check for edits in the arrs on Status (*Check for edits*
-  on a phone; its To fix link is the sidebar's), and **Check again** (re-runs that page's read-only report; once per 2 minutes) on Apps, Media
+- Each page's toolbar has its actions next to its links, a divider between them (the actions start a job that only reads;
+  the links open a page): Check config and Check for edits in the arrs on Status (*Check for edits*
+  on a phone; its To fix link is the sidebar's), and **Check again** (re-runs that page's report that only reads; once per 2 minutes) on Apps, Media
   servers, Upgrades, Upgrade search, Indexers, Mis-scored files, Profiles, Lidarr, Templates and Storage. Changes to
   apply has its one Run plan button in its step 2, not up here.
 
@@ -286,7 +286,7 @@ A few things work the same on every page:
   library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
-  isn't read, Prowlarr's or a client's error; a read-only Lidarr after the rest) and links to it; it is amber when
+  isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest) and links to it; it is amber when
   only warnings are left. The upgrade search tile's value is one word (*waiting*, *held*), what it waits on on the
   line under it (*on the mover check: not set up*).
 - **A safety check that isn't set up** (the mover on Unraid, say) gets its own card while the upgrade search is on:
@@ -297,7 +297,7 @@ A few things work the same on every page:
   formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. It stays until the next Apply passes (only while a library is Managed).
   When reports on Tasks are from before the update or the last Apply it names them (each with its reason), with
-  **Run new and out of date checks (N)** beside it: the read-only checks that are new (never run) or out of date, one
+  **Run new and out of date checks (N)** beside it: the checks that are new (never run) or out of date, one
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
   runs them. The checks also run again by themselves, a minute apart, after the update. Tasks' **Run checks now**
   card shows the same list, the same button and the same count.
@@ -353,7 +353,7 @@ find anything.
   dashed and gray); a pill jumps to its section on the page (opening it if it is folded), and the row stays under
   the toolbar while you scroll a wide screen. On one section's own page they open the other sections.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
-  again, together; read-only, no confirm page). A row whose button you just pressed says **Fixed just now: checking
+  again, together; it only reads, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,
   `LEGACY264HQ`, `LEGACY264LO`) has a small **legacy import** tag (on To fix rows and cards, Mis-scored files and its
@@ -553,7 +553,7 @@ Efficient entry, a profile setting, a library made Managed, an import from anoth
 staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
-1. Press **Run plan** (read-only). The page then leads with **one answer**, a single sentence for where things
+1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
    stand: **Everything is applied: Radarr and Sonarr match your settings.**, **Apply will make 12 changes in 2 libraries:
    review them, then press Apply.**, **Plan is out of date: …**, **No plan yet: …**, **The last plan failed: …** or **Apply is
    running**. When your staged changes are in the plan it says so: "This plan includes your 2 staged changes." Under
@@ -791,9 +791,9 @@ backups, where Optimizearr's own settings are kept.
   formats)*), **Rename…** per title and **Rename selected…** (up to 10 titles, one confirm with each title's old →
   new names from its arr; not on a Read only library unless it has `"rename": true`). The lead counts *N files in M
   groups* (a group is one library and one cause), the same number Status and To fix show, then says what each cause
-  present means and lists the libraries the audit doesn't check (read only, or not in the last audit). With a
+  present means and lists the libraries the audit doesn't check (Read only, or not in the last audit). With a
   library picked (or remembered) it says *Showing N of the TOTAL mis-scored files (library only)* · **show all** on
-  one line; a read-only
+  one line; a Read only
   library says it is not checked. A name that already carries the codec and the group gets no **Rename…** (renaming
   wouldn't change its score); under *x265 file matches no rank* the page counts the names that lack the codec (the
   cause only says the group is there) and says Rename… adds it to those; each of its rows has **Explain** (how the
@@ -810,7 +810,7 @@ backups, where Optimizearr's own settings are kept.
   isn't set yet (Naming fix, step 2) and when a new name drops the release group or the codec (a hyphenated quality,
   audio or year word such as WEB-DL, Blu-ray or DTS-HD is not taken for a group). Files that look
   broken (import-check) are on To fix.
-- **Naming fix** (Mis-scored files → Naming fix, `/naming`; logged in): **Preview the renames** (reads only; step 1
+- **Naming fix** (Mis-scored files → Naming fix, `/naming`; logged in): **Preview the renames** (only reads; step 1
   lists the libraries it covers and the ones it leaves out, with why), **Set the format…** (a confirm page with each
   library's change as example names, the tokens folded; folder formats apart, new titles only; its undo is the old
   naming settings: the file-name formats, the folder format a preset changed, and whether Rename Episodes/Movies was
@@ -823,9 +823,9 @@ backups, where Optimizearr's own settings are kept.
   upgrade search; while one waits or runs, the buttons are grayed and the box shows only that step. Step 2 stays done
   after later steps (arrtool keeps it in `state/rename-format.json`), until a preview made after it still finds the format different (you set the old one
   back): then Set the format… is offered again.
-- **Storage** (`/storage`, read-only): **Space hogs** lists every library file from the weekly `storage-audit`:
+- **Storage** (`/storage`, only reads): **Space hogs** lists every library file from the weekly `storage-audit`:
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
-  Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; read-only
+  Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; Read only
   libraries are hidden unless asked, and the count line says so: "Showing 641 of 651 files (961 GB of 1.37 TB)";
   an episode file names its episode; 25/50/100/all rows a page). **Copies side by side** puts a title kept in more
   than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
@@ -854,7 +854,7 @@ remember their library filter in a cookie (an empty `lib=` clears it).
 ## Title pages
 
 Every title name on To fix, Queue, Upgrades, Find, Leaving Soon, Why not, Upgrade search and Mis-scored files links
-to one page per movie or series (`/title?lib=&id=`), read through `arrtool.py title-info` (a read-only subprocess, so
+to one page per movie or series (`/title?lib=&id=`), read through `arrtool.py title-info` (a subprocess that only reads, so
 no key enters the page). It starts with the way back to the page it was opened from and its library (with a
 **disk use →** link to that library on Storage).
 
@@ -875,7 +875,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   reaches the target score (when no file's score is known, at the quality cutoff alone); the ring says *at target*,
   as the words beside it do. An episode below its target that the upgrade search works on by itself (a Managed
   library, upgrades on, monitored, not skipped) reads *not at target yet* in gray; amber is kept for the rows only a
-  press moves on (a skipped season, a read-only library). A skipped title or season has a small **Stop skipping**
+  press moves on (a skipped season, a Read only library). A skipped title or season has a small **Stop skipping**
   beside its pill. A movie with no file leads with *No file on disk*.
 - The title's profile and variant, its files (codec once, size, group, audio and subtitles in words, the first three
   then *+N more*, **score now**, with Explain one click away), recent history (**score then**; a rename or delete
@@ -991,7 +991,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   config setting, under the column **Your config or Optimizearr**. Radarr libraries say their release profiles aren't
   read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. See
   [profiles.md](profiles.md).
-  - **Room for your own formats** (each Managed library, read only): how many points your own formats may add
+  - **Room for your own formats** (each Managed library; it only reads): how many points your own formats may add
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each
     one with a positive score: your config's `custom_formats`, and formats only in the arr that still score in a
@@ -1015,7 +1015,7 @@ no key enters the page). It starts with the way back to the page it was opened f
 
 ## Media server
 
-- **Media servers → Plex:** read-only, except **Refresh in Plex** and **Put the date back…** for one item. How old
+- **Media servers → Plex:** only reads, except **Refresh in Plex** and **Put the date back…** for one item. How old
   plex-snapshot's snapshot is, whether plex-addedat is on, its last complete run and how many items an undo is holding
   back, the last run's table (each title's old and new date added, where the date came from, the result; a date put
   back after a rename is marked *(renamed)*), **Undo this run…** for the newest journal, and plex-check's counts (in
@@ -1027,7 +1027,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   with the exec prefix, else where Optimizearr runs (in a container, its Console). A check that compared no library
   shows a gray **nothing compared** pill in the Jobs fold and on Tasks. Jellyfin and Emby's page says the same as
   Plex's when no library is picked on their card. The
-  page reads only the files the jobs leave in the state folder (`/api/plex` is the same as JSON): loading it never
+  page only reads the files the jobs leave in the state folder (`/api/plex` is the same as JSON): loading it never
   calls Plex, shows no token and has no Run now for plex-addedat.
 - **Media servers → Jellyfin** and **→ Emby:** the same for media-check and media-addedat, with **Refresh in
   Jellyfin/Emby…** and **Put the date back…** for one item, laid out as Plex's page and named after the one server:
@@ -1038,7 +1038,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   example is there); its tab has no Check again, which would check the other server.
 - **Leaving Soon:** while it is off, the page says "Leaving Soon is off" once with the three steps that turn it on
   (step 2 is **Turn Leaving Soon on…**, the Rules card's switch with its red confirm), and none of Turn delete on…,
-  the empty Undo, the command to paste or a second status. Otherwise read-only, except **Keep this copy** (or **Hold
+  the empty Undo, the command to paste or a second status. Otherwise it only reads, except **Keep this copy** (or **Hold
   out (this run only)** in a library that takes no Keep entry), **Stage selected: Keep this copy / Efficient** for
   ticked titles (its bar shows before anything is ticked too, faded with *Tick titles first*; it counts the ticks and
   takes 50 a press), **Undo this run…**, **Turn delete on…** (a confirm page; a Settings save) and, once delete is on,
@@ -1077,7 +1077,7 @@ button at all.
   **Check my setup again** reads it all again and shows only what's new since. Status links here while anything is
   open, and the Activity log lists the latest decisions.
 - **Apps** reads top-down: a summary strip whose warnings link to their sections, Radarr and Sonarr (the health table,
-  then each library's findings), the settings matrix and 4K coverage, the read-only arrs (Lidarr, Readarr and
+  then each library's findings), the settings matrix and 4K coverage, the arrs that are only read (Lidarr, Readarr and
   Whisparr: version, health, naming and media-management settings; never written), settings that differ between
   siblings, Prowlarr (its own health and one line on its indexers, linking Indexers), Download clients, other apps,
   **Recommendations**, Settings changed, Detect deletions and **Changed from this page**. **Recommendations** (1.0.9)
@@ -1085,7 +1085,7 @@ button at all.
   managers), recognized from local data only: each arr's connections, Look for apps' folders and addresses, and the
   warnings on Queue and To fix. Each card says what the tool is, which parts of Optimizearr it overlaps (each with a
   link to turn that part off here instead), the warnings it can cause ("seen now" when they show today), what turning
-  it off would change and how, in that tool's own settings; read only and suggestion only. A
+  it off would change and how, in that tool's own settings; it only reads and only suggests. A
   warning with no tool recognized gets a generic card. **This is mine, stop telling me** hides a card (the page's own
   state, journaled; Show again under *Hidden*). One line under the summary points to it; it never adds to the counts
   or the sidebar badge. Elsewhere, a warning whose cause is outside Optimizearr (a grab loop's next step, an app found
@@ -1120,7 +1120,7 @@ button at all.
   report that doesn't say whether it is on keeps Prowlarr's own severity); an indexer that is turned off is never
   "failing"; the same indexer-tags cause is one row with numbered steps and the indexers folded. Download clients show
   the connection, what the client is doing, and **stalled** (amber, linking Queue) apart from **unpacking**; under
-  them one line a client says whether this tool's buttons for it are on or off (a Usenet client is read only), links
+  them one line a client says whether this tool's buttons for it are on or off (a Usenet client is only read), links
   its card on Settings → Integrations, and has **Open qBittorrent ↗** (or the client's name) when its address is in
   the config. A library's **details ↓** and its name in the summary open its fold (`/apps?open=<library>#i-<library>`)
   and land below the sticky header. A library that answered with an error of its own gets **Open <library>'s logs ↗**
@@ -1169,8 +1169,8 @@ button at all.
   its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
   audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *3 not run yet*. Each job's name carries a badge for
   what it does now: amber
-  **Changes things** for a writer that writes when it runs, gray **Reads only (its writing switch is off)** (or
-  *Report only is on*, *not set up yet*) for a writer that only reports now, gray **Reads only** for the rest. Every
+  **Changes things** for a writer that writes when it runs, gray **Only reads (its writing switch is off)** (or
+  *Report only is on*, *not set up yet*) for a writer that only reports now, gray **Only reads** for the rest. Every
   job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
@@ -1235,14 +1235,14 @@ The jobs in detail:
 - **Sort and filter (1.0.8):** the headings Job, Result, Last run, Took and Next are links that sort the list (a
   second press reverses it; a job with no time goes last either way), and a row of filter chips shows All, Findings,
   Failed or needs a setting, Writers or Off. Each job keeps its name and badge with one short line under it (its
-  first sentence; the lead-in "Reads only." is its badge), Schedule links beside it, and on a phone a short card.
+  first sentence; the lead-in "Only reads." is its badge), Schedule links beside it, and on a phone a short card.
   Both choices are in the address, so a sorted or filtered list can be linked to; anything else in the address is
   ignored.
 - **Run checks now** (a card above the jobs) lists the checks that are new or out of date, each with its reason on
   one line. After an update it has the update bar's button, **Run new and out of date checks (N)**, with the same
-  checks and count as Status; otherwise **Run all out of date (N)**. **Run all read-only checks (N)** sits beside
-  it. Run all out of date queues every read-only check whose result is from before the update or the last Apply, or
-  stopped on a setting saved since; Run all read-only checks queues every read-only check that is on, with a rough
+  checks and count as Status; otherwise **Run all out of date (N)**. **Run all checks (N)** sits beside
+  it. Run all out of date queues every check that only reads whose result is from before the update or the last Apply, or
+  stopped on a setting saved since; Run all checks queues every check that only reads and is on, with a rough
   time from their last runs. No confirm page (nothing changes),
   and the banner names each job queued. Jobs already queued or running, or started from the page in the last two
   minutes, are left out and named. Writers are never in a Run all, and neither are detect-deletions (Run now only),
@@ -1259,7 +1259,7 @@ The jobs in detail:
   them (place, started by, time) are left out. The page reloads itself
   every ten seconds while something runs; Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
-  the read-only check behind it a minute later (several presses in a row queue one run; a check already queued
+  the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
   fix button the check behind its list, a torrent button the torrent check, a media server card or button its media
   server check, an integration card the check that reads that app. Every Settings save runs the config check too,
@@ -1271,7 +1271,7 @@ The jobs in detail:
   that passed runs Edits in the arrs and the audit again. Reports cover every library, so the whole report is
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
   back) until then; if the check finds it again it says **Still found after the fix**.
-- **Run now** is offered for every read-only job (the config check, edits in the arrs, the Apps check, the audit and
+- **Run now** is offered for every job that only reads (the config check, edits in the arrs, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in service.py), once per job per 2 minutes; while it cools down the button
   is grayed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it
   only once it is on (it sends only Refresh). Jobs that
@@ -1324,7 +1324,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   theme** → dark. Its icon shows the choice now (a moon, a sun, a half circle, or sliders for Settings' theme). It
   is a cookie for this browser only and works with script off; nothing goes into the config. Settings' theme clears
   the cookie, so this browser follows Settings → General's theme again (the theme for every browser without the
-  cookie). It shows on phones too, and a read-only viewer can use it (and Full width) for their own browser.
+  cookie). It shows on phones too, and a viewer login can use it (and Full width) for their own browser.
 - A tab with more than one Save says **Saves this card only** beside each: every card is its own form, so a Save
   sends that card's fields alone and leaves every other card's settings as saved (edits typed into another card and
   not saved are not kept). After a save the card says **Saved at 14:05**.
@@ -1365,7 +1365,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   *Last check failed*), and NZBGet's card has **Test the connection** as Transmission's, Deluge's and rTorrent's do.
 - **Login:** the page password (set it, change it; a change says *Password changed. Every other browser is logged
   out.*), **Forgot it?** (the steps below, folded), a **Sessions** section with **Log out everywhere…** (an amber confirm
-  page first; it ends every session, this browser's too) and the read-only viewer.
+  page first; it ends every session, this browser's too) and the viewer login.
 - **Libraries:** library addresses and, per library:
   - its **Address**: with a static connection the address field; with discovery the address the last Apps check
     read the library at, as text (**Found: http://… (at the last Apps check)**: the address the check's client read
@@ -1424,7 +1424,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   Managed since that a list still names gets a row with only its ticked boxes, to take it out. On a config the first
   start wrote, a banner at the top has **Start the jobs**, which ends the first-start quiet; libraries stay Read only and
   every writer keeps its own switch, off.
-- **Schedule:** each fold with read-only checks that are on has **Run these now (N)**, which queues them (no confirm
+- **Schedule:** each fold with checks that only read that are on has **Run these now (N)**, which queues them (no confirm
   page; the jobs that change things never). Turn jobs and the upgrade search on or off and set their times. A job's
   **Change** fold also has its **time limit** in minutes (`service.jobs.<job>.timeout_min`, 1 to 1440; blank is the
   built-in limit, shown gray in the field): a run that takes longer is stopped and alerts. A job that ran out of time
@@ -1433,14 +1433,14 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   and Needs an app first counts every job in it ("2 of 4 ticked, none running (app not set up)"; another fold with a
   ticked job whose app isn't set up says "3 running, 1 not running (app not set up)", the words its row uses). A
   torrent writer with no client yet says so, then points to the guide for finishing its config block. Turning on a job
-  that writes on its own is a danger confirm; it lists every change in the same save (a read-only job turned on with
+  that writes on its own is a danger confirm; it lists every change in the same save (a job that only reads turned on with
   it too), puts the config keys the save changes in its Details fold (as the plain confirm does), and says everything
   not listed stays as it is (or, when the config file can't be read, that the other changes couldn't be listed). Both
   confirm kinds give the same undo (untick and save, or Config backups → Roll back…). The upgrade search's row, its
   turn-on confirm and Roll back…'s confirm when a backup turns it on say that it also repairs and renames recent
   imports it finds mislabeled, even with Repair imports off (`sweep.repair_imports: false` stops it, in a folded
   Config file block); the Repair imports row says so too. The Repair imports row and its turn-on confirm say in one
-  sentence that it renames files, in every library that isn't read only, and the row names those libraries.
+  sentence that it renames files, in every library that isn't Read only, and the row names those libraries.
   - A fold with a recommended job that is off says so by name ("1 recommended job off: Format and profile backup")
     and opens. Each row shows its last run (its result, linked to that run in the job's log) and its next run in one
     24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM, and under an hour reads in minutes ("every 15
@@ -1454,7 +1454,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
-  - Three weekly read-only reports, off until ticked, Sundays, with Run now: **RSS load report** (results on
+  - Three weekly reports that only read, off until ticked, Sundays, with Run now: **RSS load report** (results on
     Indexers → RSS load per library), **Blocklist report** (Queue → Blocklist, by reason) and **Removal regret
     report** (Queue → Removals you might regret). Before a first run, or with nothing to compare, each page says so.
   - A save says what it changed ("Saved: Format and profile backup: on; Apps check: every 12 hours."). A refused
@@ -1464,9 +1464,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   variable's name on hover), **Add target…** whose confirm page asks for the URL and token (the names made for you,
   a name of your own in the form's **Advanced** fold),
   optional `token_env` for ntfy and `urls_env` for Apprise, and the built-in Gotify, Pushover, Telegram and Slack
-  targets; a read-only **Preview** of what the daily digest and the weekly report would send now (with no target
+  targets; a **Preview** (it only reads) of what the daily digest and the weekly report would send now (with no target
   yet it opens with "Nothing is sent yet: add a target above"; its digest lists what is still open one per line and
-  wraps); a **What gets sent** list of every kind of message; the weekly report's day and time, read only; a **Delivery log**
+  wraps); a **What gets sent** list of every kind of message; the weekly report's day and time (it only reads); a **Delivery log**
   of each notification's target kind, alert key and HTTP status; and **Mute…** per alert key for 1, 7 or 30 days or
   until unmuted. See [notifications.md](notifications.md).
 - **Integrations:** a card per block in three groups: Download clients (qBittorrent, Transmission, Deluge, rTorrent,
@@ -1562,7 +1562,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   upgrade, rename, grab, health issue, Recently Added, new item, playback stop or request, so the matching checks run
   within minutes instead of at their next timer. Each source gets its own secret URL, shown once (Rotate makes a new
   one); the table's **Secret URL** column says whether it is made; the Activity log lists recent calls. A webhook only
-  queues jobs: read-only ones, and writers only if you already turned them on. **LAN only: never publish these URLs
+  queues jobs: the ones that only read, and writers only if you already turned them on. **LAN only: never publish these URLs
   through a public tunnel (such as Cloudflare Tunnel) or a reverse proxy.** Setup per app:
   [integrations.md](integrations.md#webhooks).
 
@@ -1695,7 +1695,7 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
   its first 20 rows with **Show N more** under it. Paged lists, confirm pages and forms are never folded.
 - **Labels:** codec, quality, protocol and score labels are outlined; filled colors mean a status (green done,
-  amber needs you, red act on it; blue is a note, gray is neutral: a read-only library, a plain wait, x264 bars, a
+  amber needs you, red act on it; blue is a note, gray is neutral: a Read only library, a plain wait, x264 bars, a
   rank score that differs from Standard is bold). Notes under a section are a lead line and a short list, with the longer tail
   folded under **More**; a form field's help sits under the field.
 - **On a phone** the sidebar folds behind a **Menu** button (the keyboard reaches it too), with the To fix count
@@ -1722,7 +1722,7 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 
 **The page has no login until you set a password on Settings or give it a token.** Without a login it can't write to
 Radarr or Sonarr (Apply needs one), but anyone who can reach it sees your library names and can stage changes, run
-read-only jobs or stop the upgrade search. Keep it on your LAN.
+jobs that only read or stop the upgrade search. Keep it on your LAN.
 
 ### Setting the first password
 
@@ -1766,14 +1766,14 @@ Lost the token (`OPTIMIZEARR_TOKEN`)? Remove the variable from the container and
 password?** fold follows the login the page has: these steps for a password, this sentence for `OPTIMIZEARR_TOKEN`,
 and no fold when there is no login.
 
-### A read-only viewer
+### A viewer login
 
-For dashboards and for people who should only look, make a **read-only viewer** on Settings → Login: a viewer
+For dashboards and for people who should only look, make a **viewer login** on Settings → Login: a viewer
 password lets someone in your home look without changing anything, and a viewer token (shown once) is for Homepage,
 Uptime Kuma or Prometheus. The tab leads with those uses; the headers (`Authorization: Bearer <token>` or
 `X-Optimizearr-Token: <token>`) and paths are folded under More, and the page that shows a new token says the same and
 links the docs. A viewer sees every page and API except Settings, with the buttons hidden, and every POST it sends is
-refused ([integrations.md](integrations.md#read-only-viewer)). **Remove…** uses the red confirm; **Rotate…** the amber
+refused ([integrations.md](integrations.md#viewer-login)). **Remove…** uses the red confirm; **Rotate…** the amber
 one (a new token is there at once). Either one stops every dashboard that uses the old token at once.
 
 ### Behind a reverse proxy or a host name

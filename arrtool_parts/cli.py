@@ -24,11 +24,11 @@ def main(argv=None):
     sp.add_argument("planfile", help="the plan file that plan printed")
     sp.add_argument("--confirm-deletes", action="store_true",
                     help="needed when the plan deletes a format that still has a non-zero score somewhere")
-    p("verify", description="Check that test releases score as the config expects. Read only; the upgrade search runs only after it passes.")
+    p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
     p("drift")
     p("audit")
     sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
-    sp = p("scorecard", help="indexer and release-group scorecard from the arrs' history (read-only)")
+    sp = p("scorecard", help="indexer and release-group scorecard from the arrs' history (only reads)")
     sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")
     sp = p("explain"); sp.add_argument("--title", action="append"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
@@ -36,7 +36,7 @@ def main(argv=None):
     sp.add_argument("--fixtures", action="store_true", help="print tests/fixtures.json entries for the titles")
     sp = p("queue-clean"); sp.add_argument("--apply", action="store_true")
     sp.add_argument("--preview", action="store_true",
-                    help="the run without --apply, read-only and saving nothing (strikes, report): one JSON line of "
+                    help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
                          "the downloads a run would remove now (the page's bulk confirm)")
     sp.add_argument("--only-ids", metavar="IDS", default=None,
                     help="with --apply, --understood and --max: remove only these downloads (library|download id|"
@@ -69,28 +69,28 @@ def main(argv=None):
     p("hdr-audit")
     p("dict-watch")
     p("trash-watch")
-    sp = p("import", help="read-only: another tool's settings file -> the matching Optimizearr settings")
+    sp = p("import", help="only reads: another tool's settings file -> the matching Optimizearr settings")
     sp.add_argument("--from", dest="source", required=True, choices=IMPORT_SOURCES)
     sp.add_argument("file", help="the file, or - for stdin"); sp.add_argument("--json", action="store_true")
     for k in ("--radarr-library", "--sonarr-library", "--movies-section", "--tv-section"):
         sp.add_argument(k)
-    p("profile-templates", help="read-only: fetch TRaSH's and Dictionarry's quality-profile templates for the "
+    p("profile-templates", help="only reads: fetch TRaSH's and Dictionarry's quality-profile templates for the "
                                 "Templates page")
     p("blocklist-report")
     p("removal-regret")
     p("torrent-audit")
-    p("storage-audit", help="read-only: duplicates across libraries, space by codec and variant; with a storage "
+    p("storage-audit", help="only reads: duplicates across libraries, space by codec and variant; with a storage "
                             "block, untracked and not-hardlinked files and the recycle bins")
     p("search-report")
-    p("cross-seed-trigger", help="read-only: the torrent imports the upgrade search caused that cross-seed would be "
+    p("cross-seed-trigger", help="only reads: the torrent imports the upgrade search caused that cross-seed would be "
                                  "asked to search (the sweep sends them when cross_seed.trigger_after_upgrade is on)")
-    p("integrity-scan", help="read-only: ffprobe each library file once (integrity_scan.files_per_run a run) and list "
+    p("integrity-scan", help="only reads: ffprobe each library file once (integrity_scan.files_per_run a run) and list "
                              "the ones that fail to decode")
-    sp = p("sub-audit", help="read-only: files in a language you don't speak with no subtitle you do; Bazarr health")
+    sp = p("sub-audit", help="only reads: files in a language you don't speak with no subtitle you do; Bazarr health")
     sp.add_argument("--show", type=int, default=40)
-    sp = p("requests-audit", help="read-only: why each open Seerr (Overseerr/Jellyseerr) request isn't in Plex yet")
+    sp = p("requests-audit", help="only reads: why each open Seerr (Overseerr/Jellyseerr) request isn't in Plex yet")
     sp.add_argument("--days", type=float, default=0)
-    sp = p("usenet-audit", help="read-only: SABnzbd paused, failing, stuck in post-processing or not imported")
+    sp = p("usenet-audit", help="only reads: SABnzbd paused, failing, stuck in post-processing or not imported")
     sp.add_argument("--days", type=float, default=0)
     sp = p("act", help="one of the page's safe commands (SAFE_ACTIONS): search, refresh, releases, grab, subs, "
                        "sab-resume, episode-search, queue-grab, unblock, rename, plex-refresh, nzbget-resume, snooze, ...")
@@ -103,7 +103,7 @@ def main(argv=None):
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
     sp.add_argument("--key"); sp.add_argument("--preview", action="store_true",
-                                              help="read-only: what unblock, rename, plex-fix-date or ms-fix-date "
+                                              help="only reads: what unblock, rename, plex-fix-date or ms-fix-date "
                                                    "would do")
     sp.add_argument("--server", choices=MS_KINDS, help="ms-fix-date, ms-refresh: jellyfin or emby")
     sp.add_argument("--client", help="sab-resume, nzbget-resume, and the torrent buttons with several qBittorrents: "
@@ -119,48 +119,48 @@ def main(argv=None):
                                                               "replace-corrupt: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
-    sp = p("watch-audit", help="read-only: Keep/Efficient and 4K suggestions from Tautulli watch history")
+    sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
     sp.add_argument("--show", type=int, default=25)
-    p("arr-settings", help="read-only: snapshot each arr's settings (download clients, indexers, lists, "
+    p("arr-settings", help="only reads: snapshot each arr's settings (download clients, indexers, lists, "
       "connections, root folders, path mappings, host; no secret kept) and list what changed since the last run")
-    p("hygiene-audit", help="read-only: tags nothing uses, and per import list what it added and how much of it was "
+    p("hygiene-audit", help="only reads: tags nothing uses, and per import list what it added and how much of it was "
                             "watched, went to Leaving Soon or is gone")
-    p("lidarr-report", help="read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
+    p("lidarr-report", help="only reads: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
                             "profile (Lidarr is never written)")
-    sp = p("why-not", help="read-only: why the sweep hasn't upgraded or fetched one movie or series")
+    sp = p("why-not", help="only reads: why the sweep hasn't upgraded or fetched one movie or series")
     sp.add_argument("--title", required=True, help="the movie or series name, optionally 'Title (2011)'")
     sp.add_argument("--season", type=int); sp.add_argument("--json", action="store_true")
-    sp = p("title-info", help="read-only: one movie or series (profile, files, MediaInfo, history) for the page's "
+    sp = p("title-info", help="only reads: one movie or series (profile, files, MediaInfo, history) for the page's "
                               "/title, as one JSON line")
     sp.add_argument("--instance", required=True); sp.add_argument("--item", type=int, required=True)
     sp.add_argument("--why-not", action="store_true", help="also why-not for exactly this title")
-    sp = p("wanted", help="read-only: one library's missing and cutoff-unmet lists (one page), 14-day calendar and "
+    sp = p("wanted", help="only reads: one library's missing and cutoff-unmet lists (one page), 14-day calendar and "
                           "Radarr collection gaps, as one JSON line")
     sp.add_argument("--instance", required=True); sp.add_argument("--page", type=int, default=1)
     sp.add_argument("--no-collections", action="store_true")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
-    sp = p("discover", help="read-only: every arr the local or SSH discovery finds (app, version, address, "
+    sp = p("discover", help="only reads: every arr the local or SSH discovery finds (app, version, address, "
                             "answering), one JSON line; never a key")
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
-    sp = p("detect-apps", help="read-only: download clients, media servers and helpers on the connection's host "
+    sp = p("detect-apps", help="only reads: download clients, media servers and helpers on the connection's host "
                                "(folder names, an unauthenticated GET on their usual ports), one JSON line; never a key")
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
-    sp = p("profile-usage", help="read-only: the named libraries' quality profiles and how many titles use each, one "
+    sp = p("profile-usage", help="only reads: the named libraries' quality profiles and how many titles use each, one "
                                  "JSON line (the setup wizard); never a key")
     sp.add_argument("--names", required=True, help="library names, comma separated (configured or discovered)")
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
-    p("now-playing", help="read-only: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
-    sp = p("posters", help="read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then "
+    p("now-playing", help="only reads: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
+    sp = p("posters", help="only reads: cache the arr posters of the titles the page lists (Leaving Soon first, then "
                            "the audit's titles) in state/posters")
     sp.add_argument("--max", type=int, default=POSTER_RUN_MAX,
                     help=f"fetch at most this many missing posters a run (at most {POSTER_RUN_CAP}); then at most "
                          f"{POSTER_REFRESH_MAX} older than {POSTER_MAX_AGE // 86400} days, within the same total")
-    p("backup-check", help="read-only: open each arr's newest backup zip and integrity-check its database copy")
+    p("backup-check", help="only reads: open each arr's newest backup zip and integrity-check its database copy")
     p("load-report")
-    p("plex-check", help="read-only: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
-    p("plex-snapshot", help="read-only: record every Plex movie's and episode's date added (plex.sections)")
+    p("plex-check", help="only reads: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
+    p("plex-snapshot", help="only reads: record every Plex movie's and episode's date added (plex.sections)")
     sp = p("plex-addedat", help="give upgraded titles their original Plex date added back (dry run without --apply)")
     sp.add_argument("--days", type=float, default=2); sp.add_argument("--apply", action="store_true")
     sp.add_argument("--show", type=int, default=0, help="list at most N items (default: all)")
@@ -169,14 +169,14 @@ def main(argv=None):
     sp.add_argument("--include-renames", action="store_true",
                     help="also give back the date of titles the arr renamed (movieFileRenamed/episodeFileRenamed)")
     sp = p("leaving-soon", help="Leaving Soon: titles the leaving_soon rules pick, with reason and grace deadline "
-                                "(read-only without --apply; --apply syncs the Plex collection)")
+                                "(only reads without --apply; --apply syncs the Plex collection)")
     sp.add_argument("--apply", action="store_true"); sp.add_argument("--show", type=int, default=0)
     sp.add_argument("--undo", metavar="JOURNAL", help="reverse what a leaving-soon journal did to the collection")
     undo_page_args(sp)
-    sp.add_argument("--title", metavar="NAME", help="read-only: why a title is or isn't picked, rule by rule (an "
+    sp.add_argument("--title", metavar="NAME", help="only reads: why a title is or isn't picked, rule by rule (an "
                                                      "exact title, else every title containing NAME)")
     sp = p("ls-delete", help="Leaving Soon: delete titles past the grace period that still match (the page's danger "
-                             "confirm). --preview reads only")
+                             "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
     sp.add_argument("--no-recycle-understood", action="store_true", help="an arr has no recycle bin: you ticked "
@@ -186,10 +186,10 @@ def main(argv=None):
     sp = p("detect-deletions", help="titles that lost files since the last run: refresh them in the arr (--refresh) "
                                     "so it notices (never deletes)")
     sp.add_argument("--refresh", action="store_true")
-    sp = p("media-check", help="read-only: arr files vs Jellyfin/Emby (missing, stale paths, duplicates, unmatched, "
+    sp = p("media-check", help="only reads: arr files vs Jellyfin/Emby (missing, stale paths, duplicates, unmatched, "
                                "watched state)")
     sp.add_argument("--server", choices=MS_KINDS)
-    sp = p("media-snapshot", help="read-only: record every Jellyfin/Emby movie's and episode's DateCreated "
+    sp = p("media-snapshot", help="only reads: record every Jellyfin/Emby movie's and episode's DateCreated "
                                   "(<server>.sections)")
     sp.add_argument("--server", choices=MS_KINDS)
     sp = p("media-addedat", help="give upgraded titles their original Jellyfin/Emby date added back (dry run without "
@@ -203,7 +203,7 @@ def main(argv=None):
     sp.add_argument("env", metavar="VARIABLE")
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
     sp.add_argument("--draft-lib", metavar="NAME=APP=VARIABLE=URL", help=WIZARD_LIB_HELP)
-    sp = p("test-client", help="one read-only call to a Transmission, Deluge, rTorrent or NZBGet block (the page's "
+    sp = p("test-client", help="one call that only reads to a Transmission, Deluge, rTorrent or NZBGet block (the page's "
                                "Test on its card)")
     sp.add_argument("kind", choices=sorted(set(DL_CLASSES) | {"qbit"}))
     sp.add_argument("--client", help="NZBGet, qBittorrent: which server, by its name in the config (needed when there "
@@ -211,7 +211,7 @@ def main(argv=None):
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
-    sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, read-only)")
+    sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     p("backup")
     sp = p("queue-review"); sp.add_argument("--apply", action="store_true")

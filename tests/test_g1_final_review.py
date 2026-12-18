@@ -101,14 +101,14 @@ class TasksBadge(unittest.TestCase):
     def test_badge(self):
         self.assertIn("p-warn jbadge'>Changes things<", S.job_badge_html("sweep", {"writes": True}))
         b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its writing switch is off"})
-        self.assertIn("p-mut jbadge'>Reads only (its writing switch is off)<", b)
-        self.assertIn("p-mut jbadge'>Reads only<", S.job_badge_html("audit", {}))
+        self.assertIn("p-mut jbadge'>Only reads (its writing switch is off)<", b)
+        self.assertIn("p-mut jbadge'>Only reads<", S.job_badge_html("audit", {}))
 
     def test_tasks_page(self):
         _, h = get(DEMO.port, "/system/tasks")
         row = h[h.index("id='job-queue-clean'"):]
         row = row[:row.index("</tr>")]
-        self.assertIn("Reads only (its writing switch is off)", row)
+        self.assertIn("Only reads (its writing switch is off)", row)
         self.assertNotIn(">Changes things<", row)
         # a job's own "Changes things:" lead-in is gone where the badge says it
         self.assertNotRegex(h, r"jdesc'>Changes things:")

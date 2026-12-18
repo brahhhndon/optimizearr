@@ -250,7 +250,7 @@ class ScheduleFolds(unittest.TestCase):
         """the qBittorrent taggers and category mover are download jobs (report only until their apply is on)"""
         for n in ("qbit-tag", "qbit-signals", "qbit-category"):
             self.assertEqual(S.schedule_group(n), "Downloads", n)
-            self.assertIn("Reads only until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
+            self.assertIn("Only reads until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
         self.assertNotIn("qbit_manage", S.job_label("qbit-tag")[1])
 
     def test_under_an_hour_reads_in_minutes(self):

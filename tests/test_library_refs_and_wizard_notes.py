@@ -106,7 +106,7 @@ class ConfigRefs(unittest.TestCase):
         c = two_libs()
         c["sweep"] = {"protected_libraries": ["radarr-old"]}
         KV.refused(self, lambda: S.instance_remove_mutation({"instance": "radarr-old"}, c),
-                   "radarr-old is still named in the upgrade search's read-only libraries",
+                   "radarr-old is still named in the upgrade search's Read only libraries",
                    "Settings → Libraries → Read only libraries", "nothing was changed")
         del c["instances"]["radarr-old"]
         KV.refused(self, lambda: S.instance_add_mutation({"new_name": "radarr-old", "new_app": "radarr",
@@ -156,7 +156,7 @@ class AppsStopChecking(unittest.TestCase):
         h = S.render_fleet(self.rep(), None, self.libs(cfg), cfg=cfg)
         item = h[h.index("<li>radarr-old"):]
         item = item[:item.index("</li>")]
-        self.assertIn("the quality label fix&#x27;s read-only libraries (Settings → Libraries → Read only "
+        self.assertIn("the quality label fix&#x27;s Read only libraries (Settings → Libraries → Read only "
                       "libraries)", item)
         self.assertIn("href='/settings?tab=libraries#ro-exceptions'", item)
         self.assertNotIn("in the config file", item)

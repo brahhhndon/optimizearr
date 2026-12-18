@@ -71,7 +71,7 @@ start writes the generic example, also with every library Read only.
 
 The upgrade search waits while Unraid's mover runs. It knows by Unraid's `/var/run/mover.pid`, which only exists
 while the mover runs, so the check needs the host's whole `/var/run` folder mounted at `/host/run`. **The template
-leaves that mount empty**, because the folder also holds Unraid's control sockets, and read-only doesn't stop a
+leaves that mount empty**, because the folder also holds Unraid's control sockets, and a read-only mount doesn't stop a
 program from connecting to a socket:
 
 - `emhttpd.socket` (Unraid's own management daemon) is writable by every user, so with the mount even the service's
@@ -182,7 +182,7 @@ cp config/instances.example.json config/instances.json    # set each url and sco
 cp config/overlay.example.json config/overlay.json        # optional: per-title Keep / Efficient lists
 export RADARR_API_KEY=... SONARR_API_KEY=...              # you type these; never put them in the config or the repo
 python3 arrtool.py doctor
-python3 arrtool.py audit                                  # read-only: how your files score today
+python3 arrtool.py audit                                  # only reads: how your files score today
 python3 arrtool.py plan                                   # dry run: prints every change, writes a plan file
 python3 arrtool.py apply <planfile>                       # backs up first; refuses if anything changed
 python3 arrtool.py verify                                 # live parse checks, invariants, empty re-plan
@@ -265,7 +265,7 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 
 | Key (in `config/instances.json`) | What it does |
 |---|---|
-| `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay read-only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
+| `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay Read only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
 | `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
 | `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). `plan` says so when no profile would use the formats |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |

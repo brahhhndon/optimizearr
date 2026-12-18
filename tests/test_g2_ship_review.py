@@ -406,7 +406,7 @@ class RelabelRealCommand(LR.Command):
         n = len(self.radarr.writes)
         rc, out = self.run_cmd(T.cmd_relabel_real, **self.args(undo=j, apply=True, understood=True))
         u = self.last(out)
-        self.assertIn("left as they are (the library is read-only now)", " ".join(u["summary"]))
+        self.assertIn("left as they are (the library is Read only now)", " ".join(u["summary"]))
         self.assertEqual(len(self.radarr.writes), n)
         self.assertEqual(self.file(12)["releaseGroup"], LR.LABEL)
 

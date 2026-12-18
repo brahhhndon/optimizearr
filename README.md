@@ -70,7 +70,7 @@
 - **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
   and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
 - **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
-  for you to confirm once; **Apply to all** does one fix in several libraries; read-only checks re-run by themselves
+  for you to confirm once; **Apply to all** does one fix in several libraries; checks that only read re-run by themselves
   after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
 - **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
   titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
@@ -182,13 +182,13 @@ you untick is not offered again. Or go one at a time, in the order the **Setup**
 **passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
 → last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
 Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
-naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile, all read-only: [your first week](docs/status-page.md#your-first-week).
+naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
 
 ## Is it safe?
 
 | You might ask | The answer |
 |:---|:---|
-| **What runs on its own?** | Read-only checks, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
 | **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
 | **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
@@ -199,7 +199,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
 | **The page?** | Works fully without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
-| **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run read-only jobs |
+| **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run jobs that only read |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
 - **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process that holds the app

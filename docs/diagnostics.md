@@ -44,7 +44,7 @@ Each `DOCTOR FAILED` line, and what fixes it:
 | `cloudflare guard cannot be evaluated` | The cookie cache doesn't answer | Check `cloudflare.url`, or set `cloudflare.fail_closed: false` |
 | `state_dir … is not writable` | The service can't write its state folder | Set `PUID`/`PGID` to the folder's owner, or `chown` the config folder to the uid it prints |
 | `NAME: Radarr N is newer than this tool was tested on` | A newer major version than tested: writes are refused there | Wait for an Optimizearr update. Listing it in `decisions.allow_untested_arr_versions` is your call |
-| `NAME: HolyArrs is not supported (...): read-only` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
+| `NAME: HolyArrs is not supported (...): it is only read` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
 | `NAME is Sonarr v5: set decisions.season_pack_release_types to [3, 4]` | Multi-season packs wouldn't get the season-pack bonus | Set it as the line says |
 | `plex: …` or `plex.sections: Plex has no section …` | The Plex block can't be read, or names a library Plex doesn't have | Check the Plex key and address on **Settings → Integrations → Plex** (`PLEX_TOKEN`, `plex.url`); copy a section name from the list it prints |
 | `NAME: …` from the invariants | The plan you'd get would break a tier rule on your data | Usually a `score_overrides` value: undo the last change; [tiers.md](tiers.md) lists the rules |
@@ -114,7 +114,7 @@ On the page, every queued download, and each history row on a title page, has an
 1. **Get the exact title.** Use Activity → History, or the queue. Use the release title, not the file name.
 2. **Ask the app how it scores it.**
    - In the UI: Interactive Search, then hover the score.
-   - Through the API (read-only): `GET /api/v3/parse?title=<url-encoded title>` with header `X-Api-Key`. `customFormats` lists the matches and `customFormatScore` gives the total.
+   - Through the API (only reads): `GET /api/v3/parse?title=<url-encoded title>` with header `X-Api-Key`. `customFormats` lists the matches and `customFormatScore` gives the total.
 3. **Compare with [tiers.md](tiers.md).** Common surprises:
 
 | Symptom | Usual cause | Fix |
@@ -150,7 +150,7 @@ So with a bare naming format like `{Movie Title} ({Release Year})`, a Prof x265 
 
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
 title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
-lists the libraries the fix covers and the ones it leaves out (read only, or not marked `"primary"` / `"rename": true`).
+lists the libraries the fix covers and the ones it leaves out (Read only, or not marked `"primary"` / `"rename": true`).
 
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed

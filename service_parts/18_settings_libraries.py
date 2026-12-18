@@ -212,7 +212,7 @@ def managed_feats(cfg, n):
 def read_only_now_words(n, cfg):
     """the confirm line for a managed library made Read only on Settings → Libraries (saved at once)"""
     app = APP_NAMES.get((((cfg or {}).get("instances") or {}).get(n) or {}).get("app"), "the arr")
-    return (f"{n} becomes read only now: the upgrade search and other writers stop using it at their next run. Its "
+    return (f"{n} becomes Read only now: the upgrade search and other writers stop using it at their next run. Its "
             f"formats stay in {app} as they are.")
 
 
@@ -1321,7 +1321,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
             out.append(render_key_table(rows, auth, view or {}))
         out.append("</section>")
         out.append(render_unused_keys((view or {}).get("unused_keys")))
-        out.append("<p class=mut>The page password, Log out and the read-only viewer are on <a href='/settings?tab=login'>"
+        out.append("<p class=mut>The page password, Log out and the viewer login are on <a href='/settings?tab=login'>"
                    "Login</a>; webhooks are on <a href='/settings?tab=integrations#webhooks'>Integrations</a>; the "
                    "support bundle is on <a href='/system/about#support'>Tasks and logs → About and support</a>.</p>")
         return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
@@ -1778,7 +1778,7 @@ def render_naming(st, err="", note=""):
             f"<div class='warn errbox'>{_e(n)} was not read: {error_fix_html(w, None, n)}</div>"
             for n, w in sorted(unread.items())[:10] if isinstance(w, str))
     out.append(step(0, "Preview the renames", b1 + f"<div class=pline>{form('plan', 'Preview again' if rp else 'Preview the renames', cls='' if rp else 'pri', dis=wait)} "
-                    "<span class=mut>reads only</span></div>"))
+                    "<span class=mut>only reads</span></div>"))
     # 2. the format
     if not rp:
         b2 = "<p class=mut>After the preview.</p>"
@@ -1889,7 +1889,7 @@ def naming_example_html(diff):
             "Prof. The codec and the group in the name are what Radarr/Sonarr score.</p>")
 
 
-NAMING_SKIP_WORDS = {"read_only": "read only (file names left as they are)",
+NAMING_SKIP_WORDS = {"read_only": "Read only (file names left as they are)",
                      "not_primary": "not marked as your main Movies or TV library"}
 
 
@@ -4562,7 +4562,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         frows = lib_rows(n, r)                                    # one table: the columns line up
         if not frows:
             return ""
-        tag = " <span class=mut>Read only: never written</span>" if r.get("read_only") else \
+        tag = " <span class=mut>Only reads: never written</span>" if r.get("read_only") else \
             " <span class=mut>Read only</span>" if r.get("protected") else ""
         frows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
         bad_n, warn_n, notes = sev_counts(frows)
@@ -4587,7 +4587,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     if others:
         # Lidarr, Readarr and Whisparr: only here (their state, as the Radarr and Sonarr table says it, and their
         # settings), never in the Radarr and Sonarr table or its count
-        body = ["<p class=mut>Read only: their health, version, naming and media-management settings. This tool never "
+        body = ["<p class=mut>It only reads their health, version, naming and media-management settings. This tool never "
                 "writes to them.</p><table><tr><th>app</th><th>version</th><th>state</th><th>naming</th>"
                 "<th>media management</th></tr>"]
         by_n = {r["instance"]: r for r in rows_all}
@@ -4670,7 +4670,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             body.append(_findings_table(br["findings"]))
         pt = proxy_point_html(rep, "/apps#other-apps")
         body.append(pt)
-        body.append(("" if pt else "<p class=mut>Read only here.</p>") + "<details><summary>Config file details</summary><p class=mut>Its "
+        body.append(("" if pt else "<p class=mut>It only reads here.</p>") + "<details><summary>Config file details</summary><p class=mut>Its "
                     "settings are the cloudflare block in instances.json (docs/cloudflare.md).</p></details>")
         out.append(fold_section("other-apps", "Other apps", "".join(body), open_="other-apps" in seen))
     out.append(recs_html)
@@ -5046,7 +5046,7 @@ def client_buttons_line(card, cfg):
                  f"its buttons are <b>off</b>: this tool only reads it. <a href='{_e(href)}'>{_e(name)}'s card</a> "
                  "turns them on")
     else:
-        state = (f"read only: this tool never changes it (<a href='{_e(href)}'>{_e(name)}'s card</a>)")
+        state = (f"this tool only reads it (<a href='{_e(href)}'>{_e(name)}'s card</a>)")
     return f"<li>{_e(name)}: {state}." + (f" {opn}" if opn else "") + "</li>"
 
 

@@ -1255,7 +1255,7 @@ def cmd_sub_audit(model, args):
         for e in b.get("errors") or []:
             bad += 1
             print(f"  note: {e}")
-    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; {bad} Bazarr finding(s). Read-only.")
+    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; {bad} Bazarr finding(s). It only reads.")
     return 1 if lacking or bad else 0
 
 
@@ -1411,7 +1411,7 @@ def cmd_requests_audit(model, args):
         print(f"     WHY  {r['blocker']}")
         for d in r["detail"][:3]:
             print(f"          {d}")
-    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days. Read-only.")
+    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days. It only reads.")
     return 1 if rep["requests"] else 0
 
 
@@ -1623,7 +1623,7 @@ def cmd_usenet_audit(model, args):
         print('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
               "(SABnzbd > Config > General > API Key), or an nzbget block: {\"url\": \"http://nzbget:6789\", "
               "\"user_env\": \"NZBGET_USER\", \"pass_env\": \"NZBGET_PASSWORD\"}. Optional: path_map to check "
-              "complete/ folders, read-only.")
+              "complete/ folders, only reads.")
         return 0
     # one reader per server (block_confs: a list block is several); each reads its own history window (nzbget.days
     # counts even when a sab block is there too); the arrs' history covers the longest of them
@@ -1706,7 +1706,7 @@ def cmd_usenet_audit(model, args):
               f"{len(s['history'])} in the last {cdays[label]:g} days' history; {_sab_mb(sq.get('diskspace1')):.1f} GB free")
     for f in found:
         print(f"  {f['kind'].upper():16} {f['text']}")
-    print(f"\nUSENET AUDIT: {len(found)} finding(s). Read-only: nothing in {' or '.join(x[0] for x in snaps)} or the "
+    print(f"\nUSENET AUDIT: {len(found)} finding(s). It only reads: nothing in {' or '.join(x[0] for x in snaps)} or the "
           "usenet folders was changed.")
     return 1 if found else 0
 

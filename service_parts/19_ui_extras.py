@@ -23,7 +23,7 @@ NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's no
 # one friendly name and one plain sentence for every job: Tasks and Settings → Schedule show the name first, the id
 # (what the config and the logs use) second
 JOB_BLURB = {
-    "keep-fixed": ("Keep it fixed", "Reads only until you turn a Keep it fixed switch on; then it makes that fix "
+    "keep-fixed": ("Keep it fixed", "Only reads until you turn a Keep it fixed switch on; then it makes that fix "
                                     "again by itself where the same problem comes back."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
@@ -40,10 +40,10 @@ JOB_BLURB = {
                        "circles."),
     "import-check": ("Broken file check", "Looks at new files for no video, the wrong length or the wrong audio "
                      "language."),
-    "trash-watch": ("TRaSH compare", "Reads only. Compares your release-group lists (low-quality groups, how x264 "
+    "trash-watch": ("TRaSH compare", "Only reads. Compares your release-group lists (low-quality groups, how x264 "
                     "groups rank) and a few format rules with the TRaSH Guides' current ones, and lists where they "
                     "differ or what changed. Nothing changes unless you stage a fix from its page."),
-    "dict-watch": ("Dictionarry compare", "Reads only. Compares your release-group ranks with Dictionarry's database: "
+    "dict-watch": ("Dictionarry compare", "Only reads. Compares your release-group ranks with Dictionarry's database: "
                    "groups it bans that you rank, groups you call low quality that it ranks, and changes to its lists. "
                    "Nothing changes unless you stage a fix from its page."),
     "profile-templates": ("Profile templates", "Downloads TRaSH's and Dictionarry's ready-made quality profiles from "
@@ -71,17 +71,17 @@ JOB_BLURB = {
     "media-snapshot": ("Jellyfin / Emby dates snapshot", "Records Jellyfin's or Emby's date added for every item."),
     "media-addedat": ("Jellyfin / Emby date fix", "Writes to Jellyfin or Emby: puts the original date added back "
                       "after upgrades."),
-    "posters": ("Poster cache", "Reads only (it saves posters in this app's own folder). Copies posters from your "
+    "posters": ("Poster cache", "Only reads (it saves posters in this app's own folder). Copies posters from your "
                                 "arrs so lists (Find, Wanted, Leaving Soon) show them beside each title; off, those "
                                 "lists show the title's initials, and a title's own page still gets its poster when "
                                 "you open it. About 25 KB each."),
     "backup-check": ("Arr backup check", "Opens each arr's newest backup and checks its database can be read back."),
     "torrent-audit": ("Torrent check", "Reads the torrent clients for unregistered, done-seeding and "
-                                       "orphaned torrents (reads only; any removal is a button you press)."),
+                                       "orphaned torrents (only reads; any removal is a button you press)."),
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
-                                              "fail to decode (reads only)."),
+                                              "fail to decode (only reads)."),
     "lidarr-report": ("Lidarr profiles", "Reads each Lidarr's quality profiles, size limits, Wanted totals and "
-                                         "artists per profile, for Profiles → Lidarr (reads only; Lidarr is never "
+                                         "artists per profile, for Profiles → Lidarr (only reads; Lidarr is never "
                                          "written)."),
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
@@ -93,10 +93,10 @@ JOB_BLURB = {
                                                "they notice (a refresh only; it never deletes)."),
     "hygiene-audit": ("Tags, import lists and new seasons", "Finds tags nothing uses, per import list how much of "
                                                             "what it added gets watched, and continuing series whose "
-                                                            "next season won't be grabbed (reads only)."),
+                                                            "next season won't be grabbed (only reads)."),
     "arr-settings": ("Arr connections snapshot", "Keeps a copy of each arr's download clients, indexers, lists, "
                                               "connections, folders and host settings (never a password or key) and "
-                                              "lists what changed since the last run (reads only)."),
+                                              "lists what changed since the last run (only reads)."),
     "mover-pause": ("Pause torrents for the mover", "Writes to the torrent clients whose "
                                                     "buttons are on: stops the seeding torrents on the cache "
                                                     "shortly before the Unraid mover runs, and starts exactly those "
@@ -148,104 +148,104 @@ JOB_WORDS = {
              "(titles under their profile's cutoff, which is the quality it stops upgrading at, x264 files, x265 "
              "files below their best rank). When one is found the arr downloads it and replaces your file. What it "
              "has searched is on [[search|Upgrade search]].",
-    "verify": "Reads only. Re-checks that the formats and scores in Radarr and Sonarr still work the way this app set "
+    "verify": "Only reads. Re-checks that the formats and scores in Radarr and Sonarr still work the way this app set "
               "them (the arr's own name parser, the rank rules, and a plan that would change nothing). A failure "
               "shows on [[status|Status]] under Broken now.",
-    "drift": "Reads only. Compares each arr's custom formats, scores and profiles with what this app last applied and "
+    "drift": "Only reads. Compares each arr's custom formats, scores and profiles with what this app last applied and "
              "lists edits made in the arr since, under [[fix:drift|To fix → Edits in the arrs]].",
-    "fleet": "Reads only. Reads each arr's health messages, version and risky settings and reports what is new, on "
+    "fleet": "Only reads. Reads each arr's health messages, version and risky settings and reports what is new, on "
              "[[apps|Apps]].",
-    "audit": "Reads only. Reads every library file's name and checks it scores the way its rank says, then lists the "
+    "audit": "Only reads. Reads every library file's name and checks it scores the way its rank says, then lists the "
              "ones that score wrong, with the cause, on [[mism|Mis-scored files]]. Renaming is a button you press "
              "there.",
-    "groups-report": "Reads only. Lists release groups in recent grabs that no rank in this app knows yet, so you can "
+    "groups-report": "Only reads. Lists release groups in recent grabs that no rank in this app knows yet, so you can "
                      "place them, under [[fix:newgroups|To fix → New release groups to place]].",
     "repair-imports": "Changes things: for recent imports that lost their release group, sets the group in Radarr or "
-                      "Sonarr and renames the file, in every library that isn't read only. Each change is listed on "
+                      "Sonarr and renames the file, in every library that isn't Read only. Each change is listed on "
                       "the [[activity|Activity log]].",
-    "queue-clean": "Reads only unless you tick the box below. Checks the arrs' download queues for stuck, fake or "
+    "queue-clean": "Only reads unless you tick the box below. Checks the arrs' download queues for stuck, fake or "
                    "failed downloads and lists them on [[queue|Queue]]; ticked, it removes them.",
-    "upgrade-report": "Reads only. Lists what was upgraded in the last 30 days and the titles that keep being replaced "
+    "upgrade-report": "Only reads. Lists what was upgraded in the last 30 days and the titles that keep being replaced "
                       "with worse copies or swapped back and forth, under [[fix:loops|To fix → Replaced with worse, or back and forth]].",
-    "import-check": "Reads only. Checks the media info each arr stored for every file and flags ones that look "
+    "import-check": "Only reads. Checks the media info each arr stored for every file and flags ones that look "
                     "broken: no runtime, cut short, no audio track, far too small for its resolution, a picture "
                     "size that doesn't match its label, or audio in an unexpected language. They are listed under "
                     "[[fix:import|To fix → Files that look broken]]; the file itself is never touched.",
-    "trash-watch": "Reads only. Compares your release-group lists (low-quality groups, how x264 groups rank) and a "
+    "trash-watch": "Only reads. Compares your release-group lists (low-quality groups, how x264 groups rank) and a "
                    "few format rules with the TRaSH Guides' current ones, and lists where they differ or what "
                    "changed. Nothing changes unless you stage a fix from its page.",
-    "dict-watch": "Reads only. Compares your release-group ranks with Dictionarry's database: groups it bans that you "
+    "dict-watch": "Only reads. Compares your release-group ranks with Dictionarry's database: groups it bans that you "
                   "rank, groups you call low quality that it ranks, and changes to its lists. Nothing changes unless "
                   "you stage a fix from its page.",
-    "search-report": "Reads only. Sums up what the upgrade search has been looking at: how big each list is, titles it "
+    "search-report": "Only reads. Sums up what the upgrade search has been looking at: how big each list is, titles it "
                      "skipped, and titles it searched again and again without finding a better copy. It asks no "
                      "indexer anything. Shown under [[fix:search|To fix → Searched again and again]].",
-    "hdr-audit": "Reads only. Looks at your 4K files for HDR trouble: a file with no HDR where an HDR release "
+    "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR where an HDR release "
                  "probably exists, an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
                  "under [[fix:hdr|To fix → 4K HDR]].",
-    "group-audit": "Reads only. Finds files whose release group the arr stored wrong or not at all although the file "
+    "group-audit": "Only reads. Finds files whose release group the arr stored wrong or not at all although the file "
                    "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller than "
                    "their group's usual size ([[fix:size|To fix → Encodes far smaller than their group's norm]]).",
-    "scorecard": "Reads only. Counts, for each indexer and release group, how many grabs were imported, failed or "
+    "scorecard": "Only reads. Counts, for each indexer and release group, how many grabs were imported, failed or "
                  "turned out fake. The counts are on [[indexers|Indexers]]; groups that keep sending fakes are under "
                  "[[fix:lqcand|To fix → Groups that keep sending fakes]].",
-    "plex-check": "Reads only. Compares your arrs with Plex: files Plex doesn't have, old paths after a rename, "
+    "plex-check": "Only reads. Compares your arrs with Plex: files Plex doesn't have, old paths after a rename, "
                   "duplicates, items Plex couldn't match, and watched marks that were lost. Listed under "
                   "[[fix:plex|To fix → Media server out of step with the arrs]].",
-    "plex-snapshot": "Reads only. Records the date Plex shows each movie and episode as added, so [[job:plex-addedat|"
+    "plex-snapshot": "Only reads. Records the date Plex shows each movie and episode as added, so [[job:plex-addedat|"
                      "Plex date fix]] can put it back after an upgrade. Stored in this app's own folder; nothing in "
                      "Plex changes.",
     "plex-addedat": "Changes things in Plex: when an arr replaces a file with an upgrade, Plex shows the title as "
                     "newly added. This sets its date added back to the original one recorded by [[job:plex-snapshot|"
                     "Plex dates snapshot]], and nothing else. Undo: [[plex|Media servers → Plex]] or the "
                     "[[activity|Activity log]] → this run → Undo this run…",
-    "sub-audit": "Reads only. Finds foreign-language titles that have no subtitle in your language, titles that are "
+    "sub-audit": "Only reads. Finds foreign-language titles that have no subtitle in your language, titles that are "
                  "dubbed instead of in the original language, and Bazarr (the subtitle app) problems. Listed under "
                  "[[fix:subs|To fix → Foreign-language titles with no subtitle in your language]].",
-    "requests-audit": "Reads only. Checks each open request in Seerr (the request app) and says why it isn't in your "
+    "requests-audit": "Only reads. Checks each open request in Seerr (the request app) and says why it isn't in your "
                       "media server yet. Listed under [[fix:requests|To fix → Requests not in your media server "
                       "yet]].",
-    "usenet-audit": "Reads only. Reads SABnzbd's and NZBGet's history for failed or stuck downloads and lists them "
+    "usenet-audit": "Only reads. Reads SABnzbd's and NZBGet's history for failed or stuck downloads and lists them "
                     "under [[fix:usenet|To fix → Usenet]]. It changes nothing in those apps.",
-    "storage-audit": "Reads only. Finds titles kept in two libraries and the space each codec uses; with "
+    "storage-audit": "Only reads. Finds titles kept in two libraries and the space each codec uses; with "
                      "[[folders|Settings → General → Folders]] filled in, it also walks your folders for files no arr "
                      "knows and downloads kept beside their library copy. Results: [[storage|Storage]] and "
                      "[[fix:storage|To fix → Duplicates and disk used twice]]. It never deletes, moves or renames "
                      "anything.",
-    "watch-audit": "Reads only. Uses what people watched (from Tautulli, or Jellyfin's or Emby's own play data) to "
+    "watch-audit": "Only reads. Uses what people watched (from Tautulli, or Jellyfin's or Emby's own play data) to "
                    "suggest Keep this copy, Efficient and 4K changes. They wait under [[fix:watch|To fix → Storage "
                    "ideas from watch history]] until you stage one.",
     "leaving-soon": "Changes things in your media server: puts the titles Leaving Soon picked into a collection in "
                     "Plex, Jellyfin or Emby. It deletes nothing; that is a separate button on [[leaving|Leaving "
                     "Soon]]. Undo: the [[activity|Activity log]] → this run → Undo this run…",
-    "media-check": "Reads only. Compares your arrs with Jellyfin or Emby: files it doesn't have, old paths after a "
+    "media-check": "Only reads. Compares your arrs with Jellyfin or Emby: files it doesn't have, old paths after a "
                    "rename, duplicates, items it couldn't match, and watched marks that were lost. Listed under "
                    "[[fix:plex|To fix → Media server out of step with the arrs]].",
-    "media-snapshot": "Reads only. Records the date Jellyfin or Emby shows each item as added, so [[job:media-addedat|"
+    "media-snapshot": "Only reads. Records the date Jellyfin or Emby shows each item as added, so [[job:media-addedat|"
                       "Jellyfin / Emby date fix]] can put it back after an upgrade. Stored in this app's own folder; "
                       "nothing in your media server changes.",
     "media-addedat": "Changes things in Jellyfin or Emby: when an arr replaces a file with an upgrade, the title looks "
                      "newly added. This sets its date added back to the original one recorded by [[job:media-snapshot|"
                      "Jellyfin / Emby dates snapshot]]. Undo: the [[activity|Activity log]] → this run → Undo this "
                      "run…",
-    "torrent-audit": "Reads only. Reads your torrent clients and lists torrents worth tidying: ones whose tracker says "
+    "torrent-audit": "Only reads. Reads your torrent clients and lists torrents worth tidying: ones whose tracker says "
                      "they are gone (unregistered), ones done seeding, ones no arr knows (orphans), and torrents that "
                      "share files (cross-seeds). It removes nothing: each removal is a button you press under "
                      "[[fix:torrents|To fix → Torrent clients: torrents to tidy]].",
-    "integrity-scan": "Reads only. Opens library files with ffprobe (a video-info tool), a batch a run, newest imports "
+    "integrity-scan": "Only reads. Opens library files with ffprobe (a video-info tool), a batch a run, newest imports "
                       "first, and remembers each one it checked. Files that won't open or have decode errors are "
                       "listed under [[fix:decode|To fix → Files that won't play]], each with a Replace file… button "
                       "you press.",
-    "backup-check": "Reads only. Opens each arr's newest own backup and checks its database can be read back. The "
+    "backup-check": "Only reads. Opens each arr's newest own backup and checks its database can be read back. The "
                     "arrs' backups are listed on [[backups|Undo an apply]]; a backup that fails the check is a "
                     "problem on [[status|Status]].",
-    "profile-templates": "Reads only. Downloads TRaSH's and Dictionarry's ready-made quality profiles from GitHub each "
+    "profile-templates": "Only reads. Downloads TRaSH's and Dictionarry's ready-made quality profiles from GitHub each "
                          "run, for [[templates|Profiles → Templates]]. Sends nothing about your library and stages "
                          "nothing.",
     "backup": "Doesn't change your arrs: saves a copy of each library's formats, profiles and naming each week, in "
               "this app's own folder, for [[backups|Undo an apply]] to compare and restore. Apply takes its own copy "
               "first, so Undo works with this off too.",
-    "hygiene-audit": "Reads only. Finds tags nothing uses ([[fix:tags|To fix → Tags nothing uses]]), how much of what "
+    "hygiene-audit": "Only reads. Finds tags nothing uses ([[fix:tags|To fix → Tags nothing uses]]), how much of what "
                      "each import list added gets watched ([[fix:lists|To fix → Import lists]]), and continuing "
                      "series whose next season won't be grabbed ([[fix:seasons|To fix → New seasons that won't be "
                      "grabbed]]).",
@@ -256,14 +256,14 @@ JOB_WORDS = {
                    "torrents whose files are on the cache (the mover can't move files a running torrent holds open), "
                    "and starts exactly those again when it is done. If one stays stopped, start it from [[fix:"
                    "torrents|To fix → Torrent clients: torrents to tidy]]. [[g:mover|Guide ↗]]",
-    "qbit-tag": "Reads only until you tick the box below. Ticked, it gives each torrent a tag with its tracker's host "
+    "qbit-tag": "Only reads until you tick the box below. Ticked, it gives each torrent a tag with its tracker's host "
                 "name (so you can sort and filter by tracker) in every torrent client that has tags; it never removes a "
                 "tag. Deluge and rTorrent have none. [[g:tag|Guide ↗]]",
-    "qbit-signals": "Reads only until you tick the box below. Ticked, it tags torrents worth a look, in the torrent clients that have tags: dead (no seeders, or the tracker says it is gone, several checks in a row), noHL "
+    "qbit-signals": "Only reads until you tick the box below. Ticked, it tags torrents worth a look, in the torrent clients that have tags: dead (no seeders, or the tracker says it is gone, several checks in a row), noHL "
                     "(\"unlinked\": finished a day or more ago and no copy of its files in your library, so nothing "
                     "shares its space), and tracker error (no tracker works). It only tags; nothing is stopped or "
                     "removed. [[g:signals|Guide ↗]]",
-    "qbit-category": "Reads only until you tick the box below. Ticked, it moves finished torrents that no arr still has "
+    "qbit-category": "Only reads until you tick the box below. Ticked, it moves finished torrents that no arr still has "
                      "in its queue into the category your rules name (for example radarr to radarr-seeding), so they "
                      "keep seeding outside the arr's category. It skips torrents whose files another torrent shares. "
                      "Not for Transmission, which has no categories. [[g:category|Guide ↗]]",
@@ -271,21 +271,21 @@ JOB_WORDS = {
                    "torrents that are downloading, and starts exactly those again when space is back. It never "
                    "touches Usenet downloads. If one stays stopped, start it from [[fix:torrents|To fix → Torrent "
                    "clients: torrents to tidy]]. [[g:space|Guide ↗]]",
-    "arr-settings": "Reads only. Keeps a copy of each arr's download clients, indexers, import lists, connections, "
+    "arr-settings": "Only reads. Keeps a copy of each arr's download clients, indexers, import lists, connections, "
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
                     "under [[fix:settings|To fix → Arr settings changed]].",
-    "lidarr-report": "Reads only. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
+    "lidarr-report": "Only reads. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
                      "profile, for [[lidarr|Profiles → Lidarr]]. Lidarr is never changed.",
-    "load-report": "Reads only. Counts how often each library checks its indexers for new releases (RSS) and what it "
+    "load-report": "Only reads. Counts how often each library checks its indexers for new releases (RSS) and what it "
                    "grabbed in 30 days, and names the idle ones, where you can turn RSS off in the arr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
-    "blocklist-report": "Reads only. Counts each library's blocklist by reason (queue cleaning's own, or the arr's), "
+    "blocklist-report": "Only reads. Counts each library's blocklist by reason (queue cleaning's own, or the arr's), "
                         "flags entries from indexers you no longer have and good releases blocked only for stalling; "
                         "unblocking is yours to do. Shown on [[blrep|Queue → Blocklist, by reason]].",
-    "removal-regret": "Reads only. Compares each download queue cleaning removed with what the title got later, and "
+    "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
-    "keep-fixed": "Reads only until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
+    "keep-fixed": "Only reads until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
                   "dry run lists what it would change. Turned on, it makes that one fix again by itself where the "
                   "same problem comes back, at most a capped number a run, each change listed with its undo on "
                   "[[apps|Apps]] → Changed from this page and the [[activity|Activity log]].",
@@ -485,7 +485,7 @@ CHECK_WORDS.update({
     "IndexerProxyStatusCheck": "Indexer proxy failing", "IndexerRssCheck": "No indexer with RSS",
     "IndexerSearchCheck": "No indexer with search", "IndexerStatusCheck": "Indexers failing",
     "IndexerVIPCheck": "Indexer VIP ends soon", "IndexerVIPExpiredCheck": "Indexer VIP ended",
-    "MountCheck": "Read-only mount", "NotificationStatusCheck": "Notifications failing", "ProxyCheck": "Proxy failing",
+    "MountCheck": "Mount is read-only", "NotificationStatusCheck": "Notifications failing", "ProxyCheck": "Proxy failing",
     "RecyclingBinCheck": "Recycle bin not writable", "RemotePathMappingCheck": "Remote path mapping",
     "RootFolderCheck": "Library folder missing", "SystemTimeCheck": "Clock wrong", "UpdateCheck": "Update pending",
 })
@@ -1066,7 +1066,7 @@ def render_lidarr_report(rep, job=None):
                    "Settings → Schedule</a>.") + "</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
-    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. Read only: this tool never writes to Lidarr.</p>"]
+    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never writes to Lidarr.</p>"]
     nr = _strs(rep.get("not_read"))
     if nr:
         out.append(f"<p class=warn>Not reachable: {_e(', '.join(nr)[:300])}</p>")
@@ -1327,7 +1327,7 @@ def render_backup_check(rep, job=None):
                 + (f" Turn it on under <a class=nw href='{schedule_href('backup-check')}'>Settings → Schedule</a>." if off
                    else "") + "</p>" + btn + "</section>")
     out = [head, f"<p class=mut>checked {when_text(rep.get('at'))}. Each arr's newest zip in its Backups folder; the "
-                 "database inside is copied out and checked read-only (config.xml in it is never opened).</p>"]
+                 "database inside is copied out and checked Read only (config.xml in it is never opened).</p>"]
     if rep.get("note"):
         # the job's own words, and where the connection is set when that is what it needs
         note = str(rep["note"])
@@ -1754,7 +1754,7 @@ def _wanted_unlisted_note(n):
     if not n:
         return ""
     return (f"<p class=mut>{_int(n)} more Radarr/Sonarr found on this server aren't in the config, so they're not "
-            "shown here. <a href='/settings?tab=libraries&amp;find=1#find'>Find libraries</a> adds them read only: they're "
+            "shown here. <a href='/settings?tab=libraries&amp;find=1#find'>Find libraries</a> adds them Read only: they're "
             "only read, plus the Search buttons.</p>")
 
 
@@ -1771,7 +1771,7 @@ def wanted_fresh_html(at, fresh_href, link=True):
 def wanted_check_again(fresh_href):
     """Wanted's Check again in the toolbar, where every other page has it: the same read-only GET (fresh=1) that
     reads the arrs' lists again"""
-    return tb_link(fresh_href, "Check again", "refresh", "Read the Wanted lists from Radarr and Sonarr again (read-only)",
+    return tb_link(fresh_href, "Check again", "refresh", "Read the Wanted lists from Radarr and Sonarr again (only reads)",
                    act=True)
 
 
@@ -2562,7 +2562,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
               "Where this tool's own formats already cover part of a group, its card names them: a release that "
               "matches both is scored by both.",
               "Managed and Language guards only libraries only: those are the modes that build your own custom formats. "
-              "Read-only libraries are never offered.",
+              "Read only libraries are never offered.",
               "A format whose regex uses syntax only .NET understands (a look-behind of varying length) can't pass "
               "this tool's config check, so it isn't offered: the last fold names them.",
               Html("TRaSH Guides' HDR, audio, streaming-service and language custom formats; staged, one becomes one "
@@ -2909,7 +2909,7 @@ REFUSAL_WORDS = (
      "The form didn't arrive whole. Go back, reload the page and try again."),
     (re.compile(r"^area: one of the To fix areas"), "That To fix list doesn't exist. Go back to To fix and pick one."),
     (re.compile(r"^title: a movie or series name\s*\Z"), "Type a movie or series name first."),
-    (re.compile(r"^read-only viewer\b"),
+    (re.compile(r"^viewer login\b"),
      "This login can look but not change anything. Log in with the owner's password to change things."),
     (re.compile(r"^this page failed; see service\.log|^this action failed; see service\.log"),
      "This failed inside Optimizearr. Nothing more was sent; the service log has the details."),
@@ -3167,17 +3167,17 @@ def run_all_row(ra, back="/system/tasks"):
         old = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, len(set(new) | {n for n, _ in olds}), "small pri")
     else:
         old = run_all_form(RUN_ALL_OLD, "Run all out of date", back, _int(ra.get("old")), "small pri")
-    allc = run_all_form(RUN_ALL_CHECKS, "Run all read-only checks", back, _int(ra.get("checks")))
+    allc = run_all_form(RUN_ALL_CHECKS, "Run all checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
-            + (f"<p class=mut>Run all read-only checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
+            + (f"<p class=mut>Run all checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
                "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
             + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
                if mins else "")
             + "<p class=mut>The jobs that change things never run from here.</p></section>")
 
 
-BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all read-only checks",
+BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all checks",
                     RUN_ALL_FIX: "Check all again", RUN_ALL_UPDATE: "Run new and out of date checks"}
 
 
@@ -3213,7 +3213,7 @@ def run_batch_words(rb):
     # (1.0.9 review, H5) no estimate yet: no "left" after it, as _batch_time says it
     head = (f"{plural(pend, 'check')} still to run, {left_words(rb.get('left'), not rb.get('unknown'))}"
             + ("" if rb.get("unknown") else " left") if pend else "All finished")
-    return (f"{head}.", f"Started by {kinds}" + (f" at {at:%H:%M}" if at else "") + ". Read-only checks only"
+    return (f"{head}.", f"Started by {kinds}" + (f" at {at:%H:%M}" if at else "") + ". Only jobs that only read"
             + (", one after another" if len(rb.get("jobs") or []) > 1 else "") + ".")
 
 
@@ -3357,7 +3357,7 @@ def after_update_html(au, back="/"):
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
         btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small pri")
-        out.append("<p class=mut>These read-only checks are new, or from before the update, the last Apply or a "
+        out.append("<p class=mut>These checks that only read are new, or from before the update, the last Apply or a "
                    "settings change.</p><p class=mut>They run again by themselves, a minute apart; or now, one after "
                    f"another:</p>{update_job_lines(new, olds)}<div class=btnrow>{btn}</div>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]

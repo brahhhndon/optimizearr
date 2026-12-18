@@ -1042,7 +1042,7 @@ def cmd_relabel_files(model, args):
     if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
         die(f"relabel-files: {n} is not a Radarr or Sonarr library in the config")
     if model.protected(n):
-        die(f"relabel-files: {n} is protected (read-only): its files' groups are never changed here")
+        die(f"relabel-files: {n} is protected (Read only): its files' groups are never changed here")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf if args.page else sys.stdout):
         banner(model, "relabel-files")
@@ -1286,14 +1286,14 @@ def quality_repair_writable(model, n):
     Managed libraries: yes. Protect mode: no, unless it takes renames ("rename": true) and the owner listed it in
     quality_repair.rename_only_libraries. A library not in the config: never."""
     if model.inst(n) is None:
-        return False, "not in the config (read-only): report only"
+        return False, "not in the config (Read only): report only"
     if not model.protected(n):
         return True, ""
     if model.rename_ok(n) and n in quality_repair_libraries(model):
         return True, ""
     if model.rename_ok(n):
         return False, "rename-only (protected): report only, unless quality_repair.rename_only_libraries lists it"
-    return False, "protected (read-only): report only"
+    return False, "protected (Read only): report only"
 
 
 def _remux_source_names(f):
@@ -2301,7 +2301,7 @@ def cmd_relabel_replace(model, args):
         if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
             die(f"relabel-replace: {n} is not a Radarr or Sonarr library in the config")
         if picks and model.protected(n):
-            die(f"relabel-replace: {n} is protected (read-only): its files' groups are never changed here")
+            die(f"relabel-replace: {n} is protected (Read only): its files' groups are never changed here")
         if picks and cfg.get("mode") == "addon":
             die(f"relabel-replace: {n} is an add-on library: the plan doesn't build the legacy labels' formats there")
     fmt_name, label = replace_label(model)
@@ -2522,7 +2522,7 @@ def replabel_undo(model, args):
                             file=r.get("file"), title=title, kind=REPLABEL_KIND + "-undo",
                             undo_of=os.path.basename(args.undo))
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
-          + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
+          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
@@ -2742,7 +2742,7 @@ def cmd_relabel_real(model, args):
         if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
             die(f"relabel-real: {n} is not a Radarr or Sonarr library in the config")
         if model.protected(n):
-            die(f"relabel-real: {n} is protected (read-only): its files' groups are never changed here")
+            die(f"relabel-real: {n} is protected (Read only): its files' groups are never changed here")
         if cfg.get("mode") == "addon":
             die(f"relabel-real: {n} is an add-on library: the plan doesn't build the low score's format there")
     fmt_name, label = replace_label(model)
@@ -2955,7 +2955,7 @@ def realow_undo(model, args):
                             file=r.get("file"), title=title, kind=REALLOW_KIND + "-undo",
                             undo_of=os.path.basename(args.undo))
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
-          + (f"; {ronly} left as they are (the library is read-only now)" if ronly else "")
+          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")

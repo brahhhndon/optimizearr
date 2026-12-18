@@ -195,7 +195,7 @@ class WhyNot(RV.Base):
         rc, out = self.run_cmd(T.cmd_why_not, title="fast five", season=None, json=False)
         self.assertEqual(rc, 0, out)
         for s in ("## radarr  Fast Five (2011)", "x264 lane", "nothing", "near misses",
-                  "Existing file on disk", "number 2 of 2", "WHY NOT", "read-only"):
+                  "Existing file on disk", "number 2 of 2", "WHY NOT", "only reads"):
             self.assertIn(s, out)
 
 

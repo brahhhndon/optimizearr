@@ -36,7 +36,7 @@ class Base(RV.Base):
         for mem in (self.radarr, self.sonarr, self.disney):
             for verb in ("post", "put", "delete"):
                 setattr(mem, verb, lambda *a, _v=verb, **k: self.writes.append((_v, a)))
-        self.addCleanup(lambda: self.assertEqual(self.writes, [], "read-only commands must not write"))
+        self.addCleanup(lambda: self.assertEqual(self.writes, [], "Read only commands must not write"))
 
 
 # ---------------------------------------------------------------- sub-audit

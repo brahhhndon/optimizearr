@@ -194,8 +194,8 @@ class Weekly(unittest.TestCase):
 
 class Tasks(unittest.TestCase):
     def test_r5_first_sentence(self):
-        self.assertEqual(S.job_line_split("Reads only. A b c. D e."), ("Reads only. A b c.", "D e."))
-        self.assertEqual(S.job_line_split("Reads only. Just this."), ("Reads only. Just this.", ""))
+        self.assertEqual(S.job_line_split("Only reads. A b c. D e."), ("Only reads. A b c.", "D e."))
+        self.assertEqual(S.job_line_split("Only reads. Just this."), ("Only reads. Just this.", ""))
         self.assertEqual(S.job_line_split("One (a. B) two. Three."), ("One (a. B) two.", "Three."))
 
     def test_r5_tasks_page_folds_the_rest(self):

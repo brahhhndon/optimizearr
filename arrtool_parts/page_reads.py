@@ -308,7 +308,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                               "tier lanes don't apply here)")
             continue
         if model.protected(n):
-            res["verdict"] = "a protected library: the sweep never searches it (read-only here)"
+            res["verdict"] = "a protected library: the sweep never searches it (Read only here)"
             continue
         if cfg["mode"] not in ("tiered", "addon"):
             res["verdict"] = f"the sweep only searches tiered and add-on libraries; this one is in {cfg['mode']} mode"
@@ -491,7 +491,7 @@ def cmd_why_not(model, args):
         print(f"  WHY NOT   {t['verdict']}")
     if r["sweep_waiting"]:
         print(f"\nThe sweep's last entry ({str(r['sweep_waiting_at'])[:16]}) says it is waiting: {r['sweep_waiting']}")
-    print("\nwhy-not is read-only: nothing was searched or changed. sweep --preview shows the whole plan.")
+    print("\nwhy-not only reads: nothing was searched or changed. sweep --preview shows the whole plan.")
     return 0
 
 

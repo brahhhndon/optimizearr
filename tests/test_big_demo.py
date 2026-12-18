@@ -716,7 +716,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual(len(st["duplicates"]), 2)
         self.assertEqual(min(c["gb"] for d in st["duplicates"] for c in d["copies"]), 1.8)
         st_page = get(APPLIED.port, "/storage")[1]
-        self.assertIn("files in read-only libraries hidden", text(st_page))
+        self.assertIn("files in Read only libraries hidden", text(st_page))
         self.assertIn("radarr-classics", text(st_page))
     def test_backups_compare_with_hard_cases(self):
         svc = APPLIED.svc
