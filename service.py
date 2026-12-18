@@ -32,6 +32,8 @@ import arrtool  # noqa: E402
 import statedb  # noqa: E402  the state database (1.1.0); every call falls back to the files
 
 ARRTOOL = os.path.join(HERE, "arrtool.py")
+# what a job actually starts in place of arrtool.py (launch_argv): it imports arrtool, so the compiled .pyc is used
+ARRTOOL_MAIN = os.path.join(HERE, "arrtool_main.py")
 IMAGE_TIERS = os.path.join(HERE, "data", "tiers.json")
 DEFAULTS = {
     "port": 8484,
@@ -2471,13 +2473,25 @@ def only_unreachable(summary):
 
 
 # ================================================================= running arrtool
+def launch_argv(args):
+    """the argument list a child process really gets: `python3 arrtool.py ...` becomes `python3 arrtool_main.py ...`,
+    the same program started through an import, so Python loads arrtool's compiled .pyc instead of compiling its
+    46k lines again on every job, lookup and button (about 0.25 s each). Everything else is unchanged: the commands
+    the page shows, the logs and the tests' fakes keep arrtool.py. Without arrtool_main.py (a partial copy):
+    arrtool.py, as before."""
+    args = list(args)
+    if len(args) >= 2 and args[1] == ARRTOOL and os.path.isfile(ARRTOOL_MAIN):
+        args[1] = ARRTOOL_MAIN
+    return args
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
     def __init__(self, args, log, on_line=None):
         env = dict(os.environ, PYTHONUNBUFFERED="1", ARRTOOL_NO_NOTIFY="1")
-        self.p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                  env=env, cwd=HERE)
+        self.p = subprocess.Popen(launch_argv(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  bufsize=1, env=env, cwd=HERE)
         self.lines = collections.deque(maxlen=400)
         self.lines_lock = threading.Lock()
         self.t = threading.Thread(target=self._pump, args=(log, on_line), daemon=True)
@@ -5400,7 +5414,7 @@ class Service:
     # -- Settings → Import
     @staticmethod
     def _run_import(args, data):
-        return subprocess.run(args, input=data, capture_output=True, timeout=IMPORT_TIMEOUT, cwd=HERE,
+        return subprocess.run(launch_argv(args), input=data, capture_output=True, timeout=IMPORT_TIMEOUT, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def import_options(self):
@@ -7067,7 +7081,7 @@ class Service:
 
     @staticmethod
     def _run_key_test(args):
-        return subprocess.run(args, capture_output=True, text=True, timeout=60, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=60, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     # ------------------------------------------------------------ event webhooks (see WEBHOOK_JOBS)
@@ -9231,7 +9245,7 @@ class Service:
 
     @staticmethod
     def _run_np(args):
-        return subprocess.run(args, capture_output=True, text=True, timeout=20, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=20, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def poster_exists(self, lib, item):
@@ -10445,7 +10459,7 @@ class Service:
     def _run_explain(args):
         # ARRTOOL_INTERACTIVE: someone waits on the page, so a library that is down is skipped at once (no retry
         # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes
-        return subprocess.run(args, capture_output=True, text=True, timeout=120, cwd=HERE,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=120, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1", **{arrtool.INTERACTIVE_ENV: "1"}))
 
     def mismatch_commands(self, n, cause, rows):
@@ -11704,7 +11718,7 @@ class Service:
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=HERE, input=stdin,
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=timeout, cwd=HERE, input=stdin,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
 
     def act_args(self, f):

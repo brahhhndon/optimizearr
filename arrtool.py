@@ -46656,7 +46656,9 @@ def main(argv=None):
         return 143
 
 
-if __name__ == "__main__":
+def run_script():
+    """arrtool as a program: `python3 arrtool.py ...`, and arrtool_main.py (the service's launcher, which imports this
+    module so its compiled .pyc is used instead of compiling all of it again on every start)"""
     signal.signal(signal.SIGTERM, _on_sigterm)      # the process only: a test calling main() keeps its own handler
     try:
         sys.exit(main())
@@ -46665,3 +46667,7 @@ if __name__ == "__main__":
         print(redact(traceback.format_exc()), file=sys.stderr)
         print("\nCRASHED: see the traceback above", file=sys.stderr)
         sys.exit(3)
+
+
+if __name__ == "__main__":
+    run_script()
