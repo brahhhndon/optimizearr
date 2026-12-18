@@ -352,6 +352,11 @@ def cmd_audit(model, args):
         rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"], all_eps)
         if remux:
             rep.append(f"- held as Remux but encoded: {len(remux)} file(s) (repair-quality shows them, --apply fixes)")
+        sizes = relabel_size_counts(model, n, app, files, live["items"])
+        if sizes:
+            rep.append(f"- x264 sizes by runtime: {sizes[0]} files score Large but are under {model.d['lo_gbh']} GB/h; "
+                       f"{sizes[1]} listed files are over the HQ rate ({model.d['hq_gbh']} GB/h) above the Large size "
+                       "(relabel-lo / relabel-hq show them, read-only without --apply)")
         try:
             history_rollup(model, n, app, cli, files, mis, live["items"])
         except Exception as e:                       # trend data is a side product: never stop the audit
@@ -2210,7 +2215,8 @@ def _grab_estimate(d, ev, norms, lq_rx):
             lg["min"] < gib <= (lg.get("max") or 1e9):
         sc = d.get("scores") or {}
         lift, large = sc.get("unknown_x264_lift", 1200), sc.get("large264", 2450)
-        # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift, a WEB one nothing
+        # 1.0.9: Large x264 is file-only; a big unknown x264 Bluray release gets the lift (1.1.0: a big WEB-DL one
+        # too, unknown_x264_web_lift)
         return "none", (f"a big x264 encode: with no rank the files you already have keep Large x264 ({large}) and "
                         f"its new Bluray releases get the other-group lift ({lift}, under every ranked x264 group); "
                         "an x264 rank would score its releases higher but its files lower (Large x264 is only for "

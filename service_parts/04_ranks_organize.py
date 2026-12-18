@@ -983,7 +983,8 @@ SCORE_KEY_GROUPS = (
                                 "streaming_hulu", "hevc_webdl_untouched", "edition", "criterion", "season_pack",
                                 "repack", "repack2", "repack3", "dual_english", "av1", "vvc")),
     ("Bitrate and size", ("x264br", "x265br", "x265br_radarr", "large264", "x264_size_small", "x264_size_sweet",
-                          "x264_size_big", "unknown_x264_lift")),
+                          "x264_size_big", "x264_size_too_big", "x264_size_pack", "unknown_x264_lift",
+                          "unknown_x264_web_lift")),
     # the legacy labels come from the rank data (legacy_labels), each one, then the remux score that goes with them
     ("Legacy labels (older files)", ("legacy_remux",)),
 )
@@ -1006,6 +1007,8 @@ SCORE_KEY_WORDS = {
     "x264_size_small": "x264 Bluray size: a bit small", "x264_size_big": "x264 Bluray size: a bit big",
     "x264_size_sweet": "x264 Bluray size: sweet spot (and x264 files you own)",
     "unknown_x264_lift": "x264 Bluray, other group (release)",
+    "x264_size_too_big": "x264 Bluray size: too big", "x264_size_pack": "x264 Bluray season pack, 15 GiB or more",
+    "unknown_x264_web_lift": "x264 WEB-DL, other group (release)",
 }
 
 

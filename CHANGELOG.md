@@ -123,6 +123,34 @@ to an arr or a client, and nothing turns itself on.
 - The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
 - Add a notification target sends only the fields of the type you picked.
 
+**Scoring (data version 2026.12.18)**
+- **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
+  3-12 GiB, WEB-DL only, never Hulu, never a file you own). An 8 GiB unknown-group AMZN WEB-DL goes from 70 to 1070:
+  over Tier 8 compact x265 (760), still under every listed x264 group. Under 7 GiB it stays 70. Its file still scores
+  Large x264, so the release never scores over its own file.
+- **x264 Bluray season packs** get one size band, +90, when the whole pack is 15 GiB or more (any named group, not a
+  repack). A Tier 2 KNiVES pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under
+  15 GiB it stays 1885. On purpose, a pack one tier higher now replaces a listed x264 Bluray episode file by tier
+  alone: the one stated exception to "a tier alone never swaps one listed x264 file for another", for packs only.
+- **Too big**: an x264 Bluray release over 20 GiB (an episode over 9 GiB, not a multi-episode release) scores 30 less.
+  A 30 GiB Tier 2 Bluray goes from 1835 to 1805, so it no longer ties a 3 GiB one. It is the first negative size
+  band. It is for releases only: no file you own scores lower and it starts no upgrade.
+- A Tier 7 x265 release replaces a listed x264 repack file that names an edition (a Director's Cut REPACK) only when
+  it names the same edition. No change: docs/tiers.md now says so.
+- In the simulator (294 releases against 994 files) these changes let 651 release/file pairs upgrade that didn't
+  before (119 packs, 532 WEB-DL), and none that did stop. No file scores lower, and nothing re-grabs itself.
+- **Suggested size for Bluray-1080p**: Profiles shows a suggested preferred size of 95 MB per minute (about 11 GiB
+  for 2 hours) beside the quality sizes, with a link that fills in the quality size form. The setup wizard proposes
+  it too. You press Stage; it is never set for you, and never offered where your config sets one. It only breaks
+  ties between releases that score the same.
+- **relabel-hq and relabel-lo reach further** (approved write-gate change): `relabel-hq` labels x264 files at or above
+  3.5 GB/h at any size, not only under the Large x264 size, so plain Tier 7 no longer replaces a big high-bitrate
+  listed file (a 15.8 GiB CtrlHD goes from about 1965 to 2450; Tier 6 still does). `relabel-lo` also labels an x264
+  file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced.
+  Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
+  counts both first: "N files score Large but are under 2 GB/h; N listed files are over the HQ rate above the
+  Large size".
+
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
   so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.

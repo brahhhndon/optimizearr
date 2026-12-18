@@ -1401,9 +1401,51 @@ def lang_form_words(lb):
             "left as they are.")
 
 
-def profile_forms(lb):
+SUGGEST_SIZE_QUALITY = "Bluray-1080p"
+
+
+def suggested_preferred():
+    """1.1.0 (backlog 22A): the suggested Bluray-1080p preferred size in MB per minute (data/tiers.json
+    suggested_quality_sizes), or None when the data has none"""
+    v = ((tiers_data().get("suggested_quality_sizes") or {}).get(SUGGEST_SIZE_QUALITY) or {}).get("preferred")
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def config_sets_preferred(*cfgs):
+    """does any of these config blocks (an instance, its want or staged profile keys) set Bluray-1080p's preferred
+    size? Then the suggestion is never offered over it"""
+    for c in cfgs:
+        qs = (c or {}).get("quality_sizes") if isinstance(c, dict) else None
+        w = qs.get(SUGGEST_SIZE_QUALITY) if isinstance(qs, dict) else None
+        if isinstance(w, dict) and "preferred" in w:
+            return True
+    return False
+
+
+def suggest_size_html(lb):
+    """the Profiles page's suggestion beside the quality sizes of a Managed Radarr or Sonarr library: Bluray-1080p
+    preferred 95 MB per minute, staged by the owner from the filled-in form (a link, never a write). '' on a
+    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size"""
+    v = suggested_preferred()
+    if v is None or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
+            or config_sets_preferred(lb.get("want"), lb.get("staged")):
+        return ""
+    n = str(lb.get("instance"))
+    href = page_url("/profiles", suggest_size=n) + "#qs-" + n
+    return ("<div><p><b>Suggested:</b> Bluray-1080p preferred size "
+            f"{v:g} MB per minute ({v * 60 / 1000:.1f} GB per hour).</p>"
+            f"<p class=mut>About {v * 120 / 1024:.0f} GiB for a 2-hour movie, {v * 45 / 1024:.1f} GiB for a 45-minute "
+            "episode.</p>"
+            "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
+            "x264 size sweet spot. No score and no upgrade changes.</p>"
+            f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
+            "for you)</span></p></div>")
+
+
+def profile_forms(lb, prefill=False):
     """the three staging forms for one library (never a protected one): each stages one entry of quality_profiles,
-    delay_profiles or release_profiles into the pending instances.json. Every field has its words above it."""
+    delay_profiles or release_profiles into the pending instances.json. Every field has its words above it.
+    prefill: the quality size form starts filled in with the suggested Bluray-1080p preferred size (1.1.0, 22A)"""
     n, app = lb["instance"], lb["app"]
     live = lb.get("live") or {}
     bases = sorted({arrtool.base_of(str(p["name"])) for p in live.get("quality") or []
@@ -1425,7 +1467,7 @@ def profile_forms(lb):
         # only where the config (or the staged one) manages something of that kind: with nothing there, nothing to stop
         return ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
                 if profile_manages(lb, key) else "")
-    out = ["<details><summary>Stage a profile setting</summary>" + dl]
+    out = [f"<details{' open' if prefill else ''}><summary>Stage a profile setting</summary>" + dl]
     out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Quality profile</b>" + hid +
                "<input type=hidden name=section value=quality><span class=ctl>" + prof +
                _fl("Quality cutoff", f"<input name=cutoff maxlength=80{lst}>",
@@ -1470,7 +1512,7 @@ def profile_forms(lb):
                    _fl("Tags", "<input name=tags maxlength=300>", "comma separated") + stop("release_profiles") +
                    "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats; use "
                    "a release profile only for a hard must or must-not term.</span></form>")
-    out.append(quality_sizes_form(lb, hid))
+    out.append(quality_sizes_form(lb, hid, prefill))
     out.append("</details>")
     return "".join(out)
 
@@ -1531,8 +1573,10 @@ def quality_sizes_html(live, want):
     return "".join(out) + "</details>"
 
 
-def quality_sizes_form(lb, hid):
-    """the staging form for one quality's sizes (quality_sizes in the pending instances.json)"""
+def quality_sizes_form(lb, hid, prefill=False):
+    """the staging form for one quality's sizes (quality_sizes in the pending instances.json). prefill (1.1.0, 22A):
+    Bluray-1080p picked and the suggested preferred size typed in, for the owner to read and Stage; never on a library
+    whose config already sets that preferred size"""
     live = lb.get("live") or {}
     names = [str(r.get("quality")) for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")]
     for rows in (live.get("profile_sizes") or {}).values() if isinstance(live.get("profile_sizes"), dict) else []:
@@ -1541,21 +1585,29 @@ def quality_sizes_form(lb, hid):
     # what each quality has now, in its choice: no first quality picked for you (a blank the browser won't send)
     now = {str(r.get("quality")): r for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")}
 
+    sug = suggested_preferred() if prefill and not config_sets_preferred(lb.get("want"), lb.get("staged")) else None
+    if sug is not None and SUGGEST_SIZE_QUALITY not in names:
+        sug = None
+
     def num(v):
         return "no limit" if v is None else f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else "?"
-    opts = "<option value='' selected disabled>pick a quality…</option>" + "".join(
-        f"<option value='{_e(x)}'>{_e(x)}"
+    opts = f"<option value=''{'' if sug else ' selected'} disabled>pick a quality…</option>" + "".join(
+        f"<option value='{_e(x)}'{' selected' if sug and x == SUGGEST_SIZE_QUALITY else ''}>{_e(x)}"
         + (f" (now {num(now[x].get('min'))} / {num(now[x].get('preferred'))} / {num(now[x].get('max'))})"
            if x in now else "") + "</option>" for x in names)
     # H3: the quality on a line of its own, its Min, Preferred and Max on the next one
     q = (_fl("Quality", f"<select name=quality required>{opts}</select>", "now: min / preferred / max, MB per minute"
              if now else "", row=True) if names else
          _fl("Quality", "<input name=quality required maxlength=60>", "e.g. WEBDL-1080p", row=True))
-    return ("<form class='frow pstage' method=post action='/changes/profile'><b>Quality size</b>" + hid +
-            "<input type=hidden name=section value=sizes><span class=ctl>" + q +
-            "".join(_fl(f"{k.capitalize()} (MB/min)", f"<input name={k} inputmode=decimal maxlength=8>",
+    n = str(lb.get("instance"))
+    return (f"<form id='qs-{_e(n)}' class='frow pstage' method=post action='/changes/profile'><b>Quality size</b>"
+            + hid + "<input type=hidden name=section value=sizes><span class=ctl>" + q +
+            "".join(_fl(f"{k.capitalize()} (MB/min)", f"<input name={k} inputmode=decimal maxlength=8"
+                        + (f" value='{sug:g}'" if sug and k == "preferred" else "") + ">",
                         "none: no limit" if k != "min" else "")
                     for k in ("min", "preferred", "max")) +
+            (f"<span class=hint>Filled in: the suggested Bluray-1080p preferred size, {sug:g} MB per minute. Min "
+             "and max stay as they are. Press Stage to stage it.</span>" if sug else "") +
             ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
              if profile_manages(lb, "quality_sizes") else "") + "</span>"
             "<button>Stage</button>"
@@ -1842,6 +1894,8 @@ def render_profiles(d, note="", err=""):
     for lb in libs:
         n = lb["instance"]
         live, want = lb.get("live"), lb.get("want") or {}
+        # 1.1.0 (22A): ?suggest_size=<library> opens that library with the quality size form filled in
+        pre = bool(d.get("suggest_size")) and d.get("suggest_size") == n and not lb.get("protected")
         # a library the config manages nothing in folds to one line (most read-only ones)
         quiet = not want and lb.get("staged") is None and (lb.get("protected") or not live)
         # a managed library that matches its config folds too, its state in the heading: only the ones the next
@@ -1858,13 +1912,13 @@ def render_profiles(d, note="", err=""):
             out.append(f"<section id='lib-{_e(n)}' class=fold><details><summary><h2>{head} · "
                        f"{_e(', '.join(cnt) or 'not read yet')}, nothing managed</span></h2></summary>")
         elif in_sync:
-            out.append(f"<section id='lib-{_e(n)}' class=fold><details><summary><h2>{head} · matches your config"
+            out.append(f"<section id='lib-{_e(n)}' class=fold><details{' open' if pre else ''}><summary><h2>{head} · matches your config"
                        "</span></h2></summary>")
         else:
             k_ = profile_differs(lb) if live else 0
             # B13: only a library with something to see starts open: a change on the next Apply, a staged edit, a
             # profile that ranks two resolutions as one; the rest fold to their heading (the chips above open them)
-            see_ = bool(k_) or lb.get("staged") is not None or len(libs) == 1 or (
+            see_ = pre or bool(k_) or lb.get("staged") is not None or len(libs) == 1 or (
                 bool(live) and bool(profile_resolution_html(lb, [p for p in live.get("quality") or []
                                                                   if isinstance(p, dict)])))
             out.append(f"<section id='lib-{_e(n)}' class=fold><details{' open' if see_ else ''}><summary><h2>{head}"
@@ -1943,6 +1997,7 @@ def render_profiles(d, note="", err=""):
                 out.append("<p class=mut>Release profiles: read here only for Sonarr libraries. Radarr's are not read "
                            "or changed by Optimizearr; they are in Radarr under Settings → Profiles.</p>")
             out.append(quality_sizes_html(live, want))
+            out.append(suggest_size_html(lb))
         cmp = profile_compare(lb)
         if cmp:
             out.append(cmp)
@@ -1980,7 +2035,7 @@ def render_profiles(d, note="", err=""):
             out.append(f"<details class=pfold><summary title='{_e(tip)}'>{_e(lbl)}</summary><pre>"
                        + _e(json.dumps(v, indent=1, ensure_ascii=False)) + "</pre></details>")
         if not lb.get("protected"):
-            out.append(profile_forms(lb))
+            out.append(profile_forms(lb, prefill=pre))
         out.append("</details></section>")
     return page("Profiles", "".join(out), current="/profiles")
 

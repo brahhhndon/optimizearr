@@ -1980,6 +1980,7 @@ def _wiz_profiles(draft, ctx):
                         + f"<label>Profile names <input name='ptext~{_e(n)}' maxlength=400 value='{_e(_wt(ctx, f'ptext~{n}', ', '.join(cur)))}' "
                           "placeholder='comma separated'><span class=fhelp>As the arr names them, e.g. HD-1080p, "
                           "Ultra-HD</span></label>")
+        body.append(wiz_size_suggestion(n, app, mode, ci))
         body.append("</fieldset>")
     if ro and not body:
         # nothing to pick: no Read the profiles card, a plain notice and the two ways on
@@ -1994,6 +1995,20 @@ def _wiz_profiles(draft, ctx):
     if not body:
         body.append("<p class=mut>No libraries yet: go back a step and add one.</p>")
     return "".join(out) + _wiz_form(4, "".join(body))
+
+
+def wiz_size_suggestion(n, app, mode, ci):
+    """1.1.0 (backlog 22A): at first setup, the suggested Bluray-1080p preferred size for a Managed Radarr or Sonarr
+    library, as a proposal the owner stages himself on Profiles after setup (a link to the filled-in form; the wizard
+    never writes it). '' when the library's config already sets that preferred size: never offered over it"""
+    v = suggested_preferred()
+    if v is None or mode != "tiered" or app not in ("radarr", "sonarr") or config_sets_preferred(ci):
+        return ""
+    href = page_url("/profiles", suggest_size=n) + "#qs-" + n
+    return ("<p class=help>Suggested after setup: a preferred size for Bluray-1080p of "
+            f"{v:g} MB per minute (about {v * 120 / 1024:.0f} GiB for 2 hours).</p>"
+            "<p class=mut>It only breaks ties between releases that score the same. Nothing is set for you: "
+            f"<a href='{_e(href)}'>stage it on Profiles</a> (the form is filled in) after setup.</p>")
 
 
 def wiz_name_fold(names, one, many, note=""):

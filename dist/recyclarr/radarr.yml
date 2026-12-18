@@ -99,10 +99,18 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 20
+  - trash_ids: [3d176c49244c84cad4ae8467dbc49e22]  # x264 Bluray size: too big
+    assign_scores_to:
+      - name: 1080p
+        score: -30
   - trash_ids: [897a797f3a78bdc1b2dc62ba0d864fd6]  # x264 Bluray (other group, release)
     assign_scores_to:
       - name: 1080p
         score: 1200
+  - trash_ids: [ef2657ffa022b7c51af9acc43c6448bb]  # x264 WEB-DL (other group, release)
+    assign_scores_to:
+      - name: 1080p
+        score: 1000
   - trash_ids: [5337d75646c052acaf2cabce632c4c80]  # x264 kept (listed group)
     assign_scores_to:
       - name: 1080p

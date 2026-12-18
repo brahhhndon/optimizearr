@@ -1345,6 +1345,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = self.service.profiles_page()
             if path == "/api/profiles":
                 return self._send(200, json.dumps(d, indent=1), "application/json")
+            # 1.1.0 (22A): which library's quality size form starts filled in; compared with library names only
+            d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")

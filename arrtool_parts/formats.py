@@ -199,7 +199,13 @@ X264_SIZE_CF = {"small": "x264 Bluray size: a bit small", "sweet": "x264 Bluray 
 X264_LIFT_CF = "x264 Bluray (other group, release)"
 X264_KEPT_CF = "x264 kept (listed group)"
 X264_KEPT_WEB_CF = "x264 kept WEB file, no service tag"
-X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_LIFT_CF, X264_KEPT_CF, X264_KEPT_WEB_CF)
+# 1.1.0 (owner's calls 23, 24, 26): a lower band past the big one (the one negative band: release ties only), one
+# band for a whole x264 Bluray season pack (Sonarr only), and the unknown-group lift for a big x264 WEB-DL (not Hulu)
+X264_TOO_BIG_CF = "x264 Bluray size: too big"
+X264_PACK_CF = "x264 Bluray season pack"
+X264_WEB_LIFT_CF = "x264 WEB-DL (other group, release)"
+X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_PACK_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
+                                                     X264_KEPT_CF, X264_KEPT_WEB_CF)
 LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
 
 
@@ -738,11 +744,38 @@ class Builder:
             out.append((X264_SIZE_CF[band], enc + x264_text + bluray + not_remux + no_pack +
                         [size_spec("Size", lo, hi)] + who + [not_file, not_repack],
                         S["x264_size_" + band]))
+        # 1.1.0 (26): past the big band a little lower, so two offers that score the same otherwise go to the smaller
+        # one. Releases only, like every band; on Sonarr not a multi-episode release (S01E01E02 at 11 GiB is 5.5 an
+        # episode)
+        lo, hi = lims["too_big"]
+        multi = [spec("Not multi-episode", "ReleaseTitleSpecification", m.rx("multi_episode"), negate=True,
+                      required=True)] if app == "sonarr" else []
+        out.append((X264_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
+                    [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_too_big"]))
+        if app == "sonarr":
+            # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
+            # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the
+            # per-episode bands. A higher tier's pack can replace a listed episode file by tier alone (the owner's
+            # stated exception to I1, packs only; x264_size_invariants)
+            lo, hi = lims["pack"]
+            out.append((X264_PACK_CF, enc + x264_text + bluray + not_remux +
+                        [spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True),
+                         size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
         if with_lift:
             lo, hi = lims["lift"]
             out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
                         + bluray + not_remux + no_pack +
                         [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file], S["unknown_x264_lift"]))
+            # 1.1.0 (24): the same lift's shape for an unknown group's big x264 WEB-DL, never Hulu (its own penalty
+            # stays) and never a WEBRip. The range starts above the Large size like the Bluray lift (I6): the file
+            # it becomes scores Large x264, so the release never scores over its own file (no re-grab loop)
+            lo, hi = lims["web_lift"]
+            hulu = next(rx for k, rx, _only in self.d["streaming"] if k.upper() == "HULU")
+            out.append((X264_WEB_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
+                        + [spec("WEBDL", "SourceSpecification", src["webdl"], required=True)] + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
+                         spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
+                        S["unknown_x264_web_lift"]))
         # one condition: a file on disk OR a repack/proper/rerip release (the arr ORs the ReleaseTitle conditions that
         # are not required, so both sides sit in one regex)
         kept_rx = "(?:" + m.rx("file_on_disk") + ")|" + m.rx("repack_any")

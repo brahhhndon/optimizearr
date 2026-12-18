@@ -62,30 +62,32 @@ class OwnerCases(unittest.TestCase):
 
     def test_movie_rows_by_size(self):
         sizes = (3, 6, 8, 10, 14, 20, 30)
-        rows = {"Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON": (1895, 1895, 1925, 1985, 1985, 1915, 1895),
-                "Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1835, 1865, 1925, 1925, 1855, 1835),
-                "Movie.2019.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 85, 1315, 1375, 1375, 1305, 1285),
+        # 1.1.0: 30 GiB is past the big band (-30, owner's call 26); an unknown AMZN WEB-DL of 7 GiB or more gets the
+        # WEB-DL lift (owner's call 24)
+        rows = {"Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON": (1895, 1895, 1925, 1985, 1985, 1915, 1865),
+                "Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1835, 1865, 1925, 1925, 1855, 1805),
+                "Movie.2019.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 85, 1315, 1375, 1375, 1305, 1255),
                 "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX": (1870,) * 7,
-                "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWR": (70,) * 7}
+                "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWR": (70, 70, 1070, 1070, 1070, 1070, 1070)}
         for title, want in rows.items():
             self.assertEqual(tuple(movie(title, g) for g in sizes), want, title)
 
     def test_episode_rows_by_size(self):
         sizes = (1.2, 3, 5, 8, 12)
-        rows = {"Show.S01E01.1080p.BluRay.DD5.1.x264-NTb": (1885, 1975, 1975, 1905, 1885),
-                "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1925, 1925, 1855, 1835),
-                "Show.S01E01.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 175, 1375, 1305, 1285),
+        rows = {"Show.S01E01.1080p.BluRay.DD5.1.x264-NTb": (1885, 1975, 1975, 1905, 1855),
+                "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES": (1835, 1925, 1925, 1855, 1805),
+                "Show.S01E01.1080p.BluRay.DD5.1.x264-RANDOROW": (85, 175, 1375, 1305, 1255),
                 "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb": (1870,) * 5}
         for title, want in rows.items():
             self.assertEqual(tuple(score("sonarr", title, g) for g in sizes), want, title)
         self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.x264-RANDO", 3.05), 1365)
         self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.x264-KNiVES", 4.0), 1915)
-        self.assertEqual(score("sonarr", "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES", 45.0), 1885)
+        self.assertEqual(score("sonarr", "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES", 45.0), 1975)   # 1.1.0 pack band
 
     def test_other_rows(self):
         self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-CHDWEB", 5.0), 1510)
         self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOHULU", 7.0), 10)
-        self.assertEqual(movie("Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWEB", 8.0), 70)
+        self.assertEqual(movie("Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOWEB", 8.0), 1070)   # 1.1.0 WEB-DL lift
         self.assertEqual(movie("Movie.2019.REPACK.1080p.BluRay.DD5.1.x264-KNiVES", 10.2), 2025)
         self.assertEqual(movie("Movie.2019.1080p.WEB-DL.x265-GRiMM", 2.5), 2200)
         legacy = "Movie (2019) [Bluray-1080p][x264]-LEGACY264"
@@ -102,10 +104,12 @@ class Switches(unittest.TestCase):
         R_ = T.Builder(m, n).build()
         return R_, [x for x in R_["cfs"] if x in T.X264_SIZE_RULE_CFS or x == T.FILE_MARKER_CF]
 
-    def test_seven_formats_per_app_and_file_only_large(self):
+    def test_the_size_formats_per_app_and_file_only_large(self):
         for app in ("radarr", "sonarr"):
             _, got = self.names(M, app)
-            self.assertEqual(sorted(got), sorted((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS))
+            # the season-pack band is Sonarr's only (1.1.0): a movie has no pack
+            want = set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - ({T.X264_PACK_CF} if app == "radarr" else set())
+            self.assertEqual(sorted(got), sorted(want))
             self.assertEqual(R[app]["scores"][T.FILE_MARKER_CF], 0)
             for n in T.LARGE_FILE_ONLY_CFS:
                 self.assertIn(T.FILE_MARKER_CF, [s["name"] for s in R[app]["cfs"][n]["specifications"]])
@@ -124,7 +128,8 @@ class Switches(unittest.TestCase):
     def test_large264_off_drops_the_lift_only(self):
         m = model(radarr={"large264": False})
         _, got = self.names(m, "radarr")
-        self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - {T.X264_LIFT_CF}))
+        self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) -
+                                             {T.X264_LIFT_CF, T.X264_WEB_LIFT_CF, T.X264_PACK_CF}))
 
     def test_large264_off_bands_for_listed_groups_only(self):
         # nothing gives an unknown group's file its band back when Large is off, so its release gets none either (a
@@ -204,6 +209,85 @@ class Invariants(unittest.TestCase):
                             T.tiered_score_invariants(m, "radarr", T.Builder(m, "radarr").build())))
 
 
+class Scoring110(unittest.TestCase):
+    """1.1.0, the owner's calls 23 (+90 for an x264 Bluray season pack of 15 GiB or more, any named group), 24 (+1000
+    for an unknown group's big x264 WEB-DL, not Hulu) and 26 (-30 past the big band, releases only)"""
+
+    def fails(self, ov, n="sonarr"):
+        m = model(**{n: {"score_overrides": ov}})
+        return T.tiered_score_invariants(m, n, T.Builder(m, n).build())
+
+    def test_too_big_rows(self):
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 30), 1805)
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 3), 1835)    # the tie goes to 3 GiB
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON", 40), 1865)
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-RANDOBIG", 30), 1255)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES", 10), 1805)
+        self.assertEqual(score("sonarr", "Show.S01E01E02.1080p.BluRay.DD5.1.x264-KNiVES", 11), 1835)
+        # no file scores lower: a file you own never carries a band
+        knives = "Movie (2019) [Bluray-1080p][AC3 5.1][x264]-KNiVES"
+        self.assertEqual(score("radarr", knives, 30, knives + ".mkv", "KNiVES"), 1925)
+
+    def test_season_pack_rows(self):
+        pk = "Show.S01.1080p.BluRay.DD5.1.x264-{g}"
+        self.assertEqual(score("sonarr", pk.format(g="KNiVES"), 40), 1975)          # was 1885
+        self.assertEqual(score("sonarr", pk.format(g="KNiVES"), 14.9), 1885)        # under the 15 GiB floor
+        self.assertEqual(score("sonarr", pk.format(g="RANDOPK"), 40), 225)          # any named group
+        self.assertGreater(score("sonarr", pk.format(g="KNiVES"), 40),
+                           score("sonarr", "Show.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb", 22))   # over T1 WEB 1920
+
+    def test_pack_exception_to_i1_packs_only(self):
+        """the owner's stated exception (call 23): a pack one tier higher replaces a listed x264 Bluray episode file
+        by tier alone; a single episode release one tier higher still does not, and a same-tier pack never does"""
+        step = R["sonarr"]["thresholds"]["minUpgradeFormatScore"]
+        f = "Show - S01E01 - Pilot [Bluray-1080p][AC3 5.1][x264]-{g}"
+        own_t2 = score("sonarr", f.format(g="KNiVES"), 4, f.format(g="KNiVES") + ".mkv", "KNiVES")
+        own_t1 = score("sonarr", f.format(g="NTb"), 4, f.format(g="NTb") + ".mkv", "NTb")
+        t1_pack = score("sonarr", "Show.S01.1080p.BluRay.DD5.1.x264-NTb", 40)
+        t2_pack = score("sonarr", "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES", 40)
+        t1_ep = score("sonarr", "Show.S01E01.1080p.BluRay.DD5.1.x264-NTb", 4)
+        self.assertGreaterEqual(t1_pack - own_t2, step)          # the exception: a pack, one tier up
+        self.assertLess(t1_ep - own_t2, step)                     # I1 unchanged for a single release
+        self.assertLess(t2_pack - own_t2, step)                   # a pack of the same tier: never
+        self.assertLess(t1_pack - own_t1, step)
+        self.assertTrue(any("own tier" in x for x in self.fails({"season_pack": 150})))
+
+    def test_web_dl_lift_rows(self):
+        amzn = "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW"
+        self.assertEqual(movie(amzn, 8), 1070)                    # was 70
+        self.assertEqual(movie(amzn, 6.9), 70)                    # under 7 GiB: unchanged
+        self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOW", 8), 10)
+        self.assertEqual(movie("Movie.2019.1080p.WEBRip.x264-RANDOW", 8), 0)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", 3.1), 1070)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", 2.9), 70)
+        # over Tier 8 compact x265 (Bluray 760), under every listed x264 release, and never over its own file
+        self.assertGreater(movie(amzn, 8), movie("Movie.2019.1080p.BluRay.x265-edge2020", 1.6))
+        self.assertLess(movie(amzn, 8), movie("Movie.2019.1080p.HULU.WEB-DL.AAC2.0.H.264-CHDWEB", 5))
+        own = "Movie (2019) [WEBDL-1080p][EAC3 5.1][x264]-RANDOW"
+        self.assertLess(movie(amzn, 8), score("radarr", own, 8, own + ".mkv", "RANDOW"))
+
+    def test_breaking_values_refuse(self):
+        for n in ("radarr", "sonarr"):
+            self.assertTrue(any("too big" in x for x in self.fails({"x264_size_too_big": 25}, n)), n)
+            self.assertTrue(any("too big" in x for x in self.fails({"x264_size_too_big": -100}, n)), n)
+            self.assertTrue(any("WEB-DL release" in x and "Tier 8" in x
+                                for x in self.fails({"unknown_x264_web_lift": 700}, n)), n)
+            self.assertTrue(any("lowest listed" in x for x in self.fails({"unknown_x264_web_lift": 1700}, n)), n)
+        self.assertTrue(any("size band scores" in x for x in self.fails({"x264_size_pack": 100})))
+        self.assertEqual(self.fails({"x264_size_too_big": -20}), [])
+
+    def test_data_ranges_refuse(self):
+        for app, key, bad, why in (("radarr", "web_lift", [6.5, 1000], "web_lift"),
+                                   ("sonarr", "web_lift", [2.9, 12], "web_lift"),
+                                   ("radarr", "too_big", [19, 1000], "too_big"),
+                                   ("sonarr", "pack", [8, 10000], "pack floor")):
+            m = model()
+            m.d = copy.deepcopy(m.d)
+            m.d["x264_size"][app][key] = bad
+            got = T.tiered_score_invariants(m, app, T.Builder(m, app).build())
+            self.assertTrue(any(why in x for x in got), (app, key, got))
+
+
 class PageWords(unittest.TestCase):
     """the page names the new score keys and the file_marker feature in words, and the Large x264 level by its 1.0.9
     meaning (files you own)"""
@@ -216,7 +300,8 @@ class PageWords(unittest.TestCase):
 
     def test_new_score_keys_have_words_and_a_group(self):
         S = self.S
-        keys = ("x264_size_small", "x264_size_sweet", "x264_size_big", "unknown_x264_lift")
+        keys = ("x264_size_small", "x264_size_sweet", "x264_size_big", "unknown_x264_lift", "x264_size_too_big",
+                "x264_size_pack", "unknown_x264_web_lift")
         h = S.score_key_options(set(keys) | {"x264br"})
         grp = h[h.index("<optgroup label='Bitrate and size'>"):]
         grp = grp[:grp.index("</optgroup>")]
@@ -228,6 +313,9 @@ class PageWords(unittest.TestCase):
         self.assertIn("x264 Bluray size: sweet spot (and x264 files you own) · 90", grp)
         self.assertIn("x264 Bluray size: a bit big · 20", grp)
         self.assertIn("x264 Bluray, other group (release) · 1,200", grp)
+        self.assertIn("x264 Bluray size: too big · -30", grp)
+        self.assertIn("x264 Bluray season pack, 15 GiB or more · 90", grp)
+        self.assertIn("x264 WEB-DL, other group (release) · 1,000", grp)
         self.assertEqual(S.score_key_word("large264"), "Large x264 file you own (other group)")
 
     def test_file_marker_feature_in_words(self):

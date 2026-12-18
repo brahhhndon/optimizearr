@@ -780,6 +780,32 @@ def write_label(cli, app, journal, n, f, new, expect_old):
     return True
 
 
+LARGE_OTHER_CF = "Large x264 (other group)"
+LABEL_GROUPS = ("LEGACY264", "LEGACY264HQ", "LEGACY264LO", "LEGACY265", "LEGACYREPLACE")
+
+
+def is_1080p_encode(f):
+    """a 1080p file that is not a Remux (what the x264 labels are for: a 720p or 2160p file, or a Remux, would be
+    scored as a 1080p x264 encode by the label and never upgraded)"""
+    q = f.get("quality") or {}
+    return (q.get("quality") or {}).get("resolution") == 1080 and "remux" not in json.dumps(q).lower()
+
+
+def lo_large_candidate(model, app, f, h):
+    """1.1.0 (owner's call 22B, the relabel-lo twin): a named group's x264 1080p file sized like Large x264 (between
+    large264 min and max GiB, so it may score Large x264 by size alone) but under lo_gbh GB/h for its runtime: a
+    starved encode that Large x264 keeps from being replaced. The relabel also asks the arr that the file really
+    scores 'Large x264 (other group)' before it writes (relabel_lo_large)"""
+    g = (f.get("releaseGroup") or "").strip()
+    lq = {x.lower() for x in model.d["lq_groups"] + model.d["lq_soft"]}
+    if not g or g.upper() in LABEL_GROUPS or g.lower() in lq or file_codec(f) != "x264" or not is_1080p_encode(f):
+        return False
+    lim, size = model.d["large264"][app], f.get("size") or 0
+    if not h or not (lim["min"] * 1024 ** 3 < size <= lim["max"] * 1024 ** 3):
+        return False
+    return size / 1e9 / h < model.d["lo_gbh"]
+
+
 def cmd_relabel_lo(model, args):
     banner(model, "relabel-lo")
     clients = connect(model, args.only)
@@ -790,28 +816,39 @@ def cmd_relabel_lo(model, args):
             continue
         profs = {p["id"]: p["name"] for p in cli.get("/qualityprofile")}
         items = cli.get("/movie" if app == "radarr" else "/series")
-        hits = collections.Counter()
+        hits, big = collections.Counter(), collections.Counter()
+        ep = "/episodefile" if app == "sonarr" else "/moviefile"
         for it, f in iter_files(cli, app, [i for i in items if variant_of(profs.get(i["qualityProfileId"], "")) is None]):
-            if (f.get("releaseGroup") or "") != "LEGACY264" or file_codec(f) != "x264":
-                continue
             h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
-            if not h or (f.get("size") or 0) / 1e9 / h >= model.d["lo_gbh"]:
-                continue
-            hits[it["title"]] += 1
-            if args.apply:
-                write_label(cli, app, journal, n, f, "LEGACY264LO", "LEGACY264")
-        total += sum(hits.values())
+            g = (f.get("releaseGroup") or "").strip()
+            if g == "LEGACY264" and file_codec(f) == "x264":
+                if not h or (f.get("size") or 0) / 1e9 / h >= model.d["lo_gbh"]:
+                    continue
+                hits[it["title"]] += 1
+                if args.apply:
+                    write_label(cli, app, journal, n, f, "LEGACY264LO", "LEGACY264")
+            elif lo_large_candidate(model, app, f, h):
+                # 1.1.0 (22B twin): only a file the arr itself scores Large x264 (other group)
+                scored = cli.get(f"{ep}/{f['id']}") or {}
+                if LARGE_OTHER_CF not in {c.get("name") for c in scored.get("customFormats") or []}:
+                    continue
+                big[it["title"]] += 1
+                if args.apply:
+                    write_label(cli, app, journal, n, f, "LEGACY264LO", g)
+        total += sum(hits.values()) + sum(big.values())
         print(f"  {n}: {sum(hits.values())} legacy x264 files under {model.d['lo_gbh']} GB/h in {len(hits)} titles "
               f"{'relabeled' if args.apply else '(dry run)'}")
-    print(f"{total} file(s); journal: {journal.path if args.apply else '-'}")
+        print(f"  {n}: {sum(big.values())} x264 files scoring Large x264 by size but under {model.d['lo_gbh']} GB/h "
+              f"in {len(big)} titles {'relabeled' if args.apply else '(dry run)'}")
+    print(f"{total} file(s); journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
 
 
 def hq_candidates(model, n, cli, app):
-    """x264 files at or above hq_gbh GB/h and under the Large x264 size, in Standard-profile titles"""
+    """x264 files at or above hq_gbh GB/h, in Standard-profile titles, at any size (1.1.0, owner's call 22B: before,
+    only files under the Large x264 size)"""
     profs = {p["id"]: p["name"] for p in cli.get("/qualityprofile")}
     items = cli.get("/movie" if app == "radarr" else "/series")
-    lim = model.d["large264"][app]["min"] * 1024 ** 3
     # a low-quality group's file stays replaceable however big it is: the label would lift it from -10000 to 2450
     lq = {x.lower() for x in model.d["lq_groups"] + model.d["lq_soft"]}
     out = []
@@ -821,12 +858,11 @@ def hq_candidates(model, n, cli, app):
             continue
         # the label's format matches on the group alone: only a 1080p non-Remux file is what "HQ x264" means (a
         # 720p or 2160p file, or a Remux, would be lifted to the label's score and never upgraded)
-        q = f.get("quality") or {}
-        if (q.get("quality") or {}).get("resolution") != 1080 or "remux" in json.dumps(q).lower():
+        if not is_1080p_encode(f):
             continue
         size = f.get("size") or 0
         h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
-        if not h or not size or size >= lim:
+        if not h or not size:
             continue
         gbh = size / 1e9 / h
         if gbh < model.d["hq_gbh"]:
@@ -854,14 +890,43 @@ def cmd_relabel_hq(model, args):
             if args.apply and write_label(cli, app, journal, n, f, "LEGACY264HQ", g):
                 done += 1
         groups = collections.Counter(g or "(none)" for _, _, g, _ in rows)
-        print(f"  {n}: {len(rows)} x264 files at or above {model.d['hq_gbh']} GB/h and under "
-              f"{model.d['large264'][app]['min']} GiB {'-> relabeled ' + str(done) if args.apply else '(dry run)'}")
+        print(f"  {n}: {len(rows)} x264 files at or above {model.d['hq_gbh']} GB/h "
+              f"{'-> relabeled ' + str(done) if args.apply else '(dry run)'}")
         print(f"     current groups: {', '.join(f'{k} {v}' for k, v in groups.most_common(10))}")
         for it, f, g, gbh in sorted(rows, key=lambda r: -r[3])[:8]:
             print(f"     {gbh:4.1f} GB/h  {(f.get('size') or 0) / 1024 ** 3:4.1f} GiB  {g or '(none)':12} {it['title']}")
         total += len(rows)
     print(f"{total} file(s); journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
+
+
+def relabel_size_counts(model, n, app, files, items):
+    """1.1.0 (owner's call 22B), read-only, for audit: (starved, hq) from the files the audit saw (snapshot_file
+    rows; runtime from the title). starved: unknown-group x264 1080p files sized like Large x264 but under lo_gbh
+    GB/h (what relabel-lo's twin would label, before it asks the arr). hq: listed-group x264 1080p files at or over
+    the Large size and at or above hq_gbh GB/h (what relabel-hq now takes above that size). None when the library
+    can't be built"""
+    try:
+        b = Builder(model, n)
+        known = re.compile(b.group_alt(b.x264_known_groups()), re.I)
+        listed = re.compile(b.group_alt(b.listed_x264_groups()), re.I)
+    except Exception:
+        return None
+    rt = {i.get("id"): i.get("runtime") for i in items or []}
+    lim = model.d["large264"][app]
+    lq = {x.lower() for x in model.d["lq_groups"] + model.d["lq_soft"]}
+    starved = hq = 0
+    for x in files or []:
+        g, size = (x.get("group") or "").strip(), x.get("size") or 0
+        h = (rt.get(x.get("item")) or 0) / 60
+        if x.get("codec") != "x264" or x.get("res") != 1080 or not g or not h or not size or g.lower() in lq:
+            continue
+        gbh, gib = size / 1e9 / h, size / 1024 ** 3
+        if lim["min"] < gib <= lim["max"] and gbh < model.d["lo_gbh"] and not known.search(g):
+            starved += 1
+        if gib >= lim["min"] and gbh >= model.d["hq_gbh"] and listed.search(g):
+            hq += 1
+    return starved, hq
 
 
 RELABEL_TITLE_SHAPES = ("Title 2020 [Bluray-2160p][DV HDR10][h265]-{g}.mkv",
