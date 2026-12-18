@@ -23,7 +23,7 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 
 Standard library only, like arrtool.py.
 """
-import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, re, shlex, shutil, signal, subprocess, sys
+import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
 import concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -3081,6 +3081,32 @@ _NO_SCORED_PROFILE_RX = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]{0,63}): no q
                                    r"\s*(score_profiles names )?")
 
 SETUP_BADGE_MAX_AGE = 30          # seconds the sidebar's Setup count may lag a job that finished a step
+
+# The page cache: To fix's list, its count, the sidebar and the ETag of a few pages are worked out once per change of
+# what they read (Service.page_state_key: the state and config folders' files, the service's own job and problem
+# state, a POST, the minute), not again on every request. It is on only in the running service (main() turns it on):
+# a Service the tests or the demo build is changed in ways no file or counter shows, so it works it all out each time.
+PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
+PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
+# the pages whose ETag is checked before the page is built: a browser or widget asking again with If-None-Match gets
+# 304 without the page being made, when nothing it shows has changed since it was last answered the same way
+PAGE_ETAG_PATHS = frozenset({"/", "/fix", "/changes", "/api/status", "/api/summary", "/api/changes", "/api/fix"})
+PAGE_ETAG_KEEP = 256              # requests remembered (each: a digest of the request, the state key and the ETag)
+# answered in full every time: a flash message's words and a library filter's cookie belong to one press or choice
+PAGE_ETAG_SKIP_Q_RX = re.compile(r"(?:^|&)(?:lib|msg|error|note|info)=")
+# request headers that never change a page's words (the rest are part of the request's digest, the cookie included)
+PAGE_ETAG_SKIP_HEADERS = frozenset({"if-none-match", "if-modified-since", "cache-control", "pragma", "connection",
+                                    "keep-alive"})
+_PAGE_MEMO_LOCK = threading.Lock()
+
+
+def _page_copy(v):
+    """a caller's own copy of a cached value (it may change what it gets): pickle is several times faster than
+    deepcopy on To fix's list"""
+    try:
+        return pickle.loads(pickle.dumps(v, pickle.HIGHEST_PROTOCOL))
+    except Exception:                    # noqa: BLE001  anything pickle can't take: the slower copy
+        return copy.deepcopy(v)
 
 
 class Service:
@@ -13473,6 +13499,11 @@ class Service:
             self.weekly_report(now)
 
     def fix_items(self):
+        """every open thing to fix (_fix_items_build), once per change of what it reads when the page cache is on; each
+        caller gets its own copy"""
+        return self.page_memo("fix_items", self._fix_items_build, _page_copy)
+
+    def _fix_items_build(self):
         """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
         items = []
 
@@ -15190,7 +15221,9 @@ class Service:
     def fix_problem_count(self, counts=None):
         """the sidebar badge's number: To fix's Problems less the lists from before the update (old_problem_areas),
         the number Status' Problems and To fix's Problems tab show"""
-        c = self._safe_fix_counts() if counts is None else counts
+        if counts is None:
+            return self.page_memo("fix_problem_count", lambda: self.fix_problem_count(self._safe_fix_counts()))
+        c = counts
         old = old_problem_areas(c, lambda n: {"old": self.result_is_old(n)})
         return tab_counts(c)["problems"] - sum(_int(c.get(a)) for a in old)
 
@@ -15500,7 +15533,109 @@ class Service:
         return {str(x.get("key")) for x in list(sr0.get("snoozed") or []) + list(sr0.get("give_up") or [])
                 if isinstance(x, dict) and _int(x.get("next")) > now0}
 
+    # -- the page cache (PAGE_CACHE_MAX_AGE)
+    page_cache = False                   # main() turns it on for the running service
+
+    def page_changed(self):
+        """something a page shows may have changed with no file or job showing it yet (a POST): every cached value and
+        early ETag is worked out again"""
+        with _PAGE_MEMO_LOCK:
+            self._page_gen = getattr(self, "_page_gen", 0) + 1
+
+    def page_state_key(self):
+        """a digest of what the cached values read: every file in the state folder and one folder down (name, time,
+        size, inode; not the poster cache), the config folder and pending/, the config, overlay and secrets files,
+        the service's in-memory job, queue, problem, sweep and Hide state, the config object loaded, a counter every
+        POST moves, and the minute (for "5 min ago" words)"""
+        rows = []
+
+        def scan(d, depth):
+            try:
+                it = os.scandir(d)
+            except OSError:
+                rows.append((d, None))
+                return
+            with it:
+                for e in it:
+                    if e.name in PAGE_CACHE_SKIP:
+                        continue
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    rows.append((e.path, st.st_mtime_ns, st.st_size, st.st_ino))
+                    if depth and stat.S_ISDIR(st.st_mode):
+                        scan(e.path, depth - 1)
+        scan(self.state_dir, 1)
+        for d in (getattr(self, "config_dir", None), getattr(self, "pending_dir", None)):
+            if d and os.path.abspath(d) != os.path.abspath(self.state_dir):
+                scan(d, 0)
+        for p in (self.config_path, getattr(self, "overlay_path", None), getattr(self, "secrets_path", None)):
+            if p:
+                try:
+                    st = os.stat(p)
+                    rows.append((p, st.st_mtime_ns, st.st_size, st.st_ino))
+                except OSError:
+                    rows.append((p, None))
+        with self.lock:
+            sw = {k: (v is not None if k == "proc" else len(v) if k == "searches" else v)
+                  for k, v in (getattr(self, "sweep", None) or {}).items()}
+            mem = repr((self.running, list(self.queue), self.jobs, self.problems, getattr(self, "alerts", None),
+                        self.ignored, self.fix_seen, getattr(self, "plan_result", None),
+                        getattr(self, "apply_result", None), getattr(self, "page_write", None),
+                        getattr(self, "next", None), sw, getattr(self, "ix_acted", None),
+                        getattr(self, "queue_acted", None), getattr(self, "update_info", None),
+                        getattr(self, "wanted_last", None), (getattr(self, "np_cache", None) or (None,))[0],
+                        getattr(self, "_setup_progress", None), id(self.cfg)))
+        with _PAGE_MEMO_LOCK:
+            gen = getattr(self, "_page_gen", 0)
+        minute = str(self.clock())[:16]
+        return hashlib.sha1(repr((rows, mem, gen, minute)).encode("utf-8", "replace")).hexdigest()
+
+    def page_memo(self, name, build, copy_out=None):
+        """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
+        page cache is on. copy_out: each caller gets its own copy (the cached one stays as built). Two requests at
+        once may both build it; the later one is kept. Nothing is held locked while it builds."""
+        if not getattr(self, "page_cache", False):
+            return build()
+        key = self.page_state_key()                # before building: a change while it builds is seen next time
+        now = time.monotonic()
+        with _PAGE_MEMO_LOCK:
+            got = self.__dict__.setdefault("_page_memo", {}).get(name)
+        if got is not None and got[0] == key and 0 <= now - got[1] <= PAGE_CACHE_MAX_AGE:
+            val = got[2]
+        else:
+            val = build()
+            with _PAGE_MEMO_LOCK:
+                self._page_memo[name] = (key, now, val)
+        return copy_out(val) if copy_out else val
+
+    def page_etag_lookup(self, req):
+        """-> (the state key now, the ETag this same request (req: its digest) was answered with under that state key
+        within PAGE_CACHE_MAX_AGE seconds, or None)"""
+        sk = self.page_state_key()
+        with _PAGE_MEMO_LOCK:
+            got = (getattr(self, "_page_etags", None) or {}).get(req)
+        if got is not None and got[0] == sk and 0 <= time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE:
+            return sk, got[2]
+        return sk, None
+
+    def page_etag_store(self, req, sk, etag):
+        """the ETag a request was answered with under state key sk (taken before the page was built); the
+        PAGE_ETAG_KEEP latest requests are kept"""
+        with _PAGE_MEMO_LOCK:
+            d = self.__dict__.setdefault("_page_etags", collections.OrderedDict())
+            d[req] = (sk, time.monotonic(), etag)
+            d.move_to_end(req)
+            while len(d) > PAGE_ETAG_KEEP:
+                d.popitem(last=False)
+
     def nav_state(self):
+        """the sidebar badges and the header's running pill (_nav_state_build), once per change of what it reads
+        when the page cache is on"""
+        return self.page_memo("nav_state", self._nav_state_build, copy.deepcopy)
+
+    def _nav_state_build(self):
         """the sidebar badges and the header's running pill: {"badges": {path: (n, color)}, "running": name or None}.
         Read from the reports the jobs already wrote; no arr call."""
         badges = {}
@@ -63867,7 +64002,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if code == 200 and self.command in ("GET", "HEAD"):
             # a widget or an open tab polling an unchanged page gets 304 and no body
             etag = '"' + hashlib.sha1(data).hexdigest()[:20] + ('-gz"' if gz else '"')
-            if etag in [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]:
+            early = getattr(self, "_etag_early", None)
+            if early:
+                self._etag_early = None
+                self.service.page_etag_store(early[0], early[1], etag)
+            if etag in self._if_none_match():
                 code, data, gz = 304, b"", False
         if gz:
             data = gzip.compress(data, compresslevel=6, mtime=0)
@@ -63895,6 +64034,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def _if_none_match(self):
+        return [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]
+
+    def _page_request_key(self, path, role):
+        """a digest of everything in a GET that can change the page it gets (PAGE_ETAG_PATHS): the address and query,
+        the role, the peer, url_base and every header but the cache ones (PAGE_ETAG_SKIP_HEADERS; the cookie is in
+        it). None: a request always answered in full (not a GET or HEAD; a flash message or a library choice)"""
+        q = urllib.parse.urlparse(self.path).query
+        if self.command not in ("GET", "HEAD") or PAGE_ETAG_SKIP_Q_RX.search(q):
+            return None
+        hdrs = sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in PAGE_ETAG_SKIP_HEADERS)
+        peer = self.client_address[0] if self.client_address else ""
+        return hashlib.sha256(repr((path, q, role, bool(self._viewer), peer, self._url_base(), hdrs))
+                              .encode("utf-8", "replace")).hexdigest()
+
+    def _send_not_modified(self, etag):
+        """the 304 _send gives an unchanged page, with the same headers, sent without building the page"""
+        self.send_response(304)
+        self.send_header("Content-Length", "0")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("Vary", "Cookie, Authorization, Accept-Encoding")
+        for k, v in self.SECURITY_HEADERS:
+            self.send_header(k, v)
+        self.end_headers()
 
     def _session_mac(self, viewer, iat, rid):
         """the HMAC that makes a session cookie: the session secret over the kind, the server-side nonce (rotated by
@@ -64232,6 +64397,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
+        self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         PAGE_FLASH.v = self._flash_of(_fq)
         PAGE_FLASH.info = self._info_of(_fq)
@@ -64282,6 +64448,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._need_login()
         self._viewer = role == "viewer"
         self._readable = True
+        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False):
+            # asked again with the ETag it was answered with, and nothing the page shows has changed since: 304 before
+            # anything is built (the login was checked above, as for every page)
+            req = self._page_request_key(path, role)
+            if req is not None:
+                sk, et = self.service.page_etag_lookup(req)
+                if et and et in self._if_none_match():
+                    return self._send_not_modified(et)
+                self._etag_early = (req, sk)
         if path in PAGE_ALIASES:           # /apps, /indexers: the sidebar's words as addresses
             qs = urllib.parse.urlparse(self.path).query
             tgt = PAGE_ALIASES[path]           # /plex is /media?server=plex: its query joins with &
@@ -65182,6 +65357,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts
+        _page_changed(self.service)                       # and every cached page value is worked out again
         try:
             return self._post()
         except Exception as e:           # an action that fails answers 500 (logged, redacted), not a dropped connection
@@ -65203,6 +65379,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, full or "this action failed; see service.log")
             except Exception:
                 return None
+        finally:
+            _page_changed(self.service)                   # what the press changed, for the page it goes back to
 
     def _flash_of(self, q):
         """(note, error) the ?msg= and ?error= flash ids name: only an id this process handed out shows any text"""
@@ -67968,6 +68146,16 @@ _BUSY_REPLY = (b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 5\r\nContent-T
                b"Content-Length: 31\r\nConnection: close\r\n\r\ntoo many connections; try again\n")
 
 
+def _page_changed(service):
+    """Service.page_changed, for a handler whose service may be a test's stand-in without it"""
+    fn = getattr(service, "page_changed", None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:                # noqa: BLE001  a POST never fails over the page cache
+            pass
+
+
 class PageServer(http.server.ThreadingHTTPServer):
     """the page's server: a longer listen queue, and at most MAX_CONNECTIONS handler threads, so a flood of open
     connections can't grow threads without bound"""
@@ -69249,6 +69437,8 @@ def main(argv=None):
               "and button that changes something off: put a good config back on Settings → General → Roll back… "
               f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
               "restarts on it once it loads.", file=sys.stderr, flush=True)
+    if not isinstance(svc.safe_mode, str):
+        svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now
         one = take_service_lock(svc.state_dir)
         if one is None:
