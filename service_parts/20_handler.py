@@ -4453,6 +4453,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = (f"Staged the recommendations for {plural(len(picks), 'format')}: {k_} kept scored as "
                            f"{'it is' if k_ == 1 else 'they are'}, {len(picks) - k_} to stop scoring. Change any row "
                            "below; when you're done, run plan again once.")
+                    if self._script():
+                        # in place (the owner's answer of 2026-12-18): the count first; the rows show it on reload
+                        msg = (f"Staged {plural(len(picks), 'recommendation')}: {k_} kept scored, "
+                               f"{len(picks) - k_} to stop scoring. Reload to see them on each row; run plan again "
+                               "once you're done.")
                 elif f.get("all") == "1":
                     if choice != "keep":
                         raise ValueError("choice: Keep all only")

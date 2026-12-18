@@ -2112,8 +2112,8 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
 # do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
 # "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
-# only), and the staging buttons Keep all formats, /changes/score, /changes/decision and Keep/Efficient in bulk
-# (BULK_POST). Each writes this tool's own state or a staged change (pending files), never the config.
+# only), and the staging buttons Keep all formats, Use the recommendations, /changes/score, /changes/decision and
+# Keep/Efficient in bulk (BULK_POST). Each writes this tool's own state or a staged change (pending files), never the config.
 # SEARCH_NOW_POST is the ONE route here that reaches an app: Search now of one title, one season or one episode in one
 # library, approved by the owner on 2026-12-18 (decision 8, widened to a season and an episode the same day). It is /act's own code (Handler._act_post): the same checks, rate limits, arrtool
 # subprocess and journal; /act itself never joins this list
@@ -2201,7 +2201,11 @@ def script_form_refusal(path, f):
     if path == FMTKEEP_POST:
         if f.get("all") == "1":
             return "" if f.get("choice", "keep") == "keep" else "only Keep all"
-        return "" if "all" not in f and f.get("name") else "only one format's choice or Keep all"
+        if f.get("all") == "recommended":
+            # Use the recommendations (the owner's answer of 2026-12-18): the server works the choices out again
+            # from the last plan, never from the form, so the form names at most a library
+            return "" if set(f) <= {"all", "instance"} else "only Use the recommendations"
+        return "" if "all" not in f and f.get("name") else "only one format's choice, Keep all or the recommendations"
     if path == "/changes/decision":
         return "" if "then" not in f else "Setup's card goes on to Run plan: press it on the page"
     return "not a route page script may post to"

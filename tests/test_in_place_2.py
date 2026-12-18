@@ -331,6 +331,41 @@ class Routes(OX.Base):
         # staging writes the pending files only: the config is the same file
         self.assertEqual(_testenv.read(self.svc.config_path), cfg_before)
 
+    def test_use_the_recommendations_in_place_stages_only_and_counts(self):
+        cfg_before = _testenv.read(self.svc.config_path)
+        staged, asked = [], []
+        self.svc.fmt_recommended_picks = lambda inst=None: asked.append(inst) or [
+            ("radarr", "Foo", "keep"), ("radarr", "Bar", "zero"), ("radarr", "Baz", "zero")]
+        self.svc.stage = lambda e: staged.append(e) or [e]
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended"})
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertTrue(a["message"].startswith("Staged 3 recommendations: 1 kept scored, 2 to stop scoring."),
+                        a["message"])
+        self.assertEqual(a["link"]["href"], "/changes")
+        # the choices come from the server's own list, never the form; each is one staged fmtkeep
+        self.assertEqual(asked, [None])
+        self.assertEqual([(e["kind"], e["name"], e["choice"]) for e in staged],
+                         [("fmtkeep", "Foo", "keep"), ("fmtkeep", "Bar", "zero"), ("fmtkeep", "Baz", "zero")])
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended", "instance": "radarr"})
+        self.assertEqual(asked[-1], "radarr")
+        # nothing left to decide: the handler's own refusal, as JSON
+        self.svc.fmt_recommended_picks = lambda inst=None: []
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended"})
+        self.assertFalse(a["ok"])
+        self.assertIn("nothing left to decide", a["error"])
+        # a form that names a format or a choice is not this button: refused before anything is staged
+        n = len(staged)
+        code, a = self.js(S.FMTKEEP_POST, {"all": "recommended", "name": "Foo", "choice": "zero"})
+        self.assertEqual(code, 403)
+        self.assertEqual(len(staged), n)
+        self.assertEqual(_testenv.read(self.svc.config_path), cfg_before)
+        # without script: the page load as before (back to Changes with the long words)
+        self.svc.fmt_recommended_picks = lambda inst=None: [("radarr", "Foo", "keep")]
+        code, _, hd = self.req("POST", S.FMTKEEP_POST, dict(self.origin, Accept="text/html"), {"all": "recommended"})
+        self.assertEqual(code, 303)
+        self.assertIn("/changes", hd["Location"])
+
     def test_bulk_stage_refuses_as_its_handler(self):
         code, a = self.js(S.BULK_POST, [("variant", "Keep"), ("back", "/upgrades")])
         self.assertFalse(a["ok"])                         # nothing ticked: stage_bulk says so
@@ -381,7 +416,10 @@ class Marking(unittest.TestCase):
         keep = S.post_form(S.FMTKEEP_POST, {"instance": "radarr", "all": "1", "choice": "keep"}, "Keep all")
         rec = S.post_form(S.FMTKEEP_POST, {"all": "recommended"}, "Use the recommendations")
         out = S.inplace_forms(keep + rec + S.setup_hide_form())
-        self.assertEqual([("data-inplace" in f) for f in re.findall(r"<form\b[^>]*>", out)], [True, False, True])
+        self.assertEqual([("data-inplace" in f) for f in re.findall(r"<form\b[^>]*>", out)], [True, True, True])
+        # the Changes page's own button (fmt_bulk_button), for every library or one
+        for n in (None, "radarr"):
+            self.assertIn("data-inplace", S.inplace_forms(S.fmt_bulk_button(n, 3)))
 
 
 if __name__ == "__main__":
