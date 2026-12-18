@@ -1,0 +1,43 @@
+/** Optimizearr's stylesheet, part 8: the toolbar, Review, Leaving Soon, To fix, To decide.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+
+@media (max-width:760px){.toolbar .tb form.tba>button span.tbl{display:none}}
+/** M13: the review card as wide as a confirm page, so Next sits near Hide; a progress bar that reads at a glance */
+section.rvcard,p.rvnote{max-width:760px}progress.rvp{-webkit-appearance:none;appearance:none;height:8px;border:0;border-radius:4px;background:var(--line2);overflow:hidden}progress.rvp::-webkit-progress-bar{background:var(--line2);border-radius:4px}progress.rvp::-webkit-progress-value{background:var(--link);border-radius:4px}progress.rvp::-moz-progress-bar{background:var(--link);border-radius:4px}
+/** R4: a row's own advice (no band above it): under its detail, in the text color, a hairline above it */
+table.fixt div.fxone{margin-top:6px;padding-top:5px;border-top:1px dashed var(--line);font-size:13px;color:var(--text);max-width:110ch}table.fixt div.fxone>b{color:var(--hi)}
+/** H4: the bar's "Tick rows first" goes once a row of its section is ticked (the count says how many then) */
+section:has(input.bsel:checked) form.bulk span.tkoff{display:none}
+/** H12: Leaving Soon says the tick boxes' hint above its first table. Its stage bar (1.0.9: shown unticked too, as the
+    other lists' bars) stays quiet until a title is ticked: buttons faded and not pressable by pointer, "Tick titles
+    first" in words (not color alone); a press with none ticked anyway stages nothing (stage_bulk refuses it) */
+p.lshint{margin:0 0 8px}section:not(:has(input.bsel:checked)) form#bulk-ls button{opacity:.5;pointer-events:none}section:not(:has(input.bsel:checked)) form#bulk-ls{box-shadow:none}section:not(:has(input.bsel:checked)) form#bulk-ls>span.tksel{display:none}
+/** To fix and Review one by one (round 26, batch D): a section with no advice says when it was checked on its Review
+    one by one line, at the right, not in an empty box
+    V5 (1.0.6 fix pass): a line with only "checked … Check again" keeps it at the right too, the one spot per section */
+section>details>summary>.fxsum{margin-left:auto;padding-left:12px;font-size:13px;font-weight:400;white-space:nowrap}section>details>summary>.fxsumb{display:inline-flex;align-items:center;gap:8px}form.fxchkf{display:none}div.fxchkl{margin:2px 0 10px;gap:4px 12px}div.fxchkl>.fxchk{margin-left:auto;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}div.fxchkl>.fxchk>form{margin:0}
+/** Review one by one: an opened Other actions puts its buttons on a line of their own, under its summary (D11) */
+button.pri:not(.rowpri) .wt{color:inherit;opacity:.8}
+/** a wait note on a solid button stays readable */
+div.rvacts>details.rvother[open]{flex-basis:100%}details.rvother>div.acts{margin-top:6px}
+/** a rank list and its Stage this rank: the button goes under the list when the two don't fit (D5) */
+form.stagepick{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}form.stagepick select{max-width:100%;min-width:0}/** a new group's suggested rank, in words, on its own line above the list (1.0.8, item 8) */
+form.stagepick>span.stagehint{flex-basis:100%;overflow-wrap:anywhere}
+/** on a To fix row the list, Stage this rank and More are one right-aligned row (a phone: the list on a line of
+    its own, the two buttons under it); the form box is left out of the layout only, it still sends (R14) */
+td.act.fx .acts>form.stagepick{display:contents}/** G1 S6: with its suggested rank in words, that sentence takes a line of its own above the list, and the list
+    keeps a readable width ("pick a rank… (or leav" was cut to the space the sentence left) */
+td.act.fx .acts:has(>form.stagepick>span.stagehint){flex-wrap:wrap}td.act.fx .acts>form.stagepick>span.stagehint{flex:1 1 100%}td.act.fx .acts>form.stagepick>select{flex:none;min-width:min(240px,100%)}/** room for the list, Stage this rank and More on the line under the sentence */
+@media (min-width:1100px){td.act.fx:has(span.stagehint){min-width:480px}}@media (max-width:760px){td.act.fx .acts>form.stagepick>select{flex:1 1 100%}/** a phone: a button's wait ("(1–2 min)") goes under its words, so More fits beside it, not on a line alone (R6) */
+td.act.fx .acts button .wt{display:block;font-size:12px;line-height:1.15}td.act.fx .acts button:has(.wt){height:auto;flex-direction:column;align-items:flex-start;padding-top:4px;padding-bottom:4px}}
+/** the jump links: the same three columns on every tab, however few links it has (D14)
+    a long name wraps inside its column, never past the content's edge (R16) */
+@media (min-width:761px){ul.arealinks{grid-template-columns:repeat(3,minmax(0,1fr))}/** V12 (1.0.6 fix pass): the count follows the label's last word (never pushed to the column's edge) */
+ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}ul.arealinks>li>:is(b,span){white-space:nowrap}ul.arealinks>li>span{margin-left:4px}ul.arealinks a{overflow-wrap:anywhere;white-space:normal;min-width:0}}
+/** R6: To decide's tiles share the row evenly (two halves, or one across), never two thirds and a gap: a 2-column
+    grid up to 1279 px, then 6 columns where a Problems tile takes 2 (three a row) and a To decide tile 3 (two a row) */
+@media (min-width:761px){ol.todo{grid-template-columns:repeat(2,minmax(0,1fr))}ol.todo>li.tdc1{grid-column:1/-1}}@media (min-width:1280px){ol.todo{grid-template-columns:repeat(6,minmax(0,1fr))}ol.todo>li.dec{grid-column:span 2}ol.todo>li.tdc{grid-column:span 3}ol.todo>li.tdc1{grid-column:1/-1}}
+/** L4: Recent upgrades' size words never touch the codec beside them */
+@media (min-width:761px){#recent td.num+td.nw,#recent th.num+th{padding-left:16px}}

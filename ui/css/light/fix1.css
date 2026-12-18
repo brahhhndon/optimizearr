@@ -1,0 +1,8 @@
+/** Light theme rules: the light theme of 1.0.6 fix pass 1.
+    service.load_css puts them where the light marker named fix1 stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+/** 1.0.6 fix pass 1 (visual review 1): page-scoped rules only
+    V18: the light theme's tab and filter count chips keep a visible gray pill (--surf2 is the page's own gray there) */
+div.tabs .c,div.qf .c{background:var(--line)}

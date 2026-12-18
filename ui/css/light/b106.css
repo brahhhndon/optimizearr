@@ -1,0 +1,10 @@
+/** Light theme rules: the light theme of the 1.0.6 UI round, package B.
+    service.load_css puts them where the light marker named b106 stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+/** the light theme's own rules for the block above (scoped as _INK_LIGHT is) */
+/** light 1: a clickable pill keeps a hover in the light theme (the paper rule above outranked a.pill:hover) */
+.content a.pill:not(.zz):hover{background:color-mix(in srgb,var(--c) 17%,transparent)}/** light 2: a row's tonal primary button keeps AA text on its hover tint */
+button.pri.rowpri:hover{color:color-mix(in srgb,var(--accent) 85%,var(--hi))}table:not(.fixt) td button.pri:hover,table:not(.fixt) td a.btn.pri:hover{color:color-mix(in srgb,var(--accent) 85%,var(--hi))}/** light 4: the ink band lifts off the paper; bar tracks and code blocks visible on white */
+nav{box-shadow:1px 0 8px var(--sh1)}header.top{box-shadow:0 1px 0 var(--sideline),0 2px 8px var(--sh1)}.bar,.dbar,.sbar,.vbar,.rung{background:var(--line2)}pre,code.cmd{border-color:var(--line2)}

@@ -1,0 +1,14 @@
+/** Light theme rules: the light theme of 01-base.css.
+    service.load_css puts them where the light marker named base stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+:root{color-scheme:light;
+/* Ink & Arc, light: paper surfaces, the same ink band (sidebar and header), darker state colors for AA on white */
+--bg:#f4f6f9;--tool:#f4f6f9;--surf:#fff;--surf2:#f1f4f8;--line:#e1e6ec;--line2:#cfd6de;--text:#2b3643;--hi:#0d1620;
+--mut:#5b6878;--link:#2456c8;--focus:#2456c8;--accent:#0c7446;--sky:#0572a8;--amber:#a15c00;--x264:#566377;
+--violet:#6d4fc4;--ok:#0f7f4b;--warn:#a15c00;--bad:#c2312f;--other:#64748b;--onfill:#fff;
+--btn:#fff;--btnb:#7b8794;--btnh:#f1f4f8;--btnhb:#5b6878;--input:#fff;--inb:#7b8794;--prih:#0a6039;--code:#f3f5f8;
+--wash:rgba(13,22,32,.035);--rowh:rgba(13,22,32,.025);--sh1:rgba(13,22,32,.08);--sh2:rgba(13,22,32,.12);
+--sh3:rgba(13,22,32,.2);--head:#10171f;--side:#10171f;--sideact:#1b2430;--sideline:#1b2430;--glow:rgba(5,114,168,.05);
+--t1:#0c7446;--t2:#0b7a62;--t3:#0f766e;--t4:#0572a8;--t5:#1d6f8f;--t6:#4a6378;--x1:#7d6233;--x2:#6f5a3c;--x3:#6b5a45;--tlq:#9a4a3a}
