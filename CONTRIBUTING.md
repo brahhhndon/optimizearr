@@ -197,10 +197,23 @@ twice: as it loads, then with every fold open, every row ticked and the light th
 every release, and after any page or CSS change; it must pass:
 
 ```bash
-python3 tools/layout_check.py                    # about four minutes; exit 1 on any finding
+python3 tools/layout_check.py                    # exit 1 on any finding
 python3 tools/layout_check.py --only /setup /fix # just these pages
 python3 tools/layout_check.py --demo broken --width 390 --json report.json
+python3 tools/layout_check.py --only /fix --no-script-off  # quick: script on only
 ```
+
+Since 1.1.0 every page is checked twice more ways:
+
+- **Script on**, at every width. The tool waits until the page script has started (the `js` class on `<html>`, up to
+  5 seconds), so what the script adds is measured too.
+- **Script off**, at 390 px only, with Chrome's script execution off. This is the page as a reader with JavaScript
+  off sees it. It adds about a third more page loads. `--no-script-off` skips it for a quick local run; the release
+  check runs it.
+- Three more rules fail the run: `console` (a console error or an uncaught exception), `csp` (a Content Security
+  Policy or Trusted Types violation) and `module` (a file under `/ui/js/` that failed to load, or a page whose script
+  never started). Each finding says which pass found it.
+- For these three, an `ALLOWLIST` entry matches the message itself, with its reason, like any other entry.
 
 It starts three demos: normal, `--unraid --big`, and `realistic` (`--unraid --big --out-of-step`). The realistic one
 only changes Status, Tasks and To fix, so by default it is checked on its own short page list (`DEMO_PAGES`, about a

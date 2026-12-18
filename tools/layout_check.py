@@ -13,6 +13,7 @@ width. It exits 1 when any finding is not in ALLOWLIST. Run it before every rele
     python3 tools/layout_check.py --demo realistic --crawl  # crawl the realistic demo too, not just its own pages
     python3 tools/layout_check.py --only /setup /fix    # just these pages (path or path?query), no crawl
     python3 tools/layout_check.py --json report.json    # the findings as JSON too ("-" for stdout)
+    python3 tools/layout_check.py --only / --no-script-off  # a quick look: script on only, no script-off pass
     python3 tools/layout_check.py --root /some/checkout # check another tree's service.py with its own make.py
 
 The rules (each finding names the page, the width, a CSS selector path to the element and its numbers):
@@ -59,17 +60,37 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
+  console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
+             and any error the browser logs for the page (Log.entryAdded at level error) that is not a CSP one. Network
+             errors (a missing poster, the 404 page itself) are not counted, except for the page script's own files.
+  csp        A Content Security Policy or Trusted Types violation ("Refused to ...", a blocked TrustedHTML
+             assignment), from any of those sources, or a request the browser blocked for the CSP.
+  module     A page script file under /ui/js/ that failed to load (a network failure or an HTTP 4xx/5xx), or a page
+             that carries the module tag whose script never started: <html> has no js class SETTLE_MAX_S seconds
+             after load (app.mjs sets it after every import has run). In the script-off pass, a page whose script
+             ran anyway.
+             For these three the finding's selector is the message itself (whitespace collapsed, cut at
+             MESSAGE_MAX characters), so an ALLOWLIST entry matches the message; its detail says where it came from.
 
 The demos: normal (the README's), big (make.py --unraid --big: twelve libraries) and realistic (--unraid --big
 --out-of-step: every Managed library out of step with the plan, two read-only ones down, a job stopped by a long exact
 error). The first two are crawled; realistic only changes Status, Tasks and To fix, so it is checked on DEMO_PAGES
 (its own pages, about a minute) unless --crawl is given.
 
-The page itself runs no JavaScript (its CSP has no script source); the measurements run through Runtime.evaluate,
-which DevTools runs outside the page's CSP. Closed <details> folds are measured closed, then again open (all opened
-at once; the open pass skips the overlap rule, since opened menus are meant to sit over the page). The open pass also
-ticks every row tick box (input.bsel: the bulk bars' ticked state, Leaving Soon's bar shows only then) and turns the
-light theme on (html[data-theme=light]), so the second look covers those states without another load.
+Two passes (1.1.0): every page is measured with its script on (the pages load ui/js/app.mjs; the tool waits until
+document.readyState is complete and app.mjs has put the js class on <html>, up to SETTLE_MAX_S seconds, so the UI the
+script adds is measured too), at every width. Then every page of that demo is loaded once more with script execution
+turned off (Emulation.setScriptExecutionDisabled: the page as a reader with JavaScript off sees it, <noscript> parts
+included) at one width only, SCRIPT_OFF_WIDTH (the phone, where a crowded row breaks first; the first --width when
+390 isn't among them). That adds about a third more page loads, not three times as many. --no-script-off skips it for a
+quick local run. Every finding says which pass found it ("script on" / "script off"). The script-off look never
+waits on page timers or animation frames (Chrome may not run them with script off): it measures straight away.
+
+The measurements run through Runtime.evaluate, which DevTools runs outside the page's CSP (and with script off).
+Closed <details> folds are measured closed, then again open (all opened at once; the open pass skips the overlap rule,
+since opened menus are meant to sit over the page). The open pass also ticks every row tick box (input.bsel: the bulk
+bars' ticked state, Leaving Soon's bar shows only then) and turns the light theme on (html[data-theme=light]), so the
+second look covers those states without another load.
 
 Nothing here contacts a host but 127.0.0.1: Chrome runs with its background networking off and a resolver that
 maps every other name to nothing."""
@@ -96,6 +117,11 @@ SPILL_MIN_PX = 4             # px a table cell's content may pass its own edge (
 CLIP_MIN_PX = 24
 CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
+SETTLE_MAX_S = 5.0           # s to wait after load for the page script to start (the js class on <html>)
+SETTLE_STEP_S = 0.05
+SCRIPT_OFF_WIDTH = 390       # the one width of the script-off pass
+SCRIPT_DIR = "/ui/js/"       # where the page script's files are served (service.py script_html)
+MESSAGE_MAX = 160            # characters of a console, csp or module message kept as its finding's selector
 STICKY_TOL = 2               # px a sticky header may sit below its table's top at scroll 0
 CUT_MIN_PX = 4               # px of a control a hiding box may cut (a border, subpixel rounding)
 WALL_MAX_CHARS = 220         # characters one text block in a table row or card may hold
@@ -358,7 +384,8 @@ class Chrome:
         self.next_id, self.events = 0, collections.deque()
         target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
         self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-        for m in ("Page.enable", "Network.enable", "Runtime.enable"):
+        # Runtime: console calls and uncaught exceptions; Log: the browser's own errors (CSP reports among them)
+        for m in ("Page.enable", "Network.enable", "Runtime.enable", "Log.enable"):
             self.call(m, session=True)
 
     def call(self, method, params=None, session=False, timeout=120):
@@ -408,6 +435,23 @@ class Chrome:
         self.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
                   session=True)
 
+    def script(self, on):
+        """turn the page's script execution on or off (it stays so across navigations, until turned back)"""
+        self.call("Emulation.setScriptExecutionDisabled", {"value": not on}, session=True)
+
+    def settle(self, max_s=SETTLE_MAX_S):
+        """after load: wait until document.readyState is complete and, on a page that carries a module script, until
+        that script has started (app.mjs puts the js class on <html> after every import has run). Polled from here,
+        not with page timers. The last look: {"ready", "script", "js"}"""
+        deadline = time.time() + max_s
+        while True:
+            st = self.evaluate(SETTLE_JS) or {}
+            if st.get("ready") == "complete" and (not st.get("script") or st.get("js")):
+                return st
+            if time.time() > deadline:
+                return st
+            time.sleep(SETTLE_STEP_S)
+
     def load(self, url, timeout=90):
         """navigate; (HTTP status or None, error text or None)"""
         self.events.clear()
@@ -448,8 +492,14 @@ class Chrome:
 
 
 # --- what the page is asked (run by DevTools; the page's CSP doesn't apply) ---------------------------------------------
+# where the page stands after load: loaded, carrying a module script, and whether that script has started
+SETTLE_JS = (r"""(() => ({ready: document.readyState, script: !!document.querySelector('script[type=module][src]'),"""
+             r""" js: document.documentElement.classList.contains('js')}))()""")
+
+# (openAll, noTimers): noTimers measures straight away, with no animation frame or timer to wait on (the script-off
+# pass: Chrome may not run either while script execution is off)
 MEASURE_JS = r"""
-(async (openAll) => {
+(async (openAll, noTimers) => {
   await document.fonts.ready;
   const D = document.documentElement, VW = D.clientWidth;
   if (openAll) {
@@ -459,10 +509,12 @@ MEASURE_JS = r"""
     D.dataset.theme = 'light';
   }
   // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
-  await Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
-                      new Promise(r => setTimeout(r, 3000))]);
+  if (!noTimers) {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
+    await Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
+                        new Promise(r => setTimeout(r, 3000))]);
+  }
   const csCache = new Map();
   const cs = el => { let c = csCache.get(el); if (!c) { c = getComputedStyle(el); csCache.set(el, c); } return c; };
   const sel = el => {
@@ -868,6 +920,125 @@ def rule_wall(m):
     return out
 
 
+# --- the page script's errors (pure functions over the DevTools events, so the tests need no browser) -----------------
+# a CSP or Trusted Types violation, as Chrome words it in the console or the log
+CSP_RX = re.compile(r"Content[- ]Security[- ]Policy|\bRefused to |Trusted ?Types?\b|"
+                    r"\bTrusted(?:HTML|Script|ScriptURL)\b|securitypolicyviolation", re.I)
+# Network.loadingFailed blockedReason values that are the page's own policy
+CSP_BLOCKED = {"csp", "content-type", "coep-frame-resource-needs-coep-header", "corp-not-same-origin"}
+
+
+def _path(url):
+    """the path of url (its own text when it has none, e.g. a data: or an empty one)"""
+    try:
+        return urllib.parse.urlsplit(url or "").path or (url or "")
+    except ValueError:
+        return url or ""
+
+
+def _where(url, line=None):
+    """' at /path:line' for a source, '' when there is none"""
+    if not url:
+        return ""
+    return f" at {_path(url)}" + (f":{line + 1}" if isinstance(line, int) else "")
+
+
+def _remote(o):
+    """a console argument (a DevTools RemoteObject) as text"""
+    if not isinstance(o, dict):
+        return str(o)
+    if "value" in o:
+        v = o["value"]
+        return v if isinstance(v, str) else json.dumps(v)
+    return o.get("description") or o.get("unserializableValue") or o.get("type", "")
+
+
+def _message(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:MESSAGE_MAX] or "(no message)"
+
+
+def script_findings(events):
+    """console, csp and module findings for one page from the DevTools events seen since its navigation:
+    Runtime.consoleAPICalled (error, assert), Runtime.exceptionThrown, Log.entryAdded (level error), and failed loads
+    of the page script's files (Network.loadingFailed, or an HTTP 4xx/5xx answer, for a path under SCRIPT_DIR).
+    One finding per rule and message, with how many times it came"""
+    urls = {}
+    for e in events:
+        if e.get("method") == "Network.requestWillBeSent":
+            p = e.get("params") or {}
+            urls[p.get("requestId")] = (p.get("request") or {}).get("url", "")
+    found = collections.OrderedDict()
+
+    def add(rule, text, kind, url=None, line=None):
+        msg = _message(text)
+        if rule != "csp" and CSP_RX.search(msg):
+            rule = "csp"
+        k = (rule, msg)
+        if k in found:
+            found[k]["n"] += 1
+        else:
+            found[k] = {"rule": rule, "sel": msg, "kind": kind + _where(url, line), "n": 1}
+
+    for e in events:
+        m, p = e.get("method"), e.get("params") or {}
+        if m == "Runtime.consoleAPICalled":
+            kind = p.get("type")
+            if kind not in ("error", "assert"):
+                continue
+            frames = (p.get("stackTrace") or {}).get("callFrames") or [{}]
+            add("console", " ".join(_remote(a) for a in p.get("args") or []) or f"console.{kind}()",
+                f"console.{kind}", frames[0].get("url"), frames[0].get("lineNumber"))
+        elif m == "Runtime.exceptionThrown":
+            d = p.get("exceptionDetails") or {}
+            desc = (d.get("exception") or {}).get("description") or ""
+            # the description's first line is the error itself; the rest is its stack
+            text = desc.split("\n", 1)[0] if desc else d.get("text", "")
+            frames = (d.get("stackTrace") or {}).get("callFrames") or [{}]
+            add("console", text, "uncaught exception", d.get("url") or frames[0].get("url"),
+                d.get("lineNumber") if d.get("url") else frames[0].get("lineNumber"))
+        elif m == "Log.entryAdded":
+            en = p.get("entry") or {}
+            if en.get("level") != "error":
+                continue
+            if en.get("source") == "network":
+                # a failed resource: only the page script's own files count (a missing poster, a 404 page don't)
+                if _path(en.get("url")).startswith(SCRIPT_DIR):
+                    add("module", en.get("text"), "log network", en.get("url"))
+                continue
+            add("console", en.get("text"), f"log {en.get('source') or 'other'}", en.get("url"), en.get("lineNumber"))
+        elif m == "Network.loadingFailed":
+            if p.get("canceled"):
+                continue                # a navigation away cancels what was still loading (a live stream)
+            url = urls.get(p.get("requestId"), "")
+            if p.get("blockedReason") in CSP_BLOCKED:
+                add("csp", f"blocked ({p['blockedReason']}): {_path(url)}", "network", url)
+            elif _path(url).startswith(SCRIPT_DIR):
+                add("module", f"{_path(url)} did not load: {p.get('errorText') or 'failed'}", "network", url)
+        elif m == "Network.responseReceived":
+            r = p.get("response") or {}
+            if _path(r.get("url")).startswith(SCRIPT_DIR) and (r.get("status") or 0) >= 400:
+                add("module", f"{_path(r.get('url'))} answered HTTP {r['status']}", "network", r.get("url"))
+    return [dict(rule=f["rule"], sel=f["sel"],
+                 detail=f["kind"] + (f" ({f['n']} times)" if f["n"] > 1 else ""))
+            for f in found.values()]
+
+
+def rule_started(st, script_on=True):
+    """a module finding when the page's script did not start (script on) or ran anyway (script off); st is
+    Chrome.settle()'s last look"""
+    st = st or {}
+    if script_on and st.get("script") and not st.get("js"):
+        why = ("the page did not finish loading" if st.get("ready") != "complete" else
+               "<html> has no js class")
+        return [dict(rule="module", sel="the page script did not start",
+                     detail=f"{why} {SETTLE_MAX_S:g}s after load: a module failed or app.mjs threw before its end")]
+    if not script_on and st.get("js"):
+        return [dict(rule="module", sel="the page script ran in the script-off pass",
+                     detail="<html> has the js class with script execution off: this pass did not measure the "
+                            "page as a reader with JavaScript off sees it")]
+    return []
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
          rule_wall)
 
@@ -954,25 +1125,37 @@ class Demo:
         self.log.close()
 
 
-def measure(chrome, url, width, log):
-    """findings for one page at one width, and its same-origin links"""
+def measure(chrome, url, width, log, script_on=True):
+    """findings for one page at one width, and its same-origin links. script_on: the page's script runs (wait for it
+    to start, then measure what it added); off: Chrome runs none (Chrome.script(False) before), measured at once"""
     status, error = chrome.load(url)
     found = rule_http(status, error)
     if found:
         return found, [], status
     if status and status >= 400:
         log(f"  note: {url} answered HTTP {status}")
-    m = json.loads(chrome.evaluate(MEASURE_JS + "(false)"))
-    found = check(m)
+    found = rule_started(chrome.settle() if script_on else chrome.evaluate(SETTLE_JS), script_on)
+    args = "" if script_on else ", true"
+    m = json.loads(chrome.evaluate(MEASURE_JS + f"(false{args})"))
+    found += check(m)
     links = m.get("links", [])
-    m2 = json.loads(chrome.evaluate(MEASURE_JS + "(true)"))           # every fold open (no reload: opens are kept)
+    m2 = json.loads(chrome.evaluate(MEASURE_JS + f"(true{args})"))    # every fold open (no reload: opens are kept)
     have = {(f["rule"], f["sel"]) for f in found}
     found += [dict(f, detail=f["detail"] + " (with every fold open)") for f in check(m2, overlap=False)
               if (f["rule"], f["sel"]) not in have]
+    # what the page logged from its navigation to the end of both looks
+    found += script_findings(list(chrome.events))
     return found, links, status
 
 
-def run_demo(chrome, demo, variant, widths, only, max_pages, log):
+def script_off_width(widths):
+    """the one width of the script-off pass: SCRIPT_OFF_WIDTH when it is among widths, else the first"""
+    return SCRIPT_OFF_WIDTH if SCRIPT_OFF_WIDTH in widths else widths[0]
+
+
+def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=True):
+    """every page at every width with script on (crawled from / unless only), then, with script_off, every one of
+    those pages again at script_off_width(widths) with script execution off"""
     findings, skipped, pages = [], collections.Counter(), []
     for width in widths:
         chrome.viewport(width)
@@ -981,7 +1164,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
             for key in todo:
                 log(f"[{variant} {width}] {key}")
                 for f in measure(chrome, demo.origin + key, width, log)[0]:
-                    findings.append(dict(f, demo=variant, page=key, width=width))
+                    findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
             continue
         queue, seen, per_shape = collections.deque(["/"]), {"/"}, collections.Counter({shape("/"): 1})
         while queue:
@@ -990,7 +1173,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
             log(f"[{variant} {width}] {key}")
             found, links, _ = measure(chrome, demo.origin + key, width, log)
             for f in found:
-                findings.append(dict(f, demo=variant, page=key, width=width))
+                findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
             for link in links:
                 k, why = page_key(link, demo.origin)
                 if k is None:
@@ -1007,29 +1190,44 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
                     continue
                 per_shape[shape(k)] += 1
                 queue.append(k)
+    if script_off:
+        width = script_off_width(widths)
+        chrome.viewport(width)
+        chrome.script(False)
+        try:
+            for key in list(only or pages):
+                log(f"[{variant} {width} script off] {key}")
+                for f in measure(chrome, demo.origin + key, width, log, script_on=False)[0]:
+                    findings.append(dict(f, demo=variant, page=key, width=width, script="off"))
+        finally:
+            chrome.script(True)
     return findings, skipped, pages
 
 
-def report(findings, skipped_all, pages_all, seconds):
+def report(findings, skipped_all, pages_all, seconds, script_off_at=None):
+    """the text report; script_off_at: the script-off pass's width (None: that pass was skipped)"""
     lines = []
     bad = [f for f in findings if not f.get("allowed")]
     ok = [f for f in findings if f.get("allowed")]
     for variant, pages in pages_all.items():
         lines.append(f"{variant} demo: {len(pages)} pages")
+    lines.append(f"script off: every page again at {script_off_at}px" if script_off_at else
+                 "script off: skipped (--no-script-off)")
     for variant, skipped in skipped_all.items():
         for why, n in sorted(skipped.items()):
             lines.append(f"  skipped ({variant}): {n} links, {why}")
     by = collections.defaultdict(list)
     for f in bad:
-        by[(f["demo"], f["page"], f["width"])].append(f)
-    for (variant, page, width), fs in sorted(by.items(), key=lambda x: (x[0][0], x[0][1], x[0][2])):
-        lines.append(f"\n{variant} {page} @ {width}px")
+        by[(f["demo"], f["page"], f["width"], f.get("script", "on"))].append(f)
+    for (variant, page, width, script), fs in sorted(by.items(), key=lambda x: x[0]):
+        lines.append(f"\n{variant} {page} @ {width}px, script {script}")
         for f in fs:
             lines.append(f"  {f['rule']:9} {f['sel']}\n            {f['detail']}")
     if ok:
         lines.append(f"\n{len(ok)} allowlisted finding(s):")
         for f in ok:
-            lines.append(f"  {f['rule']} {f['demo']} {f['page']} @ {f['width']}px {f['sel']}: {f['allowed']}")
+            lines.append(f"  {f['rule']} {f['demo']} {f['page']} @ {f['width']}px, script {f.get('script', 'on')} "
+                         f"{f['sel']}: {f['allowed']}")
     lines.append(f"\n{'LAYOUT CHECK FAILED' if bad else 'LAYOUT CHECK PASSED'}: {len(bad)} finding(s), "
                  f"{len(ok)} allowlisted, {sum(len(p) for p in pages_all.values())} pages, {seconds:.0f}s")
     return "\n".join(lines)
@@ -1048,6 +1246,8 @@ def main(argv=None):
     ap.add_argument("--json", metavar="FILE", help="write the findings as JSON (- for stdout)")
     ap.add_argument("--root", default=ROOT, help="the checkout whose make.py and service.py to run")
     ap.add_argument("--quiet", action="store_true", help="no per-page progress")
+    ap.add_argument("--no-script-off", action="store_true",
+                    help="skip the script-off pass (a quick local run; the release check runs it)")
     a = ap.parse_args(argv)
     widths, variants = a.width or list(WIDTHS), a.demo or list(DEFAULT_DEMOS)
     only = [p if p.startswith("/") else "/" + p for p in a.only] if a.only else None
@@ -1060,7 +1260,8 @@ def main(argv=None):
             demo = Demo(variant, os.path.abspath(a.root))
             try:
                 pick = only or (None if a.crawl else DEMO_PAGES.get(variant))
-                fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log)
+                fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log,
+                                              script_off=not a.no_script_off)
             finally:
                 demo.close()
             findings += fs
@@ -1069,9 +1270,11 @@ def main(argv=None):
         chrome.close()
     for f in findings:
         f["allowed"] = allowed(f)
-    text = report(findings, skipped_all, pages_all, time.time() - t0)
+    text = report(findings, skipped_all, pages_all, time.time() - t0,
+                  None if a.no_script_off else script_off_width(widths))
     if a.json:
         data = json.dumps({"findings": findings, "pages": pages_all,
+                           "script_off_width": None if a.no_script_off else script_off_width(widths),
                            "skipped": {k: dict(v) for k, v in skipped_all.items()}}, indent=1)
         if a.json == "-":
             print(data)
