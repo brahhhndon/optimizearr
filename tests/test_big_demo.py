@@ -657,7 +657,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))
         # one of the 18 was replaced by a newer import since the scan: said apart, never in the count (P0, A8)
-        self.assertIn("Looping titles: replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
+        self.assertIn("Replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
                       area("loops"))
         t = area("mislabeled-remux")
         self.assertIn("Encodes the arr holds as Remux (2)", t)

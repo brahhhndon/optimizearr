@@ -1458,7 +1458,7 @@ def upgrade_title_rows(rep, q, now=None):
 
 def upgrade_title_acts(r, libs, back="/upgrades#titles"):
     """a downgraded movie's Interactive Search in the Imports table (the existing safe command); an episode's buttons
-    need the episode id, which only the Looping titles rows carry"""
+    need the episode id, which only the Replaced with worse rows carry"""
     n = r.get("instance")
     if n not in (libs or {}) or (libs[n] or {}).get("app") != "radarr" or _int(r.get("item")) <= 0:
         return ""
@@ -1759,7 +1759,7 @@ PAGE_GLOSS = {
                ("mover", "mover-and-parity"), ("config check", "config-check"), ("Findings", "findings"),
                ("held", "held")),
     "To fix": (("problems", "problems"), ("buttons", "buttons"), ("hide", "hide"),
-               ("skip in upgrade search", "skip-in-upgrade-search"), ("looping titles", "looping-titles"),
+               ("skip in upgrade search", "skip-in-upgrade-search"), ("replaced with worse, or back and forth", "replaced-with-worse"),
                ("mis-scored file", "mis-scored-file")),
     "Queue": (("strike", "strike"), ("cross-seed", "cross-seed"), ("private trackers", "private-trackers"),
               ("delay profile", "delay-profile"), ("blocklist", "blocklist"), ("Remove Failed", "remove-failed")),

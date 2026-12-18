@@ -262,7 +262,7 @@ class Rows(C.ServiceBase):
         self.assertEqual("/upgrades?lib=radarr&q=Film%20L#needs", r["link"])
         h = S.fix_steps_html(r["steps"])
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Settings → Libraries</a>", h)  # no Keep there
-        self.assertIn("Looping titles", S.FIX_AREAS["loops"])
+        self.assertEqual(S.LOOPS_NAME, S.FIX_AREAS["loops"])
         href = S.fix_row_href(r)
         self.assertTrue(href.startswith("/fix?area=loops&q=Film%20L%20%282010%29&lib=radarr#r-fix-loops-"), href)
         self.assertIn("<a href='/upgrades?lib=radarr&amp;q=Film%20L#needs'>See the grabs</a>", h)

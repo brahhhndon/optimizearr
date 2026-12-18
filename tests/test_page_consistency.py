@@ -126,13 +126,17 @@ class FindOnce(C.ServiceBase):
 class Words(unittest.TestCase):
     def test_one_name_per_thing(self):
         terms = [t for t, _ in S.GLOSSARY]
-        for t in ("Skip in upgrade search", "Release-group rank", "Looping titles", "Keep this copy and Hold out (Leaving Soon)",
+        for t in ("Skip in upgrade search", "Release-group rank", S.LOOPS_NAME, "Keep this copy and Hold out (Leaving Soon)",
                   "x265 share", "Overnight", "Interactive Search", "Delay profile", "Remove Failed",
                   "Staged changes"):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
         self.assertNotIn("Tier ladder", SRC)
-        self.assertTrue(S.FIX_AREAS["loops"].startswith("Looping titles"))
+        # E29: one name for this idea on To fix, Status, Upgrades and Help
+        self.assertEqual(S.FIX_AREAS["loops"], S.LOOPS_NAME)
+        self.assertEqual(S.UPGRADE_LOOP_HEAD, S.LOOPS_NAME)
+        self.assertEqual(S.ALERT_FIX["upgrade loops"][0], S.LOOPS_NAME)
+        self.assertNotIn("Looping titles", SRC)
         for page_words in S.PAGE_GLOSS.values():
             for _, gid in page_words:
                 self.assertIn(gid, S.GLOSSARY_IDS)

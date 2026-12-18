@@ -142,10 +142,6 @@ A label Optimizearr gives a file in place of a release group, so the file scores
 
 One Radarr or Sonarr app, for example radarr or radarr-4k.
 
-## Looping titles
-
-Titles the arr replaced again and again, or replaced with a lower-scoring copy: two formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a search and Skip in upgrade search, and their chain of grabs is on Upgrades.
-
 ## Lossless audio
 
 TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless variant keeps them; the default ranks prefer smaller files.
@@ -233,6 +229,10 @@ An arr setting (Settings → Download Clients) that deletes a failed download's 
 ## Remux
 
 A copy of a disc's video and audio put into a new file without re-encoding: the full quality of the disc and a very large file. Compare an encode, which is re-compressed to be smaller.
+
+## Replaced with worse, or back and forth
+
+Titles the arr replaced with a lower-scoring copy, or swapped back and forth again and again: two formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a search and Skip in upgrade search, and their chain of grabs is on Upgrades. Not the same as Grab loops on Queue: a download grabbed again and again that never imports.
 
 ## Report only
 

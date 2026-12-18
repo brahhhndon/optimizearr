@@ -266,7 +266,7 @@ A few things work the same on every page:
   **Review N problems →** opens To fix's Problems tab, with *See the N to decide →* beside it. Each To decide line under
   Suggestions and Storage ideas, and its *N more*, links to its rows on To fix. On a phone a To fix row's **Hide**
   buttons sit in its More menu.
-- **Problems** are listed most important first (downloads waiting, files that won't play, looping titles, mis-scored
+- **Problems** are listed most important first (downloads waiting, files that won't play, replaced with worse or back and forth, mis-scored
   files, then the rest); when one check holds more than half of them the heading says so (*507 of these come from one
   check: Files that look broken*). A check whose last result an older version made is listed apart, gray, under
   **From before the update** with **Check again**, and is not counted until it runs again with this version's rules
@@ -330,14 +330,14 @@ that carries the label, such as *[Bluray-2160p]*, keeps it until the file is ren
 run…** on Activity log → Undo puts the labels back), encodes the
 arr holds as Remux (**Fix the label…** on a row, or **Fix the ticked labels…**, on a library that allows it; Undo is
 on Activity log → Undo; `repair-quality` does the same from a terminal, see [commands.md](commands.md)), release groups
-stored wrong, undersized encodes, looping titles, new groups, TRaSH and Dictionarry differences, and titles that never
+stored wrong, undersized encodes, titles replaced with worse or going back and forth, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
 
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
-  language), and looping titles the upgrade search is resting.
+  language), and titles replaced with worse or going back and forth that the upgrade search is resting.
 - **Arr settings changed** (Suggestions): each change arr-settings found, in plain words: what changed in the arr's
   own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters, who
   likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
@@ -476,8 +476,8 @@ find anything.
   on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows
   name their titles (up to three, else the first two and *+N more*); a row with no Rename… (its names already carry
   the group and codec) says what helps instead. **Encodes the arr holds as Remux** says in plain words that they are
-  safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Looping titles: replaced with
-  worse, or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
+  safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back
+  and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
   Review one by one and the title page. Each row is laid out as the card on Upgrades (below): a one-line verdict, a
   *Was* / *Now* pair and one **Explain**, with Interactive Search filled. A title whose "worse" copy only beat a
   legacy import label says *Probably fine*, with no filled button. The title page's *Open on To fix →* lands on the

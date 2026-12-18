@@ -843,8 +843,8 @@ def rule_switch_confirm_text(sw, want, cfg):
                     keeps="Read-only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: the arr replaces each file "
                           "only when a better copy is imported.",
-                    risk="The new copy is picked by rank: it can be the same release again (Looping titles shows "
-                         "that) or, for a title with no subtitle, another copy without one.",
+                    risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
+                         "and forth shows that) or, for a title with no subtitle, another copy without one.",
                     undo="turn it off here at any time; each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":

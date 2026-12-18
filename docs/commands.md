@@ -69,7 +69,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `sweep` | The upgrade search | Sends searches | Upgrades → Upgrade search |
 | `search-report` | Lanes, skipped titles, give-ups, rejections | Reads | Tasks and logs: Search report |
 | `why-not --title NAME` | Why one title hasn't upgraded | Reads | Upgrades → Upgrade search → Why hasn't this title upgraded? |
-| `upgrade-report` | What upgraded, what went down, looping titles | Reads | Tasks and logs: Upgrade report |
+| `upgrade-report` | What upgraded, what went down, titles replaced with worse or going back and forth | Reads | Tasks and logs: Upgrade report |
 | `load-report` | Each library's RSS load on the indexers | Reads | Indexers → RSS load per library |
 | `scorecard` | Indexer and release-group scorecard | Reads | Tasks and logs: Indexer scorecard |
 | `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |

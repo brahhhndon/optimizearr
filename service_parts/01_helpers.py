@@ -1981,6 +1981,9 @@ def tree_size(path):
 # ================================================================= the "To fix" hub
 # one list of everything that needs the owner, from every report. Each item: id (stable across runs), area,
 # library, what, detail, fix (what to do), cmd (an arrtool command to paste, never run here), link.
+# E29: the one name for titles replaced with worse or swapped back and forth (To fix, Status, Upgrades, Help). Queue's
+# Grab loops are another thing: a download grabbed again and again that never imports
+LOOPS_NAME = "Replaced with worse, or back and forth"
 FIX_AREAS = collections.OrderedDict([
     ("problem", "Broken now"), ("queue", "Downloads waiting for you"), ("drift", "Edits in the arrs"),
     ("health", "Arr health errors and dangers"), ("misscored", "Mis-scored files"),
@@ -1988,7 +1991,7 @@ FIX_AREAS = collections.OrderedDict([
     ("import", "Files that look broken (import check)"), ("language", "Audio language"), ("hdr", "4K HDR"),
     ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
-    ("loops", "Looping titles: replaced with worse, or back and forth"), ("newgroups", "New release groups to place"),
+    ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing found"),
     ("lqcand", "Groups that keep sending fakes"),

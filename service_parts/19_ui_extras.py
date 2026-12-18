@@ -166,7 +166,7 @@ JOB_WORDS = {
     "queue-clean": "Reads only unless you tick the box below. Checks the arrs' download queues for stuck, fake or "
                    "failed downloads and lists them on [[queue|Queue]]; ticked, it removes them.",
     "upgrade-report": "Reads only. Lists what was upgraded in the last 30 days and the titles that keep being replaced "
-                      "with worse copies or swapped back and forth, under [[fix:loops|To fix → Looping titles]].",
+                      "with worse copies or swapped back and forth, under [[fix:loops|To fix → Replaced with worse, or back and forth]].",
     "import-check": "Reads only. Checks the media info each arr stored for every file and flags ones that look "
                     "broken: no runtime, cut short, no audio track, far too small for its resolution, a picture "
                     "size that doesn't match its label, or audio in an unexpected language. They are listed under "

@@ -569,7 +569,7 @@ class Confirm(unittest.TestCase):
         self.assertIn("The same release can come back", h)
         self.assertIn("Made.Up.Dub.FRENCH.x265-MadeUpGrp", h)
         self.assertIn("href='/fix?area=loop'", h)
-        self.assertIn("Looping titles", h)
+        self.assertIn("Replaced with worse, or back and forth", h)
         h = S.render_realow_confirm(self.p(rows=[dict(self.ROW, grab="X", grab_blocked=True)]))
         self.assertNotIn("The same release can come back", h)
         self.assertIn("blocklisted", h)
@@ -658,7 +658,7 @@ class Http(G.Page):
         self.assertEqual(self.argv(1), ["relabel-real", "--page", f"--max={S.REALLOW_MAX}", f"--file={self.SPEC}",
                                         "--apply", "--understood"])
         msg = list(self.svc.flash.values())[-1]
-        self.assertIn("Looping titles", msg)
+        self.assertIn("Replaced with worse, or back and forth", msg)
         self.assertIn("Undo this run…", msg)
         # cross-origin: refused before anything runs
         code, _, _ = self.req("POST", S.REALLOW_POST, dict(ck, Accept="text/html", Origin="http://evil.example"),
