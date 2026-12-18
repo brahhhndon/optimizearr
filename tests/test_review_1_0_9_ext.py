@@ -167,7 +167,9 @@ class StickyBar(unittest.TestCase):
                      "section:not(:has(input.bsel:checked)) form.bulk.stick>span.caps{display:none}"):
             self.assertEqual(css_context(rule), ["@media (max-width:760px)"], rule)
         self.assertEqual(css_context("form.bulk.stick{position:sticky;bottom:0;"), [])
-        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        # the one other: with script, unticked, on every width (1.1.0 review A2); script off keeps the rules above
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)
+        self.assertEqual(S.CSS.count("html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static"), 1)
         self.assertEqual(S.CSS.count("span.caps{display:none}"), 1)
 
     def test_its_tables_get_their_own_sideways_scroller(self):

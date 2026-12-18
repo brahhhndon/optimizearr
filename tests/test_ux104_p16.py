@@ -479,7 +479,7 @@ class ReviewFixes(unittest.TestCase):
                                 "snoozed": [{"key": "radarr:2:", "lane": "missing", "next": 9999999999}]})
         for bad in ("<th>lane</th>", "<th>what</th><th>searched", "Cutoff lane"):
             self.assertNotIn(bad, page)
-        self.assertIn("<th>kind</th><th>what it looks for</th><th>searched in 24 h</th>", page)
+        self.assertIn("<th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>", page)
         self.assertNotIn("<th>search</th>", SRC[SRC.index("def why_not_card"):SRC.index("def why_not_card") + 6000])
 
     def test_small_words(self):

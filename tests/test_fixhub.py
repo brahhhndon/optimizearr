@@ -152,7 +152,7 @@ class Hub(C.ServiceBase):
                           dict(hdr, Origin=f"http://{host}"))
             self.assertEqual(code, 400)
             code, body = req("GET", "/")
-            self.assertRegex(body, rb"<li class='?(bad|dec|dec prob)'?><span class=tdw>(<b>|<span class=dhd>)?<a href='/fix\?area=")   # Status' list names the area
+            self.assertRegex(body, rb"<li class='?(bad|dec|dec prob(?: w\d)*)'?><span class=tdw>(<b>|<span class=dhd>)?<a href='/fix\?area=")   # Status' list names the area
         finally:
             srv.shutdown()
             srv.server_close()

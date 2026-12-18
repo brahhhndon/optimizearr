@@ -151,7 +151,7 @@ class ProblemsAndDecide(unittest.TestCase):
         h = self.lists()
         self.assertIn("<li class='th prob'>Problems", h)
         self.assertNotIn("<li class='th bad'>Problems", h)
-        self.assertRegex(h, r"<li class='dec prob'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
+        self.assertRegex(h, r"<li class='dec prob(?: w\d)*'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
         self.assertIn("ol.todo>li.prob{border-left-color:var(--violet)}", S.CSS)
         self.assertIn("ol.todo>li.th.prob{color:var(--violet)}", S.CSS)
 

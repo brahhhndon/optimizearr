@@ -152,6 +152,19 @@ to an arr or a client, and nothing turns itself on.
   counts both first: "N files score Large but are under 2 GB/h; N listed files are over the HQ rate above the
   Large size".
 
+**Polish**
+- Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
+- Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
+  24 h" differs, a line under it says why.
+- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The last
+  row of Problems fills its width.
+- To fix: a row's rank picker no longer covers the row's text. The sticky Hide selected bar has an edge. With script
+  it waits at the end of its list until a row is ticked.
+- To fix on a wide screen folds the filter, sort and Check all again behind "Filter, sort and checks", as on a phone.
+- Run now, Check again and Wanted's Check again look like buttons.
+- Phone: the Status card is left-aligned, with Hide beside Next step. Row tick boxes, the Storage pager, the drag grip
+  and Run now are at least 40 px to tap.
+
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
   so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.
