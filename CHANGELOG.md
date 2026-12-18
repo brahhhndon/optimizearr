@@ -17,6 +17,20 @@ minor, and 2.0.0 is kept for a major update.
 - Each night a copy is made with SQLite's backup function in `state/db-backups/` (the newest 3 are kept), so a file
   backup of `/config` always holds a consistent copy.
 
+**Quicker pages with script on (everything still works with it off)**
+- Typing in a list's filter box hides the rows that don't match at once. Enter still asks the server.
+- A column heading's sort link reorders a fully loaded table in place, and the address keeps the server's sort.
+- A list's selects (Library, Show, Order) open the chosen view at once.
+- A pressed button says "Working…", and a second press of the same form is ignored for a few seconds.
+- The bulk bar counts what is ticked ("3 selected · 12.4 GB · cap 10"), ticks a run of rows with Shift-click,
+  stops at the bar's cap, and pauses a button whose own cap is lower. The server checks every cap again.
+- Settings and the setup wizard ask before you leave with a change you haven't saved.
+- Esc and a click outside close a row's More menu, the phone menu and About this page.
+- A closed result message stays closed after a reload.
+- Copy buttons beside the commands to paste and the full paths.
+- A Full width switch in the header (the Settings → General choice, a cookie for this browser).
+- Add a notification target sends only the fields of the type you picked.
+
 ## Version 1.0.10 (2026-12-17)
 
 Easier-to-read pages on servers with many libraries, two fixes for names the page had defined twice, and one new

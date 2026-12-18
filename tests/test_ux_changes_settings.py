@@ -278,7 +278,8 @@ class NotificationsTab(unittest.TestCase):
     def test_where_alerts_go_first_short_labels_and_one_line_when_empty(self):
         html = S.render_config_tab("notifications", {"notify": {}}, True)
         self.assertLess(html.index("<h2>Notification targets</h2>"), html.index("<h2>When and how</h2>"))
-        self.assertIn("<label class=f-token>Name for its token <input name=token_env", html)      # 1.0.6 R3: in Advanced
+        self.assertIn("<label class=f-token data-types='ntfy gotify pushover telegram'>Name for its token <input "
+                      "name=token_env", html)      # 1.0.6 R3: in Advanced
         self.assertIn("No notifications sent yet.", html)
         self.assertIn("<h2>Muted alerts</h2>", html)           # 5.F7: shown with an empty log too
 
