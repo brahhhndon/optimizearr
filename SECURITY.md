@@ -35,8 +35,16 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   from one address never locks anyone else out. Passwords are hashed with PBKDF2-SHA256 at 600,000 rounds (older
   hashes are moved to that at the next login).
 - At most 64 requests are handled at once, and a client gets 20 seconds to send its request headers.
-- It has no JavaScript. The Content-Security-Policy starts with `default-src 'none'` and allows no script source.
-  Styles come from one stylesheet on the page's own origin (`style-src 'self'`, cached by its hash) and inline
+- Every page works fully without JavaScript. From 1.1.0 most pages also load the page's own script, which only
+  makes them quicker to use. It is first-party: a few modules under `ui/js`, served from the page's own address, with
+  Preact and htm vendored there and pinned by hash. Nothing comes from a CDN, and the image has no Node.
+- Two Content-Security-Policies, both starting with `default-src 'none'`:
+  - A page that loads the script gets `script-src 'self'` and `connect-src 'self'`, with no `unsafe-inline`, no
+    `unsafe-eval`, no nonce and no host. No inline script, no `on…=` attribute and no `eval` can run. Trusted Types
+    are required, with no policy, so where the browser enforces them script can't turn a string into HTML.
+  - Every other page allows no script at all: every confirm page, the login, the setup code, a secret shown once
+    (the viewer token, a webhook URL), and any page with a password or key box.
+- Styles come from one stylesheet on the page's own origin (`style-src 'self'`, cached by its hash) and inline
   `style` attributes; pages are gzipped when the browser asks for it.
 - After a login the page goes back to the page that asked for it only when that is a plain path of its own (no
   scheme, no host, no `//`, no backslash).
@@ -56,6 +64,12 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
+- Page script may POST only to a short fixed list, `JS_POSTS` in service.py. In 1.1.0 that is only the page-width
+  cookie. None of them writes to an app, a download client, a file or the config.
+- Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser
+  says isn't a navigation (`Sec-Fetch-Mode` other than `navigate`), gets a 403 on any other route.
+- Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route,
+  over plain HTTP too. Every write that needs a confirm stays a form you press.
 
 **Writes:**
 - Every write is a fixed shape with its own gate in code. They are listed in

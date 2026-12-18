@@ -26,6 +26,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
   is gone and the journal is over 60 days old. If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
+- **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
+  `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
 
 ## Formats and profiles: plan → apply → verify
 
@@ -2064,6 +2066,24 @@ starting app said it, and the arr may have applied the write.
   HTTP, curl, an older browser) and a press that passes are never read ahead and behave exactly as before. Import's
   **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn
   it from `"enforce"` back to `"report"` to get a request through, and never widen what passes.
+- **Page script and `JS_POSTS` (1.1.0).** Pages may load first-party script from `ui/js` (CONTRIBUTING.md, "Page
+  script"). Two fixed CSPs in service.py: `CSP_SCRIPT` (`script-src 'self'`, `connect-src 'self'`, `object-src
+  'none'`, Trusted Types `'none'`; no `unsafe-inline`, `unsafe-eval`, nonce or host) only on a page whose head has
+  the page script's tag, and `CSP` (no script source) on everything else. A confirm page, the login, the setup code,
+  a secret shown once and any page with a `confirmed`, `understood`, setup-code or password field load no script
+  (`page_script`, `NO_SCRIPT_RX`).
+  - `JS_POSTS` (a frozenset in service.py, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
+    may call. In 1.1.0 it holds `/ui/width` (the page-width cookie) alone. A test checks it never meets Apply,
+    `/act`, a delete, quarantine, queue removal, a Settings or config save, an import, a writer switch, a danger
+    confirm, `/login` or `/logout`.
+  - `_script_gate` in `_post`, right after the route check: a request `script_sent` says script sent (the
+    `X-Optimizearr-Fetch` header, or `Sec-Fetch-Mode` other than `navigate`) gets a 403 on any route outside
+    `JS_POSTS`, and on a `JS_POSTS` route unless it carries `X-Optimizearr-Fetch: 1`. This holds in every
+    `fetch_metadata_gate` mode: no form a person submits is ever anything but a navigation.
+  - `_press_gate` refuses a script-sent request whose form carries `confirmed=1` or `understood=1` (403, every mode,
+    plain HTTP included, `JS_POSTS` routes included): script never confirms.
+  - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS`; never
+    relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **One-shot confirms from non-browser clients.** These POSTs answer a client that doesn't ask for HTML ("add
   confirmed=1 to …") instead of showing the confirm page, so a logged-in script (session cookie and the page's own
   `Origin`; never a bearer token) can send `confirmed=1` in one step. Each keeps its own checks either way: the model
