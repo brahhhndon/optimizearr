@@ -1,0 +1,1556 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= removals: blocklist review and regret (read-only)
+def journal_at_utc(s):
+    """a journal line's "at" as a naive UTC datetime, or None. Journals write the machine's local time without an
+    offset (Journal.write: now()); an arr's dates are UTC ("...Z"), so compare the two only after this"""
+    if not s:
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.astimezone()                   # a naive stamp is this machine's local time
+    return d.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def queue_clean_removals(model):
+    """every queue-clean removal in the journals: [{at, instance, title, release, category, detail, indexer, score,
+    tier, movieId, seriesId, added, protocol}]. at is the journal's local time; journal_at_utc reads it as UTC"""
+    d = state_path(model, "journals")
+    out = []
+    try:
+        names = sorted(f for f in os.listdir(d) if f.startswith("queue-clean-") and f.endswith(".jsonl"))
+    except OSError:
+        return out
+    for f in names:
+        with open(os.path.join(d, f), errors="replace") as fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                o = e.get("old") if isinstance(e.get("old"), dict) else None
+                # a removal is an "ok" line (older journals wrote one line, no phase); an attempt with no
+                # outcome, or an error, is not one
+                if e.get("method") != "DELETE" or not o or e.get("phase") not in (None, "ok"):
+                    continue
+                out.append({"at": e.get("at"), "instance": e.get("instance"),
+                            **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
+                                                     "tier", "movieId", "seriesId", "added", "protocol",
+                                                     "downloadId")}})
+    return out
+
+
+def read_blocklist(cli, page_size=1000, max_pages=20):
+    out = []
+    for page_no in range(1, max_pages + 1):
+        b = cli.get(f"/blocklist?page={page_no}&pageSize={page_size}&sortKey=date&sortDirection=descending") or {}
+        recs = b.get("records") or []
+        out += recs
+        if len(recs) < page_size or len(out) >= (b.get("totalRecords") or 0):
+            break
+    return out
+
+
+def cmd_blocklist_report(model, args):
+    """the arrs' blocklists joined with queue-clean's own reasons: by reason, by indexer (flagging ones no longer
+    configured), and good-tier releases blocked only for stalling. Unblocking is the owner's call, in the arr."""
+    banner(model, "blocklist-report")
+    clients = connect(model, args.only)
+    mine = {(r["instance"], r.get("release")): r for r in queue_clean_removals(model)}
+    ranks = sorted(t["rank"] for t in (model.d.get("x265_tiers") or {}).values()) or [0]
+    mid = ranks[len(ranks) // 2]                   # the upper half of the ladder counts as "good"
+    out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
+    total = 0
+    for n, (cli, app, ver) in clients.items():
+        try:
+            bl = read_blocklist(cli)
+        except Exception as e:
+            print(f"\n===== {n}: blocklist not read ({str(e)[:100]})")
+            continue
+        names = {ix.get("name") for ix in _safe_get(cli, "/indexer", []) or []}
+        by_reason, by_ix, gone, stalled_good = collections.Counter(), collections.Counter(), collections.Counter(), []
+        for b in bl:
+            src = b.get("sourceTitle") or ""
+            j = mine.get((n, src))
+            reason = f"queue-clean: {j['category']}" if j else (b.get("message") or "?")[:60]
+            by_reason[reason] += 1
+            ix = b.get("indexer") or "?"
+            by_ix[ix] += 1
+            if ix != "?" and names and ix not in names:
+                gone[ix] += 1
+            g = _parse_ctx(src).get("group")
+            tr = tier_rank_of_group(model, g) if g else None
+            if j and j.get("category") == "stalled" and tr and tr[1] >= mid:
+                stalled_good.append({"release": src, "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
+                                     "item": b.get("movieId") if app == "radarr" else b.get("seriesId"),
+                                     "title": ((b.get("movie") or b.get("series") or {}).get("title")),
+                                     "protocol": b.get("protocol"), "message": (b.get("message") or "")[:200]})
+        total += len(bl)
+        out["instances"][n] = {"count": len(bl), "by_reason": by_reason.most_common(), "by_indexer": by_ix.most_common(),
+                               "indexer_gone": dict(gone), "stalled_good_tier": stalled_good[:100]}
+        print(f"\n===== {n}: {len(bl)} blocklisted")
+        for r, k in by_reason.most_common(6):
+            print(f"  {k:5} {r}")
+        for ix, k in gone.items():
+            print(f"  {k:5} from {ix}, which is no longer an indexer here")
+        for x in stalled_good[:10]:
+            print(f"  STALLED, GOOD TIER ({x['tier']}): {x['release'][:90]}")
+    write_json_atomic(state_path(model, "blocklist-report.json"), out)
+    print(f"\nBLOCKLIST REPORT: {total} entries on {len(out['instances'])} libraries; "
+          f"{sum(len(v['stalled_good_tier']) for v in out['instances'].values())} good-tier stall(s)")
+    return 0
+
+
+def cmd_removal_regret(model, args):
+    """each queue-clean removal paired with what that title imported afterwards: a regret is a removed release that
+    scored higher than the one that finally came in. Also time from grab to removal per indexer."""
+    banner(model, "removal-regret")
+    clients = connect(model, args.only)
+    rem = queue_clean_removals(model)
+    out = {"at": now().isoformat(timespec="seconds"), "removals": len(rem), "instances": {}}
+    regrets = 0
+    for n, (cli, app, ver) in clients.items():
+        mine = [r for r in rem if r["instance"] == n]
+        if not mine:
+            continue
+        ats = {id(r): journal_at_utc(r.get("at")) for r in mine}       # local journal time -> UTC, as the arr's
+        known = [t for t in ats.values() if t]
+        first = min(known).strftime("%Y-%m-%dT%H:%M:%S") if known else ""
+        inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true"
+        try:
+            imps = history_since(cli, first + "Z", ["downloadFolderImported"], inc)
+        except Exception as e:
+            print(f"\n===== {n}: history not read ({str(e)[:100]})")
+            continue
+        key = "movieId" if app == "radarr" else "seriesId"
+        by_item = collections.defaultdict(list)
+        for h in imps:
+            by_item[h.get(key)].append(h)
+        rows, ttr = [], collections.defaultdict(list)
+        for r in mine:
+            at = ats[id(r)]
+            later = sorted((h for h in by_item.get(r.get(key)) or []
+                            if at and _utc(h.get("date")) and _utc(h.get("date")) > at),
+                           key=lambda h: h.get("date") or "")
+            fin = later[-1] if later else None
+            fs = None
+            if fin:
+                try:
+                    fs = int((fin.get("data") or {}).get("customFormatScore"))
+                except (TypeError, ValueError):
+                    fs = None
+            regret = isinstance(r.get("score"), (int, float)) and fs is not None and r["score"] > fs
+            regrets += bool(regret)
+            rows.append(dict(r, final=fin.get("sourceTitle") if fin else None, final_score=fs, regret=regret))
+            a, b = _utc(r.get("added")), at
+            if a and b:
+                ttr[r.get("indexer") or "?"].append((b - a).total_seconds() / 3600)
+        med = {ix: round(sorted(v)[len(v) // 2], 1) for ix, v in ttr.items()}
+        out["instances"][n] = {"rows": rows[-300:], "regrets": sum(1 for x in rows if x["regret"]),
+                               "hours_to_removal_median": med}
+        print(f"\n===== {n}: {len(rows)} removal(s), {out['instances'][n]['regrets']} regret(s)")
+        for x in [x for x in rows if x["regret"]][:15]:
+            print(f"  REGRET {x['title']}: removed {x.get('score')} [{x['category']}] {str(x['release'])[:60]} -> "
+                  f"got {x['final_score']} {str(x['final'])[:60]}")
+        for ix, h in sorted(med.items()):
+            print(f"  {ix}: median {h} h from grab to removal")
+    write_json_atomic(state_path(model, "removal-regret.json"), out)
+    print(f"\nREMOVAL REGRET: {regrets} of {len(rem)} removal(s) scored above what came in later")
+    return 0
+
+
+# ================================================================= torrent folders: orphans, bait, hardlinks (read-only)
+def _map_path(p, path_map):
+    """a qBittorrent path -> this machine's path through qbit.path_map (longest prefix first), or None"""
+    p = str(p or "")
+    for src in sorted(path_map, key=len, reverse=True):
+        s = src.rstrip("/")
+        if p == s or p.startswith(s + "/"):
+            return path_map[src].rstrip("/") + p[len(s):]
+    return None
+
+
+def _largest_file(path, limit=2000):
+    if os.path.isfile(path):
+        return path
+    best, size, k = None, -1, 0
+    for d, _, files in os.walk(path):
+        for f in files:
+            k += 1
+            if k > limit:
+                return best
+            fp = os.path.join(d, f)
+            try:
+                s = os.path.getsize(fp)
+            except OSError:
+                continue
+            if s > size:
+                best, size = fp, s
+    return best
+
+
+def _stat_or_none(path):
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
+def _size_or_0(path):
+    st = _stat_or_none(path)
+    return st.st_size if st else 0
+
+
+def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0.5, check_links=True, now_ts=None):
+    """-> report dict. Reads the file system only; never deletes, moves or renames."""
+    now_ts = now_ts or time.time()
+    rep = {"orphans": [], "bait": [], "not_linked": [], "roots": [], "stopped": None}
+    dcs = snap.get("arr_clients") or {}
+    cats = {d["category"] for d in dcs.values() if d.get("category")}
+    owned, save_dirs = set(), set()
+    for _h, t in torrent_rows_all(snap):     # every client's copy of a torrent in several clients owns its files
+        for p in (t.get("content_path"), (t.get("save_path") or "").rstrip("/") + "/" + str(t.get("name") or "")):
+            lp = _map_path(p, path_map)
+            if lp:
+                owned.add(os.path.normpath(lp))
+                owned.add(os.path.normpath(lp) + ".!qB")
+        if t.get("category") in cats:
+            lp = _map_path(t.get("save_path"), path_map)
+            if lp:
+                save_dirs.add(os.path.normpath(lp))
+    roots = [os.path.normpath(r) for r in (roots or sorted(save_dirs))]
+    # never the Usenet folders, however they are capitalized ("/Usenet/")
+    roots = [r for r in roots if "/usenet/" not in (r + "/").lower() and os.path.isdir(r)]
+    rep["roots"] = roots
+    hashes = set(snap["torrents"])
+    entries = 0
+    for root in roots:
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for nm in names:
+            p = os.path.join(root, nm)
+            if p in roots or nm.startswith("_orphans") or nm in QUARANTINE_DIRS:
+                continue                    # the quarantine's own folder is never an orphan to quarantine again
+            entries += 1
+            if p in owned or (nm.startswith(".") and nm.endswith(".parts") and nm[1:-6].lower() in hashes):
+                continue
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            age = (now_ts - st.st_mtime) / 86400
+            if age < min_age_days:
+                continue
+            # files come and go while qBittorrent works (a .!qB renamed on completion): a file gone mid-walk is
+            # skipped, not a crash
+            lf = _largest_file(p)
+            links = _stat_or_none(lf).st_nlink if lf and _stat_or_none(lf) else 1
+            size = _size_or_0(p) if os.path.isfile(p) else sum(
+                _size_or_0(os.path.join(d, f)) for d, _, fs in os.walk(p) for f in fs)
+            rep["orphans"].append({"path": p, "gb": round(size / 1e9, 2), "age_days": round(age), "hardlinked": links > 1,
+                                   "file": os.path.isfile(p) and not os.path.islink(p)})
+    if entries and len(rep["orphans"]) / entries > max_orphan_share:
+        rep["stopped"] = (f"{len(rep['orphans'])} of {entries} entries look orphaned: qbit.path_map is probably wrong. "
+                          "Nothing reported.")
+        rep["orphans"] = []
+    for root in roots:
+        for d, dirs, files in os.walk(root):
+            if "/usenet/" in (d + "/").lower():
+                dirs[:] = []
+                continue
+            dirs[:] = [x for x in dirs if x not in QUARANTINE_DIRS]
+            for f in files:
+                if _dangerous_name(f):
+                    fp = os.path.join(d, f)
+                    rep["bait"].append({"path": fp, "mb": round(_size_or_0(fp) / 1e6, 1)})
+    if check_links:
+        for t in snap["torrents"].values():
+            if t.get("category") not in cats or (t.get("progress") or 0) < 1:
+                continue
+            lp = _map_path(t.get("content_path"), path_map)
+            lf = _largest_file(lp) if lp and os.path.exists(lp) else None
+            st = _stat_or_none(lf) if lf else None
+            if not st:
+                continue
+            if st.st_nlink == 1:
+                rep["not_linked"].append({"name": t.get("name"), "category": t.get("category"),
+                                          "gb": round(st.st_size / 1e9, 2), "ratio": t.get("ratio")})
+    return rep
+
+
+# 1.0.7: folder mappings worked out from what can be read, proposed on the page (never saved for the owner). A torrent
+# client's save paths are matched to the folders this container sees (FOLDER_ROOTS: the template's media share), a
+# media server's library folders to the arrs' root folders, both by their common end ("/data/movies" and
+# "/host/media/torrents/movies" -> "/data = /host/media/torrents")
+FOLDER_DETECT_REPORT = "folder-detect.json"
+FOLDER_ROOTS = ("/host/media",)
+FOLDER_SAMPLES = 60
+
+
+def _pparts(p):
+    return [x for x in str(p or "").split("/") if x and x != "."]
+
+
+def _pjoin(parts):
+    return "/" + "/".join(parts)
+
+
+def _common_tail(a, b):
+    k = 0
+    while k < len(a) and k < len(b) and a[-1 - k] == b[-1 - k]:
+        k += 1
+    return k
+
+
+def _folder_candidates(roots, isdir, listdir, cap=200):
+    """the folders a client's folder may be: each root, its folders and theirs (two levels, at most cap)"""
+    out, todo = [], [(r.rstrip("/") or "/", 0) for r in roots]
+    while todo and len(out) < cap:
+        d, depth = todo.pop(0)
+        try:
+            if not isdir(d):
+                continue
+        except OSError:
+            continue
+        out.append(d)
+        if depth >= 2:
+            continue
+        try:
+            names = sorted(listdir(d))[:120]
+        except OSError:
+            continue
+        todo += [(d.rstrip("/") + "/" + n, depth + 1) for n in names if not n.startswith(".")]
+    return out
+
+
+def propose_path_map(samples, targets=None, roots=FOLDER_ROOTS, isdir=os.path.isdir, listdir=os.listdir,
+                     strong=(), exists=None):
+    """the folder lines that make a client's paths (samples) the other side's: -> OrderedDict(left -> right), the
+    lines most samples agree on. With targets (the other side's folders, e.g. the arrs' root folders) a sample matches
+    a target of the same last folder; else (a torrent client's save paths) a folder under roots where the sample's
+    tail exists (exists: the check, default isdir; a torrent's own file or folder name makes the match sure). The
+    longest common tail wins, always keeping the sample's first folder on the left. strong: (sample,
+    other side) pairs already known (an arr's Remote Path Mapping), counted three times. A left side two rights tie
+    for is left out: nothing is guessed"""
+    votes = collections.defaultdict(collections.Counter)
+
+    def vote(sp, op, w=1):
+        a, b = _pparts(sp), _pparts(op)
+        k = min(_common_tail(a, b), len(a) - 1, len(b) - 1) if len(a) > 1 else 0
+        if len(a) > 1 and k < 1:
+            return
+        if len(a) == 1 and (not b or b[-1] != a[0]):
+            return
+        left, right = _pjoin(a[:len(a) - k]), _pjoin(b[:len(b) - k])
+        if right != "/":
+            votes[left][right] += w
+    for sp, op in strong:
+        vote(sp, op, 3)
+    cands = None if targets is not None else _folder_candidates(roots, isdir, listdir)
+    for sp in list(dict.fromkeys(str(x) for x in samples or [] if x))[:FOLDER_SAMPLES]:
+        a = _pparts(sp)
+        if not a:
+            continue
+        if targets is None and sum(sum(c.values()) for c in votes.values()) >= 12:
+            break                        # enough agree: no more stat calls on a share that may spin disks
+        if targets is not None:
+            hits = [t for t in targets if _pparts(t) and _pparts(t)[-1] == a[-1]]
+            best = max((_common_tail(a, _pparts(t)) for t in hits), default=0)
+            hits = [t for t in hits if _common_tail(a, _pparts(t)) == best]
+            if len(hits) == 1:
+                vote(sp, hits[0])
+            continue
+        for k in range(max(1, len(a) - 1), 0, -1):
+            tail = "/".join(a[-k:])
+            found = []
+            for d in cands:
+                try:
+                    if (exists or isdir)(d.rstrip("/") + "/" + tail):
+                        found.append(d)
+                except OSError:
+                    pass
+            if len(found) == 1:
+                vote(sp, found[0].rstrip("/") + "/" + tail)
+                break
+            if found:
+                break                    # two folders hold it: not guessed
+    out = collections.OrderedDict()
+    for left in sorted(votes, key=len):
+        top = votes[left].most_common(2)
+        if len(top) > 1 and top[0][1] == top[1][1]:
+            continue
+        if any(left == x or left.startswith(x.rstrip("/") + "/") for x in out):
+            continue                     # a shorter line already covers it
+        out[left] = top[0][0]
+    return out
+
+
+def rpm_pairs(clients, samples, storage_map, isdir=os.path.isdir):
+    """(sample, this container's path) for the samples an arr's Remote Path Mapping and the Folders (storage.path_map)
+    turn into a folder this container sees: the arrs' own word for where the client's files are"""
+    rpms = []
+    for _n, (cli, app, _v) in (clients or {}).items():
+        if app not in ("radarr", "sonarr"):
+            continue
+        for m in _safe_get(cli, "/remotepathmapping", []) or []:
+            if isinstance(m, dict) and m.get("remotePath") and m.get("localPath"):
+                rpms.append({str(m["remotePath"]): str(m["localPath"])})
+    out = []
+    for sp in list(dict.fromkeys(samples or []))[:FOLDER_SAMPLES]:
+        arr = next((x for x in (_map_path(sp, r) for r in rpms) if x), sp)
+        here = _map_path(arr, storage_map or {}) if storage_map else arr
+        try:
+            if here and isdir(here):
+                out.append((sp, here))
+        except OSError:
+            pass
+    return out
+
+
+def folder_detect(model, clients, snap):
+    """what folder-detect.json holds for the torrent clients: {id: {"save_paths", "proposal" {left: right},
+    "set": the client's own path_map}}. Reads only: the snapshot already read, the arrs' Remote Path Mappings, and
+    stat/listdir here"""
+    st = model.c.get("storage") if isinstance(model.c.get("storage"), dict) else {}
+    smap = {k: v for k, v in (st.get("path_map") or {}).items() if not str(k).startswith("_")}
+    by, content = collections.defaultdict(list), collections.defaultdict(list)
+    for t in (snap.get("torrents") or {}).values():
+        if isinstance(t, dict) and t.get("save_path") and "/usenet" not in (str(t["save_path"]).lower() + "/"):
+            sp = str(t["save_path"]).rstrip("/") or "/"
+            by[tid(t)].append(sp)
+            if t.get("name") and "/" not in str(t["name"]) and (t.get("progress") or 0) >= 1:
+                content[tid(t)].append(sp.rstrip("/") + "/" + str(t["name"]))
+    out = {}
+    for cid, conf in torrent_block_confs(model):
+        cnt = collections.Counter(by.get(cid) or [])
+        paths = sorted(cnt, key=lambda x: -cnt[x])[:FOLDER_SAMPLES]
+        # a finished torrent's own name is in one folder only, where a category folder ("movies") is in several
+        samples = (content.get(cid) or [])[:FOLDER_SAMPLES] + paths
+        prop = propose_path_map(samples, roots=FOLDER_ROOTS, strong=rpm_pairs(clients, paths, smap),
+                                exists=os.path.exists) \
+            if paths else {}
+        out[cid] = {"save_paths": paths[:12], "proposal": dict(prop),
+                    "set": {k: v for k, v in (conf.get("path_map") or {}).items() if not str(k).startswith("_")}}
+    return out
+
+
+def write_folder_detect(model, clients, snap):
+    try:
+        rep = {"at": now().isoformat(timespec="seconds"), "clients": folder_detect(model, clients, snap)}
+        write_json_atomic(state_path(model, FOLDER_DETECT_REPORT), rep)
+        return rep
+    except Exception as e:                      # noqa: BLE001  a suggestion only: never stops the run
+        print(f"  note: folder suggestions not worked out ({redact(str(e))[:120]})")
+        return None
+
+
+def cmd_torrent_audit(model, args):
+    banner(model, "torrent-audit")
+    pm, roots, clash = {}, [], []
+    for _cid, qc in torrent_block_confs(model):   # every torrent server's path_map: one view of the folders
+        for a, b in (qc.get("path_map") or {}).items():
+            if not a.startswith("_"):
+                if a in pm and pm[a] != b:
+                    clash.append(a)
+                pm[a] = b
+        roots += list(qc.get("torrent_roots") or [])
+    if not pm:
+        print("torrent-audit needs qbit.path_map: {\"<path qBittorrent uses>\": \"<the same folder here>\"}, e.g. "
+              "{\"/data\": \"/mnt/user/data/torrents\"} (or transmission/deluge/rtorrent.path_map). In the "
+              "container, mount that folder read-only.")
+        # 1.0.7: read the clients' save paths anyway (reads only) and work out the folders the page then suggests
+        if torrent_block_confs(model):
+            try:
+                clients = connect(model, args.only)
+            except (Exception, SystemExit):         # noqa: BLE001  the arrs' mappings only sharpen the suggestion
+                clients = {}
+            try:
+                snap = qbit_snapshot(model, clients)
+            except Exception as e:                  # noqa: BLE001
+                snap = {"ok": False, "why": str(e)}
+            if snap.get("torrents"):
+                rep = write_folder_detect(model, clients, snap)
+                for cid, x in ((rep or {}).get("clients") or {}).items():
+                    for a, b in (x.get("proposal") or {}).items():
+                        print(f"  suggested: {cid}.path_map {a} = {b} (from its torrents' save paths; the page's "
+                              "card offers it)")
+        return 2
+    if clash:
+        print(f"STOP: two torrent clients map {sorted(set(clash))} to different folders: give each its own path")
+        return 2
+    clients = connect(model, args.only)
+    snap = qbit_snapshot(model, clients)
+    if not snap["ok"]:
+        print(f"STOP: {snap.get('label') or 'qBittorrent'} not read: {snap['why']}")
+        return 2
+    links = True
+    try:
+        par = [g for g in host_guards(model, dict({"max_cache_pct": 101}, **(model.c.get("sweep") or {})))
+               if g["guard"] == "parity"]
+        if par and par[0]["state"] == "wait":
+            links = False
+            print((f"parity state unknown ({par[0]['detail']})" if str(par[0]["detail"]).startswith("cannot") else
+                   "parity check running") +
+                  ": hardlinks not checked this time (it would spin up every disk)")
+    except Exception:
+        pass
+    write_folder_detect(model, clients, snap)
+    rep = torrent_audit(snap, pm, roots or None, check_links=links)
+    rep.update(torrent_audit_clients(snap, clients, links))
+    if links and "qbit" in (snap.get("clients") or {}):
+        # what the qBittorrent buttons would act on; listed here, sent only from the page
+        rep["qbit_candidates"] = qbit_candidates(snap, clients, qbit_writes_conf(model),
+                                                 lib=qbit_library_guard(model, clients, snap, full=False), model=model)
+    rep["seed_value"] = seed_value(snap)
+    rep["at"] = now().isoformat(timespec="seconds")
+    write_json_atomic(state_path(model, "torrent-audit.json"), rep)
+    if rep["stopped"]:
+        print(f"SAFETY STOP: {rep['stopped']}")
+    for o in rep["orphans"][:60]:
+        print(f"  ORPHAN {o['gb']:7.2f} GB {o['age_days']:4} d{' (hardlinked)' if o['hardlinked'] else ''}  {o['path']}")
+    for b in rep["bait"][:30]:
+        print(f"  BAIT   {b['mb']:7.1f} MB  {b['path']}")
+    for x in rep["not_linked"][:60]:
+        print(f"  NO HARDLINK {x['gb']:6.2f} GB [{x['category']}] {x['name']}")
+    for g in rep["cross_seed"]["groups"][:60]:
+        print(f"  CROSS-SEED ({', '.join(g['how'])}) {' | '.join(g['names'][:4])}")
+    for x in rep["unregistered"][:60]:
+        print(f"  UNREGISTERED [{x['category']}] {x['name']}: {x['message'][:90]}")
+    for x in rep["orphan_torrents"][:60]:
+        print(f"  ORPHAN TORRENT [{x['category']}] {x['name']} ({x['client']}): {x['why']}")
+    for x in rep["untracked"][:60]:
+        print(f"  UNTRACKED [{x['category']}] {x['name']} ({x['client']}): in an arr category, no arr queue or "
+              "history entry")
+    for x in rep["share_limits"]:
+        print(f"  SHARE LIMIT {x['text']}")
+    for note in rep["client_notes"]:
+        print(f"  note: {note}")
+    sv = rep["seed_value"]
+    if sv["finished"]:
+        print(f"  SEED VALUE {sv['finished']} finished torrent(s), {sv['gb']:.0f} GB held, {sv['uploaded_gb']:.0f} GB "
+              f"uploaded; {sv['idle']} idle {SEED_IDLE_DAYS}+ days, {len(sv['low'])} of them uploading under "
+              f"{SEED_LOW_PER_GB_MONTH:g} GB per GB a month")
+        for x in sv["low"][:20]:
+            print(f"    {x['size'] / 1e9:6.1f} GB  {x['per_gb_month']:.3f}/GB/month  idle {x['idle_days']:.0f} d  "
+                  f"{x['tracker'] or '-'}  {x['name']}")
+    qc = rep.get("qbit_candidates") or {}
+    if qc:
+        print("  qBittorrent buttons (the page, after a confirm" + ("" if qc.get("enabled") else
+                                                                   "; off: qbit_writes.enabled") + "): " +
+              ", ".join(f"{len(qc.get(k) or [])} {w}" for k, w in (
+                  ("done_seeding", "done seeding"), ("unregistered", "unregistered"), ("skip_files", "with files to skip"),
+                  ("tag_tracker", "to tag by tracker"), ("obsolete", "obsolete"))))
+    print(f"\nTORRENT AUDIT: {len(rep['orphans'])} orphan(s) "
+          f"({sum(o['gb'] for o in rep['orphans']):.1f} GB), {len(rep['bait'])} bait file(s), "
+          f"{len(rep['not_linked'])} seeding without a hardlink, {len(rep['cross_seed']['groups'])} cross-seed "
+          f"group(s), {len(rep['unregistered'])} unregistered, {len(rep['orphan_torrents'])} orphaned and "
+          f"{len(rep['untracked'])} untracked torrent(s). Nothing was changed.")
+    return 1 if rep["stopped"] or rep["bait"] else 0
+
+
+SEED_IDLE_DAYS = 30            # a finished torrent nobody downloaded from for this long earns its disk space poorly
+SEED_LOW_PER_GB_MONTH = 0.05   # ... and one uploading under this many GB per GB stored per month
+
+
+def seed_value(snap, now_ts=None, limit=100):
+    """report only: what each finished qBittorrent torrent earns for the space it holds. -> {"finished", "gb",
+    "uploaded_gb", "idle": count idle SEED_IDLE_DAYS+, "low": [rows, least earning first]}. Each row: hash, name,
+    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private."""
+    now_ts = now_ts or time.time()
+    out = {"finished": 0, "gb": 0.0, "uploaded_gb": 0.0, "idle": 0, "low": []}
+    rows = []
+    for h, t in (snap.get("torrents") or {}).items():
+        if t.get("client_kind") or (t.get("progress") or 0) < 1:
+            continue
+        size, up = t.get("size") or 0, t.get("uploaded")
+        if not _qb_num(size) or size <= 0 or not _qb_num(up):
+            continue
+        out["finished"] += 1
+        out["gb"] += size / 1e9
+        out["uploaded_gb"] += up / 1e9
+        la = t.get("last_activity") if _qb_num(t.get("last_activity")) and t.get("last_activity") > 0 else None
+        idle = (now_ts - la) / 86400 if la else None
+        done = t.get("completion_on") if _qb_num(t.get("completion_on")) and t.get("completion_on") > 0 else None
+        months = max(1 / 30, (now_ts - done) / 86400 / 30) if done else None
+        per_gb = up / size
+        row = {"hash": h, "name": t.get("name"), "category": t.get("category"),
+               "tracker": _tracker_host(t.get("tracker")) or "", "size": size, "uploaded": up,
+               "per_gb": round(per_gb, 3), "per_gb_month": round(per_gb / months, 3) if months else None,
+               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private")}
+        if idle is not None and idle >= SEED_IDLE_DAYS:
+            out["idle"] += 1
+            if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
+                rows.append(row)
+    out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
+    return out
+
+
+def torrent_audit_clients(snap, clients, links=True, history_has=None):
+    """torrent-audit's client-side sections, all report only: cross-seeded groups, unregistered (dead) torrents,
+    untracked and orphaned torrents, and share limits below an indexer's seed target. links False (a parity check
+    is running): nothing that walks the torrent folders runs."""
+    out = {"cross_seed": {"groups": [], "unknown": 0}, "unregistered": [], "untracked": [], "orphan_torrents": [],
+           "share_limits": [], "client_notes": []}
+    out["unregistered"] = [x for x in tracker_errors(snap, None, limit=TORRENT_HYGIENE_LOOKUPS)
+                           if x["kind"] == "unregistered"]
+    targets = {}
+    for n, (cli, app, ver) in sorted(clients.items()):
+        got = _seed_targets(cli)
+        if got is None:
+            out["client_notes"].append(f"{n}: seed targets not read")
+        for ix, v in (got or {}).items():
+            targets[(n, ix)] = v
+    out["share_limits"] = share_limit_findings(snap, targets)
+    if not links:
+        out["client_notes"].append("parity check running: cross-seeds and orphaned torrents not checked")
+        return out
+    out["cross_seed"] = cross_seed_groups(snap)
+    tracked = set()
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            q = queue_read(cli, app)
+            tracked |= {str(r.get("downloadId") or "").lower() for r in q.get("records") or []}
+            if queue_truncated(q):
+                raise RuntimeError("the queue is longer than this tool reads")
+        except Exception as e:
+            out["client_notes"].append(f"{n}: queue not read ({str(e)[:80]})")
+            tracked = None
+            break
+    hy = torrent_hygiene(snap, tracked, history_has or arr_history_lookup(clients))
+    out.update(untracked=hy["untracked"], orphan_torrents=hy["orphans"])
+    if hy["note"]:
+        out["client_notes"].append(hy["note"])
+    if hy["not_checked"]:
+        out["client_notes"].append(f"{hy['not_checked']} torrent(s) not looked up in the arrs' history "
+                                   f"(limit {TORRENT_HYGIENE_LOOKUPS} a run)")
+    if out["cross_seed"]["unknown"]:
+        out["client_notes"].append(f"{out['cross_seed']['unknown']} torrent(s) not checked for cross-seeds (path "
+                                   "outside the path_map, or files not readable here)")
+    return out
+
+
+# ================================================================= upgrade ledger and loop detector (read-only)
+def _codec_of(title, model):
+    return "x265" if re.search(model.rx("x265"), title or "", re.I) else \
+        "x264" if re.search(model.rx("x264"), title or "", re.I) else "?"
+
+
+def _arr_score(ev):
+    """(score, tier label) the arr recorded on a history event, or None when it recorded none"""
+    if not ev or ev.get("customFormatScore") is None:
+        return None
+    names = [c.get("name") for c in ev.get("customFormats") or [] if c.get("name")]
+    tiers = [c for c in names if re.search(r"\bTier\b|\bQxR\b|\bLQ\b|x265 ", c) and not c.startswith("Large")]
+    return ev["customFormatScore"], (tiers or [None])[0]
+
+
+def _arr_formats(ev):
+    """the names of the custom formats the arr recorded on a history event, sorted; None when it recorded no score"""
+    if not ev or ev.get("customFormatScore") is None:
+        return None
+    return sorted({str(c.get("name"))[:60] for c in ev.get("customFormats") or [] if isinstance(c, dict) and
+                   c.get("name")})
+
+
+def _size(ev):
+    try:
+        v = int(((ev or {}).get("data") or {}).get("size") or 0)
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def fmt_bytes_signed(b):
+    """12.3 GB, or -1.2 GB when the library grew"""
+    return f"{b / 1e12:.2f} TB" if abs(b) >= 1e12 else f"{b / 1e9:.1f} GB" if abs(b) >= 1e8 else f"{b / 1e6:.0f} MB"
+
+
+def _space_of(rs):
+    g = [r for r in rs if r["size"] > r["old_size"]]
+    return {"saved": sum(r["old_size"] - r["size"] for r in rs), "grew": len(g),
+            "grew_bytes": sum(r["size"] - r["old_size"] for r in g), "sized": len(rs)}
+
+
+def space_saved(rows, days, at=None):
+    """{days: {saved, grew, grew_bytes, sized, up, other}} over the replacements with both sizes (every import that
+    replaced a file: upgrades, downgrades and same-score swaps): saved is old minus new summed (negative when the
+    replacements grew the library); grew counts the replacements that made a file larger. up: the same four numbers
+    for the real upgrades only (a higher score), other: for the rest (downgrades, same score, score unknown)"""
+    at = at or utcnow()
+    out = {}
+    for d in days:
+        cut = (at - datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%S")
+        rs = [r for r in rows if r.get("old_size") and r.get("size") and str(r.get("date") or "") >= cut]
+        out[str(d)] = dict(_space_of(rs), up=_space_of([r for r in rs if r.get("change") == "up"]),
+                           other=_space_of([r for r in rs if r.get("change") != "up"]))
+    return out
+
+
+def sweep_yield(rows, hist, window_days=3):
+    """which imports the sweep earned: an import of an item the sweep searched (or grabbed) in the window_days
+    before it. -> {searches, grabbed, upgrades, new, earned: [row keys], saved}"""
+    by = collections.defaultdict(list)
+    searches = grabbed = 0
+    lanes = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "earned": 0})
+    for h in hist:
+        if not h.get("instance"):
+            continue
+        searches += 1
+        grabbed += h.get("result") == "grabbed"
+        ln = lanes[str(h.get("lane") or "?")]
+        ln["searches"] += 1
+        ln["grabbed"] += h.get("result") == "grabbed"
+        by[(h["instance"], str(h.get("id")), str(h.get("season") if h.get("season") is not None else ""))].append(
+            (str(h.get("at") or "")[:19], str(h.get("lane") or "?")))
+    out = {"searches": searches, "grabbed": grabbed, "upgrades": 0, "new": 0, "saved": 0, "earned": []}
+    for r in rows:
+        if r.get("change") not in ("up", "new"):
+            continue
+        d = str(r.get("date") or "")[:19]
+        try:
+            lo = (datetime.datetime.fromisoformat(d) - datetime.timedelta(days=window_days)).isoformat()
+        except ValueError:
+            continue
+        k = (r.get("instance"), str(r.get("item")), str(r.get("season") if r.get("season") is not None else ""))
+        hits = [ln for t, ln in by.get(k, []) if lo <= t <= d]
+        if hits:
+            lanes[hits[-1]]["earned"] += 1
+            out["upgrades" if r["change"] == "up" else "new"] += 1
+            out["earned"].append(f"{r.get('instance')}:{r.get('key')}:{d}")
+            if r.get("old_size") and r.get("size"):
+                out["saved"] += r["old_size"] - r["size"]
+    out["lanes"] = {k: dict(v, rate=round(v["earned"] / v["searches"], 4) if v["searches"] else None,
+                            suggest=lane_suggestion(v)) for k, v in sorted(lanes.items())}
+    return out
+
+
+LANE_SUGGEST_MIN = 50          # searches in a lane before a cap is suggested: fewer says nothing either way
+
+
+def lane_suggestion(v):
+    """a hint for sweep.lanes from one lane's imports per search, or "" (too few searches to say)"""
+    s, e = v.get("searches") or 0, v.get("earned") or 0
+    if s < LANE_SUGGEST_MIN:
+        return ""
+    rate = e / s
+    if rate < 0.02:
+        return "under 1 import in 50 searches: lower this lane's cap and give the searches to a lane that imports"
+    if rate >= 0.2:
+        return "1 import in 5 searches or better: this lane earns its searches; raise its cap if indexers allow"
+    return ""
+
+
+REPACK_RE = re.compile(r"\b(Repack|Proper|Rerip)\d?\b|\bREAL[ ._-](PROPER|REAL)\b", re.I)
+
+
+def upgrade_ledger(model, n, cli, app, days, loop_min=3):
+    """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
+    with this tool's current formats so old and new are compared the same way"""
+    since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
+    recs = history_since(cli, since, ["downloadFolderImported",
+                                      "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
+    scorer = None
+    if (model.inst(n) or {}).get("mode") == "tiered":
+        R = Builder(model, n).build()
+        cfs = list(R["cfs"].values())
+
+        def scorer(t, filename=None):
+            names = evaluate(cfs, t, app, filename=filename)
+            return sum(R["scores"].get(c, 0) for c in names), _label(names, R)
+    key = (lambda r: r.get("movieId")) if app == "radarr" else (lambda r: r.get("episodeId"))
+    imp_types = ("downloadFolderImported", 3)
+    del_types = ("movieFileDeleted", 6) if app == "radarr" else ("episodeFileDeleted", 5)
+    by = collections.defaultdict(list)
+    for r in sorted(recs, key=lambda r: r.get("date") or ""):
+        if key(r) is not None:
+            by[key(r)].append(r)
+    rows, items = [], []
+    for k, evs in by.items():
+        imps = [e for e in evs if e.get("eventType") in imp_types]
+        if not imps:
+            continue
+        it = evs[-1].get("movie") or evs[-1].get("series") or {}
+        ep = evs[-1].get("episode") or {}
+        name = it.get("title") or f"#{k}"
+        if ep:
+            name += f" S{ep.get('seasonNumber', 0):02d}E{ep.get('episodeNumber', 0):02d}"
+        chain = []
+        for e in imps:
+            t = e.get("sourceTitle") or ""
+            old = next((d for d in reversed(evs) if d.get("eventType") in del_types and
+                        ((d.get("data") or {}).get("reason") or "").lower() == "upgrade" and
+                        (d.get("date") or "") <= (e.get("date") or "") and
+                        (d.get("date") or "") >= (chain[-1]["date"] if chain else "")), None)
+            ot = (old or {}).get("sourceTitle") or (chain[-1]["release"] if chain else "")
+            ot = os.path.basename(ot)
+            row = {"instance": n, "key": k, "title": name, "date": e.get("date"), "release": t,
+                   "old": ot, "codec": _codec_of(t, model), "old_codec": _codec_of(ot, model) if ot else "",
+                   "item": e.get("movieId") if app == "radarr" else e.get("seriesId"),
+                   "season": "" if app == "radarr" else ep.get("seasonNumber", (e.get("episode") or {}).get(
+                       "seasonNumber"))}
+            # both events carry the file size (Radarr 6/7, Sonarr 4: data.size); the old one only when the arr
+            # recorded the replaced file
+            sz, osz = _size(e), _size(old) if old else None
+            if sz:
+                row["size"] = sz
+            if sz and osz:
+                row["old_size"] = osz
+            # the arr records its own score on each event, size-based formats included, and for the deleted file
+            # that is its score at the moment it was replaced; a renamed file path rescored here would not be
+            arr_new, arr_old = _arr_score(e), _arr_score(old) if old else (
+                (chain[-1].get("score"), chain[-1].get("tier")) if chain and chain[-1].get("by") == "arr" else None)
+            if arr_new and (arr_old or not ot):
+                row["score"], row["tier"], row["by"] = arr_new[0], arr_new[1] or "(no rank)", "arr"
+                row["formats"] = (_arr_formats(e) or [])[:30]
+                if arr_old:
+                    row["old_score"], row["old_tier"] = arr_old[0], arr_old[1] or "(no rank)"
+                    # the formats that came and went explain a score change the tier label doesn't show
+                    old_f = _arr_formats(old) if old else (chain[-1].get("formats") if chain else None)
+                    if old_f is not None:
+                        row["gained"] = sorted(set(row["formats"]) - set(old_f))[:8]
+                        row["lost"] = sorted(set(old_f) - set(row["formats"]))[:8]
+            elif scorer:
+                row["score"], row["tier"] = scorer(t)
+                row["by"] = "tool"
+                if ot:
+                    # the replaced one was a file on disk: scored with its file name, as every stored file is (the
+                    # previous import's release title stands in as an .mkv when the arr kept no delete record)
+                    row["old_score"], row["old_tier"] = scorer(
+                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv")
+            if "old_score" in row:
+                row["change"] = "up" if row["score"] > row["old_score"] else "down" \
+                    if row["score"] < row["old_score"] else "same"
+                g_new, g_old = _parse_ctx(t).get("group"), _parse_ctx(ot).get("group") if ot else None
+                if row["change"] == "up" and row.get("tier") == row.get("old_tier") and g_new and \
+                        (g_new or "").lower() == (g_old or "").lower():
+                    row["bonus_only"] = True       # same group, same tier: the gain came from bonus formats
+                if row["change"] == "up" and g_new and g_old and g_new.lower() != g_old.lower() and \
+                        REPACK_RE.search(t) and row.get("tier") == row.get("old_tier"):
+                    row["repack_other_group"] = True   # another group's repack, same tier, won on the repack bonus
+            elif ot:
+                row["change"] = "?"
+            else:
+                row["change"] = "new"
+            chain.append(row)
+        flags = []
+        # a steady climb is the arr doing its job; churn is a repeat import that did not raise the score
+        if len(chain) >= loop_min and any(c.get("change") in ("same", "down", "?") for c in chain[1:]) and \
+                not chain_rising(chain):
+            flags.append(f"imported {len(chain)} times in {days:g} days")
+        if any(c.get("change") == "down" for c in chain):
+            flags.append("score went down")
+        if any(c["old_codec"] == "x265" and c["codec"] == "x264" and c.get("change") != "up" for c in chain):
+            flags.append("x265 replaced by x264")
+        rows += chain
+        if flags:
+            items.append({"instance": n, "key": k, "title": name, "flags": flags, "imports": len(chain),
+                          "item": it.get("id"), "year": it.get("year"),
+                          "season": None if app == "radarr" else ep.get("seasonNumber"),
+                          "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old", "old_score", "old_tier", "by")}
+                                    for c in chain]})
+    return rows, items
+
+
+def chain_rising(chain):
+    """True when every import of a title's chain scored higher than the one before it (each score known): a steady
+    climb, never a loop, even where an import's own record of the file it replaced is missing ("?")"""
+    sc = [c.get("score") for c in chain or [] if isinstance(c, dict)]
+    return len(sc) >= 2 and len(sc) == len(chain) and \
+        all(isinstance(x, int) and not isinstance(x, bool) for x in sc) and all(b > a for a, b in zip(sc, sc[1:]))
+
+
+UPGRADE_RECENT_KEEP = 50      # the newest imports the upgrade report keeps per library (the page's Latest imports)
+
+
+def cmd_upgrade_report(model, args):
+    banner(model, "upgrade-report")
+    clients = connect(model, args.only)
+    out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
+    problems = 0
+    for n, (cli, app, ver) in clients.items():
+        if model.inst(n) is None:
+            continue
+        rows, items = upgrade_ledger(model, n, cli, app, args.days, args.loop_min)
+        cnt = collections.Counter(r["change"] for r in rows)
+        moves = collections.Counter(f"{r['old_tier']} -> {r['tier']}" for r in rows if r.get("old_tier"))
+        gain = sum(r["score"] - r["old_score"] for r in rows if "old_score" in r)
+        bonus = [r for r in rows if r.get("bonus_only")]
+        rog = [r for r in rows if r.get("repack_other_group")]
+        space = space_saved(rows, sorted({7, 30, int(args.days)}))
+        hist = [h for h in load_sweep_history(state_path(model, "sweep-history.jsonl"), args.days + 3)
+                if h.get("instance") == n]
+        ydays = (model.c.get("sweep") or {}).get("yield_days", 3)
+        yld = sweep_yield(rows, hist, ydays)
+        out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
+                               "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
+                                                             yield_days=ydays),
+                               "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
+                               "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
+                               "moves": moves.most_common(15), "flagged": items[:200],
+                               "recent": sorted(rows, key=lambda r: r["date"] or "", reverse=True)[:UPGRADE_RECENT_KEEP]}
+        problems += len(items)
+        print(f"\n===== {n}: {len(rows)} import(s) in {args.days:g} days: {cnt.get('up', 0)} up, "
+              f"{cnt.get('down', 0)} down, {cnt.get('same', 0)} same, {cnt.get('new', 0)} new"
+              + (f"; net score {gain:+d}" if gain else ""))
+        sp = space[str(int(args.days))]
+        if sp["sized"]:
+            print(f"  space: {fmt_bytes_signed(sp['saved'])} saved by {sp['sized']} replacement(s)"
+                  + (f"; {sp['grew']} grew a file (+{sp['grew_bytes'] / 1e9:.1f} GB, lossless audio or a larger "
+                     "encode)" if sp["grew"] else "")
+                  + (f"; upgrades alone: {fmt_bytes_signed(sp['up']['saved'])} by {sp['up']['sized']}"
+                     if sp["up"]["sized"] != sp["sized"] else ""))
+        if yld["searches"]:
+            print(f"  sweep: {yld['searches']} search(es), then {yld['upgrades']} upgrade(s) and {yld['new']} new "
+                  f"import(s) within {(model.c.get('sweep') or {}).get('yield_days', 3)} days of one"
+                  + (f" ({fmt_bytes_signed(yld['saved'])} saved)" if yld["saved"] else ""))
+            for ln, v in yld["lanes"].items():
+                print(f"    lane {ln}: {v['searches']} search(es), {v['earned']} import(s)"
+                      + (f" ({v['rate'] * 100:.1f}% of searches)" if v["rate"] is not None else "")
+                      + (f": {v['suggest']}" if v["suggest"] else ""))
+        for m, k in moves.most_common(8):
+            print(f"  {k:4} x {m}")
+        if bonus:
+            print(f"  {len(bonus)} upgrade(s) of {cnt.get('up', 0)} were bonus-only (same group and tier; a streaming, "
+                  "repack or edition format added the score). Many? Raise thresholds.minUpgradeFormatScore for that "
+                  "library (it must stay below the smallest tier gap; verify checks).")
+        if rog:
+            print(f"  {len(rog)} upgrade(s) replaced a file with another group's REPACK/PROPER in the same tier; the "
+                  "repack bonus decided it. Often? Lower scores.repack for that library.")
+        for it in items[:25]:
+            print(f"  LOOP? {it['title']}: {'; '.join(it['flags'])}")
+            print("         remedies (pick one, none is automatic): blocklist the looping release while it is "
+                  "queued; move the title to the · Keep variant (overlay); or pin its group (overlay-pin)")
+            for c in it["chain"]:
+                print(f"         {(c['date'] or '')[:16]} {c.get('tier') or ''} {c.get('score', '')} {c['release'][:80]}")
+                if c.get("change") == "down":
+                    print(f"           replaced {c.get('old_tier') or ''} {c.get('old_score', '')} {(c.get('old') or '')[:80]}")
+    # alert once per title and problem, not every day for the length of the window
+    seen_p = state_path(model, "upgrades-seen.json")
+    try:
+        with open(seen_p) as fh:
+            seen = json.load(fh)
+    except (OSError, ValueError):
+        seen = {}
+    keys = {f"{n}:{it['key']}:{fl.split(' ')[0]}" for n, v in out["instances"].items() for it in v["flagged"]
+            for fl in it["flags"]}
+    new = sorted(keys - set(seen))
+    stamp = now().isoformat(timespec="seconds")
+    kept = {k: v for k, v in seen.items()
+            if getattr(args, "only", None) and not any(k.startswith(f"{n}:") for n in clients)}
+    seen = dict(kept, **{k: seen.get(k, stamp) for k in keys})    # forget what left the window (a --only run
+    out["new_flags"] = len(new)                                   # keeps the libraries it didn't read)
+    write_json_atomic(seen_p, seen)
+    write_json_atomic(state_path(model, "upgrades.json"), out)
+    print(f"\nUPGRADE REPORT: {problems} title(s) looping or downgraded, {len(new)} new" if problems
+          else "\nUPGRADE REPORT: no loops or downgrades")
+    return 1 if new else 0
+
+
+# ================================================================= broken-import check (read-only)
+# an episode that is short on purpose: a reunion, special, recap or after-show runs well under the series' runtime
+SHORT_ON_PURPOSE = re.compile(r"\b(reunion|special|recap|after[ .-]?show|aftermath|behind[ .-]the[ .-]scenes|making[ .-]of|"
+                              r"clip[ .-]show|sneak[ .-]peek|preview|retrospective|highlights|best[ .-]of|unseen|"
+                              r"bloopers|deleted[ .-]scenes|webisode|minisode|short)\b", re.I)
+
+
+def file_runtime_min(f):
+    """a file's runtime in minutes from the arr's mediaInfo ("1:02:03" or "42:10"), or None"""
+    rt = str(((f or {}).get("mediaInfo") or {}).get("runTime") or "").strip()
+    parts = [float(x) for x in re.findall(r"[\d.]+", rt)]
+    return (parts[0] * 60 + parts[1] + parts[2] / 60) if len(parts) == 3 else \
+        (parts[0] + parts[1] / 60) if len(parts) == 2 else None
+
+
+SEASON_RUNTIME_MIN_FILES = 3        # a season's typical runtime is trusted from this many files with a runtime
+SEASON_OTHER_MIN = SEASON_RUNTIME_MIN_FILES - 1     # ... that is, from 2 or more of its other episodes
+LOW_MBPS_HD = 0.8                   # Mbit/s overall under which a 1080p file may be too small
+LOW_MBPS_HD_HEVC_MOVIE = 0.5        # the same for a movie whose video is HEVC (x265 packs more into each bit)
+LOW_MBPS_ANY = 0.25                 # under this, any file may be too small
+
+
+def file_mbps(f):
+    """a file's overall bitrate in Mbit/s from its size and the arr's runtime, or None"""
+    mins, size = file_runtime_min(f), (f or {}).get("size") or 0
+    return size * 8 / (mins * 60) / 1e6 if mins and mins > 1 and size else None
+
+
+def season_files(pairs):
+    """{(series id, season): [(file id, runtime in minutes, Mbit/s), ...]} from [(item, file)], for the files with a
+    runtime: season_typical reads it"""
+    by = {}
+    for it, f in pairs:
+        m = file_runtime_min(f)
+        if m and m >= 1:
+            by.setdefault((it.get("id"), f.get("seasonNumber")), []).append((f.get("id"), m, file_mbps(f)))
+    return by
+
+
+def season_typical(season, f):
+    """(runtime, Mbit/s): the median of the *other* episodes in this file's season (season_files' list), each None
+    when fewer than SEASON_OTHER_MIN of them have one. The file itself is left out, so two short episodes in a season
+    of three can't make short look typical."""
+    others = [x for x in (season or []) if x[0] is None or x[0] != f.get("id")]
+    rts = [x[1] for x in others]
+    mbs = [x[2] for x in others if x[2]]
+    return (_median(rts) if len(rts) >= SEASON_OTHER_MIN else None,
+            _median(mbs) if len(mbs) >= SEASON_OTHER_MIN else None)
+
+
+def season_runtimes(pairs):
+    """{(series id, season): the median runtime of all its files}, for seasons with at least SEASON_RUNTIME_MIN_FILES
+    files that have one (import-check judges a file against season_typical, which leaves the file out)"""
+    return {k: _median([x[1] for x in v]) for k, v in season_files(pairs).items()
+            if len(v) >= SEASON_RUNTIME_MIN_FILES}
+
+
+def measured_res(mi, label=0):
+    """the resolution class (2160, 1080, 720, 480) from mediaInfo's measured WxH, else the arr's label (0 unknown).
+    Wide and cropped frames count by their width."""
+    m = re.match(r"^(\d+)x(\d+)\Z", str((mi or {}).get("resolution") or "").strip())
+    if not m:
+        return label or 0
+    w, h = int(m.group(1)), int(m.group(2))
+    return 2160 if w >= 3000 or h >= 1700 else 1080 if w >= 1800 or h >= 1000 else 720 if w >= 1200 or h >= 700 \
+        else 480
+
+
+def file_problems(f, expected_min, app, season_min=None, season_mbps=None):
+    """what looks broken about one file from the arr's own mediaInfo -> [str]. season_min / season_mbps: the typical
+    runtime and bitrate of the other episodes in its season (season_typical): an episode is cut short only when it is
+    under half of both the series' runtime and its season's, and small for its resolution only when it is under the
+    floor and under half its season's bitrate, so a show whose episodes all run shorter than the series says, or a
+    compact x265 anime season, isn't flagged episode by episode"""
+    mi = f.get("mediaInfo")
+    if not mi:
+        return []
+    out = []
+    rt = (mi.get("runTime") or "").strip()
+    mins = file_runtime_min(f)
+    if rt and mins is not None and mins < 0.1:
+        out.append("no runtime: the file may be unreadable")
+    elif mins and expected_min and expected_min >= 15 and mins < expected_min * 0.5 and \
+            not (season_min and mins >= season_min * 0.5) and not (
+            app == "sonarr" and SHORT_ON_PURPOSE.search(os.path.basename(f.get("relativePath") or f.get("path") or ""))):
+        out.append(f"runs {mins:.0f} min, expected about {expected_min} (cut short, or a sample)")
+    au = audio_info(mi)
+    if not au["codec"] or au["channels"] == 0:
+        out.append("no audio track")
+    mbps = file_mbps(f)
+    if mbps:
+        # the measured frame, not the arr's label (a mislabeled file is its own problem below)
+        res = measured_res(mi, ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0)
+        floor = LOW_MBPS_HD_HEVC_MOVIE if app == "radarr" and file_codec(f) == "x265" else LOW_MBPS_HD
+        if (res >= 1080 and mbps < floor or mbps < LOW_MBPS_ANY) and not (season_mbps and mbps >= season_mbps * 0.5):
+            out.append(f"{mbps:.2f} Mbit/s overall: small for {res or '?'}p, maybe too small: play a minute of it")
+    m = re.match(r"^(\d+)x(\d+)\Z", (mi.get("resolution") or "").strip())
+    res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+    if m and res >= 1080 and int(m.group(1)) < 1200 and int(m.group(2)) < 700:
+        out.append(f"labeled {res}p but the video is {m.group(1)}x{m.group(2)}")
+    return out
+
+
+ISO639_2 = {"English": {"eng"}, "Japanese": {"jpn"}, "French": {"fre", "fra"}, "Korean": {"kor"},
+            "Chinese": {"chi", "zho", "cmn", "yue"}, "Cantonese": {"yue", "chi", "zho"}, "Mandarin": {"cmn", "chi", "zho"},
+            "Spanish": {"spa"}, "Italian": {"ita"}, "German": {"ger", "deu"}, "Russian": {"rus"}, "Hindi": {"hin"},
+            "Portuguese": {"por"}, "Swedish": {"swe"}, "Danish": {"dan"}, "Norwegian": {"nor", "nob", "nno"},
+            "Dutch": {"dut", "nld"}, "Flemish": {"dut", "nld"}, "Polish": {"pol"}, "Turkish": {"tur"}, "Thai": {"tha"},
+            "Tamil": {"tam"}, "Telugu": {"tel"}, "Malayalam": {"mal"}, "Bengali": {"ben"}, "Arabic": {"ara"},
+            "Hebrew": {"heb"}, "Finnish": {"fin"}, "Icelandic": {"ice", "isl"}, "Greek": {"gre", "ell"},
+            "Czech": {"cze", "ces"}, "Hungarian": {"hun"}, "Persian": {"per", "fas"}, "Indonesian": {"ind"},
+            "Vietnamese": {"vie"}, "Ukrainian": {"ukr"}, "Romanian": {"rum", "ron"}, "Tagalog": {"tgl", "fil"},
+            "Filipino": {"fil", "tgl"}, "Catalan": {"cat"}, "Serbian": {"srp", "scc"}, "Croatian": {"hrv", "scr"},
+            "Bulgarian": {"bul"}, "Estonian": {"est"}, "Latvian": {"lav"}, "Lithuanian": {"lit"}, "Malay": {"may", "msa"},
+            "Urdu": {"urd"}, "Kannada": {"kan"}, "Marathi": {"mar"}, "Punjabi": {"pan"}, "Slovak": {"slo", "slk"},
+            "Slovenian": {"slv"}, "Georgian": {"geo", "kat"}, "Albanian": {"alb", "sqi"}, "Bosnian": {"bos"},
+            "Macedonian": {"mac", "mkd"}}
+UNKNOWN_LANG = {"", "und", "unk", "mis", "zxx", "mul", "qaa"}
+# two-letter codes (ISO 639-1) for the same languages: some files tag their audio "en" or "en-GB"
+ISO639_1 = {"English": "en", "Japanese": "ja", "French": "fr", "Korean": "ko", "Chinese": "zh", "Cantonese": "zh",
+            "Mandarin": "zh", "Spanish": "es", "Italian": "it", "German": "de", "Russian": "ru", "Hindi": "hi",
+            "Portuguese": "pt", "Swedish": "sv", "Danish": "da", "Norwegian": "no", "Dutch": "nl", "Flemish": "nl",
+            "Polish": "pl", "Turkish": "tr", "Thai": "th", "Tamil": "ta", "Telugu": "te", "Malayalam": "ml",
+            "Bengali": "bn", "Arabic": "ar", "Hebrew": "he", "Finnish": "fi", "Icelandic": "is", "Greek": "el",
+            "Czech": "cs", "Hungarian": "hu", "Persian": "fa", "Indonesian": "id", "Vietnamese": "vi", "Ukrainian": "uk",
+            "Romanian": "ro", "Tagalog": "tl", "Filipino": "tl", "Catalan": "ca", "Serbian": "sr", "Croatian": "hr",
+            "Bulgarian": "bg", "Estonian": "et", "Latvian": "lv", "Lithuanian": "lt", "Malay": "ms", "Urdu": "ur",
+            "Kannada": "kn", "Marathi": "mr", "Punjabi": "pa", "Slovak": "sk", "Slovenian": "sl", "Georgian": "ka",
+            "Albanian": "sq", "Bosnian": "bs", "Macedonian": "mk"}
+
+
+def language_problem(f, item, wanted=("English",), default_lang=None):
+    """-> str when no audio track is in the title's original language or a wanted one, or when the track a player
+    starts with is in neither: the track flagged default (default_lang, from integrity-scan's ffprobe data) when known,
+    else the first. Unknown codes ("und") and unknown language names are never flagged."""
+    langs = audio_info(f.get("mediaInfo"))["languages"]
+    if not langs:
+        return None
+    orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()
+    if orig and orig not in ISO639_2 and orig not in ("Unknown", "Original"):
+        return None                     # e.g. Aramaic: no code to compare with, so no verdict
+    names = [nm for nm in [orig] + list(wanted) if nm in ISO639_2]
+    if not names:
+        return None
+    ok = _lang_set(names)               # 639-2 and 639-1 codes: a track tagged "en" or "en-GB" is English
+    known = [x for x in langs if x not in UNKNOWN_LANG]
+    if not known:
+        return None
+    want = " or ".join(dict.fromkeys(x for x in [orig] + list(wanted) if x))
+    # a language word in the title explains a tag only when that tag is unwanted: "Johnny English" tagged eng is
+    # simply right (1.0.5 flagged it before checking)
+    tagged = None if _lang_hit(known, ok) else title_language_tag(f, known)
+    if tagged:
+        return (f"audio is tagged {tagged[0]}, and \"{tagged[1]}\" is a word in the title: probably a wrong tag, "
+                "not a dub")
+    if not _lang_hit(known, ok):
+        if not release_says_language(f, known) and (
+                orig and orig != "English" or _lang_hit(subtitle_langs(f.get("mediaInfo")), _lang_set(list(wanted)))):
+            # 1.0.5: the arr's "original language" is TMDB's one field: often the country that made the film, not the
+            # language spoken in it (Emilia Pérez: French, spoken in Spanish; Letters from Iwo Jima: English, spoken in
+            # Japanese). A file whose release name names no language and no dub is the film as it was made when the arr
+            # says a foreign original anyway, or when it carries subtitles in a wanted language (a copy made for you to
+            # read along). A real dub is named (Latino, iTA, MULTi, DUBBED...) and has no subtitles in your language.
+            return None
+        return f"audio is {'/'.join(langs)}; wanted {want}"
+    if default_lang and default_lang not in UNKNOWN_LANG:
+        if not _lang_hit([default_lang], ok):
+            return f"default audio track is {default_lang} ({'/'.join(langs)}); players start with it"
+        return None
+    if not _lang_hit([langs[0]], ok) and langs[0] not in UNKNOWN_LANG:
+        return f"first audio track is {langs[0]} ({'/'.join(langs)}); players start with it"
+    return None
+
+
+# words a release name uses for a dubbed or extra-language copy (beside the language's own name and 3-letter code)
+DUB_WORDS = re.compile(r"(?<![A-Za-z0-9])(?:dub(?:bed)?|dual|multi(?:-?audio)?|latino|castellano|truefrench|vff|vfq|vf2|"
+                       r"vfi|ita|ger|esp|spa|fre|rus|hin|jap|kor|chi|por|pol|dutch|vostfr)(?![A-Za-z0-9])", re.I)
+
+
+def release_says_language(f, known):
+    """True when the file's release name (or file name) names one of these audio languages or a dub: its English
+    name ("Spanish") or a code of it ("spa"), or a dub word (DUB_WORDS)"""
+    name = " ".join(str(f.get(k) or "") for k in ("sceneName", "relativePath", "path"))
+    if DUB_WORDS.search(name):
+        return True
+    for lang, cs in ISO639_2.items():
+        if set(known) & (cs | {ISO639_1.get(lang, "")}) and re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(lang)}(?![A-Za-z0-9])", name, re.I):
+            return True
+    return False
+
+
+def title_language_tag(f, known):
+    """-> (code, language word) when every known audio tag is one language whose name is a word in the file's title
+    ("Sitcom - S06E04 - The Chinese Restaurant" tagged chi): a remux that took the tag from the name, not a dub"""
+    codes = set(known)
+    name = os.path.basename(f.get("relativePath") or f.get("path") or "")
+    name = re.sub(r"\[[^\]]*\]|\.[A-Za-z0-9]{2,4}\Z", " ", name)          # the title part, not [tags] or .mkv
+    for lang, cs in ISO639_2.items():
+        if codes <= (cs | {ISO639_1.get(lang, "")}) and re.search(rf"\b{lang}\b", name, re.I):
+            return sorted(codes)[0], lang
+    return None
+
+
+def _probed_entry(model):
+    """-> lookup(item, file) giving integrity-scan's cache entry for an arr file, or None. Only a cached result of
+    the same size is used (a replaced file is not the one that was probed)."""
+    sc = _storage_conf(model)
+    cache = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if sc else None
+    if not isinstance(cache, dict) or not cache:
+        return lambda it, f: None
+
+    def look(it, f):
+        ap = _arr_file_path(it, f)
+        lp = _map_path(ap, sc["path_map"]) if ap else None
+        c = cache.get(os.path.normpath(lp)) if lp else None
+        if not isinstance(c, dict) or str(c.get("key") or "").split(":")[0] != str(f.get("size")):
+            return None
+        return c
+    return look
+
+
+def probed_tracks(model):
+    """-> lookup(item, file) giving integrity-scan's per-track data for an arr file, or None (_probed_entry)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        return c["tracks"] if c is not None and isinstance(c.get("tracks"), dict) else None
+    return look
+
+
+def probed_seconds(model):
+    """-> lookup(item, file) giving the duration in seconds ffprobe measured for an arr file that integrity-scan read
+    cleanly, or None (_probed_entry: the same size only)"""
+    entry = _probed_entry(model)
+
+    def look(it, f):
+        c = entry(it, f)
+        d = c.get("duration") if c is not None and c.get("ok") else None
+        return float(d) if isinstance(d, (int, float)) and not isinstance(d, bool) and d > 0 else None
+    return look
+
+
+SHORT_PROBLEM_RX = re.compile(r"^runs \d+ min, expected about \d+ \(cut short")
+IMPORT_FILED_MAX = 500          # import-check's filed-as-fine rows a library keeps
+MS_DURATIONS_MAX = 2000         # a media server check's durations of files the arr says run short
+
+
+def clock_words(secs):
+    """seconds -> "21:30" or "1:02:03" """
+    s = int(round(secs))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def episode_runtime(eps, f):
+    """the arr's own runtime in minutes for the episode(s) one episode file holds (Sonarr 4 keeps a "runtime" per
+    episode record), summed for a multi-episode file; None when any of them has none"""
+    fid = f.get("id")
+    mine = [e for e in eps or [] if isinstance(e, dict) and fid is not None and e.get("episodeFileId") == fid]
+    rts = [e.get("runtime") for e in mine]
+    if not rts or not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in rts):
+        return None
+    return sum(rts)
+
+
+def runtime_suspect(f, expected):
+    """does the arr's stored runtime of this file look cut short against expected minutes (file_problems' rule
+    without the season)? A media server check keeps its own duration of these files only"""
+    mins = file_runtime_min(f)
+    return bool(mins and mins >= 0.1 and expected and expected >= 15 and mins < expected * 0.5)
+
+
+def media_durations(model):
+    """{arr path: (seconds, server name, report time as a timestamp)} from the latest plex-check and media-check
+    reports: the media server's own duration of the files the arr said run short (plex_check keeps them). Two
+    reports with the same path: the newest wins (a file replaced between them was read again by the later one)"""
+    out = {}
+    reps = [read_json_quiet(state_path(model, "plex-check.json"))]
+    mc = read_json_quiet(state_path(model, MS_CHECK_REPORT))
+    if isinstance(mc, dict) and isinstance(mc.get("servers"), dict):
+        reps += list(mc["servers"].values())
+    for rep in reps:
+        if not isinstance(rep, dict) or not isinstance(rep.get("durations"), dict):
+            continue
+        try:
+            at = datetime.datetime.fromisoformat(str(rep.get("at") or "")).timestamp()
+        except ValueError:
+            continue
+        who = str(rep.get("label") or "Plex")[:20]
+        for p, v in rep["durations"].items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 and (p not in out or at > out[p][2]):
+                out[p] = (float(v), who, at)
+    return out
+
+
+def measured_full_length(f, expected, probed, ms):
+    """-> the note To fix files a "runs N min" row under Filed as fine with, or None: integrity-scan's ffprobe
+    duration (the same file: its size matched) or the media server's (read after the file was added) says the file
+    runs at least half the expected runtime, so the arr's stored runtime is what's wrong, not the file"""
+    if not expected:
+        return None
+    mins = file_runtime_min(f)
+    stored = f"{mins:.0f} min" if mins else "?"
+    if probed:
+        # the same file measured: it decides, and a media server can't overrule it
+        return (f"The integrity scan measured {clock_words(probed)}; the arr's stored runtime ({stored}) looks "
+                "wrong. Rescan files on its title page updates it.") if probed / 60 >= expected * 0.5 else None
+    if ms:
+        secs, who, at = ms
+        added = parse_utc(f.get("dateAdded"))
+        if added is not None and at > added and secs / 60 >= expected * 0.5:
+            return (f"{who} reads {clock_words(secs)}; the arr's stored runtime ({stored}) looks wrong. Rescan files "
+                    "on its title page updates it.")
+    return None
+
+
+def cmd_import_check(model, args):
+    banner(model, "import-check")
+    clients = connect(model, args.only)
+    since = (utcnow() - datetime.timedelta(days=args.days)).strftime("%Y-%m-%dT%H:%M:%SZ") \
+        if args.days else ""
+    out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
+    total = 0
+    probe_secs, ms_durs = probed_seconds(model), media_durations(model)
+    for n, (cli, app, ver) in clients.items():
+        if model.inst(n) is None:
+            continue
+        items = cli.get("/movie" if app == "radarr" else "/series") or []
+        rows, checked, no_info, filed, eps_of = [], 0, 0, [], {}
+        tracks_of = probed_tracks(model)
+        pairs = list(iter_files(cli, app, items))
+        seasons = season_files(pairs) if app == "sonarr" else {}
+        for it, f in pairs:
+            if since and (f.get("dateAdded") or "") < since:
+                continue
+            if app == "sonarr" and f.get("seasonNumber") == 0:
+                continue
+            checked += 1
+            if not f.get("mediaInfo"):
+                no_info += 1
+                continue
+            typ = season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f)
+            expected = it.get("runtime") or 0
+            probs = file_problems(f, expected, app, *typ)
+            short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short and app == "sonarr":
+                # 1.0.8: the episode's own runtime, when the arr has one, is a better "expected" than the series'
+                sid = it.get("id")
+                if sid not in eps_of:
+                    eps_of[sid] = _safe_get(cli, f"/episode?seriesId={sid}", []) or []
+                er = episode_runtime(eps_of[sid], f)
+                if er and er != expected:
+                    expected = er
+                    probs = file_problems(f, expected, app, *typ)
+                    short = next((p for p in probs if SHORT_PROBLEM_RX.match(p)), None)
+            if short:
+                # 1.0.8: a second measurement of the file (integrity-scan's ffprobe, or the media server's) that
+                # says it is full length: the arr's stored runtime is what's wrong. Filed as fine, with why
+                note = measured_full_length(f, expected, probe_secs(it, f), ms_durs.get(f.get("path") or ""))
+                if note:
+                    probs.remove(short)
+                    if len(filed) < IMPORT_FILED_MAX:
+                        filed.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                                      "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                                      "item_id": it.get("id"), "file_id": f.get("id"), "problem": short,
+                                      "note": note})
+            lp = language_problem(f, it, (model.c.get("import_check") or {}).get("languages") or ["English"],
+                                  default_audio_lang(tracks_of(it, f)))
+            if lp:
+                probs.append(lp)
+            if probs:
+                rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                             "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                             "item_id": it.get("id"), "file_id": f.get("id"), "problems": probs,
+                             # the arr's original language (1.0.7): To fix files an audio row whose every track is
+                             # in it as fine
+                             "orig": str((it.get("originalLanguage") or {}).get("name") or "")[:40],
+                             # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
+                             # search replace these…" (relabel-replace) only for a legacy label
+                             "group": str(f.get("releaseGroup") or "").strip()[:100]})
+        # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
+        out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
+        total += len(rows)
+        print(f"\n===== {n}: {checked} file(s) checked, {len(rows)} suspect, {no_info} without media info yet")
+        for r in rows[:40]:
+            print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: "
+                  f"{'; '.join(r['problems'])}\n         {r['file'][:100]}")
+        if filed:
+            print(f"  filed as fine: {len(filed)} file(s) whose stored runtime looks wrong (measured full length)")
+            for r in filed[:10]:
+                print(f"  {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['note']}")
+    write_json_atomic(state_path(model, "import-check.json"), out)
+    print(f"\nIMPORT CHECK: {total} suspect file(s)")
+    return 0
+
+
+# ================================================================= 4K / HDR and group-parse audits (read-only)
+def known_groups(model):
+    """{lower-case group: where the tier data lists it}"""
+    d, out = model.d, {}
+    for k, t in d["x265_tiers"].items():
+        for n in t["names"]:
+            out.setdefault(n.lower(), f"x265 {k}")
+    for k, names in d["x264_groups"].items():
+        for n in names:
+            out.setdefault(n.lower(), f"x264 {k}")
+    for n in d["lq_groups"]:
+        out.setdefault(n.lower(), "LQ")
+    for n in d["lq_soft"]:
+        out.setdefault(n.lower(), "LQ (last resort)")
+    return out
+
+
+GROUP_TAIL = re.compile(r"-([A-Za-z0-9][A-Za-z0-9._]{1,30}?)(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?$")
+GROUP_PREFIXED = re.compile(r"^(?:10bit|8bit|HEVC|x265|x264|H264|H265)-(.+)\Z", re.I)
+
+
+def group_audit_rows(model, app, items, files):
+    """files whose name ends in a known group the arr did not store (empty or different releaseGroup), and
+    stored groups like "10bit-HDS" whose tail is a known group"""
+    known = known_groups(model)
+    rows, empty = [], 0
+    for it, f in files:
+        stored = (f.get("releaseGroup") or "").strip()
+        if tool_set_label(model, stored):
+            continue                  # the low score set on purpose: never "stored wrong", never a Relabel… to undo it
+        if not stored:
+            empty += 1
+        name = os.path.basename(f.get("relativePath") or f.get("path") or "")
+        m = GROUP_TAIL.search(name)
+        tail = m.group(1) if m else ""
+        pm = GROUP_PREFIXED.match(stored)
+        if pm and pm.group(1).lower() in known:
+            rows.append({"title": it.get("title"), "file": name, "stored": stored, "found": pm.group(1),
+                         "list": known[pm.group(1).lower()], "fix": "relabel-groups (group_relabel)",
+                         "why": f"stored as {stored}: the arr kept the codec prefix"})
+        elif tail and tail.lower() in known and tail.lower() != stored.lower():
+            rows.append({"title": it.get("title"), "file": name, "stored": stored, "found": tail,
+                         "list": known[tail.lower()],
+                         "fix": "repair-names" if not stored else "relabel-groups (group_relabel)",
+                         "why": "no group stored" if not stored else f"stored as {stored}"})
+    return rows, empty
+
+
+def size_bands(files, skip=()):
+    """{(group, resolution, codec): {"n", "median", "q1", "q3"}} in GB per hour, from the library itself.
+    skip: labels that are not a real group (the legacy-import labels)"""
+    vals = collections.defaultdict(list)
+    skip = {x.lower() for x in skip}
+    for it, f in files:
+        g = (f.get("releaseGroup") or "").strip().lower()
+        if not g or g in skip or not f.get("size"):
+            continue
+        h = runtime_hours(f.get("mediaInfo"), it.get("runtime"))
+        if not h or h < 0.25:
+            continue
+        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+        vals[(g, res, file_codec(f))].append((f["size"] / 1e9 / h, it, f))
+    out = {}
+    for k, v in vals.items():
+        xs = sorted(x[0] for x in v)
+        n = len(xs)
+        out[k] = {"n": n, "median": xs[n // 2], "q1": xs[n // 4], "q3": xs[(3 * n) // 4], "rows": v}
+    return out
+
+
+SIZE_OUTLIERS_MAX = 300    # group-audit's size_outliers rows a library keeps: the real groups', and LEGACY265's apart
+
+
+def size_outliers(bands, share=0.4, min_n=5):
+    """files far below their own group's usual size (a fake, a retag, a broken encode): < share x the median"""
+    out = []
+    for (g, res, codec), b in bands.items():
+        if b["n"] < min_n:
+            continue
+        for gbh, it, f in b["rows"]:
+            if gbh < share * b["median"]:
+                out.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                            "group": g, "group_name": str(f.get("releaseGroup") or "").strip()[:100] or None,
+                            "res": res, "codec": codec, "gbh": round(gbh, 2), "median": round(b["median"], 2),
+                            "n": b["n"], "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
+                            "item_id": it.get("id"), "file_id": f.get("id")})
+    return sorted(out, key=lambda r: r["gbh"] / (r["median"] or 1))
+
+
+def cmd_group_audit(model, args):
+    banner(model, "group-audit")
+    clients = connect(model, args.only)
+    out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
+    total = 0
+    for n, (cli, app, ver) in clients.items():
+        items = cli.get("/movie" if app == "radarr" else "/series") or []
+        files = list(iter_files(cli, app, items))
+        rows, empty = group_audit_rows(model, app, items, files)
+        # 1.0.6: LEGACY265 files get a band of their own (the library's other LEGACY265 files): a starved one is
+        # listed, and To fix offers Let the upgrade search replace it… (relabel-replace --reason small); the other
+        # legacy labels stay out
+        bands = size_bands(files, [v[1] for v in (model.d.get("legacy_labels") or {}).values()
+                                   if v[1] not in REPLABEL_SMALL_FROM])
+        small = size_outliers(bands)
+        # the real groups' rows keep their 1.0.5 cap of 300 (the same rows and counts as before); the LEGACY265
+        # band's rows have a cap of their own, after them
+        real = [r for r in small if r.get("group_name") not in REPLABEL_SMALL_FROM]
+        leg = [r for r in small if r.get("group_name") in REPLABEL_SMALL_FROM]
+        small = real[:SIZE_OUTLIERS_MAX] + leg[:SIZE_OUTLIERS_MAX]
+        # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
+        out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
+                               "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
+        total += len(rows)
+        by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
+        print(f"\n===== {n}: {len(files)} file(s), {empty} with no release group stored, {len(rows)} where the name "
+              f"shows a known group the arr didn't store")
+        for (st, fd), c in by.most_common(15):
+            print(f"  {c:5} x stored {st!r}, the name ends in {fd} ({known_groups(model).get(fd.lower())})")
+        if real:
+            print(f"  {len(real)} file(s) under 40% of their group's usual size (GB/h, same resolution and codec, "
+                  "5+ files):")
+            for r in real[:15]:
+                print(f"    {r['title']}{' S%02d' % r['season'] if r['season'] is not None else ''}: {r['gbh']} GB/h, "
+                      f"{r['group']} usually {r['median']} (n={r['n']}, {r['res']}p {r['codec']})")
+        if leg:
+            print(f"  {len(leg)} LEGACY265 file(s) under 40% of the library's other LEGACY265 files' usual size")
+    write_json_atomic(state_path(model, "group-audit.json"), out)
+    print(f"\nGROUP AUDIT: {total} file(s) with a known group the arr didn't store")
+    return 0
+
+
+# a video is 4K when it is at least this wide or this high (hdr_rows): 4:3 and 1.37:1 UHD films are 2880-2960 wide
+UHD_MIN_WIDTH, UHD_MIN_HEIGHT = 3000, 1700
+HDR_FLAGS = {"DV": "Dolby Vision with no HDR10 fallback: wrong colors on players without DV"}
+
+
+def hdr_rows(model, items, files):
+    """2160p files: DV without a fallback layer, generated DV/HDR10+ from TRaSH's list, SDR at 2160p"""
+    gen = {g.lower() for g in model.d.get("generated_hdr_groups") or []}
+    rows, kinds = [], collections.Counter()
+    for it, f in files:
+        mi = f.get("mediaInfo") or {}
+        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+        m = re.match(r"^(\d+)x(\d+)\Z", (mi.get("resolution") or "").strip())
+        # a 4K video by its measured size: either side 4K-sized (3840x1600 scope, 2880x2160 4:3 and 2960x2160 1.37:1
+        # are all 4K); not 4K only when both sides are small
+        small = bool(m) and int(m.group(1)) < UHD_MIN_WIDTH and int(m.group(2)) < UHD_MIN_HEIGHT
+        if res < 2160 and not (m and not small):
+            continue
+        if small:
+            # held as 2160p, but the video itself is smaller (a 1080p file with a 2160p label): not a 4K file, so
+            # never "SDR at 2160p"; said as what it is
+            rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                         "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": "",
+                         "group": (f.get("releaseGroup") or "").strip(),
+                         "problems": [f"labeled {res}p but the video is {m.group(1)}x{m.group(2)}: not a 4K file "
+                                      f"(under {UHD_MIN_WIDTH} wide and under {UHD_MIN_HEIGHT} high)"],
+                         "item_id": it.get("id"), "file_id": f.get("id"),
+                         # what fix-resolution-label checks the file against before it sets the label (the page's
+                         # Set to 1080p…): the label and the frame as this check saw them
+                         "quality": str(((f.get("quality") or {}).get("quality") or {}).get("name") or "")[:60],
+                         "quality_id": ((f.get("quality") or {}).get("quality") or {}).get("id"),
+                         "video": f"{m.group(1)}x{m.group(2)}"})
+            continue
+        rt = (mi.get("videoDynamicRangeType") or "").strip()
+        kinds[rt or "SDR"] += 1
+        grp = (f.get("releaseGroup") or "").strip()
+        probs = []
+        if rt in HDR_FLAGS:
+            probs.append(HDR_FLAGS[rt])
+        if grp.lower() in gen and re.search(r"DV|HDR10Plus|HDR10\+", rt):
+            probs.append(f"{grp}: TRaSH lists it for generated (not studio) dynamic HDR")
+        if not rt and mi:
+            probs.append("SDR at 2160p: an HDR release likely exists")
+        if probs:
+            rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
+                         "file": os.path.basename(f.get("relativePath") or f.get("path") or ""), "range": rt or "SDR",
+                         "group": grp, "problems": probs, "item_id": it.get("id"), "file_id": f.get("id")})
+    return rows, kinds
+
+
+def cmd_hdr_audit(model, args):
+    """read-only, protected libraries included: what the 2160p files are and which look wrong"""
+    banner(model, "hdr-audit")
+    clients = connect(model, args.only)
+    out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
+    total = 0
+    for n, (cli, app, ver) in clients.items():
+        items = cli.get("/movie" if app == "radarr" else "/series") or []
+        rows, kinds = hdr_rows(model, items, iter_files(cli, app, items))
+        if not sum(kinds.values()) and not rows:          # a 1080p file held as 2160p is a row, not a 4K file
+            continue
+        out["instances"][n] = {"app": app, "ranges": dict(kinds), "rows": rows[:500]}
+        total += len(rows)
+        print(f"\n===== {n}: {sum(kinds.values())} 2160p file(s): "
+              + ", ".join(f"{k} {v}" for k, v in kinds.most_common()))
+        grouped = collections.Counter((r["title"], r["season"], r["range"], "; ".join(r["problems"])) for r in rows)
+        for (t, sn, rg, pr), c in list(grouped.items())[:30]:
+            print(f"  {t}{' S%02d' % sn if sn is not None else ''} [{rg}]{f' x{c}' if c > 1 else ''} {pr}")
+    write_json_atomic(state_path(model, "hdr-audit.json"), out)
+    print(f"\nHDR AUDIT: {total} 2160p file(s) to look at")
+    return 0
+
+
