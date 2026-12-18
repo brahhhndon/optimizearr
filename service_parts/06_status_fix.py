@@ -1317,7 +1317,7 @@ def fix_ref(i):
             re.match(r"^[1-9]\d{0,8}\Z", str(r[1])) and not isinstance(r[1], bool):
         return r[0], int(r[1])
     return None
-FIX_GO = {"/": "See it on Status", "/queue": "Open Queue", "/changes": "Plan it on Changes", "/apps": "Open Apps",
+FIX_GO = {"/": "See it on Status", "/queue": "See it on Queue", "/changes": "Plan it on Changes", "/apps": "Open Apps",
           "/mismatches": "Open Mis-scored files", "/upgrades": "See the grabs", "/indexers": "Open Indexers",
           "/trash": "Review on TRaSH", "/dict": "Review on Dictionarry", "/search": "Open Upgrade search", "/why-not": "Why not?", "/title": "Open the title",
           "/settings": "Open its settings"}
