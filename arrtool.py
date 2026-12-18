@@ -2461,6 +2461,18 @@ class Client:
                     _plain_int(body["seasonNumber"])
         return False
 
+    pack_grab = None           # set by sweep_pack_grab alone, right before the send: the one {"guid", "indexerId"}
+
+    def _pack_grab_write(self, method, path, body):
+        """the sweep's pack-first grab (sweep.skip_file_only, 1.0.10): exactly POST /release {guid, indexerId}, the
+        one body sweep_pack_grab bound, on a Sonarr library that isn't protected and outside the page's commands.
+        Nothing else may be sent while it is bound."""
+        pg = self.pack_grab
+        return bool(isinstance(pg, dict) and method == "POST" and path == "/release" and not self.protect and
+                    not self.safe_actions and self.app == "sonarr" and isinstance(body, dict) and
+                    set(body) == {"guid", "indexerId"} and body == pg and _plain_int(body["indexerId"]) and
+                    isinstance(body["guid"], str) and 0 < len(body["guid"]) <= SAFE_GUID_MAX)
+
     def _safe_write(self, method, path, body):
         """the page's safe commands (protect mode included): a search or refresh of one
         title, and a grab of one release the arr's own Interactive Search just returned. Nothing else."""
@@ -2676,6 +2688,9 @@ class Client:
     def _req(self, method, path, body=None):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+        if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
+                "pack may be sent")
         if method != "GET" and "changeCategory=true" in str(path) and not self._move_category_ok(method, path):
             die(f"BLOCKED: {method} {path} on {self.name}: a category move is only the one kept torrent bound for it")
         if method != "GET" and urllib.parse.urlparse(path).path in QUALITY_EDITOR_PATHS:
@@ -5993,6 +6008,9 @@ class MemArr:
             rec["status"] = "downloading"
             self.grabbed = getattr(self, "grabbed", []) + [rec["id"]]
             return None
+        if path == "/release":                  # a grab of one release an interactive search returned
+            self.release_grabs = getattr(self, "release_grabs", []) + [copy.deepcopy(body)]
+            return copy.deepcopy(body)
         raise KeyError(f"MemArr POST {path}")
 
     def put(self, path, body):
@@ -12362,6 +12380,194 @@ def file_only_skip_lines(fo, skipped=None):
     return out
 
 
+# 1.0.10: pack first. On Sonarr a season whose flagged files are some, not all, of the files that make it an x264 or
+# cf_score target isn't skipped whole: the sweep looks for a season pack first (GET /release for that season, read
+# only, one interactive search) and grabs the best approved one (POST /release, sweep_pack_grab, its own gate in the
+# client); with none, it sends one EpisodeSearch with only the unflagged episodes. Never a SeasonSearch for such a
+# season: Sonarr falls back to searching each episode inside a season search and would take the flagged one again.
+# A season it can't map to episodes is skipped whole (the safe side: it only ever searches less).
+PACK_FIRST_WORDS = "pack-first: checks for a season pack when it runs"
+
+
+class PackFirstHeld(Exception):
+    """a pack-first season held before anything was sent (the re-check said no): nothing counted, tried next run"""
+
+
+def file_only_season_split(fo, r):
+    """how sweep.skip_file_only treats a Sonarr season the list names. -> None (not a case for it: the setting off or
+    its list missing, another lane, Radarr, a season the list doesn't name); {"kind": "all"} (every file that makes it
+    a target is flagged: skipped as before); {"kind": "unmapped", "why": words} (skipped whole); or {"kind": "partial",
+    "files": [unflagged file ids that make it a target], "flagged": [flagged file ids]}"""
+    if not fo or fo.get("error") or r.get("lane") not in FILE_ONLY_SKIP_LANES or r.get("app") != "sonarr" or \
+            not _cf_int(r.get("season")):
+        return None
+    rows = fo["keys"].get((r.get("instance"), r.get("id"), r["season"]))
+    if not rows:
+        return None
+    need, have = r.get("files"), r.get("season_files")
+    if not (isinstance(need, list) and need and isinstance(have, list)):
+        return {"kind": "unmapped", "why": "the sweep can't tell which of its files need the upgrade"}
+    flagged = {x.get("file_id") for x in rows}
+    if not all(_cf_int(x) for x in flagged):
+        return {"kind": "unmapped", "why": "the audit's list doesn't name the flagged file"}
+    if flagged - set(have):
+        return {"kind": "unmapped", "why": "a flagged file is no longer in the season (run audit for a fresh list)"}
+    rest = sorted(set(need) - flagged)
+    if not rest:
+        return {"kind": "all"}
+    return {"kind": "partial", "files": rest, "flagged": sorted(flagged)}
+
+
+def pack_first_episodes(cli, n, series_id, season, file_ids, cache=None):
+    """the monitored episodes of these files of library n (GET /episode?seriesId=, read only, one read per series
+    when cache is given). -> {"episodes": [ids], "numbers": [episode numbers]}, or words why they can't be told"""
+    if cli is None:
+        return "the library isn't connected"
+    key = (n, series_id)
+    if cache is None or key not in cache:
+        try:
+            eps = cli.get(f"/episode?seriesId={int(series_id)}")
+        except Abort:
+            raise
+        except Exception as e:                          # noqa: BLE001  a failed read: the safe side, skip it
+            eps = f"its episodes can't be read ({type(e).__name__})"
+        if cache is not None:
+            cache[key] = eps
+    else:
+        eps = cache[key]
+    if isinstance(eps, str):
+        return eps
+    if not isinstance(eps, list):
+        return "its episodes can't be read"
+    want = set(file_ids)
+    got = sorted(((e.get("episodeNumber") if _cf_int(e.get("episodeNumber")) else 0, e["id"]) for e in eps
+                  if isinstance(e, dict) and _cf_int(e.get("id")) and e.get("seasonNumber") == season and
+                  e.get("episodeFileId") in want and e.get("monitored") is not False))
+    if not got:
+        return "none of its unflagged files has a monitored episode"
+    return {"episodes": [i for _, i in got], "numbers": [nb for nb, _ in got]}
+
+
+def file_only_apply(fo, r, cli, cache=None):
+    """sweep.skip_file_only for one row (sweep_plan and why-not): -> the skip words ("" when it is searched). A Sonarr
+    season with some flagged files gets r["pack_first"] = {"files", "flagged", "episodes", "numbers"} instead of a
+    skip; one it can't map to episodes is skipped whole, and the words say why"""
+    sp = file_only_season_split(fo, r)
+    if sp is None or sp["kind"] == "all":
+        return file_only_skip_words(fo, r)
+    if sp["kind"] == "unmapped":
+        return file_only_skip_words(fo, r) + f"; the whole season is skipped: {sp['why']}"
+    eps = pack_first_episodes(cli, r.get("instance"), r["id"], r["season"], sp["files"], cache)
+    if isinstance(eps, str):
+        return file_only_skip_words(fo, r) + f"; the whole season is skipped: {eps}"
+    r["pack_first"] = {"files": sp["files"], "flagged": sp["flagged"], **eps}
+    return ""
+
+
+def pack_first_words(r):
+    """the preview's and why-not's line for a pack-first season"""
+    pf = r.get("pack_first") or {}
+    eps = ", ".join(f"E{x:02d}" for x in pf.get("numbers") or [])
+    k = len(pf.get("flagged") or [])
+    return (f"{PACK_FIRST_WORDS}; with none, searches only episode(s) {eps} ({k} flagged file(s) left out, never a "
+            "season search)")
+
+
+def pack_first_recheck(model, cli, r):
+    """"" or why a pack-first send waits, read again right before it: sweep.skip_file_only still on in the config
+    file, the audit's list still flags the same files, and the season's files still the ones planned"""
+    try:
+        with open(model.config_path, encoding="utf-8") as fh:
+            c = json.load(fh)
+    except (AttributeError, OSError, ValueError):
+        return "the config can't be read again"
+    sw = c.get("sweep") if isinstance(c, dict) else None
+    if not (isinstance(sw, dict) and sw.get("skip_file_only") is True):
+        return "sweep.skip_file_only is no longer on"
+    sp = file_only_season_split(file_only_skip_list(model, sw), r)
+    pf = r.get("pack_first") or {}
+    if not sp or sp.get("kind") != "partial" or sp["files"] != pf.get("files") or sp["flagged"] != pf.get("flagged"):
+        return "the audit's file-only list changed since the plan"
+    try:
+        files = cli.get(f"/episodefile?seriesId={int(r['id'])}") or []
+    except Abort:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        return f"the season's files can't be read again ({type(e).__name__})"
+    now_ids = sorted(f["id"] for f in files if isinstance(f, dict) and f.get("seasonNumber") == r["season"] and
+                     _cf_int(f.get("id")))
+    if now_ids != sorted(r.get("season_files") or []):
+        return "the season's files changed since the plan"
+    return ""
+
+
+def sweep_pack_grab(cli, r, x):
+    """grab one season pack the sweep's pack-first search picked: POST /release {guid, indexerId}, journaled first
+    (attempt, then ok / error / unknown) with ids and names only (never the guid: it can carry an indexer key; a short
+    hash of it instead), through the client's own gate (Client._pack_grab_write) bound to this one body"""
+    body = {"guid": x["guid"], "indexerId": x["indexerId"]}
+    journal = getattr(cli, "journal", None)
+    if journal is None:
+        raise Abort("the sweep's pack grab is journaled before it is sent, and this client has no journal")
+    sc = x.get("customFormatScore")
+    slim = {"seriesId": r["id"], "season": r["season"], "series": str(r.get("title") or "")[:60],
+            "release": str(x.get("title") or "")[:120], "indexerId": x["indexerId"],
+            "score": sc if _cf_int(sc) else None,
+            "guid_sha": hashlib.sha256(x["guid"].encode("utf-8", "replace")).hexdigest()[:16]}
+    cli.pack_grab = dict(body)
+    try:
+        return journaled_write(cli, journal, r["instance"], "POST", "/release", body, slim=slim, kind="pack-first")
+    finally:
+        cli.pack_grab = None
+
+
+def search_pack_first(model, cli, r, near, recheck):
+    """a pack-first season (r["pack_first"]): the arr's interactive search for the season (read only), the best
+    approved full-season pack (at decisions.sweep_min_tier or better, when set) grabbed; else one EpisodeSearch with
+    only the unflagged episodes (none with sweep_min_tier: an episode search would grab below it). Never a
+    SeasonSearch. -> (note, grabbed title or None, pending). Raises PackFirstHeld when the re-check says no before
+    anything was sent."""
+    pf = r["pack_first"]
+    lm = library_model(model, r.get("instance"))
+    min_tier = lm.dec.get("sweep_min_tier")
+    rank_min = lm.d["x265_tiers"][min_tier]["rank"] if min_tier else None
+    why = recheck()
+    if why:
+        raise PackFirstHeld(why)
+    allr = cli.get(f"/release?seriesId={r['id']}&seasonNumber={r['season']}") or []
+    if near is not None and rank_min is not None:
+        note_near_misses(near, target_key(r), allr, lm, rank_min)
+    # "approved", as search_min_tier: a release with only temporary rejections is not grabbed over the arr's wait
+    packs = [x for x in allr if isinstance(x, dict) and x.get("approved") is True and x.get("fullSeason") is True
+             and x.get("seasonNumber", r["season"]) == r["season"] and isinstance(x.get("guid"), str)
+             and 0 < len(x["guid"]) <= SAFE_GUID_MAX and _plain_int(x.get("indexerId"))]
+    packs.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
+    pick = next((x for x in packs if rank_min is None or release_rank(lm, x.get("title") or "") >= rank_min), None)
+    if pick is not None:
+        why = recheck()
+        if why:
+            return f"pack-first: a season pack was found but not grabbed ({why})", None, False
+        sweep_pack_grab(cli, r, pick)
+        return f"grabbed season pack {pick.get('title')}", pick.get("title"), False
+    if rank_min is not None:
+        return ("pack-first: no season pack at the minimum rank (an episode search would grab below "
+                "decisions.sweep_min_tier, so the unflagged episodes wait)"), None, False
+    why = recheck()
+    if why:
+        return f"pack-first: no season pack; the episode search wasn't sent ({why})", None, False
+    cli.post("/command", {"name": "EpisodeSearch", "episodeIds": list(pf["episodes"])})
+    r["pack_first_episodes_sent"] = True
+    return f"pack-first: no season pack; searched {len(pf['episodes'])} unflagged episode(s)", None, True
+
+
+def pack_first_searches(model, r):
+    """the searches a target can cost against the sweep's caps: a pack-first season 2 (the interactive search, then
+    the episode search when no pack is found), 1 with sweep_min_tier (no episode search) or for any other target"""
+    if not r.get("pack_first"):
+        return 1
+    return 1 if library_model(model, r.get("instance")).dec.get("sweep_min_tier") else 2
+
+
 def explain_title(model, n, cli, app, title):
     """what the arr itself says about a release title (GET /parse, its own parser and scores) next to what arrtool's
     formats expect. A difference means the live formats are not what the data/config describe (run plan)."""
@@ -13511,6 +13717,13 @@ def item_targets(model, n, cli, app, it, ctx, notes=None):
     return rows, unsafe
 
 
+def season_file_ids(need, season):
+    """a Sonarr upgrade row's file ids: "files", the files that make the season a target, and "season_files", every
+    file of the season (sweep.skip_file_only's pack-first maps the audit's flagged files with them)"""
+    return {"files": sorted(f["id"] for f in need if _cf_int(f.get("id"))),
+            "season_files": sorted({f["id"] for f in season if _cf_int(f.get("id"))})}
+
+
 def _item_targets(model, n, cli, app, it, ctx, notes=None):
     """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
     words, each reason a part of this title is not a target (why-not)"""
@@ -13605,7 +13818,8 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn,
                      "gbh": sum(f.get("size") or 0 for f in fs) / 1e9 / hrs, "lane": "x264",
                      "gain": (b or 0) - (min(sc) if sc else 0), "score": min(sc) if sc else None,
-                     "last_search": None, "path": fs[0].get("path"), "reason": LANE_WHY["x264"]})
+                     "last_search": None, "path": fs[0].get("path"), "reason": LANE_WHY["x264"],
+                     **season_file_ids(fs, fs + other.get(sn, []))})
     rest = sorted(sn for sn in other if sn not in seasons)
     if rest and lanes.get("cf_score") == 0:
         note("seasons without x264 episodes: the cf_score lane is off (sweep.lanes.cf_score is 0)")
@@ -13631,7 +13845,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
             rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn,
                          "gbh": sum(f.get("size") or 0 for f in fs) / 1e9 / hrs, "lane": "cf_score",
                          "gain": b - (low or 0), "score": low, "last_search": None,
-                         "path": fs[0].get("path"), "reason": why})
+                         "path": fs[0].get("path"), "reason": why, **season_file_ids(fs, fs)})
         elif low is None:
             note(f"season {sn}: no x264 episodes, and Sonarr gave no scores for its files")
         elif low >= b:
@@ -15051,7 +15265,9 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
     can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
-    x264 and cf_score lanes (each such row gets file_only_skip: True)"""
+    x264 and cf_score lanes (each such row gets file_only_skip: True), or on Sonarr, a season with only some of its
+    files flagged, searched pack first (r["pack_first"], file_only_apply: one GET /episode per such series, never
+    /release)"""
     now_ts = now_ts or time.time()
     lanes = sweep_lanes(sw)
     rows = sweep_targets(model, clients, sw)
@@ -15066,7 +15282,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     blocked = naming_blocked(model, clients, sw)
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
-    seen, plan = set(), collections.OrderedDict()
+    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
     watch = watch_data(model, now_ts)
     recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
@@ -15088,7 +15304,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
             if not r["skip"] and file_only:
-                r["skip"] = file_only_skip_words(file_only, r)
+                r["skip"] = file_only_apply(file_only, r, (clients.get(r["instance"]) or (None,))[0], ep_cache)
                 r["file_only_skip"] = bool(r["skip"])
             out.append(r)
         if lane == "missing":       # a retry in the window after release goes first: its window is short
@@ -15120,8 +15336,12 @@ def write_sweep_targets(model, plan):
     return path
 
 
-def search_target(model, cli, app, r, near):
-    """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier."""
+def search_target(model, cli, app, r, near, recheck=None):
+    """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier. A
+    pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
+    recheck: its re-check right before each send (pack_first_recheck when not given)"""
+    if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
+        return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_recheck(model, cli, r)))
     model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
@@ -15147,8 +15367,17 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=
             s = f" [{r['skip']}]" if r["skip"] else ""
             extra = f" {r['gbh']:.1f} GB/h" if lane == "x264" else f" gain {r['gain']}" if r.get("gain") else ""
             w = f" ({r['watch']})" if r.get("watch") else ""
-            print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}"
-                  + ("" if r.get("file_only_skip") else file_only_preview_tag(flagged, r)))
+            pf = f" [{pack_first_words(r)}]" if r.get("pack_first") else ""
+            print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}{pf}"
+                  + ("" if r.get("file_only_skip") or r.get("pack_first") else file_only_preview_tag(flagged, r)))
+    packs = [r for rs in plan.values() for r in rs if r.get("pack_first") and not r["skip"]]
+    if packs:
+        print(f"\n  == pack first (sweep.skip_file_only): {len(packs)} season(s) with only some episodes flagged; "
+              "the preview searches nothing and asks no indexer")
+        for r in packs[:show * 3]:
+            print(f"    [{r['lane']}] {r['instance']} {r['title']} S{r['season']:02d}: {pack_first_words(r)}")
+        if len(packs) > show * 3:
+            print(f"    … and {len(packs) - show * 3} more")
     if fo_skipped:
         print(f"\n  == skipped by sweep.skip_file_only: {len(fo_skipped)} title(s) a search can't fix (the last "
               "audit's file-only list)")
@@ -15265,6 +15494,10 @@ def _cmd_sweep(model, args):
     fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
     for line in file_only_skip_lines(fo, fo_skipped):
         print(line)
+    n_pack = sum(1 for rs in plan.values() for r in rs if r.get("pack_first") and not r["skip"])
+    if n_pack:
+        print(f"  sweep.skip_file_only: {n_pack} season(s) with only some episodes flagged are searched pack first (a "
+              "season pack, else only the unflagged episodes; never a season search)")
     if fo_skipped and getattr(args, "preview", None) is None:
         print("  skipped by sweep.skip_file_only: " + ", ".join(
             f"{r['title']}" + (f" S{r['season']:02d}" if isinstance(r.get("season"), int) else "")
@@ -15419,13 +15652,14 @@ def _cmd_sweep(model, args):
                     raise StopRequested("before the next search of the batch")
                 cli, app, _ = clients[r["instance"]]
                 key = target_key(r)
-                if day_cap and searches_today(state) >= day_cap:
+                cost = pack_first_searches(model, r)     # a pack-first season may cost two searches
+                if day_cap and searches_today(state) + cost > day_cap:
                     print(f"  {now():%m-%d %H:%M} {searches_today(state)} searches in the last 24 h (limit {day_cap}); "
                           "the rest of this batch waits", flush=True)
                     todo = [x for x in batch[batch.index(r):]] + todo
                     break
                 hour_cap = sw.get("max_searches_per_hour") or 0
-                if hour_cap and searches_last_hour(state) >= hour_cap:
+                if hour_cap and searches_last_hour(state) + cost > hour_cap:
                     print(f"  {now():%m-%d %H:%M} {searches_last_hour(state)} searches in the last hour (limit "
                           f"{hour_cap}); the rest of this batch waits", flush=True)
                     todo = [x for x in batch[batch.index(r):]] + todo
@@ -15459,14 +15693,24 @@ def _cmd_sweep(model, args):
                               flush=True)
                         continue
                 try:
-                    note, grabbed, pending = search_target(model, cli, app, r, near)
+                    if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
+                        note, grabbed, pending = search_target(
+                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_recheck(model, _c, _r))
+                    else:
+                        note, grabbed, pending = search_target(model, cli, app, r, near)
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title
                     raise
+                except PackFirstHeld as e:              # nothing was sent: not counted, tried again next run
+                    print(f"  {now():%m-%d %H:%M} pack-first held, nothing sent: {r['instance']} {r['title']} "
+                          f"{r['season']} ({e})", flush=True)
+                    continue
                 except Exception as e:
                     print(f"  search failed for {r['title']} {r['season']}: {e}")
                     continue
                 t = time.time()
                 state[key] = t
+                if r.get("pack_first_episodes_sent"):  # the episode search after the pack search: a second search
+                    state[key + ":episodes"] = t
                 m = meta.setdefault(key, {})
                 m.update(lane=r["lane"], last=t, pending=t if pending else None)
                 if r["lane"] == "badfile":              # the release searched over: is it the one that comes back?
@@ -15800,6 +16044,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
     plan_rows, plan_at = _last_plan(model)
     lanes = sweep_lanes(sw)
     fo = file_only_skip_list(model, sw, now_ts)          # sweep.skip_file_only: the same skip as sweep_plan
+    ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
     for n, it in picks or []:
@@ -15884,7 +16129,9 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 t = {"lane": lane, "season": r["season"], "reason": r["reason"],
                      "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
                 if not t["skip"] and fo:
-                    t["skip"] = file_only_skip_words(fo, r)
+                    t["skip"] = file_only_apply(fo, r, cli, ep_cache)
+                    if r.get("pack_first") and not t["skip"]:
+                        t["pack_first"] = pack_first_words(r)
                 if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
                         (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
                     t["queued"] = True
@@ -16004,7 +16251,9 @@ def cmd_why_not(model, args):
                         print(f"                     {rj[:100]}")
             if x.get("min_tier"):
                 print(f"            grabs only a release at tier {x['min_tier']} or better (decisions: sweep_min_tier)")
-            if t.get("file_only") and x["lane"] in ("x264", "cf_score"):
+            if x.get("pack_first"):
+                print(f"            {x['pack_first']}")
+            elif t.get("file_only") and x["lane"] in ("x264", "cf_score"):
                 print("            flagged: scored down by a file-only format (above), so this search can't fix it")
         print(f"  WHY NOT   {t['verdict']}")
     if r["sweep_waiting"]:
