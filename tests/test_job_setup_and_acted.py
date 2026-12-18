@@ -54,8 +54,7 @@ class Jobs(unittest.TestCase):
     def test_both_path_map_messages_are_pinned(self):
         # the exact words arrtool stops with, read from its source: a reworded message must not turn the job back
         # into "failed"
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         for rx in (r'print\("(torrent-audit needs qbit\.path_map[^"]*)', r'print\("(INTEGRITY SCAN: needs storage\.path_map[^"]*)"'):
             m = re.search(rx, src)
             self.assertTrue(m, rx)

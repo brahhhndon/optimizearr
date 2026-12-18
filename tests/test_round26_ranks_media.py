@@ -204,8 +204,7 @@ class LeavingSoon(unittest.TestCase):
         self.assertIn("Added in the last <b>year</b>", S.ls_rule_line("min_age_days", 365))
 
     def test_h11_episodes_plural(self):
-        import inspect
-        src = inspect.getsource(arrtool)
+        src = _testenv.arrtool_source()
         self.assertNotIn("episode(s) kept", src)
 
     def test_h12_title_year_and_hint(self):

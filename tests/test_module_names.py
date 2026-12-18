@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
-import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
 MODULES = ("arrtool.py", "service.py", "cfcache.py", "statedb.py")
@@ -23,6 +23,11 @@ ALLOW = {
 }
 # rebuilt from pieces split off the earlier value (CSS = _CSS_BASE + ... after _CSS_BASE, _CSS_LIGHT = CSS.split())
 REBUILT = {("service.py", "CSS")}
+
+
+def module_source(mod):
+    """a module's whole source: arrtool's is arrtool.py and its parts (arrtool_parts/), one module in several files"""
+    return _testenv.arrtool_source() if mod == "arrtool.py" else _testenv.read(os.path.join(ROOT, mod))
 
 
 def _names(t):
@@ -71,8 +76,7 @@ class OneBindingPerName(unittest.TestCase):
     def test_no_module_level_name_is_bound_twice(self):
         bad = []
         for mod in MODULES:
-            with open(os.path.join(ROOT, mod), encoding="utf-8") as fh:
-                seen = module_bindings(fh.read())
+            seen = module_bindings(module_source(mod))
             for name, where in seen.items():
                 if len(where) < 2:
                     continue
@@ -92,8 +96,7 @@ class OneBindingPerName(unittest.TestCase):
 
     def test_every_allowed_name_is_still_bound_twice(self):
         for mod, name in ALLOW:
-            with open(os.path.join(ROOT, mod), encoding="utf-8") as fh:
-                self.assertGreater(len(module_bindings(fh.read()).get(name, [])), 1, f"{mod}: {name}: drop it")
+            self.assertGreater(len(module_bindings(module_source(mod)).get(name, [])), 1, f"{mod}: {name}: drop it")
 
 
 class TitleYear(unittest.TestCase):

@@ -1,0 +1,771 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= HTTP client (protected instances cannot write)
+PROBE_WAITS = [10, 20]     # connect()'s first call: a stopped arr is "unreachable" in ~30 s, not 2.8 hours
+INTERACTIVE_ENV = "ARRTOOL_INTERACTIVE"   # set by the page for lookups someone waits on (explain, why-not, a title)
+INTERACTIVE_TIMEOUT = 20                  # seconds a read may take then, with no retry
+INTERACTIVE_PROBE_TIMEOUT = 6             # seconds connect() waits on a library's /system/status then
+
+
+def interactive():
+    """a page lookup (ARRTOOL_INTERACTIVE=1): reads fail fast and a library that is down is skipped, not waited on"""
+    return os.environ.get(INTERACTIVE_ENV) == "1"
+
+
+class StopRequested(BaseException):
+    """the sweep's stop file appeared while a request waited to retry. BaseException so no "skip this title"
+    handler swallows it; cmd_sweep turns it into a clean end."""
+
+
+class Terminated(StopRequested):
+    """SIGTERM (the service's time limit or shutdown, docker stop): raised in the main thread so every command's
+    finally and `except BaseException` run (the sweep and queue-clean save what they did) instead of Python's
+    default of ending at once"""
+
+
+def _on_sigterm(signum, frame):
+    raise Terminated("SIGTERM")
+
+
+GRAB_LOOP_KEEP, GRAB_LOOP_KEEP_DAYS = 2000, 90
+
+
+def update_grab_loops_seen(path, keys, t_now=None):
+    """grab-loops-seen.json: {key: first seen}. -> the keys seen before this run (a loop is alerted once, when it
+    is new). Kept: the current loops always, and the others for GRAB_LOOP_KEEP_DAYS, newest first up to
+    GRAB_LOOP_KEEP. The old list form kept the keys that sorted last: a loop still going could be dropped and
+    alerted as new again on every run. A list from that version is read as seen now."""
+    t_now = time.time() if t_now is None else t_now
+    try:
+        with open(path) as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        raw = {}
+    old = ({k: v for k, v in raw.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+           if isinstance(raw, dict) else {k: t_now for k in raw if isinstance(k, str)} if isinstance(raw, list)
+           else {})
+    seen = {k: old.get(k, t_now) for k in keys}
+    rest = sorted(((t, k) for k, t in old.items() if k not in keys and t_now - t < GRAB_LOOP_KEEP_DAYS * 86400),
+                  reverse=True)
+    seen.update({k: t for t, k in rest[:max(0, GRAB_LOOP_KEEP - len(seen))]})
+    write_json_atomic(path, seen)
+    return old
+
+
+# ================================================================= one redactor for everything stored or shown
+_SECRET_RX = re.compile(
+    r"\b[0-9a-fA-F]{32}\b"                                   # Radarr/Sonarr/Prowlarr API keys
+    r"|(?i:(?<=apikey=)|(?<=api_key=)|(?<=x-api-key: )|(?<=x-api-key=)|(?<=token=)|(?<=access_token=)"
+    r"|(?<=password=)|(?<=passkey=)|(?<=x-emby-token: )|(?<=x-emby-token=)|(?<=x-mediabrowser-token: )"
+    r"|(?<=x-plex-token: )|(?<=x-plex-token=))[^\s&\"'<>]+"
+    r"|(?i:(?<=\bsid=))[^\s&\"';<>]+"                          # qBittorrent's session cookie
+    r"|(?i:(?<=_sid_\d=)|(?<=_sid_\d\d=)|(?<=_sid_\d{3}=)|(?<=_sid_\d{4}=)|(?<=_sid_\d{5}=))[^\s&\"';<>]+"  # qB 5.2+
+    r"|(?i:(?<=token=\"))[^\"]+"                               # Jellyfin/Emby: MediaBrowser Token="..."
+    r"|(?i:(?<=authorization: ))(?:(?i:bearer|basic) )?[^\s\"'<>]+"
+    r"|(?<=://)[^/\s:@\"'<>]+:[^\s\"'<>]+(?=@)"                 # user:password@ in a URL (to its last @: a
+    #                                                            password may hold a / or an @ when pasted as is)
+    r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+")
+_KNOWN_SECRETS = set()        # exact strings to hide wherever they appear (the configured notify URL)
+_SECRETS_LOCK = threading.Lock()   # the page's threads add and redact at the same time
+
+
+def add_secret(value):
+    """a configured URL whose path is the secret (an ntfy topic, a webhook): hide it in every redacted text"""
+    if isinstance(value, str) and len(value) >= 8:
+        u = urllib.parse.urlsplit(value)
+        with _SECRETS_LOCK:
+            _KNOWN_SECRETS.add(value)
+            if u.scheme in ("http", "https") and len(u.path.strip("/")) >= 8:   # a short path ("/x") is not a secret
+                _KNOWN_SECRETS.add(u.path.strip("/"))
+
+
+def _redact_known(text):
+    """only the exact secrets this run registered (the arr's own key among them), nothing pattern-based"""
+    with _SECRETS_LOCK:
+        known = sorted(_KNOWN_SECRETS, key=len, reverse=True)
+    for sec in known:
+        text = text.replace(sec, "[redacted]")
+    return text
+
+
+def redact(text):
+    """API keys, tokens, passwords, Authorization values, URL credentials, webhook paths and the configured notify
+    URL -> [redacted]. Used for job summaries, log tails, alert texts and anything else the app stores or shows."""
+    text = _SECRET_RX.sub("[redacted]", str(text))
+    with _SECRETS_LOCK:
+        known = sorted(_KNOWN_SECRETS, key=len, reverse=True)
+    for sec in known:
+        text = text.replace(sec, "[redacted]")
+    return text
+
+
+ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
+#                                              indexers' guids hold a 32-hex id the key pattern would hide
+
+
+def redact_tree(v):
+    """redact every string in a JSON-able value (dict keys too); the structure is kept, so the JSON stays valid.
+    A value under a key in ACT_PASSTHROUGH_KEYS is left as the arr sent it (only the exact known secrets go)."""
+    if isinstance(v, str):
+        return redact(v)
+    if isinstance(v, dict):
+        return {redact_tree(k): (_redact_known(x) if k in ACT_PASSTHROUGH_KEYS and isinstance(x, str)
+                                 else redact_tree(x)) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [redact_tree(x) for x in v]
+    return v
+
+
+def act_print(**kw):
+    """the one JSON line a page command prints for the page: a key in a message, an app's error text or a preview
+    row never reaches the page (the page's process doesn't hold the keys, so it can't redact them itself)"""
+    print(json.dumps(redact_tree(kw)), flush=True)
+
+
+HOLYARRS_MSG = ("HolyArrs is not supported (it answers as Radarr/Sonarr but doesn't apply formats the same way): "
+                "read-only")
+
+
+def is_holyarrs(status):
+    """HolyArrs answers /system/status as Radarr, Sonarr or Lidarr (appName, and a version like 5.0.99.0), but names
+    itself in instanceName and packageAuthor (app/backend/internal/arrapi). True when either says HolyArrs."""
+    if not isinstance(status, dict):
+        return False
+    return any(str(status.get(k) or "").strip().lower() == "holyarrs" for k in ("instanceName", "packageAuthor"))
+
+
+def status_ident(status):
+    """the /system/status fields is_holyarrs reads, kept on a client for the version gate's later callers"""
+    return {k: status.get(k) for k in ("instanceName", "packageAuthor")} if isinstance(status, dict) else None
+
+
+def version_gate(model, app, ver, status=None):
+    """-> (block_all_writes_reason or None, {blocked write paths: reason}). status: the instance's /system/status
+    (or status_ident of it): HolyArrs is refused before any version rule, allow_untested_arr_versions included."""
+    if is_holyarrs(status):
+        return HOLYARRS_MSG, {}
+    if app in READ_ONLY_APPS:
+        return (f"{app.capitalize()} is read-only in this tool (health, version and settings are read; nothing is "
+                "written)"), {}
+    try:
+        major = int(str(ver or "").split(".")[0])
+    except ValueError:
+        return f"{app} reports no readable version ({ver!r})", {}
+    paths = {}
+    if app == "sonarr" and major >= 5:
+        # v5 moved size limits into the profiles (migration 207). On v5 this v3 call still answers, but writes each
+        # definition's min, max AND preferred size into every profile (QualityProfileService.UpdateAllSizeLimits), so
+        # a floor raise would wipe every profile's max. The tool writes floors per profile there instead (size_update)
+        paths["/qualitydefinition/update"] = f"Sonarr {ver}: quality sizes live in the profiles from v5 on; this " \
+                                             "call would overwrite every profile's sizes (the tool writes them per " \
+                                             "profile instead)"
+    if major <= TESTED_MAJOR.get(app, 0):
+        return None, paths
+    allowed = set((getattr(model, "dec", None) or {}).get("allow_untested_arr_versions") or [])
+    if f"{app} {major}" in allowed:
+        return None, paths
+    return (f"{app.capitalize()} {ver} is newer than this tool was tested on ({app.capitalize()} "
+            f"{TESTED_MAJOR.get(app)}); it writes nothing there until "
+            + (f"decisions.allow_untested_arr_versions lists \"{app} {major}\"" if ALLOW_VERSION_RX.match(f"{app} {major}")
+               else "an update of this tool is tested with it")), paths
+
+
+def sizes_in_profiles(app, ver):
+    """Sonarr 5+: quality size limits (minSize/maxSize/preferredSize) live on each profile's quality items, including
+    the items inside a group, and GET /qualitydefinition carries no size keys (Sonarr migration 207; live 5.0.0.3041). docs/sonarr-v5.md"""
+    if app != "sonarr":
+        return False
+    try:
+        return int(str(ver or "").split(".")[0]) >= 5
+    except ValueError:
+        return False
+
+
+# ================================================================= Report only (Settings → General)
+# report_only.enabled: while on, no writer sends anything. Every write gate below calls report_only_gate() before it
+# journals or sends (the arrs' Client._req, the torrent writers, Plex, Jellyfin/Emby, Seerr, Bazarr, SABnzbd, NZBGet,
+# cross-seed, and quarantine's file moves and deletes), so a write that would go out stops with REPORT_ONLY_WORDS.
+# Each job's own setting is left as it is. Model sets it from the config it loads (one config per process).
+REPORT_ONLY = {"on": False}
+REPORT_ONLY_WORDS = "Report only is on (Settings → General): nothing was sent"
+
+
+def report_only_conf_on(c):
+    """is report_only.enabled true in this config dict"""
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    return isinstance(ro, dict) and ro.get("enabled") is True
+
+
+def report_only_conf_errors(c):
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    if ro is None:
+        return []
+    if not isinstance(ro, dict) or any(k != "enabled" for k in ro if not str(k).startswith("_")) or \
+            not isinstance(ro.get("enabled", False), bool):
+        return ['report_only must be {"enabled": true} or {"enabled": false}']
+    return []
+
+
+def report_only_gate(what):
+    """the one check every write gate passes through: dies while Report only is on, before anything is journaled
+    or sent"""
+    if REPORT_ONLY["on"]:
+        die(f"BLOCKED: {what}: {REPORT_ONLY_WORDS}")
+
+
+class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib follows a 301/302/303 on a POST as a GET: the write silently becomes a read that "succeeds" (Clonarr
+    hit this behind a reverse proxy). A write that is redirected fails instead. urllib also copies the request's
+    headers (X-Api-Key, qBittorrent's Authorization or SID cookie) onto the redirect, so a redirect to another host,
+    or from https to http, is refused too."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.get_method() not in ("GET", "HEAD"):
+            raise urllib.error.HTTPError(req.full_url, code, f"{req.get_method()} redirected to {newurl}; refused "
+                                         "(set the instance URL to the final address)", headers, fp)
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new.scheme.lower() not in ("http", "https"):
+            raise urllib.error.HTTPError(req.full_url, code, "redirected to a non-http address; refused", headers, fp)
+        if new.netloc.lower() != old.netloc.lower():
+            raise urllib.error.HTTPError(req.full_url, code, "redirected to another host; refused (set the URL to "
+                                         "the final address)", headers, fp)
+        if old.scheme.lower() == "https" and new.scheme.lower() != "https":
+            raise urllib.error.HTTPError(req.full_url, code, "redirected from https to http; refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_NoWriteRedirect)
+
+
+def not_json_hint(method, path, raw, final_url=""):
+    """a web page where JSON was expected is a login page, a proxy, or a url that isn't the API"""
+    head = raw[:300].decode(errors="replace").strip()
+    if head.startswith("<") or "<html" in head.lower():
+        where = f" (redirected to {final_url})" if final_url and "/login" in final_url.lower() else ""
+        return (f"{method} {path}: got a web page, not JSON{where}. A login page or a reverse proxy is answering: "
+                "point the url at the app itself (http://host:port, plus its URL Base if it has one) and check "
+                "the API key")
+    return f"{method} {path}: the answer is not JSON: {head[:120]!r}"
+
+
+class Client:
+    RETRY_WAITS = [15, 30, 60, 120, 300] + [600] * 16
+    _sleep = staticmethod(time.sleep)
+    stop_path = None           # the sweep sets its stop file here so a stop lands during a long retry wait
+    write_block = None         # version_gate: why no write may go to this instance
+    blocked_paths = {}         # version_gate: write paths refused on this version
+    version = None             # the app's /system/status version, set by connect (read_live: Sonarr 5 sizes)
+
+    RENAME_COMMANDS = {"RescanMovie", "RescanSeries", "RenameFiles"}
+    allow_quality_repair = False   # quality_repair.rename_only_libraries: this rename-only library takes repair-quality
+
+    def __init__(self, base, key, app, name, protect, journal=None, allow_rename=False, relabel_to=(),
+                 allow_queue_delete=False, retry_waits=None, timeout=120):
+        self.base, self.key, self.app, self.name, self.protect = base.rstrip("/"), key, app, name, protect
+        add_secret(key)                   # exact match too: a release guid is kept whole, never this key
+        if interactive():                 # someone is waiting on the page: no retry waits, a short timeout
+            retry_waits = [] if retry_waits is None else retry_waits
+            timeout = min(timeout, INTERACTIVE_TIMEOUT)
+        self.retry_waits = list(self.RETRY_WAITS if retry_waits is None else retry_waits)
+        self.timeout = timeout
+        self.journal = journal
+        self.allow_rename = allow_rename
+        self.allow_queue_delete = allow_queue_delete
+        self.relabel_to = set(relabel_to)
+
+    def _rename_write(self, method, path, body):
+        """the only writes a rename-only protected instance accepts: its naming setting, rescan/rename commands, and
+        a file record whose release group is set to one of its configured group_relabel names"""
+        if self.allow_quality_repair and self.allow_rename and not quality_editor_refusal(self.app, method, path, body):
+            return True                    # quality_repair.rename_only_libraries: the file editor, quality only
+        if self.allow_queue_delete and self._move_category_ok(method, path):
+            return True                    # queue_clean.protected_libraries: the bound category move, a torrent only
+        qm = re.match(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=(true|false)&skipRedownload=(true|false)"
+                      r"&changeCategory=false\Z", path)
+        if self.allow_queue_delete and method == "DELETE" and qm:
+            # queue_clean.protected_libraries: one queued download, nothing else. Taking it out of the client or
+            # blocklisting it is for a torrent only: the record's protocol is read here, as _confirmed_write does,
+            # not left to queue_delete_path alone (a record that can't be read is refused)
+            if qm.group(2) == "false" and qm.group(3) == "false":
+                return True
+            try:
+                proto = (queue_record(self, int(qm.group(1))) or {}).get("protocol")
+            except Exception:                       # noqa: BLE001
+                return False
+            return proto == "torrent"
+        if not self.allow_rename:
+            return False
+        if method == "PUT" and re.match(r"^/config/naming(/\d+)?\Z", path):
+            return True
+        if method == "PUT" and re.match(r"^/(movie|episode)file/\d+\Z", path):
+            if not (self.relabel_to and (body or {}).get("releaseGroup") in self.relabel_to):
+                return False
+            # only the release group may change: a body that also edits quality, languages or the path was let
+            # through before
+            try:
+                cur = self.get(path) or {}
+            except Exception:
+                return False
+            keys = (set(cur) | set(body)) - {"releaseGroup"}
+            return all(json.dumps(cur.get(k), sort_keys=True) == json.dumps(body.get(k), sort_keys=True) for k in keys)
+        return method == "POST" and path == "/command" and (body or {}).get("name") in self.RENAME_COMMANDS
+
+    safe_actions = False       # set by cmd_act alone: this client may send only the page's safe commands (see SAFE_*)
+    sweep_search = False       # set by the sweep alone, for a library in sweep.protected_libraries: its searches only
+
+    def _sweep_search_write(self, method, path, body):
+        """sweep.protected_libraries: the sweep's own search of one title on a protected library, in the exact
+        shapes search_target sends (one movie; one or two episodes; one season). Nothing else: no format, profile,
+        refresh, grab or queue change."""
+        if not self.sweep_search or method != "POST" or path != "/command" or not isinstance(body, dict):
+            return False
+        if self.app == "radarr":
+            return set(body) == {"name", "movieIds"} and body["name"] == "MoviesSearch" and \
+                isinstance(body["movieIds"], list) and len(body["movieIds"]) == 1 and _plain_int(body["movieIds"][0])
+        if self.app == "sonarr":
+            if body.get("name") == "EpisodeSearch":
+                e = body.get("episodeIds")
+                return set(body) == {"name", "episodeIds"} and isinstance(e, list) and 1 <= len(e) <= 2 and \
+                    all(_plain_int(x) for x in e)
+            if body.get("name") == "SeasonSearch":
+                return set(body) == {"name", "seriesId", "seasonNumber"} and _plain_int(body["seriesId"]) and \
+                    _plain_int(body["seasonNumber"])
+        return False
+
+    pack_grab = None           # set by sweep_pack_grab alone, right before the send: the one {"guid", "indexerId"}
+
+    def _pack_grab_write(self, method, path, body):
+        """the sweep's pack-first grab (sweep.skip_file_only, 1.0.10): exactly POST /release {guid, indexerId}, the
+        one body sweep_pack_grab bound, on a Sonarr library that isn't protected and outside the page's commands.
+        Nothing else may be sent while it is bound."""
+        pg = self.pack_grab
+        return bool(isinstance(pg, dict) and method == "POST" and path == "/release" and not self.protect and
+                    not self.safe_actions and self.app == "sonarr" and isinstance(body, dict) and
+                    set(body) == {"guid", "indexerId"} and body == pg and _plain_int(body["indexerId"]) and
+                    isinstance(body["guid"], str) and 0 < len(body["guid"]) <= SAFE_GUID_MAX)
+
+    def _safe_write(self, method, path, body):
+        """the page's safe commands (protect mode included): a search or refresh of one
+        title, and a grab of one release the arr's own Interactive Search just returned. Nothing else."""
+        if not self.safe_actions or method != "POST" or not isinstance(body, dict):
+            return False
+        if path == "/command":
+            shape = SAFE_COMMAND_SHAPES.get(self.app, {}).get(body.get("name"))
+            return shape is not None and set(body) == {"name"} | set(shape) and all(
+                (isinstance(body[k], list) and len(body[k]) == 1 and _plain_int(body[k][0])) if t == "ids" else
+                _plain_int(body[k]) for k, t in shape.items())
+        if path == "/release":
+            # only the one release cmd_act was given (release_grab), never another
+            return set(body) == {"guid", "indexerId"} and _plain_int(body["indexerId"]) and \
+                isinstance(body["guid"], str) and 0 < len(body["guid"]) <= SAFE_GUID_MAX and \
+                self.release_grab is not None and body == self.release_grab
+        return False
+
+    release_grab = None        # set by cmd_act alone: the one {"guid", "indexerId"} a Grab may post to /release
+    queue_remove = None        # set by cmd_act alone: the one "/queue/<id>?..." path a confirmed Remove… may delete
+    # set by queue-clean, queue-review and cmd_act alone, right before the send: the one "/queue/<id>?removeFromClient=
+    # false&...&changeCategory=true" path that moves a kept torrent to its post-import category (with_change_category)
+    queue_move_category = None
+
+    def _move_category_ok(self, method, path):
+        """the post-import category move: exactly the bound path, its fixed shape, a torrent (read now); never Usenet"""
+        if method != "DELETE" or not self.queue_move_category or path != self.queue_move_category:
+            return False
+        m = QUEUE_MOVE_CATEGORY_RX.match(path)
+        if not m:
+            return False
+        try:
+            proto = (queue_record(self, int(m.group(1))) or {}).get("protocol")
+        except Exception:                           # noqa: BLE001
+            return False
+        return proto == "torrent"
+    monitor_target = None      # set by cmd_act / ls-delete alone: the one "/movie|series/<id>" a (un)monitor may PUT
+    queue_grab = None         # set by cmd_act alone: the one "/queue/grab/<id>" a Grab now may post (a delayed item)
+
+    def _grab_write(self, method, path, body):
+        """queue Grab now: one delayed or pending item cmd_act checked, nothing else"""
+        return bool(self.safe_actions and method == "POST" and body in (None, {}) and self.queue_grab and
+                    path == self.queue_grab and re.match(r"^/queue/grab/\d+\Z", path))
+
+    delete_file = None         # set by cmd_act alone: the one file path ("/moviefile/12") a confirmed delete may remove
+    history_failed = None      # set by cmd_act alone: the one "/history/failed/<id>" (a torrent grab) Delete the file
+                               # + blocklist may mark failed
+
+    unblock = None             # set by cmd_act alone: the one "/blocklist/<id>" an Unblock may delete
+    rename_cmd = None          # set by cmd_act alone (rename_ok libraries only): the one RenameFiles body it previewed
+    rename_ok = False          # set by connect / cmd_act from model.rename_ok: a library whose files may be renamed
+
+    def _rename_cmd_ok(self, body):
+        """one title's RenameFiles, exactly the body cmd_act built from the arr's own rename preview, on a library
+        whose files may be renamed (rename_ok, checked again here)"""
+        if not self.rename_ok or not isinstance(body, dict) or not self.rename_cmd or body != self.rename_cmd:
+            return False
+        idk = "movieId" if self.app == "radarr" else "seriesId" if self.app == "sonarr" else None
+        files = body.get("files")
+        return bool(idk) and set(body) == {"name", idk, "files"} and body["name"] == "RenameFiles" and \
+            _plain_int(body[idk]) and isinstance(files, list) and 0 < len(files) <= SAFE_RENAME_MAX and \
+            all(_plain_int(x) for x in files) and len(set(files)) == len(files)
+
+    add_title = None           # set by act_add_title alone: the one body an Add to Radarr/Sonarr… may POST
+    force_import = None        # set by act_force_import alone: the one ManualImport body a Force import… may POST
+
+    def _force_import_ok(self, body):
+        """Force import…: exactly the ManualImport body act_force_import built (copy mode: never a move or a delete of
+        the download), on a library that is not protected"""
+        return bool(not self.protect and self.force_import is not None and body == self.force_import and
+                    force_import_body_ok(self.app, body))
+
+    def _add_title_write(self, method, path, body):
+        """Add to Radarr/Sonarr…: POST /movie or /series with exactly the body act_add_title built (ADD_TITLE_FIELDS,
+        no search), on a library that is not protected"""
+        return bool(method == "POST" and not self.protect and self.add_title is not None and body == self.add_title
+                    and path == ADD_TITLE_PATH.get(self.app) and add_title_body_ok(self.app, body))
+
+    def _confirmed_write(self, method, path, body):
+        """the page's confirmed commands: monitor or unmonitor one title (or season), remove one queued download
+        (a Usenet one never from its client, never blocklisted), delete the one file cmd_act named, remove the one
+        blocklist entry cmd_act checked, rename the files of one title that cmd_act previewed, add the one untracked
+        folder act_add_title checked"""
+        if not self.safe_actions:
+            return False
+        if method == "POST" and path in ("/movie", "/series"):
+            return self._add_title_write(method, path, body)
+        if method == "POST" and path == "/command":
+            return self._rename_cmd_ok(body) or self._force_import_ok(body)
+        if method == "POST" and path.startswith("/history/failed/"):
+            # the one grab cmd_act found for the file it deletes (a torrent, never Usenet), with no body
+            return bool(self.history_failed and path == self.history_failed and body in (None, {}) and
+                        re.match(r"^/history/failed/\d+\Z", path))
+        if method == "DELETE":
+            if self.delete_file and path == self.delete_file:
+                return True
+            if self.unblock and path == self.unblock and re.match(r"^/blocklist/\d+\Z", path):
+                return True
+            m = re.match(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=(true|false)"
+                         r"&skipRedownload=false&changeCategory=false\Z", path)
+            # only the one queued download cmd_act checked for this title (queue_remove), never another
+            if not m or not self.queue_remove or path != self.queue_remove:
+                return False
+            if m.group(2) == "false" and m.group(3) == "false":
+                return True                          # the arr forgets it; the download client keeps everything
+            try:
+                proto = (queue_record(self, int(m.group(1))) or {}).get("protocol")
+            except Exception:
+                return False
+            return proto == "torrent"                # a Usenet download's files and blocklist stay out of reach
+        if method == "PUT" and isinstance(body, dict):
+            m = re.match(r"^/(movie|series)/(\d+)\Z", path)
+            if not m or body.get("id") != int(m.group(2)) or (m.group(1) == "movie") != (self.app == "radarr") or \
+                    not self.monitor_target or path != self.monitor_target:
+                return False                         # only the one title cmd_act (or ls-delete) checked
+            if not all(isinstance(s_, dict) and isinstance(s_.get("monitored"), bool)
+                       for s_ in body.get("seasons") or []):
+                return False                         # a season's flag stays a true/false
+            try:
+                cur = self.get(path) or {}
+            except Exception:
+                return False
+            # only "monitored" (and a season's "monitored") may differ from what the arr has now
+            norm = lambda x: {k: ([{kk: vv for kk, vv in s_.items() if kk != "monitored"} for s_ in v]  # noqa: E731
+                                  if k == "seasons" and isinstance(v, list) else v)
+                              for k, v in x.items() if k not in ("monitored", "statistics")}
+            if not (isinstance(body.get("monitored"), bool) and
+                    json.dumps(norm(cur), sort_keys=True) == json.dumps(norm(body), sort_keys=True)):
+                return False
+            # one change: the title's own flag, or one season's flag (never several seasons, never both)
+            def flags(x):
+                return {s_.get("seasonNumber"): s_.get("monitored") for s_ in x.get("seasons") or []
+                        if isinstance(s_, dict)}
+            was, now_ = flags(cur), flags(body)
+            seasons = [k for k in set(was) | set(now_) if was.get(k) != now_.get(k)]
+            if body.get("monitored") != cur.get("monitored"):
+                return not seasons
+            return len(seasons) <= 1
+        return False
+
+    replace_corrupt = None     # set by act_replace_corrupt alone: {"delete": "/moviefile/7", "search": body, "step": 0}
+
+    def _replace_corrupt_write(self, method, path, body):
+        """Replace corrupt file: the one file act_replace_corrupt checked against integrity-scan's finding (DELETE
+        /moviefile/<id> or /episodefile/<id>, no body), then the one search for its title or season (the body it
+        built), in that order, each once. Nothing else."""
+        rc = self.replace_corrupt
+        if not self.safe_actions or self.protect or not isinstance(rc, dict):
+            return False
+        if rc.get("step") == 0 and method == "DELETE" and body is None and path == rc.get("delete") and \
+                re.match(r"^/(moviefile|episodefile)/\d+\Z", path) and \
+                (path.startswith("/moviefile/") == (self.app == "radarr")):
+            rc["step"] = 1
+            return True
+        if rc.get("step") == 1 and method == "POST" and path == "/command" and isinstance(body, dict) and \
+                body == rc.get("search") and self._safe_write(method, path, body):
+            rc["step"] = 2
+            return True
+        return False
+
+    fix_writes = ()            # set by act_fix alone: the exact writes one Apps fix button may send (see FIX_*)
+
+    def _fix_write(self, method, path, body):
+        """the Apps page's fix buttons (protect mode included): one named field of one
+        record the app has now (read again here, every other field compared equal), one test or sync with a fixed
+        body, or the one indexer delete act_fix checked (no definition, enabled or not). Nothing else."""
+        if not self.safe_actions:
+            return False
+        for sp in self.fix_writes or ():
+            if not isinstance(sp, dict) or sp.get("method") != method or sp.get("path") != path:
+                continue
+            try:
+                kind = sp.get("kind")
+                if kind == "post":
+                    if _json_eq(body, sp.get("body")):
+                        return True
+                elif kind == "test":
+                    if method == "POST" and isinstance(body, dict) and _json_eq(self.get(sp["read"]), body):
+                        return True
+                elif kind == "proxytest":
+                    # Prowlarr's own test of an indexer proxy (it saves nothing): the proxy as Prowlarr has it now
+                    # with only the one field set to the value being tried
+                    if method == "POST" and isinstance(body, dict) and \
+                            fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
+                        return True
+                elif kind == "field":
+                    m = re.search(r"/(\d+)\Z", path)
+                    if method == "PUT" and m and isinstance(body, dict) and body.get("id") == int(m.group(1)) and \
+                            fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
+                        return True
+                elif kind == "delete":
+                    if method == "DELETE" and body is None and self.app == "prowlarr" and \
+                            re.match(r"^/indexer/\d+\Z", path) and callable(sp.get("check")) and sp["check"](self):
+                        return True
+            except Exception:                       # noqa: BLE001  a read that fails: refused
+                return False
+        return False
+
+    ls_delete_paths = None     # set by ls-delete alone: the exact DELETE paths one confirmed Leaving Soon delete sends
+
+    def _ls_delete_write(self, method, path, body):
+        """Leaving Soon's delete after the grace period: only a path ls-delete checked for
+        this title just now, each at most once, in the one shape per app: Radarr's movie with its files, Sonarr's
+        series with its files, or one episode file of a season that matched (per_season). Nothing else."""
+        if not self.safe_actions or method != "DELETE" or body is not None or not self.ls_delete_paths or \
+                path not in self.ls_delete_paths:
+            return False
+        rx = LS_DELETE_SHAPES.get(self.app) or ()
+        if not any(r.match(path) for r in rx):
+            return False
+        self.ls_delete_paths.discard(path)
+        return True
+
+    def _req(self, method, path, body=None):
+        if method != "GET":
+            report_only_gate(f"{method} {path} on {self.name}")
+        if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
+                "pack may be sent")
+        if method != "GET" and "changeCategory=true" in str(path) and not self._move_category_ok(method, path):
+            die(f"BLOCKED: {method} {path} on {self.name}: a category move is only the one kept torrent bound for it")
+        if method != "GET" and urllib.parse.urlparse(path).path in QUALITY_EDITOR_PATHS:
+            why = quality_editor_refusal(self.app, method, path, body)
+            if why:                         # the file editor: quality only, one exact shape (repair-quality)
+                die(f"BLOCKED: {method} {path} on {self.name}: {why}")
+        if method != "GET" and self.safe_actions and not (self._move_category_ok(method, path) or
+                                                          self._safe_write(method, path, body) or
+                                                          self._grab_write(method, path, body) or
+                                                          self._confirmed_write(method, path, body) or
+                                                          self._fix_write(method, path, body) or
+                                                          self._ls_delete_write(method, path, body) or
+                                                          self._replace_corrupt_write(method, path, body)):
+            die(f"BLOCKED: {method} {path} on {self.name}: not one of the page's safe commands")
+        if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
+                and not self._sweep_search_write(method, path, body):
+            die(f"BLOCKED: {method} {path} on protected instance {self.name} (no code path may write here)")
+        if method != "GET" and self.write_block:
+            die(f"BLOCKED: {method} {path} on {self.name}: {self.write_block}")
+        if method != "GET" and urllib.parse.urlparse(path).path in self.blocked_paths:
+            die(f"BLOCKED: {method} {path} on {self.name}: {self.blocked_paths[urllib.parse.urlparse(path).path]}")
+        data = json.dumps(body).encode() if body is not None else None
+        if method == "GET" or not self.journal:
+            return self._send(method, path, data)
+        # journal before sending: a PUT the arr applied whose response then timed out still leaves a line
+        self.journal.write(self.name, method, path, body, phase="attempt")
+        try:
+            out = self._send(method, path, data)
+        except RuntimeError as e:          # the arr answered with an error (_send turns HTTP errors into this)
+            # a gateway's 502/503/504 may come after the arr applied it: "unknown", so Undo counts it as maybe applied
+            self.journal.write(self.name, method, path, None, phase="unknown" if gateway_answer(e) else "error",
+                               error=str(e)[:300])
+            raise
+        except BaseException as e:         # no answer (timeout, reset, stop): it may or may not have been applied
+            self.journal.write(self.name, method, path, None, phase="unknown",
+                               error=f"{type(e).__name__}: {e}"[:300])
+            raise
+        self.journal.write(self.name, method, path, None, phase="ok")
+        return out
+
+    def _send(self, method, path, data):
+        for attempt, wait in enumerate(self.retry_waits + [None]):
+            req = urllib.request.Request(self.base + path, data=data, method=method,
+                                         headers={"X-Api-Key": self.key, "Content-Type": "application/json"})
+            try:
+                with _OPENER.open(req, timeout=self.timeout) as r:
+                    raw = r.read()
+                    try:
+                        return json.loads(raw) if raw else None
+                    except ValueError:
+                        raise RuntimeError(not_json_hint(method, path, raw, r.geturl())) from None
+            except urllib.error.HTTPError as e:
+                if not (e.code in (502, 503, 504) and method == "GET" and wait is not None):
+                    body = e.read()[:400].decode(errors='replace')
+                    hint = ""
+                    if e.code == 400 and re.search(r"allowed[ _-]?hosts?|host.*not allowed|invalid host", body, re.I):
+                        hint = " (the server refused this host name: add it to the app's allowed hosts, or use its IP)"
+                    elif e.code in (401, 403):
+                        hint = " (wrong API key, or a proxy in front wants its own login)"
+                    elif 300 <= e.code < 400:
+                        hint = f" ({e.msg})"                # a refused redirect: say why
+                    raise RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                why = f"HTTP {e.code}"
+            except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+                reason = getattr(e, "reason", e)
+                refused = isinstance(reason, ConnectionRefusedError) or isinstance(e, ConnectionRefusedError)
+                if wait is None or not (refused or method == "GET"):
+                    raise
+                why = "connection refused" if refused else type(reason).__name__
+            except http.client.HTTPException as e:
+                # a cut-short or garbled answer (IncompleteRead, BadStatusLine): no answer, like a reset. Raised as
+                # a ConnectionError so every caller that handles "no answer" handles it, and a write is journaled
+                # "unknown" (it may or may not have been applied)
+                if wait is None or method != "GET":
+                    raise ConnectionError(f"{method} {path}: {type(e).__name__}: {str(e)[:200]}") from e
+                why = type(e).__name__
+            print(f"  {now():%m-%d %H:%M} {self.base} {why}; retry {attempt + 1} in {wait}s", flush=True)
+            self._wait(wait, f"{method} {path}: {why}")
+
+    def _wait(self, secs, what):
+        """sleep between retries in short steps, giving up at once if the sweep's stop file appears"""
+        left = secs
+        while left > 0:
+            if self.stop_path and os.path.exists(self.stop_path):
+                raise StopRequested(f"{what}; stop requested during the retry wait")
+            step = min(5, left)
+            self._sleep(step)
+            left -= step
+
+    def get(self, p): return self._req("GET", p)
+    def post(self, p, b): return self._req("POST", p, b)
+    def put(self, p, b): return self._req("PUT", p, b)
+    def delete(self, p): return self._req("DELETE", p)
+
+
+class Journal:
+    def __init__(self, path):
+        self.path = path
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+
+    def write(self, inst, method, path, body, old=None, **extra):
+        """extra: phase ("attempt" before a request is sent, then "ok", "error" or "unknown") and error text. The error
+        text may quote an app's response body, so it is redacted here for every journal."""
+        if isinstance(extra.get("error"), str):
+            extra["error"] = redact(extra["error"])
+        new = not os.path.exists(self.path)
+        line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
+                                "body": body, "old": old}, **extra), default=str) + "\n"
+        with open(self.path, "a") as f:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+            off = f.tell() - len(line.encode("utf-8"))
+        if new:                                 # a new file's name is in its folder only once the folder is synced
+            fsync_dir(os.path.dirname(self.path))
+        # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
+        # is in both before the write is sent). Quiet on any database error: the file holds the row
+        statedb.record_line(self.path, off, line)
+
+
+JOURNAL_BODY_MAX = 300         # a request body up to this size (as JSON) is journaled whole; a bigger one as a summary
+
+
+def journal_summary(body, limit=JOURNAL_BODY_MAX):
+    """what a journal keeps of a request body: a small one (a command, a changed field) whole; a full record (a
+    profile, a format, media management, a bulk edit) as its ids, name and other plain values, with list lengths
+    and the names of nested fields, never the whole record. Restore puts records back from the backup snapshot,
+    not from the journal, so nothing is lost for it."""
+    if body is None:
+        return None
+    try:
+        if len(json.dumps(body, default=str)) <= limit:
+            return body
+    except (TypeError, ValueError):
+        return {"_summary": type(body).__name__}
+    if isinstance(body, list):
+        return {"_items": len(body)}
+    if not isinstance(body, dict):
+        return {"_summary": str(body)[:100]}
+    out = {k: (v[:200] if isinstance(v, str) else v) for k, v in body.items()
+           if v is None or isinstance(v, (str, int, float, bool))}
+    lists = {k: len(v) for k, v in body.items() if isinstance(v, list)}
+    nested = sorted(k for k, v in body.items() if isinstance(v, dict))
+    if lists:
+        out["_lists"] = lists
+    if nested:
+        out["_fields"] = nested
+    return out
+
+
+class SummaryJournal(Journal):
+    """apply's, restore's and the sweep's journal: every row as Journal writes it, the body as journal_summary keeps
+    it (never a full record). The sweep's never holds a release guid (it can carry an indexer key or a passkey)."""
+    def write(self, inst, method, path, body, old=None, **extra):
+        if isinstance(body, dict) and "guid" in body:
+            body = {k: v for k, v in body.items() if k != "guid"}
+        super().write(inst, method, path, journal_summary(body), journal_summary(old), **extra)
+
+
+_GATEWAY_RX = re.compile(r"^(?:GET|PUT|POST|DELETE) \S{1,400}: HTTP (?:502|503|504)\b")
+
+
+def gateway_answer(e):
+    """a write answered 502/503/504 (Client._send's "POST /command: HTTP 504 …"): a proxy or a starting app said it,
+    and the arr may have applied the write all the same. Never a gate's refusal (an Abort)"""
+    return isinstance(e, RuntimeError) and not isinstance(e, Abort) and bool(_GATEWAY_RX.match(str(e)))
+
+
+def journaled_write(cli, journal, n, method, path, body, slim=None, old=None, **extra):
+    """one write through cli, journaled before and after: an "attempt" row before it is sent, then "ok", "error" (the
+    arr refused it, or a gate did: nothing was applied) or "unknown" (no answer: it may have been applied). Every row
+    carries slim (the fields written) and old (what was there), never the whole record, so undo-labels can use an
+    "ok" or "unknown" row. The client's own journal is set aside meanwhile (one set of rows per write). -> the
+    arr's answer"""
+    if method not in ("PUT", "POST"):
+        raise Abort(f"journaled_write: {method} is not a write it makes")
+    send = getattr(cli, method.lower())
+    keep = getattr(cli, "journal", None)
+    journal.write(n, method, path, slim, old, phase="attempt", **extra)
+    cli.journal = None
+    try:
+        out = send(path, body)
+    except (RuntimeError, Abort) as e:
+        journal.write(n, method, path, slim, old, phase="unknown" if gateway_answer(e) else "error",
+                      error=str(e)[:300], **extra)
+        raise
+    except BaseException as e:            # noqa: BLE001  no answer: it may or may not have been applied
+        journal.write(n, method, path, slim, old, phase="unknown", error=f"{type(e).__name__}: {e}"[:300], **extra)
+        raise
+    finally:
+        cli.journal = keep
+    journal.write(n, method, path, slim, old, phase="ok", **extra)
+    return out
+
+
+def fsync_dir(d):
+    try:
+        fd = os.open(d or ".", os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+

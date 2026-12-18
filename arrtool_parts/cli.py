@@ -1,0 +1,354 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config")
+    ap.add_argument("--data")
+    ap.add_argument("--overlay")
+    ap.add_argument("--rank-moves", dest="rank_moves",
+                    help="the owner's rank moves (default: rank-moves.json beside the config)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def p(name, **kw):
+        sp = sub.add_parser(name, **kw)
+        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries")
+        sp.add_argument("--exclude", nargs="+", metavar="NAME",
+                        help="leave these libraries out (the opposite of --only)")
+        sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
+        return sp
+    sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
+                                     help="read every arr, Lidarr and Prowlarr: health, settings, sync, file loss")
+    p("fleet")
+    p("plan")
+    sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
+    sp.add_argument("planfile", help="the plan file that plan printed")
+    sp.add_argument("--confirm-deletes", action="store_true",
+                    help="needed when the plan deletes a format that still has a non-zero score somewhere")
+    p("verify", description="Check that test releases score as the config expects. Read only; the upgrade search runs only after it passes.")
+    p("drift")
+    p("audit")
+    sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
+    sp = p("scorecard", help="indexer and release-group scorecard from the arrs' history (read-only)")
+    sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")
+    sp = p("explain"); sp.add_argument("--title", action="append"); sp.add_argument("--json", action="store_true")
+    sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
+                                                      help="this tool's formats only; no Radarr/Sonarr call")
+    sp.add_argument("--fixtures", action="store_true", help="print tests/fixtures.json entries for the titles")
+    sp = p("queue-clean"); sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--preview", action="store_true",
+                    help="the run without --apply, read-only and saving nothing (strikes, report): one JSON line of "
+                         "the downloads a run would remove now (the page's bulk confirm)")
+    sp.add_argument("--only-ids", metavar="IDS", default=None,
+                    help="with --apply, --understood and --max: remove only these downloads (library|download id|"
+                         "category, comma separated, at most 25), each only if a fresh run still flags it for that "
+                         "reason (the page's Remove the N flagged downloads…)")
+    sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
+    sp.add_argument("--understood", action="store_true", help="with --only-ids: the confirm page's tick box")
+    sp.add_argument("--hold-not-upgrade", metavar="REASON", default="",
+                    help="report 'not an upgrade' downloads but remove none of them (the service passes this while "
+                         "the last drift found differences)")
+    sp = p("qbit-tag", help="tag each torrent with its tracker's host in qBittorrent, at most "
+                            "qbit_writes.max_per_confirm a run (prints what it would do without --apply)")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("mover-pause", help="stop seeding torrents on the cache before the Unraid mover and start them again after "
+                               "(qbit_writes.mover_pause; prints what it would do without --apply)")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("qbit-signals", help="tag dead, not-hardlinked and tracker-error torrents in qBittorrent (tags only; "
+                                "qbit_writes.signals; prints what it would do without --apply)")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("space-pause", help="stop downloading torrents while free space is below a floor and start them again "
+                               "above it (qbit_writes.space_pause; prints what it would do without --apply)")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("qbit-category", help="move finished torrents to the category an owner's rule names "
+                                 "(qbit_writes.category_moves; prints what it would do without --apply)")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("upgrade-report"); sp.add_argument("--days", type=float, default=30)
+    sp.add_argument("--loop-min", type=int, default=3)
+    sp = p("import-check"); sp.add_argument("--days", type=float, default=0)
+    p("group-audit")
+    p("hdr-audit")
+    p("dict-watch")
+    p("trash-watch")
+    sp = p("import", help="read-only: another tool's settings file -> the matching Optimizearr settings")
+    sp.add_argument("--from", dest="source", required=True, choices=IMPORT_SOURCES)
+    sp.add_argument("file", help="the file, or - for stdin"); sp.add_argument("--json", action="store_true")
+    for k in ("--radarr-library", "--sonarr-library", "--movies-section", "--tv-section"):
+        sp.add_argument(k)
+    p("profile-templates", help="read-only: fetch TRaSH's and Dictionarry's quality-profile templates for the "
+                                "Templates page")
+    p("blocklist-report")
+    p("removal-regret")
+    p("torrent-audit")
+    p("storage-audit", help="read-only: duplicates across libraries, space by codec and variant; with a storage "
+                            "block, untracked and not-hardlinked files and the recycle bins")
+    p("search-report")
+    p("cross-seed-trigger", help="read-only: the torrent imports the upgrade search caused that cross-seed would be "
+                                 "asked to search (the sweep sends them when cross_seed.trigger_after_upgrade is on)")
+    p("integrity-scan", help="read-only: ffprobe each library file once (integrity_scan.files_per_run a run) and list "
+                             "the ones that fail to decode")
+    sp = p("sub-audit", help="read-only: files in a language you don't speak with no subtitle you do; Bazarr health")
+    sp.add_argument("--show", type=int, default=40)
+    sp = p("requests-audit", help="read-only: why each open Seerr (Overseerr/Jellyseerr) request isn't in Plex yet")
+    sp.add_argument("--days", type=float, default=0)
+    sp = p("usenet-audit", help="read-only: SABnzbd paused, failing, stuck in post-processing or not imported")
+    sp.add_argument("--days", type=float, default=0)
+    sp = p("act", help="one of the page's safe commands (SAFE_ACTIONS): search, refresh, releases, grab, subs, "
+                       "sab-resume, episode-search, queue-grab, unblock, rename, plex-refresh, nzbget-resume, snooze, ...")
+    sp.add_argument("--do", required=True, choices=SAFE_ACTIONS); sp.add_argument("--instance")
+    sp.add_argument("--item", type=int); sp.add_argument("--season", type=int); sp.add_argument("--title")
+    sp.add_argument("--guid"); sp.add_argument("--indexer", type=int); sp.add_argument("--release")
+    sp.add_argument("--guid-stdin", action="store_true", help="read --guid from stdin (the page: out of the argv)")
+    sp.add_argument("--queue", type=int); sp.add_argument("--blocklist", action="store_true")
+    sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
+    sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
+    sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
+    sp.add_argument("--key"); sp.add_argument("--preview", action="store_true",
+                                              help="read-only: what unblock, rename, plex-fix-date or ms-fix-date "
+                                                   "would do")
+    sp.add_argument("--server", choices=MS_KINDS, help="ms-fix-date, ms-refresh: jellyfin or emby")
+    sp.add_argument("--client", help="sab-resume, nzbget-resume, and the torrent buttons with several qBittorrents: "
+                                     "which server, by its name in the config (sab/nzbget: needed "
+                                     "when there are several)")
+    sp.add_argument("--profile", type=int, help="add-title: the quality profile's id")
+    sp.add_argument("--bulk", type=int, help="the page's bulk form: how many commands this press sends (refused past "
+                                             "BULK_ACT_MAX for the command)")
+    sp.add_argument("--monitored", choices=("yes", "no"), help="add-title: monitor the title or not")
+    sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
+    sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
+    sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
+                                                              "replace-corrupt: you "
+                                                              "ticked the danger confirm's box; with --bulk: "
+                                                              "you ticked the bulk confirm's I checked the list")
+    sp = p("watch-audit", help="read-only: Keep/Efficient and 4K suggestions from Tautulli watch history")
+    sp.add_argument("--show", type=int, default=25)
+    p("arr-settings", help="read-only: snapshot each arr's settings (download clients, indexers, lists, "
+      "connections, root folders, path mappings, host; no secret kept) and list what changed since the last run")
+    p("hygiene-audit", help="read-only: tags nothing uses, and per import list what it added and how much of it was "
+                            "watched, went to Leaving Soon or is gone")
+    p("lidarr-report", help="read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
+                            "profile (Lidarr is never written)")
+    sp = p("why-not", help="read-only: why the sweep hasn't upgraded or fetched one movie or series")
+    sp.add_argument("--title", required=True, help="the movie or series name, optionally 'Title (2011)'")
+    sp.add_argument("--season", type=int); sp.add_argument("--json", action="store_true")
+    sp = p("title-info", help="read-only: one movie or series (profile, files, MediaInfo, history) for the page's "
+                              "/title, as one JSON line")
+    sp.add_argument("--instance", required=True); sp.add_argument("--item", type=int, required=True)
+    sp.add_argument("--why-not", action="store_true", help="also why-not for exactly this title")
+    sp = p("wanted", help="read-only: one library's missing and cutoff-unmet lists (one page), 14-day calendar and "
+                          "Radarr collection gaps, as one JSON line")
+    sp.add_argument("--instance", required=True); sp.add_argument("--page", type=int, default=1)
+    sp.add_argument("--no-collections", action="store_true")
+    sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
+                    help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
+    sp = p("discover", help="read-only: every arr the local or SSH discovery finds (app, version, address, "
+                            "answering), one JSON line; never a key")
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
+    sp = p("detect-apps", help="read-only: download clients, media servers and helpers on the connection's host "
+                               "(folder names, an unauthenticated GET on their usual ports), one JSON line; never a key")
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
+    sp = p("profile-usage", help="read-only: the named libraries' quality profiles and how many titles use each, one "
+                                 "JSON line (the setup wizard); never a key")
+    sp.add_argument("--names", required=True, help="library names, comma separated (configured or discovered)")
+    sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
+    sp.add_argument("--host", help=WIZARD_HOST_HELP)
+    p("now-playing", help="read-only: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
+    sp = p("posters", help="read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then "
+                           "the audit's titles) in state/posters")
+    sp.add_argument("--max", type=int, default=POSTER_RUN_MAX,
+                    help=f"fetch at most this many missing posters a run (at most {POSTER_RUN_CAP}); then at most "
+                         f"{POSTER_REFRESH_MAX} older than {POSTER_MAX_AGE // 86400} days, within the same total")
+    p("backup-check", help="read-only: open each arr's newest backup zip and integrity-check its database copy")
+    p("load-report")
+    p("plex-check", help="read-only: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
+    p("plex-snapshot", help="read-only: record every Plex movie's and episode's date added (plex.sections)")
+    sp = p("plex-addedat", help="give upgraded titles their original Plex date added back (dry run without --apply)")
+    sp.add_argument("--days", type=float, default=2); sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--show", type=int, default=0, help="list at most N items (default: all)")
+    sp.add_argument("--undo", metavar="JOURNAL", help="restore what a plex-addedat journal changed (with --apply)")
+    undo_page_args(sp)
+    sp.add_argument("--include-renames", action="store_true",
+                    help="also give back the date of titles the arr renamed (movieFileRenamed/episodeFileRenamed)")
+    sp = p("leaving-soon", help="Leaving Soon: titles the leaving_soon rules pick, with reason and grace deadline "
+                                "(read-only without --apply; --apply syncs the Plex collection)")
+    sp.add_argument("--apply", action="store_true"); sp.add_argument("--show", type=int, default=0)
+    sp.add_argument("--undo", metavar="JOURNAL", help="reverse what a leaving-soon journal did to the collection")
+    undo_page_args(sp)
+    sp.add_argument("--title", metavar="NAME", help="read-only: why a title is or isn't picked, rule by rule (an "
+                                                     "exact title, else every title containing NAME)")
+    sp = p("ls-delete", help="Leaving Soon: delete titles past the grace period that still match (the page's danger "
+                             "confirm). --preview reads only")
+    sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
+    sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
+    sp.add_argument("--no-recycle-understood", action="store_true", help="an arr has no recycle bin: you ticked "
+                                                                          "that it can't be undone")
+    sp.add_argument("--seerr-clear", action="store_true", help="also clear each deleted title's request in Seerr")
+    sp.add_argument("--seerr-only", action="store_true", help="only clear one title's Seerr request (no arr write)")
+    sp = p("detect-deletions", help="titles that lost files since the last run: refresh them in the arr (--refresh) "
+                                    "so it notices (never deletes)")
+    sp.add_argument("--refresh", action="store_true")
+    sp = p("media-check", help="read-only: arr files vs Jellyfin/Emby (missing, stale paths, duplicates, unmatched, "
+                               "watched state)")
+    sp.add_argument("--server", choices=MS_KINDS)
+    sp = p("media-snapshot", help="read-only: record every Jellyfin/Emby movie's and episode's DateCreated "
+                                  "(<server>.sections)")
+    sp.add_argument("--server", choices=MS_KINDS)
+    sp = p("media-addedat", help="give upgraded titles their original Jellyfin/Emby date added back (dry run without "
+                                 "--apply)")
+    sp.add_argument("--server", choices=MS_KINDS)
+    sp.add_argument("--days", type=float, default=2); sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--show", type=int, default=0, help="list at most N items (default: all)")
+    sp.add_argument("--undo", metavar="JOURNAL", help="restore what a media-addedat journal changed (with --apply)")
+    undo_page_args(sp)
+    sp = p("test-key", help="one read with a saved or set key, to check it works (the page's Settings uses this)")
+    sp.add_argument("env", metavar="VARIABLE")
+    sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
+    sp.add_argument("--draft-lib", metavar="NAME=APP=VARIABLE=URL", help=WIZARD_LIB_HELP)
+    sp = p("test-client", help="one read-only call to a Transmission, Deluge, rTorrent or NZBGet block (the page's "
+                               "Test on its card)")
+    sp.add_argument("kind", choices=sorted(set(DL_CLASSES) | {"qbit"}))
+    sp.add_argument("--client", help="NZBGet, qBittorrent: which server, by its name in the config (needed when there "
+                                     "are several)")
+    sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
+    sp.add_argument("--show", type=int, default=25)
+    sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
+    sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, read-only)")
+    sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
+    p("backup")
+    sp = p("queue-review"); sp.add_argument("--apply", action="store_true")
+    sp = p("import-as", help="import a stuck download as the title you name, when its only problem is the match")
+    sp.add_argument("--instance", required=True); sp.add_argument("--download", required=True, metavar="DOWNLOAD_ID")
+    sp.add_argument("--movie-id", type=int); sp.add_argument("--series-id", type=int)
+    sp.add_argument("--apply", action="store_true")
+    sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
+    sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
+    sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)
+    sp.add_argument("--every-title", action="store_true",
+                    help="rename every title of the --only libraries (for rename-only libraries such as 4K)")
+    sp.add_argument("--pause", type=int, default=60); sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--all-instances", action="store_true",
+                    help="--set-format on every library that may be renamed, not only the primary/rename ones")
+    sp.add_argument("--understood", action="store_true",
+                    help="with --affected --limit N --apply: the batch confirm's tick box (N is 10, 25 or 50)")
+    sp = p("repair-names"); sp.add_argument("--apply", action="store_true"); sp.add_argument("--overwrite", action="store_true")
+    for nm in ("relabel-lo", "relabel-hq", "relabel-groups", "label-imports", "label-fragments", "overlay-pin"):
+        sp = p(nm); sp.add_argument("--apply", action="store_true")
+    sp = p("undo-labels"); sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
+    sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
+    sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)
+    sp.add_argument("--found", required=True); sp.add_argument("--max", type=int, default=RELABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp = p("repair-imports"); sp.add_argument("--days", type=float, default=3); sp.add_argument("--apply", action="store_true")
+    sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY",
+                    help="one file as the audit saw it (the page's Fix the label… passes these)")
+    sp.add_argument("--max", type=int, default=REMUX_LABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help="with --page --apply: the confirm page's tick box")
+    sp = p("fix-resolution-label", help="files labeled 2160p whose video is smaller: set the label to the same "
+                                         "source at the measured resolution (dry run unless --apply --understood)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY:WxH",
+                    help="one file as the 4K HDR check saw it (the page passes these); without it every such file")
+    sp.add_argument("--max", type=int, default=RESLABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("relabel-replace", help="legacy-labeled files a new copy would fix (first audio track not a wanted language, "
+                                    "no wanted language, a starved LEGACY265 file): the LEGACYREPLACE label, so the "
+                                    "upgrade search replaces them (dry run unless --apply --understood)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:LABEL:REASON",
+                    help="one file as the check that listed it saw it (the page passes these); without it every such "
+                         "file")
+    sp.add_argument("--reason", action="append", choices=REPLABEL_REASONS,
+                    help="without --file: which reasons to look for (all three by default)")
+    sp.add_argument("--max", type=int, default=REPLABEL_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
+    sp = p("relabel-real", help="files with a real release group that are dubbed, or in another language with no "
+                                 "subtitle in yours: the LEGACYREPLACE label, so the upgrade search replaces them "
+                                 "(dry run unless --apply --understood, with sub_audit.low_score_real_groups on)")
+    sp.add_argument("--file", action="append", metavar="LIB:FILE:REASON:GROUP",
+                    help="one file as the subtitle check saw it (the page passes these); required")
+    sp.add_argument("--max", type=int, default=REALLOW_MAX)
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's release groups (dry run without --apply)")
+    sp = p("keep-fixed", help="Keep it fixed: the switches the owner turned on (keep_fixed in the config) apply the "
+                              "same fix as its single button to what is newly wrong, capped a run (dry run unless "
+                              "--apply)")
+    sp.add_argument("--apply", action="store_true", help="act for the switches that are on (the service adds it)")
+    sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
+    sp.add_argument("dir", help="the backup folder to restore from")
+    sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
+    sp.add_argument("--understood", action="store_true", help="with --apply: you read the dry run")
+    sp = p("sweep", description="The upgrade search: searches for better copies, a few at a time. A dry run unless --apply.")
+    sp.add_argument("--apply", action="store_true", help="run the searches (without this it is a dry run)")
+    sp.add_argument("--batch", type=int, help="searches per batch")
+    sp.add_argument("--pause", type=int, help="seconds to wait between batches"); sp.add_argument("--max-batches", type=int, default=0)
+    sp.add_argument("--preview", type=int, nargs="?", const=10, metavar="N",
+                    help="list the next N targets per lane and what holds them; no indexer call, no write")
+    sp.add_argument("--probe", type=int, metavar="N",
+                    help="interactive-search the next N targets (indexer load, never grabs) and report the best")
+    a = ap.parse_args(argv)
+    if a.cmd == "explain" and not (a.title or a.titles_file):
+        ap.error("explain needs --title (repeat it for several) or --titles-file")
+    if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
+        ap.error("rename-apply needs --set-format, --pilot TITLE, --affected or --every-title")
+    try:
+        model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
+        lib_filter(model, a)
+        if getattr(a, "url", None):
+            draft_urls(model.c, a.url)
+        if getattr(a, "draft_lib", None):
+            draft_lib(model.c, a.draft_lib)
+        if getattr(a, "host", None):
+            draft_host(model.c, a.host)
+        # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
+        # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
+        apply_saved_keys(model.c, model.config_path)
+        if a.cmd == "doctor" and a.fleet:
+            a.cmd = "fleet"
+        fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
+              "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
+              "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
+              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
+              "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
+              "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
+              "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
+              "qbit-signals": cmd_qbit_signals, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
+              "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
+              "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,
+              "removal-regret": cmd_removal_regret, "torrent-audit": cmd_torrent_audit,
+              "storage-audit": cmd_storage_audit, "integrity-scan": cmd_integrity_scan,
+              "search-report": cmd_search_report, "why-not": cmd_why_not, "title-info": cmd_title_info, "sub-audit": cmd_sub_audit,
+              "cross-seed-trigger": cmd_cross_seed_trigger,
+              "requests-audit": cmd_requests_audit, "usenet-audit": cmd_usenet_audit, "act": cmd_act, "watch-audit": cmd_watch_audit, "load-report": cmd_load_report,
+              "plex-check": cmd_plex_check, "plex-snapshot": cmd_plex_snapshot,
+              "plex-addedat": cmd_plex_addedat, "leaving-soon": cmd_leaving_soon, "test-key": cmd_test_key,
+              "test-client": cmd_test_client,
+              "media-check": cmd_media_check, "media-snapshot": cmd_media_snapshot,
+              "media-addedat": cmd_media_addedat, "ls-delete": cmd_ls_delete,
+              "detect-deletions": cmd_detect_deletions, "profile-templates": cmd_profile_templates, "import": cmd_import,
+              "hygiene-audit": cmd_hygiene_audit, "lidarr-report": cmd_lidarr_report, "arr-settings": cmd_arr_settings,
+              "keep-fixed": cmd_keep_fixed, **UI_EXTRA_CMDS}[a.cmd]
+        return fn(model, a) or 0
+    except Abort as e:
+        print(f"\nSTOP: {redact(e)}", file=sys.stderr)
+        return 2
+    except PermissionError as e:       # an unwritable state folder (a PUID change, a root docker exec): no traceback
+        print(f"\nSTOP: permission denied: {redact(e.filename or str(e))}. {permission_hint()}", file=sys.stderr)
+        return 2
+    except Terminated:
+        print("\nSTOP: ended by SIGTERM (what was done so far is saved)", file=sys.stderr)
+        return 143
+
+

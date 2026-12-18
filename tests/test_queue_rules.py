@@ -114,8 +114,7 @@ class Malware(unittest.TestCase):
         self.assertIn("*.zipx", pats)
         self.assertEqual(T.content_rules(self.m)["malware_globs"], pats)
         self.assertEqual(T.queue_clean_settings(self.m)["malware_globs"], pats)
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py")) as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         fn = src.split("def malware_patterns", 1)[1].split("\ndef ", 1)[0]
         self.assertNotIn("urlopen", fn)
 

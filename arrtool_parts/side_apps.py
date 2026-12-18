@@ -1,0 +1,1713 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= Force import
+# A download the arr blocked only because it thinks the main file is a sample, or because it matched the title by id
+# (MatchedToMovieById / MatchedToSeriesById): ask the arr to import it as the arr itself matched it (its own movie, or
+# its own series and episodes: never another title, that is import-as). One ManualImport command in copy mode (a
+# hardlink or a copy: the download is never moved or deleted), at most FORCE_IMPORT_MAX files, behind a danger
+# confirm that lists each file and its target, journaled first. Refused on a protected library, for a file with any
+# other rejection, a "sample" under FORCE_IMPORT_SAMPLE_MIN_MB (a real sample), and for a Usenet download unless its
+# download client in the arr is known to have Remove Completed off (the arr would then delete the job's files after
+# the import). Undo: none here (delete the imported file in the arr: Delete the file).
+FORCE_IMPORT_ACTIONS = ("force-import",)
+FORCE_IMPORT_REASONS = ("Sample", "SampleIndeterminate", "MatchedToMovieById", "MatchedToSeriesById")
+FORCE_IMPORT_MAX = 20
+FORCE_IMPORT_SAMPLE_MIN_MB = 300
+FORCE_IMPORT_ENTRY_KEYS = {"radarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
+                                      "indexerFlags", "movieId"),
+                           "sonarr": ("path", "folderName", "downloadId", "quality", "languages", "releaseGroup",
+                                      "indexerFlags", "seriesId", "episodeIds", "releaseType")}
+FORCE_IMPORT_KEY_RX = re.compile(r"^[0-9a-f]{16}\Z")
+
+
+def force_import_item(it, app, rec=None):
+    """one /manualimport item -> (entry, why): the ManualImport entry when its only rejections are a sample or an
+    id match and it carries the arr's own match (rec: the queue record, whose title it must be); else why not"""
+    names = [import_reason_name(rj) or str((rj or {}).get("reason") or "rejected")[:80]
+             for rj in it.get("rejections") or []]
+    other = [n for n in names if n not in FORCE_IMPORT_REASONS]
+    if other:
+        return None, "the arr also says: " + "; ".join(other[:3])
+    if not names:
+        return None, "nothing blocks it: the arr imports it itself"
+    size = it.get("size") if _qb_num(it.get("size")) else 0
+    if any(n in ("Sample", "SampleIndeterminate") for n in names) and size < FORCE_IMPORT_SAMPLE_MIN_MB * 1e6:
+        return None, f"{size / 1e6:.0f} MB: small enough to be a real sample (under {FORCE_IMPORT_SAMPLE_MIN_MB} MB)"
+    if not it.get("quality") or not it.get("path"):
+        return None, "the arr gave no quality or path for it"
+    dl = str(it.get("downloadId") or (rec or {}).get("downloadId") or "")
+    f = {"path": it.get("path"), "folderName": it.get("folderName") or "", "downloadId": dl,
+         "quality": it.get("quality"), "languages": it.get("languages") or [],
+         "releaseGroup": it.get("releaseGroup") or "", "indexerFlags": it.get("indexerFlags") or 0}
+    if app == "radarr":
+        mid = (it.get("movie") or {}).get("id") if isinstance(it.get("movie"), dict) else None
+        if not _plain_int(mid) or (rec is not None and mid != rec.get("movieId")):
+            return None, "the arr matched it to no movie, or to another one than the queue's"
+        f["movieId"] = mid
+    else:
+        sid = (it.get("series") or {}).get("id") if isinstance(it.get("series"), dict) else None
+        eps = [e.get("id") for e in it.get("episodes") or [] if isinstance(e, dict) and _plain_int(e.get("id"))]
+        if not _plain_int(sid) or (rec is not None and sid != rec.get("seriesId")) or not eps:
+            return None, "the arr matched it to no episode, or to another series than the queue's"
+        f.update(seriesId=sid, episodeIds=eps, releaseType=it.get("releaseType") or "singleEpisode")
+    return f, ""
+
+
+def force_import_candidates(items):
+    """True when at least one item is blocked only as a sample or by an id match (the queue report's hint; the
+    button reads everything again)"""
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        names = [import_reason_name(rj) for rj in it.get("rejections") or []]
+        if names and all(n in FORCE_IMPORT_REASONS for n in names):
+            return True
+    return False
+
+
+def force_import_body_ok(app, body):
+    """the one ManualImport shape Force import may send: copy mode, 1..FORCE_IMPORT_MAX files of one download, each
+    entry only FORCE_IMPORT_ENTRY_KEYS with plain ids"""
+    keys = FORCE_IMPORT_ENTRY_KEYS.get(app)
+    if not keys or not isinstance(body, dict) or set(body) != {"name", "importMode", "files"}:
+        return False
+    if body["name"] != "ManualImport" or body["importMode"] != "copy":
+        return False
+    fs = body["files"]
+    if not isinstance(fs, list) or not 1 <= len(fs) <= FORCE_IMPORT_MAX:
+        return False
+    dls = set()
+    for f in fs:
+        if not isinstance(f, dict) or set(f) != set(keys) or not isinstance(f.get("path"), str) or not f["path"]:
+            return False
+        if app == "radarr" and not _plain_int(f.get("movieId")):
+            return False
+        if app == "sonarr" and not (_plain_int(f.get("seriesId")) and isinstance(f.get("episodeIds"), list) and
+                                    f["episodeIds"] and all(_plain_int(x) for x in f["episodeIds"])):
+            return False
+        dls.add(str(f.get("downloadId") or ""))
+    return len(dls) == 1 and "" not in dls
+
+
+def force_import_plan(cli, app, rec):
+    """-> (entries, rows for the confirm page, left-out rows), read now"""
+    dl = urllib.parse.quote(str(rec.get("downloadId") or ""))
+    items = cli.get(f"/manualimport?downloadId={dl}&filterExistingFiles=false") or []
+    entries, rows, left = [], [], []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("relativePath") or it.get("path") or "?")[:300]
+        f, why = force_import_item(it, app, rec)
+        if f is None:
+            left.append({"file": name, "why": why})
+            continue
+        eps = ", ".join(f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}"
+                        for e in it.get("episodes") or [] if isinstance(e, dict))
+        entries.append(f)
+        rows.append({"file": name, "size": it.get("size") if _qb_num(it.get("size")) else 0,
+                     "quality": str(((it.get("quality") or {}).get("quality") or {}).get("name") or "")[:40],
+                     "episodes": eps[:200],
+                     "blocked": "; ".join(str(import_reason_name(rj) or "")
+                                          for rj in it.get("rejections") or [])[:120]})
+    return entries, rows, left
+
+
+def force_import_usenet_refusal(cli, rec):
+    """"" when importing this download can't make the arr delete a Usenet job's files; else why it is refused"""
+    if str(rec.get("protocol") or "").lower() == "torrent":
+        return ""
+    name = str(rec.get("downloadClient") or "")
+    try:
+        dcs = cli.get("/downloadclient") or []
+    except Exception:                             # noqa: BLE001  unreadable: refused
+        return "the arr's download clients can't be read, so Remove Completed can't be checked"
+    dc = next((d for d in dcs if isinstance(d, dict) and str(d.get("name") or "") == name), None) \
+        if isinstance(dcs, list) else None
+    if dc is None:
+        return f"the arr's download client {name or '?'} isn't found, so Remove Completed can't be checked"
+    if dc.get("removeCompletedDownloads") is not False:
+        return (f"a Usenet download, and {name} has Remove Completed on (or it can't be read): after the import the "
+                "arr would delete the job's files. Import it in the arr by hand, or turn Remove Completed off")
+    return ""
+
+
+def act_force_import(model, args, cli, app, label, jpath, out):
+    """Force import… one queued download (FORCE_IMPORT_*): --preview lists what would be imported; the import needs
+    --understood and --key, the preview's fingerprint of exactly those files"""
+    n = args.instance
+    if model.protected(n):
+        die(f"{n} is protected: import it in the arr (Activity > Queue > Manual Import)")
+    if app not in ("radarr", "sonarr"):
+        die("Force import is for Radarr and Sonarr")
+    if not _plain_int(args.queue):
+        die("--queue: the arr's queue id")
+    rec = queue_record(cli, args.queue, app, args.item) or {}
+    if rec.get("id") != args.queue or rec.get("movieId" if app == "radarr" else "seriesId") != args.item:
+        die("that queued download is not for this title any more; check the Queue page again")
+    if not rec.get("downloadId"):
+        die("the arr gives no download id for it")
+    why = force_import_usenet_refusal(cli, rec)
+    if why:
+        die(why)
+    entries, rows, left = force_import_plan(cli, app, rec)
+    if not entries:
+        die("nothing to force-import: " + ("; ".join(f"{x['file']}: {x['why']}" for x in left[:3]) or
+                                           "the arr lists no file in it"))
+    if len(entries) > FORCE_IMPORT_MAX:
+        die(f"{len(entries)} files: more than {FORCE_IMPORT_MAX} at once; import it in the arr")
+    key = hashlib.sha1(json.dumps(entries, sort_keys=True).encode()).hexdigest()[:16]
+    if getattr(args, "preview", False):
+        return out(ok=True, preview={"files": rows, "left_out": left[:50], "key": key, "target": label,
+                                     "protocol": str(rec.get("protocol") or "")[:10],
+                                     "release": str(rec.get("title") or "")[:300], "max": FORCE_IMPORT_MAX})
+    if not getattr(args, "understood", False):
+        die("tick the confirm page's box first: nothing was imported")
+    if not FORCE_IMPORT_KEY_RX.match(str(getattr(args, "key", "") or "")) or args.key != key:
+        die("what the arr would import changed since you looked; look again")
+    body = {"name": "ManualImport", "importMode": "copy", "files": entries}
+    cli.force_import = body
+    cli.journal = _ActJournal(jpath, f"Force import: {label}: {plural_n(len(entries), 'file')} "
+                                     f"({str(rec.get('title') or '?')[:120]})", {"downloadId": str(rec["downloadId"])})
+    res = cli.post("/command", body) or {}
+    return out(ok=True, message=f"{n}: importing {plural_n(len(entries), 'file')} of {label} (copy: the download "
+                                f"stays as it is; command {res.get('id') if isinstance(res, dict) else '?'})")
+
+
+_ACT_WHO_RX = re.compile(r"(Plex|Jellyfin|Emby|qBittorrent|Transmission|Deluge|rTorrent|NZBGet|SABnzbd|Seerr|Bazarr|"
+                         r"Prowlarr|Tautulli)\b")
+
+
+def arr_message(text):
+    """the app's own words in a Client error ("POST /command: HTTP 400 [{"errorMessage": …}]"): its message or
+    errorMessage fields when the body is JSON, else the body as it is (short, redacted)"""
+    t = str(text or "")
+    m = re.search(r"\bHTTP \d{3}\b(.*)\Z", t, re.S)
+    # Client._send's own hint after the code ("(wrong API key, or a proxy …)") is ours, never the app's words
+    body = re.sub(r"^ \([^)]{0,200}\)", "", m.group(1) if m else "").strip()
+    if re.match(r"<(?:!doctype|html|head|body|\?xml)\b", body, re.I):
+        return ""                       # a proxy's or a login page's html: no words of the app's own
+    try:
+        d = json.loads(body)
+    except ValueError:
+        d = None
+    items = d if isinstance(d, list) else [d] if isinstance(d, dict) else []
+    said = [str(x.get("errorMessage") or x.get("message") or x.get("error") or "").strip()
+            for x in items if isinstance(x, dict)]
+    said = "; ".join(x for x in said if x)
+    return redact(re.sub(r"\s+", " ", said or body))[:200]
+
+
+def cmd_act(model, args):
+    """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
+    /command: HTTP 400)" instead of a crash, so the page shows the app's own words. Anything else is raised as it was."""
+    _ActJournal.sent_ok = []
+    try:
+        return cmd_act_send(model, args)
+    except RuntimeError as e:
+        t = str(e)
+        code = re.search(r"\b(?:HTTP|status) ([45]\d\d)\b", t)
+        if isinstance(e, Abort) or not code:
+            raise
+        who_m = _ACT_WHO_RX.match(t)
+        who = args.instance or (who_m.group(1) if who_m else "The app")
+        where = re.match(r"((?:[A-Za-z]+ )?(?:GET|PUT|POST|DELETE) \S{1,120}|[A-Za-z]+ \S{1,80}):", t)
+        what = f"{where.group(1)}: HTTP {code.group(1)}" if where else f"HTTP {code.group(1)}"
+        said = arr_message(t)
+        # a button that sends more than one write (Unblock and search: the unblock, then the search) may fail after an
+        # earlier one went through: say so, never "refused it" alone, which reads as if nothing changed
+        done = _ActJournal.sent_ok
+        first = (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
+                 f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
+        if code.group(1) in ("502", "503", "504"):
+            # a gateway's answer (a proxy, or the app starting up): the write may have been applied all the same
+            die(first + f"{who} didn't answer clearly (a proxy in front of it, or it is starting up), so it may or may "
+                f"not have done {'the next one' if done else 'it'}: look in {who} before pressing again"
+                + f" ({redact(what)})")
+        if code.group(1).startswith("5"):
+            die(first + f"{who} answered with an error of its own" + (f": {said}" if said else "") + f" ({redact(what)})")
+        die(first + f"{who} refused {'the next one' if done else 'it'}" + (f": {said}" if said else "")
+            + f" ({redact(what)})")
+
+
+CLIENT_ARG_RX = re.compile(r"[a-z][a-z0-9_-]{0,39}\Z")      # act --client: a server's name (SERVER_NAME_RX)
+
+
+def resume_target(model, blk, client):
+    """sab-resume / nzbget-resume: (the server's block, its label). --client names one server of the block, checked
+    against the config's own names (block_confs); without it there must be exactly one server, never a guess."""
+    confs = block_confs(model, blk)
+    what = MANY_LABEL[blk]
+    if not confs:
+        die(f"no {blk} block in the config")
+    if client is None:
+        if len(confs) != 1:
+            die(f"--client: there are {len(confs)} {what} servers; name one ({', '.join(c['name'] for c in confs)})")
+        conf = confs[0]
+    else:
+        if not CLIENT_ARG_RX.match(str(client)):
+            die(f"--client: a {what} server's name from the config")
+        conf = block_conf(model, blk, client)
+        if conf is None:
+            die(f"--client: no {what} server named {client!r} in the config")
+    if not conf.get("url"):
+        die(f"{blk} {conf['name']} has no url")
+    return conf, server_label(blk, conf, len(confs) > 1)
+
+
+def cmd_act_send(model, args):
+    """one safe command from the page (SAFE_ACTIONS), printed as one JSON line. Libraries must be in the config;
+    protect mode is allowed (the client then takes only SAFE_COMMAND_SHAPES, a release grab, and the one item a
+    confirmed command checked). snooze, unsnooze and ls-keep write only this tool's own state; plex-refresh and
+    plex-fix-date one Plex item; nzbget-resume NZBGet's resumedownload. --preview (unblock, rename, plex-fix-date)
+    only reads."""
+    do, n = args.do, args.instance
+    cfg = model.inst(n) if n else None
+    _ActJournal.current_item = args.item if _plain_int(getattr(args, "item", None)) and cfg else None
+    out = act_print                    # one JSON line, every string in it redacted
+    jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
+    if getattr(args, "preview", False) and do not in PREVIEW_ACTIONS + ("delete-file",):
+        die(f"--preview is for {', '.join(PREVIEW_ACTIONS)} only")
+    bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
+    if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
+        die(bulk_why or "--bulk: not with --preview")
+    if getattr(args, "bulk", None) is not None and not getattr(args, "understood", False):
+        die(BULK_ACT_UNTICKED)
+    if getattr(args, "bulk", None) is not None and do not in BULK_REPORT_ONLY_OK:
+        report_only_gate(f"act --do={do} --bulk")
+    if do in FIX_ACTIONS:
+        return act_fix(model, args, jpath, out)
+    if do in QBIT_ACTIONS:
+        return act_qbit(model, args, jpath, out)
+    if do in QUARANTINE_ACTIONS:
+        return act_quarantine(model, args, jpath, out)
+    if do == "add-title":
+        return act_add_title(model, args, jpath, out)
+    if do in REPLACE_ACTIONS:
+        return act_replace_corrupt(model, args, jpath, out)
+    if do in ("sab-resume", "nzbget-resume"):
+        blk = "sab" if do == "sab-resume" else "nzbget"
+        conf, lb = resume_target(model, blk, getattr(args, "client", None))
+        if do == "sab-resume":
+            side_action("SABnzbd", conf, None, "apikey", "/api", {"mode": "resume", "output": "json"},
+                        _ActJournal(jpath, f"Resume {lb}"), "sabnzbd" if conf["name"] == "sab" else conf["name"])
+        else:
+            side_action("NZBGet", conf, None, None, "/jsonrpc", {"method": "resumedownload"},
+                        _ActJournal(jpath, f"Resume {lb}"), conf["name"])
+        return out(ok=True, message=f"{lb} resumed")
+    if do == "ms-fix-date":
+        kind = getattr(args, "server", None)
+        iid, sec = str(getattr(args, "rk", None) or ""), str(getattr(args, "section", None) or "")
+        if kind not in MS_KINDS:
+            die("--server: jellyfin or emby")
+        if not MS_ID_RX.match(iid):
+            die(f"--rk: {MS_LABEL[kind]}'s id for the item")
+        if not MS_SECTION_RX.match(sec):
+            die(f"--section: the {MS_LABEL[kind]} library's id")
+        res = ms_fix_one(model, kind, iid, sec, not getattr(args, "preview", False), os.path.dirname(jpath))
+        return out(ok=True, preview=res) if getattr(args, "preview", False) else out(ok=True, message=res)
+    if do == "ms-refresh":
+        kind, iid = getattr(args, "server", None), str(getattr(args, "rk", None) or "")
+        if kind not in MS_KINDS:
+            die("--server: jellyfin or emby")
+        if not MS_ID_RX.match(iid):
+            die(f"--rk: {MS_LABEL[kind]}'s id for the item")
+        return out(ok=True, message=ms_refresh_one(model, kind, iid, jpath))
+    if do in ("plex-refresh", "plex-fix-date"):
+        rk, sec = str(getattr(args, "rk", None) or ""), str(getattr(args, "section", None) or "")
+        if not re.match(r"^\d{1,10}\Z", rk):
+            die("--rk: Plex's ratingKey for the item")
+        if do == "plex-refresh":
+            return out(ok=True, message=plex_refresh_one(model, rk, jpath))
+        if not re.match(r"^\d{1,6}\Z", sec):
+            die("--section: the Plex section's id")
+        res = plex_fix_one(model, rk, sec, not getattr(args, "preview", False), os.path.dirname(jpath))
+        return out(ok=True, preview=res) if getattr(args, "preview", False) else out(ok=True, message=res)
+    if not cfg:
+        die(f"{n}: not a library in the config")
+    if not _plain_int(args.item):
+        die("--item: the arr's id for the title")
+    label = (args.title or f"#{args.item}")[:120]
+    if do in ("snooze-series", "unsnooze-series"):
+        if args.season is not None:
+            die("a whole series has no --season")
+        return out(ok=True, message=sweep_snooze_series(model, n, cfg.get("app"), args.item,
+                                                        getattr(args, "days", None) if do == "snooze-series" else None,
+                                                        label, jpath))
+    if do in ("snooze", "unsnooze"):
+        return out(ok=True, message=sweep_snooze(model, n, cfg.get("app"), args.item, args.season,
+                                                 getattr(args, "days", None) if do == "snooze" else None, label, jpath))
+    if do == "ls-keep":
+        return out(ok=True, message=ls_keep(model, n, args.item, getattr(args, "key", None) or "", label, jpath))
+    if do == "rename" and not model.rename_ok(n):
+        die(f"{n} is protected without \"rename\": true: its files are not renamed from here")
+    if do in ("episode-search", "episode-releases") and cfg.get("app") != "sonarr":
+        die("an episode is a Sonarr thing")
+    if do == "subs":
+        conf = next((b for b in bazarr_confs(model) if n in (b.get("instances") or [])), None)
+        if not conf:
+            die(f"no Bazarr follows {n}")
+        movie = cfg["app"] == "radarr"
+        side_action("Bazarr", conf, "X-API-KEY", None, "/api/movies" if movie else "/api/series",
+                    {"radarrid" if movie else "seriesid": args.item, "action": "search-missing"},
+                    _ActJournal(jpath, f"Search subtitles: {label}"), conf["name"])
+        return out(ok=True, message=f"{conf['name']} is searching subtitles for {label}")
+    found = connect(model, only=[n])
+    cli, app = found[n][0], found[n][1]
+    cli.safe_actions = True
+    cli.timeout = 180                     # an Interactive Search asks every indexer: it can take a minute or two
+    cli.retry_waits = []
+    if do == "releases":
+        q = {"movieId": args.item} if app == "radarr" else {"seriesId": args.item, "seasonNumber": args.season}
+        if app == "sonarr" and args.season is None:
+            die("--season: Sonarr searches one season at a time")
+        rows = [release_row(r) for r in cli.get("/release?" + urllib.parse.urlencode(q)) or [] if isinstance(r, dict)]
+        rows.sort(key=lambda r: (r["rejected"], -(r["score"] if r["score"] is not None else -10 ** 6),
+                                 -(r["seeders"] or 0)))
+        cur = release_current(cli, app, args.item) if app == "radarr" else None
+        return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows), **({"current": cur} if cur else {}))
+    if do in ("episode-search", "episode-releases"):
+        ep_id = getattr(args, "episode", None)
+        if not _plain_int(ep_id):
+            die("--episode: the arr's id for the episode")
+        ep = episode_of(cli, args.item, ep_id)
+        name = f"{label} S{_int0(ep.get('seasonNumber')):02d}E{_int0(ep.get('episodeNumber')):02d}"
+        if do == "episode-releases":
+            rows = [release_row(r) for r in cli.get(f"/release?episodeId={ep_id}") or [] if isinstance(r, dict)]
+            rows.sort(key=lambda r: (r["rejected"], -(r["score"] if r["score"] is not None else -10 ** 6),
+                                     -(r["seeders"] or 0)))
+            cur = release_current(cli, app, args.item, ep.get("episodeFileId"))
+            return out(ok=True, releases=rows[:SAFE_RELEASES_MAX], total=len(rows), episode=name,
+                       **({"current": cur} if cur else {}))
+        cli.journal = _ActJournal(jpath, f"Search: {name}")
+        cli.post("/command", {"name": "EpisodeSearch", "episodeIds": [ep_id]})
+        return out(ok=True, message=f"{n}: searching {name}")
+    if do == "queue-grab":
+        if not _plain_int(args.queue):
+            die("--queue: the arr's queue id")
+        q = queue_record(cli, args.queue, app, args.item) or {}
+        if q.get("id") != args.queue or q.get("movieId" if app == "radarr" else "seriesId") != args.item:
+            die("that queued download is not for this title any more; check the Queue page again")
+        if str(q.get("status") or "").lower() not in QUEUE_GRAB_STATES:
+            die(f"it is not waiting on a delay any more ({q.get('status') or 'no status'}); check the Queue page again")
+        gid = queue_grab_id(cli, app, q, args.item)
+        if gid is None:
+            die("the arr lists that delayed release under another id and it could not be matched to one; check the "
+                "Queue page again, or grab it from the arr's own queue")
+        cli.queue_grab = f"/queue/grab/{gid}"
+        cli.journal = _ActJournal(jpath, f"Grab now: {label}: {str(q.get('title') or '?')[:160]}")
+        cli.post(cli.queue_grab, None)
+        return out(ok=True, message=f"{n}: sent {q.get('title') or 'the release'} to the download client now")
+    if do == "unblock":
+        blk = getattr(args, "blk", None)
+        if not _plain_int(blk) or args.after not in (None, "search"):
+            die("--blk: the arr's blocklist id (and --after search, or nothing)")
+        b = blocklist_entry(cli, app, args.item, blk)
+        if getattr(args, "preview", False):
+            return out(ok=True, preview={"release": str(b.get("sourceTitle") or "")[:300],
+                                         "date": str(b.get("date") or "")[:25], "message": str(b.get("message") or
+                                                                                               "")[:300],
+                                         "indexer": str(b.get("indexer") or "")[:80],
+                                         "protocol": str(b.get("protocol") or "")})
+        cli.unblock = f"/blocklist/{blk}"
+        cli.journal = _ActJournal(jpath, f"Unblock{' + search' if args.after == 'search' else ''}: {label}: "
+                                         f"{str(b.get('sourceTitle') or '?')[:160]}")
+        cli.delete(cli.unblock)
+        then = ""
+        if args.after == "search":
+            body, then = safe_command_body(app, "search", args.item), " and searched again"
+            if app == "sonarr":
+                # one episode: that episode; a season pack: its one season; anything else is not searched from here
+                # (never the whole series)
+                eps = [e for e in b.get("episodeIds") or [] if _plain_int(e)]
+                body = None
+                if len(eps) == 1:
+                    body = {"name": "EpisodeSearch", "episodeIds": eps}
+                elif eps:
+                    seasons = {e.get("seasonNumber") for e in cli.get(f"/episode?seriesId={args.item}") or []
+                               if isinstance(e, dict) and e.get("id") in set(eps)}
+                    if len(seasons) == 1 and _plain_int(next(iter(seasons))):
+                        body = safe_command_body(app, "search", args.item, next(iter(seasons)))
+                if body is None:
+                    then = (" (not searched: the release covers more than one season, or its episodes aren't "
+                            "known; search the season you want from its page)")
+            if body is not None:
+                cli.post("/command", body)
+        return out(ok=True, message=f"{n}: unblocked {b.get('sourceTitle') or 'the release'} for {label}{then}")
+    if do == "rename":
+        if app == "radarr" and args.season is not None:
+            die("a movie has no season")
+        prev = rename_preview(cli, app, args.item, args.season)
+        # N15 / building block 8: a file with the low score set on purpose keeps its name (the naming format would
+        # write the label into it); the preview names it with the reason, and the rename leaves it out
+        held = rename_held_ids(model, cli, app, args.item, [r["file"] for r in prev]) if prev else set()
+        kept = [dict(r, why=RENAME_HELD_WHY) for r in prev if r["file"] in held]
+        prev = [r for r in prev if r["file"] not in held]
+        if getattr(args, "preview", False):
+            if len(prev) > SAFE_RENAME_MAX:
+                die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
+        want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
+        if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
+                len(set(want)) != len(want):
+            die("--files: the file ids the rename preview listed, comma-separated")
+        if sorted(want) != sorted(r["file"] for r in prev):
+            die("the arr's rename preview changed since you looked; look again")
+        body = {"name": "RenameFiles", ("movieId" if app == "radarr" else "seriesId"): args.item, "files": want}
+        cli.rename_ok = bool(model.rename_ok(n))           # the gate checks it again
+        cli.rename_cmd = body
+        cli.journal = _ActJournal(jpath, f"Rename {len(want)} file(s): {label}" +
+                                  (f" season {args.season}" if args.season is not None else ""))
+        cli.post("/command", body)
+        return out(ok=True, message=f"{n}: renaming {len(want)} file(s) of {label}")
+    if do == "grab":
+        if getattr(args, "guid_stdin", False):
+            # the page sends the guid on stdin, out of the argv; checked like the --guid= form (no control characters)
+            args.guid = sys.stdin.readline().rstrip("\n")
+            if any(ord(c) < 32 for c in args.guid) or len(args.guid) > SAFE_GUID_MAX:
+                die("--guid-stdin: one line, at most SAFE_GUID_MAX characters, no control characters")
+        if not args.guid or not _plain_int(args.indexer):
+            die("--guid and --indexer: a release the Interactive Search just returned")
+        cli.journal = _GrabJournal(jpath, f"Grab for {label}: {(args.release or '?')[:160]}")
+        cli.release_grab = {"guid": args.guid, "indexerId": args.indexer}
+        cli.post("/release", cli.release_grab)
+        return out(ok=True, message=f"{n} is downloading the release you picked for {label}")
+    if do in ("monitor", "unmonitor"):
+        cli.journal = _ActJournal(jpath, f"{do.capitalize()}: {label}" +
+                                  (f" season {args.season}" if args.season is not None else ""))
+        cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
+        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label))
+    if do == "force-import":
+        return act_force_import(model, args, cli, app, label, jpath, out)
+    if do == "queue-remove":
+        if not _plain_int(args.queue):
+            die("--queue: the arr's queue id")
+        q = queue_record(cli, args.queue, app, args.item) or {}
+        if q.get("id") != args.queue or q.get(("movieId" if app == "radarr" else "seriesId")) != args.item:
+            die("that queued download is not for this title any more; check the Queue page again")
+        torrent = q.get("protocol") == "torrent"
+        bl = bool(args.blocklist) and torrent
+        # cross-seeds: a torrent whose files another torrent shares stays in the client and
+        # only the arr's queue record goes; so does one whose client can't be read (fail safe)
+        keep = act_cross_seed_keep(model, found, q, n) if torrent else ""
+        from_client = torrent and not keep
+        not_bl = ""
+        if bl and keep:
+            # blocklisting marks it failed, and the arr's Remove Failed would then delete it from the client
+            rf = act_remove_failed(cli, q.get("downloadClient"))
+            if rf is not False:
+                bl, not_bl = False, ("; not blocklisted (the arr's Remove Failed would delete it from the client)"
+                                     if rf else "; not blocklisted (the client's Remove Failed setting is unknown)")
+        cli.journal = _ActJournal(jpath, f"Remove from queue{' + blocklist' if bl else ''}"
+                                         f"{' (kept in the client: cross-seeded)' if keep else ''}: {label}: "
+                                         f"{str(q.get('title') or '?')[:160]}",
+                                  {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
+        path = (f"/queue/{args.queue}?removeFromClient={'true' if from_client else 'false'}&blocklist="
+                f"{'true' if bl else 'false'}&skipRedownload=false&changeCategory=false")
+        # the category is never changed here: what Remove… keeps in the client is a cross-seed (or one that can't
+        # be told apart from one), and a new category could make qBittorrent move the files the other one uses
+        cli.queue_remove = path
+        cli.delete(path)
+        kept = f" (kept in the client: {keep}{not_bl})" if keep else ""
+        return out(ok=True, kept_in_client=keep or None,
+                   message=f"{n}: removed {q.get('title') or 'the download'} from the queue" + (
+                       ", blocklisted it and searched again" if bl else "" if torrent else
+                       " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
+    if do == "delete-file":
+        if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
+            die("--file: the arr's file id, and --after search or unmonitor")
+        fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
+        f = cli.get(fpath) or {}
+        if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
+            die("that file is not this title's any more; check again")
+        if getattr(args, "preview", False):
+            # read-only, for the confirm page: whether "also blocklist the release" may be offered
+            bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
+                {"ok": False, "why": "only with Replace file… (delete the file, then search)"}
+            mm0 = cli.get("/config/mediamanagement") or {}
+            sc = f.get("customFormatScore")
+            pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+                  "size": f.get("size") if _plain_int(f.get("size")) else None,
+                  # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
+                  "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
+            if isinstance(mm0, dict) and "recycleBin" in mm0:    # the confirm page words the delete by it
+                pv["recycle"] = str(mm0.get("recycleBin") or "").strip()[:300]
+                pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
+                    mm0.get("recycleBinCleanupDays")) else None
+            ap = f.get("path") or None              # the space it really frees (hardlinks, other copies)
+            if not ap and f.get("relativePath"):
+                it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+                ap = _arr_file_path(it, f)
+            pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "the arr gave no path for it"}
+            pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
+            return out(ok=True, preview=pv)
+        grab = None
+        if args.blocklist:
+            if args.after != "search":
+                die("--blocklist: only with --after search (a blocklisted release is replaced by a search): "
+                    "nothing was deleted")
+            grab = blocklist_release_check(cli, app, args.item, f)
+            if not grab["ok"]:
+                die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
+        if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
+            die("that file has no season number in the arr, so the search after it can't be one season: nothing "
+                "was deleted (delete it, then search, from the arr)")
+        mm = cli.get("/config/mediamanagement") or {}
+        if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
+            die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
+                "(or set a Recycle Bin in the arr's Settings → Media Management). Nothing was deleted.")
+        cli.delete_file = fpath
+        cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
+                                         f"{label}: "
+                                         f"{os.path.basename(str(f.get('relativePath') or f.get('path') or ''))[:160]}")
+        cli.delete(fpath)
+        blocked = ""
+        if grab:
+            # marks that one grab failed: the arr blocklists the release. Radarr's and Sonarr's MarkAsFailed(id)
+            # publish the failure with no tracked download, so the download client and its files are not touched
+            cli.history_failed = f"/history/failed/{grab['history_id']}"
+            cli.post(cli.history_failed, None)
+            blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
+        if args.after == "search":
+            cli.post("/command", safe_command_body(app, "search", args.item,
+                                                   f.get("seasonNumber") if app == "sonarr" else None))
+            then = "searching for a new one"
+        else:
+            cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
+            set_monitored(cli, app, args.item, False, None, n, label)
+            then = "unmonitored it here"
+        return out(ok=True, message=f"{n}: deleted the file of {label} (the arr's recycle bin keeps it if one is set)"
+                                    f"{blocked}; {then}")
+    body = safe_command_body(app, do, args.item, args.season)
+    if not body:
+        die(f"{do}: not a safe command for {app}")
+    cli.journal = _ActJournal(jpath, f"{do.capitalize()}: {label}" + (f" season {args.season}" if args.season
+                                                                         is not None and do == "search" else ""))
+    cli.post("/command", body)
+    return out(ok=True, message=f"{n}: {'searching' if do == 'search' else 'refreshing'} {label}" +
+               (f" season {args.season}" if args.season is not None and do == "search" else ""))
+
+
+def side_conf_errors(c):
+    """config problems in the bazarr, seerr, sab and sub_audit blocks ([] when fine)"""
+    errs = []
+    url_ok = lambda u: bool(re.match(r"^https?://[^/\s]+", str(u or "")))
+    if block_raw(c, "bazarr"):
+        for b in block_raw(c, "bazarr"):
+            if not isinstance(b, dict) or not url_ok(b.get("url")) or not isinstance(b.get("api_key_env"), str):
+                errs.append('bazarr must be {"url": "http://bazarr:6767", "api_key_env": "BAZARR_API_KEY"}, '
+                            'plus "instances": [...] (optional: the libraries it serves), or a list of them')
+                continue
+            bad = [k for k in b if not k.startswith("_") and k not in BAZARR_KEYS]
+            if bad:
+                errs.append(f"unknown bazarr key(s) {sorted(bad)}")
+            ins = b.get("instances")
+            if ins is not None and (not isinstance(ins, list) or not all(isinstance(x, str) for x in ins)):
+                errs.append("bazarr.instances is a list of the arr instance names that Bazarr serves")
+            elif ins:
+                unknown = sorted(set(ins) - set(c.get("instances") or {}))
+                if unknown:
+                    errs.append(f"bazarr.instances names {unknown}, not in the config's instances")
+            ms = b.get("min_score")
+            if ms is not None and (isinstance(ms, bool) or not isinstance(ms, (int, float)) or not 0 <= ms <= 100):
+                errs.append("bazarr.min_score is a percent from 0 to 100 (a subtitle's score as Bazarr's History "
+                            f"shows it; default {BAZARR_MIN_SCORE})")
+    for blk, keys, eg, bc in [("seerr", SEERR_KEYS, "http://seerr:5055", c.get("seerr"))] + [
+            ("sab", SAB_KEYS, "http://sabnzbd:8080", b) for b in block_raw(c, "sab")]:
+        if bc is None:
+            continue
+        if not isinstance(bc, dict) or not url_ok(bc.get("url")) or not isinstance(bc.get("api_key_env"), str):
+            errs.append(f'{blk} must be {{"url": "{eg}", "api_key_env": "NAME_OF_THE_VARIABLE"}} (the key itself '
+                        'stays in the environment)')
+            continue
+        bad = [k for k in bc if not k.startswith("_") and k not in keys]
+        if bad:
+            errs.append(f"unknown {blk} key(s) {sorted(bad)}")
+        pm = bc.get("path_map")
+        if pm is not None and (not isinstance(pm, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
+            errs.append(f'{blk}.path_map maps its paths to the same folders here, e.g. {{"/downloads": "/data/usenet"}}')
+    sa = c.get("sub_audit")
+    if sa is not None:
+        if not isinstance(sa, dict):
+            errs.append('sub_audit must be {"languages": ["English"]}')
+        else:
+            bad = [k for k in sa if not k.startswith("_") and k not in SUB_AUDIT_KEYS]
+            if bad:
+                errs.append(f"unknown sub_audit key(s) {sorted(bad)}")
+            if sa.get("languages") is not None and not (isinstance(sa["languages"], list) and sa["languages"] and
+                                                        all(isinstance(x, str) for x in sa["languages"])):
+                errs.append('sub_audit.languages is a list of language names, e.g. ["English"]')
+            si = sa.get("instances")
+            if si is not None and not (isinstance(si, dict) and all(
+                    isinstance(v, list) and all(isinstance(x, str) for x in v) for k, v in si.items()
+                    if not k.startswith("_"))):
+                errs.append('sub_audit.instances maps an instance to its languages, e.g. {"sonarr-anime": ["English"]}')
+            if "low_score_real_groups" in sa and not isinstance(sa["low_score_real_groups"], bool):
+                errs.append("sub_audit.low_score_real_groups must be true or false")
+    return errs
+
+
+# ---------------------------------------------------------------- sub-audit
+def _lang_set(names):
+    """language names (as the arrs write them) -> every code and lowercase name that means them"""
+    out = set()
+    for nm in names:
+        out.add(nm.strip().lower())
+        out |= ISO639_2.get(nm.strip().title(), set()) | ISO639_2.get(nm.strip(), set())
+        if ISO639_1.get(nm.strip().title()):
+            out.add(ISO639_1[nm.strip().title()])
+    return out
+
+
+def subtitle_langs(mi):
+    """the embedded subtitle languages, lowercase: Radarr 7 / Sonarr 5 subtitleStreams[] first, then the flat
+    "subtitles" text ("eng/kor")"""
+    mi = mi or {}
+    st = mi.get("subtitleStreams")
+    if isinstance(st, list) and st:
+        return [str(x.get("language") or "").strip().lower() for x in st
+                if isinstance(x, dict) and str(x.get("language") or "").strip()]
+    return [x.strip().lower() for x in re.split(r"[/,]", str(mi.get("subtitles") or "")) if x.strip()]
+
+
+def _lang_hit(langs, ok):
+    """any of these language tags is a wanted one: "en-gb" and "en_US" count as "en" """
+    return any(x in ok or re.split(r"[-_]", str(x))[0] in ok for x in langs)
+
+
+def needs_subs(f, item, wanted):
+    """-> None (no subtitle needed: the audio is in a wanted language, or nothing can be told) or the language the
+    audio is in, when it isn't a wanted one"""
+    ok = _lang_set(wanted)
+    langs = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG and x != "any"]
+    if langs:      # "en-gb" counts as "en"
+        return None if _lang_hit(langs, ok) else "/".join(langs)
+    orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()
+    if not orig or orig in ("Unknown", "Original", "Any") or orig.lower() in ok:
+        return None
+    return orig
+
+
+def sub_row_extra(item, ok):
+    """what a sub-audit row needs to say which fix it takes: the title's original language, whether that is a wanted
+    one (then the file is a dub: replace it; else it's a foreign original: find a subtitle) and the arr's page slug"""
+    orig = ((item.get("originalLanguage") or {}).get("name") or "").strip()
+    known = orig and orig not in ("Unknown", "Original", "Any")
+    return {"original": orig if known else None, "dub": bool(known and _lang_hit([orig.lower()], ok)),
+            "slug": item.get("titleSlug")}
+
+
+SUB_FILES_MAX = 50     # per-file entries a sub-audit row keeps (the rest counted in files_more)
+
+
+def _sub_done_label(model):
+    """the label Let the upgrade search replace… gives (replace_label), or None without the tier data"""
+    try:
+        return replace_label(model)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def sub_file_entries(files, done_label=None):
+    """a sub-audit row's per-file entries (1.0.8 building block 7): [{"file_id", "group", "season"}] for the files
+    it counts (file id in the arr, the release group the arr stores for it, its season or None), at most
+    SUB_FILES_MAX -> (entries, how many more). A row without this key is from a report before 1.0.8: the page offers
+    no per-file button on it until the next check. done_label: files that already carry it (an earlier Let the
+    upgrade search replace… press) go last, so the next check's first SUB_FILES_MAX are the ones still to do"""
+    if done_label:
+        files = sorted(files, key=lambda f: str(f.get("releaseGroup") or "").strip().upper()
+                       == str(done_label).upper())
+    out = []
+    for f in files:
+        fid = f.get("id")
+        if not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0:
+            continue
+        sn = f.get("seasonNumber")
+        out.append({"file_id": fid, "group": str(f.get("releaseGroup") or "").strip()[:100],
+                    "season": sn if isinstance(sn, int) and not isinstance(sn, bool) else None})
+    return out[:SUB_FILES_MAX], max(0, len(out) - SUB_FILES_MAX)
+
+
+def sub_languages(model, n):
+    sa = model.c.get("sub_audit") or {}
+    return ((sa.get("instances") or {}).get(n) or sa.get("languages") or
+            (model.c.get("import_check") or {}).get("languages") or ["English"])
+
+
+def block_confs(c, block):
+    """every server of a block that may be several (LIST_OK_SECTIONS: Bazarr, SABnzbd, NZBGet, qBittorrent): [] for none, else one
+    copy per server with its "name": the one the config gives, else the block's own name for the first and block2,
+    block3, ... for the rest. c: the config or a model. The one reader of these blocks: a list never reaches code that
+    expects one object (a test checks no other code reads them)."""
+    c = getattr(c, "c", c)
+    bz = c.get(block) if isinstance(c, dict) else None
+    out = []
+    # an empty qbit object is a qBittorrent too (its address from the arr's download client)
+    for i, b in enumerate(bz if isinstance(bz, list) else [bz] if bz or (block == "qbit" and bz == {}) else []):
+        if isinstance(b, dict):
+            out.append(dict(b, name=b.get("name") or (f"{block}{i + 1}" if i else block)))
+    return out
+
+
+def block_raw(c, block):
+    """the config checks' view of a block that may be several: each entry as written (a list's items, or the one
+    value, whatever its type), [] when the key is left out"""
+    c = getattr(c, "c", c)
+    v = c.get(block) if isinstance(c, dict) else None
+    return [] if v is None else list(v) if isinstance(v, list) else [v]
+
+
+def block_is_list(c, block):
+    """True when the config writes the block as a list (several servers, even a list of one)"""
+    c = getattr(c, "c", c)
+    return isinstance(c.get(block) if isinstance(c, dict) else None, list)
+
+
+def block_conf(c, block, name=None):
+    """one server of a list block by its name (block_confs), or the only one when name is None; None when there is
+    no such server, or name is None and there are several (a command must then say which)"""
+    xs = block_confs(c, block)
+    if name is None:
+        return xs[0] if len(xs) == 1 else None
+    return next((x for x in xs if x["name"] == name), None)
+
+
+def server_label(block, conf, many):
+    """a server as a sentence names it: "SABnzbd" for the only one, "SABnzbd (sab2)" when there are several"""
+    lb = MANY_LABEL.get(block, block)
+    return f"{lb} ({conf.get('name') or block})" if many else lb
+
+
+def qbit_conf_errors(c):
+    """config problems in the qbit block: one object, or a list of them (several qBittorrents, block_confs). Each
+    server's name is a client id (QBIT_SERVER_RX); with several, each needs its own url (the arr fallback picks one
+    server only). `writes` (that server's buttons switch) is for a server other than "qbit", whose switch is
+    qbit_writes.enabled ([] when fine)"""
+    errs = []
+    raw = block_raw(c, "qbit")
+    for i, qc in enumerate(raw):
+        if not isinstance(qc, dict):
+            errs.append('qbit must be {"url": "http://host:8080"} plus optional api_key_env or user_env/pass_env '
+                        "(or a list of them, one per qBittorrent)")
+            continue
+        badq = [k for k in qc if not k.startswith("_") and k not in QB_KNOWN_KEYS | {"torrent_roots", "name", "writes"}]
+        if badq:
+            errs.append(f"unknown qbit key(s) {sorted(badq)} (secrets come from environment variables: "
+                        "api_key_env, user_env, pass_env)")
+        pm = qc.get("path_map")
+        if pm is not None and (not isinstance(pm, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
+            errs.append('qbit.path_map must map paths, e.g. {"/data": "/mnt/user/data/torrents"}')
+        nm = qc.get("name")
+        if nm is not None and not (isinstance(nm, str) and QBIT_SERVER_RX.match(nm)):
+            errs.append('qbit: a server\'s name starts with "qbit" (then letters, digits, - and _), e.g. "qbit2"')
+        if "name" in qc and not block_is_list(c, "qbit"):
+            errs.append("qbit.name is for a list of qBittorrents (several servers)")
+        if "writes" in qc:
+            own = qc.get("name") or ("qbit" if i == 0 else f"qbit{i + 1}")
+            if not isinstance(qc["writes"], bool):
+                errs.append("qbit: a server's writes must be true or false")
+            elif own == "qbit" or not block_is_list(c, "qbit"):
+                errs.append("qbit.writes: the qBittorrent named qbit is switched by qbit_writes.enabled; writes is "
+                            "for another server of the list")
+    if len(raw) > 1 and not all(isinstance(q, dict) and q.get("url") for q in raw):
+        errs.append("qbit: with several qBittorrents each one needs its url")
+    return errs
+
+
+def many_conf_errors(c):
+    """config problems in a list block (several servers): an empty list, a name that isn't one plain word or one two
+    servers share ([] when fine)"""
+    errs = []
+    for blk in sorted(LIST_OK_SECTIONS):
+        v = c.get(blk)
+        if not isinstance(v, list):
+            continue
+        if not v:
+            errs.append(f"{blk} is an empty list: leave the key out for none")
+            continue
+        names = [x.get("name") for x in v if isinstance(x, dict)]
+        # Bazarr's names were free words before SABnzbd and NZBGet could be several: any short plain name stays
+        # good there; a Usenet server's name rides on a command line (act --client), so it is one plain word
+        ok = (lambda n: isinstance(n, str) and BAZARR_NAME_RX.match(n)) if blk == "bazarr" else \
+            (lambda n: isinstance(n, str) and QBIT_SERVER_RX.match(n)) if blk == "qbit" else \
+            (lambda n: isinstance(n, str) and SERVER_NAME_RX.match(n))
+        bad = [n for n in names if n is not None and not ok(n)]
+        if bad:
+            errs.append(f"{blk}: a server's name is one plain lower-case word (letters, digits, - and _), e.g. "
+                        f'"{blk}2"')
+        got = [x["name"] for x in block_confs(c, blk)]
+        if len(set(got)) != len(got):
+            errs.append(f"{blk}: two servers have the same name {sorted({n for n in got if got.count(n) > 1})}: "
+                        "give each its own")
+    return errs
+
+
+def bazarr_confs(model):
+    return block_confs(model, "bazarr")
+
+
+def _side_obj(client, path, **params):
+    """client.get() that must answer with an object (SideClient.get_obj; a test fake without it is checked here)"""
+    if hasattr(client, "get_obj"):
+        return client.get_obj(path, **params)
+    d = client.get(path, **params)
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        raise RuntimeError(f"{path} did not answer with a JSON object")
+    return d
+
+
+def _bazarr_paged(bc, path, **params):
+    rows, start = [], 0
+    for _ in range(500):                                  # 500,000 rows at most: never an endless loop
+        d = bc.get(path, start=start, length=1000, **params) or {}
+        if not isinstance(d, dict) or not isinstance(d.get("data") or [], list):
+            raise RuntimeError(f"Bazarr: {path} did not answer with {{data: [...]}}")
+        part = d.get("data") or []
+        rows += part
+        start += len(part)
+        total = d.get("total") if isinstance(d, dict) else None
+        # a full page with no total means "maybe more": only a short page, or a known total, ends it
+        if not part or len(part) < 1000 or (isinstance(total, int) and total and start >= total):
+            return rows
+    return rows
+
+
+def _sidecars(rows, id_key):
+    """{arr id: {lowercase codes and names of the external subtitles Bazarr knows}} (embedded ones have no path)"""
+    out = {}
+    for r in rows:
+        s = out.setdefault(r.get(id_key), set())
+        for sub in r.get("subtitles") or []:
+            if isinstance(sub, dict) and sub.get("path"):
+                s |= {str(sub.get(k) or "").lower() for k in ("code2", "code3", "name") if sub.get(k)}
+    return out
+
+
+def bazarr_report(bc):
+    """Bazarr's own view: wanted counts, health issues, throttled providers"""
+    out = {"wanted_movies": None, "wanted_episodes": None, "health": [], "providers": []}
+    for k, path in (("wanted_movies", "/api/movies/wanted"), ("wanted_episodes", "/api/episodes/wanted")):
+        try:
+            d = bc.get(path, start=0, length=1) or {}
+            out[k] = d.get("total") if isinstance(d, dict) else None
+        except RuntimeError as e:
+            out.setdefault("errors", []).append(str(e))
+    try:
+        h = bc.get("/api/system/health") or {}
+        out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
+                         for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
+    except RuntimeError as e:
+        out.setdefault("errors", []).append(str(e))
+    try:
+        pv = bc.get("/api/providers") or {}
+        # every provider is listed, healthy ones with status "Good": only the others are findings
+        out["providers"] = [{"name": x.get("name"), "status": x.get("status"), "retry": x.get("retry")}
+                            for x in (pv.get("data") if isinstance(pv, dict) else pv) or [] if isinstance(x, dict)
+                            and str(x.get("status") or "").strip().lower() not in ("", "good")]
+    except RuntimeError as e:
+        out.setdefault("errors", []).append(str(e))
+    return out
+
+
+# ---------------------------------------------------------------- Bazarr score and
+# language-profile drift. GETs only (the history, the series/movies lists and the language profiles); never
+# /api/system/settings (it carries the providers' passwords and keys). Findings only: nothing is changed.
+BAZARR_HISTORY_PAGES = 20      # 20,000 history rows per library at most
+BAZARR_FINDINGS_MAX = 200      # rows of each kind per library
+BAZARR_DRIFT_MIN_GROUP = 3     # titles of one root folder and original language before a "usual" profile counts
+BAZARR_DRIFT_SHARE = 0.6       # the usual profile holds at least this share of its group
+BAZARR_DELETED_ACTION = 0      # a history row that removed the subtitle
+
+
+def bazarr_min_score(conf):
+    v = (conf or {}).get("min_score")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else float(BAZARR_MIN_SCORE)
+
+
+def _bazarr_score(v):
+    """a history row's score as a percent: Bazarr's API sends "92.5%" (or a bare number); None when there is none"""
+    if isinstance(v, str):
+        m = re.fullmatch(r"\s*(\d{1,3}(?:\.\d+)?)\s*%?\s*", v)
+        v = float(m.group(1)) if m else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v) if 0 <= v <= 100 else None
+
+
+def _bazarr_history(bc, path):
+    """the newest BAZARR_HISTORY_PAGES pages of a Bazarr history (newest first, as Bazarr sends it)"""
+    rows, start = [], 0
+    for _ in range(BAZARR_HISTORY_PAGES):
+        d = bc.get(path, start=start, length=1000) or {}
+        part = [r for r in (d.get("data") or [] if isinstance(d, dict) else []) if isinstance(r, dict)]
+        rows += part
+        start += len(part)
+        total = d.get("total") if isinstance(d, dict) else None
+        if not part or len(part) < 1000 or (isinstance(total, int) and total and start >= total):
+            break
+    return rows
+
+
+def _bazarr_lang(lg):
+    """(code, forced, hi) of a Bazarr language field, and its name"""
+    if isinstance(lg, dict):
+        code = str(lg.get("code2") or lg.get("code3") or lg.get("name") or "").lower()
+        return (code, bool(lg.get("forced")), bool(lg.get("hi"))), str(lg.get("name") or code)
+    return (str(lg or "").lower(), False, False), str(lg or "")
+
+
+def bazarr_low_scores(rows, app, min_score, current=None, missing=None):
+    """the subtitles whose newest history entry scored under min_score (percent). Movies: one row per movie;
+    series: one row per series (its episodes counted). current: {arr id: set of subtitle paths Bazarr lists now}
+    (a subtitle no longer there is left out); missing: {arr id: True} where Bazarr still wants a subtitle."""
+    idk = "radarrId" if app == "radarr" else "sonarrSeriesId"
+    newest, out = set(), {}
+    for r in rows:
+        lk, lname = _bazarr_lang(r.get("language"))
+        k = (r.get(idk), r.get("sonarrEpisodeId"), lk)
+        if k in newest:
+            continue
+        newest.add(k)
+        sc = _bazarr_score(r.get("score"))
+        if r.get("action") == BAZARR_DELETED_ACTION or sc is None or sc >= min_score or \
+                not isinstance(r.get(idk), int) or isinstance(r.get(idk), bool):
+            continue
+        sp = r.get("subtitles_path")
+        if current is not None and sp and r[idk] in current and sp not in current[r[idk]]:
+            continue
+        o = out.setdefault(r[idk], {"id": r[idk], "title": str((r.get("title") if app == "radarr" else
+                                                                 r.get("seriesTitle")) or "?")[:200],
+                                    "score": sc, "languages": [], "episodes": 0, "providers": [],
+                                    "missing": bool((missing or {}).get(r[idk]))})
+        o["score"] = min(o["score"], sc)
+        o["episodes"] += 1 if app == "sonarr" else 0
+        if lname and lname not in o["languages"]:
+            o["languages"].append(lname[:40])
+        pv = str(r.get("provider") or "")[:40]
+        if pv and pv not in o["providers"]:
+            o["providers"].append(pv)
+    return sorted(out.values(), key=lambda x: (x["score"], x["title"]))[:BAZARR_FINDINGS_MAX]
+
+
+def bazarr_language_profiles(bc):
+    """{profile id: {"name", "langs": [[code, forced, hi], ...]}} from /api/system/languages/profiles"""
+    d = bc.get("/api/system/languages/profiles") or []
+    rows = d.get("data") if isinstance(d, dict) else d
+    out = {}
+    for p in rows or []:
+        if not isinstance(p, dict) or p.get("profileId") is None:
+            continue
+        langs = sorted({(str(i.get("language") or "").lower(), str(i.get("forced")).lower() in ("true", "1"),
+                         str(i.get("hi")).lower() in ("true", "1")) for i in p.get("items") or [] if isinstance(i, dict)})
+        out[p["profileId"]] = {"name": str(p.get("name") or f"#{p['profileId']}")[:80], "langs": [list(x) for x in langs]}
+    return out
+
+
+def _root_of(it):
+    r = it.get("rootFolderPath")
+    if isinstance(r, str) and r:
+        return r.rstrip("/")
+    return os.path.dirname(str(it.get("path") or "").rstrip("/"))
+
+
+def bazarr_profile_drift(items, bz_rows, app, profiles):
+    """titles whose Bazarr language profile differs from the usual one of their siblings (the titles in the same root
+    folder with the same original language, when one profile holds BAZARR_DRIFT_SHARE of them), or that have none
+    while their siblings do. -> rows"""
+    idk = "radarrId" if app == "radarr" else "sonarrSeriesId"
+    prof = {}
+    for r in bz_rows or []:
+        if isinstance(r, dict) and isinstance(r.get(idk), int):
+            prof[r[idk]] = r.get("profileId")
+    groups = collections.defaultdict(list)
+    for it in items or []:
+        if isinstance(it, dict) and it.get("id") in prof:
+            lang = str((it.get("originalLanguage") or {}).get("name") or "?")
+            groups[(_root_of(it), lang)].append(it)
+    out = []
+    pname = lambda i: (profiles.get(i) or {}).get("name") if i is not None else None   # noqa: E731
+    for (root, lang), its in sorted(groups.items()):
+        if len(its) < BAZARR_DRIFT_MIN_GROUP:
+            continue
+        cnt = collections.Counter(prof[i["id"]] for i in its)
+        usual, k = cnt.most_common(1)[0]
+        if usual is None or k / len(its) < BAZARR_DRIFT_SHARE:
+            continue
+        for it in its:
+            have = prof[it["id"]]
+            if have == usual:
+                continue
+            out.append({"id": it["id"], "title": str(it.get("title") or "?")[:200], "year": it.get("year"),
+                        "profile": pname(have), "usual": pname(usual) or f"#{usual}", "root": root[:200],
+                        "language": lang[:40], "share": f"{k} of {len(its)}"})
+    return out[:BAZARR_FINDINGS_MAX]
+
+
+def bazarr_instance_drift(profiles_by):
+    """language profiles with the same name but other languages in two Bazarrs: {name: {bazarr: langs}} -> rows"""
+    names = collections.defaultdict(dict)
+    for bname, profs in sorted(profiles_by.items()):
+        for p in (profs or {}).values():
+            names[p["name"]].setdefault(bname, p["langs"])
+    out = []
+    for n, by in sorted(names.items()):
+        if len(by) > 1 and len({json.dumps(v) for v in by.values()}) > 1:
+            out.append({"profile": n, "bazarr": {b: ["+".join([x[0]] + (["forced"] if x[1] else []) +
+                                                              (["hi"] if x[2] else [])) for x in v]
+                                                 for b, v in by.items()}})
+    return out
+
+
+def bazarr_extras(res, app, items, bc, bname, conf, profiles, bz_rows=None):
+    """sub-audit's Bazarr findings for one library (in res): low_scores, profile_drift. Errors go in a note."""
+    try:
+        if bz_rows is None:
+            bz_rows = _bazarr_paged(bc, "/api/movies" if app == "radarr" else "/api/series")
+        idk = "radarrId" if app == "radarr" else "sonarrSeriesId"
+        current = {r[idk]: {str(s.get("path")) for s in r.get("subtitles") or [] if isinstance(s, dict)
+                            and s.get("path")} for r in bz_rows if isinstance(r, dict) and r.get(idk) is not None} \
+            if app == "radarr" else None
+        missing = {r.get(idk): bool(r.get("missing_subtitles") if app == "radarr" else r.get("episodeMissingCount"))
+                   for r in bz_rows if isinstance(r, dict)}
+        hist = _bazarr_history(bc, "/api/movies/history" if app == "radarr" else "/api/episodes/history")
+        res["min_score"] = bazarr_min_score(conf)
+        res["low_scores"] = bazarr_low_scores(hist, app, res["min_score"], current, missing)
+        if profiles is not None:
+            res["profile_drift"] = bazarr_profile_drift(items, bz_rows, app, profiles)
+    except (RuntimeError, AttributeError, TypeError) as e:
+        res["bazarr_note"] = f"{bname}: scores and language profiles not read ({redact(str(e))[:100]})"
+
+
+def sub_audit(model, clients, make_bazarr=None):
+    """files whose audio isn't in a wanted language and that have no wanted-language subtitle, embedded or (from
+    Bazarr) external. Read-only."""
+    make_bazarr = make_bazarr or (lambda conf: SideClient("Bazarr", conf, header="X-API-KEY"))
+    skip = set((model.c.get("sub_audit") or {}).get("skip_instances") or [])
+    baz, served = {}, {}
+    for conf in bazarr_confs(model):
+        try:
+            baz[conf["name"]] = {"client": make_bazarr(conf), "conf": conf}
+        except RuntimeError as e:
+            baz[conf["name"]] = {"error": str(e), "conf": conf}
+        for n in conf.get("instances") or []:
+            served[n] = conf["name"]
+    rep = {"at": now().isoformat(timespec="seconds"), "instances": {}, "bazarr": {}}
+    for name, b in baz.items():
+        rep["bazarr"][name] = {"error": b["error"]} if "error" in b else bazarr_report(b["client"])
+        if "error" not in b:
+            try:
+                b["profiles"] = bazarr_language_profiles(b["client"])
+            except (RuntimeError, AttributeError) as e:
+                b["profiles"] = None
+                rep["bazarr"][name].setdefault("errors", []).append(
+                    f"language profiles not read: {redact(str(e))[:100]}")
+    rep["profile_drift"] = bazarr_instance_drift({k: b.get("profiles") for k, b in baz.items() if b.get("profiles")})
+    for n, (cli, app, ver) in sorted(clients.items()):
+        if n in skip:
+            continue
+        wanted = sub_languages(model, n)
+        ok = _lang_set(wanted)
+        bname = served.get(n)
+        bc = (baz.get(bname) or {}).get("client") if bname else None
+        res = {"app": app, "languages": wanted, "bazarr": bname, "checked": 0, "need": 0, "embedded": 0,
+               "sidecar": 0, "missing": [], "note": None}
+        rep["instances"][n] = res
+        if bname and not bc:
+            res["note"] = f"{bname} not read ({baz[bname]['error'][:100]}): external subtitles are not counted"
+        try:
+            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            if app == "radarr":
+                side, bz_rows = {}, None
+                if bc:
+                    try:
+                        bz_rows = _bazarr_paged(bc, "/api/movies")
+                        side = _sidecars(bz_rows, "radarrId")
+                    except RuntimeError as e:
+                        res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
+                    if bz_rows is not None:
+                        bazarr_extras(res, app, items, bc, bname, baz[bname]["conf"], baz[bname].get("profiles"),
+                                      bz_rows)
+                byid = {it["id"]: it for it in items}
+                ids = [it["id"] for it in items if it.get("hasFile")]
+                for i in range(0, len(ids), 200):
+                    for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in ids[i:i + 200])) or []:
+                        it = byid.get(f.get("movieId")) or {}
+                        res["checked"] += 1
+                        aud = needs_subs(f, it, wanted)
+                        if not aud:
+                            continue
+                        res["need"] += 1
+                        if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                            res["embedded"] += 1
+                        elif _lang_hit(side.get(it.get("id"), set()), ok):
+                            res["sidecar"] += 1
+                        else:
+                            ents, more = sub_file_entries([f])
+                            res["missing"].append(dict({"title": it.get("title"), "year": it.get("year"),
+                                                        "id": it.get("id"), "audio": aud, "files": 1, "seasons": [],
+                                                        "subs": "/".join(subtitle_langs(f.get("mediaInfo"))) or "none",
+                                                        "file_rows": ents, "files_more": more},
+                                                       **sub_row_extra(it, ok)))
+                res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
+                continue
+            if bc:
+                bazarr_extras(res, app, items, bc, bname, baz[bname]["conf"], baz[bname].get("profiles"))
+            for it in items:
+                if not (it.get("statistics") or {}).get("episodeFileCount", 1):
+                    continue
+                files = cli.get(f"/episodefile?seriesId={it['id']}") or []
+                lack = []
+                for f in files:
+                    res["checked"] += 1
+                    aud = needs_subs(f, it, wanted)
+                    if not aud:
+                        continue
+                    res["need"] += 1
+                    if _lang_hit(subtitle_langs(f.get("mediaInfo")), ok):
+                        res["embedded"] += 1
+                    else:
+                        lack.append((f, aud))
+                if lack and bc:
+                    try:
+                        eps = cli.get(f"/episode?seriesId={it['id']}") or []
+                        side = _sidecars(_side_obj(bc, "/api/episodes", **{"seriesid[]": it["id"]}).get("data")
+                                         or [], "sonarrEpisodeId")
+                        have = {e.get("episodeFileId") for e in eps if _lang_hit(side.get(e.get("id"), set()), ok)}
+                        res["sidecar"] += sum(1 for f, _ in lack if f.get("id") in have)
+                        lack = [(f, a) for f, a in lack if f.get("id") not in have]
+                    except (RuntimeError, AttributeError) as e:
+                        res["note"] = f"{bname}: {str(e)[:100]}; external subtitles are not counted"
+                if lack:
+                    ents, more = sub_file_entries(sorted((f for f, _ in lack), key=lambda f: (
+                        f.get("seasonNumber") if isinstance(f.get("seasonNumber"), int) else -1,
+                        f.get("id") if isinstance(f.get("id"), int) else 0)), done_label=_sub_done_label(model))
+                    res["missing"].append({**sub_row_extra(it, ok), "title": it.get("title"), "year": it.get("year"),
+                                           "file_rows": ents, "files_more": more,
+                                           "id": it.get("id"),
+                                           "audio": collections.Counter(a for _, a in lack).most_common(1)[0][0],
+                                           "files": len(lack),
+                                           "seasons": sorted({f.get("seasonNumber") for f, _ in lack
+                                                              if f.get("seasonNumber") is not None}),
+                                           "subs": "/".join(sorted({x for f, _ in lack
+                                                                    for x in subtitle_langs(f.get("mediaInfo"))}))
+                                           or "none"})
+        except Exception as e:                  # one library that can't be read mustn't stop the audit
+            res["note"] = f"not read ({redact(str(e))[:100]}): its files were not checked"
+            continue
+        res["missing"].sort(key=lambda r: (-r["files"], str(r["title"])))
+    return rep
+
+
+def cmd_sub_audit(model, args):
+    banner(model, "sub-audit")
+    clients = connect(model, args.only)
+    rep = sub_audit(model, clients)
+    write_json_atomic(state_path(model, "sub-audit.json"), rep)
+    lacking = 0
+    for n, r in rep["instances"].items():
+        miss = sum(x["files"] for x in r["missing"])
+        lacking += miss
+        print(f"\n## {n} ({'/'.join(r['languages'])}): {r['checked']} files; {r['need']} not in a wanted language: "
+              f"{r['embedded']} with an embedded subtitle, {r['sidecar']} with an external one"
+              f"{' (' + r['bazarr'] + ')' if r['bazarr'] else ''}, {miss} with none")
+        if r["note"]:
+            print(f"  note: {r['note']}")
+        if not r["bazarr"] and r["need"]:
+            print("  note: no Bazarr is listed for this library, so external .srt files are not counted")
+        if r.get("bazarr_note"):
+            print(f"  note: {r['bazarr_note']}")
+        for x in (r.get("low_scores") or [])[:args.show]:
+            print(f"  LOW SCORE {x['title']}: {x['score']:g}% (under {r.get('min_score', BAZARR_MIN_SCORE):g}%)"
+                  + (f", {x['episodes']} episode(s)" if x.get("episodes") else "") +
+                  f"; {'/'.join(x['languages']) or '?'}" + (f" from {'/'.join(x['providers'])}" if x["providers"] else ""))
+        for x in (r.get("profile_drift") or [])[:args.show]:
+            print(f"  PROFILE   {x['title']}: Bazarr language profile {x['profile'] or 'none'}, its siblings use "
+                  f"{x['usual']} ({x['share']} in {x['root']}, {x['language']})")
+        for x in r["missing"][:args.show]:
+            where = f" S{','.join(str(s) for s in x['seasons'][:6])}" if x["seasons"] else ""
+            yr = "" if not x["year"] or _SHOW_YEAR.search(str(x["title"])) else f" ({x['year']})"
+            print(f"  {'DUBBED ' if x.get('dub') else 'NO SUBS'}  {x['title']}{yr}{where}: audio {x['audio']}"
+                  + (f" (original {x['original']})" if x.get("original") else "")
+                  + (f", {x['files']} file(s)" if x["files"] > 1 else "") + f"; embedded subs: {x['subs']}")
+        if len(r["missing"]) > args.show:
+            print(f"  ... {len(r['missing']) - args.show} more title(s) in sub-audit.json")
+    bad = sum(len(r.get("low_scores") or []) + len(r.get("profile_drift") or []) for r in rep["instances"].values())
+    for d in rep.get("profile_drift") or []:
+        bad += 1
+        print(f"\n## Bazarr language profile '{d['profile']}' differs between Bazarrs: " +
+              "; ".join(f"{b}: {', '.join(v) or 'none'}" for b, v in sorted(d["bazarr"].items())))
+    for name, b in rep["bazarr"].items():
+        if b.get("error"):
+            bad += 1
+            print(f"\n## Bazarr {name}: NOT READ: {b['error']}")
+            continue
+        print(f"\n## Bazarr {name}: wanted {b['wanted_movies']} movie(s), {b['wanted_episodes']} episode(s)")
+        for h in b["health"]:
+            bad += 1
+            print(f"  HEALTH  {h}")
+        for pv in b["providers"]:
+            bad += 1
+            print(f"  PROVIDER {pv['name']}: {pv['status']}" + (f" (retry {pv['retry']})" if pv.get("retry") else ""))
+        for e in b.get("errors") or []:
+            bad += 1
+            print(f"  note: {e}")
+    print(f"\nSUB AUDIT: {lacking} file(s) with no subtitle in a wanted language; {bad} Bazarr finding(s). Read-only.")
+    return 1 if lacking or bad else 0
+
+
+# ---------------------------------------------------------------- requests-audit (Seerr / Overseerr / Jellyseerr)
+SEERR_REQ = {1: "pending approval", 2: "approved", 3: "declined", 4: "failed", 5: "completed"}
+SEERR_MEDIA = {1: "unknown", 2: "pending", 3: "processing", 4: "partially available", 5: "available",
+               6: "blocklisted", 7: "deleted"}
+
+
+def _seerr_media_status(r):
+    """the media status this request is about: a 4K request follows status4k (the 1080p copy has its own status)"""
+    media = r.get("media") or {}
+    return media.get("status4k") if r.get("is4k") else media.get("status")
+
+
+def seerr_requests(sc, days, now_ts=None):
+    """open requests from the last `days`: not declined, not completed, media not fully available"""
+    now_ts = now_ts or time.time()
+    cut = utc_from_ts(now_ts - days * 86400).strftime("%Y-%m-%dT%H:%M:%S")
+    out, skip = [], 0
+    for _ in range(SEERR_MAX_PAGES):
+        d, rows = _seerr_page(sc, skip)
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            created = str(r.get("createdAt") or "")[:19]
+            if created and created < cut:          # newest first; one without a date doesn't end the paging
+                return out
+            if r.get("status") in (3, 5) or _seerr_media_status(r) == 5:
+                continue
+            out.append(r)
+        skip += len(rows)
+        if _seerr_last_page(d, rows, skip):
+            return out
+    return out                                    # a Seerr that ignores skip would page forever: stop at the cap
+
+
+SEERR_MAX_PAGES = 200
+
+
+def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
+    """one blocker per open Seerr request: Seerr itself (approval, failed send), the arr (not added, not monitored),
+    the sweep's view (why-not), the queue, or Plex not showing a file the arr has"""
+    now_ts = now_ts or time.time()
+    reqs = seerr_requests(sc, days, now_ts)
+    lists, out = {}, []
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            lists[n] = (app, cli.get("/movie" if app == "radarr" else "/series") or [])
+        except Exception as e:
+            lists[n] = (app, None)
+            print(f"  note: {n} not read ({redact(str(e))[:80]}); its requests may show as not added")
+    lookups = 0
+    for r in reqs:
+        media = r.get("media") or {}
+        kind = r.get("type") or media.get("mediaType")
+        app = "radarr" if kind == "movie" else "sonarr"
+        tmdb, tvdb = media.get("tmdbId"), media.get("tvdbId")
+        hits = []
+        for n, (a, items) in lists.items():
+            if a != app or not items:
+                continue
+            for it in items:
+                if (app == "radarr" and tmdb and it.get("tmdbId") == tmdb) or \
+                        (app == "sonarr" and ((tvdb and it.get("tvdbId") == tvdb) or (tmdb and it.get("tmdbId") == tmdb))):
+                    hits.append((n, it))
+        title = year = None
+        if hits:
+            title, year = hits[0][1].get("title"), hits[0][1].get("year")
+        elif tmdb and lookups < title_lookup:
+            lookups += 1
+            try:
+                info = _side_obj(sc, f"/api/v1/{'movie' if app == 'radarr' else 'tv'}/{int(tmdb)}")
+                title = info.get("title") or info.get("name")
+                year = str(info.get("releaseDate") or info.get("firstAirDate") or "")[:4] or None
+            except (RuntimeError, ValueError):
+                pass
+        row = {"id": r.get("id"), "type": kind, "title": title or f"tmdb {tmdb}", "year": year,
+               "is4k": bool(r.get("is4k")), "requested_by": ((r.get("requestedBy") or {}).get("displayName") or ""),
+               "created": str(r.get("createdAt") or "")[:10], "status": SEERR_REQ.get(r.get("status"), "?"),
+               "media_status": SEERR_MEDIA.get(_seerr_media_status(r), "?"),
+               "seasons": sorted(s["seasonNumber"] for s in r.get("seasons") or []
+                                  if isinstance(s, dict) and isinstance(s.get("seasonNumber"), int)),
+               "instances": [n for n, _ in hits], "blocker": "", "detail": []}
+        out.append(row)
+        if r.get("status") == 1:
+            row["blocker"] = "waiting for approval in Seerr"
+            continue
+        if r.get("status") == 4:
+            row["blocker"] = "Seerr could not send it to Radarr/Sonarr (request failed): retry it in Seerr"
+            continue
+        if not hits:
+            row["blocker"] = (f"approved, but no {'Radarr' if app == 'radarr' else 'Sonarr'} has it: Seerr's send "
+                              "failed or the title was removed from the arr")
+            continue
+        picks = hits
+        if row["is4k"]:
+            k4 = [h for h in hits if is_4k(h[0], model)]
+            picks = k4 or hits
+        else:
+            picks = [h for h in hits if not is_4k(h[0], model)] or hits
+        n, it = picks[0]
+        if not it.get("monitored"):
+            row["blocker"] = f"{n} has it but it isn't monitored"
+            continue
+        if app == "radarr" and it.get("hasFile"):
+            row["blocker"] = (f"{n} has the file; Plex hasn't shown it yet or Seerr hasn't synced (Seerr scans "
+                              "Plex on a schedule)")
+            continue
+        if app == "sonarr" and row["seasons"]:
+            st = {s.get("seasonNumber"): s.get("statistics") or {} for s in it.get("seasons") or []}
+            done = [sn for sn in row["seasons"] if (st.get(sn) or {}).get("episodeFileCount") and
+                    (st[sn].get("episodeFileCount") or 0) >= (st[sn].get("episodeCount") or 1)]
+            if done and len(done) == len(row["seasons"]):
+                row["blocker"] = (f"{n} has every requested season; Plex hasn't shown them yet or Seerr hasn't "
+                                  "synced")
+                continue
+        try:
+            w = why_not(model, clients, row["title"], now_ts=now_ts, picks=[(n, it)])
+        except Exception as e:                        # one title the arr can't explain mustn't stop the audit
+            row["blocker"] = f"{n} has it, but its state could not be read ({redact(str(e))[:100]})"
+            continue
+        t = (w["titles"] or [{}])[0]
+        row["blocker"] = f"{n}: {t.get('verdict') or 'no verdict'}"
+        for x in t.get("targets") or []:
+            nm = x.get("near_miss") or {}
+            if nm.get("reasons"):
+                row["detail"].append((f"S{x['season']} " if x["season"] != "" else "") +
+                                     f"releases rejected for: {nm['reasons'][0][0][:90]}")
+    return {"at": now().isoformat(timespec="seconds"), "days": days, "requests": out}
+
+
+def cmd_requests_audit(model, args):
+    banner(model, "requests-audit")
+    conf = model.c.get("seerr")
+    if not conf:
+        print('requests-audit needs a seerr block: {"url": "http://seerr:5055", "api_key_env": "SEERR_API_KEY"} '
+              "(Seerr, Overseerr and Jellyseerr all work; the key is in Settings > General)")
+        return 0
+    try:
+        sc = SideClient("Seerr", conf, header="X-Api-Key")
+        clients = connect(model, args.only)
+        rep = requests_audit(model, clients, sc, args.days or conf.get("days") or 60)
+    except RuntimeError as e:
+        print(f"STOP: {e}")
+        return 2
+    write_json_atomic(state_path(model, "requests-audit.json"), rep)
+    for r in rep["requests"]:
+        what = f"{r['title']}" + (f" ({r['year']})" if r["year"] else "") + (" [4K]" if r["is4k"] else "") + \
+            (f" S{','.join(str(s) for s in r['seasons'])}" if r["seasons"] else "")
+        print(f"\n  #{r['id']} {r['type']} {what}: requested {r['created']}"
+              + (f" by {r['requested_by']}" if r["requested_by"] else "") + f"; Seerr: {r['status']}, {r['media_status']}")
+        print(f"     WHY  {r['blocker']}")
+        for d in r["detail"][:3]:
+            print(f"          {d}")
+    print(f"\nREQUESTS AUDIT: {len(rep['requests'])} open request(s) from the last {rep['days']:g} days. Read-only.")
+    return 1 if rep["requests"] else 0
+
+
+# ---------------------------------------------------------------- usenet-audit (SABnzbd)
+SAB_BUSY = ("Verifying", "Repairing", "Extracting", "Moving", "Running", "QuickCheck", "Fetching")
+
+
+def _sab_mb(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _sab_get(sab, **params):
+    """one SABnzbd API call. SABnzbd answers a wrong key or a bad call with HTTP 200 and {"status": false, "error"}:
+    that is an error here, not an empty answer"""
+    d = sab.get("/api", output="json", **params)
+    if d is None:                                    # an empty answer: nothing there
+        return {}
+    if not isinstance(d, dict) or d.get("error") or d.get("status") is False:
+        why = str(d.get("error") or "status false")[:100] if isinstance(d, dict) else "not a JSON object"
+        raise RuntimeError(f"SABnzbd: {redact(why)}")
+    return d
+
+
+def sab_snapshot(sab, days=7):
+    """SABnzbd's queue, recent history, warnings and a few settings. get_config is asked for each SAB_MISC_KEEP
+    keyword on its own, so SABnzbd's own API keys and password are never read."""
+    snap = {"ok": True, "version": None, "queue": {}, "history": [], "warnings": [], "settings": {}}
+    try:
+        snap["version"] = _sab_get(sab, mode="version").get("version")
+        snap["queue"] = _sab_get(sab, mode="queue", limit=500).get("queue") or {}
+        h = _sab_get(sab, mode="history", limit=500).get("history") or {}
+        cut = time.time() - days * 86400
+        snap["history"] = [x for x in h.get("slots") or [] if (x.get("completed") or 0) >= cut or
+                           x.get("status") in SAB_BUSY or not x.get("completed")]
+        w = _sab_get(sab, mode="warnings").get("warnings") or []
+        snap["warnings"] = [redact(str((x.get("text") if isinstance(x, dict) else x) or ""))[:200] for x in w
+                            if x][-20:]
+        for k in SAB_MISC_KEEP:
+            # one keyword at a time: the whole misc section would also bring SABnzbd's own API keys and password
+            misc = (_sab_get(sab, mode="get_config", section="misc", keyword=k).get("config") or {}).get("misc")
+            if isinstance(misc, dict) and k in misc:
+                snap["settings"][k] = misc[k]
+    except RuntimeError as e:
+        snap.update(ok=False, why=str(e))
+    return snap
+
+
+def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6, now_ts=None, exists=os.path.exists):
+    """-> [{"kind", "text"}] from a SABnzbd snapshot plus the arrs' usenet queue rows and imported download ids"""
+    now_ts = now_ts or time.time()
+    out = []
+    q = snap.get("queue") or {}
+    if q.get("paused") in (True, "True", "true", 1):
+        free = _sab_mb(q.get("diskspace1"))
+        why = f"{free:.1f} GB free on its download disk" if q.get("diskspace1") is not None else ""
+        out.append({"kind": "paused", "key": "paused", "text": "SABnzbd is paused" + (f" ({why})" if why else "") +
+                    (f"; resumes in {q['pause_int']} min" if str(q.get("pause_int") or "0") not in ("0", "") else "")})
+    for s in q.get("slots") or []:
+        if s.get("status") == "Paused":
+            out.append({"kind": "item_paused", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"queued download paused: {s.get('filename')}"})
+        elif s.get("status") in ("Fetching", "Propagating", "Grabbing"):
+            out.append({"kind": "waiting", "key": str(s.get("nzo_id") or s.get("filename") or "")[:200],
+                        "text": f"{s.get('status')}: {s.get('filename')}"})
+    busy, fails = [], collections.Counter()
+    imported = set(arr_imported)
+    for h in snap.get("history") or []:
+        st = h.get("status")
+        if st == "Failed":
+            msg = re.sub(r"\d+", "#", str(h.get("fail_message") or "failed"))[:90]
+            fails[msg] += 1
+        elif st in SAB_BUSY:
+            busy.append(h)
+        elif st == "Completed" and h.get("category") not in (None, "", "*", "Default") and \
+                h.get("nzo_id") not in imported and str(h.get("nzo_id") or "").lower() not in imported and (now_ts - (h.get("completed") or now_ts)) > stuck_hours * 3600:
+            path = h.get("storage") or ""
+            loc = _map_path(path, path_map) if path_map and path else None
+            there = exists(loc) if loc else None
+            if there is False:
+                continue                       # gone from complete/: imported by another route or cleaned by hand
+            out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
+                        "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
+                        f"and no arr imported it: {h.get('name')} [{h.get('category')}]" +
+                        (" (still in complete/)" if there else "")})
+    for msg, c in fails.most_common(8):
+        out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
+    if busy:
+        out.append({"kind": "post_processing", "key": "post_processing",
+                    "text": f"{len(busy)} download(s) in post-processing: " +
+                    ", ".join(f"{h.get('status')} {str(h.get('name'))[:50]}" for h in busy[:4])})
+    for w in snap.get("warnings") or []:
+        out.append({"kind": "warning", "key": str(w)[:200], "text": w})
+    for r in arr_queue:
+        st = r.get("trackedDownloadState") or ""
+        if r.get("trackedDownloadStatus") in ("warning", "error") or st in ("importBlocked", "failedPending",
+                                                                              "importPending"):
+            msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])[:120]
+            if unpack_wait(r):
+                out.append({"kind": "unpacking", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                            "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
+                            + (f": {msgs}" if msgs else "")})
+                continue
+            out.append({"kind": "arr_stuck", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
+                        "text": f"{r.get('instance')}: {r.get('title')} is {st or 'stuck'}"
+                        + (f": {msgs}" if msgs else "")})
+    s = snap.get("settings") or {}
+    if str(s.get("direct_unpack")) in ("0", "False", "false"):
+        out.append({"kind": "setting", "key": "direct_unpack",
+                    "text": "Direct Unpack is off: imports wait for the whole download to unpack"})
+    return out
+
+
+def _num_or_none(v):
+    """a number from a client's reply (SABnzbd sends "1234.5" strings), else None"""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def usenet_dead_posts(snap, label, prev, now_ts=None):
+    """report only: queued Usenet jobs that look like dead posts. A job missing more than USENET_DEAD_MISSING of its
+    articles (SABnzbd's mbmissing, NZBGet's Health under CriticalHealth), and the job at the head of the queue when it
+    moved less than USENET_STALL_MB in USENET_STALL_MIN minutes while the client wasn't paused. prev: the last run's
+    {id: {"mbleft", "at"}} for the head job. -> (findings, progress to keep). Never removes, pauses or blocklists."""
+    now_ts = now_ts or time.time()
+    out, keep = [], {}
+    q = snap.get("queue") or {}
+    slots = [x for x in q.get("slots") or [] if isinstance(x, dict)]
+    for x in slots:
+        name = str(x.get("filename") or "?")[:120]
+        mb, miss = _num_or_none(x.get("mb")), _num_or_none(x.get("mbmissing"))
+        h, ch = _num_or_none(x.get("health")), _num_or_none(x.get("critical_health"))
+        if mb and miss is not None and miss / mb > USENET_DEAD_MISSING:
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
+                        "likely a dead or taken-down post; it may fail. The arr grabs another release when it does"})
+        elif h is not None and ch is not None and h < ch:
+            out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
+                        "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
+                        f"{ch / 10:.1f}%: it can't be repaired (a dead or taken-down post)"})
+    paused = q.get("paused") in (True, "True", "true", 1)
+    head = next((x for x in slots if x.get("status") in ("Downloading", "Queued", "Fetching") or not x.get("status")),
+                None)
+    hid = str((head or {}).get("nzo_id") or "")
+    left = _num_or_none((head or {}).get("mbleft"))
+    if head and hid and left is not None and not paused and head.get("status") == "Downloading":
+        p = (prev or {}).get(hid) if isinstance((prev or {}).get(hid), dict) else None
+        if p and _num_or_none(p.get("mbleft")) is not None and now_ts - float(p.get("at") or now_ts) >= \
+                USENET_STALL_MIN * 60:
+            if float(p["mbleft"]) - left < USENET_STALL_MB:
+                out.append({"kind": "stalled_post", "key": hid[:200],
+                            "text": f"{label}: {str(head.get('filename'))[:120]} at the head "
+                            f"of the queue moved {max(0.0, float(p['mbleft']) - left):.1f} MB in "
+                            f"{int((now_ts - float(p['at'])) / 60)} min: likely stuck on a dead post"})
+            keep[hid] = {"mbleft": left, "at": now_ts}       # a new window from here
+        else:
+            keep[hid] = p if p else {"mbleft": left, "at": now_ts}
+    if label.startswith("SABnzbd") and str((snap.get("settings") or {}).get("fail_hopeless_jobs")) in ("0", "False",
+                                                                                                    "false"):
+        out.append({"kind": "setting", "key": "fail_hopeless_jobs",
+                    "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
+                    "Switches): a dead post keeps downloading until the end before it fails, and the arr waits for it"})
+    return out, keep
+
+
+def sab_guard(model, sw, make_sab=None, make_nzbget=None):
+    """None, or why the batch waits on SABnzbd or NZBGet (paused: grabs would pile up). Only with a sab or nzbget
+    block and sweep.sab_guard not false. Every server of each is read (block_confs): one paused or unreadable holds
+    the batch. Fails closed like every guard: a client that can't be read holds the batch (set sweep.sab_guard to
+    false to sweep without it)."""
+    c = getattr(model, "c", None) or {}
+    sabs, ngs = block_confs(c, "sab"), block_confs(c, "nzbget")
+    if (not sabs and not ngs) or sw.get("sab_guard") is False:
+        return None
+    for conf in sabs:
+        lb = server_label("sab", conf, len(sabs) > 1)
+        try:
+            sab = (make_sab or (lambda c: SideClient("SABnzbd", c, query="apikey")))(conf)
+            q = _sab_get(sab, mode="queue", limit=1).get("queue") or {}
+        except RuntimeError as e:
+            return f"{lb} can't be read ({str(e)[:120]})"
+        if q.get("paused") in (True, "True", "true", 1):
+            return f"{lb} is paused"
+    for ngc in ngs:
+        lb = server_label("nzbget", ngc, len(ngs) > 1)
+        try:
+            st = (make_nzbget or (lambda c: _dl_reader("nzbget", c)))(ngc).call("status")
+        except (RuntimeError, PermissionError, KeyError) as e:
+            return f"{lb} can't be read ({str(e)[:120]})"
+        if not isinstance(st, dict):
+            return f"{lb} can't be read (status is not an object)"
+        if st.get("DownloadPaused") or st.get("Download2Paused"):
+            return f"{lb} is paused"
+    return None
+
+
+def cmd_usenet_audit(model, args):
+    banner(model, "usenet-audit")
+    sabs, ngs = block_confs(model, "sab"), block_confs(model, "nzbget")
+    if not sabs and not ngs:
+        print('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
+              "(SABnzbd > Config > General > API Key), or an nzbget block: {\"url\": \"http://nzbget:6789\", "
+              "\"user_env\": \"NZBGET_USER\", \"pass_env\": \"NZBGET_PASSWORD\"}. Optional: path_map to check "
+              "complete/ folders, read-only.")
+        return 0
+    # one reader per server (block_confs: a list block is several); each reads its own history window (nzbget.days
+    # counts even when a sab block is there too); the arrs' history covers the longest of them
+    readers, cdays = [], {}
+    for blk, confs in (("sab", sabs), ("nzbget", ngs)):
+        for conf in confs:
+            label = server_label(blk, conf, len(confs) > 1)
+            cdays[label] = args.days or conf.get("days") or 7
+            if blk == "sab":
+                try:
+                    sab = SideClient("SABnzbd", conf, query="apikey")
+                except RuntimeError as e:
+                    print(f"STOP: {label}: {e}")
+                    return 2
+                readers.append((label, conf, blk, lambda sab=sab, d=cdays[label]: sab_snapshot(sab, d)))
+            else:
+                if not conf.get("url"):
+                    print(f"STOP: {label} not read: no url")
+                    return 2
+                ng = _dl_reader("nzbget", conf)
+                readers.append((label, conf, blk, lambda ng=ng, d=cdays[label]: nzbget_snapshot(ng, d)))
+    days = max(cdays.values())
+    snaps = []
+    for label, c, blk, read in readers:
+        s = read()
+        if not s["ok"]:
+            print(f"STOP: {label} not read: {s['why']}")
+            return 2
+        snaps.append((label, c, s))
+    conf, snap = snaps[0][1], snaps[0][2]
+    clients = connect(model, args.only)
+    since = utc_from_ts(time.time() - (days + 1) * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    arr_q, imported = [], set()
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            for r in queue_read(cli, app).get("records") or []:
+                if r.get("protocol") == "usenet":
+                    arr_q.append(dict(r, instance=n))
+            for r in history_since(cli, since, ["downloadFolderImported"]):
+                if r.get("downloadId"):
+                    imported.add(r["downloadId"])
+                    imported.add(str(r["downloadId"]).lower())
+        except Exception as e:
+            print(f"  note: {n} not read ({str(e)[:80]}); its imports are not counted")
+    found = []
+    pp = state_path(model, USENET_PROGRESS)
+    prog = read_json_quiet(pp)
+    prog = prog if isinstance(prog, dict) else {}
+    new_prog = {}
+    for label, c, s in snaps:
+        dead, keep = usenet_dead_posts(s, label, prog.get(label) if isinstance(prog.get(label), dict) else {})
+        for f in dead:
+            f["client"] = c["name"]
+        found += dead
+        new_prog[label] = keep
+    try:
+        write_json_atomic(pp, new_prog)
+    except OSError:
+        pass
+    for i, (label, c, s) in enumerate(snaps):
+        pm = {k: v for k, v in (c.get("path_map") or {}).items() if not k.startswith("_")}
+        # the arrs' stuck rows belong to no one client: listed once
+        for f in usenet_findings(s, arr_q if i == 0 else [], imported, pm, c.get("stuck_hours") or 6):
+            if label != "SABnzbd" and f["kind"] != "arr_stuck":
+                f["text"] = (f["text"].replace("SABnzbd", label) if "SABnzbd" in f["text"] else
+                             f"{label}: {f['text']}")
+            if f["kind"] != "arr_stuck":
+                f["client"] = c["name"]          # the server it is about: the page's Resume names it (--client)
+            found.append(f)
+    q = snap["queue"]
+    rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
+           "queue": len(q.get("slots") or []), "history": len(snap["history"]), "settings": snap["settings"],
+           "findings": found, "clients": [{"client": label, "version": s["version"], "status": s["queue"].get("status"),
+                                           "queue": len(s["queue"].get("slots") or []), "history": len(s["history"])}
+                                          for label, c, s in snaps]}
+    write_json_atomic(state_path(model, "usenet-audit.json"), rep)
+    for label, c, s in snaps:
+        sq = s["queue"]
+        print(f"{label} {s['version']}: {sq.get('status') or '?'}, {len(sq.get('slots') or [])} queued, "
+              f"{len(s['history'])} in the last {cdays[label]:g} days' history; {_sab_mb(sq.get('diskspace1')):.1f} GB free")
+    for f in found:
+        print(f"  {f['kind'].upper():16} {f['text']}")
+    print(f"\nUSENET AUDIT: {len(found)} finding(s). Read-only: nothing in {' or '.join(x[0] for x in snaps)} or the "
+          "usenet folders was changed.")
+    return 1 if found else 0
+
+

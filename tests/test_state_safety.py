@@ -348,8 +348,7 @@ class AtomicWrites(unittest.TestCase):
         self.assertEqual(os.listdir(d), ["x.json"])
 
     def test_reports_go_through_the_atomic_writer(self):
-        with open(T.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         for name in ('"mismatches.json"', '"groups-report.json"', '"rename-plan.json"', '"sweep-targets.csv"',
                      '"applied.json"'):
             i = src.index(name)

@@ -279,8 +279,7 @@ class Words(unittest.TestCase):
         self.assertIn("and 2 more", line)
 
     def test_language_any_in_words(self):
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         self.assertNotIn("(features.profile_language_any, so", src)
 
     def test_apply_ok_without_the_command_line(self):

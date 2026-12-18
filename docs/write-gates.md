@@ -9,6 +9,11 @@ AGENTS.md holds the core rules. This file lists every write, where its gate live
 is journaled and how it is undone. It is binding in the same way: never widen a gate, never add a shape, app or path
 to one, and never skip its confirm page or tick box.
 
+arrtool's code is in `arrtool_parts/` (1.1.0; CONTRIBUTING.md, "arrtool's files"). The arr client's write gate,
+the version gate, protect mode's refusals, Report only and the journal are in `arrtool_parts/gates.py`. The other
+writers' gates stay with their own client (`qbit.py`, `torrent_clients.py`, `plex.py`, ...). A name below such as
+`Client._req` is arrtool's, whichever part holds it.
+
 The rules that hold for every row (AGENTS.md, "Page writes"):
 
 - **The owner presses every button.** An agent never presses a page button, submits a page form, or calls `/act`,

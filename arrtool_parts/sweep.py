@@ -1,0 +1,2628 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= sweep (gated, guarded, worst first)
+def ssh_run(model, cmd):
+    con = model.c.get("connection", {})
+    if con.get("method") != "ssh-discovery":
+        return None
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", con["ssh"], cmd],
+                           capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    # ssh itself failing (255: no route, key refused) gave "" and every guard read that as "ok"
+    return None if r.returncode == 255 else r.stdout
+
+
+def indexer_guard(clients, share=0.5, when=None):
+    """-> reason to wait when at least `share` of the indexers a library searches are backing off (the arr disabled
+    them after failures or a rate limit), or None. Searching anyway only burns the ones that are left."""
+    when = when or utcnow()
+    for n, (cli, app, ver) in clients.items():
+        try:
+            idx = [i for i in cli.get("/indexer") or [] if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
+        except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
+            return f"cannot read {n} indexers ({e})"
+        if not idx:
+            continue
+        try:
+            st = cli.get("/indexerstatus") or []
+        except Exception as e:                  # noqa: BLE001
+            if "404" not in str(e):
+                return f"cannot read {n} indexer status ({e})"
+            # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
+            # indexers that are backing off instead
+            try:
+                health = cli.get("/health") or []
+            except Exception as e2:             # noqa: BLE001
+                return f"cannot read {n} health ({e2})"
+            names = set()
+            for h in health:
+                if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
+                                                   "IndexerSearchCheck"):
+                    msg = str(h.get("message") or "")
+                    # "All indexers are unavailable due to failures" names none: it means every one
+                    if re.match(r"\s*all\b", msg, re.I) or (h.get("source") == "IndexerSearchCheck" and
+                                                             "all" in msg.lower()):
+                        names |= {i.get("name") for i in idx}
+                    elif ":" in msg:
+                        names |= {x.strip() for x in msg.split(":", 1)[1].split(",")}
+            off = [i for i in idx if i.get("name") in names]
+            if len(off) >= max(1, share * len(idx)):
+                return (f"{n}: {len(off)} of {len(idx)} indexers unavailable after failures "
+                        f"({', '.join(str(i.get('name')) for i in off[:3])})")
+            continue
+        ids = {i["id"] for i in idx}
+        off = [x for x in st if x.get("indexerId") in ids and (_utc(x.get("disabledTill")) or when) > when]
+        if len(off) >= max(1, share * len(idx)):
+            until = max(_utc(x.get("disabledTill")) for x in off)
+            names = {i["id"]: i.get("name") for i in idx}
+            return (f"{n}: {len(off)} of {len(idx)} indexers backing off until {until:%m-%d %H:%M} UTC "
+                    f"({', '.join(str(names.get(x['indexerId'])) for x in off[:3])})")
+    return None
+
+
+def searches_last_hour(state, when=None):
+    """searches sent in the last hour (sweep.max_searches_per_hour counts these)"""
+    t = (when or time.time()) - 3600
+    return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
+
+
+def searches_today(state, when=None):
+    t = (when or time.time()) - 86400
+    return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
+
+
+# the static connection's caveat, one sentence for the command line and the page (sweep_guards: only the cache, mover
+# and parity guards need the local or ssh-discovery connection)
+# (1.0.10: under 220 characters, so it is one short block wherever the page shows it)
+STATIC_GUARDS_WORDS = ("Static connection: Unraid's cache, mover and parity checks don't run; the download queue, "
+                       "quiet hours, search caps, indexer failures, SABnzbd's queue, arr health, running commands and "
+                       "free space still pause searches.")
+
+
+def sweep_guards(model, clients, sw, state=None):
+    """-> reason to skip this batch, or None"""
+    if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
+        return f"quiet hours ({sw['quiet_hours']})"
+    cap = sw.get("max_searches_per_day") or 0
+    if cap and state is not None and searches_today(state) >= cap:
+        return f"{searches_today(state)} searches in the last 24 h (limit {cap})"
+    hcap = sw.get("max_searches_per_hour") or 0
+    if hcap and state is not None and searches_last_hour(state) >= hcap:
+        return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
+    why = indexer_guard(clients, sw.get("indexer_backoff_share", 0.5)) if sw.get("indexer_guard", True) else None
+    if why:
+        return why
+    why = sab_guard(model, sw)
+    if why:
+        return why
+    if sw.get("health_guard", True):
+        why = health_guard(clients)            # download client down, root folder gone, no indexer can search
+        if why:
+            return why
+    if sw.get("command_guard", True):
+        why = command_guard(clients, sw.get("max_queued_searches", 10))
+        if why:
+            return why
+    if sw.get("root_free_guard", True):
+        why = root_free_guard(clients, sw.get("root_free_margin_gb", ROOT_FREE_MARGIN_GB))
+        if why:
+            return why
+    # /queue/status is one small call; the full queue is read only near the limit, to count a pack once
+    total, exact = 0, False
+    for n, (cli, app, ver) in clients.items():
+        try:
+            st = cli.get("/queue/status") or {}
+        except Exception as e:
+            return f"cannot read {n} queue ({e})"
+        total += int(st.get("totalCount") or 0)
+        if sw.get("wait_on_queue_errors") and st.get("errors"):
+            return f"{n} queue has errors"
+    if total > sw["max_queue"]:
+        total, exact = 0, True
+        for n, (cli, app, ver) in clients.items():
+            try:
+                q = queue_read(cli, app)
+                total += len({r.get("downloadId") or r.get("id") for r in q.get("records") or []})
+            except Exception as e:
+                return f"cannot read {n} queue ({e})"
+            if queue_truncated(q):
+                return f"{n} queue has {q.get('totalRecords')} records, more than this tool reads: over the limit"
+    if exact and total > sw["max_queue"]:
+        return f"{total} downloads queued (limit {sw['max_queue']})"
+    hg = host_guards(model, sw)
+    for g in hg:
+        if g["state"] == "wait":
+            return g["detail"]
+    # 0 bytes free is a full pool, not an unknown one: the pool guard must run (and hold), not be skipped
+    free = next((g["free_bytes"] for g in hg if g["guard"] == "cache" and g.get("free_bytes") is not None), None)
+    if free is not None and sw.get("pool_guard", True):
+        why = pool_guard(clients, sw, free)
+        if why:
+            return why
+    return budget_guard(model, sw, clients) or cloudflare_guard(model, sw)
+
+
+POOL_GRAB_GB = 10        # assumed size of a grab when the queue gives nothing to average
+
+
+def queue_truncated(q):
+    """the arr has more queue records than the page holds: a count or sum from it is too low"""
+    tr, recs = (q or {}).get("totalRecords"), (q or {}).get("records") or []
+    return isinstance(tr, int) and tr > len(recs)
+
+
+def queue_record(cli, qid, app=None, item=None):
+    """the arr's queue record with this id, or None. Radarr and Sonarr have no GET /queue/{id} (their controllers
+    leave it unrouted), so it is read from /queue/details: the title's own records when the title is known (movieId
+    / seriesId), else the whole queue. Both lists hold delayed and pending items too, and unmatched downloads."""
+    path = "/queue/details"
+    if item is not None and app in ("radarr", "sonarr"):
+        path += f"?{'movieId' if app == 'radarr' else 'seriesId'}={int(item)}"
+    recs = cli.get(path) or []
+    rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == qid), None) if isinstance(recs, list) \
+        else None
+    if rec is None and app == "sonarr":
+        # Sonarr 5: a delayed (pending) release has another id in the paged /queue (one record per episode,
+        # "pending-{id}-ep{episode}") than in /queue/details ("pending-{id}"). The page lists the paged ids, and
+        # DELETE /queue/{id} takes those, so the record is looked up there too.
+        extra = f"&seriesIds={int(item)}" if item is not None else ""
+        paged = queue_read(cli, app, extra).get("records") or []
+        rec = next((r for r in paged if isinstance(r, dict) and r.get("id") == qid), None)
+    return rec
+
+
+def queue_grab_id(cli, app, rec, item=None):
+    """the id POST /queue/grab/{id} takes for this delayed record, or None. Sonarr 5's grab looks pending releases up
+    by their /queue/details id, which differs from the paged /queue id (queue_record): the details record of the same
+    release (same series, same title, still delayed) is the one, and only when there is exactly one."""
+    details = cli.get("/queue/details" + (f"?{'movieId' if app == 'radarr' else 'seriesId'}={int(item)}"
+                                          if item is not None and app in ("radarr", "sonarr") else "")) or []
+    if not isinstance(details, list):
+        return None
+    if any(isinstance(r, dict) and r.get("id") == rec.get("id") for r in details):
+        return rec.get("id")                         # one id scheme (Radarr, Sonarr 4, a tracked download)
+    key = "movieId" if app == "radarr" else "seriesId"
+    same = [r for r in details if isinstance(r, dict) and r.get(key) == rec.get(key) and r.get("title")
+            and r.get("title") == rec.get("title") and str(r.get("status") or "").lower() in QUEUE_GRAB_STATES]
+    return same[0].get("id") if len(same) == 1 and _plain_int(same[0].get("id")) else None
+
+
+QUEUE_PAGE = 1000
+QUEUE_PAGES_MAX = 20
+# a download the arr could not match to a title is still one it tracks (and may still import): without these flags
+# /queue leaves it out, and it looks untracked to every check that asks "is it still queued?"
+QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&includeUnknownSeriesItems=true",
+                 "lidarr": "&includeUnknownArtistItems=true"}
+
+
+def queue_read(cli, app=None, extra=""):
+    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
+    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
+    and every caller then fails closed."""
+    unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
+    recs, total = [], None
+    for page in range(1, QUEUE_PAGES_MAX + 1):
+        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
+        rs = q.get("records") or []
+        recs.extend(rs)
+        if isinstance(q.get("totalRecords"), int):
+            total = q["totalRecords"]
+        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
+            break
+    return {"totalRecords": total if total is not None else len(recs), "records": recs}
+
+
+def pool_guard(clients, sw, free):
+    """hold the sweep when what is still downloading plus the next batch would not fit in the download pool
+    with sweep.pool_margin_gb (50) to spare. The pool's percent-full guard alone let a batch of large grabs start
+    that the queue already had no room for."""
+    left, sizes = 0, []
+    for n, (cli, app, ver) in clients.items():
+        try:
+            q = queue_read(cli, app)
+            recs = q.get("records") or []
+        except Exception as e:
+            return f"cannot read {n} queue for the download pool guard ({e})"
+        if queue_truncated(q):
+            return f"cannot size {n} queue for the download pool guard ({q.get('totalRecords')} records, more " \
+                   f"than this tool reads)"
+        seen = set()
+        for r in recs:
+            k = r.get("downloadId") or r.get("id")
+            if k in seen:                       # a season pack is one download but one record per episode
+                continue
+            seen.add(k)
+            left += int(r.get("sizeleft") or 0)
+            if r.get("size"):
+                sizes.append(int(r["size"]))
+    est = sw.get("batch", 5) * (sum(sizes) / len(sizes) if sizes else POOL_GRAB_GB * 1e9)
+    margin = float(sw.get("pool_margin_gb", 50)) * 1e9
+    if left + est > free - margin:
+        return (f"download pool: {left / 1e9:.0f} GB still downloading + about {est / 1e9:.0f} GB for the next batch "
+                f"would leave less than {margin / 1e9:.0f} GB of {free / 1e9:,.0f} GB free")
+    return None
+
+
+HOST_GUARDS = ("cache", "mover", "parity")
+
+
+def host_guards(model, sw):
+    """[{guard, state, detail}] for the cache, mover and parity guards. state: "ok" (go), "wait" (hold the batch:
+    busy, OR could not be evaluated - never skipped), "n/a" (static connection, or a guard the owner turned off in
+    sweep.skip_guards because the server has no such thing: no cache pool, no mover, no Unraid parity)."""
+    method = model.c.get("connection", {}).get("method")
+    if method == "local":
+        out = local_guards(model.c["connection"], sw)
+    elif method == "ssh-discovery":
+        out = ssh_guards(model, sw)
+    else:
+        why = "static connection: it needs the local or ssh-discovery connection"
+        out = [{"guard": g, "state": "n/a", "detail": why} for g in HOST_GUARDS]
+    skip = set(sw.get("skip_guards") or ())
+    out = [{"guard": g["guard"], "state": "n/a", "detail": "turned off in sweep.skip_guards"}
+           if g["guard"] in skip else g for g in out]
+    return out + disk_guards(sw)
+
+
+def disk_guards(sw):
+    """sweep.disk_guards: [{path, max_pct}] checked with statvfs where this tool runs, whatever the connection method
+    (a static setup had no disk guard at all). A path that reports zero size is a missing mount: it waits."""
+    out = []
+    for g in sw.get("disk_guards") or []:
+        path, mx = g.get("path"), g.get("max_pct") or sw.get("max_cache_pct") or 75
+        try:
+            st = os.statvfs(path)
+            if not st.f_blocks:
+                raise OSError("reports zero size (not mounted?)")
+            pct = round(100 * (st.f_blocks - st.f_bfree) / st.f_blocks)
+            out.append({"guard": "disk", "state": "wait" if pct > mx else "ok",
+                        "detail": f"disk {path} is {pct}% full" + (f" (limit {mx:g}%)" if pct > mx else "")})
+        except OSError as e:
+            out.append({"guard": "disk", "state": "wait", "detail": f"cannot read disk {path}: {e}"})
+    return out
+
+
+def ssh_guards(model, sw):
+    # "[m]over": a plain pgrep -f '/usr/local/sbin/mover' also matches the remote `bash -c "<this command>"`
+    # process itself, so the guard always reported "mover is running" and the sweep never ran
+    # every check must answer, or its guard waits: an empty or cut-off reply never reads as ok for all three
+    pool = sw.get("cache_pool")
+    dfc = f"df -P {shlex.quote(pool)} | tail -1; " if pool else ""
+    out = ssh_run(model, f"{dfc}if pgrep -f '/usr/local/sbin/[m]over' >/dev/null; "
+                         f"then echo MOVER=1; else echo MOVER=0; fi; "
+                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt)?='; echo GUARDS-END")
+    if out is None or "GUARDS-END" not in out:
+        why = "cannot reach the server over SSH for the cache/mover/parity guard"
+        return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
+    m = re.search(r"\s(\d+)\s+(\d+)%\s+(\S+)", out)   # df -P: ... Available Capacity Mounted-on
+    pct = int(m.group(2)) if m and pool else None
+    on_root = bool(m and pool and m.group(3) == "/")         # 1.0.7: a folder of the root file system, not a pool
+    free = int(m.group(1)) * 1024 if m and pool else None
+    mx = sw.get("max_cache_pct") or 75
+    if not pool:
+        # the old default /mnt/cache doesn't exist on many servers (pools have their own names), so the guard
+        # waited forever; doctor lists the pools to choose from
+        cache = {"state": "wait", "detail": "cannot read the cache pool: sweep.cache_pool is not set (doctor lists "
+                                            "your pools)"}
+    elif pct is None:
+        cache = {"state": "wait", "detail": f"cannot read how full {pool} is"}
+    elif on_root:
+        cache = {"state": "wait", "detail": f"cannot read cache pool {pool}: this path isn't a pool: it is a folder "
+                                            "of the server's root file system (no pool is mounted there)"}
+    elif pct > mx:
+        cache = {"state": "wait", "detail": f"{pool} is {pct}% full"}
+    else:
+        cache = {"state": "ok", "detail": f"{pool} {pct}% full, {free / 1e9:,.0f} GB free", "free_bytes": free}
+    mv = re.search(r"^MOVER=([01])\s*$", out, re.M)
+    mover = ({"state": "wait", "detail": "cannot check the mover"} if not mv else
+             {"state": "wait", "detail": "mover is running"} if mv.group(1) == "1" else {"state": "ok", "detail": "idle"})
+    if not re.search(r"^mdResyncPos=\d+\s*$", out, re.M):
+        parity = {"state": "wait", "detail": "cannot read parity state (no mdResyncPos from mdcmd status)"}
+    else:
+        ps = parity_state(out)
+        parity = ({"state": "wait", "detail": "parity check is running"} if ps == "running"
+                  else {"state": "ok", "detail": ps})
+    return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
+
+
+# file systems a cache pool can be (Unraid's btrfs, xfs and zfs pools; ext4 and the rest on other servers). Never a
+# pool: Unraid's user shares (fuse.shfs, which spread over the array), the RAM root file system and the container's
+# own layers
+POOL_FSTYPES = ("btrfs", "xfs", "zfs", "ext4", "ext3", "ext2", "f2fs", "bcachefs", "reiserfs")
+_POOL_SKIP_RX = re.compile(r"^/(proc|sys|dev|etc|run|tmp|usr|bin|sbin|lib|lib64|var|app|opt|root|boot|config|state)"
+                           r"(/|\Z)")
+
+
+def pool_problem(path, root="/"):
+    """why a cache path isn't a pool of its own, else None: on the same file system as the container's root (a folder
+    of the image, or of the host's RAM root file system, where /mnt/cache is an empty folder on a server whose pools
+    have other names), or an empty folder (a pool always holds its shares' folders). Never raises: a path that can't
+    be read says so"""
+    try:
+        st = os.stat(path)
+        if st.st_dev == os.stat(root).st_dev:
+            return "it is on this container's own file system, not a pool mounted there"
+        if not os.listdir(path):
+            return "the folder is empty (a pool holds its shares' folders: this looks like an empty folder, not a pool)"
+    except OSError as e:
+        return f"it can't be read: {e.strerror or e}"
+    return None
+
+
+def pool_candidates(mountinfo="/proc/self/mountinfo", limit=12):
+    """the pools this container can see, from its mount table: [{"path", "whole": the pool's own top folder (else a
+    folder inside one), "fs", "dev"}] for each directory mount of a disk file system (POOL_FSTYPES) outside the
+    container's own folders. Read only; [] when the table can't be read (not Linux)"""
+    out, seen = [], set()
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        pre, sep, post = ln.partition(" - ")
+        a, b = pre.split(), post.split()
+        if not sep or len(a) < 5 or not b:
+            continue
+        mnt = a[4].replace("\\040", " ")
+        if b[0] not in POOL_FSTYPES or mnt == "/" or _POOL_SKIP_RX.match(mnt) or mnt in seen:
+            continue
+        try:
+            if not os.path.isdir(mnt):
+                continue
+        except OSError:
+            continue
+        seen.add(mnt)
+        out.append({"path": mnt, "whole": a[3] == "/", "fs": b[0], "dev": a[2]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def local_guards(con, sw):
+    """the same three checks from paths mounted into the container (checked on Unraid: a container sees
+    the host's /proc/mdstat with the mdResync keys `mdcmd status` prints, and Unraid's mover writes
+    /var/run/mover.pid while it runs, visible through a read-only /var/run mount)"""
+    out = []
+    pool = con.get("cache_pool")
+    try:
+        if not pool:
+            raise OSError("connection.cache_pool is not set")
+        why = pool_problem(pool)
+        if why:
+            # 1.0.7: an empty /mnt/cache read as "OK, 5% full", so the search never waited for a filling pool
+            raise OSError(f"this path isn't a pool: {why}")
+        st = os.statvfs(pool)
+        if not st.f_blocks:
+            raise OSError("reports zero size")
+        pct = round(100 * (st.f_blocks - st.f_bfree) / st.f_blocks)
+        mx = sw.get("max_cache_pct") or 75
+        free = st.f_bavail * st.f_frsize
+        out.append({"guard": "cache", "state": "wait" if pct > mx else "ok", "free_bytes": free,
+                    "detail": f"cache is {pct}% full, {free / 1e9:,.0f} GB free" + (f" (limit {mx}%)" if pct > mx
+                                                                                    else "")})
+    except OSError as e:
+        out.append({"guard": "cache", "state": "wait",
+                    "detail": f"cannot read cache pool {pool or '(no path set)'}: {e}"})
+    pid = con.get("mover_pid")
+    run = os.path.dirname(pid or "")
+    try:
+        if not pid:
+            raise OSError("connection.mover_pid is not set")
+        if not os.listdir(run):              # the host's /var/run is never empty: an empty folder is a missing mount
+            raise OSError(f"{run} is empty (mount the host's /var/run there)")
+        running = os.path.exists(pid)
+        out.append({"guard": "mover", "state": "wait" if running else "ok",
+                    "detail": "mover is running" if running else "idle"})
+    except OSError as e:
+        out.append({"guard": "mover", "state": "wait",
+                    "detail": f"cannot check the mover ({pid or 'no path set'}): {e}"})
+    md = con.get("mdstat")
+    try:
+        if not md:
+            raise OSError("connection.mdstat is not set")
+        with open(md) as fh:
+            text = fh.read()
+        if not re.search(r"^mdResyncPos=\d+\s*$", text, re.M):
+            raise OSError("no mdResyncPos line (not Unraid's md driver?)")
+        ps = parity_state(text)
+        out.append({"guard": "parity", "state": "wait" if ps == "running" else "ok",
+                    "detail": "parity check is running" if ps == "running" else ps})
+    except OSError as e:
+        out.append({"guard": "parity", "state": "wait",
+                    "detail": f"cannot read parity state ({md or 'no path set'}): {e}"})
+    return out
+
+
+def parity_state(mdcmd_out):
+    """'running' | 'paused' | 'idle' from `mdcmd status`. A paused check keeps its position (mdResyncPos > 0) but
+    mdResync and mdResyncDt drop to 0; the old guard looked at the position only and waited all day for a check that
+    was paused."""
+    v = {k: int(x) for k, x in re.findall(r"^(mdResync|mdResyncPos|mdResyncDt)=(\d+)\s*$", mdcmd_out or "", re.M)}
+    if v.get("mdResyncPos", 0) <= 0:
+        return "idle"
+    return "running" if v.get("mdResync", 0) > 0 or v.get("mdResyncDt", 0) > 0 else "paused"
+
+
+# the upgrade lanes look for a better copy of a file that is fine; the fix lanes (language, hdr, badfile) look for a
+# copy without a problem a report found. The fix lanes come last (a title is in the first lane that has it) and are
+# off (0) until the owner gives each searches a day in sweep.lanes. Every lane only searches: never a delete.
+SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "language": 0, "hdr": 0, "badfile": 0}
+UPGRADE_LANES = ("x264", "cf_score", "cutoff", "missing")
+FIX_LANES = ("language", "hdr", "badfile")
+LANE_ORDER = UPGRADE_LANES + FIX_LANES
+LANE_WHY = {"x264": "x264 file: an x265 tier would replace it",
+            "cf_score": "x265 file scoring below the best tier its profile can reach",
+            "cutoff": "quality below the profile's cutoff (e.g. 720p in a 1080p profile)",
+            "missing": "monitored, released, no file",
+            "language": "the file's name marks a wrong audio language (a language guard lowers its score): a "
+                        "right-language release scores higher",
+            "hdr": "4K file with Dolby Vision and no HDR10 fallback, SDR, or generated HDR: its profile scores a "
+                   "better HDR release higher",
+            "badfile": "the import check found the file broken (cut short, no sound, smaller video than its label, "
+                       "far too small)"}
+LANE_OFF_WORDS = "off until you give it searches a day (sweep.lanes.{lane} is 0)"
+
+
+def sweep_lanes(sw):
+    """{lane: searches per day (None = no lane cap, 0 = off)}"""
+    out = dict(SWEEP_LANES_DEFAULT)
+    out.update({k: v for k, v in (sw.get("lanes") or {}).items() if not k.startswith("_")})
+    return out
+
+
+def movie_file_scores(cli, ids, chunk=200):
+    """{movieId: file customFormatScore}. Radarr's /movie list carries no score (checked live); /moviefile
+    with repeated movieId does, 200 movies a call"""
+    out, ids = {}, list(ids)
+    for i in range(0, len(ids), chunk):
+        part = ids[i:i + chunk]
+        for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in part)) or []:
+            if isinstance(f.get("customFormatScore"), int):
+                out[f.get("movieId")] = f["customFormatScore"]
+    return out
+
+
+def _tier_best(profile, tier_names):
+    """the best score a tier format can give in this profile, or None"""
+    s = [fi.get("score") or 0 for fi in profile.get("formatItems") or [] if fi.get("name") in tier_names]
+    return max(s) if s else None
+
+
+def _tag_labels(v):
+    return {str(x).strip().lower() for x in (v or []) if str(x).strip() and not str(x).startswith("_")}
+
+
+def sweep_tag_sets(cli, sw):
+    """sweep.include_tags / exclude_tags (the arr's tag labels, any case) -> (include ids or None, exclude ids).
+    (None, set()) when neither is set. Raises when they are set and the arr's tags can't be read: a title that should
+    be left alone must not be searched because a label wasn't looked up (the caller skips the library)."""
+    inc, exc = _tag_labels(sw.get("include_tags")), _tag_labels(sw.get("exclude_tags"))
+    lx = {L: _tag_labels(v) for L, v in (sw.get("lane_exclude_tags") or {}).items()
+          if L in LANE_ORDER and isinstance(v, list)}
+    lx = {L: v for L, v in lx.items() if v}
+    if not inc and not exc and not lx:
+        return None, set(), {}
+    tags = cli.get("/tag")
+    if not isinstance(tags, list):
+        raise RuntimeError("the arr's tags were not read")
+    by = {str(t.get("label") or "").lower(): t.get("id") for t in tags if isinstance(t, dict)}
+    return (({by[x] for x in inc if x in by} if inc else None), {by[x] for x in exc if x in by},
+            {L: {by[x] for x in v if x in by} for L, v in lx.items()})
+
+
+def tag_skip(tag_ids, tsets, lane=None):
+    """why a title is left out by sweep.include_tags / exclude_tags (and, for one lane, sweep.lane_exclude_tags),
+    or "" """
+    incl, excl = tsets[0], tsets[1]
+    t = set(tag_ids or [])
+    if excl and t & excl:
+        return "it has a tag in sweep.exclude_tags"
+    lx = (tsets[2] if len(tsets) > 2 else None) or {}
+    if lane and t & (lx.get(lane) or set()):
+        return f"it has a tag in sweep.lane_exclude_tags.{lane}"
+    if incl is not None and not (t & incl):
+        return "it has none of the tags in sweep.include_tags"
+    return ""
+
+
+def release_ts(rec, app):
+    """when a missing title became available: Radarr, the first of its digital and physical release (else its
+    cinema date); Sonarr, the episode's air date. None when the arr gives no date."""
+    if app == "radarr":
+        ts = [t for t in (_iso_ts(rec.get("digitalRelease")), _iso_ts(rec.get("physicalRelease"))) if t]
+        return min(ts) if ts else _iso_ts(rec.get("inCinemas"))
+    return _iso_ts(rec.get("airDateUtc"))
+
+
+def sweep_context(model, n, cli, app, sw, items=None, score_ids=None):
+    """what item_targets needs about one library: its profiles, the best tier score each reaches, the tier formats,
+    and (Radarr) the files' scores. score_ids: the movies whose file scores to read (default: every monitored one
+    with a file)"""
+    lanes = sweep_lanes(sw)
+    plist = cli.get("/qualityprofile") or []
+    pfull = {p["id"]: p for p in plist}
+    R = Builder(model, n).build()
+    tier_names = set(R["tier_cf"].values())
+    ctx = {"R": R, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
+           "profs": {p["id"]: p["name"] for p in plist}, "pfull": pfull, "tier_names": tier_names,
+           "best": {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}, "mscore": {}}
+    try:
+        ctx["tags"] = sweep_tag_sets(cli, sw)
+    except Exception:
+        ctx["tags"] = None                       # set but not read: item_targets leaves every title out
+    if app == "radarr" and lanes.get("cf_score") != 0:
+        if score_ids is None:
+            score_ids = [it["id"] for it in items or [] if it.get("monitored") and it.get("hasFile")]
+        ctx["mscore"] = movie_file_scores(cli, score_ids)
+    return ctx
+
+
+def item_targets(model, n, cli, app, it, ctx, notes=None):
+    """_item_targets, less the lanes sweep.lane_exclude_tags leaves this title out of"""
+    rows, unsafe = _item_targets(model, n, cli, app, it, ctx, notes)
+    if rows and ctx.get("tags"):
+        keep = []
+        for r in rows:
+            why = tag_skip(it.get("tags"), ctx["tags"], r["lane"])
+            if why:
+                if notes is not None and why not in notes:
+                    notes.append(why)
+                continue
+            keep.append(r)
+        rows = keep
+    return rows, unsafe
+
+
+def season_file_ids(need, season):
+    """a Sonarr upgrade row's file ids: "files", the files that make the season a target, and "season_files", every
+    file of the season (sweep.skip_file_only's pack-first maps the audit's flagged files with them)"""
+    return {"files": sorted(f["id"] for f in need if _cf_int(f.get("id"))),
+            "season_files": sorted({f["id"] for f in season if _cf_int(f.get("id"))})}
+
+
+def _item_targets(model, n, cli, app, it, ctx, notes=None):
+    """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
+    words, each reason a part of this title is not a target (why-not)"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
+    note = notes.append if notes is not None else (lambda *_: None)
+    lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
+    rows, unsafe = [], 0
+    prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
+    pname = ctx["profs"].get(it.get("qualityProfileId"), "")
+    pol = variant_of(pname) or "Standard"
+    if sw.get("skip_keep") and pol == "Keep":
+        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+        return rows, unsafe
+    if "tags" in ctx:
+        if ctx["tags"] is None:
+            note("sweep.include_tags / exclude_tags are set and the arr's tags couldn't be read")
+            return rows, unsafe
+        why = tag_skip(it.get("tags"), ctx["tags"])
+        if why:
+            note(why)
+            return rows, unsafe
+    if prof.get("upgradeAllowed") is False:
+        note(f"its profile '{pname}' has upgrades turned off, so a search can't replace the file")
+        return rows, unsafe                      # the profile never upgrades: a search can't change anything
+    b = ctx["best"].get(it.get("qualityProfileId"))
+    if app == "radarr":
+        mf = dict(it.get("movieFile") or {})
+        if it["id"] in ctx["mscore"]:
+            mf["customFormatScore"] = ctx["mscore"][it["id"]]
+        if not it.get("monitored"):
+            note("not monitored in Radarr")
+            return rows, unsafe
+        if not it.get("hasFile"):
+            return rows, unsafe
+        h = runtime_hours(mf.get("mediaInfo"), it.get("runtime")) or 2
+        base = {"instance": n, "app": app, "id": it["id"], "title": it["title"], "year": it.get("year"),
+                "season": "", "gbh": (mf.get("size") or 0) / 1e9 / h, "score": mf.get("customFormatScore"),
+                "last_search": it.get("lastSearchTime"), "path": mf.get("path")}
+        sc = mf.get("customFormatScore")
+        if file_codec(mf) == "x264":
+            rows.append(dict(base, lane="x264", gain=(b or 0) - (sc or 0), reason=LANE_WHY["x264"]))
+        elif lanes.get("cf_score") == 0:
+            note("its file isn't x264, and the cf_score lane is off (sweep.lanes.cf_score is 0)")
+        elif b is None:
+            note(f"its file isn't x264, and its profile '{pname}' scores no x265 tier")
+        elif not isinstance(sc, int):
+            note("its file isn't x264, and Radarr gave no score for it")
+        elif b - sc >= min_gain:
+            rows.append(dict(base, lane="cf_score", gain=b - sc, reason=f"scores {sc}, its profile reaches {b}"))
+        elif sc >= b:
+            note(f"its file scores {sc:,}, at or above the best tier its profile reaches ({b:,}): nothing to upgrade "
+                 "to")
+        else:
+            note(f"its file scores {sc:,}; the best tier its profile reaches is {b:,}. The gain of {b - sc:,} is under "
+                 f"sweep.cf_score_min_gain ({min_gain})")
+        return rows, unsafe
+    seasons, other = collections.defaultdict(list), collections.defaultdict(list)
+    bad_seasons = set()
+    for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+        if file_codec(f) == "x264":
+            seasons[f["seasonNumber"]].append(f)
+        elif file_misscored(model, tier_names, f)[0]:
+            bad_seasons.add(f["seasonNumber"])
+        else:
+            other[f["seasonNumber"]].append(f)
+    smon = {x["seasonNumber"]: x.get("monitored") for x in it.get("seasons", [])}
+
+    def ok_season(sn):
+        return not ((sw.get("skip_specials") and sn == 0) or not (it.get("monitored") and smon.get(sn)))
+
+    def season_note(sn):
+        if sw.get("skip_specials") and sn == 0:
+            note("season 0 (specials): sweep.skip_specials is on")
+        elif not it.get("monitored"):
+            note(f"season {sn}: the series isn't monitored in Sonarr")
+        elif not smon.get(sn):
+            note(f"season {sn}: not monitored in Sonarr")
+    if bad_seasons and (seasons or other):
+        # a season search here could pull an x264 pack over top-tier x265 episodes that still score as unknown (the
+        # Silo/VisionQuest case); rename those first (rename-plan / rename-apply). Whole series: a multi-season pack
+        # found by a search for S1 also replaces files in S3
+        unsafe += sum(1 for sn in set(seasons) | set(other) if ok_season(sn))
+        note(f"season(s) {', '.join(str(x) for x in sorted(bad_seasons))} hold top-tier x265 files that still score "
+             f"as unknown, so the sweep skips the whole series until they're renamed (rename-plan, rename-apply)")
+        return rows, unsafe
+    for sn, fs in sorted(seasons.items()):
+        if not ok_season(sn):
+            season_note(sn)
+            continue
+        hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs) or 1
+        sc = [f.get("customFormatScore") for f in fs if isinstance(f.get("customFormatScore"), int)]
+        rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn,
+                     "gbh": sum(f.get("size") or 0 for f in fs) / 1e9 / hrs, "lane": "x264",
+                     "gain": (b or 0) - (min(sc) if sc else 0), "score": min(sc) if sc else None,
+                     "last_search": None, "path": fs[0].get("path"), "reason": LANE_WHY["x264"],
+                     **season_file_ids(fs, fs + other.get(sn, []))})
+    rest = sorted(sn for sn in other if sn not in seasons)
+    if rest and lanes.get("cf_score") == 0:
+        note("seasons without x264 episodes: the cf_score lane is off (sweep.lanes.cf_score is 0)")
+        return rows, unsafe
+    if rest and b is None:
+        note(f"seasons without x264 episodes: its profile '{pname}' scores no x265 tier")
+        return rows, unsafe
+    for sn in rest:
+        fs = other[sn]
+        if not ok_season(sn):
+            season_note(sn)
+            continue
+        sc = [f.get("customFormatScore") for f in fs if isinstance(f.get("customFormatScore"), int)]
+        groups = {(f.get("releaseGroup") or "?").lower() for f in fs}
+        low = min(sc) if sc else None
+        why = ""
+        if low is not None and b - low >= min_gain:
+            why = f"lowest episode scores {low}, its profile reaches {b}"
+        elif len(groups) >= 3 and len(fs) >= 3:
+            why = f"fragmented: {len(groups)} groups in one season"       # fragmented season
+        if why:
+            hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs) or 1
+            rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn,
+                         "gbh": sum(f.get("size") or 0 for f in fs) / 1e9 / hrs, "lane": "cf_score",
+                         "gain": b - (low or 0), "score": low, "last_search": None,
+                         "path": fs[0].get("path"), "reason": why, **season_file_ids(fs, fs)})
+        elif low is None:
+            note(f"season {sn}: no x264 episodes, and Sonarr gave no scores for its files")
+        elif low >= b:
+            note(f"season {sn}: no x264 episodes; its lowest episode scores {low:,}, at or above the best tier its "
+                 f"profile reaches ({b:,})")
+        else:
+            note(f"season {sn}: no x264 episodes; its lowest episode scores {low:,}, the best tier its profile "
+                 f"reaches is {b:,}. The gain of {b - low:,} is under sweep.cf_score_min_gain ({min_gain})")
+    return rows, unsafe
+
+
+def sweep_protected(model, sw=None):
+    """sweep.protected_libraries: protect-mode (or unlisted) libraries whose missing and cutoff lanes the sweep
+    searches with the arr's own search commands. Never a managed library (the config check refuses one)."""
+    sw = sw if sw is not None else (model.c.get("sweep") or {})
+    names = sw.get("protected_libraries") if isinstance(sw, dict) else None
+    return {n for n in (names or []) if isinstance(n, str) and model.protected(n)}
+
+
+def sweep_targets(model, clients, sw):
+    """x264 and cf_score lane targets from the library itself (no indexer call). Each row: instance, app, id, title,
+    season, gbh, lane, gain, score, last_search, path, reason."""
+    rows = []
+    for n, (cli, app, ver) in clients.items():
+        if model.protected(n) or model.inst(n)["mode"] != "tiered":
+            continue
+        items = cli.get("/movie" if app == "radarr" else "/series")
+        ctx = sweep_context(model, n, cli, app, sw, items)
+        unsafe = 0
+        for it in items:
+            r, u = item_targets(model, n, cli, app, it, ctx)
+            rows += r
+            unsafe += u
+        if unsafe:
+            print(f"  {n}: {unsafe} season(s) skipped: their series holds top-tier x265 files that still score as "
+                  f"unknown (rename those titles first)")
+    return rows
+
+
+WANTED_SWEEP_PAGE_SIZE = 1000
+WANTED_SWEEP_PAGES = 50          # 50,000 records: past that the rest is said, never dropped silently
+
+
+def read_wanted_all(cli, lane, inc, page_size=None, max_pages=None):
+    """every monitored record of /wanted/<lane>, page by page, in the arr's default order.
+    -> (records, totalRecords or None, cut: True when max_pages stopped it short). A record seen on two pages (the
+    list moved while it was read) is kept once."""
+    page_size, max_pages = page_size or WANTED_SWEEP_PAGE_SIZE, max_pages or WANTED_SWEEP_PAGES
+    out, seen, total = [], set(), None
+    for page in range(1, max_pages + 1):
+        d = cli.get(f"/wanted/{lane}?page={page}&pageSize={page_size}&monitored=true{inc}") or {}
+        recs = (d.get("records") if isinstance(d, dict) else d) or []
+        if isinstance(d, dict) and _plain_int(d.get("totalRecords")):
+            total = d["totalRecords"]
+        for r in recs:
+            if not isinstance(r, dict):
+                continue
+            k = r.get("id")
+            if k is not None and k in seen:
+                continue
+            seen.add(k)
+            out.append(r)
+        if len(recs) < page_size or (total is not None and page * page_size >= total):
+            return out, total, False
+    return out, total, total is None or len(out) < total
+
+
+def wanted_targets(model, clients, sw, lane):
+    """missing or cutoff lane targets from /wanted/<lane> (monitored only; released only for missing)"""
+    lanes = sweep_lanes(sw)
+    if lanes.get(lane) == 0:
+        return []
+    rows = []
+    grace = float(sw.get("release_grace_days") or 0)
+    now_ts = time.time()
+    for n, (cli, app, ver) in clients.items():
+        # add-on libraries (4K, anime) get the missing and cutoff lanes too: those search with the library's own
+        # profile and need no tier formats. verify covers add-on libraries' formats like tiered ones.
+        # sweep.protected_libraries: a protect-mode library the owner listed gets these two lanes as well
+        prot = n in sweep_protected(model, sw)
+        if not prot and (model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon")):
+            continue
+        try:
+            tsets = sweep_tag_sets(cli, sw)
+        except Exception as e:
+            print(f"  {n}: {lane} list skipped: sweep.include_tags / exclude_tags are set and the arr's tags were "
+                  f"not read ({str(e)[:80]})")
+            continue
+        inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true"
+        try:
+            recs, total, cut = read_wanted_all(cli, lane, inc)
+        except Exception as e:
+            print(f"  {n}: {lane} list not read ({str(e)[:80]})")
+            continue
+        if cut:
+            print(f"  {n}: {lane} list has {total} records; only the first {len(recs)} were read "
+                  f"({WANTED_SWEEP_PAGES} pages of {WANTED_SWEEP_PAGE_SIZE})")
+        plist = _safe_get(cli, "/qualityprofile", None)
+        if not isinstance(plist, list):
+            print(f"  {n}: {lane} list skipped (quality profiles not read)")
+            continue
+        noup = {p["id"] for p in plist if p.get("upgradeAllowed") is False}
+        young = tagged = 0
+        # sweep.skip_keep leaves Keep titles alone in every lane, as item_targets does for x264/cf_score
+        keep = {p["id"] for p in plist if variant_of(p.get("name") or "") == "Keep"} if sw.get("skip_keep") else set()
+        if app == "radarr":
+            for m in recs:
+                if lane == "missing" and m.get("isAvailable") is False:
+                    continue                             # not released yet
+                if lane == "cutoff" and m.get("qualityProfileId") in noup:
+                    continue
+                if m.get("qualityProfileId") in keep:
+                    continue
+                if tag_skip(m.get("tags"), tsets, lane):
+                    tagged += 1
+                    continue
+                if lane == "missing" and grace:
+                    rt = release_ts(m, app)
+                    if rt and now_ts - rt < grace * 86400:
+                        young += 1
+                        continue
+                rows.append({"instance": n, "app": app, "id": m["id"], "title": m.get("title") or "?",
+                             "tmdb": m.get("tmdbId"), "released": release_ts(m, app) if lane == "missing" else None,
+                             "year": m.get("year"), "season": "", "gbh": 0, "lane": lane, "gain": 0, "score": (m.get("movieFile") or {}).get("customFormatScore"),
+                             "last_search": m.get("lastSearchTime"), "path": (m.get("movieFile") or {}).get("path"),
+                             "reason": LANE_WHY[lane]})
+        else:
+            by = collections.defaultdict(list)
+            for e in recs:
+                if sw.get("skip_specials") and e.get("seasonNumber") == 0:
+                    continue
+                if lane == "cutoff" and (e.get("series") or {}).get("qualityProfileId") in noup:
+                    continue
+                if (e.get("series") or {}).get("qualityProfileId") in keep:
+                    continue
+                if tag_skip((e.get("series") or {}).get("tags"), tsets, lane):
+                    tagged += 1
+                    continue
+                if lane == "missing" and grace:
+                    rt = release_ts(e, app)
+                    if rt and now_ts - rt < grace * 86400:
+                        young += 1
+                        continue
+                by[(e.get("seriesId"), e.get("seasonNumber"))].append(e)
+            # a season search can pull a pack over top-tier x265 episodes that still score as unknown (the Silo
+            # case item_targets guards): such a series is skipped here too, and so is one whose files can't be read
+            # (a protected library has none of this tool's formats: nothing of ours can score as unknown there)
+            tier_names = set(Builder(model, n).build()["tier_cf"].values()) if by and not prot else set()
+            unsafe = {}
+            for sid in {k[0] for k in by}:
+                fl = _safe_get(cli, f"/episodefile?seriesId={sid}", None)
+                unsafe[sid] = not isinstance(fl, list) or (not prot and
+                                                           any(file_misscored(model, tier_names, f)[0] for f in fl))
+            if any(unsafe.values()):
+                print(f"  {n}: {lane}: {sum(unsafe.values())} series skipped: top-tier x265 files that still score "
+                      "as unknown, or files not read (rename those titles first)")
+            for (sid, sn), es in by.items():
+                if unsafe.get(sid):
+                    continue
+                last = min((e.get("lastSearchTime") or "") for e in es) or None
+                rel = [t for t in (release_ts(e, app) for e in es) if t] if lane == "missing" else []
+                whole = lane == "cutoff" and sw.get("cutoff_season_search") is True
+                rows.append({"instance": n, "app": app, "id": sid, "title": (es[0].get("series") or {}).get("title") or "?",
+                             "released": max(rel) if rel else None, "season_search": whole,
+                             "tvdb": (es[0].get("series") or {}).get("tvdbId"),
+                             "tmdb": (es[0].get("series") or {}).get("tmdbId"),
+                             "season": sn, "gbh": 0, "lane": lane, "gain": 0, "score": None, "last_search": last,
+                             "episodes": sorted(e["id"] for e in es), "path": None,
+                             "reason": f"{LANE_WHY[lane]} ({len(es)} episode(s)"
+                                       + ("; one season search" if whole and len(es) <= 2 else "") + ")"})
+        if tagged:
+            print(f"  {n}: {lane}: {tagged} record(s) left out by sweep.include_tags / exclude_tags")
+        if young:
+            print(f"  {n}: {lane}: {young} record(s) released in the last {grace:g} day(s) left to RSS "
+                  "(sweep.release_grace_days)")
+    return rows
+
+
+# ---------------------------------------------------------------- the fix lanes (language, hdr, badfile)
+# Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
+# blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
+# and add-on libraries only: a protected library never gets them (Client._sweep_search_write allows only the
+# missing and cutoff lanes' searches there, and fix_lane_targets leaves it out before that).
+LANGUAGE_GUARD_FORMATS = frozenset(ADDON_LANGUAGE + ADDON_LANGUAGE_BLOCKS)
+HDR_LANE_GOOD = ("DV Boost", "HDR", "HDR10+ Boost")            # the 4K pack's HDR formats a clean release can have
+HDR_LANE_FORMATS = frozenset(HDR_LANE_GOOD + ("DV (w/o HDR fallback)", "HLG", "SDR (no WEBDL)", "Generated Dynamic HDR"))
+LANG_PROBLEM_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem()
+LANG_MISSING_RX = re.compile(r"^audio is (?!tagged )")          # no track in the original or a wanted language
+FIX_REST_DAYS = 90               # a bad file the search didn't fix rests this long
+BADFILE_EMPTY_MAX = 2            # ... after this many empty searches, or at once when the same release comes back
+FIX_CANT = {
+    "language": "a search can't replace it: its name doesn't say the language, so a right-language copy scores the "
+                "same. Use Replace file…",
+    "language_guard_off": "a search can't replace it: its profile scores the language guards 0, so a right-language "
+                          "copy scores the same. Use Replace file…",
+    "badfile": "a search can't replace it: the arr counts this file as good as its profile wants (cutoff met, top "
+               "score), so it won't grab another copy. Use Replace file…",
+    "hdr_profile": "its profile doesn't reach 2160p, so a search won't bring a 4K HDR copy",
+    "hdr_score": "its profile scores no HDR release higher than this file, so a search can't replace it",
+    "upgrades_off": "its profile has upgrades turned off, so a search can't replace the file. Use Replace file…",
+    "cf_cutoff": "the file has reached its profile's upgrade-until score, so a search can't replace it. Use Replace "
+                 "file…",
+}
+FIX_REST_WORDS = "the search didn't fix it ({why}): use Replace file…"
+LOOP_REST_DAYS = 90              # a title that looped (LOOP_REST_AFTER downgrades or swaps) rests this long
+LOOP_REST_AFTER = 2
+
+
+def profile_max_res(prof):
+    """the highest resolution a quality profile allows (2160 for a 4K profile), 0 when it can't be told"""
+    best = 0
+    for it in (prof or {}).get("items") or []:
+        if not isinstance(it, dict) or not it.get("allowed"):
+            continue
+        qs = [x.get("quality") or {} for x in it.get("items") or [] if isinstance(x, dict)] or [it.get("quality") or {}]
+        best = max([best] + [q.get("resolution") or 0 for q in qs if isinstance(q.get("resolution") or 0, int)])
+    return best
+
+
+def release_mark(f):
+    """what tells one release from another for the bad-file lane's memory: the stored release name (sceneName), the
+    group and the size. No path, no title words beyond the release name the arr stored."""
+    return {"file": f.get("id"), "scene": str(f.get("sceneName") or "").strip()[:200],
+            "group": str(f.get("releaseGroup") or "").strip().lower()[:60], "size": f.get("size") or 0}
+
+
+def same_release(f, mark):
+    """is file f the release `mark` remembers? The same stored release name, or the same group and byte size"""
+    if not isinstance(mark, dict):
+        return False
+    scene = str(f.get("sceneName") or "").strip()
+    if scene and mark.get("scene") and scene.lower() == str(mark["scene"]).lower():
+        return True
+    size = f.get("size") or 0
+    return bool(size) and size == mark.get("size") and \
+        str(f.get("releaseGroup") or "").strip().lower() == str(mark.get("group") or "")
+
+
+def _fix_findings(rep, n):
+    """one library's rows of import-check.json or hdr-audit.json that name a title and a file"""
+    v = ((rep or {}).get("instances") or {}).get(n) if isinstance(rep, dict) and \
+        isinstance(rep.get("instances"), dict) else None
+    rows = (v or {}).get("rows") if isinstance(v, dict) else None
+    return [r for r in rows or [] if isinstance(r, dict) and _plain_int(r.get("item_id"))
+            and _plain_int(r.get("file_id"))]
+
+
+def fix_lane_targets(model, clients, sw, meta=None, lanes_on=FIX_LANES, now_ts=None, only=None, notes=None):
+    """the fix lanes' targets -> (rows, listed). Read-only: reads the latest import-check.json and hdr-audit.json and
+    each Managed / add-on library's titles, profiles and files (no indexer call, no write).
+    - language: files whose custom formats include a language guard the profile scores below 0 (their name marks a
+      wrong language), plus the import check's "no audio in a wanted language" files. Only the first are searched: a
+      right-language release scores higher. A finding whose file the guards don't lower is listed (FIX_CANT), never
+      searched: a right-language copy would score the same and the arr would grab nothing.
+    - hdr: hdr-audit's 4K findings (DV without HDR10 fallback, SDR at 2160p, generated HDR) on a profile that reaches
+      2160p and scores a clean HDR release above this file.
+    - badfile: import-check's broken files (cut short, no audio, smaller video than its label, far too small), only
+      where the arr would take another copy (quality cutoff unmet, or a higher score reachable). The release searched
+      over is remembered (meta "bad"): when the same release comes back, or after BADFILE_EMPTY_MAX empty searches,
+      the title rests FIX_REST_DAYS and is listed for Replace file… (meta is changed in memory; only the sweep saves).
+    rows: plan rows like sweep_targets'; listed: {lane, instance, app, id, season, title, year, file, reason}.
+    only: (library, item id) for why-not. notes: a list that gets why a part is left out."""
+    now_ts = now_ts or time.time()
+    want = [L for L in FIX_LANES if L in (lanes_on or ())]
+    rows, listed = [], []
+    if not want:
+        return rows, listed
+    meta = meta if isinstance(meta, dict) else {}
+    ic = read_json_quiet(state_path(model, "import-check.json")) if {"language", "badfile"} & set(want) else None
+    ha = read_json_quiet(state_path(model, "hdr-audit.json")) if "hdr" in want else None
+    prot = sweep_protected(model, sw)
+    for n, (cli, app, ver) in clients.items():
+        if only and n != only[0]:
+            continue
+        cfg = model.inst(n)
+        # never a protected library (read only, or listed in sweep.protected_libraries): its searches are the
+        # missing and cutoff lanes' only
+        if model.protected(n) or n in prot or not cfg or cfg.get("mode") not in ("tiered", "addon") or \
+                app not in ("radarr", "sonarr"):
+            continue
+        try:
+            r, l_ = _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes)
+        except Abort:
+            raise
+        except Exception as e:                 # noqa: BLE001  one library's read error leaves only it out
+            print(f"  {n}: fix lanes skipped ({redact(str(e))[:80]})")
+            continue
+        rows += r
+        listed += l_
+    return rows, listed
+
+
+def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes):
+    note = notes.append if notes is not None else (lambda *_: None)
+    rows, listed = [], []
+    lang_f, bad_f, hdr_f = {}, {}, {}           # file id -> (item id, [problems])
+    for r in _fix_findings(ic, n):
+        ps = [str(p) for p in r.get("problems") or [] if isinstance(p, str)]
+        lp = [p for p in ps if LANG_MISSING_RX.match(p)]
+        bp = [p for p in ps if not LANG_PROBLEM_RX.match(p)]
+        if lp and "language" in want:
+            lang_f[r["file_id"]] = (r["item_id"], lp)
+        if bp and "badfile" in want:
+            bad_f[r["file_id"]] = (r["item_id"], bp)
+    for r in _fix_findings(ha, n) if "hdr" in want else []:
+        # "labelled" is how reports from 1.0.8 and before say it
+        ps = [str(p) for p in r.get("problems") or []
+              if isinstance(p, str) and not str(p).startswith(("labeled ", "labelled "))]
+        if ps:
+            hdr_f[r["file_id"]] = (r["item_id"], ps)
+    # the bad-file lane's memories in this library: their titles are read too, so a release that came back is seen
+    mem = {}
+    if "badfile" in want:
+        for k, v in meta.items():
+            if isinstance(v, dict) and v.get("lane") == "badfile" and isinstance(v.get("bad"), list) and \
+                    k.startswith(n + ":"):
+                parts = k.split(":")
+                if len(parts) == 3 and parts[1].isdigit():
+                    mem[k] = int(parts[1])
+    ids = {x[0] for d in (lang_f, bad_f, hdr_f) for x in d.values()} | set(mem.values())
+    scan_all = "language" in want             # a language guard is looked for in every file, report or not
+    if only:
+        ids &= {only[1]}
+    if not ids and not scan_all:
+        return rows, listed
+    items = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series") or []
+             if isinstance(it, dict) and _plain_int(it.get("id"))}
+    if only:
+        items = {k: v for k, v in items.items() if k == only[1]}
+    plist = cli.get("/qualityprofile")
+    if not isinstance(plist, list):
+        raise RuntimeError("quality profiles not read")
+    pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
+    try:
+        tsets = sweep_tag_sets(cli, sw)
+    except Exception:                          # noqa: BLE001  set but not read: every title stays out
+        print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and the arr's tags were not read")
+        return rows, listed
+    tier_names = set(Builder(model, n).build()["tier_cf"].values())
+    best = {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}
+    if scan_all:
+        read = sorted({i for i, it in items.items() if it.get("monitored") and
+                       (app == "sonarr" or it.get("hasFile"))} | (ids & set(items)))
+    else:
+        read = sorted(ids & set(items))
+    files_of = collections.defaultdict(list)
+    if app == "radarr":
+        for f in scored_movie_files(cli, read).values():
+            files_of[f.get("movieId")].append(f)
+    else:
+        for sid in read:
+            fl = cli.get(f"/episodefile?seriesId={sid}")
+            if not isinstance(fl, list):
+                note("its files weren't read")
+                continue
+            files_of[sid] = [f for f in fl if isinstance(f, dict)]
+    for iid in read:
+        it = items.get(iid)
+        if not it:
+            continue
+        r_, l_ = _fix_item(model, n, cli, app, it, files_of.get(iid) or [], pfull, best, tier_names, sw, tsets,
+                           meta, mem, want, lang_f, bad_f, hdr_f, now_ts, note)
+        rows += r_
+        listed += l_
+    return rows, listed
+
+
+def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets, meta, mem, want, lang_f, bad_f, hdr_f,
+              now_ts, note):
+    """one title's fix-lane rows and listed files"""
+    model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
+    rows, listed = [], []
+    prof = pfull.get(it.get("qualityProfileId")) or {}
+    pname = prof.get("name") or ""
+    pscore = {fi.get("name"): fi.get("score") or 0 for fi in prof.get("formatItems") or [] if isinstance(fi, dict)}
+    b = best.get(it.get("qualityProfileId"))
+    cf_cut = prof.get("cutoffFormatScore")
+    mu = prof.get("minUpgradeFormatScore")
+    min_up = max(1, mu if isinstance(mu, int) and not isinstance(mu, bool) else 1)   # the arr's own upgrade step
+    title = it.get("title") or "?"
+    base_l = {"instance": n, "app": app, "id": it["id"], "title": title, "year": it.get("year")}
+    if not it.get("monitored"):
+        note(f"not monitored in {app.capitalize()}")
+        return rows, listed
+    if sw.get("skip_keep") and variant_of(pname) == "Keep":
+        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+        return rows, listed
+    why = tag_skip(it.get("tags"), tsets)
+    if why:
+        note(why)
+        return rows, listed
+    smon = {x.get("seasonNumber"): x.get("monitored") for x in it.get("seasons") or [] if isinstance(x, dict)}
+    if app == "sonarr" and any(file_misscored(model, tier_names, f)[0] for f in files):
+        # a season search could pull a pack over top-tier x265 episodes that still score as unknown (the Silo case)
+        note("it holds top-tier x265 files that still score as unknown, so the fix lanes skip it until they're "
+             "renamed (rename-plan, rename-apply)")
+        return rows, listed
+    noup = prof.get("upgradeAllowed") is False
+    wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
+    # lane -> season ("" for a movie) -> [(file, reason, gain)]
+    cand = {L: collections.defaultdict(list) for L in FIX_LANES}
+
+    def cant(lane, f, why_):
+        listed.append(dict(base_l, lane=lane, season=f.get("seasonNumber") if app == "sonarr" else "",
+                           file=os.path.basename(f.get("relativePath") or f.get("path") or "")[:200],
+                           file_id=f.get("id"), reason=why_))
+
+    for f in files:
+        fid = f.get("id")
+        sn = f.get("seasonNumber") if app == "sonarr" else ""
+        if app == "sonarr":
+            if sw.get("skip_specials") and sn == 0:
+                continue
+            if not smon.get(sn):
+                note(f"season {sn}: not monitored in Sonarr")
+                continue
+        names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
+        sc = f.get("customFormatScore")
+        cf_room = not isinstance(cf_cut, int) or isinstance(cf_cut, bool) or not isinstance(sc, int) or sc < cf_cut
+        if "language" in want:
+            guards = sorted(x for x in names if x in LANGUAGE_GUARD_FORMATS and (pscore.get(x) or 0) < 0)
+            known = [x for x in audio_info(f.get("mediaInfo"))["languages"] if x not in UNKNOWN_LANG]
+            if guards and known and not language_problem(f, it, wanted):
+                # the audio the arr read is fine by the import check's own rule (a foreign film in its own spoken
+                # language, wanted-language subtitles, ...): never searched, whatever its name scores
+                note("its name carries a language guard, but its audio passes the import check's language rule")
+                guards = []
+            elif guards:
+                neg = sum(pscore[x] for x in guards)
+                if noup:
+                    cant("language", f, FIX_CANT["upgrades_off"])
+                elif not cf_room:
+                    cant("language", f, FIX_CANT["cf_cutoff"])
+                else:
+                    cand["language"][sn].append((f, f"its name carries {', '.join(guards)} ({neg:+}): a "
+                                                    f"right-language release scores {-neg} more", -neg))
+            elif fid in lang_f and (not known or language_problem(f, it, wanted)):   # a stale finding: re-checked
+                off = [x for x in names if x in LANGUAGE_GUARD_FORMATS]
+                cant("language", f, (FIX_CANT["language_guard_off"] if off else FIX_CANT["language"])
+                     + f" ({lang_f[fid][1][0]})")
+        if "hdr" in want and fid in hdr_f:
+            probs = hdr_f[fid][1]
+            now_h = sum(pscore.get(x) or 0 for x in names if x in HDR_LANE_FORMATS)
+            best_h = sum(max(0, pscore.get(x) or 0) for x in HDR_LANE_GOOD)
+            if profile_max_res(prof) < 2160:
+                cant("hdr", f, FIX_CANT["hdr_profile"])
+            elif noup:
+                cant("hdr", f, FIX_CANT["upgrades_off"])
+            elif best_h - now_h < min_up:
+                cant("hdr", f, FIX_CANT["hdr_score"])
+            elif not cf_room:
+                cant("hdr", f, FIX_CANT["cf_cutoff"])
+            else:
+                cand["hdr"][sn].append((f, f"{probs[0]}; its profile scores a clean HDR release {best_h:+}, this "
+                                           f"file's HDR formats {now_h:+}", best_h - now_h))
+        if "badfile" in want and fid in bad_f:
+            probs = bad_f[fid][1]
+            room = f.get("qualityCutoffNotMet") is True or (isinstance(sc, int) and b is not None and
+                                                            b - sc >= min_up and cf_room)
+            if noup:
+                cant("badfile", f, FIX_CANT["upgrades_off"])
+            elif not room:
+                cant("badfile", f, FIX_CANT["badfile"] + f" ({probs[0]})")
+            else:
+                cand["badfile"][sn].append((f, probs[0], (b - sc) if isinstance(sc, int) and b is not None else 0))
+    # Sonarr: the episodes behind each file, monitored ones only (a search for an unmonitored one is the owner's)
+    eps_of = {}
+    if app == "sonarr" and any(cand[L] for L in FIX_LANES):
+        for e in cli.get(f"/episode?seriesId={it['id']}") or []:
+            if isinstance(e, dict) and e.get("episodeFileId") and e.get("monitored") is not False and \
+                    _plain_int(e.get("id")):
+                eps_of.setdefault(e["episodeFileId"], []).append(e)
+    for lane in FIX_LANES:
+        for sn, got in sorted(cand[lane].items(), key=lambda kv: str(kv[0])):
+            row = {"instance": n, "app": app, "id": it["id"], "title": title, "year": it.get("year"), "season": sn,
+                   "gbh": 0, "lane": lane, "gain": max(g for _, _, g in got), "score": min(
+                       (f.get("customFormatScore") for f, _, _ in got if isinstance(f.get("customFormatScore"), int)),
+                       default=None),
+                   "path": got[0][0].get("path"), "files": sorted(f.get("id") for f, _, _ in got),
+                   "reason": got[0][1] + (f" (+{len(got) - 1} more file(s))" if len(got) > 1 else "")}
+            if app == "radarr":
+                row.update(tmdb=it.get("tmdbId"), last_search=it.get("lastSearchTime"))
+            else:
+                es = [e for f, _, _ in got for e in eps_of.get(f.get("id")) or []]
+                if not es:
+                    note(f"season {sn}: its {lane} files' episodes aren't monitored")
+                    continue
+                row.update(tvdb=it.get("tvdbId"), tmdb=it.get("tmdbId"), episodes=sorted({e["id"] for e in es}),
+                           last_search=min((e.get("lastSearchTime") or "") for e in es) or None)
+                row["reason"] += f" ({len(row['episodes'])} episode(s))"
+            if tag_skip(it.get("tags"), tsets, lane):
+                note(tag_skip(it.get("tags"), tsets, lane))
+                continue
+            if lane == "badfile":
+                row["release"] = [release_mark(f) for f, _, _ in got][:20]
+            rows.append(row)
+    # the bad-file lane's memory: a grab brought the same release back -> rest, listed for Replace file…
+    for k, iid in mem.items():
+        if iid != it["id"]:
+            continue
+        m = meta.get(k)
+        sn_ = k.split(":", 2)[2]
+        here = [f for f in files if app == "radarr" or str(f.get("seasonNumber")) == sn_]
+        old = {x.get("file") for x in m.get("bad") or [] if isinstance(x, dict)}
+        back = [f for f in here if f.get("id") not in old and any(same_release(f, x) for x in m["bad"])]
+        if back and not m.get("manual"):
+            m["next"] = max(m.get("next") or 0, now_ts + FIX_REST_DAYS * 86400)
+            m["fix_rest"] = "the same release came back"
+            m["bad"] = [release_mark(f) for f in back][:20]   # the files now there: the same check next time
+    for k, m in meta.items():
+        if not (isinstance(m, dict) and m.get("lane") == "badfile" and m.get("fix_rest") and
+                (m.get("next") or 0) > now_ts and k.startswith(f"{n}:{it['id']}:")):
+            continue
+        sn_ = k.split(":", 2)[2]
+        listed.append(dict(base_l, lane="badfile", season=int(sn_) if sn_.isdigit() else "", file="",
+                           file_id=None, rested=True, until=m["next"],
+                           reason=FIX_REST_WORDS.format(why=m["fix_rest"])))
+    return rows, listed
+
+
+def rank_lane(rows, lane):
+    """x264: lowest bitrate first (as before). cf_score: biggest tier gain, then most GB/h. missing/cutoff: the one
+    searched longest ago first."""
+    if lane == "x264":
+        return sorted(rows, key=lambda r: r["gbh"])
+    if lane == "cf_score":
+        return sorted(rows, key=lambda r: (-(r.get("gain") or 0), -(r.get("gbh") or 0), r.get("last_search") or ""))
+    if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
+        return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
+    return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
+
+
+def target_key(r):
+    return f"{r['instance']}:{r['id']}:{r['season']}"
+
+
+# ---------------------------------------------------------------- Tautulli watch order (priority only)
+TAUTULLI_KEYS = {"url", "api_key_env", "days", "recent_days", "timeout"}
+WATCH_TTL = 6 * 3600
+
+
+WATCH_KEY_VERSION = 2     # bumped when _watch_key changes: older caches are read again from Tautulli
+_SHOW_YEAR = re.compile(r"\s*\(\d{4}\)\s*$")     # the year Sonarr adds to a series title that Plex may not have
+
+
+def _watch_key(kind, title, year=None):
+    """hashed, so the cache file holds no titles: watch history is the household's and never leaves this machine"""
+    # letters and digits of any script: a Korean or Japanese title is its own key, not one shared empty key
+    t = "".join(ch for ch in re.sub(r"^the\s+", "", str(title or "").lower()) if ch.isalnum())
+    if not t:
+        return None
+    return hashlib.sha1(f"{kind}|{t}|{year or ''}".encode()).hexdigest()[:16]
+
+
+def _tautulli_rows(conf, days, now_ts, extra=None):
+    """yields get_history pages (lists of rows) from the last `days`. The key comes only from the environment, is
+    added to the redaction list and is never in an error message."""
+    key = os.environ.get(conf["api_key_env"]) or ""
+    if not key:
+        raise RuntimeError(f"environment variable {conf['api_key_env']} (the Tautulli API key) is not set")
+    add_secret(key)
+    after = utc_from_ts(now_ts - float(days) * 86400).strftime("%Y-%m-%d")
+    start = 0
+    while True:
+        # Tautulli takes its key only as a query parameter; this request goes to your own server and is never logged
+        q = urllib.parse.urlencode(dict({"apikey": key, "cmd": "get_history", "length": 1000, "start": start,
+                                         "after": after, "order_column": "date", "order_dir": "desc"}, **(extra or {})))
+        try:
+            # the key is in the query: a redirect to another host, or https -> http, is refused
+            with _SIDE_OPENER.open(conf["url"].rstrip("/") + "/api/v2?" + q, timeout=conf.get("timeout") or 60) as r:
+                body = json.loads(r.read() or b"{}")
+            resp = (body.get("response") if isinstance(body, dict) else None) or {}
+            resp = resp if isinstance(resp, dict) else {}
+            if resp.get("result") != "success":         # a wrong key answers 200 with result "error": not "no history"
+                raise RuntimeError("Tautulli: " + redact(str(resp.get("message") or "no answer"))
+                                   .replace(key, "[redacted]")[:200])
+            data = resp.get("data") if isinstance(resp.get("data"), dict) else {}
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Tautulli: HTTP {e.code}") from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise RuntimeError("Tautulli: " + redact(str(e)).replace(key, "[redacted]")) from None
+        rows = data.get("data") or []
+        yield rows
+        start += len(rows)
+        if not rows or len(rows) < 1000 or start >= (data.get("recordsFiltered") or 0):
+            return
+
+
+def _history_key(h):
+    """the hashed watch key of one get_history row (None for music and other media)"""
+    if h.get("media_type") == "movie":
+        return _watch_key("movie", h.get("title"), h.get("year"))
+    if h.get("media_type") == "episode":
+        return _watch_key("show", h.get("grandparent_title"))
+    return None
+
+
+def tautulli_history(conf, now_ts=None):
+    """{watch key: last watched (epoch)} for movies (title+year) and shows (series title) over the last `days`"""
+    now_ts = now_ts or time.time()
+    out = {}
+    for rows in _tautulli_rows(conf, conf.get("days", 365), now_ts):
+        for h in rows:
+            ts = h.get("date") or h.get("stopped") or 0
+            k = _history_key(h)
+            if k is None:
+                continue
+            out[k] = max(out.get(k, 0), int(ts or 0))
+    return out
+
+
+def watch_data(model, now_ts=None):
+    """the sweep's watch map {watch key: last played}: Tautulli's (cached 6 h) merged with each Jellyfin/Emby's own
+    play data (ms_watch_stats_cached, same hashed keys), the latest play winning. None when no source is configured
+    or none could be read. Only the order of a lane changes, so a source that can't be read is left out with a note."""
+    now_ts = now_ts or time.time()
+    parts = []
+    conf = model.c.get("tautulli")
+    if conf:
+        t = _tautulli_watch_last(model, conf, now_ts)
+        if t is not None:
+            parts.append(t)
+    for kind in ms_watch_sources(model):
+        try:
+            st = ms_watch_stats_cached(model, kind, WATCH_MS_DAYS, now_ts)
+        except (RuntimeError, Abort, OSError, ValueError) as e:
+            print(f"  watch order: {MS_LABEL.get(kind, kind)} not read ({redact(str(e))[:100]}); left out")
+            continue
+        parts.append({k: int(v.get("last") or 0) for k, v in st.items() if isinstance(v, dict) and v.get("last")})
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return parts[0]
+    out = {}
+    for p in parts:
+        for k, v in p.items():
+            out[k] = max(out.get(k, 0), int(v or 0))
+    return out
+
+
+WATCH_MS_DAYS = 365          # how far back the sweep's watch order reads Jellyfin/Emby plays (Tautulli: its "days")
+
+
+def _tautulli_watch_last(model, conf, now_ts):
+    p = state_path(model, "tautulli-watch.json")
+    try:
+        with open(p) as fh:
+            cache = json.load(fh)
+        if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
+                isinstance(cache.get("at"), (int, float)) and \
+                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("last"), dict):
+            return cache["last"]
+    except (OSError, ValueError):
+        pass
+    try:
+        last = tautulli_history(conf, now_ts)
+    except RuntimeError as e:
+        print(f"  watch order: Tautulli not read ({e}); lanes keep their own order")
+        return None
+    write_json_atomic(p, {"at": now_ts, "kv": WATCH_KEY_VERSION, "last": last})
+    return last
+
+
+def watch_order(rows, watch, recent_days=90, now_ts=None):
+    """stable: recently watched titles first, then ones watched longer ago, then never watched (in Tautulli's
+    window). Within each group the lane's own ranking stays."""
+    if not watch:
+        return rows
+    now_ts = now_ts or time.time()
+
+    def bucket(r):
+        kind = "movie" if r.get("app") == "radarr" else "show"
+        last = watch.get(_watch_key(kind, r.get("title"), r.get("year") if kind == "movie" else None))
+        if last is None and kind == "show" and _SHOW_YEAR.search(r.get("title") or ""):
+            last = watch.get(_watch_key(kind, _SHOW_YEAR.sub("", r["title"])))
+        if last is None and kind == "movie" and r.get("year"):
+            last = max([watch.get(_watch_key(kind, r.get("title"), int(r["year"]) + d)) or 0 for d in (-1, 1)]) or None
+        if last is None:
+            r["watch"] = "not watched"
+            return 2
+        days = (now_ts - last) / 86400
+        r["watch"] = f"watched {days:.0f} d ago"
+        return 0 if days <= recent_days else 1
+    return sorted(rows, key=bucket)
+
+
+# ---------------------------------------------------------------- snooze, recent grabs
+def read_owner_state(path, what, lenient=False):
+    """a state file that holds the owner's own choices (Leaving Soon's Keep holds, the page's snoozes) -> its JSON
+    object, or None when the file isn't there yet. A file that is there but can't be read, or isn't a JSON object,
+    is never taken as empty: an empty state written back over it would lose those choices for good. So a run that
+    would use it stops here (lenient: a read-only report gets None and says nothing)."""
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            return d
+        err = f"not a JSON object ({type(d).__name__})"
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        err = str(e)[:160]
+    if lenient:
+        return None
+    die(f"{path} ({what}) is there but can't be read: {err}. Nothing that uses it runs until it is fixed: restore it "
+        "from a backup, or move it aside to start fresh (what it held is then lost).")
+
+
+def load_meta(model, lenient=False):
+    """sweep-meta.json: {key: {lane, last, streak, next, pending}}, plus _data_sha. A tier-data change wakes every
+    snoozed title (a group may now count). An unreadable file stops the sweep and a Snooze (read_owner_state): taken
+    as empty, the sweep would search every title the owner snoozed and then write over the snoozes."""
+    m = read_owner_state(state_path(model, "sweep-meta.json"), "the upgrade search's snoozes", lenient) or {}
+    now_ts = time.time()
+    for v in m.values():          # the owner's snooze has passed: the title is the sweep's again, backoff included
+        if isinstance(v, dict) and v.get("manual") and (v.get("next") or 0) <= now_ts:
+            v.pop("manual", None)
+            v.update(streak=0, next=0)
+    sha = model.tool_info().get("data_sha")
+    if m.get("_data_sha") != sha:
+        for k, v in m.items():
+            # the owner's own snooze stays (the page's Snooze), and so does a bad file's rest (fix_rest): new rank
+            # data doesn't mend a broken file
+            if isinstance(v, dict) and not v.get("manual") and not v.get("fix_rest") and not v.get("loop_rest"):
+                v.update(streak=0, next=0)
+        m["_data_sha"] = sha
+    return m
+
+
+def save_meta(model, meta):
+    write_json_atomic(state_path(model, "sweep-meta.json"), meta)
+
+
+def lane_count_today(meta, lane, when=None):
+    t = (when or time.time()) - 86400
+    return sum(1 for k, v in meta.items() if isinstance(v, dict) and v.get("lane") == lane and (v.get("last") or 0) >= t)
+
+
+def recent_grabs(clients, days, failed=None):
+    """{(instance, id, season)} grabbed in the last `days` (season "" for movies). failed: a set that gets each
+    instance whose history could not be read"""
+    out = set()
+    if not days:
+        return out
+    since = utc_from_ts(time.time() - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for n, (cli, app, ver) in clients.items():
+        try:
+            recs = history_since(cli, since, ["grabbed"], "&includeEpisode=true" if app == "sonarr" else "")
+        except Exception:
+            if failed is not None:
+                failed.add(n)
+            continue
+        for r in recs:
+            if app == "radarr" and r.get("movieId"):
+                out.add((n, r["movieId"], ""))
+            elif app == "sonarr" and r.get("seriesId") is not None:
+                out.add((n, r["seriesId"], (r.get("episode") or {}).get("seasonNumber")))
+    return out
+
+
+def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
+    """a search whose command ran over an hour ago: a grab since (or the title queued) clears the streak; none adds
+    one, and after `snooze_after` empty searches the title sleeps snooze_days, doubling, up to snooze_max_days"""
+    now_ts = now_ts or time.time()
+    pend = {k: v for k, v in meta.items() if isinstance(v, dict) and v.get("pending") and now_ts - v["pending"] > 3600}
+    if not pend:
+        return 0
+    failed = set()
+    if grabbed is None:
+        since = min(v["pending"] for v in pend.values())
+        grabbed = set()
+        days = max(1, (now_ts - since) / 86400 + 0.1)
+        grabbed |= recent_grabs(clients, days, failed)
+        grabbed |= queued_targets(clients, failed)
+    for k, v in list(pend.items()):
+        inst, i, s = k.split(":", 2)
+        if inst in failed:          # its history or queue wasn't read: settle next time, never snooze on an error
+            pend.pop(k)
+            continue
+        hit = any(g[0] == inst and str(g[1]) == i and (s == "" or str(g[2]) == s) for g in grabbed)
+        if v.get("manual"):          # snoozed on the page: the owner's date stands until they Unsnooze it
+            v["pending"] = None
+            continue
+        if not hit and (v.get("hot_until") or 0) > now_ts:
+            v["pending"] = None      # just released: not on the indexers yet is no reason to snooze it
+            continue
+        if hit:
+            v.update(streak=0, next=0)
+            v.pop("fix_rest", None)
+        else:
+            bump_streak(v, sw, now_ts)
+        v["pending"] = None
+    return len(pend)
+
+
+def bump_streak(m, sw, t):
+    """one more empty search for a target: after snooze_after of them it sleeps snooze_days, doubling, up to
+    snooze_max_days. The bad-file lane is stricter: after BADFILE_EMPTY_MAX it rests FIX_REST_DAYS and the search
+    report lists it for Replace file… (fix_rest)"""
+    m["streak"] = (m.get("streak") or 0) + 1
+    if m.get("lane") == "badfile" and m["streak"] >= BADFILE_EMPTY_MAX:
+        m["next"] = t + FIX_REST_DAYS * 86400
+        m["fix_rest"] = f"{m['streak']} empty searches"
+        return
+    after = sw.get("snooze_after", 3)
+    if m["streak"] >= after:
+        m["next"] = t + min(sw.get("snooze_max_days", 90), sw.get("snooze_days", 7) * 2 ** (m["streak"] - after)) * 86400
+
+
+QUIET_HOURS_RX = re.compile(r"^\s*([01]?\d|2[0-3]):([0-5]\d)\s*-\s*([01]?\d|2[0-3]):([0-5]\d)\s*\Z")
+
+
+def in_quiet_hours(spec, when=None):
+    """"23:00-07:00" -> True inside the window, in this process's local time (the container's TZ: with none set
+    that is UTC, and the window is read as UTC hours; the status page says so next to the field)"""
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*\Z", str(spec or ""))
+    if not m:
+        return False
+    a, b = int(m.group(1)) * 60 + int(m.group(2)), int(m.group(3)) * 60 + int(m.group(4))
+    t = when or datetime.datetime.now()
+    x = t.hour * 60 + t.minute
+    return (a <= x < b) if a <= b else (x >= a or x < b)
+
+
+# ---------------------------------------------------------------- indexer budget from Prowlarr
+def _url_port(url):
+    try:
+        u = urllib.parse.urlparse(url or "")
+        return u, (u.port or (443 if u.scheme == "https" else 80 if u.scheme == "http" else None))
+    except ValueError:
+        return None, None
+
+
+def prowlarr_ids_used(pcli, clients):
+    """the Prowlarr indexer ids the arrs being swept can search: each arr's indexers with automatic search on that
+    Prowlarr synced (named "<name> (Prowlarr)", or on Prowlarr's port), mapped by the id at the end of their base
+    URL. -> (set of ids, "") or (None, why) when it can't be told, and then every Prowlarr indexer counts (fail
+    closed): an arr's indexer list not read, a Prowlarr indexer whose id isn't in its URL, or none found at all."""
+    if not clients:
+        return None, "no arr to match against"
+    port, used = _url_port(getattr(pcli, "base", ""))[1], set()
+    for n, (cli, app, ver) in clients.items():
+        try:
+            ixs = cli.get("/indexer")
+        except Exception as e:
+            return None, f"{n}'s indexers not read ({str(e)[:60]})"
+        if not isinstance(ixs, list):
+            return None, f"{n}'s indexers not read"
+        for ix in ixs:
+            if not isinstance(ix, dict) or not ix.get("enableAutomaticSearch"):
+                continue
+            f = {x.get("name"): x.get("value") for x in ix.get("fields") or [] if isinstance(x, dict)}
+            u, uport = _url_port(str(f.get("baseUrl") or ""))
+            if not (str(ix.get("name") or "").endswith("(Prowlarr)") or (port and uport == port)):
+                continue                        # not a Prowlarr indexer: it doesn't spend Prowlarr's limits
+            m = re.search(r"/(\d+)/?\Z", (u.path if u else "") or "")
+            if not m:
+                return None, f"{n}: Prowlarr indexer {str(ix.get('name'))[:60]} has no id in its URL"
+            used.add(int(m.group(1)))
+    if not used:
+        return None, "no arr indexer found that Prowlarr synced"
+    return used, ""
+
+
+def prowlarr_budget(pcli, stop_share=0.8, now_ts=None, used_ids=None):
+    """-> {"indexers": [{name, limit, unit, used, share, failed_share, counts}], "wait": reason or None}. Fails
+    closed. used_ids: the Prowlarr indexer ids the swept arrs search (prowlarr_ids_used); only those can hold the
+    sweep. None: every enabled indexer counts. Both the query limit and the grab limit are checked."""
+    now_ts = now_ts or time.time()
+    out = {"indexers": [], "wait": None, "stop_share": stop_share}
+    try:
+        ixs = [i for i in pcli.get("/indexer") or [] if i.get("enable")]
+        day = pcli.get("/indexerstats?startDate=" + utc_from_ts(now_ts - 86400).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")) or {}
+        hour = None
+    except Exception as e:
+        out["wait"] = f"Prowlarr indexer stats not read ({str(e)[:80]})"
+        return out
+    st = {s.get("indexerId"): s for s in day.get("indexers") or []}
+    for ix in ixs:
+        f = {x.get("name"): x.get("value") for x in ix.get("fields") or []
+             if str(x.get("name", "")).startswith("baseSettings.")}
+        lim, unit = f.get("baseSettings.queryLimit"), f.get("baseSettings.limitsUnit") or 0
+        s = st.get(ix["id"]) or {}
+        if unit == 1 and lim:
+            if hour is None:
+                try:
+                    hour = {x.get("indexerId"): x for x in (pcli.get("/indexerstats?startDate=" + utc_from_ts(
+                            now_ts - 3600).strftime("%Y-%m-%dT%H:%M:%SZ")) or {}).get("indexers") or []}
+                except Exception as e:
+                    out["wait"] = f"Prowlarr hourly stats not read ({str(e)[:80]})"
+                    return out
+            s = hour.get(ix["id"]) or {}
+        used = (s.get("numberOfQueries") or 0) + (s.get("numberOfRssQueries") or 0)
+        q = (s.get("numberOfQueries") or 0) or 1
+        row = {"name": ix.get("name"), "limit": lim, "unit": "hour" if unit == 1 else "day", "used": used,
+               "share": round(used / lim, 2) if lim else None,
+               "failed_share": round((s.get("numberOfFailedQueries") or 0) / q, 2),
+               "counts": used_ids is None or ix.get("id") in used_ids,
+               # for the page: searches sent (a failure share of nothing is "-") and grabs, limit or not
+               "queries": s.get("numberOfQueries") or 0, "grabs": s.get("numberOfGrabs") or 0}
+        glim = f.get("baseSettings.grabLimit")
+        if isinstance(glim, int) and not isinstance(glim, bool) and glim > 0:
+            grabs = s.get("numberOfGrabs") or 0
+            row.update(grab_limit=glim, grabs=grabs, grab_share=round(grabs / glim, 2))
+        out["indexers"].append(row)
+    full = []
+    for r in out["indexers"]:
+        if not r["counts"]:
+            continue
+        if r["limit"] and r["share"] >= stop_share:
+            full.append((r["share"], f"{r['name']} has used {r['used']} of its {r['limit']} queries per {r['unit']}"))
+        if r.get("grab_limit") and r["grab_share"] >= stop_share:
+            full.append((r["grab_share"], f"{r['name']} has used {r['grabs']} of its {r['grab_limit']} grabs per "
+                                          f"{r['unit']}"))
+    if full:
+        out["wait"] = max(full, key=lambda x: x[0])[1]
+    return out
+
+
+def budget_guard(model, sw, clients=None):
+    """None, or why the batch waits on Prowlarr's limits. Off with sweep.prowlarr_budget false or no Prowlarr."""
+    if sw.get("prowlarr_budget") is False:
+        return None
+    if not hasattr(model, "_pcli"):
+        # only "no Prowlarr at all" turns the guard off. A failed discovery, or a configured Prowlarr whose key is
+        # missing, waits, and is tried again next batch (it was cached as "no Prowlarr" for the whole sweep)
+        static = (model.c.get("connection") or {}).get("method") == "static"
+        try:   # static: Prowlarr comes only from the prowlarr block, so nothing needs discovering
+            pcli, why = prowlarr_client(model, {} if static else discover(model))
+        except (Abort, Exception) as e:
+            return f"Prowlarr not found to read its limits ({str(e)[:80]}); tried again next batch"
+        if pcli is None and (model.c.get("prowlarr") or {}).get("url"):
+            return f"Prowlarr's limits not read: {why}"
+        model._pcli = pcli
+    if not isinstance(model._pcli, Client):
+        return None
+    used = prowlarr_ids_used(model._pcli, clients)[0] if clients else None
+    return prowlarr_budget(model._pcli, sw.get("budget_stop_share", 0.8), used_ids=used)["wait"]
+
+
+# ---------------------------------------------------------------- Cloudflare cookie cache (cfcache.py; reads /stats)
+# Optional. With "cloudflare": {"proxy": true} the container runs cfcache.py, a cookie cache in front of a
+# FlareSolverr-compatible solver (Byparr or FlareSolverr) that Prowlarr's FlareSolverr indexer proxy points at. It
+# backs a site off for 10 min (doubling, up to its max) after repeated solve failures. A sweep that keeps searching
+# then only collects cooldown rejections from those indexers, and more solves hurt the IP's standing with Cloudflare,
+# so the sweep waits while any site is backing off. This tool only reads its /stats: never /v1 or /cache/clear.
+def cloudflare_conf(model):
+    """the cloudflare block with defaults, or None when there is nothing to read: url (a cache elsewhere, e.g. a
+    separate cache container) or proxy true (this container's own, on 127.0.0.1:port)"""
+    bc = model.c.get("cloudflare") or {}
+    url = bc.get("url") or (f"http://127.0.0.1:{int(bc.get('port') or 8191)}" if bc.get("proxy") else None)
+    if not url:
+        return None
+    return {"url": str(url).rstrip("/"), "timeout": bc.get("timeout") or 10,
+            "fail_closed": bc.get("fail_closed", True) is not False}
+
+
+def cloudflare_stats(url, timeout=10):
+    """GET <url>/stats -> the parsed snapshot. Raises on anything that is not the Cloudflare cache's stats shape."""
+    req = urllib.request.Request(url.rstrip("/") + "/stats", headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read(2_000_000)
+    st = json.loads(raw)
+    if not isinstance(st, dict) or not isinstance(st.get("counters"), dict) or not isinstance(st.get("hosts"), dict):
+        raise ValueError("not Cloudflare cache /stats (no counters/hosts)")
+    return st
+
+
+def cloudflare_summary(st):
+    """the Cloudflare cache's /stats -> hit rate, the sites backing off or bypassing the cache, and its error counters"""
+    c = {k: v for k, v in st["counters"].items() if isinstance(v, (int, float))}
+    backoff, bypass, failing = [], [], []
+    for host, h in sorted(st["hosts"].items()):
+        if not isinstance(h, dict):
+            continue
+        if isinstance(h.get("cooldown_minutes_left"), (int, float)) and h["cooldown_minutes_left"] > 0:
+            backoff.append({"host": host, "minutes_left": h["cooldown_minutes_left"]})
+        if isinstance(h.get("cache_bypassed_hours_left"), (int, float)) and h["cache_bypassed_hours_left"] > 0:
+            bypass.append({"host": host, "hours_left": h["cache_bypassed_hours_left"]})
+        if isinstance(h.get("consecutive_failures"), int) and h["consecutive_failures"] > 0:
+            failing.append({"host": host, "failures": h["consecutive_failures"]})
+    hr = st.get("cache_hit_rate")
+    return {"version": st.get("version"), "uptime_minutes": st.get("uptime_minutes"),
+            "hit_rate": hr if isinstance(hr, (int, float)) else None, "hosts": len(st["hosts"]),
+            "counters": {k: c.get(k, 0) for k in ("requests", "cache_hits", "solves", "solve_failures", "coalesced",
+                                                  "cooldown_rejections", "solver_unreachable", "fresh_rejects")},
+            "backoff": backoff, "bypassed": bypass, "failing": failing}
+
+
+def cloudflare_findings(s):
+    """fleet findings from cloudflare_summary: never danger (solver trouble costs searches, not files)"""
+    F = []
+    for b in s["backoff"]:
+        F.append(finding("warn", "cloudflare-backoff", f"{b['host']} is backing off for {b['minutes_left']:g} more min "
+                         "after repeated Cloudflare solve failures; the sweep waits", "Wait; if it keeps coming back, "
+                         "test the indexer in Prowlarr"))
+    for b in s["bypassed"]:
+        F.append(finding("info", "cloudflare-bypass", f"{b['host']}: Cloudflare rejects replayed cookies, so every request "
+                         f"is solved fresh for {b['hours_left']:g} h more"))
+    c = s["counters"]
+    if c["solver_unreachable"]:
+        F.append(finding("warn", "cloudflare-unreachable", f"the Cloudflare cache could not reach the solver {c['solver_unreachable']} "
+                         "time(s) since it started", "Check the solver container (Byparr or FlareSolverr) and "
+                         "cloudflare.solver_url"))
+    if c["solve_failures"]:
+        F.append(finding("info", "cloudflare-solve-failures", f"{c['solve_failures']} of {c['solves']} solve(s) failed "
+                         "since the cache started"))
+    return F
+
+
+def cloudflare_check(model, sw):
+    """{guard: "cloudflare", state, detail, summary} or None with no cloudflare block. state "wait" while a site backs
+    off, and (fail_closed, the default) when /stats can't be read; sweep.cloudflare_guard false makes it "n/a"."""
+    bc = cloudflare_conf(model)
+    if bc is None:
+        return None
+    if sw.get("cloudflare_guard") is False:
+        return {"guard": "cloudflare", "state": "n/a", "detail": "sweep.cloudflare_guard is false", "summary": None}
+    try:
+        s = cloudflare_summary(cloudflare_stats(bc["url"], bc["timeout"]))
+    except Exception as e:
+        why = f"cannot read the Cloudflare cache's stats at {bc['url']} ({str(e)[:80]})"
+        return {"guard": "cloudflare", "state": "wait" if bc["fail_closed"] else "ok",
+                "detail": why if bc["fail_closed"] else why + "; cloudflare.fail_closed is false, so the sweep goes on",
+                "summary": None}
+    if s["backoff"]:
+        b = max(s["backoff"], key=lambda x: x["minutes_left"])
+        more = f" and {len(s['backoff']) - 1} more site(s)" if len(s["backoff"]) > 1 else ""
+        return {"guard": "cloudflare", "state": "wait", "summary": s,
+                "detail": f"the Cloudflare cache is backing off {b['host']}{more} ({b['minutes_left']:g} min left)"}
+    hr = "n/a" if s["hit_rate"] is None else f"{s['hit_rate'] * 100:.0f}%"
+    return {"guard": "cloudflare", "state": "ok", "summary": s, "detail": f"no site backing off; cookie hit rate {hr}"}
+
+
+def cloudflare_guard(model, sw):
+    """None, or why the batch waits on Cloudflare backoffs. Off with no cloudflare block or sweep.cloudflare_guard
+    false."""
+    g = cloudflare_check(model, sw)
+    return g["detail"] if g and g["state"] == "wait" else None
+
+
+# ---------------------------------------------------------------- near misses
+def note_near_misses(store, key, rels, model, rank_min):
+    """keep the best releases at or above the minimum rank that the arr rejected, and why"""
+    near = []
+    for x in rels:
+        if x.get("approved") is True or release_rank(model, x.get("title") or "") < rank_min:
+            continue
+        near.append({"title": x.get("title"), "score": x.get("customFormatScore"),
+                     "rejections": [str(r)[:120] for r in x.get("rejections") or []][:4]})
+    near.sort(key=lambda x: -(x["score"] or 0))
+    if near:
+        c = collections.Counter(r for x in near for r in x["rejections"])
+        store[key] = {"at": now().isoformat(timespec="seconds"), "top": near[:5], "reasons": c.most_common(8)}
+    return near
+
+
+def search_min_tier(model, cli, app, r, min_tier, near=None):
+    """interactive search (read-only) and grab the best approved release only if it reaches min_tier"""
+    rank_min = model.d["x265_tiers"][min_tier]["rank"]
+    q = f"/release?movieId={r['id']}" if app == "radarr" else f"/release?seriesId={r['id']}&seasonNumber={r['season']}"
+    allr = cli.get(q) or []
+    if near is not None:
+        note_near_misses(near, target_key(r), allr, model, rank_min)
+    # "approved", not "not rejected": a release with only temporary rejections (delay profile, pending, queue full)
+    # has rejected=false and approved=false, and grabbing it by hand overrides what the arr is waiting for
+    rels = [x for x in allr if x.get("approved") is True]
+    # ties: the arr's own order (releaseWeight is the position in its prioritized list; lower is preferred)
+    rels.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
+    for x in rels:
+        if release_rank(model, x.get("title") or "") >= rank_min:
+            cli.post("/release", {"guid": x["guid"], "indexerId": x["indexerId"]})
+            return x.get("title")
+    return None
+
+
+def probe_target(model, cli, app, r, near):
+    """GET /release (an interactive search: indexer load, no grab): the best approved release and whether it beats
+    the current file"""
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
+    q = f"/release?movieId={r['id']}" if app == "radarr" else f"/release?seriesId={r['id']}&seasonNumber={r['season']}"
+    allr = cli.get(q) or []
+    note_near_misses(near, target_key(r), allr, model, 0)
+    ok = sorted((x for x in allr if x.get("approved") is True),
+                key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
+    if not ok:
+        return {"found": len(allr), "approved": 0, "best": None, "beats": False}
+    b = ok[0]
+    rk = release_rank(model, b.get("title") or "")
+    tier = next((k for k, t in model.d["x265_tiers"].items() if t["rank"] == rk), None) if rk > 0 else None
+    cur = r.get("score")
+    beats = r["lane"] == "missing" or cur is None or (b.get("customFormatScore") or 0) > cur
+    return {"found": len(allr), "approved": len(ok), "best": b.get("title"), "score": b.get("customFormatScore"),
+            "tier": tier, "beats": beats}
+
+
+def load_sweep_state(path, dry_run=False):
+    """{"instance:id:season": unix time searched}. An older state format was a list: a list of keys is converted
+    (dated by the file's time), any other list is moved aside and the sweep starts fresh (a dry run only reads: it
+    moves nothing). A file that can't be read, or a shape no version wrote, stops the sweep: it holds the day's
+    search count and what was searched recently, and starting from nothing would search everything again past
+    max_searches_per_day."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path) as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as e:
+        die(f"{path} can't be read ({e}): the sweep can't tell what it searched today, so it searches nothing. "
+            "Fix its permissions, or move it aside to start the upgrade search afresh.")
+    if isinstance(raw, dict) and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                     for v in raw.values()):
+        return raw
+    if isinstance(raw, list) and raw and all(isinstance(x, str) and x.count(":") == 2 for x in raw):
+        t = os.path.getmtime(path)
+        print(f"  note: converted {len(raw)} entries of the old sweep state ({path})")
+        return {x: t for x in raw}
+    if not isinstance(raw, list):
+        die(f"{path} is not in a shape this version wrote ({type(raw).__name__}): the sweep searches nothing. "
+            "Move it aside to start the upgrade search afresh.")
+    if dry_run:
+        print(f"  note: {path} is in an older format (a list); a sweep with --apply moves it aside")
+        return {}
+    aside = path[:-5] + f".old-{now():%Y%m%d-%H%M%S}.json"
+    os.replace(path, aside)
+    print(f"  note: {path} was in an older format ({type(raw).__name__}); moved to {aside}, starting fresh")
+    return {}
+
+
+def proc_start(pid):
+    """the process's start time in clock ticks (Linux), so a lock left by a stopped container is not mistaken for a
+    live sweep when a new process gets the same pid; None where /proc is missing"""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def lock_alive(held):
+    """held: [pid] or [pid, start] from sweep.lock. Fails toward "alive": a process of another user (EPERM) is
+    alive, and a start time missing on either side (no /proc now, or none recorded) can't prove a reused pid."""
+    try:
+        os.kill(int(held[0]), 0)
+    except PermissionError:
+        pass                                    # it exists; we may not signal it
+    except (OSError, ValueError, OverflowError):
+        return False
+    if len(held) < 2 or not str(held[1] or "").strip() or str(held[1]).strip() == "None":
+        return True
+    now_start = proc_start(held[0])
+    return now_start is None or now_start == str(held[1]).strip()
+
+
+def sweep_lock_holder(model):
+    """the pid in sweep.lock when a sweep (or a snooze, probe) holds it, else None; "?" when it is held but the pid
+    can't be read"""
+    return lock_holder(state_path(model, "sweep.lock"))
+
+
+def _flock_path(lock):
+    return lock + ".flock"
+
+
+def lock_holder(lock):
+    """who holds the sweep lock at path `lock` -> pid string, "?" or None. The exclusion is an flock on lock.flock
+    (the kernel drops it when the holder dies, so a crash leaves nothing stale); sweep.lock is only the pid file
+    readers show. A pid file with nobody on the flock still counts while its pid is alive (a run of an older
+    version), and an empty or unreadable one counts for a minute (its writer may be between create and write)."""
+    fl = _flock_path(lock)
+    if os.path.exists(fl):
+        try:
+            import fcntl
+            with open(fl, "a") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except OSError:                         # an exclusive holder: someone holds the lock
+                    try:
+                        with open(lock) as pf:
+                            held = pf.read().split()
+                    except OSError:
+                        held = []
+                    return held[0] if held else "?"
+        except (ImportError, OSError):
+            pass
+    if not os.path.exists(lock):
+        return None
+    try:
+        with open(lock) as fh:
+            held = fh.read().split()
+    except OSError:
+        held = []
+    if not held:
+        try:
+            return "?" if time.time() - os.path.getmtime(lock) < 60 else None
+        except OSError:
+            return None
+    return held[0] if lock_alive(held) else None
+
+
+class SweepLockHandle:
+    def __init__(self, lock, fh):
+        self.lock, self.fh, self.pid = lock, fh, str(os.getpid())
+
+    def release(self):
+        """remove the pid file only when it still names this process, then drop the flock"""
+        if self.fh is None:
+            return
+        try:
+            with open(self.lock) as pf:
+                if pf.read().split()[:1] == [self.pid]:
+                    os.remove(self.lock)
+        except (OSError, IndexError):
+            pass
+        try:
+            self.fh.close()
+        finally:
+            self.fh = None
+
+
+def take_sweep_lock(lock, busy, wait=1.0):
+    """-> a SweepLockHandle (call .release() in a finally). The exclusion is an exclusive flock on lock.flock, taken
+    without blocking (retried for `wait` seconds, as a reader holds a shared lock for a moment); the pid file
+    sweep.lock is then written whole (temp + rename), so a reader never sees it half written. A pid file left by a
+    process that is still alive (an older version, which used the file alone) also stops here with busy(held)."""
+    import fcntl
+    os.makedirs(os.path.dirname(lock) or ".", exist_ok=True)
+    fh = open(_flock_path(lock), "a")
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                fh.close()
+                try:
+                    with open(lock) as pf:
+                        held = pf.read().split()
+                except OSError:
+                    held = []
+                die(busy(held or ["?"]))
+            time.sleep(0.05)
+    try:
+        try:
+            with open(lock) as pf:
+                held = pf.read().split()
+        except OSError:
+            held = []
+        if held and lock_alive(held):                   # a live run that holds the pid file but not the flock
+            die(busy(held))
+        tmp = f"{lock}.tmp{os.getpid()}"
+        with open(tmp, "w") as pf:
+            pf.write(f"{os.getpid()} {proc_start(os.getpid()) or ''}".strip())
+        os.replace(tmp, lock)
+    except BaseException:
+        fh.close()
+        raise
+    return SweepLockHandle(lock, fh)
+
+
+def nap(seconds, stop):
+    """sleep, but wake within 5 s of a stop file (docker stop gives the sweep 60 s, a pause is 15 minutes)"""
+    left = seconds
+    while left > 0 and not os.path.exists(stop):
+        time.sleep(min(5, left))
+        left -= 5
+
+
+def naming_blocked(model, clients, sw):
+    """Sonarr libraries whose upgrade lanes wait for the naming fix (sweep.tv_requires_naming_fix)"""
+    tv_ok = {}
+    for n, (cli, app, ver) in clients.items():
+        if app == "sonarr" and not model.protected(n):
+            cur = _safe_get(cli, "/config/naming", {}) or {}
+            tv_ok[n] = "VideoCodec" in (cur.get("standardEpisodeFormat") or "") and \
+                "Release Group" in (cur.get("standardEpisodeFormat") or "")
+    return {n for n, ok in tv_ok.items() if not ok} if sw.get("tv_requires_naming_fix") else set()
+
+
+def loop_events(chain):
+    """how often a title's import chain (upgrade-report's) went wrong: each import that scored lower than the file
+    it replaced, and each that brought back a copy it had before (A, B, then A again: a swap)"""
+    ev, seen = 0, []
+    for c in chain or []:
+        if not isinstance(c, dict):
+            continue
+        rel = str(c.get("release") or "")
+        key = (_parse_ctx(rel).get("group") or rel).lower() if rel else ""
+        if c.get("change") == "down":
+            ev += 1
+        elif key and key in seen[:-1]:
+            ev += 1
+        if key:
+            seen.append(key)
+    return ev
+
+
+def rest_looping(model, meta, now_ts):
+    """the upgrade search's rest for a looping title (1.0.7): a title the last upgrade report flagged with
+    LOOP_REST_AFTER or more downgrades or swaps sleeps LOOP_REST_DAYS from its last import, through the same
+    sweep-meta.json skip as an empty search (Stop skipping wakes it; the same loop never puts it back to sleep, a new
+    import that goes wrong does). The owner's own Skip stands. Reads upgrades.json; writes nothing itself (the
+    sweep saves meta). -> the keys put to rest"""
+    try:
+        with open(state_path(model, "upgrades.json")) as fh:
+            up = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for n, v in ((up or {}).get("instances") or {}).items() if isinstance(up, dict) else []:
+        for it in (v or {}).get("flagged") or [] if isinstance(v, dict) else []:
+            if not isinstance(it, dict) or not isinstance(it.get("item"), int) or isinstance(it.get("item"), bool):
+                continue
+            chain = it.get("chain") if isinstance(it.get("chain"), list) else []
+            ev = loop_events(chain)
+            if ev < LOOP_REST_AFTER:
+                continue
+            last = max((str(c.get("date") or "") for c in chain if isinstance(c, dict)), default="")
+            t0 = _iso_ts(last)
+            if not t0 or t0 + LOOP_REST_DAYS * 86400 <= now_ts:
+                continue
+            sn = it.get("season")
+            key = f"{n}:{it['item']}:{'' if sn is None else sn}"
+            m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+            if m.get("manual") or m.get("loop_at") == last:
+                continue
+            m["next"] = max(m.get("next") or 0, int(t0 + LOOP_REST_DAYS * 86400))
+            m["loop_rest"] = f"{ev} downgrades or swaps"
+            m["loop_at"] = last
+            meta[key] = m
+            out.append(key)
+    return out
+
+
+def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
+    """why the sweep doesn't search this target now, or "" """
+    k = target_key(r)
+    m = meta.get(k) if isinstance(meta.get(k), dict) else {}
+    if r["instance"] in blocked and r["lane"] != "missing":
+        return "naming fix not applied"         # cutoff unmet and the fix lanes go by the same unknown scores
+    why = series_skip(meta, r, now_ts)          # a whole series skipped on its page wins over its seasons
+    if why:
+        return why
+    if (m.get("next") or 0) > now_ts and m.get("manual"):
+        nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
+        return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
+                f"skipped by you until {nd:%b} {nd.day}")
+    if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
+        nd = datetime.datetime.fromtimestamp(m["next"])
+        return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
+    if (m.get("next") or 0) > now_ts:
+        nd = datetime.datetime.fromtimestamp(m["next"])
+        return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
+    if state.get(k, 0) >= now_ts - sw.get("recheck_days", 30) * 86400:
+        hot = recent_retry_due(r, state.get(k, 0), sw, now_ts)
+        if not hot:
+            return f"searched in the last {sw.get('recheck_days', 30)} days"
+        if hot_retries_today(meta, now_ts) >= recent_retry_conf(sw)["max_per_day"]:
+            return (f"released lately; today's {recent_retry_conf(sw)['max_per_day']} retries "
+                    "(sweep.recent_release_retry.max_per_day) are spent")
+        r["hot"] = hot
+    if recent and (r["instance"], r["id"], r["season"]) in recent:
+        return f"grabbed in the last {sw.get('skip_recent_grab_days', 3)} days"
+    return ""
+
+
+def seerr_approved(model, now_ts=None):
+    """approved, still-open Seerr requests -> {("movie", tmdb), ("tv", tvdb), ("tvtmdb", tmdb)}; None when Seerr isn't
+    configured or can't be read (the order then stays as it is: this only changes order, never what is searched)"""
+    conf = model.c.get("seerr")
+    if not conf:
+        return None
+    try:
+        sc = SideClient("Seerr", conf, header="X-Api-Key")
+        reqs = seerr_requests(sc, conf.get("days") or 60, now_ts)
+    except Exception as e:
+        print(f"  note: Seerr not read ({redact(str(e))[:80]}); requested titles are not moved up")
+        return None
+    out = set()
+    for r in reqs:
+        if r.get("status") != 2:                       # approved only: pending ones wait for the owner
+            continue
+        media = r.get("media") or {}
+        if (r.get("type") or media.get("mediaType")) == "movie":
+            if media.get("tmdbId"):
+                out.add(("movie", media["tmdbId"]))
+        else:
+            if media.get("tvdbId"):
+                out.add(("tv", media["tvdbId"]))
+            if media.get("tmdbId"):
+                out.add(("tvtmdb", media["tmdbId"]))
+    return out
+
+
+def requested_first(rows, req):
+    """stable: rows of approved Seerr requests first, each marked "requested" """
+    if not req:
+        return rows
+
+    def hit(r):
+        if r.get("app") == "radarr":
+            ok = ("movie", r.get("tmdb")) in req
+        else:
+            ok = ("tv", r.get("tvdb")) in req or ("tvtmdb", r.get("tmdb")) in req
+        if ok:
+            r["requested"] = True
+        return 0 if ok else 1
+    return sorted(rows, key=hit)
+
+
+def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
+               file_only=None):
+    """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
+    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile).
+    include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
+    the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
+    can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
+    x264 and cf_score lanes (each such row gets file_only_skip: True), or on Sonarr, a season with only some of its
+    files flagged, searched pack first (r["pack_first"], file_only_apply: one GET /episode per such series, never
+    /release)"""
+    now_ts = now_ts or time.time()
+    lanes = sweep_lanes(sw)
+    rows = sweep_targets(model, clients, sw)
+    for lane in ("cutoff", "missing"):
+        rows += wanted_targets(model, clients, sw, lane)
+    fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
+    if fix_on:                         # off by default: nothing is read for a lane that is off
+        fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
+        rows += fr
+        if listed is not None:
+            listed += fl
+    blocked = naming_blocked(model, clients, sw)
+    if blocked:
+        print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
+    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
+    watch = watch_data(model, now_ts)
+    recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
+    req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
+        else None
+    for lane in LANE_ORDER:
+        off = lanes.get(lane) == 0
+        if off and not (include_off and lane in FIX_LANES):
+            continue
+        out = []
+        ordered = watch_order(rank_lane([r for r in rows if r["lane"] == lane], lane), watch, recent_days, now_ts)
+        if lane == "missing":
+            ordered = requested_first(ordered, req)
+        for r in ordered:
+            k = target_key(r)
+            if k in seen:
+                continue
+            if not off:                # an off lane's rows (the preview's) never hide a later lane's
+                seen.add(k)
+            r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
+                plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if not r["skip"] and file_only:
+                r["skip"] = file_only_apply(file_only, r, (clients.get(r["instance"]) or (None,))[0], ep_cache)
+                r["file_only_skip"] = bool(r["skip"])
+            out.append(r)
+        if lane == "missing":       # a retry in the window after release goes first: its window is short
+            out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
+        plan[lane] = out
+    return plan
+
+
+def interleave(plan):
+    """round-robin over the lanes, eligible targets only"""
+    queues = [[r for r in rs if not r["skip"]] for rs in plan.values()]
+    out = []
+    while any(queues):
+        for q in queues:
+            if q:
+                out.append(q.pop(0))
+    return out
+
+
+def write_sweep_targets(model, plan):
+    path = state_path(model, "sweep-targets.csv")
+    buf = io.StringIO(newline="")
+    w = csv.DictWriter(buf, fieldnames=["instance", "app", "id", "title", "season", "gbh", "lane", "gain", "reason",
+                                        "skip"], extrasaction="ignore")
+    w.writeheader()
+    for rs in plan.values():
+        w.writerows(rs)
+    write_text_atomic(path, buf.getvalue())
+    return path
+
+
+def search_target(model, cli, app, r, near, recheck=None):
+    """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier. A
+    pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
+    recheck: its re-check right before each send (pack_first_recheck when not given)"""
+    if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
+        return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_recheck(model, cli, r)))
+    model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
+    if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
+        g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
+        return (f"grabbed {g}" if g else "nothing at the minimum rank"), g, False
+    if app == "radarr":
+        cli.post("/command", {"name": "MoviesSearch", "movieIds": [r["id"]]})
+    elif r.get("episodes") and len(r["episodes"]) <= 2 and not r.get("season_search"):
+        cli.post("/command", {"name": "EpisodeSearch", "episodeIds": r["episodes"]})
+    else:
+        cli.post("/command", {"name": "SeasonSearch", "seriesId": r["id"], "seasonNumber": r["season"]})
+    return "searched", None, True
+
+
+def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None):
+    print(f"\n  guards now: {why or 'all clear'}")
+    for lane, rs in plan.items():
+        ok = [r for r in rs if not r["skip"]]
+        cap = lanes.get(lane)
+        kind = "a fix lane: " if lane in FIX_LANES else ""
+        capw = "no lane cap" if cap is None else LANE_OFF_WORDS.format(lane=lane) if cap == 0 else f"{cap}/day"
+        print(f"\n  == {lane}: {len(ok)} eligible of {len(rs)} ({capw}); {kind}{LANE_WHY[lane]}")
+        for r in rs[:show]:
+            s = f" [{r['skip']}]" if r["skip"] else ""
+            extra = f" {r['gbh']:.1f} GB/h" if lane == "x264" else f" gain {r['gain']}" if r.get("gain") else ""
+            w = f" ({r['watch']})" if r.get("watch") else ""
+            pf = f" [{pack_first_words(r)}]" if r.get("pack_first") else ""
+            print(f"    {r['instance']} {r['title']} {r['season']}:{extra} {r['reason']}{w}{s}{pf}"
+                  + ("" if r.get("file_only_skip") or r.get("pack_first") else file_only_preview_tag(flagged, r)))
+    packs = [r for rs in plan.values() for r in rs if r.get("pack_first") and not r["skip"]]
+    if packs:
+        print(f"\n  == pack first (sweep.skip_file_only): {len(packs)} season(s) with only some episodes flagged; "
+              "the preview searches nothing and asks no indexer")
+        for r in packs[:show * 3]:
+            print(f"    [{r['lane']}] {r['instance']} {r['title']} S{r['season']:02d}: {pack_first_words(r)}")
+        if len(packs) > show * 3:
+            print(f"    … and {len(packs) - show * 3} more")
+    if fo_skipped:
+        print(f"\n  == skipped by sweep.skip_file_only: {len(fo_skipped)} title(s) a search can't fix (the last "
+              "audit's file-only list)")
+        for r in fo_skipped[:show * 3]:
+            sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
+            print(f"    [{r['lane']}] {r['instance']} {r['title']}{sn}: {r['skip']}")
+        if len(fo_skipped) > show * 3:
+            print(f"    … and {len(fo_skipped) - show * 3} more (sweep-targets.csv lists them all)")
+    if listed:
+        print(f"\n  == not searched: {len(listed)} file(s) a search can't fix (the fix lanes list them for Replace "
+              "file…, which asks first)")
+        for x in listed[:show * 3]:
+            sn = f" S{x['season']:02d}" if isinstance(x.get("season"), int) else ""
+            print(f"    [{x['lane']}] {x['instance']} {x['title']}{sn}: {x['reason']}")
+
+
+# ---------------------------------------------------------------- sweep history
+SWEEP_HISTORY_DAYS = 90
+
+
+def log_sweep(model, row):
+    """one line per search, and per change of guard while waiting, in state/sweep-history.jsonl"""
+    row = dict(row, at=utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))   # UTC, like the arrs' history
+    try:
+        with open(state_path(model, "sweep-history.jsonl"), "a") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except OSError as e:
+        print(f"  sweep history not written: {e}", flush=True)
+
+
+def load_sweep_history(path, days=SWEEP_HISTORY_DAYS, at=None):
+    """rows of sweep-history.jsonl from the last `days`, oldest first; unreadable lines skipped"""
+    cut = ((at or utcnow()) - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    out = []
+    try:
+        # a half-written multibyte title (a crash mid-append) is read as a replacement character, never a 500
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and str(r.get("at") or "")[:19] >= cut:
+                    out.append(r)
+    except OSError:
+        pass
+    return out
+
+
+def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
+    p = state_path(model, "sweep-history.jsonl")
+    if not os.path.exists(p):
+        return
+    keep = load_sweep_history(p, days)
+    write_text_atomic(p, "".join(json.dumps(r) + "\n" for r in keep))
+
+
+def cmd_sweep(model, args):
+    """the lock comes first, before the sweep's state and snoozes are read: a Snooze pressed while a run starts
+    up either lands before it (and is read) or is refused (the run holds the lock); it is never written over"""
+    if not (args.apply or getattr(args, "probe", None)):
+        return _cmd_sweep(model, args)
+    lock = state_path(model, "sweep.lock")
+    if getattr(args, "probe", None):           # a probe writes sweep state too: never beside a live sweep
+        busy = lambda held: f"the upgrade search is running (pid {held[0]}): probe when it has finished"
+    else:
+        busy = lambda held: f"another sweep is running (pid {held[0]}); stop it or delete {lock}"
+    handle = take_sweep_lock(lock, busy)
+    try:
+        return _cmd_sweep(model, args)
+    finally:
+        handle.release()
+
+
+def _cmd_sweep(model, args):
+    banner(model, "sweep")
+    sw = dict(model.c.get("sweep") or {})
+    for k in ("batch", "pause"):
+        if getattr(args, k, None):
+            sw[k] = getattr(args, k)
+    sw.setdefault("batch", 5)
+    sw.setdefault("pause", 900)
+    sw.setdefault("max_queue", 25)
+    clients = connect(model, args.only)
+    # every search, grab and refresh the sweep sends is journaled (attempt, then ok / error / unknown), the guid
+    # of a grabbed release never (it can carry an indexer key or a passkey); the file appears with the first write
+    sweep_journal = SummaryJournal(state_path(model, "journals", f"sweep-{now():%Y%m%d-%H%M%S}.jsonl"))
+    prot_sweep = sweep_protected(model, sw)
+    for n_, (cli, *_) in clients.items():
+        cli.stop_path = state_path(model, "sweep.stop")     # a stop lands within seconds even mid-retry
+        cli.journal = sweep_journal
+        # sweep.protected_libraries: that library's client may send the sweep's search commands, nothing else
+        cli.sweep_search = n_ in prot_sweep
+    st_path = state_path(model, "sweep-state.json")
+    state = load_sweep_state(st_path, dry_run=not (args.apply or getattr(args, "probe", None)))
+    meta = load_meta(model)
+    rested = rest_looping(model, meta, time.time())
+    if rested:
+        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
+              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
+    lanes = sweep_lanes(sw)
+    hist_failed = set()
+    recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
+    if hist_failed and (args.apply or getattr(args, "probe", None)):     # fail closed, as the other guards do
+        die(f"could not read the grab history of {', '.join(sorted(hist_failed))}: the sweep can't tell what was "
+            "grabbed recently, so it searches nothing. Try again when the arr answers.")
+    fix_listed = []
+    fo = file_only_skip_list(model, sw)
+    plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
+                      listed=fix_listed, file_only=fo)
+    path = write_sweep_targets(model, plan)
+    print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
+                                             for k, v in plan.items()) + f"; list: {path}")
+    fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
+    for line in file_only_skip_lines(fo, fo_skipped):
+        print(line)
+    n_pack = sum(1 for rs in plan.values() for r in rs if r.get("pack_first") and not r["skip"])
+    if n_pack:
+        print(f"  sweep.skip_file_only: {n_pack} season(s) with only some episodes flagged are searched pack first (a "
+              "season pack, else only the unflagged episodes; never a season search)")
+    if fo_skipped and getattr(args, "preview", None) is None:
+        print("  skipped by sweep.skip_file_only: " + ", ".join(
+            f"{r['title']}" + (f" S{r['season']:02d}" if isinstance(r.get("season"), int) else "")
+            for r in fo_skipped[:10]) + (" …" if len(fo_skipped) > 10 else ""))
+    near_p = state_path(model, "near-misses.json")
+    try:
+        with open(near_p) as fh:
+            near = json.load(fh)
+    except (OSError, ValueError):
+        near = {}
+    if getattr(args, "preview", None) is not None:
+        why = sweep_guards(model, clients, sw, state)
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped)
+        return 0
+    if getattr(args, "probe", None):
+        k = 0
+        for r in interleave(plan)[:args.probe]:
+            cli, app, _ = clients[r["instance"]]
+            res = probe_target(model, cli, app, r, near)
+            k += 1
+            key = target_key(r)
+            state[key] = time.time()                 # a probe costs indexer queries like a search
+            m = meta.setdefault(key, {})
+            m.update(lane=r["lane"], last=time.time(), pending=None)
+            if res["beats"] and res["approved"]:
+                m.update(streak=0, next=0)
+            else:
+                bump_streak(m, sw, time.time())
+            print(f"  PROBE [{r['lane']}] {r['instance']} {r['title']} {r['season']}: {res['found']} found, "
+                  f"{res['approved']} approved; best {res.get('score')} {res.get('tier') or ''} "
+                  f"{(res.get('best') or '-')[:70]} -> " + ("would upgrade" if res["beats"] and res["approved"]
+                                                             else "nothing better"))
+            for x in ((near.get(key) or {}).get("reasons") or [])[:3]:
+                print(f"         rejected x{x[1]}: {x[0][:90]}")
+        write_json_atomic(st_path, state)
+        save_meta(model, meta)
+        write_json_atomic(near_p, near)
+        print(f"probed {k} target(s); nothing was grabbed")
+        return 0
+    if not args.apply:
+        return 0
+    if model.c.get("connection", {}).get("method") not in ("ssh-discovery", "local"):
+        print("  WARNING: " + STATIC_GUARDS_WORDS + " Those three need the local or ssh-discovery connection.")
+    # verify vouches for this tool's formats on managed libraries. A library in sweep.protected_libraries has none of
+    # them: its gate is the explicit listing, a reachable arr and the version gate (connect), and its client may send
+    # only the search commands (Client._sweep_search_write)
+    managed_in_plan = {r["instance"] for rs in plan.values() for r in rs} - prot_sweep
+    if managed_in_plan or not prot_sweep:
+        ver = load_json(state_path(model, "verified.json"), "verified state (run verify after the last apply)")
+        if ver.get("desired_hash") != desired_hash(model):
+            die("verify passed for a different tool/data/config. Run plan/apply/verify first.")
+        unverified = sorted(managed_in_plan - set(ver.get("instances") or []))
+        if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
+            die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
+    if prot_sweep & {r["instance"] for rs in plan.values() for r in rs}:
+        print(f"  protected libraries searched (missing and cutoff lanes only, the arr's own search): "
+              f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
+    stop = state_path(model, "sweep.stop")
+    prune_sweep_history(model)
+    last_wait = None
+    todo = interleave(plan)
+    print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip'])} target(s) skipped for now (recently searched, "
+          f"snoozed, recently grabbed); {len(todo)} to go", flush=True)
+    lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
+    batches = 0
+    try:
+        while todo and (not args.max_batches or batches < args.max_batches):
+            if os.path.exists(stop):
+                print("  stop file found; ending cleanly")
+                os.remove(stop)
+                break
+            # a lane whose share for today is spent: its targets go now, not one batch (and one pause) at a time
+            spent = {L for L in {r["lane"] for r in todo}
+                     if lanes.get(L) is not None and lane_count_today(meta, L) >= lanes[L]}
+            if spent:
+                todo = [r for r in todo if r["lane"] not in spent]
+                if not todo:
+                    print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}); ending")
+                    break
+            try:
+                with open(state_path(model, "verified.json")) as fh:
+                    v2 = json.load(fh)
+            except (OSError, ValueError):
+                v2 = {}                                  # gone (an apply ran) or unreadable: not verified
+            need = {r["instance"] for r in todo} - prot_sweep
+            if (need or not prot_sweep) and (not isinstance(v2, dict) or v2.get("desired_hash") != desired_hash(model)
+                                             or need - set(v2.get("instances") or [])):
+                print("  verified state is gone or changed (an apply ran?), or no longer covers every library "
+                      "left; stopping")
+                break
+            why = sweep_guards(model, clients, sw, state)
+            if why:
+                print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
+                g = why.split(":")[0][:60]
+                if g != last_wait:                      # one line per guard spell, not one per nap
+                    log_sweep(model, {"wait": why[:200], "guard": g})
+                    last_wait = g
+                nap(min(sw["pause"], 600), stop)
+                continue
+            settle_snoozes(meta, clients, sw)
+            if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
+                try:
+                    cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))
+                except Abort:
+                    raise
+                except Exception as e:
+                    print(f"  cross-seed trigger skipped: {redact(str(e))[:120]}", flush=True)
+            if sw.get("repair_imports", True):     # keep new imports scored as what was grabbed
+                since = state.get("_repair_since") or time.time() - 3 * 86400
+                stamp = time.time()
+                try:
+                    k = repair_recent_imports(model, clients, utc_from_ts(since).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"), True, Journal(state_path(model, "journals", f"sweep-repairs-{now():%Y%m%d}.jsonl")),
+                        lambda s_: print(s_, flush=True))
+                    state["_repair_since"] = stamp - 3600
+                    if k:
+                        print(f"  {now():%m-%d %H:%M} repaired {k} import(s) that lost their release group", flush=True)
+                except Abort:
+                    raise
+                except Exception as e:
+                    print(f"  import repair skipped: {e}", flush=True)
+            # imports the arr holds as a Remux that are encodes: always looked for, set right only with
+            # sweep.repair_quality (off by default; the owner turns it on)
+            fix_q = sw.get("repair_quality") is True
+            since_q = state.get("_quality_since") or time.time() - 3 * 86400
+            stamp_q = time.time()
+            try:
+                k, k_set = repair_quality_recent(
+                    model, clients, utc_from_ts(since_q).strftime("%Y-%m-%dT%H:%M:%SZ"), fix_q,
+                    Journal(state_path(model, "journals", f"sweep-quality-{now():%Y%m%d}.jsonl")),
+                    lambda s_: print(s_, flush=True))
+                state["_quality_since"] = stamp_q - 3600
+                if k:
+                    if not fix_q:
+                        tail = "; sweep.repair_quality is off: repair-quality shows them, --apply fixes them"
+                    elif k_set == k:
+                        tail = "; their quality was set and they were renamed"
+                    else:
+                        tail = (f"; {k_set} set to their quality and renamed, {k - k_set} left as they are "
+                                "(a report-only library, refused or changed since: see the lines above)")
+                    print(f"  {now():%m-%d %H:%M} {k} recent import(s) held as Remux but encoded{tail}", flush=True)
+            except Abort:
+                raise
+            except Exception as e:
+                print(f"  Remux check skipped: {e}", flush=True)
+            batch, todo = todo[:sw["batch"]], todo[sw["batch"]:]
+            q_failed = set()
+            inq = queued_targets(clients, q_failed)
+            day_cap = sw.get("max_searches_per_day") or 0
+            for r in batch:
+                if os.path.exists(stop):        # a batch of /release searches can outlast docker's 60 s
+                    raise StopRequested("before the next search of the batch")
+                cli, app, _ = clients[r["instance"]]
+                key = target_key(r)
+                cost = pack_first_searches(model, r)     # a pack-first season may cost two searches
+                if day_cap and searches_today(state) + cost > day_cap:
+                    print(f"  {now():%m-%d %H:%M} {searches_today(state)} searches in the last 24 h (limit {day_cap}); "
+                          "the rest of this batch waits", flush=True)
+                    todo = [x for x in batch[batch.index(r):]] + todo
+                    break
+                hour_cap = sw.get("max_searches_per_hour") or 0
+                if hour_cap and searches_last_hour(state) + cost > hour_cap:
+                    print(f"  {now():%m-%d %H:%M} {searches_last_hour(state)} searches in the last hour (limit "
+                          f"{hour_cap}); the rest of this batch waits", flush=True)
+                    todo = [x for x in batch[batch.index(r):]] + todo
+                    break
+                if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
+                    continue                            # the retry window's own cap for today is spent
+                if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
+                    print(f"  {now():%m-%d %H:%M} queue not readable, skipped for now: {r['instance']} {r['title']} "
+                          f"{r['season']}", flush=True)
+                    continue
+                if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
+                    continue                            # never: a protected library gets missing and cutoff only
+                cap = lanes.get(r["lane"])
+                if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
+                    continue                            # this lane's share for today is spent
+                if (r["instance"], r["id"], r["season"] if app == "sonarr" else "") in inq:
+                    print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
+                          flush=True)
+                    continue
+                if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
+                    lp = _map_path(r["path"], lpm)
+                    if lp and not os.path.exists(lp) and r["instance"] in prot_sweep:
+                        # a protected library gets searches only, never a Refresh: leave the title for the arr
+                        print(f"  {now():%m-%d %H:%M} file gone, skipped (protected library, no refresh sent): "
+                              f"{r['instance']} {r['title']}", flush=True)
+                        continue
+                    if lp and not os.path.exists(lp):
+                        cli.post("/command", {"name": "RefreshMovie", "movieIds": [r["id"]]} if app == "radarr" else
+                                 {"name": "RefreshSeries", "seriesId": r["id"]})
+                        print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
+                              flush=True)
+                        continue
+                try:
+                    if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
+                        note, grabbed, pending = search_target(
+                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_recheck(model, _c, _r))
+                    else:
+                        note, grabbed, pending = search_target(model, cli, app, r, near)
+                except Abort:          # a refused write (protected instance) stops the sweep, not just this title
+                    raise
+                except PackFirstHeld as e:              # nothing was sent: not counted, tried again next run
+                    print(f"  {now():%m-%d %H:%M} pack-first held, nothing sent: {r['instance']} {r['title']} "
+                          f"{r['season']} ({e})", flush=True)
+                    continue
+                except Exception as e:
+                    print(f"  search failed for {r['title']} {r['season']}: {e}")
+                    continue
+                t = time.time()
+                state[key] = t
+                if r.get("pack_first_episodes_sent"):  # the episode search after the pack search: a second search
+                    state[key + ":episodes"] = t
+                m = meta.setdefault(key, {})
+                m.update(lane=r["lane"], last=t, pending=t if pending else None)
+                if r["lane"] == "badfile":              # the release searched over: is it the one that comes back?
+                    m["bad"] = r.get("release") or []
+                else:
+                    m.pop("bad", None)
+                m.pop("fix_rest", None)
+                if r.get("hot"):                        # sweep.recent_release_retry: counted, never snoozed meanwhile
+                    m.update(hot_last=t, hot_until=r["hot"])
+                if not pending:                         # a min-tier search knows its result right away
+                    if grabbed:
+                        m.update(streak=0, next=0)
+                    else:
+                        bump_streak(m, sw, t)
+                print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
+                      f"({r['reason']})", flush=True)
+                log_sweep(model, {"instance": r["instance"], "app": app, "id": r["id"], "season": r["season"],
+                                  "title": r["title"], "lane": r["lane"],
+                                  "result": "grabbed" if grabbed else "searched" if pending else "nothing",
+                                  "release": grabbed if isinstance(grabbed, str) else None})
+                # saved after every search: a kill mid-batch (SIGKILL, a power cut) must not lose what was sent,
+                # or the next run searches it again and the day's count comes up short
+                write_json_atomic(st_path, state)
+                save_meta(model, meta)
+                last_wait = None
+            write_json_atomic(st_path, state)
+            save_meta(model, meta)
+            write_json_atomic(near_p, near)
+            batches += 1
+            if todo and (not args.max_batches or batches < args.max_batches):
+                nap(sw["pause"], stop)
+    except StopRequested as e:
+        print(f"  {'SIGTERM' if isinstance(e, Terminated) else 'stop file found'} ({e}); ending cleanly", flush=True)
+        write_json_atomic(st_path, state)
+        save_meta(model, meta)
+        write_json_atomic(near_p, near)
+        if isinstance(e, Terminated):
+            raise
+        try:
+            os.remove(stop)
+        except FileNotFoundError:
+            pass
+    except BaseException:
+        # a refused write, a crash or Ctrl-C mid-batch: the searches already sent are recorded, so the next run
+        # doesn't send them again (and a snooze settled this batch isn't lost)
+        try:
+            write_json_atomic(st_path, state)
+            save_meta(model, meta)
+            write_json_atomic(near_p, near)
+        except Exception as e:                          # noqa: BLE001  the first error is the one to show
+            print(f"  sweep state not saved ({e})", flush=True)
+        raise
+    print("sweep run finished (state saved; run again to continue)")
+    return 0
+
+

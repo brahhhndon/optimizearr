@@ -1,0 +1,1949 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= safe commands (the page's buttons)
+# These run on protected libraries too, one button press each, journaled. They search,
+# refresh or grab one title and change no setting, file or profile. Deletes and profile edits stay plan -> apply.
+SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or "ids" (a one-int list)}
+    "radarr": {"MoviesSearch": {"movieIds": "ids"}, "RefreshMovie": {"movieIds": "ids"}},
+    "sonarr": {"SeriesSearch": {"seriesId": "id"}, "SeasonSearch": {"seriesId": "id", "seasonNumber": "id"},
+               "RefreshSeries": {"seriesId": "id"}, "EpisodeSearch": {"episodeIds": "ids"}},
+}
+# episode search and releases, queue Grab now, Unblock, Rename one title, Plex
+# refresh and date-added fix for one item, NZBGet resume, Leaving Soon Keep, and Snooze/Unsnooze in the upgrade
+# search. The last two write only this tool's own state (no arr or Plex call).
+SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "monitor", "unmonitor", "queue-remove",
+                "delete-file", "episode-search", "episode-releases", "queue-grab", "unblock", "rename",
+                "plex-refresh", "plex-fix-date", "nzbget-resume", "ls-keep", "snooze", "unsnooze", "ms-fix-date",
+                "ms-refresh", "add-title", "snooze-series", "unsnooze-series")
+# The Apps page's fix buttons. Each one changes one named field of one record the app
+# has now (an indexer, a delay profile, the media-management settings), or runs one test or sync, after a confirm page
+# with the exact before -> after; protect mode included, journaled without the record (it carries keys). Undo sends
+# the old value back through the same action. indexer-delete is the one delete: an indexer with no definition, enabled or
+# not, behind a danger confirm with a required tick box; it has no undo.
+REJECT_BLOCKLISTED_FIELD = "rejectBlocklistedTorrentHashesWhileGrabbing"
+INDEXER_LOW_PRIORITY = 50           # Prowlarr's lowest priority (1..50, 25 is its default)
+FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, allowed values (an Undo's too), words)
+    "indexer-disable": ("prowlarr", "enable", False, (True, False), "Enabled"),
+    "indexer-priority": ("prowlarr", "priority", INDEXER_LOW_PRIORITY, tuple(range(1, 51)), "Priority"),
+    "indexer-reject-blocklisted": ("arr", "fields." + REJECT_BLOCKLISTED_FIELD, True, (True, False),
+                                   "Reject Blocklisted Torrent Hashes While Grabbing"),
+    "delay-protocol": ("arr", "preferredProtocol", "torrent", ("usenet", "torrent"), "Preferred Protocol"),
+    "mm-propers": ("arr", "downloadPropersAndRepacks", "doNotPrefer", ("preferAndUpgrade", "doNotUpgrade",
+                                                                       "doNotPrefer"), "Propers and Repacks"),
+    "mm-episode-title": ("sonarr", "episodeTitleRequired", "bulkSeasonReleases",
+                         ("always", "bulkSeasonReleases", "never"), "Episode Title Required"),
+}
+# Fix buttons whose value is worked out from what the app has now (1.0.7), not fixed by the button. An Undo sends the
+# old value back (--value), accepted only as the before of the newest journaled change, as for FIX_FIELD_ACTIONS.
+#   cutoff-score: one quality profile's Upgrade Until Custom Format Score set to the most its formats can reach
+#     together (the Apps finding "Cutoff score out of reach"); never where the plan sets it (Managed libraries).
+#   proxy-host: Prowlarr's FlareSolverr indexer proxy Host pointed at this container's Cloudflare cache, only while
+#     cloudflare.proxy is on and the cache answers, after Prowlarr's own test of the new Host passes.
+FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
+    "cutoff-score": ("arr", "cutoffFormatScore", "Upgrade Until Custom Format Score"),
+    "proxy-host": ("prowlarr", "fields.host", "Host"),
+}
+CUTOFF_SCORE_MAX = 1000000
+PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
+FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
+FIX_DANGER_ACTIONS = ("indexer-delete",)
+# Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
+# arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
+# an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
+FIX_BATCH_ACTIONS = ("indexer-suggested",)
+FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
+    FIX_BATCH_ACTIONS
+FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
+                        "indexer-suggested", "proxy-host")
+FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
+FIX_TARGETS_MAX = 20
+SAFE_ACTIONS += FIX_ACTIONS
+# the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
+CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "delete-file", "unblock", "rename", "plex-fix-date",
+                   "ms-fix-date", "ms-refresh", "add-title") + FIX_ACTIONS
+# these print a read-only preview (act ... --preview) that the confirm page shows
+PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title") + FIX_ACTIONS
+SAFE_GUID_MAX = 2000
+SAFE_RELEASES_MAX = 150
+SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
+SNOOZE_DAYS = ("7", "30", "90", "forever")
+SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
+QUEUE_GRAB_STATES = ("delay", "pending")
+# The page's bulk forms of these one-title commands (To fix → a section's bar → "Search the ticked…" and its kin,
+# POST /fix/bulk-act, 1.0.9). Each title is still the single command above, sent once per title with its own checks and
+# journal line; --bulk=N says how many commands the press sends, and a press past the command's cap is refused here as
+# well as in the service. Never a delete, a move, a removal or a monitor turned on.
+BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+# the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
+# --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
+# Report only: a bulk press may send only these (Skip: this tool's own state, never an app); any other --bulk
+# command is refused here before anything is read or journaled, as well as in the service
+BULK_REPORT_ONLY_OK = ("snooze", "snooze-series")
+BULK_ACT_UNTICKED = ("--bulk needs --understood (the confirm page's tick box \"I checked the list: …\"); "
+                     "nothing was sent")
+
+
+def bulk_act_refusal(do, n):
+    """None when act --do=DO may be one of N commands of one bulk press; else why not"""
+    if n is None:
+        return None
+    cap = BULK_ACT_MAX.get(do)
+    if cap is None:
+        return f"--bulk: {do} has no bulk form"
+    if not _plain_int(n) or not 1 <= n <= cap:
+        return f"--bulk: at most {cap} {do} commands a press"
+    return None
+
+
+def _plain_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 31
+
+
+def safe_command_body(app, do, item, season=None):
+    """the /command body for a search or refresh of one title (a season with season); None when it has none"""
+    if app == "radarr":
+        name = {"search": "MoviesSearch", "refresh": "RefreshMovie"}.get(do)
+        return {"name": name, "movieIds": [item]} if name else None
+    if app == "sonarr":
+        if do == "search" and season is not None:
+            return {"name": "SeasonSearch", "seriesId": item, "seasonNumber": season}
+        name = {"search": "SeriesSearch", "refresh": "RefreshSeries"}.get(do)
+        return {"name": name, "seriesId": item} if name else None
+    return None
+
+
+def release_peer_count(r, key):
+    """a release's seeders or leechers as the indexer reported them: a count (0 is a real zero), or None when it is
+    unknown: the indexer left it out, or the release is Usenet, which has no peers to count"""
+    v = r.get(key)
+    if str(r.get("protocol") or "").lower() != "torrent" or isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        return None
+    return v
+
+
+def release_row(r):
+    """one Interactive Search result as the page shows it: known fields only, plain values"""
+    q = ((r.get("quality") or {}).get("quality") or {}).get("name")
+    return {"guid": str(r.get("guid") or "")[:SAFE_GUID_MAX], "indexerId": r.get("indexerId"),
+            "title": str(r.get("title") or "")[:300], "indexer": str(r.get("indexer") or "")[:80],
+            "size": r.get("size") if isinstance(r.get("size"), (int, float)) else None,
+            "age": r.get("age") if isinstance(r.get("age"), int) else None,
+            "protocol": str(r.get("protocol") or ""), "quality": str(q or ""),
+            "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None,
+            "formats": [str(f.get("name")) for f in r.get("customFormats") or [] if isinstance(f, dict)][:12],
+            "languages": [str(x.get("name")) for x in r.get("languages") or [] if isinstance(x, dict)][:6],
+            "seeders": release_peer_count(r, "seeders"), "leechers": release_peer_count(r, "leechers"),
+            "rejected": bool(r.get("rejected")), "rejections": [str(x)[:200] for x in r.get("rejections") or []][:6],
+            "fullSeason": bool(r.get("fullSeason"))}
+
+
+def set_monitored(cli, app, item, on, season, n, label):
+    """monitor or unmonitor one movie, one series, or one season of a series: the arr's own record with only the
+    monitored flag changed (the client checks that nothing else differs)"""
+    path = f"/{'movie' if app == 'radarr' else 'series'}/{item}"
+    rec = cli.get(path) or {}
+    if rec.get("id") != item:
+        die(f"{n} has no title {item}")
+    if season is not None:
+        if app != "sonarr":
+            die("a season is a Sonarr thing")
+        hit = [x for x in rec.get("seasons") or [] if x.get("seasonNumber") == season]
+        if not hit:
+            die(f"{label} has no season {season}")
+        hit[0]["monitored"] = on
+    else:
+        rec["monitored"] = on
+    rec.pop("statistics", None)
+    cli.put(path, rec)
+    return f"{n}: {label}{f' season {season}' if season is not None else ''} is now {'monitored' if on else 'unmonitored'}"
+
+
+class _ActJournal(Journal):
+    """the safe commands' journal: every row also says what the button was, for History, and the arr's id of the
+    title it acted on (item; set by cmd_act for this process), so a title's page finds its own commands by id"""
+    current_item = None
+    sent_ok = []        # this process's writes the app accepted ("METHOD path"): cmd_act names them if a later one fails
+
+    def __init__(self, path, what, extra=None):
+        super().__init__(path)
+        self.what = what
+        self.extra = dict(extra or {})          # ids only (the queue Remove's downloadId)
+
+    def write(self, inst, method, path, body, old=None, **extra):
+        if _ActJournal.current_item is not None and "item" not in extra:
+            extra["item"] = _ActJournal.current_item
+        for k, v in self.extra.items():
+            extra.setdefault(k, v)
+        super().write(inst, method, path, _act_journal_body(method, path, body), old, what=self.what, **extra)
+        if extra.get("phase") == "ok" and str(method).upper() != "GET":
+            _ActJournal.sent_ok.append(f"{method} {path}")
+
+
+def _act_journal_body(method, path, body):
+    """a monitor change PUTs the arr's whole movie or series record: the journal keeps only what changed (the id, the
+    monitored flag, each season's flag), never the full record"""
+    if method == "PUT" and isinstance(body, dict) and re.match(r"^/(movie|series)/\d+\Z", str(path)):
+        out = {"id": body.get("id"), "monitored": body.get("monitored")}
+        if isinstance(body.get("seasons"), list):
+            out["seasons"] = [{"seasonNumber": s.get("seasonNumber"), "monitored": s.get("monitored")}
+                              for s in body["seasons"] if isinstance(s, dict)]
+        return out
+    if method == "POST" and isinstance(body, dict) and path in ("/movie", "/series"):
+        return {k: v for k, v in body.items() if k != "seasons"}
+    if method == "POST" and path == "/command" and isinstance(body, dict) and body.get("name") == "ManualImport":
+        # Force import: the download id and, per file, its base name and the title ids; never a full path, a
+        # quality or language object
+        fs = [f for f in body.get("files") or [] if isinstance(f, dict)] if isinstance(body.get("files"), list) else []
+        out = {"name": "ManualImport", "importMode": body.get("importMode"),
+               "downloadId": next((str(f.get("downloadId")) for f in fs if f.get("downloadId")), None), "files": []}
+        for f in fs:
+            row = {"file": os.path.basename(str(f.get("path") or ""))}
+            for k in ("movieId", "seriesId"):
+                if _plain_int(f.get(k)):
+                    row[k] = f[k]
+            if isinstance(f.get("episodeIds"), list):
+                row["episodeIds"] = [x for x in f["episodeIds"] if _plain_int(x)]
+            out["files"].append(row)
+        return out
+    return body
+
+
+def side_action(what, conf, header, query, path, params, journal, inst):
+    """the one write each of Bazarr, SABnzbd and NZBGet may get from the page: Bazarr's "search missing subtitles"
+    for one title, SABnzbd's resume, NZBGet's resumedownload. A fixed method, path and parameter set; journaled like
+    an arr write."""
+    report_only_gate(f"{what} {path}")
+    if what == "NZBGet":
+        if path != "/jsonrpc" or params != {"method": "resumedownload"}:
+            die(f"BLOCKED: {path} on NZBGet: not one of the page's safe commands")
+        return _nzbget_resume(conf, journal, inst)
+    allowed = {("PATCH", "/api/movies"): {"radarrid", "action"}, ("PATCH", "/api/series"): {"seriesid", "action"},
+               ("GET", "/api"): {"mode", "output"}}
+    method = "GET" if what == "SABnzbd" else "PATCH"
+    # an unknown method/path never matches, even with no parameters at all (set() == set() let it through)
+    if (method, path) not in allowed or set(params) != allowed[(method, path)] or \
+            params.get("action", "search-missing") != \
+            "search-missing" or params.get("mode", "resume") != "resume":
+        die(f"BLOCKED: {method} {path} on {what}: not one of the page's safe commands")
+    env = conf.get("api_key_env") or ""
+    key = os.environ.get(env) or ""
+    if not key:
+        die(f"environment variable {env or '(api_key_env not set)'} (the {what} API key) is not set")
+    add_secret(key)
+    q = dict(params, **({query: key} if query else {}))
+    url = str(conf["url"]).rstrip("/") + path + "?" + urllib.parse.urlencode(q)
+    shown = path + "?" + urllib.parse.urlencode(params)
+    journal.write(inst, method, shown, None, phase="attempt")
+    hdr = {"Accept": "application/json"}
+    if header:
+        hdr[header] = key
+    try:
+        with _SIDE_OPENER.open(urllib.request.Request(url, method=method, headers=hdr),
+                               timeout=conf.get("timeout") or 30) as r:
+            raw = r.read(1 << 20)
+    except urllib.error.HTTPError as e:
+        journal.write(inst, method, shown, None, phase="error", error=f"HTTP {e.code}")
+        die(f"{what}: HTTP {e.code} on {path}")
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        journal.write(inst, method, shown, None, phase="unknown", error=type(e).__name__)
+        die(f"{what}: " + redact(str(e)).replace(key, "[redacted]")[:200])
+    if what == "SABnzbd":
+        # SABnzbd answers a refused call (a wrong key, say) with HTTP 200 and {"status": false, "error": ...}
+        try:
+            ans = json.loads(raw or b"null")
+        except ValueError:
+            ans = None
+        if not (isinstance(ans, dict) and ans.get("status") is True):
+            why = str(ans.get("error") or "status false")[:120] if isinstance(ans, dict) else "not a JSON answer"
+            why = redact(why).replace(key, "[redacted]")
+            journal.write(inst, method, shown, None, phase="error", error=why)
+            die(f"SABnzbd refused the resume: {why}")
+    journal.write(inst, method, shown, None, phase="ok")
+
+
+def _nzbget_resume(conf, journal, inst):
+    """NZBGet JSON-RPC resumedownload (the queue's download, as its Resume button): POST /jsonrpc with the control
+    user and password from the variables user_env and pass_env name. NZBGet's own config is never read."""
+    import base64
+    user = os.environ.get(conf.get("user_env") or "") or ""
+    pw = os.environ.get(conf.get("pass_env") or "") or ""
+    if not pw:
+        die(f"environment variable {conf.get('pass_env') or '(nzbget.pass_env not set)'} (the NZBGet password) is not "
+            "set")
+    tok = base64.b64encode(f"{user}:{pw}".encode()).decode()
+    add_secret(pw)
+    add_secret(tok)
+    url = str(conf["url"]).rstrip("/")
+    url = url if url.endswith("/jsonrpc") else url + "/jsonrpc"
+    body = json.dumps({"method": "resumedownload", "params": [], "id": 1}).encode()
+    journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="attempt")
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Basic " + tok})
+    try:
+        with _SIDE_OPENER.open(req, timeout=conf.get("timeout") or 30) as r:
+            ans = json.loads(r.read(1 << 20) or b"null")
+    except urllib.error.HTTPError as e:
+        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=f"HTTP {e.code}")
+        die(f"NZBGet: HTTP {e.code} on /jsonrpc")
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="unknown", error=type(e).__name__)
+        die("NZBGet: " + redact(str(e)).replace(pw, "[redacted]")[:200])
+    if not isinstance(ans, dict) or ans.get("result") is not True:
+        err = (ans.get("error") or {}) if isinstance(ans, dict) else {}
+        msg = err.get("message") if isinstance(err, dict) else err
+        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=str(msg or "no result")[:200])
+        die(f"NZBGet did not resume: {redact(str(msg or 'no result'))[:150]}")
+    journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="ok")
+
+
+def ls_keep(model, n, item, key, label, jpath):
+    """Leaving Soon's Keep on the page: hold this title out of the collection in Leaving Soon's own state (no Plex or
+    arr call). The next leaving-soon run takes it out of the collection if it is in, never adds it back and never
+    offers it for unmonitoring; the hold ends when the title is in Keep (the staged overlay entry, applied)."""
+    if not re.match(r"^(tmdb|tvdb):\d{1,10}\Z", key or ""):
+        die("--key: Leaving Soon's key for the title (tmdb:<id> or tvdb:<id>)")
+    conf = leaving_soon_conf(model)
+    if n not in conf["libraries"]:
+        die(f"{n} is not a Leaving Soon library")
+    with _run_lock(state_path(model, "leaving-soon.lock")) as mine:
+        if not mine:
+            die("leaving-soon is running now; try again in a minute")
+        st = read_ls_state(model)
+        inst = st["instances"].get(n) or {"entries": {}, "held": {}}
+        e = (inst.get("entries") or {}).get(key)
+        rep = read_json_quiet(state_path(model, LEAVING_SOON_REPORT)) or {}
+        listed = any(isinstance(lb, dict) and lb.get("instance") == n and any(
+            isinstance(x, dict) and x.get("key") == key and x.get("id") == item
+            for x in (lb.get("in") or []) + (lb.get("added") or []))
+            for lb in rep.get("libraries") or [] if isinstance(lb, dict))
+        if not ((e and e.get("id") == item) or listed):
+            die(f"{label} is not in Leaving Soon's last run for {n}; look at the page again")
+        inst.setdefault("held", {})[key] = {"at": int(time.time()), "rules": leaving_soon_rules_hash(conf, n),
+                                            "why": "Keep on the Leaving Soon page", "keep": True, "id": item,
+                                            "title": label}
+        j, jp, what = Journal(jpath), f"{LEAVING_SOON_STATE} hold {key}", f"Leaving Soon Keep: {label}"
+        j.write("leaving-soon", "STATE", jp, None, phase="attempt", what=what)
+        try:
+            write_ls_state(model, {n: inst})
+        except OSError as e:
+            j.write("leaving-soon", "STATE", jp, None, phase="error", what=what, error=str(e)[:200])
+            die(f"could not save Leaving Soon's state: {e}")
+        j.write("leaving-soon", "STATE", jp, None, phase="ok", what=what)
+    return (f"{label} is held out of {conf['collection']!r}: the next Leaving Soon run takes it out of the collection "
+            "if it is in, and plan never offers it for unmonitoring")
+
+
+def read_json_aside(path):
+    """a state file that is only a baseline (alerts on what is new since): one that can't be read is moved aside as
+    <name>.unreadable-<time> and the baseline starts over, instead of stopping every run until someone deletes it"""
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            return d
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        pass
+    dest = f"{path}.unreadable-{now():%Y%m%d-%H%M%S}"
+    try:
+        os.replace(path, dest)
+        print(f"  note: {path} could not be read; moved to {dest}, starting over")
+    except OSError:
+        pass
+    return {}
+
+
+def read_json_quiet(path):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def sweep_snooze(model, n, app, item, season, days, label, jpath):
+    """Snooze (days: 7/30/90/forever) or Unsnooze (days None) one upgrade-search target in sweep-meta.json, this
+    tool's own state. Refused while a sweep holds its lock: it keeps the state in memory and would write over it."""
+    if app == "radarr" and season is not None:
+        die("a movie has no season")
+    if app == "sonarr" and season is None:
+        die("--season: the sweep searches a series one season at a time")
+    if days is not None and days not in SNOOZE_DAYS:
+        die(f"--days: one of {', '.join(SNOOZE_DAYS)}")
+    key = f"{n}:{item}:{'' if season is None else season}"
+    lock = state_path(model, "sweep.lock")
+    handle = take_sweep_lock(lock, lambda held: "the upgrade search is running now (it holds its lock and would "
+                             "overwrite the change): try again when it has finished, or stop it after its batch")
+    try:                                                               # no sweep starts meanwhile
+        meta = load_meta(model)
+        m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+        if days is None:
+            if not ((m.get("next") or 0) > time.time()):
+                die(f"{label} is not snoozed")
+            m.update(next=0, streak=0, pending=None)
+            m.pop("manual", None)
+            m.pop("loop_rest", None)          # its loop_at stays: the same loop never puts it back to sleep
+            what, msg = f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again"
+        else:
+            m["next"] = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
+            m["manual"] = days
+            m["pending"] = None
+            what = f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}"
+            msg = (f"{label} is skipped in the upgrade search " + ("until you press Stop skipping"
+                                                                    if days == "forever" else f"for {days} days"))
+        meta[key] = m
+        j = Journal(jpath)
+        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)
+        try:
+            save_meta(model, meta)
+        except OSError as e:
+            j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="error", what=what, error=str(e)[:200])
+            die(f"could not save the sweep's state: {e}")
+        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="ok", what=what)
+    finally:
+        handle.release()
+    return msg
+
+
+def plex_refresh_one(model, rk, jpath):
+    """Plex's Refresh Metadata for one item in a section plex.sections lists: PUT /library/metadata/<rk>/refresh"""
+    conf = plex_conf_or_none(model)
+    if not conf:
+        die('no "plex" block with sections in the config')
+    pc = PlexClient(conf)
+    secs, _ = plex_resolve_sections(pc, conf)
+    md = (pc.get(f"/library/metadata/{rk}").get("Metadata") or [{}])[0]
+    if str(md.get("librarySectionID") or "") not in {str(x["key"]) for x in secs}:
+        die("that Plex item is not in a section plex.sections lists")
+    title = md.get("grandparentTitle") or md.get("title") or f"#{rk}"
+    if md.get("type") == "episode":
+        title += f" S{_int0(md.get('parentIndex')):02d}E{_int0(md.get('index')):02d}"
+    j = _ActJournal(jpath, f"Plex refresh: {str(title)[:150]}")
+    path = f"/library/metadata/{rk}/refresh"
+    j.write("plex", "PUT", path, None, phase="attempt")
+    try:
+        pc.put(path)
+    except PlexUnsure as e:
+        j.write("plex", "PUT", path, None, phase="unknown", error=redact(e)[:200])
+        die(f"Plex gave no answer ({redact(e)[:120]}); it may still refresh")
+    except RuntimeError as e:
+        j.write("plex", "PUT", path, None, phase="error", error=redact(e)[:200])
+        die(redact(e)[:200])
+    j.write("plex", "PUT", path, None, phase="ok")
+    return f"Plex is refreshing {title}"
+
+
+def _int0(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else 0
+
+
+def plex_fix_one(model, rk, section, apply, jdir):
+    """plex-addedat for one item: the same plan (every rule: external-id match only, never later than Plex's date,
+    the snapshot / history / fallback order), only this item's row. Without apply -> the row (the confirm page);
+    with apply -> sets it locked and reads it back, journaled in a plex-addedat-*.jsonl journal (its undo works)."""
+    conf = plex_conf_or_none(model)
+    if not conf:
+        die('no "plex" block with sections in the config')
+    pc = PlexClient(conf)
+    rep = read_json_quiet(state_path(model, ADDEDAT_REPORT)) or {}
+    hit = next((r for r in rep.get("rows") or [] if isinstance(r, dict) and str(r.get("rk")) == rk and
+                str(r.get("section_key")) == section), None)
+    now_ts = time.time()
+    days = float(ADDEDAT_MAX_DAYS)
+    if hit and _ts(hit.get("upgraded")):
+        days = min(float(ADDEDAT_MAX_DAYS), max(1.0, (now_ts - hit["upgraded"]) / 86400 + 1))
+    renames = bool(hit and hit.get("change") == "renamed")
+    st = read_addedat_state(model)
+    clients = connect(model, None)
+    rows, skipped, secs = plex_addedat_plan(model, clients, pc, conf, read_addedat_snapshot(model, log=lambda *a: None),
+                                            days, now_ts=now_ts, log=lambda *a: None, undone=st["undone"],
+                                            renames=renames)
+    row = next((r for r in rows if str(r["rk"]) == rk and str(r["section"]) == section), None)
+    if row is None:
+        why = "; ".join(f"{k} ({v})" for k, v in skipped.most_common(3) if v)
+        die("plex-addedat has nothing to put back for that item now" + (f" (skipped: {why})" if why else ""))
+    if not apply:
+        return {"title": row["title"], "section": row["section_title"], "instance": row["instance"],
+                "upgraded": row["upgraded"], "old": row["old"], "new": row["new"], "source": row["source"]}
+    with _run_lock(state_path(model, "plex-addedat.lock")) as mine:
+        if not mine:
+            die("plex-addedat is running now; try again in a minute")
+        cur = pc.metadata(rk)
+        if not cur["addedAt"] or row["new"] >= cur["addedAt"]:
+            die("Plex's date changed since the check; nothing written (look again)")
+        j = _ActJournal(os.path.join(jdir, f"plex-addedat-{now():%Y%m%d-%H%M%S}.jsonl"),
+                        f"Put the date back (Plex): {str(row['title'])[:150]}")
+        ok, _ = plex_set_addedat(pc, j, row, row["new"], True, before=cur)
+    if not ok:
+        die(f"{row['title']}: not confirmed by Plex (see the journal {os.path.basename(j.path)})")
+    return (f"{row['title']}: date added put back to {_day(row['new'])} (locked); undo: plex-addedat --undo "
+            f"{j.path} --apply")
+
+
+def release_current(cli, app, item, file_id=None):
+    """the file on disk an Interactive Search compares against (read only): a movie's file, or one episode's
+    (file_id). -> {name, group, codec, quality, score} or None (no file, or it can't be read: the results still
+    show)"""
+    try:
+        if app == "radarr":
+            fs = cli.get(f"/moviefile?movieId={int(item)}") or []
+            f = next((x for x in fs if isinstance(x, dict)), None) if isinstance(fs, list) else None
+        elif _plain_int(file_id) and file_id > 0:
+            f = cli.get(f"/episodefile/{int(file_id)}")
+        else:
+            return None
+    except Exception:                        # noqa: BLE001  the comparison is a help, not the answer
+        return None
+    if not isinstance(f, dict) or not f:
+        return None
+    row = title_file_row(f)
+    return {k: row.get(k) for k in ("name", "group", "codec", "quality", "score")}
+
+
+def episode_of(cli, item, episode):
+    """the arr's episode record, checked to be the series' own"""
+    ep = cli.get(f"/episode/{episode}") or {}
+    if ep.get("id") != episode or ep.get("seriesId") != item:
+        die("that episode is not this series' any more; check again")
+    return ep
+
+
+def blocklist_entry(cli, app, item, blk):
+    """one blocklist entry, found in the arr's list filtered to this title (fails closed: not found = refused)"""
+    q = {"page": 1, "pageSize": 1000, "sortKey": "date", "sortDirection": "descending",
+         ("movieIds" if app == "radarr" else "seriesIds"): item}
+    recs = (cli.get("/blocklist?" + urllib.parse.urlencode(q)) or {}).get("records") or []
+    idk = "movieId" if app == "radarr" else "seriesId"
+    b = next((r for r in recs if isinstance(r, dict) and r.get("id") == blk), None)
+    if not b or b.get(idk) != item:
+        die("that blocklist entry is not this title's (or is gone); check again")
+    return b
+
+
+def rename_preview(cli, app, item, season):
+    """the arr's own rename preview for one title (a season of a series) -> [{file, old, new}]"""
+    if app == "radarr":
+        q = {"movieId": item}
+    else:
+        q = {"seriesId": item, **({"seasonNumber": season} if season is not None else {})}
+    rows = []
+    got = cli.get("/rename?" + urllib.parse.urlencode(q))
+    for r in got if isinstance(got, list) else []:
+        if not isinstance(r, dict):
+            continue
+        fid = r.get("movieFileId") if app == "radarr" else r.get("episodeFileId")
+        if not _plain_int(fid):
+            continue
+        if (r.get("movieId") if app == "radarr" else r.get("seriesId")) not in (item, None):
+            continue
+        rows.append({"file": fid, "old": str(r.get("existingPath") or "")[:300],
+                     "new": str(r.get("newPath") or "")[:300]})
+    return rows
+
+
+def act_cross_seed_keep(model, clients, q, instance=None):
+    """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
+    files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked
+    files), another library's queue still has it, it is in another qBittorrent than the one the arr's download client
+    points at (several qBittorrents), or the torrent clients or a queue can't be read (fail safe).
+    Reads only."""
+    try:
+        snap = qbit_snapshot(model, clients)
+    except Exception as e:                          # noqa: BLE001  anything at all: keep it
+        return f"cross-seed check failed ({redact(str(e))[:80]}), so it stays"
+    if not snap.get("configured"):
+        return "no torrent client in the config, so a cross-seed can't be ruled out"
+    if not snap.get("ok"):
+        return f"{snap.get('label') or 'qBittorrent'} not readable ({str(snap.get('why') or '?')[:80]}), so a " \
+               "cross-seed can't be ruled out"
+    t = (snap.get("torrents") or {}).get(str(q.get("downloadId") or "").lower())
+    if t is None:
+        return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
+    # several qBittorrents: only the server the arr's download client points at may lose it
+    why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or shared_payload_reason(t, snap)
+    if why:
+        return why
+    return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
+
+
+BLOCKLIST_IMPORT_MATCH_MIN = 10        # minutes between a file's dateAdded and its import, when the name changed since
+
+
+def _hist_event(r, name, num):
+    return isinstance(r, dict) and r.get("eventType") in (name, num)
+
+
+def blocklist_release_check(cli, app, item, f):
+    """may Replace file… (delete the file, then search) also blocklist the release the file came from? Reads the arr's history for the
+    title: the import of this file (by path, else by the time it was added) and the grab with the same download id.
+    -> {"ok", "why", "history_id" (the grab's history id), "release", "indexer"}. Never for a Usenet download (the
+    grab's protocol, or a SABnzbd/NZBGet id), never when the import or the grab isn't in history, never when it is
+    ambiguous. Reads only."""
+    def no(why):
+        return {"ok": False, "why": why}
+    try:
+        if app == "radarr":
+            hist = cli.get(f"/history/movie?movieId={item}") or []
+            eps = None
+        else:
+            hist = cli.get(f"/history/series?seriesId={item}") or []
+            eps = {e.get("id") for e in cli.get(f"/episode?seriesId={item}") or []
+                   if isinstance(e, dict) and e.get("episodeFileId") == f.get("id")}
+            if not eps:
+                return no("no episode of this series lists the file")
+    except Exception as e:                       # noqa: BLE001  a read that fails: nothing is offered
+        return no(f"the arr's history couldn't be read ({redact(str(e))[:80]})")
+    hist = hist.get("records") if isinstance(hist, dict) else hist
+    hist = [r for r in hist or [] if isinstance(r, dict)]
+
+    def ours(r):
+        return r.get("movieId") == item if app == "radarr" else (r.get("episodeId") in eps)
+    imports = [r for r in hist if _hist_event(r, "downloadFolderImported", 3) and ours(r)]
+    fp = str(f.get("path") or "")
+    base = os.path.basename(fp or str(f.get("relativePath") or ""))
+    match = [r for r in imports if fp and str((r.get("data") or {}).get("importedPath") or "") == fp]
+    if not match and base:
+        match = [r for r in imports if os.path.basename(str((r.get("data") or {}).get("importedPath") or "")) == base]
+    if not match:
+        try:
+            added = datetime.datetime.fromisoformat(str(f.get("dateAdded") or "").replace("Z", "+00:00"))
+        except ValueError:
+            added = None
+        if added is not None:
+            for r in imports:
+                try:
+                    at = datetime.datetime.fromisoformat(str(r.get("date") or "").replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if abs((at - added).total_seconds()) <= BLOCKLIST_IMPORT_MATCH_MIN * 60:
+                    match.append(r)
+    ids = {str(r.get("downloadId") or "").lower() for r in match}
+    if not match:
+        return no("the import of this file isn't in the arr's history (imported by hand, or the history was cleared)")
+    if len(ids) != 1 or "" in ids:
+        return no("the arr's history doesn't say which download this file came from" if "" in ids else
+                  "the arr's history has more than one download for this file")
+    did = ids.pop()
+    if did.startswith(("sabnzbd_", "nzbget")):
+        return no("it came from a Usenet download: those are never blocklisted (the arr's Remove Failed would "
+                  "delete it)")
+    grabs = sorted([r for r in hist if _hist_event(r, "grabbed", 1) and str(r.get("downloadId") or "").lower() == did
+                    and (r.get("movieId") == item if app == "radarr" else r.get("seriesId") in (item, None))],
+                   key=lambda r: str(r.get("date") or ""), reverse=True)
+    if not grabs:
+        return no("the grab of this file's release isn't in the arr's history")
+    g = grabs[0]
+    if not _plain_int(g.get("id")):
+        return no("the grab in the arr's history has no id")
+    proto = str((g.get("data") or {}).get("protocol") or "").strip().lower()
+    if proto in ("1", "usenet"):
+        return no("it came from a Usenet download: those are never blocklisted (the arr's Remove Failed would "
+                  "delete it)")
+    if proto not in ("2", "torrent"):
+        return no("the arr's history doesn't say the release was a torrent")
+    if any(_hist_event(r, "downloadFailed", 4) and str(r.get("downloadId") or "").lower() == did for r in hist):
+        return no("that release is marked failed already (it is in the arr's Blocklist)")
+    return {"ok": True, "why": "", "history_id": g["id"], "release": str(g.get("sourceTitle") or "")[:300],
+            "indexer": str((g.get("data") or {}).get("indexer") or "")[:80]}
+
+
+def act_remove_failed(cli, client_name):
+    """the arr's "Remove Failed" for the download client of a queued item: True, False, or None (unknown)"""
+    try:
+        for c in cli.get("/downloadclient") or []:
+            if isinstance(c, dict) and (c.get("name") or "") == (client_name or ""):
+                v = c.get("removeFailedDownloads")
+                return v if isinstance(v, bool) else None
+    except (RuntimeError, urllib.error.URLError, OSError):
+        return None                                  # unknown: a kept download is then not blocklisted
+    return None
+
+
+# ---------------------------------------------------------------- the Apps page's fix buttons
+def _json_eq(a, b):
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _same_typed(a, b):
+    return type(a) is type(b) and a == b
+
+
+def fix_get(rec, field):
+    """(found, value) of a record's field; "fields.<name>" is the value of that entry of its fields list"""
+    if not isinstance(rec, dict):
+        return False, None
+    if field.startswith("fields."):
+        hits = [f for f in rec.get("fields") or [] if isinstance(f, dict) and f.get("name") == field[7:]]
+        return (True, hits[0].get("value")) if len(hits) == 1 and "value" in hits[0] else (False, None)
+    return (field in rec), rec.get(field)
+
+
+def fix_set(rec, field, value):
+    out = copy.deepcopy(rec)
+    if field.startswith("fields."):
+        for f in out.get("fields") or []:
+            if isinstance(f, dict) and f.get("name") == field[7:]:
+                f["value"] = value
+    else:
+        out[field] = value
+    return out
+
+
+def fix_only_field(cur, body, field, value):
+    """the client's check for a fix button's PUT: body is the record the app has now (cur) with only `field` set to
+    `value` (same type); every other key, and every other entry of fields, compared equal"""
+    if not isinstance(cur, dict) or not isinstance(body, dict) or set(cur) != set(body) or \
+            cur.get("id") != body.get("id"):
+        return False
+    if field.startswith("fields."):
+        name, a, b = field[7:], cur.get("fields"), body.get("fields")
+        if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
+            return False
+        hits = 0
+        for x, y in zip(a, b):
+            if not isinstance(x, dict) or not isinstance(y, dict):
+                return False
+            if x.get("name") == name and y.get("name") == name:
+                hits += 1
+                if "value" not in x or set(x) != set(y) or not _same_typed(y.get("value"), value) or \
+                        not _json_eq({k: v for k, v in x.items() if k != "value"},
+                                     {k: v for k, v in y.items() if k != "value"}):
+                    return False
+            elif not _json_eq(x, y):
+                return False
+        return hits == 1 and _json_eq({k: v for k, v in cur.items() if k != "fields"},
+                                      {k: v for k, v in body.items() if k != "fields"})
+    if field not in cur or field == "id":
+        return False
+    return _same_typed(body.get(field), value) and _json_eq({k: v for k, v in cur.items() if k != field},
+                                                            {k: v for k, v in body.items() if k != field})
+
+
+def fix_value(do, raw):
+    """a fix button's value: the action's own (raw empty) or, for an Undo, the old value sent back; one of its
+    allowed values, typed (true/false, a whole number, an enum)"""
+    if do in FIX_COMPUTED_ACTIONS:
+        # the button works its value out itself (None); a value is only an Undo's old one
+        if raw is None or str(raw) == "":
+            return None
+        s_ = str(raw).strip()
+        if do == "cutoff-score":
+            if re.fullmatch(r"-?\d{1,7}", s_) and abs(int(s_)) <= CUTOFF_SCORE_MAX:
+                return int(s_)
+            die(f"--value for {do}: a whole number")
+        if PROXY_HOST_RX.match(s_):
+            return s_
+        die(f"--value for {do}: an address like http://host:8191/")
+    spec = FIX_FIELD_ACTIONS.get(do)
+    if not spec:
+        die(f"{do} sets no value")
+    allowed = spec[3]
+    if raw is None or str(raw) == "":
+        return spec[2]
+    s_ = str(raw).strip()
+    if all(isinstance(a, bool) for a in allowed):
+        v = {"true": True, "false": False}.get(s_.lower())
+    elif all(_plain_int(a) for a in allowed):
+        v = int(s_) if re.fullmatch(r"\d{1,3}", s_) else None
+    else:
+        v = s_
+    if v is None or not any(_same_typed(v, a) for a in allowed):
+        die(f"--value for {do}: one of {', '.join(str(a).lower() if isinstance(a, bool) else str(a) for a in allowed[:6])}"
+            + (" …" if len(allowed) > 6 else ""))
+    return v
+
+
+def fix_journaled_before(jdir, do, inst, target):
+    """the "before" of the latest page change (phase ok) of this action on this record in the actions journals ->
+    (True, value), or (False, None) when there is none"""
+    try:
+        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
+    except OSError:
+        return False, None
+    for f in names[:60]:
+        best = None
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+                    if isinstance(fx, dict) and fx.get("do") == do and str(fx.get("instance") or "") == str(inst or "") \
+                            and str(fx.get("target")) == str(target) and "before" in fx and \
+                            (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
+                        best = r
+        except OSError:
+            continue
+        if best is not None:
+            return True, best["fix"]["before"]
+    return False, None
+
+
+def scorecard_stamp(at):
+    """a scorecard report's time as the 14 digits Set the suggested priorities… carries: YYYYMMDDHHMMSS"""
+    d = re.sub(r"\D", "", str(at or ""))[:14]
+    return d if len(d) == 14 else ""
+
+
+def priority_move_skipped(row):
+    """a Prowlarr indexer row (indexer_health) the suggested priorities leave out: turned off in Prowlarr (an older
+    report without the flag counts as on), or one whose definition is gone (Prowlarr can't save it)"""
+    return row.get("enable") is False or row.get("no_definition") is True
+
+
+def suggested_priority_moves(model):
+    """-> (stamp, [{"id", "name", "before", "after"}]): the scorecard's suggestions that differ from the priority it
+    read, matched to Prowlarr's indexer ids by name in the same report; all of them (act_fix stops after
+    FIX_TARGETS_MAX it will change, so the ones already set don't use up the batch)"""
+    try:
+        with open(state_path(model, "scorecard.json")) as fh:
+            rep = json.load(fh)
+    except (OSError, ValueError):
+        die("no scorecard yet: run the Indexer scorecard first")
+    ih = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
+    ids, skip = {}, set()
+    for x in ih.get("rows") or []:
+        if isinstance(x, dict) and _plain_int(x.get("id")) and isinstance(x.get("name"), str):
+            ids.setdefault(x["name"], []).append(x["id"])
+            if priority_move_skipped(x):
+                skip.add(x["name"])
+    out = []
+    for r in rep.get("indexers") or []:
+        if not isinstance(r, dict):
+            continue
+        sug, pr, nm = r.get("suggest"), r.get("priority"), r.get("indexer")
+        if not (_plain_int(sug) and _plain_int(pr) and 1 <= sug <= 50 and sug != pr):
+            continue
+        if len(ids.get(nm) or []) != 1:            # no id, or two indexers by that name: never a guess
+            continue
+        if nm in skip:                             # off in Prowlarr, or its definition is gone (Prowlarr answers 404)
+            continue
+        out.append({"id": ids[nm][0], "name": str(nm)[:100], "before": pr, "after": sug})
+    return scorecard_stamp(rep.get("at")), out
+
+
+def fix_targets(raw, many=False):
+    parts = str(raw if raw is not None else "").split(",")
+    if not parts or len(parts) > (FIX_TARGETS_MAX if many else 1) or len(set(parts)) != len(parts) or \
+            not all(re.fullmatch(r"\d{1,9}", x) for x in parts):
+        die("--target: the record's id" + (f" (up to {FIX_TARGETS_MAX}, comma-separated)" if many else ""))
+    return [int(x) for x in parts]
+
+
+_FIX_SECRET_NAME = re.compile(r"key|pass|cookie|token|secret|hash|uid|auth|session|user", re.I)
+
+
+def fix_secrets(rec):
+    """hide a record's credentials in every redacted text from here on (they never go to a journal or a page anyway)"""
+    for f in (rec or {}).get("fields") or [] if isinstance(rec, dict) else []:
+        if isinstance(f, dict) and isinstance(f.get("value"), str) and \
+                (str(f.get("privacy") or "normal") != "normal" or _FIX_SECRET_NAME.search(str(f.get("name") or ""))):
+            add_secret(f["value"])
+
+
+def fix_refused(what, e):
+    """an app's error answer without its body (it can echo a record's fields): the status and its own messages"""
+    t = str(e)
+    m = re.search(r"HTTP (\d{3})", t)
+    msgs = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,200})"', t)
+    return (f"{what} answered HTTP {m.group(1) if m else '?'}" if m else f"{what}: no answer ({type(e).__name__})") + \
+        (": " + "; ".join(redact(x)[:150] for x in msgs[:3]) if msgs else "")
+
+
+class _GrabJournal(_ActJournal):
+    """a Grab's journal: the release guid is often a download link carrying an indexer API key or a tracker passkey
+    (in the query or the path), so it is never written; the row keeps the indexer id and the release name"""
+    def write(self, inst, method, path, body, old=None, **extra):
+        if isinstance(body, dict) and "guid" in body:
+            body = {k: v for k, v in body.items() if k != "guid"}
+        super().write(inst, method, path, body, old, **extra)
+
+
+class _FixJournal(_ActJournal):
+    """a fix button's journal: never a request body or a record (indexer, client and app records carry API keys,
+    cookies and passwords in fields), only the summary: the record's id and name, the field, before and after"""
+    def __init__(self, path, what, fix=None):
+        super().__init__(path, redact(what)[:200])
+        self.fix = fix
+
+    def write(self, inst, method, path, body, old=None, **extra):
+        if extra.get("error"):
+            m = re.search(r"HTTP \d{3}", str(extra["error"]))
+            extra["error"] = m.group(0) if m else redact(str(extra["error"]).split(":")[0])[:60]
+        if self.fix:
+            extra["fix"] = self.fix
+        super().write(inst, method, path, None, None, **extra)
+
+
+def _fix_name(rec, fallback):
+    return redact(str((rec or {}).get("name") or fallback))[:120]
+
+
+# the arrs' setting values as their own UI shows them (an Apps finding, a fix's confirm rows, its journal line)
+ARR_VALUE_WORDS = {"preferAndUpgrade": "Prefer and Upgrade", "doNotUpgrade": "Do not Upgrade Automatically",
+                   "doNotPrefer": "Do not Prefer", "always": "Always", "bulkSeasonReleases": "Only for Bulk Season Releases",
+                   "never": "Never", "usenet": "Usenet", "torrent": "Torrent"}
+
+
+def arr_value_words(v):
+    """an arr setting's value in the arr's own words; anything not in the map as it is"""
+    return ARR_VALUE_WORDS.get(v, str(v)) if isinstance(v, str) else str(v)
+
+
+def _fix_value_words(v):
+    return "on" if v is True else "off" if v is False else arr_value_words(v)
+
+
+def _fix_tests(res, names):
+    """the test results (testall's list, or the ids pulled out of an error answer) -> (passed, [failing names])"""
+    rows = [r for r in res if isinstance(r, dict)] if isinstance(res, list) else []
+    bad = []
+    for r in rows:
+        if r.get("isValid") is False:
+            msgs = [str(x.get("errorMessage") or "") for x in r.get("validationFailures") or [] if isinstance(x, dict)]
+            nm = names.get(r.get("id"), f"#{r.get('id')}")
+            bad.append(nm + (f" ({redact(msgs[0])[:100]})" if msgs and msgs[0] else ""))
+    return sum(1 for r in rows if r.get("isValid") is True), bad
+
+
+def prowlarr_act_client(model):
+    """the Prowlarr client a fix button uses (a protected one: the page's gate only)"""
+    pcli, why = prowlarr_client(model, discover(model))
+    if pcli is None:
+        die(why)
+    pcli.safe_actions, pcli.retry_waits, pcli.timeout = True, [], 180
+    try:                               # the same version gate as the arrs: no write to an untested Prowlarr major
+        pst = pcli.get("/system/status") or {}
+        ver = pst.get("version") if isinstance(pst, dict) else None
+    except Exception as e:
+        die(f"Prowlarr's version could not be read ({type(e).__name__}): nothing was changed")
+    pcli.write_block, pcli.blocked_paths = version_gate(model, "prowlarr", ver, pst)
+    return pcli
+
+
+def _nodef_delete_ok(cli, target):
+    """indexer-delete's rule, read now: Prowlarr lists the indexer, IndexerNoDefinitionCheck names it, and its
+    definition is gone from /indexer/schema. -> (record, why not). Enabled or not: Prowlarr can't read or save such an
+    indexer (GET and PUT /indexer/{id} map the missing definition and answer 404), so it can't be disabled first."""
+    rec = next((x for x in cli.get("/indexer") or [] if isinstance(x, dict) and x.get("id") == target), None)
+    if rec is None:
+        return None, "Prowlarr has no indexer with that id now"
+    if rec.get("name") not in prowlarr_nodef(cli.get("/health") or []):
+        return rec, f"{_fix_name(rec, target)} still has a definition in Prowlarr: only an indexer without one is " \
+                    "deleted from here"
+    # the health check names indexers, and two can share a name: the record's own definition must be gone from
+    # Prowlarr's list of definitions too
+    dn = str(rec.get("definitionName") or "").strip()
+    if not dn:
+        return rec, f"{_fix_name(rec, target)}: Prowlarr gives no definition name for it, so it can't be checked"
+    try:
+        schema = cli.get("/indexer/schema") or []
+    except RuntimeError as e:
+        return rec, f"Prowlarr's indexer definitions could not be read ({fix_refused('Prowlarr', e)})"
+    have = {str(x.get(k) or "").strip().lower() for x in schema if isinstance(x, dict)
+            for k in ("definitionName", "implementation")} - {""}
+    if dn.lower() in have:
+        return rec, f"{_fix_name(rec, target)}: Prowlarr still has the definition {redact(dn)[:60]}: only an " \
+                    "indexer without one is deleted from here"
+    return rec, ""
+
+
+def _done_words(done):
+    """indexer-suggested's written rows ({"id", "name", "after"}) in words, e.g. A 10, B 40"""
+    return ", ".join(f"{d['name']} {d['after']}" for d in done)
+
+
+def profile_reach(prof):
+    """the most a quality profile's formats can reach together: the sum of its positive format scores (the Apps
+    finding's "cutoff score out of reach" compares the cutoff with this)"""
+    return sum(max(0, fi.get("score")) for fi in (prof or {}).get("formatItems") or []
+               if isinstance(fi, dict) and isinstance(fi.get("score"), int) and not isinstance(fi.get("score"), bool))
+
+
+def cutoff_plan_owned(model, n):
+    """why the plan sets this library's cutoff scores (so cutoff-score leaves them to the plan), or "": a Managed
+    library (tiered, own ladder) always; a Language guards only library whose pack or config sets one"""
+    cfg = model.inst(n) or {}
+    m = cfg.get("mode")
+    if m in ("tiered", "ladder"):
+        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+    if m == "protect":
+        return ""
+    pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
+    th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
+    if "cutoffFormatScore" in th:
+        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+    return ""
+
+
+def cache_hosts(model):
+    """the addresses Prowlarr may reach this container's Cloudflare cache at, in the order Point Prowlarr's proxy
+    here… tries them: the container's usual name (optimizearr), then its host name (Docker's short id, which Docker's
+    network answers to as well, or the name a template set). Each with the cache's port and a closing slash, as
+    Prowlarr writes a Host"""
+    bc = model.c.get("cloudflare") or {}
+    port = int(bc.get("port") or 8191)
+    names = ["optimizearr"]
+    try:
+        h = os.uname()[1].strip()
+    except (AttributeError, OSError):
+        h = ""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", h) and h.lower() not in names:
+        names.append(h)
+    return [f"http://{x}:{port}/" for x in names]
+
+
+def _host_key(h):
+    return str(h or "").strip().rstrip("/").lower()
+
+
+def cache_answers(model):
+    """(True, "") when cloudflare.proxy is on and this container's cache answers its /stats now; else (False, why)"""
+    bc = model.c.get("cloudflare") or {}
+    if not bc.get("proxy"):
+        return False, "the Cloudflare cache is off here (cloudflare.proxy): turn it on first"
+    conf = cloudflare_conf(model)
+    try:
+        cloudflare_stats(conf["url"], conf["timeout"])
+    except Exception as e:                 # noqa: BLE001  any failure: not answering
+        return False, f"the Cloudflare cache doesn't answer ({type(e).__name__}): restart the container, then try again"
+    return True, ""
+
+
+def prowlarr_proxy_words(name):
+    """the proxy as a finding names it: "Prowlarr's FlareSolverr proxy Solver", or "Prowlarr's proxy FlareSolverr"
+    when its own name already says FlareSolverr (Prowlarr's default name), never the word twice"""
+    name = str(name or "").strip()
+    if not name:
+        return "Prowlarr's FlareSolverr proxy"
+    return f"Prowlarr's proxy {name}" if "flaresolverr" in name.lower() else f"Prowlarr's FlareSolverr proxy {name}"
+
+
+def prowlarr_proxy_findings(pcli, model):
+    """Prowlarr's FlareSolverr indexer proxies whose Host is not this container's Cloudflare cache (cache_hosts), each
+    a finding with the proxy's id (the page's Point Prowlarr's proxy here…). Only the Host is kept, and only when it is
+    a plain address (never one carrying a user or password)"""
+    keys = {_host_key(h) for h in cache_hosts(model)}
+    F = []
+    for p in pcli.get("/indexerproxy") or []:
+        if not isinstance(p, dict) or str(p.get("implementation") or "") != "FlareSolverr" or not _plain_int(p.get("id")):
+            continue
+        ok, host = fix_get(p, "fields.host")
+        if not ok or not isinstance(host, str) or _host_key(host) in keys:
+            continue
+        shown = host.strip() if PROXY_HOST_RX.match(host.strip()) else "another address"
+        F.append(finding("info", "prowlarr-proxy", f"{prowlarr_proxy_words(_fix_name(p, p['id']))} sends to "
+                         f"{shown}, not to this container's Cloudflare cache",
+                         "Point its Host at the cache: Prowlarr → Settings → Indexers → the proxy",
+                         ref={"proxy": p["id"]}))
+    return F
+
+
+def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
+    """cutoff-score and proxy-host (FIX_COMPUTED_ACTIONS): one record, one field, the value worked out now (or an
+    Undo's old value, only as the journal's latest before); the same gate (one field of the record as the app has it
+    now), journal, read back and Undo as the other Apps fix buttons. proxy-host tests the new Host with Prowlarr's own
+    test (it saves nothing) before it is offered and again right before the write."""
+    do = args.do
+    preview = bool(getattr(args, "preview", False))
+    _, field, words = FIX_COMPUTED_ACTIONS[do]
+    target = fix_targets(raw_target)[0]
+    undo_v = fix_value(do, getattr(args, "value", None))
+    if do == "cutoff-score":
+        owned = cutoff_plan_owned(model, inst)
+        if owned:
+            die(owned)
+        path = f"/qualityprofile/{target}"
+    else:
+        path = f"/indexerproxy/{target}"
+    try:
+        rec = cli.get(path)
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    if not isinstance(rec, dict) or rec.get("id") != target:
+        die(f"{where} has no such record ({path}) now")
+    fix_secrets(rec)
+    ok, before = fix_get(rec, field)
+    nm = _fix_name(rec, target)
+    candidates = []
+    if do == "cutoff-score":
+        if not ok or not isinstance(before, int) or isinstance(before, bool):
+            die(f"{where}: profile {nm} has no {words}")
+        nm = f"profile {nm}"
+        if undo_v is None:
+            if not rec.get("upgradeAllowed"):
+                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+            reach = profile_reach(rec)
+            if reach <= 0 or before <= reach:
+                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
+                    "change")
+            value = reach
+    else:
+        if str(rec.get("implementation") or "") != "FlareSolverr":
+            die(f"{nm} is not a FlareSolverr proxy: only its Host is set from here")
+        if not ok or not isinstance(before, str):
+            die(f"Prowlarr: {nm} has no Host setting")
+        if undo_v is None:
+            ready, why = cache_answers(model)
+            if not ready:
+                die(why)
+            candidates = cache_hosts(model)
+            if _host_key(before) in {_host_key(h) for h in candidates}:
+                die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
+    if undo_v is not None:
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target)
+        if not had or not _same_typed(old, undo_v):
+            die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
+                "what the latest change from the page replaced)")
+        value = undo_v
+    tried = []
+    if candidates:
+        value = None
+        for h in candidates:
+            # Prowlarr's own test of the proxy with this Host (as its Test button): it saves nothing
+            cli.fix_writes = [{"kind": "proxytest", "method": "POST", "path": "/indexerproxy/test", "read": path,
+                               "field": field, "value": h}]
+            # journaled first, the confirm page's test too (preview: true): it is a POST to Prowlarr
+            tfix = {"do": "proxy-test", "target": target, "name": nm, "host": h}
+            if preview:
+                tfix["preview"] = True
+            cli.journal = _FixJournal(jpath, f"Prowlarr: test {nm} with Host {h}"
+                                      + (" (for the confirm page)" if preview else ""), tfix)
+            try:
+                cli.post("/indexerproxy/test", fix_set(rec, field, h))
+            except RuntimeError as e:
+                tried.append(f"{h} ({fix_refused('its test', e)})")
+                continue
+            value = h
+            break
+        cli.fix_writes, cli.journal = (), None
+        if value is None:
+            die("Prowlarr's test of the cache failed at " + "; ".join(tried) + ": nothing was changed. Prowlarr "
+                "reaches containers by name only on the same Docker network: put Optimizearr on Prowlarr's network "
+                "(or set the proxy's Host to the server's address and the cache's port yourself)")
+    if _same_typed(before, value):
+        die(f"{words} is already {value}: nothing to change")
+    shown_before = before if do == "cutoff-score" or PROXY_HOST_RX.match(str(before).strip()) else "another address"
+    if preview:
+        note = "Only this setting changes; everything else stays as the app has it."
+        if do == "cutoff-score":
+            note += (f" {before} is above the {value} the profile's formats can reach together, so the arr never "
+                     "stops upgrading." if undo_v is None else "")
+            if (model.inst(inst) or {}).get("mode") == "protect":
+                note += (" This library is Read only: like the other Apps fix buttons, this one setting may still be "
+                         "changed from here; formats, scores and the rest of the profile are not.")
+        elif undo_v is None:
+            note += f" Prowlarr tested {value} just now and it passed" + (
+                f" (it failed at {'; '.join(tried)})" if tried else "") + "."
+        return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
+                                     "rows": [{"id": target, "name": nm, "setting": words, "before": shown_before,
+                                               "after": value}], "note": note, "tested": bool(candidates)})
+    # the journal keeps the old value only when it is a plain address (Undo puts it back); never one with a login
+    fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": target, "name": nm,
+           "field": field, "before": before if shown_before == before else None, "after": value}
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"{where}: {nm}: {words} {shown_before} → {value}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    except RuntimeError as e:
+        die(fix_refused(where, e))
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        die(f"{nm}: {where} still shows {words} {back[1] if do == 'cutoff-score' else 'the old value'}")
+    return out(ok=True, message=f"{where}: {nm}: {words} is now {value} (read back)")
+
+
+def act_fix(model, args, jpath, out):
+    """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
+    do = args.do
+    preview = bool(getattr(args, "preview", False))
+    if do in FIX_PROWLARR_ACTIONS:
+        cli = prowlarr_act_client(model)
+        where, inst = "Prowlarr", cli.name
+    else:
+        n = args.instance
+        cfg = model.inst(n) if n else None
+        if not cfg:
+            die(f"{n}: not a library in the config")
+        if cfg.get("app") not in ("radarr", "sonarr"):
+            die(f"{n} is read-only in this tool")
+        if do == "mm-episode-title" and cfg.get("app") != "sonarr":
+            die("Episode Title Required is a Sonarr setting")
+        found = connect(model, only=[n])
+        cli = found[n][0]
+        cli.safe_actions, cli.retry_waits, cli.timeout = True, [], 180
+        where, inst = n, n
+    raw_target = getattr(args, "target", None)
+
+    if do == "prowlarr-sync":
+        body = {"name": "ApplicationIndexerSync"}
+        if preview:
+            return out(ok=True, preview={"title": "Sync Prowlarr's indexers to its apps now?", "rows": [],
+                                         "note": "Prowlarr runs its own Sync App Indexers task (as Settings → Apps → "
+                                                 "Sync App Indexers): every app gets the indexers its tags and "
+                                                 "categories say. No setting here changes."})
+        cli.fix_writes = [{"kind": "post", "method": "POST", "path": "/command", "body": body}]
+        cli.journal = _FixJournal(jpath, "Prowlarr: Sync App Indexers", {"do": do})
+        try:
+            cli.post("/command", body)
+        except RuntimeError as e:
+            die(fix_refused("Prowlarr", e))
+        return out(ok=True, message="Prowlarr is syncing its indexers to the apps")
+
+    if do in ("prowlarr-retest", "arr-retest"):
+        ixs = [x for x in cli.get("/indexer") or [] if isinstance(x, dict)]
+        names = {x.get("id"): _fix_name(x, x.get("id")) for x in ixs}
+        one = None
+        if do == "prowlarr-retest" and str(raw_target or "all") != "all":
+            one = fix_targets(raw_target)[0]
+            if one not in names:
+                die("Prowlarr has no indexer with that id now")
+        if preview:
+            rows = [{"name": names[one], "setting": "test", "before": "", "after": "tested now"}] if one is not None \
+                else [{"name": names[x.get("id")], "setting": "test", "before": "", "after": "tested now"}
+                      for x in ixs if x.get("enable")]
+            return out(ok=True, preview={"title": f"Test {names[one] if one is not None else 'every enabled indexer'}"
+                                                  f" in {where} now?", "rows": rows[:60],
+                                         "note": f"{where} tests " + ("this indexer" if one is not None else
+                                                                      "its enabled indexers, as its Test All button")
+                                                 + ". A passing test clears its failure backoff. No setting changes."})
+        if one is not None:
+            rec = cli.get(f"/indexer/{one}")
+            fix_secrets(rec)
+            cli.fix_writes = [{"kind": "test", "method": "POST", "path": "/indexer/test", "read": f"/indexer/{one}"}]
+            cli.journal = _FixJournal(jpath, f"Prowlarr: test {names[one]}", {"do": do, "target": one,
+                                                                              "name": names[one]})
+            try:
+                cli.post("/indexer/test", rec)
+            except RuntimeError as e:
+                return out(ok=True, message=f"Prowlarr tested {names[one]}: it still fails ("
+                                            f"{fix_refused('the test', e)})")
+            return out(ok=True, message=f"Prowlarr tested {names[one]}: it passed")
+        cli.fix_writes = [{"kind": "post", "method": "POST", "path": "/indexer/testall", "body": None}]
+        cli.journal = _FixJournal(jpath, f"{where}: test all indexers", {"do": do})
+        try:
+            res = cli.post("/indexer/testall", None)
+        except RuntimeError as e:
+            if not re.search(r"HTTP 400", str(e)):
+                die(fix_refused(where, e))
+            ids = [int(x) for x in re.findall(r'"id"\s*:\s*(\d+)\s*,\s*"isValid"\s*:\s*false', str(e))]
+            bad = [names.get(i, f"#{i}") for i in ids]
+            return out(ok=True, message=f"{where} tested its indexers: failing " + (", ".join(bad) if bad else
+                                                                                   "(some; see the app)"))
+        good, bad = _fix_tests(res, names)
+        return out(ok=True, message=f"{where} tested its indexers: {good} passed" +
+                   (f"; failing: {', '.join(bad)}" if bad else ""))
+
+    if do == "indexer-delete":
+        target = fix_targets(raw_target)[0]
+        rec, why = _nodef_delete_ok(cli, target)
+        if why:
+            die(why)
+        nm, impl = _fix_name(rec, target), redact(str(rec.get("implementation") or rec.get("definitionName") or "?"))[:80]
+        if preview:
+            return out(ok=True, preview={"title": f"Delete {nm} from Prowlarr?", "danger": True,
+                                         "rows": [{"name": nm, "setting": "indexer", "before":
+                                                   f"{impl}, {'enabled' if rec.get('enable') else 'disabled'}, no "
+                                                   "definition", "after": "deleted"}],
+                                         "note": "Prowlarr deletes this indexer and its settings."})
+        if not getattr(args, "understood", False):
+            die("tick \"I understand this can't be undone\" first")
+        cli.fix_writes = [{"kind": "delete", "method": "DELETE", "path": f"/indexer/{target}",
+                           "check": lambda c: not _nodef_delete_ok(c, target)[1]}]
+        cli.journal = _FixJournal(jpath, f"Prowlarr: delete {nm}", {"do": do, "target": target, "name": nm,
+                                                                    "implementation": impl})
+        try:
+            cli.delete(f"/indexer/{target}")
+        except RuntimeError as e:
+            die(fix_refused("Prowlarr", e))
+        gone = not any(isinstance(x, dict) and x.get("id") == target for x in cli.get("/indexer") or [])
+        return out(ok=True, message=f"Prowlarr deleted {nm}" + ("" if gone else " (it still lists it: look again)"))
+
+    if do == "indexer-suggested":
+        stamp, moves = suggested_priority_moves(model)
+        if not stamp or str(raw_target or "") != stamp:
+            die("the scorecard changed since this page was opened: open Indexers again and look at the new numbers")
+        rows, gone = [], []
+        for m in moves:
+            if sum(1 for r in rows if not r["keep"]) >= FIX_TARGETS_MAX:
+                break
+            try:
+                rec = cli.get(f"/indexer/{m['id']}")
+            except RuntimeError as e:
+                # an indexer deleted in Prowlarr since the scorecard: skipped and named, the rest go ahead
+                if "HTTP 404" in str(e):
+                    gone.append(m["name"])
+                    continue
+                die(fix_refused("Prowlarr", e))
+            if not isinstance(rec, dict) or rec.get("id") != m["id"]:
+                continue
+            fix_secrets(rec)
+            ok, now_ = fix_get(rec, "priority")
+            # only where Prowlarr still has the number the scorecard read (and the same name): a priority changed
+            # since is the owner's, and stays
+            same = ok and _same_typed(now_, m["before"]) and str(rec.get("name") or "") == m["name"]
+            rows.append(dict(m, setting="Priority", rec=rec, keep=not same, now=now_ if ok else None))
+        gone_w = f" No longer in Prowlarr: {', '.join(gone)}." if gone else ""
+        todo = [r for r in rows if not r["keep"]]
+        if not todo:
+            # the same refusal before the confirm page as after it: a confirm with nothing to confirm is no use
+            die("nothing to change: every indexer already has its priority, or was changed in Prowlarr since"
+                + (f" (no longer in Prowlarr: {', '.join(gone)})" if gone else ""))
+        if preview:
+            show = [{"id": r["id"], "name": r["name"], "setting": "Priority", "before": r["now"],
+                     "after": r["now"] if r["keep"] else r["after"]} for r in rows]
+            kept = [r["name"] for r in rows if r["keep"]]
+            return out(ok=True, preview={"title": "Set the suggested priorities in Prowlarr?", "rows": show,
+                                         "note": "Only Priority changes, on each indexer listed; lower is tried first."
+                                                 + (f" Left as they are (changed in Prowlarr since the scorecard read "
+                                                    f"them): {', '.join(kept)}." if kept else "") + gone_w})
+        done = []
+        for r in todo:
+            path = f"/indexer/{r['id']}"
+            fix = {"do": "indexer-priority", "via": do, "instance": "", "target": r["id"], "name": r["name"],
+                   "field": "priority", "before": r["before"], "after": r["after"]}
+            cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": "priority",
+                               "value": r["after"]}]
+            cli.journal = _FixJournal(jpath, f"Prowlarr: {r['name']}: Priority {r['before']} → {r['after']}", fix)
+            try:
+                cli.put(path, fix_set(r["rec"], "priority", r["after"]))
+            except RuntimeError as e:
+                die(fix_refused("Prowlarr", e) + (f" (changed before it: {_done_words(done)})" if done else ""))
+            back = fix_get(cli.get(path), "priority")
+            if not (back[0] and _same_typed(back[1], r["after"])):
+                cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+                die(f"{r['name']}: Prowlarr still shows Priority {back[1]}" +
+                    (f" (changed before it: {_done_words(done)})" if done else ""))
+            done.append({"id": r["id"], "name": r["name"], "after": r["after"]})
+        kept = len(rows) - len(todo)
+        # done: what was written, as data (the page records it by Prowlarr id, never by parsing the message)
+        return out(ok=True, message=f"Prowlarr: Priority is now set for {_done_words(done)} (read back)"
+                   + (f"; {kept} left as changed in Prowlarr" if kept else "")
+                   + (f"; no longer in Prowlarr: {', '.join(gone)}" if gone else ""), done=done)
+
+    if do in FIX_COMPUTED_ACTIONS:
+        return act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target)
+
+    # one named field of one (or a few) records
+    _, field, _, _, words = FIX_FIELD_ACTIONS[do]
+    value = fix_value(do, getattr(args, "value", None))
+    if do.startswith("mm-"):
+        reads = [("/config/mediamanagement", None)]
+    elif do == "delay-protocol":
+        reads = [(f"/delayprofile/{t}", t) for t in fix_targets(raw_target)]
+    else:
+        reads = [(f"/indexer/{t}", t) for t in fix_targets(raw_target, many=do == "indexer-reject-blocklisted")]
+    rows = []
+    for read, t in reads:
+        rec = cli.get(read)
+        if not isinstance(rec, dict) or (t is not None and rec.get("id") != t) or not _plain_int(rec.get("id")):
+            die(f"{where} has no such record ({read}) now")
+        fix_secrets(rec)
+        ok, before = fix_get(rec, field)
+        if not ok:
+            die(f"{where}: {read} has no {words} setting")
+        if do == "indexer-reject-blocklisted" and rec.get("protocol") != "torrent":
+            die(f"{_fix_name(rec, t)} is not a torrent indexer")
+        if before is not None and not isinstance(before, (bool, int, str)):
+            die(f"{where}: {words} is not a plain value here")
+        nm = ("Media management" if do.startswith("mm-") else
+              f"delay profile {rec['id']}" if do == "delay-protocol" else _fix_name(rec, t))
+        rows.append({"id": rec["id"], "name": nm, "setting": words, "before": before, "after": value, "rec": rec,
+                     "read": read, "path": read if t is not None else f"{read}/{rec['id']}"})
+    if do == "delay-protocol":
+        # the fix points a delay profile at the protocol that has an enabled client: either one, read now. A value
+        # with no enabled client (the one the fix moved away from) is only ever an Undo, and needs the journal.
+        try:
+            protos = {c.get("protocol") for c in cli.get("/downloadclient") or [] if isinstance(c, dict)
+                      and c.get("enable")}
+        except RuntimeError as e:
+            die(f"{where}: download clients not readable ({redact(str(e))[:120]})")
+        undo = value not in protos
+    else:
+        undo = not _same_typed(value, FIX_FIELD_ACTIONS[do][2])
+    if undo:
+        # an Undo: only the old value this tool journaled for this record and action, the latest change of it
+        for r in rows:
+            had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst,
+                                            r["id"])
+            if not had or not _same_typed(old, value):
+                die(f"--value {_fix_value_words(value)}: not the old value of {r['name']}'s {words} in this tool's "
+                    "journal (an Undo puts back only what the latest change from the page replaced)")
+    todo = [r for r in rows if not _same_typed(r["before"], value)]
+    if preview:
+        return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
+                                     "rows": [{k: r[k] for k in ("id", "name", "setting", "before", "after")}
+                                              for r in rows],
+                                     "note": "Only this setting changes; everything else stays as the app has it."
+                                             + (" Already set where before and after match." if len(todo) < len(rows)
+                                                else "")})
+    if not todo:
+        die(f"{words} is already {_fix_value_words(value)}: nothing to change")
+    done = []
+    for r in todo:
+        fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": r["id"],
+               "name": r["name"], "field": field, "before": r["before"], "after": value}
+        cli.fix_writes = [{"kind": "field", "method": "PUT", "path": r["path"], "read": r["read"], "field": field,
+                           "value": value}]
+        cli.journal = _FixJournal(jpath, f"{where}: {r['name']}: {words} {_fix_value_words(r['before'])} → "
+                                         f"{_fix_value_words(value)}", fix)
+        try:
+            cli.put(r["path"], fix_set(r["rec"], field, value))
+        except RuntimeError as e:
+            die(fix_refused(where, e) + (f" (changed before it: {', '.join(done)})" if done else ""))
+        back = fix_get(cli.get(r["read"]), field)
+        if not (back[0] and _same_typed(back[1], value)):
+            cli.journal.write(inst, "GET", r["read"], None, phase="error", error="read back: not changed")
+            die(f"{r['name']}: {where} still shows {words} {_fix_value_words(back[1])}" +
+                (f" (changed before it: {', '.join(done)})" if done else ""))
+        done.append(r["name"])
+    return out(ok=True, message=f"{where}: {words} is now {_fix_value_words(value)} for {', '.join(done)} (read back)")
+
+
+# ================================================================= Keep it fixed (1.0.7)
+# Standing approvals the owner turns on, one switch per kind of fix (Settings → Rules → Keep it fixed; each is turned
+# on only by its red danger confirm, AGENTS.md rule 8). The keep-fixed job applies the same fix the matching single
+# button applies, through that button's own gate: Client._fix_write's exact one-field shape (indexer, delay profile,
+# Prowlarr priority), or fix-resolution-label / relabel-replace with their --file picks (each file read again before
+# its write). Capped per run (KEEP_FIXED_CAPS), journaled first, each change with the single fix's own undo. It never
+# fights a value set by hand: it keeps a record of what it set (KEEP_FIXED_STATE); an item whose value differs now
+# was changed by someone else and is left alone, and KEEP_FIXED_REVERTS of those in a row stand the switch down for
+# that library until the owner turns it off and on again. Read only libraries are never touched. A switch that is
+# off, or a run without --apply, only reads: the report is the dry run shown beside each switch. date_fix_libraries
+# is a change to this tool's own config, so the service makes it (it owns config saves and their backups); arrtool
+# only checks the key.
+KEEP_FIXED_SWITCHES = ("reject_blocklisted", "prefer_torrent", "date_fix_libraries", "indexer_priorities",
+                       "fake_4k_labels", "audio_language")
+KEEP_FIXED_ARR_SWITCHES = ("reject_blocklisted", "prefer_torrent", "indexer_priorities", "fake_4k_labels",
+                           "audio_language")      # the ones this command acts on (date_fix_libraries: the service)
+KEEP_FIXED_CAPS = {"reject_blocklisted": 50, "prefer_torrent": 20, "date_fix_libraries": 10,
+                   "indexer_priorities": 20, "fake_4k_labels": 25, "audio_language": 50}
+KEEP_FIXED_STEP = 5                       # indexer priorities: at most this far per indexer per week
+KEEP_FIXED_WEEK_S = 7 * 86400 - 6 * 3600  # weekly, with room for a run that starts a few hours early
+KEEP_FIXED_FILES_S = 20 * 3600            # the two file switches read every file: at most about once a day
+KEEP_FIXED_REVERTS = 2
+KEEP_FIXED_STATE = "keep-fixed.json"
+KEEP_FIXED_REPORT = "keep-fixed-report.json"
+KEEP_FIXED_VIA = "keep-fixed"             # the journal's "via" on every change this job makes
+KEEP_FIXED_ROWS = 200                     # rows a switch's report keeps
+KEEP_FIXED_WORDS = {"reject_blocklisted": "Reject Blocklisted Torrent Hashes",
+                    "prefer_torrent": "Prefer torrent in delay profiles",
+                    "date_fix_libraries": "Date fix: newly fed libraries",
+                    "indexer_priorities": "Indexer priorities from the scorecard",
+                    "fake_4k_labels": "Fake 4K labels",
+                    "audio_language": "No audio in your language"}
+
+
+def keep_fixed_conf_errors(c):
+    k = c.get("keep_fixed")
+    if k is None:
+        return []
+    if not isinstance(k, dict):
+        return ['keep_fixed must be {"reject_blocklisted": false, ...}']
+    bad = sorted(x for x in k if not str(x).startswith("_") and x not in KEEP_FIXED_SWITCHES)
+    errs = [f"unknown keep_fixed key(s) {bad}"] if bad else []
+    return errs + [f"keep_fixed.{x} must be true or false" for x in KEEP_FIXED_SWITCHES
+                   if x in k and not isinstance(k[x], bool)]
+
+
+def keep_fixed_on(c, key):
+    """a switch is on only when the config says exactly true (the owner's red confirm wrote it)"""
+    k = (c or {}).get("keep_fixed")
+    return key in KEEP_FIXED_SWITCHES and isinstance(k, dict) and k.get(key) is True
+
+
+def kf_load(model):
+    """this job's record: per switch, what it set (items), the items it left alone, the reverts counted per library,
+    the libraries it stood down for, when the file switches first found each file and the last times it ran. A
+    "baseline" left by a 1.0.7 build before the file switches fixed what was already there is ignored (and dropped at
+    the next save): those files are fixed too"""
+    try:
+        with open(state_path(model, KEEP_FIXED_STATE)) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {}
+    sw = st.get("switches") if isinstance(st, dict) and isinstance(st.get("switches"), dict) else {}
+    out = {}
+    for k in KEEP_FIXED_SWITCHES:
+        s = sw.get(k) if isinstance(sw.get(k), dict) else {}
+        out[k] = {"items": {str(i): v for i, v in (s.get("items") or {}).items() if isinstance(v, dict)}
+                  if isinstance(s.get("items"), dict) else {},
+                  "reverts": {str(i): v for i, v in (s.get("reverts") or {}).items() if _plain_int(v)}
+                  if isinstance(s.get("reverts"), dict) else {},
+                  "stood_down": {str(i): str(v) for i, v in (s.get("stood_down") or {}).items()}
+                  if isinstance(s.get("stood_down"), dict) else {},
+                  "found": {str(i): str(v) for i, v in (s.get("found") or {}).items()
+                            if isinstance(v, str) and len(v) <= 40} if isinstance(s.get("found"), dict) else {},
+                  "last_write": str(s.get("last_write") or ""), "files_at": str(s.get("files_at") or "")}
+    return {"switches": out}
+
+
+def kf_save(model, st):
+    write_json_atomic(state_path(model, KEEP_FIXED_STATE), st, indent=1, sort_keys=True)
+
+
+def _kf_age_s(at, t):
+    """seconds since a stored time (read in the zone it was written in); None when unreadable or in the future (a
+    zone change moved the clock back): treated as expired, so the switch runs rather than waits"""
+    try:
+        d = datetime.datetime.fromisoformat(str(at))
+    except ValueError:
+        return None
+    if d.tzinfo is None and t.tzinfo is None:
+        d = zone_local(d)
+    try:
+        age = (t - d).total_seconds()
+    except TypeError:
+        return None
+    return age if age >= 0 else None
+
+
+def kf_changed(sst, lib, ikey, value_now, t):
+    """True when this switch set the item and it holds another value now: someone else changed it (the owner, a
+    Prowlarr sync, another tool). It is left alone for good; counted once against its library"""
+    rec = sst["items"].get(ikey)
+    if not isinstance(rec, dict) or "value" not in rec:
+        return False
+    if not rec.get("reverted") and _same_typed(rec.get("value"), value_now):
+        return False
+    if not rec.get("reverted"):
+        rec["reverted"] = t.isoformat(timespec="seconds")
+        sst["reverts"][lib] = int(sst["reverts"].get(lib) or 0) + 1
+        sst.setdefault("_new_reverts", set()).add(lib)
+    return True
+
+
+def kf_undone_from_page(jdir, do, inst, target, value):
+    """the latest page change of this action on this record (the actions journals) set another value than the
+    switch's: an Undo or a press by the owner, so the record keeps it"""
+    try:
+        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
+    except OSError:
+        return False
+    for f in names[:60]:
+        best = None
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+                    if isinstance(fx, dict) and fx.get("do") == do and str(fx.get("instance") or "") == str(inst) \
+                            and str(fx.get("target")) == str(target) and "after" in fx and \
+                            (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
+                        best = r
+        except OSError:
+            continue
+        if best is not None:
+            return not _same_typed(best["fix"]["after"], value)
+    return False
+
+
+def kf_libraries(model):
+    """the Radarr/Sonarr libraries a switch may change: in the config, not Read only (protect)"""
+    return sorted(n for n, i in (model.c.get("instances") or {}).items()
+                  if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and not model.protected(n))
+
+
+def _kf_row(sw, lib, ident, name, before, after, state="would", why=""):
+    return {"switch": sw, "library": str(lib)[:100], "id": ident, "name": redact(str(name or ident))[:200],
+            "before": before, "after": after, "state": state, "why": why}
+
+
+def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
+    """one field of one record through the single fix's own gate (Client._fix_write: this record as the app has it
+    now, read again inside the gate, with only this field changed), journaled first as that fix with via keep-fixed
+    (Apps → Changed from this page lists it with its Undo), then read back"""
+    ok, before = fix_get(rec, field)
+    fix = {"do": do, "via": KEEP_FIXED_VIA, "instance": inst, "target": rec["id"], "name": name, "field": field,
+           "before": before, "after": value}
+    cli.safe_actions, cli.retry_waits = True, []
+    cli.fix_writes = [{"kind": "field", "method": "PUT", "path": path, "read": path, "field": field, "value": value}]
+    cli.journal = _FixJournal(jpath, f"Keep it fixed: {where}: {name}: {words} {_fix_value_words(before)} → "
+                                     f"{_fix_value_words(value)}", fix)
+    try:
+        cli.put(path, fix_set(rec, field, value))
+    finally:
+        cli.fix_writes = ()
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write(inst, "GET", path, None, phase="error", error="read back: not changed")
+        raise RuntimeError(f"{name}: {where} still shows {words} {_fix_value_words(back[1])}")
+
+
+def kf_reject_blocklisted(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            ixs = cli.get("/indexer") or []
+        except RuntimeError as e:
+            rows.append(_kf_row("reject_blocklisted", n, None, n, None, None, "error",
+                                f"indexers not readable ({redact(str(e))[:100]})"))
+            continue
+        for x in ixs:
+            if not isinstance(x, dict) or x.get("protocol") != "torrent" or not _plain_int(x.get("id")):
+                continue
+            ok, v = fix_get(x, "fields." + REJECT_BLOCKLISTED_FIELD)
+            ikey = f"{n}:{x['id']}"
+            if not ok or v is True:
+                if ok:
+                    kf_changed(sst, n, ikey, v, t)      # nothing to do; a revert back to on is not counted
+                continue
+            row = _kf_row("reject_blocklisted", n, x["id"], _fix_name(x, x["id"]), v, True)
+            if kf_changed(sst, n, ikey, v, t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif kf_undone_from_page(jdir, "indexer-reject-blocklisted", n, x["id"], True):
+                row.update(state="left", why="turned off from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_reject_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        path = f"/indexer/{r['id']}"
+        rec = cli.get(path)                       # right before the write: still a torrent indexer with it off?
+        ok, v = fix_get(rec, "fields." + REJECT_BLOCKLISTED_FIELD)
+        if not isinstance(rec, dict) or rec.get("id") != r["id"] or rec.get("protocol") != "torrent" or not ok or \
+                v is not False:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(cli, jpath, "indexer-reject-blocklisted", r["library"], r["library"], path, rec,
+               "fields." + REJECT_BLOCKLISTED_FIELD, True, _fix_name(rec, r["id"]), FIX_FIELD_ACTIONS[
+                   "indexer-reject-blocklisted"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": True, "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def _kf_protocols(cli):
+    """(protocols of every download client, protocols of the enabled ones) in one arr"""
+    dcs = [c for c in cli.get("/downloadclient") or [] if isinstance(c, dict)]
+    return {c.get("protocol") for c in dcs}, {c.get("protocol") for c in dcs if c.get("enable")}
+
+
+def kf_prefer_torrent(model, clients, sst, t, jdir):
+    rows = []
+    for n, (cli, _app, _v) in sorted(clients.items()):
+        try:
+            every, enabled = _kf_protocols(cli)
+            profs = [p for p in cli.get("/delayprofile") or [] if isinstance(p, dict) and _plain_int(p.get("id"))]
+        except RuntimeError as e:
+            rows.append(_kf_row("prefer_torrent", n, None, n, None, None, "error",
+                                f"download clients or delay profiles not readable ({redact(str(e))[:100]})"))
+            continue
+        for p in profs:
+            ikey = f"{n}:{p['id']}"
+            if p.get("preferredProtocol") != "usenet":
+                kf_changed(sst, n, ikey, p.get("preferredProtocol"), t)
+                continue
+            row = _kf_row("prefer_torrent", n, p["id"], f"delay profile {p['id']}", "usenet", "torrent")
+            if kf_changed(sst, n, ikey, "usenet", t):
+                row.update(state="left", why="changed by someone else since this switch set it: left alone")
+            elif "usenet" in every:
+                row.update(state="left", why="this library has a Usenet download client: preferring Usenet is "
+                                             "a choice, left alone")
+            elif "torrent" not in enabled:
+                row.update(state="left", why="no torrent download client is on in this library: left alone")
+            elif kf_undone_from_page(jdir, "delay-protocol", n, p["id"], "torrent"):
+                row.update(state="left", why="put back from Apps → Changed from this page: left alone")
+            rows.append(row)
+    return rows
+
+
+def kf_prefer_apply(model, clients, rows, sst, t, jpath):
+    for r in rows:
+        cli = clients[r["library"]][0]
+        every, enabled = _kf_protocols(cli)            # read again: still no Usenet client, a torrent one on?
+        path = f"/delayprofile/{r['id']}"
+        rec = cli.get(path)
+        if "usenet" in every or "torrent" not in enabled or not isinstance(rec, dict) or \
+                rec.get("id") != r["id"] or rec.get("preferredProtocol") != "usenet":
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
+               f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+        r["state"] = "set"
+        sst["items"][f"{r['library']}:{r['id']}"] = {"value": "torrent", "at": t.isoformat(timespec="seconds"),
+                                                     "library": r["library"]}
+
+
+def kf_priorities(model, pcli, sst, t):
+    """the scorecard's suggested priorities, a step of at most KEEP_FIXED_STEP from what Prowlarr has now"""
+    stamp, moves = suggested_priority_moves(model)
+    rows = []
+    for m in moves:
+        try:
+            rec = pcli.get(f"/indexer/{m['id']}")
+        except RuntimeError as e:
+            if "HTTP 404" in str(e):
+                continue
+            raise
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or rec.get("id") != m["id"] or not ok or not _plain_int(cur):
+            continue
+        ikey = f"prowlarr:{m['id']}"
+        step = max(-KEEP_FIXED_STEP, min(KEEP_FIXED_STEP, m["after"] - cur))
+        row = _kf_row("indexer_priorities", "Prowlarr", m["id"], m["name"], cur, cur + step)
+        mine = (sst["items"].get(ikey) or {}).get("value")
+        if kf_changed(sst, "Prowlarr", ikey, cur, t):
+            row.update(state="left", why="set by hand since this switch last set it: left alone")
+        elif cur != m["before"] and not _same_typed(mine, cur):
+            row.update(state="left", why="changed in Prowlarr since the scorecard read it: left alone")
+        elif step == 0 or str(rec.get("name") or "") != m["name"]:
+            continue
+        rows.append(row)
+    return stamp, rows
+
+
+def kf_priorities_apply(model, pcli, rows, sst, t, jpath):
+    for r in rows:
+        path = f"/indexer/{r['id']}"
+        rec = pcli.get(path)
+        ok, cur = fix_get(rec, "priority")
+        if not isinstance(rec, dict) or not ok or not _same_typed(cur, r["before"]) or not 1 <= r["after"] <= 50:
+            r.update(state="left", why="changed since this run read it: left alone")
+            continue
+        fix_secrets(rec)
+        kf_put(pcli, jpath, "indexer-priority", "", "Prowlarr", path, rec, "priority", r["after"],
+               _fix_name(rec, r["id"]), "Priority")
+        r["state"] = "set"
+        sst["items"][f"prowlarr:{r['id']}"] = {"value": r["after"], "at": t.isoformat(timespec="seconds"),
+                                               "library": "Prowlarr"}
+
+
+def _kf_call(fn, model, **kw):
+    """run one of the single fixes' own commands in this process, as the page runs it (--page): its last line"""
+    ns = argparse.Namespace(undo=None, apply=False, understood=False, file=[], max=None, only=None, page=True,
+                            reason=None)
+    for k, v in kw.items():
+        setattr(ns, k, v)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(model, ns)
+    lines = [x for x in buf.getvalue().splitlines() if x.strip()]
+    try:
+        got = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def kf_files(model, sw, libs, sst, t):
+    """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, the files there now as well as
+    new ones, oldest found first (sst["found"]: when a run first listed each, then the arr's file id), less the ones
+    it set that came back (left alone) and, for audio_language, every title whose original language isn't a wanted
+    one. The cap per run (KEEP_FIXED_CAPS) works through them over the runs"""
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, only=libs, max=RESLABEL_MAX)
+    else:
+        # only the reasons Keep it fixed may use (REPLABEL_REASON_TABLE "keep_fixed": no-language alone)
+        res = _kf_call(cmd_relabel_replace, model, only=libs, max=REPLABEL_MAX, reason=list(REPLABEL_KEEP_FIXED))
+    wanted = {str(x).strip().lower() for x in (model.c.get("import_check") or {}).get("languages") or ["English"]}
+    cands = [r for r in res.get("rows") or [] if isinstance(r, dict) and _plain_int(r.get("file"))
+             and (sw == "fake_4k_labels" or r.get("reason", REPLABEL_KEEP_FIXED[0]) in REPLABEL_KEEP_FIXED)]
+    keys = [f"{r.get('library')}:{r.get('file')}" for r in cands]
+    at = t.isoformat(timespec="seconds")
+    # first found: kept for the files still listed, so the oldest are fixed first across runs; gone ones drop out
+    sst["found"] = {k: sst["found"].get(k) or at for k in keys}
+    order = sorted(range(len(cands)), key=lambda i: (sst["found"][keys[i]], str(cands[i].get("library")),
+                                                     int(cands[i]["file"])))
+    rows = []
+    for r, k in ((cands[i], keys[i]) for i in order):
+        n = str(r.get("library"))
+        now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
+        row = _kf_row(sw, n, r["file"], f"{r.get('title') or '?'}: {r.get('name') or ''}", r.get("from"), r.get("to"))
+        if sw == "fake_4k_labels":
+            row.update(spec=f"{n}:{r['file']}:{r.get('from_id')}:{r.get('video')}", video=r.get("video"))
+        else:
+            row.update(spec=f"{n}:{r['file']}:{r.get('from')}:{r.get('reason') or REPLABEL_KEEP_FIXED[0]}",
+                       original=r.get("original"))
+        if kf_changed(sst, n, k, now_v, t):
+            row.update(state="left", why="put back by someone else since this switch set it: left alone")
+        elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
+            row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
+                                          if r.get("original") else "the arr doesn't say its original language"))
+        rows.append(row)
+    return rows
+
+
+def kf_files_apply(model, sw, rows, sst, t):
+    picks = [r["spec"] for r in rows]
+    if sw == "fake_4k_labels":
+        res = _kf_call(cmd_fix_resolution_label, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True,
+                       understood=True)
+    else:
+        res = _kf_call(cmd_relabel_replace, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True, understood=True)
+    got = {(str(x.get("library")), x.get("file")): x for x in res.get("rows") or [] if isinstance(x, dict)}
+    for r in rows:
+        x = got.get((r["library"], r["id"]))
+        if x and x.get("result") == "set":
+            r["state"] = "set"
+            sst["items"][f"{r['library']}:{r['id']}"] = {
+                "value": x.get("to") if sw == "audio_language" else _kf_to_id(x),
+                "at": t.isoformat(timespec="seconds"), "library": r["library"], "journal": res.get("journal")}
+        else:
+            r.update(state="left", why="changed since this run read it: left alone" if x else "not set (see the "
+                                                                                                "fix's own words)")
+    return res
+
+
+def _kf_to_id(x):
+    return x.get("to_id") if _plain_int(x.get("to_id")) else x.get("to")
+
+
+def kf_summary_words(sw, rows):
+    """one switch's changes this run, in words for the notice"""
+    done = [r for r in rows if r.get("state") == "set"]
+    if not done:
+        return ""
+    libs = sorted({r["library"] for r in done})
+    where = ", ".join(libs)
+    if sw == "reject_blocklisted":
+        return f"turned on Reject Blocklisted Torrent Hashes for {plural_n(len(done), 'indexer')} in {where}"
+    if sw == "prefer_torrent":
+        return f"set {plural_n(len(done), 'delay profile')} in {where} to prefer torrents"
+    if sw == "indexer_priorities":
+        return "moved the priority of " + ", ".join(f"{r['name']} {r['before']} → {r['after']}" for r in done[:6]) \
+            + (" …" if len(done) > 6 else "") + " in Prowlarr"
+    if sw == "fake_4k_labels":
+        return f"set {plural_n(len(done), 'file')} labeled 2160p to their real size in {where}"
+    return f"gave {plural_n(len(done), 'file')} with no audio in your language the low score in {where}"
+
+
+def cmd_keep_fixed(model, args):
+    """Keep it fixed: for each switch that is on (keep_fixed.<switch> true in the config), apply the same fix the
+    single button applies to what is wrong (for the two file switches the files there already too, oldest found
+    first), through that button's gate, at most KEEP_FIXED_CAPS a run.
+    Without --apply, or for a switch that is off: a dry run that only reads (the report shows what it would do).
+    Writes KEEP_FIXED_REPORT; prints KEEP FIXED DONE: (the run's changes, one notice) and KEEP FIXED STOOD DOWN:
+    lines for the service"""
+    t = now()
+    st = kf_load(model)
+    jpath = state_path(model, "journals", f"actions-{t:%Y%m%d}.jsonl")
+    jdir = os.path.dirname(jpath)
+    os.makedirs(jdir, exist_ok=True)
+    try:
+        with open(state_path(model, KEEP_FIXED_REPORT)) as fh:
+            old_rep = json.load(fh)
+    except (OSError, ValueError):
+        old_rep = {}
+    old_sw = old_rep.get("switches") if isinstance(old_rep, dict) and isinstance(old_rep.get("switches"), dict) else {}
+    rep = {"at": t.isoformat(timespec="seconds"), "apply": bool(args.apply), "switches": {}}
+    libs = kf_libraries(model)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        banner(model, "keep-fixed")
+    clients = connect(model, only=libs) if libs else {}
+    for cli, _a, _v in clients.values():
+        cli.retry_waits, cli.timeout = [], 180
+    notes, stood = [], []
+    for sw in KEEP_FIXED_ARR_SWITCHES:
+        sst = st["switches"][sw]
+        on = keep_fixed_on(model.c, sw)
+        sst.pop("_new_reverts", None)
+        if not on:
+            # off: stand-downs and revert counts start again when it is turned on; what it set stays recorded, so a
+            # value changed by hand meanwhile is still left alone
+            sst["stood_down"], sst["reverts"] = {}, {}
+        entry = {"on": on, "rows": [], "note": "", "stood_down": []}
+        try:
+            if sw in ("fake_4k_labels", "audio_language"):
+                age = _kf_age_s(sst["files_at"], t)
+                # on: about daily; off (the dry run only), weekly: both read every file of every library
+                every = KEEP_FIXED_FILES_S if on else KEEP_FIXED_WEEK_S
+                if age is not None and age < every and isinstance(old_sw.get(sw), dict) and \
+                        old_sw[sw].get("on") == on:
+                    rep["switches"][sw] = dict(old_sw[sw], skipped=True)
+                    continue
+                rows = kf_files(model, sw, libs, sst, t)
+                sst["files_at"] = t.isoformat(timespec="seconds")
+            elif sw == "indexer_priorities":
+                pcli = prowlarr_act_client(model)
+                _stamp, rows = kf_priorities(model, pcli, sst, t)
+                age = _kf_age_s(sst["last_write"], t)
+                if age is not None and age < KEEP_FIXED_WEEK_S:
+                    entry["note"] = "weekly: it moves priorities again after " + (
+                        datetime.datetime.fromisoformat(sst["last_write"]) + datetime.timedelta(days=7)).strftime(
+                        "%Y-%m-%d")
+                    for r in rows:
+                        if r["state"] == "would":
+                            r.update(state="wait", why="next week")
+            elif sw == "reject_blocklisted":
+                rows = kf_reject_blocklisted(model, clients, sst, t, jdir)
+            else:
+                rows = kf_prefer_torrent(model, clients, sst, t, jdir)
+        except Abort as e:
+            entry["note"] = redact(str(e))[:200]
+            rep["switches"][sw] = entry
+            continue
+        except RuntimeError as e:
+            entry["note"] = f"not read: {redact(str(e))[:160]}"
+            rep["switches"][sw] = entry
+            continue
+        # two changes by someone else in a row: this switch stops for that library
+        for lib in sorted(sst.get("_new_reverts") or ()) if on else ():
+            if int(sst["reverts"].get(lib) or 0) >= KEEP_FIXED_REVERTS and lib not in sst["stood_down"]:
+                sst["stood_down"][lib] = t.isoformat(timespec="seconds")
+                stood.append(f"{KEEP_FIXED_WORDS[sw]} in {lib}")
+        for r in rows:
+            if r["state"] == "would" and r["library"] in sst["stood_down"]:
+                r.update(state="left", why="this switch stopped for this library: something else changed its fixes "
+                                           f"back {KEEP_FIXED_REVERTS} times")
+        todo = [r for r in rows if r["state"] == "would"]
+        cap = KEEP_FIXED_CAPS[sw]
+        for r in todo[cap:]:
+            r.update(state="over", why=f"over this run's cap of {cap}: the next run")
+        todo = todo[:cap]
+        if on and args.apply and todo:
+            try:
+                if sw == "reject_blocklisted":
+                    kf_reject_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "prefer_torrent":
+                    kf_prefer_apply(model, clients, todo, sst, t, jpath)
+                elif sw == "indexer_priorities":
+                    kf_priorities_apply(model, pcli, todo, sst, t, jpath)
+                    sst["last_write"] = t.isoformat(timespec="seconds")
+                else:
+                    kf_files_apply(model, sw, todo, sst, t)
+            except (Abort, RuntimeError) as e:
+                entry["note"] = f"stopped: {redact(str(e))[:160]}"
+                for r in todo:
+                    if r["state"] == "would":
+                        r.update(state="error", why="not sent: the run stopped before it")
+        for lib in {r["library"] for r in rows if r["state"] == "set"} - set(sst.get("_new_reverts") or ()):
+            sst["reverts"][lib] = 0          # a change that held, with no new revert: the count starts again
+        sst.pop("_new_reverts", None)
+        if not on:
+            sst["reverts"], sst["stood_down"] = {}, {}      # counted only while it is on
+        entry["rows"] = rows[:KEEP_FIXED_ROWS]
+        entry["stood_down"] = sorted(sst["stood_down"])
+        entry["counts"] = {s: sum(1 for r in rows if r["state"] == s)
+                           for s in ("would", "set", "left", "old", "over", "wait", "error")}
+        rep["switches"][sw] = entry
+        w = kf_summary_words(sw, rows)
+        if w:
+            notes.append(w)
+    kf_save(model, st)
+    write_json_atomic(state_path(model, KEEP_FIXED_REPORT), rep, default=str)
+    for s in stood:
+        print(f"KEEP FIXED STOOD DOWN: {s}: something else changed its fixes back {KEEP_FIXED_REVERTS} times, so it "
+              "stopped there. Turn the switch off and on again on Settings → Rules → Keep it fixed to start again.")
+    if notes:
+        print("KEEP FIXED DONE: " + "; ".join(notes))
+    on_n = sum(1 for e in rep["switches"].values() if e.get("on"))
+    would = sum((e.get("counts") or {}).get("would", 0) for e in rep["switches"].values())
+    done = sum((e.get("counts") or {}).get("set", 0) for e in rep["switches"].values())
+    print(f"KEEP IT FIXED: {(f'{on_n} switch' + ('' if on_n == 1 else 'es'))} on; {plural_n(done, 'change')} made"
+          + (f"; {would} would change with its switch on" if would else ""))
+    return 0
+
+

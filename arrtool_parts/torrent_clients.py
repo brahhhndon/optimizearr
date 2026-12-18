@@ -1,0 +1,2522 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= other download clients (readers; writers below)
+# Transmission, Deluge and rTorrent answer through qBittorrent's read surface (get() on QB_GET_PATHS, rows in
+# qBittorrent's shape), so qbit_snapshot, torrent_keep_reason, the cross-seed check, tracker_errors and the reports
+# work with any of them. NZBGet is the Usenet side, next to SABnzbd (usenet-audit, the sweep's sab_guard).
+# Each speaks its own RPC, all of it over POST, so each reader class carries an allowlist of read methods and refuses
+# anything else before a byte is sent; a redirect of a POST is refused (_NoWriteRedirect). The torrent clients' writes
+# are separate classes (TransmissionWriter, DelugeWriter, RTorrentWriter), each with its own exact shapes, made only
+# when that client's `writes` switch is on. NZBGet stays read-only.
+class TorrentClientError(QbitError):
+    """a download client other than qBittorrent could not be read. A QbitError, so every path that fails closed on
+    qBittorrent fails closed on these too."""
+
+
+class TorrentPartialError(TorrentClientError):
+    """a write of several calls of which some landed: journaled ok for those, so it is never invisible to Undo.
+    hashes: the torrents a landed (or unanswered) call touched"""
+
+    def __init__(self, msg, hashes=()):
+        super().__init__(msg)
+        self.hashes = frozenset(hashes)
+
+
+DL_CLIENT_LABELS = {"qbit": "qBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "rTorrent",
+                    "nzbget": "NZBGet", "sab": "SABnzbd"}
+TORRENT_CLIENT_KINDS = ("qbit", "transmission", "deluge", "rtorrent")
+
+
+# ---------------------------------------------------------------- torrent client ids (several qBittorrents)
+# A torrent server is named by its client id: a qBittorrent server's name in the qbit block (block_confs: qbit, qbit2,
+# ...; QBIT_SERVER_RX) or another client's kind (transmission, deluge, rtorrent). A snapshot row carries client_kind
+# (absent: qBittorrent) and, for a qBittorrent other than "qbit", client_id; snap["clients"] and snap["path_maps"],
+# qbit_writes_conf()["kinds"], journal rows' "client" and mover-pause / space-pause's held "client" are keyed by id.
+# With one qBittorrent every id is its kind, as before.
+def tid(t):
+    """the client id of a snapshot row (or a journal or held row's "client"): "qbit" when it names none"""
+    t = t if isinstance(t, dict) else {}
+    return str(t.get("client_id") or t.get("client_kind") or "qbit")
+
+
+def id_kind(cid):
+    """a client id's kind: "qbit" for every qBittorrent server, else the id itself"""
+    cid = str(cid or "qbit")
+    return "qbit" if cid.startswith("qbit") else cid
+
+
+def qbit_ids(c):
+    """the qBittorrent servers' ids in the config, in order ([] with no qbit block)"""
+    return [x["name"] for x in block_confs(c, "qbit")]
+
+
+def torrent_ids(c):
+    """every torrent server's id in the config: the qBittorrents in order, then Transmission, Deluge and rTorrent"""
+    c = getattr(c, "c", c) or {}
+    return qbit_ids(c) + [k for k in TORRENT_CLIENT_KINDS[1:] if c.get(k) is not None]
+
+
+def id_order(cid, ids=()):
+    """a sort key for client ids: the config's order (ids), then the kinds' order, then by name"""
+    ids = list(ids)
+    if cid in ids:
+        return (0, ids.index(cid), "")
+    k = id_kind(cid)
+    return (1, TORRENT_CLIENT_KINDS.index(k) if k in TORRENT_CLIENT_KINDS else 99, str(cid))
+
+
+def client_label(cid, many=None):
+    """a torrent server as a sentence names it: "qBittorrent", "qBittorrent (qbit2)", "Deluge". many: several
+    qBittorrents (then the first is "qBittorrent (qbit)" too); None: only a server other than "qbit" is named"""
+    cid = str(cid or "qbit")
+    k = id_kind(cid)
+    lb = DL_CLIENT_LABELS.get(k, k)
+    if k == "qbit" and (cid != "qbit" or many):
+        return f"{lb} ({cid})"
+    return lb
+
+
+def snap_label(snap, cid):
+    """client_label, by the snapshot's own count of qBittorrents"""
+    return client_label(cid, bool((snap or {}).get("many_qbit")))
+
+
+def torrent_block_confs(c):
+    """[(id, block)] for every torrent server in the config: each qBittorrent (block_confs), then Transmission,
+    Deluge and rTorrent (a dict block each)"""
+    c = getattr(c, "c", c) or {}
+    return [(x["name"], x) for x in block_confs(c, "qbit")] + \
+        [(k, c[k]) for k in TORRENT_CLIENT_KINDS[1:] if isinstance(c.get(k), dict)]
+
+
+def qbit_server_conf(c, cid):
+    """the qbit block's server of this id (block_confs), or None"""
+    return block_conf(c, "qbit", str(cid or "qbit"))
+# `writes`: that client's turn-on switch for the torrent buttons and jobs (off unless true; the owner sets it with its
+# card's danger confirm, never a card field), under qbit_writes' policy
+DL_CLIENT_KEYS = {"transmission": {"url", "user_env", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
+                  "deluge": {"url", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
+                  "rtorrent": {"url", "user_env", "pass_env", "path_map", "torrent_roots", "timeout", "writes"},
+                  "nzbget": {"name", "url", "user_env", "pass_env", "path_map", "days", "stuck_hours", "timeout"}}
+ARR_DL_IMPL = {"qbit": "QBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "RTorrent",
+               "nzbget": "Nzbget"}
+DL_MAX_BYTES = 256 << 20
+
+
+def dl_client_conf_errors(c):
+    """config problems in the transmission, deluge, rtorrent and nzbget blocks ([] when fine)"""
+    errs = []
+    for kind, keys, b in [(k, ks, b) for k, ks in DL_CLIENT_KEYS.items()
+                          for b in (block_raw(c, k) if k in LIST_OK_SECTIONS else [c.get(k)])]:
+        if b is None:
+            continue
+        schemes = "https?|scgi" if kind == "rtorrent" else "https?"
+        if not isinstance(b, dict) or not re.match(rf"^({schemes})://[^/\s]+", str(b.get("url") or ""), re.I):
+            errs.append(f'{kind} must be {{"url": "http://host:port"}} plus optional user_env/pass_env (the '
+                        f'{DL_CLIENT_LABELS[kind]} login stays in the environment)')
+            continue
+        envs = sorted(k for k in keys if k.endswith("_env"))
+        bad = [k for k in b if not k.startswith("_") and k not in keys]
+        if bad:
+            errs.append(f"unknown {kind} key(s) {sorted(bad)} (secrets come from environment variables: "
+                        f"{', '.join(envs)})")
+        for k in envs:
+            if b.get(k) is not None and (not isinstance(b[k], str) or not _ENV_NAME.match(b[k])):
+                errs.append(f'{kind}.{k} names an environment variable, e.g. "{kind.upper()}_PASS"')
+        if kind == "rtorrent" and str(b["url"]).lower().startswith("scgi://"):
+            if b.get("user_env") or b.get("pass_env"):
+                errs.append("rtorrent: an scgi:// url has no login; drop user_env/pass_env (or use the web "
+                            "server's /RPC2 address)")
+            try:
+                port = urllib.parse.urlsplit(b["url"]).port
+            except ValueError:
+                port = None
+            if port is None:
+                errs.append("rtorrent: an scgi:// url needs a port, e.g. scgi://rtorrent:5000")
+        pm = b.get("path_map")
+        if pm is not None and (not isinstance(pm, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
+            errs.append(f'{kind}.path_map must map paths, e.g. {{"/downloads": "/mnt/user/data/torrents"}}')
+        tr = b.get("torrent_roots")
+        if tr is not None and not (isinstance(tr, list) and all(isinstance(x, str) and x.strip() for x in tr)):
+            errs.append(f'{kind}.torrent_roots is a list of folders here, e.g. ["/mnt/user/data/torrents"]')
+        if "writes" in b and not isinstance(b["writes"], bool):
+            errs.append(f"{kind}.writes must be true or false (its card's Turn … buttons on… sets it)")
+        for k in ("timeout", "days", "stuck_hours"):
+            v = b.get(k)
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+                errs.append(f"{kind}.{k} must be a number above 0")
+    return errs
+
+
+# scheme://user:password@host...: to the last @ before the host, as a password pasted unescaped may hold / or @
+_DL_URL_LOGIN = re.compile(r"(?i)^([a-z][a-z0-9+.-]*://)(.*)@([^@/?#]*(?:[/?#][^@]*)?)\Z")
+
+
+class _ReadOnlyDl:
+    """POST-only RPC plumbing shared by the clients below. Nothing here writes: every call goes through _allowed()."""
+    what = "download client"
+    READ_METHODS = frozenset()
+    BASIC_AUTH = True
+
+    def __init__(self, url, user=None, password=None, timeout=20, opener=None):
+        import base64
+        self.url, self.url_login = str(url).rstrip("/"), False
+        m = _DL_URL_LOGIN.match(self.url)
+        if m:
+            # a login in the url is never sent (urllib would take it for the host name, and its errors would show
+            # the password): the url is kept without it, and every call refuses until it moves to user_env/pass_env
+            for sec in (m.group(2), m.group(2).partition(":")[2]):
+                add_secret(sec)
+            self.url, self.url_login = m.group(1) + m.group(3), True
+        self.timeout = timeout
+        self.opener = opener or urllib.request.build_opener(_NoWriteRedirect)
+        self.password, self.auth, self.login_failed = password, None, None
+        if password:
+            add_secret(password)
+        if self.BASIC_AUTH and (user or password):
+            tok = base64.b64encode(f"{user or ''}:{password or ''}".encode()).decode()
+            add_secret(tok)
+            self.auth = "Basic " + tok
+
+    def _allowed(self, method):
+        if method not in self.READ_METHODS:
+            raise PermissionError(f"{self.what} {method} is not on the read-only allowlist")
+
+    def _post(self, url, body, headers):
+        """-> (bytes, response headers). An HTTPError passes through for the caller; anything else that goes wrong
+        is a TorrentClientError."""
+        self._no_url_login()
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with self.opener.open(req, timeout=self.timeout) as r:
+                raw = r.read(DL_MAX_BYTES + 1)
+                hdrs = r.headers
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise TorrentClientError(f"{self.what} not reachable: {redact(str(e))[:150]}") from None
+        if len(raw) > DL_MAX_BYTES:
+            raise TorrentClientError(f"{self.what}: answer larger than {DL_MAX_BYTES >> 20} MiB")
+        return raw, hdrs
+
+    def _json(self, raw, method):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise TorrentClientError(f"{self.what} {method}: " + not_json_hint("POST", method, raw)[:150]) from None
+
+    def _http_error(self, method, e):
+        if e.code in (401, 403):
+            self.login_failed = f"HTTP {e.code}"
+        why = f" ({e.msg})" if 300 <= e.code < 400 and "refused" in str(e.msg or "") else ""
+        return TorrentClientError(f"{self.what} {method}: HTTP {e.code}{why}")
+
+    def _no_url_login(self):
+        if self.url_login:
+            raise TorrentClientError(f"{self.what}: the url holds a login (user:password@); this tool never sends "
+                                     "it: give the user and password in user_env and pass_env, the url without them")
+
+    def _not_banned(self):
+        self._no_url_login()
+        if self.login_failed:
+            raise TorrentClientError(f"{self.what} login failed earlier ({self.login_failed}); not retried")
+
+
+def _dl_state(done, active_dl, active_up, paused=False, checking=False, queued=False, meta=True):
+    """a client's own state -> qBittorrent's words, which queue-clean's stall rules read"""
+    if checking:
+        return "checkingUP" if done else "checkingDL"
+    if paused:
+        return "pausedUP" if done else "pausedDL"
+    if queued:
+        return "queuedUP" if done else "queuedDL"
+    if done:
+        return "uploading" if active_up else "stalledUP"
+    if not meta:
+        return "metaDL"
+    return "downloading" if active_dl else "stalledDL"
+
+
+def _ratio(x):
+    """a ratio the client can't compute (-1, -2) is 0: below any seed target, so the torrent stays"""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 else 0
+
+
+class _TorrentReader(_ReadOnlyDl):
+    """qBittorrent's read surface (QB_GET_PATHS) over another client's RPC: the one interface every torrent path
+    in this tool reads through"""
+
+    def get(self, path, **params):
+        if path not in QB_GET_PATHS:
+            raise PermissionError(f"{self.what} {path} is not on the read-only allowlist")
+        if path in ("app/version", "app/webapiVersion"):
+            return self.version()
+        if path == "transfer/info":
+            return {"connection_status": self.connection_status(), "up_rate_limit": None}
+        if path == "torrents/info":
+            return self.torrents()
+        h = str(params.get("hash") or "").lower()
+        if path == "torrents/files":
+            return self.files(h)
+        if path == "torrents/trackers":
+            return self.trackers(h)
+        return [] if path == "torrents/tags" else {}
+
+    def connection_status(self):
+        return "connected"
+
+    def preferences(self):
+        return {}
+
+    def share_limits(self):
+        """{"ratio", "minutes", "action"} the client stops (or removes) torrents at, or None when not read"""
+        return None
+
+
+class TransmissionClient(_TorrentReader):
+    """Transmission RPC (Transmission's docs/rpc-spec.md): JSON POSTs to /transmission/rpc. The first answer is HTTP 409 carrying
+    X-Transmission-Session-Id; the same request goes once more with that header. Login: HTTP Basic.
+    This is the legacy RPC (method names like torrent-get, camelCase fields). Transmission 4.1's rpc-spec marks it
+    deprecated in favor of JSON-RPC 2.0 with snake_case names; 4.x still answers it. Move when a release drops it."""
+    what = "Transmission"
+    READ_METHODS = frozenset({"session-get", "session-stats", "torrent-get"})
+    FIELDS = ["hashString", "name", "status", "percentDone", "isPrivate", "downloadDir", "uploadRatio", "secondsSeeding",
+              "totalSize", "leftUntilDone", "addedDate", "activityDate", "labels", "error", "errorString",
+              "rateDownload", "rateUpload", "peersSendingToUs", "metadataPercentComplete", "trackerStats",
+              # its own seed limits (Seed without limit and the seed-goal checks): 0 the session's, 1 its own, 2 none
+              "seedRatioMode", "seedRatioLimit", "seedIdleMode", "seedIdleLimit"]
+    SESSION_KEYS = ("version", "rpc-version", "seedRatioLimit", "seedRatioLimited", "idle-seeding-limit",
+                    "idle-seeding-limit-enabled", "download-dir")
+
+    def __init__(self, url, **kw):
+        super().__init__(url, **kw)
+        # the RPC base the arrs ask for (/transmission) or the web UI's address (/transmission/web/) pasted as the url:
+        # the RPC is under the same /transmission
+        base = re.sub(r"/transmission(?:/web)?\Z", "", self.url)
+        self.rpc = self.url if self.url.endswith("/rpc") else base + "/transmission/rpc"
+        self.session_id = None
+
+    def call(self, method, **arguments):
+        self._allowed(method)
+        return self._call(method, arguments)
+
+    def _call(self, method, arguments):
+        """one RPC, sent as is: call() (the read allowlist) and TransmissionWriter (its write gate) are the only
+        callers"""
+        self._not_banned()
+        body = json.dumps({"method": method, "arguments": arguments}).encode()
+        for attempt in (0, 1):
+            h = {"Content-Type": "application/json", "Accept": "application/json"}
+            if self.auth:
+                h["Authorization"] = self.auth
+            if self.session_id:
+                h["X-Transmission-Session-Id"] = self.session_id
+            try:
+                raw, _ = self._post(self.rpc, body, h)
+            except urllib.error.HTTPError as e:
+                sid = (e.headers or {}).get("X-Transmission-Session-Id") if e.code == 409 else None
+                if sid and attempt == 0:
+                    self.session_id = sid
+                    continue
+                raise self._http_error(method, e) from None
+            d = self._json(raw, method)
+            if not isinstance(d, dict) or d.get("result") != "success":
+                why = d.get("result") if isinstance(d, dict) else "not a JSON object"
+                raise TorrentClientError(f"Transmission {method}: {redact(str(why))[:100]}")
+            return d.get("arguments") or {}
+        raise TorrentClientError(f"Transmission {method}: refused the session id twice")
+
+    def session(self):
+        s = self.call("session-get", fields=list(self.SESSION_KEYS))
+        return {k: s.get(k) for k in self.SESSION_KEYS if k in s}
+
+    def version(self):
+        return self.session().get("version")
+
+    def _torrent_get(self, fields, ids=None):
+        args = {"fields": list(fields)}
+        if ids is not None:
+            args["ids"] = list(ids)
+        ts = self.call("torrent-get", **args).get("torrents")
+        if not isinstance(ts, list):
+            raise TorrentClientError("Transmission torrent-get did not return a list")
+        return ts
+
+    def torrents(self):
+        return [self._row(t) for t in self._torrent_get(self.FIELDS) if isinstance(t, dict) and t.get("hashString")]
+
+    @staticmethod
+    def _row(t):
+        meta = t.get("metadataPercentComplete", 1)
+        meta = meta if isinstance(meta, (int, float)) else 0
+        done = (t.get("percentDone") or 0) >= 1 and meta >= 1
+        st, err, es = t.get("status"), t.get("error") or 0, str(t.get("errorString") or "")
+        state = _dl_state(done, (t.get("rateDownload") or 0) > 0, (t.get("rateUpload") or 0) > 0, paused=st == 0,
+                          checking=st in (1, 2), queued=st in (3, 5), meta=meta >= 1)
+        if err == 3:
+            state = "missingFiles" if re.search(r"no data found|no such file|not found", es, re.I) else "error"
+        ddir, name = str(t.get("downloadDir") or "").rstrip("/"), t.get("name")
+        labels = [x for x in t.get("labels") or [] if isinstance(x, str) and x]
+        trk = next((x.get("announce") for x in t.get("trackerStats") or [] if isinstance(x, dict) and
+                    x.get("lastAnnounceSucceeded")), "")
+        priv = t.get("isPrivate")
+        return {"hash": str(t["hashString"]).lower(), "name": name, "state": state, "progress": t.get("percentDone"),
+                "private": priv if isinstance(priv, bool) and meta >= 1 else None, "tracker": trk or "",
+                "category": labels[0] if labels else (ddir.rsplit("/", 1)[-1] or None if ddir else None),
+                "save_path": ddir, "content_path": f"{ddir}/{name}" if ddir and name else None,
+                "ratio": _ratio(t.get("uploadRatio")), "seeding_time": t.get("secondsSeeding"),
+                "size": t.get("totalSize"), "amount_left": t.get("leftUntilDone"), "added_on": t.get("addedDate"),
+                "last_activity": t.get("activityDate") or None, "num_seeds": t.get("peersSendingToUs"),
+                "dlspeed": t.get("rateDownload"), "upspeed": t.get("rateUpload"), "has_metadata": meta >= 1,
+                # Transmission 4's labels are its tags (the arrs add their category as one, kept first)
+                "tags": ", ".join(labels),
+                # its seed limits as qBittorrent words them (-2 the session's, -1 none); no seeding-time limit
+                "ratio_limit": TransmissionClient._limit(t.get("seedRatioMode"), t.get("seedRatioLimit")),
+                "seeding_time_limit": -1,
+                "inactive_seeding_time_limit": TransmissionClient._limit(t.get("seedIdleMode"), t.get("seedIdleLimit"))}
+
+    @staticmethod
+    def _limit(mode, value):
+        """seedRatioMode / seedIdleMode and their limit -> qBittorrent's form: -2 the session's, -1 none, the limit;
+        None when unread"""
+        if mode == 0:
+            return -2
+        if mode == 2:
+            return -1
+        if mode == 1 and isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+            return value
+        return None
+
+    def trackers(self, h):
+        ts = self._torrent_get(["hashString", "trackerStats", "error", "errorString"], ids=[h])
+        if not ts:
+            return []
+        t, out = ts[0], []
+        for x in t.get("trackerStats") or []:
+            ok = x.get("lastAnnounceSucceeded")
+            out.append({"url": str(x.get("announce") or ""), "status": 2 if ok else 4 if x.get("hasAnnounced") else 1,
+                        "msg": str(x.get("lastAnnounceResult") or "")})
+        if not out and t.get("error") in (1, 2) and t.get("errorString"):
+            out.append({"url": "(transmission)", "status": 4, "msg": str(t["errorString"])})
+        return out
+
+    def files(self, h):
+        ts = self._torrent_get(["hashString", "files", "fileStats"], ids=[h])
+        if not ts:
+            return []
+        fs, st = ts[0].get("files") or [], ts[0].get("fileStats") or []
+        return [{"name": f.get("name"), "size": f.get("length"),
+                 "priority": 1 if (st[i].get("wanted", True) if i < len(st) else True) else 0} for i, f in enumerate(fs)]
+
+    LINT_KEYS = ("start-added-torrents", "rename-partial-files", "incomplete-dir-enabled", "seedRatioLimited",
+                 "seedRatioLimit", "download-dir")
+
+    def lint_settings(self):
+        """the session settings torrent_client_lint reads (session-get: read-only)"""
+        s = self.call("session-get", fields=list(self.LINT_KEYS))
+        return {k: s.get(k) for k in self.LINT_KEYS if k in s}
+
+    def seed_prefs(self):
+        """the session's seed limits in qBittorrent's app/preferences words (qb_seed_limit_reached reads them for a
+        torrent whose own limit is -2, the session's)"""
+        s = self.session()
+        return {"max_ratio_enabled": s.get("seedRatioLimited") is True, "max_ratio": s.get("seedRatioLimit"),
+                "max_seeding_time_enabled": False,
+                "max_inactive_seeding_time_enabled": s.get("idle-seeding-limit-enabled") is True,
+                "max_inactive_seeding_time": s.get("idle-seeding-limit")}
+
+    def share_limits(self):
+        s = self.session()
+        return {"ratio": s.get("seedRatioLimit") if s.get("seedRatioLimited") else None, "minutes": None,
+                "idle_minutes": s.get("idle-seeding-limit") if s.get("idle-seeding-limit-enabled") else None,
+                "action": "stop"}
+
+
+class DelugeClient(_TorrentReader):
+    """Deluge Web UI JSON-RPC (POST /json): auth.login with the web password (a _session_id cookie), then
+    web.update_ui for the list, core.get_torrent_status for one torrent. The web UI must already be connected to its
+    daemon: this tool never calls web.connect."""
+    what = "Deluge"
+    BASIC_AUTH = False
+    READ_METHODS = frozenset({"auth.login", "web.connected", "web.update_ui", "core.get_torrents_status",
+                              "core.get_torrent_status", "core.get_config_values", "daemon.get_version",
+                              "daemon.info", "label.get_labels", "label.get_options"})
+    KEYS = ["name", "hash", "state", "progress", "private", "save_path", "download_location", "ratio", "seeding_time",
+            "total_size", "total_wanted", "time_added", "label", "tracker_status", "tracker_host", "total_remaining",
+            "num_seeds", "download_payload_rate", "upload_payload_rate", "is_finished", "message",
+            "time_since_transfer", "stop_at_ratio", "stop_ratio"]
+    CONFIG_KEYS = ["stop_seed_at_ratio", "stop_seed_ratio", "remove_seed_at_ratio", "share_ratio_limit"]
+
+    def __init__(self, url, **kw):
+        super().__init__(url, **kw)
+        self.endpoint = self.url if self.url.endswith("/json") else self.url + "/json"
+        self.cookie, self._id, self._daemon_lost = None, 0, False
+
+    DAEMON_LOST = "Deluge's web UI lost its daemon (connect it again in the web UI; this tool never does)"
+
+    def _rpc(self, method, params, write_ok=False):
+        if not write_ok:                  # DelugeWriter alone passes write_ok, after its own gate
+            self._allowed(method)
+        self._id += 1
+        h = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.cookie:
+            h["Cookie"] = f"_session_id={self.cookie}"
+        body = json.dumps({"method": method, "params": params, "id": self._id}).encode()
+        try:
+            raw, hdrs = self._post(self.endpoint, body, h)
+        except urllib.error.HTTPError as e:
+            raise self._http_error(method, e) from None
+        d = self._json(raw, method)
+        if not isinstance(d, dict):
+            raise TorrentClientError(f"Deluge {method}: not a JSON object")
+        if d.get("error"):
+            msg = d["error"].get("message") if isinstance(d["error"], dict) else d["error"]
+            raise TorrentClientError(f"Deluge {method}: {redact(str(msg))[:120]}")
+        return d.get("result"), hdrs
+
+    def login(self):
+        self._not_banned()
+        ok, hdrs = self._rpc("auth.login", [self.password or ""])
+        cookies = (hdrs.get_all("Set-Cookie") if hasattr(hdrs, "get_all") else [hdrs.get("Set-Cookie")]) or []
+        m = re.search(r"_session_id=([^;\s]+)", " ".join(str(c) for c in cookies if c))
+        if ok is not True or not m:
+            self.login_failed = "refused"
+            raise TorrentClientError("Deluge login failed (wrong password?); not retried")
+        add_secret(m.group(1))
+        self.cookie = m.group(1)
+        try:
+            connected = self._rpc("web.connected", [])[0]
+        except TorrentClientError:
+            self.cookie = None
+            raise
+        if connected is not True:
+            self.cookie = None          # the next call logs in and checks again, so it fails with these words too
+            raise TorrentClientError("Deluge's web UI is not connected to a daemon (connect it in the web UI; this "
+                                     "tool never does)")
+        self._daemon_lost = False
+
+    def _daemon_check(self):
+        """web.connected (the web UI answers it without its daemon): raises DAEMON_LOST when the daemon is gone;
+        nothing when it is back, or when the web UI itself doesn't answer (the caller's own error stands)"""
+        try:
+            connected = self._rpc("web.connected", [])[0]
+        except TorrentClientError:
+            return
+        if connected is False:
+            self._daemon_lost = True
+            raise TorrentClientError(self.DAEMON_LOST)
+        self._daemon_lost = False
+
+    def call(self, method, *params):
+        self._allowed(method)
+        if self.cookie is None:
+            self.login()
+        elif self._daemon_lost and not method.startswith("web."):
+            self._daemon_check()        # lost on an earlier call: say so at once, not after another timeout
+        try:
+            return self._rpc(method, list(params))[0]
+        except TorrentClientError as e:
+            # a daemon.* or core.* call the web UI passes on to a daemon it lost hangs until the timeout
+            if method.startswith(("web.", "auth.")) or "timed out" not in str(e).lower():
+                raise
+            self._daemon_check()
+            raise
+
+    def version(self):
+        """daemon.get_version (Deluge 2.x; a live 2.2 answers "Unknown method" to daemon.info, which only 1.3 has)"""
+        try:
+            return self.call("daemon.get_version")
+        except TorrentClientError as e:
+            if "unknown method" not in str(e).lower():
+                raise
+        return self.call("daemon.info")
+
+    def torrents(self):
+        res = self.call("web.update_ui", self.KEYS, {})
+        if isinstance(res, dict) and res.get("connected") is False:     # then "torrents" is None
+            self._daemon_lost = True
+            raise TorrentClientError(self.DAEMON_LOST)
+        if not isinstance(res, dict) or not isinstance(res.get("torrents"), dict):
+            raise TorrentClientError("Deluge web.update_ui did not return a torrent list")
+        self._daemon_lost = False
+        return [self._row(h, t) for h, t in res["torrents"].items() if isinstance(t, dict)]
+
+    @staticmethod
+    def _row(h, t):
+        st, name = str(t.get("state") or ""), t.get("name")
+        meta = bool(t.get("total_size"))
+        done = (t.get("progress") or 0) >= 100 or bool(t.get("is_finished"))
+        state = _dl_state(done, (t.get("download_payload_rate") or 0) > 0, (t.get("upload_payload_rate") or 0) > 0,
+                          paused=st == "Paused", checking=st == "Checking", queued=st == "Queued", meta=meta)
+        if st == "Error":
+            state = "missingFiles" if re.search(r"missing|no such file|not found", str(t.get("message") or ""),
+                                                re.I) else "error"
+        elif st in ("Moving", "Allocating"):
+            state = st.lower()
+        ts = str(t.get("tracker_status") or "")
+        sp = str(t.get("download_location") or t.get("save_path") or "").rstrip("/")
+        priv, tst = t.get("private"), t.get("time_since_transfer")
+        return {"hash": str(t.get("hash") or h).lower(), "name": name, "state": state,
+                "progress": (t.get("progress") or 0) / 100, "private": priv if isinstance(priv, bool) and meta else None,
+                "tracker": "" if re.match(r"(error|warning)\b", ts, re.I) or QB_UNREGISTERED.search(ts) else
+                (t.get("tracker_host") or ts or ""),
+                "category": t.get("label") or None, "save_path": sp,
+                "content_path": f"{sp}/{name}" if sp and name else None, "ratio": _ratio(t.get("ratio")),
+                "seeding_time": t.get("seeding_time"), "size": t.get("total_wanted") or t.get("total_size"),
+                "amount_left": t.get("total_remaining"), "added_on": t.get("time_added"),
+                "last_activity": time.time() - tst if isinstance(tst, (int, float)) and tst >= 0 else None,
+                "num_seeds": t.get("num_seeds"), "dlspeed": t.get("download_payload_rate"),
+                "upspeed": t.get("upload_payload_rate"), "has_metadata": meta,
+                # its own stop-at-ratio (Deluge copies the daemon's into each torrent when it is added; there is no
+                # "the daemon's" for a torrent): qBittorrent's words, -1 none; no seeding-time or inactive limit
+                "ratio_limit": (t["stop_ratio"] if isinstance(t.get("stop_ratio"), (int, float)) and
+                                not isinstance(t.get("stop_ratio"), bool) else None) if t.get("stop_at_ratio") is True
+                else -1 if t.get("stop_at_ratio") is False else None,
+                "seeding_time_limit": -1, "inactive_seeding_time_limit": -1}
+
+    def seed_prefs(self):
+        """no torrent of Deluge's reads the daemon's limit (each has its own): nothing to look up"""
+        return {}
+
+    def labels(self):
+        """the Label plugin's labels (a list), or None when the plugin is off or can't be read"""
+        try:
+            v = self.call("label.get_labels")
+        except TorrentClientError:
+            if self._daemon_lost:
+                raise
+            return None
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else None
+
+    def label_options(self, label):
+        try:
+            v = self.call("label.get_options", label)
+        except TorrentClientError:
+            if self._daemon_lost:
+                raise
+            return None
+        return v if isinstance(v, dict) else None
+
+    def trackers(self, h):
+        t = self.call("core.get_torrent_status", h, ["tracker_status", "tracker_host"]) or {}
+        ts = str(t.get("tracker_status") or "")
+        if not ts:
+            return [{"url": str(t.get("tracker_host") or ""), "status": 1, "msg": ""}] if t else []
+        bad = bool(re.match(r"(error|warning)\b", ts, re.I) or QB_UNREGISTERED.search(ts))
+        # libtorrent's "skipping tracker announce (unreachable)": qBittorrent 5 says the same words with its 6
+        # (unreachable), which is never the tracker error signal; Deluge keeps only this latest message
+        unreach = bad and bool(re.search(r"\(unreachable\)", ts, re.I)) and not QB_UNREGISTERED.search(ts)
+        # "Announce Sent": waiting for the answer (qBittorrent's 3, updating), not a tracker known to work; a live
+        # 2.2.0 says it between a dead tracker's "Error: Connection refused" answers
+        sent = bool(re.match(r"announce sent\b", ts, re.I))
+        status = QB_TRACKER_UNREACHABLE if unreach else 4 if bad else 3 if sent else 2
+        return [{"url": str(t.get("tracker_host") or "(deluge)"), "status": status,
+                 "msg": re.sub(r"^(error|warning):\s*", "", ts, flags=re.I) if bad else ts}]
+
+    def files(self, h):
+        t = self.call("core.get_torrent_status", h, ["files", "file_priorities"]) or {}
+        pr = t.get("file_priorities") or []
+        return [{"name": f.get("path"), "size": f.get("size"), "priority": pr[i] if i < len(pr) else 1}
+                for i, f in enumerate(t.get("files") or []) if isinstance(f, dict)]
+
+    LINT_KEYS = ["add_paused", "stop_seed_at_ratio", "stop_seed_ratio", "remove_seed_at_ratio", "move_completed"]
+
+    def lint_settings(self):
+        """the daemon settings torrent_client_lint reads (core.get_config_values: read-only)"""
+        c = self.call("core.get_config_values", self.LINT_KEYS) or {}
+        return {k: c.get(k) for k in self.LINT_KEYS if isinstance(c, dict) and k in c}
+
+    def share_limits(self):
+        c = self.call("core.get_config_values", self.CONFIG_KEYS) or {}
+        return {"ratio": c.get("stop_seed_ratio") if c.get("stop_seed_at_ratio") else None, "minutes": None,
+                "action": "remove" if c.get("remove_seed_at_ratio") else "stop"}
+
+
+class RTorrentClient(_TorrentReader):
+    """rTorrent XML-RPC, through a web server's /RPC2 (as ruTorrent and the arrs reach it; HTTP Basic login) or
+    straight to its SCGI port (scgi://host:port, no login). d.multicall2, f.multicall and t.multicall run whatever
+    commands they are handed, so every command string is checked against the getters below as well: d.erase=,
+    execute= and the like never leave this class."""
+    what = "rTorrent"
+    READ_METHODS = frozenset({"system.client_version", "system.api_version", "d.multicall2", "f.multicall",
+                              "t.multicall", "d.custom5", "method.get"})
+    # read before every d.erase (RTorrentWriter): ruTorrent's erasedata flag, and what runs when a torrent is erased
+    ERASED_EVENT = "event.download.erased"
+    D_FIELDS = ("d.hash=", "d.name=", "d.state=", "d.is_active=", "d.complete=", "d.size_bytes=", "d.left_bytes=",
+                "d.ratio=", "d.custom1=", "d.directory=", "d.base_path=", "d.is_multi_file=", "d.is_private=",
+                "d.message=", "d.is_hash_checking=", "d.down.rate=", "d.up.rate=", "d.timestamp.started=",
+                "d.peers_complete=", "d.is_meta=")
+    # an rTorrent without d.is_meta (it came in 0.9.7) still reads, without it: a magnet's "<HASH>.meta" name is then
+    # the only sign it has no metadata yet
+    D_BASE = D_FIELDS[:-1]
+    F_FIELDS = ("f.path=", "f.size_bytes=", "f.priority=")
+    T_FIELDS = ("t.url=", "t.is_enabled=", "t.success_counter=", "t.failed_counter=")
+    # each torrent's trackers inside the one d.multicall2 (a nested t.multicall of the getters above, one fixed
+    # string): the row's `tracker` is its working tracker's URL, as qBittorrent's torrents/info gives it
+    D_TRACKERS = "t.multicall=," + ",".join(T_FIELDS)
+    MULTI = {"d.multicall2": D_FIELDS + (D_TRACKERS,), "f.multicall": F_FIELDS, "t.multicall": T_FIELDS}
+    # d.message that is rTorrent's own, not a tracker's (those start "Tracker: ["): the payload is gone or unreadable
+    MISSING_RX = re.compile(r"no such file|hash check returned unfinished chunks|missing|could not open", re.I)
+
+    def __init__(self, url, **kw):
+        super().__init__(url, **kw)
+        sp = urllib.parse.urlsplit(self.url)
+        try:
+            port = sp.port
+        except ValueError:                      # a port out of range or not a number
+            port = None
+        # an scgi:// url with no port has no default to fall back on: (host, None) would try port 0
+        self.scgi = (sp.hostname, port) if sp.scheme.lower() == "scgi" else None
+        self.endpoint = self.url if (self.scgi or sp.path not in ("", "/")) else self.url + "/RPC2"
+        self._msg, self._hash, self._root, self._nometa = {}, {}, {}, set()
+
+    def _check_params(self, method, params):
+        if method == "d.custom5":                      # one torrent's ruTorrent erasedata flag
+            if len(params) != 1 or not re.fullmatch(r"[0-9A-F]{40}", str(params[0])):
+                raise PermissionError("rTorrent d.custom5 takes one torrent hash")
+            return
+        if method == "method.get":                     # only the handlers of a torrent being erased
+            if tuple(params) != ("", self.ERASED_EVENT):
+                raise PermissionError(f"rTorrent method.get: only {self.ERASED_EVENT}")
+            return
+        fields = self.MULTI.get(method)
+        if fields is None:
+            if params:
+                raise PermissionError(f"rTorrent {method} takes no arguments here")
+            return
+        if method == "d.multicall2":
+            head = tuple(params[:2]) == ("", "main")
+        else:
+            head = len(params) >= 2 and bool(re.fullmatch(r"[0-9A-Fa-f]{40}", str(params[0]))) and params[1] == ""
+        if not head or len(params) < 3 or not all(isinstance(p, str) and p in fields for p in params[2:]):
+            raise PermissionError(f"rTorrent {method}: only the read-only getters may be called")
+
+    def call(self, method, *params):
+        self._allowed(method)
+        self._check_params(method, params)
+        return self._send(method, params)
+
+    def _send(self, method, params):
+        """one XML-RPC call, sent as is: call() (the read allowlist and the getter check) and RTorrentWriter (its
+        write gate) are the only callers"""
+        import xmlrpc.client
+        self._not_banned()
+        body = xmlrpc.client.dumps(tuple(params), methodname=method).encode()
+        if self.scgi:
+            raw = self._scgi_post(body)
+        else:
+            h = {"Content-Type": "text/xml"}
+            if self.auth:
+                h["Authorization"] = self.auth
+            try:
+                raw, _ = self._post(self.endpoint, body, h)
+            except urllib.error.HTTPError as e:
+                raise self._http_error(method, e) from None
+        try:
+            return xmlrpc.client.loads(raw)[0][0]
+        except xmlrpc.client.Fault as e:
+            raise TorrentClientError(f"rTorrent {method}: fault {e.faultCode}: {str(e.faultString)[:100]}") from None
+        except Exception as e:                       # ExpatError, an empty params tuple
+            raise TorrentClientError(f"rTorrent {method}: not an XML-RPC answer ({type(e).__name__})") from None
+
+    def _scgi_post(self, body):
+        """one SCGI request (a netstring of headers, CONTENT_LENGTH first, then the body); the answer is CGI-style
+        headers, a blank line and the XML"""
+        import socket
+        hdr = b"".join(k + b"\0" + v + b"\0" for k, v in ((b"CONTENT_LENGTH", str(len(body)).encode()), (b"SCGI", b"1"),
+                                                         (b"REQUEST_METHOD", b"POST"), (b"REQUEST_URI", b"/RPC2")))
+        chunks, n = [], 0
+        if not self.scgi[0] or not self.scgi[1]:
+            raise TorrentClientError("rTorrent: an scgi:// url needs a host and a port, e.g. scgi://rtorrent:5000")
+        try:
+            with socket.create_connection(self.scgi, timeout=self.timeout) as s:
+                s.sendall(str(len(hdr)).encode() + b":" + hdr + b"," + body)
+                while True:
+                    c = s.recv(65536)
+                    if not c:
+                        break
+                    chunks.append(c)
+                    n += len(c)
+                    if n > DL_MAX_BYTES:
+                        raise TorrentClientError(f"rTorrent: answer larger than {DL_MAX_BYTES >> 20} MiB")
+        except OSError as e:
+            raise TorrentClientError(f"rTorrent not reachable: {str(e)[:120]}") from None
+        raw = b"".join(chunks)
+        head, sep, rest = raw.partition(b"\r\n\r\n")
+        if not sep:
+            head, sep, rest = raw.partition(b"\n\n")
+        if not sep:
+            raise TorrentClientError("rTorrent: not an SCGI answer")
+        m = re.search(rb"^Status:\s*(\d+)", head, re.M | re.I)
+        if m and m.group(1) != b"200":
+            raise TorrentClientError(f"rTorrent: SCGI status {m.group(1).decode()}")
+        return rest
+
+    def version(self):
+        return self.call("system.client_version")
+
+    def torrents(self):
+        # the full getter list first; an rTorrent that faults on it gets the next: no nested t.multicall, then no
+        # d.is_meta (older than 0.9.7)
+        tries = ((self.D_FIELDS + (self.D_TRACKERS,)), self.D_FIELDS, self.D_BASE + (self.D_TRACKERS,), self.D_BASE)
+        for i, fields in enumerate(tries):
+            try:
+                rows = self.call("d.multicall2", "", "main", *fields)
+                break
+            except TorrentClientError as e:
+                if "fault" not in str(e) or i == len(tries) - 1:
+                    raise
+        if not isinstance(rows, list):
+            raise TorrentClientError("rTorrent d.multicall2 did not return a list")
+        keys = [f[2:-1] if f != self.D_TRACKERS else "trackers" for f in fields]
+        out = []
+        for r in rows:
+            if not isinstance(r, list) or len(r) != len(keys):
+                raise TorrentClientError("rTorrent d.multicall2: a row of the wrong shape")
+            out.append(self._row(dict(zip(keys, r))))
+        return out
+
+    @staticmethod
+    def _tracker_ok(row):
+        """a t.multicall row [url, enabled, successes, failures] -> "ok", "bad" or "" (not contacted, or off).
+        rTorrent zeroes a tracker's failure count on a success, so failures > 0 means its last announce failed"""
+        url, en, okc, failc = (list(row) + [None] * 4)[:4] if isinstance(row, (list, tuple)) else [None] * 4
+        if not en or not url:
+            return ""
+        return "bad" if failc else "ok" if okc else ""
+
+    def _row(self, d):
+        H = str(d.get("hash") or "")
+        h = H.lower()
+        self._hash[h], msg = H, str(d.get("message") or "")
+        self._msg[h] = msg
+        size, done = d.get("size_bytes") or 0, bool(d.get("complete"))
+        name = str(d.get("name") or "")
+        # a magnet still fetching its metadata: d.is_meta 1, named "<HASH>.meta", 1 byte, one file of that name (a
+        # live 0.16.28); no size, files or private flag yet, as qBittorrent, Transmission and Deluge read it
+        meta = size > 0 and not d.get("is_meta") and name.lower() != f"{h}.meta"
+        if meta:
+            self._nometa.discard(h)
+        else:
+            self._nometa.add(h)
+            size, done = 0, False
+        state = _dl_state(done, (d.get("down.rate") or 0) > 0, (d.get("up.rate") or 0) > 0,
+                          paused=not d.get("state") or not d.get("is_active"), checking=bool(d.get("is_hash_checking")),
+                          meta=meta)
+        # a live 0.16, once a finished torrent's file is gone: stopped, incomplete, "Download registered as
+        # completed, but hash check returned unfinished chunks." (qBittorrent and Transmission say missingFiles)
+        if msg and not done and not msg.startswith("Tracker:") and self.MISSING_RX.search(msg) and \
+                not d.get("is_hash_checking"):
+            state = "missingFiles"
+        trs = d.get("trackers")
+        if isinstance(trs, list):
+            tracker = next((str(t[0]) for t in trs if self._tracker_ok(t) == "ok"), "")
+        else:                           # an rTorrent without nested t.multicall: d.message is all there is
+            tracker = "" if msg else "(no tracker message)"
+        self._root[h] = name if d.get("is_multi_file") else ""
+        ddir, base = str(d.get("directory") or "").rstrip("/"), str(d.get("base_path") or "").rstrip("/")
+        content = base or (ddir if d.get("is_multi_file") else (f"{ddir}/{name}" if ddir and name else ""))
+        left = (d.get("left_bytes") or 0) if meta else 0
+        return {"hash": h, "name": name, "state": state,
+                "progress": 1 if done else ((size - left) / size if size else 0),
+                "private": bool(d.get("is_private")) if meta else None, "tracker": tracker,
+                "category": urllib.parse.unquote(str(d.get("custom1") or "")) or None,
+                "category_raw": str(d.get("custom1") or ""),      # as stored: ruTorrent URL-encodes, the arrs don't
+                "save_path": content.rsplit("/", 1)[0] if "/" in content else ddir, "content_path": content or None,
+                "ratio": _ratio((d.get("ratio") or 0) / 1000), "seeding_time": None,   # rTorrent keeps no seeding clock
+                "size": size, "amount_left": left, "added_on": d.get("timestamp.started") or None,
+                "last_activity": None, "num_seeds": d.get("peers_complete"), "dlspeed": d.get("down.rate"),
+                "upspeed": d.get("up.rate"), "has_metadata": meta}
+
+    def _H(self, h):
+        return self._hash.get(h) or h.upper()
+
+    def seed_prefs(self):
+        """rTorrent's ratio groups are global and not read here: unknown"""
+        return None
+
+    def labels(self):
+        """the labels (custom1, as ruTorrent keeps them) some torrent has now: rTorrent keeps no list of its own"""
+        return sorted({str(t.get("category")) for t in self.torrents() if t.get("category")})
+
+    def label_raws(self):
+        """{label: custom1 as most torrents with that label store it} (the arrs write it as is, ruTorrent encoded)"""
+        n = collections.Counter((str(t.get("category")), str(t.get("category_raw") or ""))
+                                for t in self.torrents() if t.get("category") and t.get("category_raw"))
+        out = {}
+        for (lb, raw), _c in n.most_common():
+            out.setdefault(lb, raw)
+        return out
+
+    def trackers(self, h):
+        if h not in self._msg:
+            self.torrents()                     # d.message (the tracker's answer) comes with the list
+        msg = self._msg.get(h, "")
+        msg = msg if msg.startswith("Tracker:") else ""     # rTorrent's own errors (a hash check) are no tracker's
+        out = []
+        for r in self.call("t.multicall", self._H(h), "", *self.T_FIELDS) or []:
+            url, en = (list(r) + [None] * 2)[:2]
+            if not en:
+                continue
+            ok = self._tracker_ok(r)
+            out.append({"url": str(url or ""), "status": 4 if ok == "bad" else 2 if ok == "ok" else 1,
+                        "msg": msg if ok == "bad" else ""})
+        return out
+
+    def files(self, h):
+        """f.path is inside a multi-file torrent's folder; qBittorrent's (and Transmission's and Deluge's) file
+        names start with that folder, so it is put in front, as the content checks expect"""
+        if h not in self._root:
+            self.torrents()                     # which torrents are multi-file (and their names)
+        if h in self._nometa:
+            return []                           # its one "file" is rTorrent's "<HASH>.meta"; qBittorrent lists none
+        root = self._root.get(h) or ""
+        return [{"name": f"{root}/{p}" if root and p else p, "size": s, "priority": pr} for p, s, pr in
+                ((list(r) + [None] * 3)[:3] for r in self.call("f.multicall", self._H(h), "", *self.F_FIELDS) or [])]
+
+
+class NzbgetClient(_ReadOnlyDl):
+    """NZBGet JSON-RPC (POST /jsonrpc): version, status, listgroups and history only. Login: HTTP Basic with the
+    control user and password. `config` is never called: its answer carries NZBGet's passwords."""
+    what = "NZBGet"
+    READ_METHODS = frozenset({"version", "status", "listgroups", "history"})
+
+    def __init__(self, url, **kw):
+        super().__init__(url, **kw)
+        self.endpoint = self.url if self.url.endswith("/jsonrpc") else self.url + "/jsonrpc"
+        self._id = 0
+
+    def call(self, method, *params):
+        self._allowed(method)
+        self._not_banned()
+        self._id += 1
+        h = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.auth:
+            h["Authorization"] = self.auth
+        try:
+            raw, _ = self._post(self.endpoint, json.dumps({"method": method, "params": list(params),
+                                                           "id": self._id}).encode(), h)
+        except urllib.error.HTTPError as e:
+            raise self._http_error(method, e) from None
+        d = self._json(raw, method)
+        if not isinstance(d, dict) or d.get("error") or "result" not in d:
+            err = d.get("error") if isinstance(d, dict) else "not a JSON object"
+            msg = err.get("message") if isinstance(err, dict) else err or "no result"
+            raise TorrentClientError(f"NZBGet {method}: {redact(str(msg))[:120]}")
+        return d["result"]
+
+
+DL_CLASSES = {"transmission": TransmissionClient, "deluge": DelugeClient, "rtorrent": RTorrentClient,
+              "nzbget": NzbgetClient}
+
+
+def _dl_reader(kind, conf, opener=None):
+    env = lambda k: os.environ.get(conf.get(k) or "") or None   # noqa: E731
+    return DL_CLASSES[kind](conf["url"], user=env("user_env"), password=env("pass_env"),
+                            timeout=conf.get("timeout") or 20, opener=opener)
+
+
+def dl_client(model, kind, opener=None):
+    """(client or None, why) for a transmission, deluge, rtorrent or nzbget block (NZBGet: only when there is one
+    server; several are read one by one through block_confs)"""
+    conf = block_conf(model, kind) if kind in LIST_OK_SECTIONS else model.c.get(kind)
+    if not isinstance(conf, dict) or not conf.get("url"):
+        return None, f"no {kind} block with a url"
+    return _dl_reader(kind, conf, opener), ""
+
+
+def _snap_client(snap, t):
+    """the client a snapshot row came from"""
+    return (snap.get("clients") or {}).get(tid(t)) or snap.get("client")
+
+
+# ================================================================= Transmission, Deluge and rTorrent writes
+# The qBittorrent buttons and jobs for the other torrent clients, each off until its own
+# switch (transmission.writes, deluge.writes, rtorrent.writes) is on, under the same qbit_writes policy. Each writer
+# takes the job's operation in qBittorrent's words (QbitWriter's paths: torrents/delete, torrents/stop, ...), turns
+# it into that client's own calls, checks each against its own WRITE_SHAPES table (tr_write_refusal,
+# de_write_refusal, rt_write_refusal) and refuses everything else before a byte is sent. An operation the client
+# can't do is refused (rTorrent never deletes files, Deluge and rTorrent have no tags, Transmission no categories,
+# rTorrent no per-torrent seed limit). Where the client takes a whole list (Transmission's labels, Deluge's file
+# priorities) the list is read again right before the send and only the one change is made to it. Journaled as
+# QbitWriter does: the operation's summary (hash, name, category, tracker host, size) before the send, then its
+# outcome; never a password, cookie or session id.
+TORRENT_WRITE_KINDS = ("transmission", "deluge", "rtorrent")
+_TR_LABEL = re.compile(r"^[^,\x00-\x1f\x7f]{1,64}\Z")       # Transmission refuses a comma in a label
+_DE_LABEL = re.compile(r"^[a-z0-9][a-z0-9 ._-]{0,63}\Z")     # the Label plugin keeps labels lower-case
+# custom1 as an existing torrent stores it: ruTorrent URL-encodes, the arrs write the category as is
+_RT_LABEL = re.compile(r"^[A-Za-z0-9%._~+ ()\[\]-]{1,200}\Z")
+_RT_HASH = re.compile(r"^[0-9A-F]{40}\Z")
+TORRENT_LABELS_MAX = 20
+# what each client can do of the qBittorrent buttons and jobs (qbit_check refuses the rest, with TORRENT_CANT's words)
+TORRENT_CAN = {
+    "qbit": {"remove", "remove-files", "stop", "recheck", "skip", "tags", "category", "unlimit"},
+    "transmission": {"remove", "remove-files", "stop", "recheck", "skip", "tags", "unlimit"},
+    "deluge": {"remove", "remove-files", "stop", "recheck", "skip", "category", "unlimit"},
+    "rtorrent": {"remove", "stop", "recheck", "skip", "category"}}
+TORRENT_CANT = {
+    ("deluge", "tags"): "Deluge has no tags (its one label is the category)",
+    ("rtorrent", "tags"): "rTorrent has no tags (its one label is the category)",
+    ("transmission", "category"): "Transmission has no categories (its labels are tags)",
+    ("rtorrent", "unlimit"): "rTorrent has no seed limit per torrent (its ratio groups are global)",
+    ("rtorrent", "remove-files"): "rTorrent can't delete files: Remove with files moves them into the quarantine "
+                                  "when quarantine is on, and is not offered otherwise"}
+# a skip-files row may change only files at these priorities: the values Undo writes back exactly (qBittorrent
+# 1, 6, 7; Transmission wanted; Deluge 1-7, the list written back whole; rTorrent normal and high)
+TORRENT_FILE_PRIOS = {"qbit": ("1", "6", "7"), "transmission": ("1",), "deluge": ("1", "2", "3", "4", "5", "6", "7"),
+                      "rtorrent": ("1", "2")}
+TORRENT_PAUSE_OPS = ("torrents/stop", "torrents/start", "torrents/pause", "torrents/resume")
+
+
+def torrent_can(kind, what):
+    """"" when this client can do it, else why not"""
+    if what in TORRENT_CAN.get(kind or "qbit", ()):
+        return ""
+    return TORRENT_CANT.get((kind, what)) or f"{DL_CLIENT_LABELS.get(kind, kind)} can't do this"
+
+
+def _hashes_ok(hs, cap, one=False):
+    """"" when hs is a list of distinct torrent hashes within the cap (exactly one when one); else why not"""
+    if not isinstance(hs, list) or not hs or not all(isinstance(h, str) and _QB_HASH.match(h) for h in hs):
+        return "torrent hashes only (never all)"
+    if len(set(hs)) != len(hs):
+        return "a hash twice"
+    if one and len(hs) != 1:
+        return "one torrent"
+    if len(hs) > min(cap, QBIT_WRITES_HARD_MAX):
+        return f"more torrents than one confirm may take ({len(hs)})"
+    return ""
+
+
+def _plain_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+# Transmission RPC (rpc-spec.md): method -> the argument sets each may carry, nothing else
+TR_WRITE_SHAPES = {
+    "torrent-remove": [("delete-local-data", "ids")],
+    "torrent-stop": [("ids",)], "torrent-start": [("ids",)],
+    "torrent-verify": [("ids",)],
+    # one torrent a torrent-set: its labels (the whole list, read again right before), its wanted files, or its seed
+    # limits (mode 0 the session's, 1 its own with the limit, 2 none)
+    "torrent-set": [("ids", "labels"), ("files-unwanted", "ids"), ("files-wanted", "ids"),
+                    ("ids", "seedIdleMode", "seedRatioMode"), ("ids", "seedIdleMode", "seedRatioLimit", "seedRatioMode"),
+                    ("ids", "seedIdleLimit", "seedIdleMode", "seedRatioMode"),
+                    ("ids", "seedIdleLimit", "seedIdleMode", "seedRatioLimit", "seedRatioMode")]}
+
+
+def tr_write_refusal(method, args, cap):
+    """"" when (method, args) is one of TR_WRITE_SHAPES with plain values; else why it is refused"""
+    shapes = TR_WRITE_SHAPES.get(method)
+    if shapes is None:
+        return "not one of the Transmission writes this tool may send"
+    if not isinstance(args, dict) or tuple(sorted(args)) not in [tuple(sorted(x)) for x in shapes]:
+        return "takes exactly " + " or ".join(", ".join(x) for x in shapes)
+    why = _hashes_ok(args["ids"], cap, one=method in ("torrent-set", "torrent-verify"))
+    if why:
+        return f"ids: {why}"
+    if method == "torrent-remove" and not isinstance(args["delete-local-data"], bool):
+        return "delete-local-data: true or false"
+    if "labels" in args:
+        lb = args["labels"]
+        if not isinstance(lb, list) or len(lb) > TORRENT_LABELS_MAX or len(set(lb)) != len(lb) or \
+                not all(isinstance(x, str) and _TR_LABEL.match(x) and x.strip() == x for x in lb):
+            return f"labels: up to {TORRENT_LABELS_MAX} plain labels"
+    for k in ("files-wanted", "files-unwanted"):
+        if k in args:
+            v = args[k]
+            if not isinstance(v, list) or not v or len(v) > QB_FILE_IDS_MAX or len(set(v)) != len(v) or \
+                    not all(_plain_int(x) and 0 <= x <= 999999 for x in v):
+                return f"{k}: file indexes"
+    for mode, lim, hi, whole in (("seedRatioMode", "seedRatioLimit", 9999, False),
+                                 ("seedIdleMode", "seedIdleLimit", 9999999, True)):
+        if mode in args:
+            m = args[mode]
+            if not (_plain_int(m) and m in (0, 1, 2)):
+                return f"{mode}: 0, 1 or 2"
+            if (m == 1) != (lim in args):
+                return f"{lim}: with {mode} 1 only"
+            if lim in args:
+                v = args[lim]
+                if not (_plain_int(v) if whole else _plain_num(v)) or not 0 <= v <= hi or (whole and v < 1):
+                    return f"{lim}: a limit from {1 if whole else 0} to {hi}"
+    return ""
+
+
+# Deluge Web UI JSON-RPC: method -> the positional params it takes (checked by de_write_refusal)
+DE_WRITE_SHAPES = {"core.remove_torrent": ("hash", "remove_data"), "core.pause_torrent": ("hashes",),
+                   "core.resume_torrent": ("hashes",), "core.force_recheck": ("one hash",),
+                   "core.set_torrent_options": ("one hash", "options"), "label.set_torrent": ("hash", "label")}
+# core.set_torrent_options: these option sets only (Seed without limit and its Undo; Skip files and its Undo, the
+# whole list read again right before). remove_at_ratio is never sent: it acts only with stop_at_ratio on, and this
+# tool never changes it
+DE_OPTION_SHAPES = (("stop_at_ratio",), ("stop_at_ratio", "stop_ratio"), ("file_priorities",))
+DE_FILES_MAX = 100000
+
+
+def de_write_refusal(method, params, cap):
+    """"" when (method, params) is one of DE_WRITE_SHAPES with plain values; else why it is refused"""
+    shape = DE_WRITE_SHAPES.get(method)
+    if shape is None:
+        return "not one of the Deluge writes this tool may send"
+    if not isinstance(params, list) or len(params) != len(shape):
+        return "takes exactly " + ", ".join(shape)
+    if method in ("core.remove_torrent", "label.set_torrent"):
+        if not (isinstance(params[0], str) and _QB_HASH.match(params[0])):
+            return "one torrent hash"
+        if method == "core.remove_torrent" and not isinstance(params[1], bool):
+            return "remove_data: true or false"
+        if method == "label.set_torrent" and not (isinstance(params[1], str) and _DE_LABEL.match(params[1])):
+            return "label: one existing Label plugin label (never none)"
+        return ""
+    why = _hashes_ok(params[0], cap, one=method in ("core.force_recheck", "core.set_torrent_options"))
+    if why:
+        return why
+    if method == "core.set_torrent_options":
+        o = params[1]
+        if not isinstance(o, dict) or tuple(sorted(o)) not in DE_OPTION_SHAPES:
+            return "options: stop_at_ratio (with stop_ratio), or file_priorities"
+        if "stop_at_ratio" in o:
+            if not isinstance(o["stop_at_ratio"], bool) or (("stop_ratio" in o) != (o["stop_at_ratio"] is True)):
+                return "stop_at_ratio: false, or true with stop_ratio"
+            if "stop_ratio" in o and not (_plain_num(o["stop_ratio"]) and 0 <= o["stop_ratio"] <= 9999):
+                return "stop_ratio: a ratio up to 9999"
+        if "file_priorities" in o:
+            fp = o["file_priorities"]
+            if not isinstance(fp, list) or not fp or len(fp) > DE_FILES_MAX or \
+                    not all(_plain_int(x) and 0 <= x <= 7 for x in fp):
+                return "file_priorities: the whole list, each 0 to 7"
+    return ""
+
+
+# rTorrent XML-RPC: method -> its params (the target hash first). d.erase removes the torrent only: rTorrent never
+# deletes files. Stop is d.stop then d.close (ruTorrent's Stop: the files are let go), start d.start (it opens a
+# closed one)
+RT_WRITE_SHAPES = {"d.erase": ("HASH",), "d.stop": ("HASH",), "d.close": ("HASH",), "d.start": ("HASH",),
+                   "d.check_hash": ("HASH",), "d.custom1.set": ("HASH", "label"), "d.update_priorities": ("HASH",),
+                   "f.priority.set": ("HASH:fN", "priority")}
+
+
+def rt_write_refusal(method, params, cap=None):
+    """"" when (method, params) is one of RT_WRITE_SHAPES with plain values; else why it is refused"""
+    shape = RT_WRITE_SHAPES.get(method)
+    if shape is None:
+        return "not one of the rTorrent writes this tool may send"
+    if not isinstance(params, (list, tuple)) or len(params) != len(shape) or \
+            not all(isinstance(x, str) for x in params[:1]):
+        return "takes exactly " + ", ".join(shape)
+    if method == "f.priority.set":
+        m = re.fullmatch(r"([0-9A-F]{40}):f(\d{1,6})", params[0])
+        if not m:
+            return "a file target HASH:fN"
+        if not (_plain_int(params[1]) and params[1] in (0, 1, 2)):
+            return "priority: 0, 1 or 2"
+        return ""
+    if not _RT_HASH.match(params[0]):
+        return "one torrent hash (upper case)"
+    if method == "d.custom1.set" and not (isinstance(params[1], str) and _RT_LABEL.match(params[1])):
+        return "label: one existing label, URL-encoded"
+    return ""
+
+
+class _DlWriterMixin:
+    """write() for the other torrent clients: the operation in qBittorrent's words -> the client's own calls
+    (native(), which refuses an operation it can't do) -> each checked against the client's WRITE_SHAPES -> the
+    journal's attempt -> the sends -> ok / error / unknown"""
+    KIND = ""
+
+    def _writer_init(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+        self.__dict__.update(read_client.__dict__)        # the reader's address, login and session, as it has them
+        self.journal, self.cap = journal, cap
+        self.pause_ok = pause_ok if pause_ok is True or pause_ok in QB_PAUSE_ROLES else False
+        self.category_ok = category_ok is True
+        self.sent = []
+
+    def write(self, path, params, summary):
+        report_only_gate(f"{self.what} {path}")
+        if path in TORRENT_PAUSE_OPS and not self.pause_ok:
+            raise PermissionError(f"{self.what} {path}: stop and start are mover-pause's and space-pause's alone")
+        if path == "torrents/setCategory" and not self.category_ok:
+            raise PermissionError(f"{self.what} {path}: a label change is qbit-category's alone")
+        if not isinstance(params, dict) or not all(isinstance(v, str) for v in params.values()):
+            raise PermissionError(f"{self.what} {path}: plain values only")
+        n = len(str(params.get("hashes") or "").split("|"))
+        if n > min(self.cap, QBIT_WRITES_HARD_MAX):           # one press, however many calls it takes
+            raise PermissionError(f"{self.what} {path}: {n} torrents, more torrents than one press may change")
+        calls = self.native(path, params)                   # PermissionError for an operation it can't do
+        for m, a in calls:
+            why = self.refusal(m, a, self.cap)
+            if why:
+                raise PermissionError(f"{self.what} {m}: {why}")
+        app = self.KIND
+        body = {"op": path, "calls": [[m, a] for m, a in calls]}
+        self.journal.write(app, "POST", path, body, phase="attempt", qbit=summary)
+        done = 0
+        try:
+            for m, a in calls:
+                self.send(m, a)
+                done += 1
+        except (urllib.error.HTTPError, TorrentClientError) as e:
+            err = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:120]
+            lost = not isinstance(e, urllib.error.HTTPError) and "not reachable" in str(e)
+            if done:
+                # some calls landed (one torrent or file after another): journaled ok for what may have changed, the
+                # call without an answer included, so Undo, mover-pause and space-pause see it; the caller is told
+                landed = calls[:done + (1 if lost else 0)]
+                part = self._landed_summary(summary, landed)
+                self.journal.write(app, "POST", path, dict(body, calls=[[m, a] for m, a in landed]), phase="ok",
+                                   error=f"partly sent: {len(landed)} of {len(calls)} calls, then {err}", qbit=part)
+                self.sent.append((path, dict(params)))
+                raise TorrentPartialError(f"{self.what} {path}: partly sent ({len(landed)} of {len(calls)} calls), "
+                                          f"then {err}", hashes=self._landed_hashes(landed)) from None
+            self.journal.write(app, "POST", path, body, phase="unknown" if lost else "error", error=err, qbit=summary)
+            raise TorrentClientError(f"{self.what} {path}: " + (f"no answer ({err[:80]})" if lost else err)) from None
+        self.sent.append((path, dict(params)))
+        self.journal.write(app, "POST", path, body, phase="ok", qbit=summary)
+
+    @classmethod
+    def _landed_hashes(cls, landed):
+        return cls._landed(landed)[0]
+
+    @staticmethod
+    def _landed(landed):
+        """(hashes, file indexes) the calls touched (lowercase hashes)"""
+        hs, ids = set(), set()
+        for m, a in landed:
+            a = list(a.get("ids") or []) if isinstance(a, dict) else list(a)
+            first = a[0] if a else ""
+            first = first[0] if isinstance(first, list) and first else first
+            if isinstance(first, str) and ":f" in first:          # rTorrent's f.priority.set HASH:fN
+                hh, _, i = first.partition(":f")
+                hs.add(hh.lower())
+                ids.add(int(i)) if i.isdigit() else None
+            elif isinstance(first, str):
+                hs.add(first.lower())
+        return hs, ids
+
+    @classmethod
+    def _landed_summary(cls, summary, landed):
+        """the journal summary of a partly sent write: its files and hashes cut to those the landed calls touched"""
+        part = dict(summary or {}, partial=True)
+        hs, ids = cls._landed(landed)
+        if isinstance(part.get("files"), list) and ids:
+            part["files"] = [x for x in part["files"] if isinstance(x, list) and x and x[0] in ids]
+        if isinstance(part.get("hashes"), list):
+            part["hashes"] = [h for h in part["hashes"] if str(h).lower() in hs]
+        return part
+
+    @staticmethod
+    def _one(params, key="hashes"):
+        hs = str(params.get(key) or "").split("|")
+        if len(hs) != 1 or not _QB_HASH.match(hs[0]):
+            raise PermissionError("one torrent a write")
+        return hs[0]
+
+    @staticmethod
+    def _hashes(params):
+        hs = str(params.get("hashes") or "").split("|")
+        if not all(_QB_HASH.match(h) for h in hs):
+            raise PermissionError("torrent hashes only")
+        return hs
+
+    @staticmethod
+    def _keys(path, params, keys):
+        if tuple(sorted(params)) != tuple(sorted(keys)):
+            raise PermissionError(f"{path} takes exactly {', '.join(keys)}")
+
+    @staticmethod
+    def _limit(v, ratio):
+        """a qBittorrent share limit ("-2", "-1", a number) -> -2, -1 or the number; PermissionError otherwise"""
+        rx = _QB_RATIO_LIMIT if ratio else _QB_MINUTES_LIMIT
+        if not rx.match(str(v)):
+            raise PermissionError("a share limit is -2, -1 or a number")
+        n = float(v)
+        return int(n) if n in (-2, -1) or not ratio else n
+
+    def _file_ids(self, params):
+        ids = str(params.get("id") or "").split("|")
+        if not all(re.fullmatch(r"\d{1,6}", x) for x in ids) or len(ids) > QB_FILE_IDS_MAX or len(set(ids)) != len(ids):
+            raise PermissionError("id: file indexes")
+        return [int(x) for x in ids]
+
+    def _cant(self, what):
+        raise PermissionError(torrent_can(self.KIND, what))
+
+
+class TransmissionWriter(_DlWriterMixin, TransmissionClient):
+    """the one way this tool writes to Transmission (transmission.writes): TR_WRITE_SHAPES only"""
+    KIND = "transmission"
+
+    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+        self._writer_init(read_client, journal, cap, pause_ok, category_ok)
+
+    refusal = staticmethod(tr_write_refusal)
+
+    def send(self, method, args):
+        self._call(method, args)
+
+    def _labels_now(self, h):
+        ts = self._torrent_get(["hashString", "labels"], ids=[h])
+        t = next((x for x in ts if isinstance(x, dict) and str(x.get("hashString") or "").lower() == h), None)
+        if t is None:
+            raise TorrentClientError("Transmission: the torrent is gone")
+        lb = t.get("labels") or []
+        if not isinstance(lb, list) or not all(isinstance(x, str) for x in lb):
+            raise TorrentClientError("Transmission: its labels can't be read")
+        return list(lb)
+
+    def native(self, path, p):
+        if path == "torrents/delete":
+            self._keys(path, p, ("deleteFiles", "hashes"))
+            if p["deleteFiles"] not in ("true", "false"):
+                raise PermissionError("deleteFiles: true or false")
+            return [("torrent-remove", {"ids": self._hashes(p), "delete-local-data": p["deleteFiles"] == "true"})]
+        if path in TORRENT_PAUSE_OPS:
+            self._keys(path, p, ("hashes",))
+            return [("torrent-stop" if path in ("torrents/stop", "torrents/pause") else "torrent-start",
+                     {"ids": self._hashes(p)})]
+        if path == "torrents/recheck":
+            self._keys(path, p, ("hashes",))
+            return [("torrent-verify", {"ids": [self._one(p)]})]
+        if path in ("torrents/addTags", "torrents/removeTags"):
+            self._keys(path, p, ("hashes", "tags"))
+            h, tag = self._one(p), p["tags"]
+            if not _QB_TAG.match(tag) or not _TR_LABEL.match(tag):
+                raise PermissionError("tags: one plain tag")
+            old = self._labels_now(h)                     # read again right before the send: never drop a label
+            if path == "torrents/addTags":
+                if not old:
+                    raise TorrentClientError("it has no label: the first label reads as its category (the arrs add "
+                                             "theirs as one), so a tag would read as its category")
+                if tag in old:
+                    raise TorrentClientError(f"already labeled {tag}")
+                new = old + [tag]
+            else:
+                if tag not in old:
+                    raise TorrentClientError(f"no label {tag} now: left as it is")
+                if old[0] == tag:
+                    raise TorrentClientError(f"{tag} is its first label now (read as its category): left as it is")
+                new = [x for x in old if x != tag]
+            if len(set(new) ^ set(old)) != 1 or not set(new) ^ set(old) == {tag}:
+                raise PermissionError("a label change other than the one tag")
+            return [("torrent-set", {"ids": [h], "labels": new})]
+        if path == "torrents/filePrio":
+            self._keys(path, p, ("hash", "id", "priority"))
+            h, ids = self._one(p, "hash"), self._file_ids(p)
+            if p["priority"] not in ("0", "1"):
+                raise PermissionError("priority: 0 (skip) or 1 (wanted)")
+            return [("torrent-set", {"ids": [h], "files-unwanted" if p["priority"] == "0" else "files-wanted": ids})]
+        if path == "torrents/setShareLimits":
+            self._keys(path, p, ("hashes", "inactiveSeedingTimeLimit", "ratioLimit", "seedingTimeLimit"))
+            h = self._one(p)
+            if p["seedingTimeLimit"] != "-1":
+                raise PermissionError("Transmission has no seeding-time limit: seedingTimeLimit is -1 only")
+            args = {"ids": [h]}
+            for (mode, lim), v, ratio in ((("seedRatioMode", "seedRatioLimit"), p["ratioLimit"], True),
+                                          (("seedIdleMode", "seedIdleLimit"), p["inactiveSeedingTimeLimit"], False)):
+                n = self._limit(v, ratio)
+                args[mode] = 0 if n == -2 else 2 if n == -1 else 1
+                if args[mode] == 1:
+                    args[lim] = n
+            return [("torrent-set", args)]
+        if path == "torrents/setCategory":
+            self._cant("category")
+        raise PermissionError(f"{path} is not one of the Transmission writes this tool may send")
+
+
+class DelugeWriter(_DlWriterMixin, DelugeClient):
+    """the one way this tool writes to Deluge (deluge.writes): DE_WRITE_SHAPES only"""
+    KIND = "deluge"
+
+    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+        self._writer_init(read_client, journal, cap, pause_ok, category_ok)
+
+    refusal = staticmethod(de_write_refusal)
+
+    def send(self, method, params):
+        if self.cookie is None:
+            self.login()
+        self._rpc(method, list(params), write_ok=True)
+
+    def native(self, path, p):
+        if path == "torrents/delete":
+            self._keys(path, p, ("deleteFiles", "hashes"))
+            if p["deleteFiles"] not in ("true", "false"):
+                raise PermissionError("deleteFiles: true or false")
+            return [("core.remove_torrent", [h, p["deleteFiles"] == "true"]) for h in self._hashes(p)]
+        if path in TORRENT_PAUSE_OPS:
+            self._keys(path, p, ("hashes",))
+            return [("core.pause_torrent" if path in ("torrents/stop", "torrents/pause") else "core.resume_torrent",
+                     [self._hashes(p)])]
+        if path == "torrents/recheck":
+            self._keys(path, p, ("hashes",))
+            return [("core.force_recheck", [[self._one(p)]])]
+        if path == "torrents/filePrio":
+            self._keys(path, p, ("hash", "id", "priority"))
+            h, ids = self._one(p, "hash"), self._file_ids(p)
+            if p["priority"] not in ("0",) + TORRENT_FILE_PRIOS["deluge"]:
+                raise PermissionError("priority: 0 to 7")
+            st = self.call("core.get_torrent_status", h, ["file_priorities", "is_finished"]) or {}
+            old = st.get("file_priorities")
+            if not isinstance(old, list) or not old or not all(_plain_int(x) for x in old):
+                raise TorrentClientError("Deluge: its file priorities can't be read")
+            if any(i >= len(old) for i in ids):
+                raise TorrentClientError("Deluge: a file index it doesn't have")
+            # Deluge 2.2 marks a finished torrent unfinished when a skipped file is wanted again, without queueing it,
+            # and any later removal of it then fails half-way and breaks every read until the daemon restarts
+            if int(p["priority"]) > 0 and st.get("is_finished") is not False and any(old[i] == 0 for i in ids):
+                raise TorrentClientError("Deluge: the torrent has finished, and wanting a skipped file again would "
+                                         "leave it unremovable (a Deluge 2.2 bug); change it in Deluge if you must")
+            new = list(old)                                # read again right before: only these files change
+            for i in ids:
+                new[i] = int(p["priority"])
+            return [("core.set_torrent_options", [[h], {"file_priorities": new}])]
+        if path == "torrents/setShareLimits":
+            self._keys(path, p, ("hashes", "inactiveSeedingTimeLimit", "ratioLimit", "seedingTimeLimit"))
+            h = self._one(p)
+            if p["seedingTimeLimit"] != "-1" or p["inactiveSeedingTimeLimit"] != "-1":
+                raise PermissionError("Deluge has no seeding-time limit: -1 only")
+            n = self._limit(p["ratioLimit"], True)
+            if n == -2:
+                raise PermissionError("Deluge has no daemon-wide limit for a torrent: a ratio or -1")
+            opts = {"stop_at_ratio": False} if n == -1 else {"stop_at_ratio": True, "stop_ratio": float(n)}
+            return [("core.set_torrent_options", [[h], opts])]
+        if path == "torrents/setCategory":
+            self._keys(path, p, ("category", "hashes"))
+            h, lb = self._one(p), p["category"]
+            labels = self.labels()                         # read again right before: an existing label only
+            if labels is None:
+                raise TorrentClientError("Deluge's Label plugin can't be read (is it on?)")
+            if lb not in labels:
+                raise TorrentClientError(f"Deluge has no label {lb!r} (this tool never makes one)")
+            return [("label.set_torrent", [h, lb])]
+        if path in ("torrents/addTags", "torrents/removeTags"):
+            self._cant("tags")
+        raise PermissionError(f"{path} is not one of the Deluge writes this tool may send")
+
+
+class RTorrentWriter(_DlWriterMixin, RTorrentClient):
+    """the one way this tool writes to rTorrent (rtorrent.writes): RT_WRITE_SHAPES only. Never a file delete."""
+    KIND = "rtorrent"
+
+    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+        self._writer_init(read_client, journal, cap, pause_ok, category_ok)
+
+    refusal = staticmethod(rt_write_refusal)
+
+    def send(self, method, params):
+        self._send(method, tuple(params))
+
+    def native(self, path, p):
+        if path == "torrents/delete":
+            self._keys(path, p, ("deleteFiles", "hashes"))
+            if p["deleteFiles"] != "false":
+                self._cant("remove-files")
+            hs = self._hashes(p)
+            if len(hs) > min(self.cap, QBIT_WRITES_HARD_MAX):
+                raise PermissionError("more torrents than one confirm may take")
+            for h in hs:                                   # read right before: an erase that might delete files
+                why = rt_erase_refusal(self, h)
+                if why:
+                    raise TorrentClientError(f"rTorrent: {why}")
+            return [("d.erase", [h.upper()]) for h in hs]
+        if path in TORRENT_PAUSE_OPS:
+            self._keys(path, p, ("hashes",))
+            hs = self._hashes(p)
+            if len(hs) > QBIT_WRITES_HARD_MAX:
+                raise PermissionError("more torrents than one write may take")
+            if path in ("torrents/stop", "torrents/pause"):
+                return [c for h in hs for c in (("d.stop", [h.upper()]), ("d.close", [h.upper()]))]
+            return [("d.start", [h.upper()]) for h in hs]
+        if path == "torrents/recheck":
+            self._keys(path, p, ("hashes",))
+            return [("d.check_hash", [self._one(p).upper()])]
+        if path == "torrents/filePrio":
+            self._keys(path, p, ("hash", "id", "priority"))
+            h, ids = self._one(p, "hash").upper(), self._file_ids(p)
+            if p["priority"] not in ("0", "1", "2"):
+                raise PermissionError("priority: 0, 1 or 2")
+            return [("f.priority.set", [f"{h}:f{i}", int(p["priority"])]) for i in ids] + \
+                [("d.update_priorities", [h])]
+        if path == "torrents/setCategory":
+            self._keys(path, p, ("category", "hashes"))
+            h, lb = self._one(p), p["category"]
+            n = collections.Counter((str(t.get("category")), str(t.get("category_raw")))    # read again right
+                                    for t in self.torrents()                                 # before: an existing
+                                    if t.get("category") and t.get("category_raw"))          # label only
+            raws = {}
+            for (lab, r), _c in n.most_common():
+                raws.setdefault(lab, r)                    # {label: its most common stored form}, as label_raws()
+            if lb in {r for _lab, r in n}:
+                raw = lb                                   # a form some torrent stores now, as is (Undo puts back
+                #                                            exactly what was there, even a label's rarer form)
+            elif lb in raws:
+                raw = raws[lb]                             # written the way the torrents with that label have it
+            else:
+                raise TorrentClientError(f"no rTorrent torrent has the label {lb!r} (this tool never makes one)")
+            return [("d.custom1.set", [h.upper(), raw])]
+        if path in ("torrents/addTags", "torrents/removeTags"):
+            self._cant("tags")
+        if path == "torrents/setShareLimits":
+            self._cant("unlimit")
+        raise PermissionError(f"{path} is not one of the rTorrent writes this tool may send")
+
+
+TORRENT_WRITERS = {"transmission": TransmissionWriter, "deluge": DelugeWriter, "rtorrent": RTorrentWriter}
+
+# what may run when rTorrent erases a torrent without touching its files: these commands exactly, and ruTorrent's
+# history plugin (a php script handed the torrent's name and sizes). Anything else (a `execute=rm,-rf,...` recipe,
+# ruTorrent's erasedata plugin, a handler this list doesn't know) refuses the erase.
+RT_ERASED_SAFE = frozenset({"cat=", "ui.unfocus_download=", "d.delete_tied="})
+_RT_ERASED_HISTORY = re.compile(r'execute\.nothrow=\{sh,-c,\\"\$0\\" \\"\$@\\" </dev/null >/dev/null 2>&1 &,'
+                                r'php,/[A-Za-z0-9_./-]*/plugins/history/update\.php,(?![^{}]*(?:execute|rm,|erase|delete))[^{}]*\}\Z')
+
+
+def rt_erase_refusal(cl, h):
+    """"" when erasing torrent h in rTorrent can't delete its files, else why: its erasedata flag (d.custom5) is set or
+    unreadable, or a handler of event.download.erased isn't one known to leave files alone, or they can't be read"""
+    try:
+        flag = cl.call("d.custom5", h.upper())
+        handlers = cl.call("method.get", "", RTorrentClient.ERASED_EVENT)
+    except (QbitError, PermissionError) as e:
+        return f"rTorrent's erase settings can't be read ({redact(str(e))[:80]}), so an erase might delete files"
+    if str(flag or "").strip() not in ("", "0"):
+        return "ruTorrent's \"delete data\" is set on this torrent (d.custom5), so erasing it would delete its files"
+    if not isinstance(handlers, dict):
+        return "rTorrent's erase handlers can't be read, so an erase might delete files"
+    odd = sorted(str(k) for k, v in handlers.items()
+                 if not (isinstance(v, str) and (v in RT_ERASED_SAFE or _RT_ERASED_HISTORY.match(v))))
+    if odd:
+        return (f"rTorrent runs {', '.join(odd[:3])} when a torrent is erased, which this tool can't tell from a file "
+                "delete (event.download.erased), so it won't erase: remove it in ruTorrent")
+    return ""
+
+
+def torrent_writer(kind, read_client, journal, cap, pause_ok=False, category_ok=False):
+    """the writer for one torrent client: QbitWriter for every qBittorrent server (kind: a kind or a client id, tid;
+    the read_client is that server's own), the kind's own for the others"""
+    kind = id_kind(kind)
+    if kind == "qbit":
+        return QbitWriter(read_client, journal, cap, pause_ok=pause_ok, category_ok=category_ok)
+    if kind not in TORRENT_WRITERS:
+        raise PermissionError(f"{kind}: no writer")
+    return TORRENT_WRITERS[kind](read_client, journal, cap, pause_ok=pause_ok, category_ok=category_ok)
+
+
+class TorrentWriters:
+    """one writer per client, made when a row of that client is first written: write(id, path, params, summary).
+    kinds: the client ids whose writes are on (qbit_writes_conf()["kinds"]: "qbit", "qbit2", "deluge", ...); a row of
+    any other is refused, and so is a server the snapshot didn't read. Each server gets its own writer, on its own
+    read client: a write never goes to another qBittorrent than the one the row is in"""
+
+    def __init__(self, snap, journal, cap, kinds, pause_ok=False, category_ok=False, clients=None):
+        self.clients = dict(clients if clients is not None else (snap or {}).get("clients") or {})
+        self.journal, self.cap, self.kinds = journal, cap, tuple(kinds)
+        self.pause_ok, self.category_ok, self.made = pause_ok, category_ok, {}
+
+    def get(self, kind):
+        kind = str(kind or "qbit")
+        if kind not in self.kinds:
+            raise PermissionError(f"{client_label(kind)}'s writes are off")
+        if kind not in self.made:
+            cl = self.clients.get(kind)
+            if cl is None:
+                raise PermissionError(f"{client_label(kind)} isn't read")
+            self.made[kind] = torrent_writer(kind, cl, self.journal, self.cap, self.pause_ok, self.category_ok)
+        return self.made[kind]
+
+    def write(self, kind, path, params, summary):
+        self.get(kind).write(path, params, summary)
+
+    @property
+    def sent(self):
+        return [x for w in self.made.values() for x in w.sent]
+
+
+# NZBGet's queue and history in SABnzbd's shape, so usenet_findings reads both
+NZBGET_PP = {"PP_QUEUED": "Running", "LOADING_PARS": "Verifying", "VERIFYING_SOURCES": "Verifying",
+             "REPAIRING": "Repairing", "VERIFYING_REPAIRED": "Verifying", "RENAMING": "Moving",
+             "UNPACKING": "Extracting", "MOVING": "Moving", "EXECUTING_SCRIPT": "Running", "PP_FINISHED": "Running"}
+
+
+def _nzbget_id(x):
+    """the id the arrs know: the `drone` post-processing parameter they set, else NZBID"""
+    for p in x.get("Parameters") or []:
+        if isinstance(p, dict) and p.get("Name") == "drone" and p.get("Value"):
+            return str(p["Value"])
+    return str(x.get("NZBID") if x.get("NZBID") is not None else "")
+
+
+def nzbget_snapshot(ng, days=7, now_ts=None):
+    """NZBGet's status, queue and recent history in sab_snapshot's shape. Fails closed: ok False on any error."""
+    snap = {"ok": True, "version": None, "queue": {}, "history": [], "warnings": [], "settings": {}}
+    try:
+        snap["version"] = ng.call("version")
+        st = ng.call("status")
+        groups = ng.call("listgroups", 0)
+        hist = ng.call("history", False)
+        if not isinstance(st, dict) or not isinstance(groups, list) or not isinstance(hist, list):
+            raise TorrentClientError("NZBGet: an answer of the wrong shape")
+    except (RuntimeError, PermissionError) as e:
+        snap.update(ok=False, why=str(e)[:200])
+        return snap
+    paused = bool(st.get("DownloadPaused") or st.get("Download2Paused"))
+    slots, busy = [], []
+    for g in groups:
+        s = str(g.get("Status") or "")
+        if s in NZBGET_PP:
+            busy.append({"status": NZBGET_PP[s], "name": g.get("NZBName"), "nzo_id": _nzbget_id(g),
+                         "category": g.get("Category"), "completed": None})
+        else:
+            slots.append({"filename": g.get("NZBName"), "status": {"PAUSED": "Paused", "FETCHING": "Fetching"}.get(
+                s, s.title()), "nzo_id": _nzbget_id(g), "mb": g.get("FileSizeMB"), "mbleft": g.get("RemainingSizeMB"),
+                "health": g.get("Health"), "critical_health": g.get("CriticalHealth")})
+    q = {"paused": paused, "slots": slots, "status": "Paused" if paused else "Downloading" if slots else "Idle"}
+    if st.get("FreeDiskSpaceMB") is not None:
+        q["diskspace1"] = _sab_mb(st["FreeDiskSpaceMB"]) / 1024
+    snap["queue"] = q
+    cut = (now_ts or time.time()) - days * 86400
+    for x in hist:
+        s = str(x.get("Status") or "")
+        top = s.split("/", 1)[0]
+        if str(x.get("Kind") or "NZB") != "NZB" or top == "DELETED":
+            continue
+        ts = x.get("HistoryTime") or 0
+        if ts and ts < cut:
+            continue
+        status = "Completed" if top == "SUCCESS" else "Failed" if top in ("FAILURE", "WARNING") else s
+        snap["history"].append({"name": x.get("Name") or x.get("NZBName"), "status": status,
+                                "fail_message": s if status == "Failed" else "", "category": x.get("Category"),
+                                "nzo_id": _nzbget_id(x), "completed": ts,
+                                "storage": x.get("FinalDir") or x.get("DestDir")})
+    snap["history"] += busy
+    return snap
+
+
+# ---------------------------------------------------------------- cross-seeds: a shared payload stays in the client
+CROSS_SEED_MAX_FILES = 200000
+
+
+def _payload_paths(t):
+    """the client's own paths for a torrent's payload (content_path, and save_path + name)"""
+    import posixpath
+    out = set()
+    cp = str(t.get("content_path") or "").rstrip("/")
+    sp, nm = str(t.get("save_path") or "").rstrip("/"), str(t.get("name") or "")
+    if cp:
+        out.add(posixpath.normpath(cp))
+    if sp and nm and "/" not in nm:
+        out.add(posixpath.normpath(sp + "/" + nm))
+    return out
+
+
+def _ancestors(p):
+    while "/" in p.strip("/"):
+        p = p.rsplit("/", 1)[0]
+        yield p
+
+
+def _path_under(p, top):
+    return p == top or p.startswith(top.rstrip("/") + "/")
+
+
+def _local_payload(t, pm):
+    if not pm:
+        return None
+    for p in (t.get("content_path"), (t.get("save_path") or "").rstrip("/") + "/" + str(t.get("name") or "")
+              if t.get("save_path") and t.get("name") else None):
+        lp = _map_path(p, pm) if p else None
+        if lp:
+            return os.path.normpath(lp)
+    return None
+
+
+def _xseed_state(snap):
+    """what the cross-seed check needs, built once per snapshot: who owns which client path, each torrent's
+    payload here, and (on first use) the hardlink index of the torrent folders"""
+    st = snap.get("_xseed")
+    if st is not None:
+        return st
+    pms = snap.get("path_maps") or {}
+    by_path, below = collections.defaultdict(set), collections.defaultdict(set)
+    local, unmapped, roots = {}, [], {os.path.normpath(r) for r in snap.get("torrent_roots") or [] if r}
+    everywhere = []                       # (hash, payload here) of every copy: a torrent in two clients has two
+    for h, t in torrent_rows_all(snap):   # payloads, and both count as in use
+        for p in _payload_paths(t):
+            by_path[p].add(h)
+            for a in _ancestors(p):
+                below[a].add(h)
+        pm = pms.get(tid(t))                  # each server's own path_map (two qBittorrents may both say /data)
+        lp = _local_payload(t, pm)
+        if lp:
+            local.setdefault(h, lp)       # the row in snap["torrents"] comes first: its own payload
+            everywhere.append((h, lp))
+            sp = _map_path(t.get("save_path"), pm) if t.get("save_path") else None
+            roots.add(os.path.normpath(sp) if sp else os.path.dirname(lp))
+        elif h not in unmapped:
+            unmapped.append(h)
+    # payloads here, by local path AND real path, many torrents per path: two clients (or two path_maps) can put
+    # different client paths on the same files, which the client paths alone don't show
+    by_local, below_local = collections.defaultdict(set), collections.defaultdict(set)
+    for h, lp in everywhere:
+        for p in {lp, os.path.realpath(lp)}:
+            by_local[p].add(h)
+            for a in _ancestors(p):
+                below_local[a].add(h)
+    st = {"by_path": by_path, "below": below, "local": local, "by_local": by_local, "below_local": below_local,
+          "unmapped": unmapped, "roots": sorted(roots), "index": None}
+    snap["_xseed"] = st
+    return st
+
+
+class _LinkIndex(collections.defaultdict):
+    """{(st_dev, st_ino): [paths]}, plus .links: [(symlink path, the real path it resolves to)] for every symlink
+    under the torrent roots (cross-seed's linkType "symlink" points into another torrent's payload)"""
+    def __init__(self):
+        super().__init__(list)
+        self.links = []
+
+
+def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
+    """({(st_dev, st_ino): [paths]} for every file with more than one link under the torrent roots, "") or
+    (None, why) when a folder could not be read or the walk passed max_files. The Usenet folders are never walked.
+    Symlinks (to files or folders) are kept in .links with their real path; one that can't be read fails closed."""
+    idx, n, errs = _LinkIndex(), 0, []
+    roots = sorted({os.path.normpath(r) for r in roots if r})
+    top = [r for r in roots if not any(o != r and _path_under(r, o) for o in roots)]
+    for root in top:
+        if "/usenet/" in (root + "/").lower():
+            continue
+        if not os.path.isdir(root):
+            # a mapped torrent folder that isn't here (not mounted): a hardlink into it can't be seen, so nothing
+            # may be called "not cross-seeded" (fail closed)
+            return None, f"{root} is not readable here"
+        for d, dirs, files in os.walk(root, onerror=errs.append):
+            if "/usenet/" in (d + "/").lower():
+                dirs[:] = []
+                continue
+            for sub in dirs:                    # os.walk doesn't follow a symlinked folder: record it instead
+                p = os.path.join(d, sub)
+                if os.path.islink(p):
+                    try:
+                        os.readlink(p)
+                    except OSError:
+                        return None, f"{p} could not be read"
+                    idx.links.append((p, os.path.realpath(p)))
+            for f in files:
+                n += 1
+                if n > max_files:
+                    return None, f"more than {max_files} files in the torrent folders"
+                p = os.path.join(d, f)
+                try:
+                    s = os.lstat(p)
+                except OSError:
+                    continue                    # gone mid-walk (a .!qB renamed on completion)
+                if (s.st_mode & 0o170000) == 0o120000:
+                    try:
+                        os.readlink(p)
+                    except OSError:
+                        return None, f"{p} could not be read"
+                    idx.links.append((p, os.path.realpath(p)))
+                elif s.st_nlink > 1 and (s.st_mode & 0o170000) == 0o100000:
+                    idx[(s.st_dev, s.st_ino)].append(p)
+    if errs:
+        return None, f"{getattr(errs[0], 'filename', None) or 'a torrent folder'} could not be read"
+    return idx, ""
+
+
+def _xseed_index(st):
+    if st["index"] is None:
+        st["index"] = _hardlink_index(st["roots"])
+    return st["index"]
+
+
+def _payload_files(lp, max_files=CROSS_SEED_MAX_FILES):
+    """[(path, lstat)] for the regular files of a payload here, or None past max_files or on a read error"""
+    if os.path.isfile(lp):
+        try:
+            return [(lp, os.lstat(lp))]
+        except OSError:
+            return None
+    out, errs = [], []
+    for d, _, files in os.walk(lp, onerror=errs.append):
+        for f in files:
+            p = os.path.join(d, f)
+            try:
+                s = os.lstat(p)
+            except OSError:
+                continue
+            if (s.st_mode & 0o170000) == 0o100000:
+                out.append((p, s))
+            if len(out) > max_files:
+                return None
+    return None if errs else out
+
+
+def _path_sharers(h, t, st):
+    out = set()
+    for p in _payload_paths(t):
+        out |= st["by_path"].get(p, set()) | st["below"].get(p, set())
+        for a in _ancestors(p):
+            out |= st["by_path"].get(a, set())
+    out.discard(h)
+    return out
+
+
+def _owner_of(path, st):
+    for p in [path] + list(_ancestors(path)):
+        if st["by_local"].get(p):
+            return sorted(st["by_local"][p])[0]
+    return None
+
+
+def _local_sharers(h, lp, st):
+    """other torrents whose payload here is the same path, inside it or around it (by local and real path)"""
+    out = set()
+    for p in {lp, os.path.realpath(lp)}:
+        out |= st["by_local"].get(p, set()) | st["below_local"].get(p, set())
+        for a in _ancestors(p):
+            out |= st["by_local"].get(a, set())
+    out.discard(h)
+    return out
+
+
+def _xs_names(hashes, snap):
+    names = [str((snap.get("torrents") or {}).get(h, {}).get("name") or h) for h in sorted(hashes)]
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def shared_payload_reason(t, snap):
+    """"" when the torrent's payload is known not to be shared with another torrent; else why it stays in the
+    client. Fails closed: a path the client doesn't give, no path_map for its client, files not readable here, a
+    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays."""
+    st = _xseed_state(snap)
+    h = str(t.get("hash") or "").lower()
+    kind = t.get("client_kind") or "qbit"
+    if t.get("also_in"):
+        return "cross-seeded: also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
+    if not _payload_paths(t):
+        return f"{DL_CLIENT_LABELS.get(kind, kind)} gives no path for it, so a cross-seed can't be ruled out"
+    others = _path_sharers(h, t, st)
+    if others:
+        return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files"
+    pm = (snap.get("path_maps") or {}).get(tid(t))          # the server it is in: its own path_map
+    pmn = f"{kind}.path_map" if tid(t) == kind else f"the path_map of qbit {tid(t)}"
+    if not pm:
+        return f"no {pmn}, so a hardlinked cross-seed can't be ruled out"
+    lp = st["local"].get(h) or _local_payload(t, pm)
+    if not lp:
+        return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
+    if not os.path.exists(lp):
+        return f"its files aren't readable here ({lp}), so a hardlinked cross-seed can't be ruled out"
+    if os.path.islink(lp):
+        return f"its payload here is a symlink ({lp}), so what it shares can't be ruled out"
+    others = _local_sharers(h, lp, st)
+    if others:
+        return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files here"
+    others = [x for x in st["unmapped"] if x != h]
+    if others:
+        return f"{len(others)} torrent(s) sit outside the path_map, so a hardlinked cross-seed can't be ruled out"
+    idx, why = _xseed_index(st)
+    if idx is None:
+        return f"cross-seed check incomplete ({why})"
+    files = _payload_files(lp)
+    if files is None:
+        return "its files could not all be read, so a hardlinked cross-seed can't be ruled out"
+    for p, s in files:
+        if s.st_nlink < 2:
+            continue
+        for o in idx.get((s.st_dev, s.st_ino), ()):
+            if not _path_under(o, lp):
+                owner = _owner_of(o, st)
+                return "cross-seeded: hardlinked with " + (_xs_names({owner}, snap) if owner and owner != h else o)
+    real = os.path.realpath(lp)
+    for link, target in getattr(idx, "links", ()):
+        if _path_under(link, lp):
+            continue                            # a link inside this payload itself
+        if _path_under(target, real) or _path_under(real, target):
+            owner = _owner_of(link, st)
+            return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
+    return ""
+
+
+def cross_seed_groups(snap, max_files=CROSS_SEED_MAX_FILES):
+    """torrents that share a payload: the same path, one inside the other, in two clients, or hardlinked files in
+    the torrent folders this tool can read. -> {"groups": [{"hashes", "names", "categories", "how"}], "unknown": n}.
+    Report only."""
+    st = _xseed_state(snap)
+    ts = snap.get("torrents") or {}
+    parent, how = {}, collections.defaultdict(set)
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            x = parent[x]
+        return x
+
+    def union(a, b, why):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+            how[rb] |= how.pop(ra, set())
+        how[rb].add(why)
+    for h, t in ts.items():
+        for o in _path_sharers(h, t, st):
+            union(h, o, "same files")
+        if t.get("also_in"):
+            how[find(h)].add("in two clients")
+    owner, unknown, budget = {}, len(st["unmapped"]), max_files
+    for h, lp in sorted(st["local"].items()):
+        files = _payload_files(lp, budget) if os.path.exists(lp) else None
+        if files is None:
+            unknown += 1
+            continue
+        budget = max(0, budget - len(files))
+        for p, s in files:
+            if s.st_nlink < 2:
+                continue
+            o = owner.setdefault((s.st_dev, s.st_ino), h)
+            if o != h and find(o) != find(h):
+                union(h, o, "hardlinks")
+    groups = collections.defaultdict(list)
+    for h in list(parent):
+        groups[find(h)].append(h)
+    out = []
+    for r, hs in groups.items():
+        if len(hs) < 2 and "in two clients" not in how.get(r, ()):
+            continue
+        out.append({"hashes": sorted(hs), "names": [str(ts[h].get("name") or h) for h in sorted(hs)],
+                    "categories": sorted({str(ts[h].get("category") or "") for h in hs}),
+                    "how": sorted(how.get(r, ()))})
+    return {"groups": sorted(out, key=lambda g: g["names"]), "unknown": unknown}
+
+
+# ---------------------------------------------------------------- torrent hygiene: untracked, orphaned, share limits
+TORRENT_HYGIENE_LOOKUPS = 300
+
+
+def _outside_link(h, st):
+    """True when a file of the torrent has a link outside the torrent folders (where an arr's library link lives),
+    False when none does, None when that can't be told"""
+    lp = st["local"].get(h)
+    if not lp or not os.path.exists(lp):
+        return None
+    idx, _ = _xseed_index(st)
+    files = _payload_files(lp) if idx is not None else None
+    if files is None:
+        return None
+    return any(s.st_nlink > 1 and s.st_nlink > len(idx.get((s.st_dev, s.st_ino), ())) for p, s in files)
+
+
+def arr_history_lookup(clients):
+    """hash -> True (an arr has a history entry for it), False (none has), None (an arr could not be asked)"""
+    def has(h):
+        unknown = False
+        for n, (cli, app, ver) in clients.items():
+            try:
+                r = cli.get(f"/history?page=1&pageSize=1&downloadId={urllib.parse.quote(str(h).upper())}")
+            except Exception:
+                unknown = True
+                continue
+            recs = r.get("records") if isinstance(r, dict) else r
+            if recs:
+                return True
+        return None if unknown else False
+    return has
+
+
+def torrent_hygiene(snap, tracked, history_has, max_lookups=TORRENT_HYGIENE_LOOKUPS):
+    """report only. tracked: lower-case download ids in the arrs' queues (None: a queue wasn't read, then nothing is
+    reported). -> {"untracked": torrents in an arr category no arr queue or history knows, "orphans": torrents with
+    no link outside the torrent folders and no arr queue or history entry, "not_checked": n, "note"}"""
+    out = {"untracked": [], "orphans": [], "not_checked": 0, "note": ""}
+    if tracked is None:
+        out["note"] = "an arr's queue could not be read: untracked and orphaned torrents not checked"
+        return out
+    st = _xseed_state(snap)
+    cats = {d["category"] for d in (snap.get("arr_clients") or {}).values() if d.get("category")}
+    lookups = 0
+    for h, t in sorted((snap.get("torrents") or {}).items(), key=lambda x: x[1].get("added_on") or 0):
+        if h in tracked:
+            continue
+        in_cat = t.get("category") in cats
+        linked = _outside_link(h, st)
+        if not in_cat and linked is not False:
+            continue
+        if lookups >= max_lookups:
+            out["not_checked"] += 1
+            continue
+        lookups += 1
+        if history_has(h) is not False:
+            continue                                  # known to an arr, or unknown: not reported
+        row = {"hash": h, "name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
+               "client": snap_label(snap, tid(t)),
+               "gb": round((t.get("size") or 0) / 1e9, 2), "added_on": t.get("added_on")}
+        if in_cat:
+            out["untracked"].append(row)
+        if linked is False:
+            out["orphans"].append(dict(row, why="no link outside the torrent folders and no arr queue or history "
+                                                "entry"))
+    return out
+
+
+def share_limit_findings(snap, targets):
+    """client-wide share limits that stop or remove torrents before an indexer's seed target. targets:
+    {(instance, indexer): (ratio, minutes)} from the arrs. Report only. Radarr and Sonarr set a per-torrent limit on
+    qBittorrent, Transmission and Deluge grabs when the indexer has a seed target; the client-wide one still applies
+    to anything added by hand or grabbed before the target was set."""
+    out = []
+    for kind, cl in sorted((snap.get("clients") or {}).items()):
+        lbl = DL_CLIENT_LABELS.get(kind, kind)
+        fn = getattr(cl, "share_limits", None)
+        try:
+            lim = fn() if fn else None
+        except (QbitError, PermissionError) as e:
+            out.append({"client": lbl, "text": f"{lbl}: share limits not read ({str(e)[:100]})"})
+            continue
+        if lim is None:
+            out.append({"client": lbl, "text": f"{lbl}: share limits not read (no setting this tool reads)"})
+            continue
+        for (inst, ix), (r, m) in sorted(targets.items(), key=lambda x: (str(x[0][0]), str(x[0][1]))):
+            if r and lim.get("ratio") is not None and lim["ratio"] < r:
+                out.append({"client": lbl, "text": f"{lbl}'s share limit ({lim.get('action') or 'stop'}) is ratio "
+                            f"{lim['ratio']:g}; {ix} ({inst}) wants {r:g}"})
+            if m and lim.get("minutes") is not None and lim["minutes"] < m:
+                out.append({"client": lbl, "text": f"{lbl}'s share limit ({lim.get('action') or 'stop'}) is "
+                            f"{lim['minutes']:g} min of seeding; {ix} ({inst}) wants {m:g}"})
+    return out
+
+
+# ---------------------------------------------------------------- content blocker
+CONTENT_RULES_DEFAULT = {
+    "video": ["mkv", "mp4", "avi", "m4v", "ts", "m2ts", "mts", "wmv", "mov", "mpg", "mpeg", "vob", "webm", "flv",
+              "iso", "img", "bdmv", "ifo", "bup", "clpi", "mpls", "bdjo", "m2v", "evo"],
+    "subtitle": ["srt", "sub", "idx", "ass", "ssa", "sup", "vtt", "smi"],
+    "extra": ["nfo", "txt", "jpg", "jpeg", "png", "sfv", "md5", "xml", "url", "torrent", "nzb", "par2", "cue", "log",
+              "flac", "mp3", "aac", "ac3", "dts", "eac3", "m4a", "ogg", "opus", "wav", "mka", "rar", "zip", "7z",
+              "r00", "r01"],
+    "blocked": ["exe", "scr", "lnk", "bat", "cmd", "vbs", "vbe", "msi", "pif", "zipx", "arj", "jse", "wsf", "ps1",
+                "hta", "cpl", "apk", "dll", "reg"],
+    "_blocked_why": "no .com/.js: tracker addresses (www.site.com) end in those",
+    "readme_bait": r"codec|player|install|download.*(here|now)|password|keygen|crack|activate",
+    "sample_mb": 150,
+}
+
+
+def content_rules(model):
+    p = os.path.join(os.path.dirname(model.data_path), "content-rules.json")
+    r = {k: v for k, v in CONTENT_RULES_DEFAULT.items() if not k.startswith("_")}
+    try:
+        with open(p) as fh:
+            r.update({k: v for k, v in json.load(fh).items() if not k.startswith("_")})
+    except (OSError, ValueError, TypeError):
+        pass
+    extra = (model.c.get("queue_clean") or {}).get("extra_malware_patterns") \
+        if isinstance(model.c.get("queue_clean"), dict) else None
+    r["malware_globs"] = malware_patterns(os.path.dirname(model.data_path)) + \
+        (extra_malware_rx(extra) if not extra_malware_errors(extra) else [])
+    return r
+
+
+def extra_malware_errors(pats):
+    """queue_clean.extra_malware_patterns: up to EXTRA_MALWARE_MAX regexes of at most 200 characters that compile"""
+    if pats is None or pats == []:
+        return []
+    if not isinstance(pats, list) or not all(isinstance(x, str) and x.strip() for x in pats):
+        return ["queue_clean.extra_malware_patterns must be a list of regexes (strings)"]
+    if len(pats) > EXTRA_MALWARE_MAX:
+        return [f"queue_clean.extra_malware_patterns: at most {EXTRA_MALWARE_MAX} patterns"]
+    for x in pats:
+        if len(x) > 200:
+            return [f"queue_clean.extra_malware_patterns: {x[:40]!r}... is over 200 characters"]
+        try:
+            re.compile(x)
+        except re.error as e:
+            return [f"queue_clean.extra_malware_patterns: {x[:60]!r} does not compile ({e})"]
+    return []
+
+
+def extra_malware_rx(pats):
+    """the owner's patterns, each matched against a whole base name: (?:pattern)\\Z with re.match, case-insensitive"""
+    return [re.compile(f"(?:{x})\\Z", re.I) for x in pats or [] if isinstance(x, str) and x.strip()]
+
+
+MALWARE_PATTERNS_FILE = "malware-patterns.json"
+
+
+def malware_patterns(data_dir=None):
+    """the pinned community malware file-name patterns (data/malware-patterns.json; never fetched), lowercase"""
+    p = os.path.join(data_dir or os.path.join(TOOL_DIR, "data"), MALWARE_PATTERNS_FILE)
+    try:
+        with open(p) as fh:
+            pats = json.load(fh).get("patterns") or []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    return [str(x).strip().lower() for x in pats if isinstance(x, str) and x.strip()][:500]
+
+
+def malware_pattern_hit(name, globs):
+    """the pattern a file's base name matches (case-insensitive), or "" ; never a file under BDMV/ (disc menus)"""
+    import fnmatch
+    n = str(name or "").replace("\\", "/")
+    if not globs or "/bdmv/" in "/" + n.lower():
+        return ""
+    base = n.rsplit("/", 1)[-1].strip().lower()
+    for g in globs:
+        if isinstance(g, str):
+            if fnmatch.fnmatchcase(base, g):
+                return g
+        elif g.match(base):                     # an extra_malware_patterns regex
+            return "re:" + g.pattern[3:-3]
+    return ""
+
+
+def classify_files(files, rules, app=None):
+    """torrents/files -> (verdict, detail, junk names). verdict: "malware" (an executable or other blocked file),
+    "junk" (no video, or junk next to the video: report only) or None. Disc structures (BDMV, VIDEO_TS, .iso, .m2ts) are video."""
+    blocked = {x.lower() for x in rules["blocked"]}
+    video = {x.lower() for x in rules["video"]}
+    ok_ext = video | {x.lower() for x in rules["subtitle"]} | {x.lower() for x in rules["extra"]}
+    bait = re.compile(rules["readme_bait"], re.I)
+    bad, junk, vids = [], [], []
+    for f in files or []:
+        name = str(f.get("name") or "")
+        base = name.rsplit("/", 1)[-1]
+        ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+        size = f.get("size") or 0
+        if f.get("priority") == 0:
+            continue                                  # not downloaded: qB skips it
+        if ext in blocked or re.search(DANGEROUS_EXT + r"\s*$", base, re.I) or \
+                malware_pattern_hit(name, rules.get("malware_globs")):
+            if not (ext == "jar" and "/BDMV/" in "/" + name):     # Blu-ray menus carry .jar under BDMV/JAR
+                bad.append(name)
+                continue
+        if ext in video:
+            if re.search(r"\bsample\b", base, re.I) and size < rules["sample_mb"] * 1048576:
+                junk.append(name)
+            else:
+                vids.append(name)
+            continue
+        if ext in ("txt", "nfo", "url") and bait.search(base):
+            junk.append(name)
+            continue
+        if ext not in ok_ext and ext:
+            junk.append(name)
+    if bad:
+        return "malware", f"blocked file(s) in the torrent: {', '.join(b.rsplit('/', 1)[-1] for b in bad[:3])}", bad
+    if files and not vids:
+        return "junk", "no video file in the torrent: " + ", ".join(j.rsplit("/", 1)[-1] for j in junk[:3]), junk
+    if junk:
+        return "junk", f"{len(junk)} junk file(s) next to the video", junk
+    return None, "", []
+
+
+# ---------------------------------------------------------------- structured import verdicts
+# ImportRejectionReason names. The v3 API never sends the enum: ImportRejectionResource has only Reason and Type, and
+# the mapper sets Reason = rejection.Message (Radarr and Sonarr ManualImportResource). So a real answer is
+# {"reason": "Unknown Series", "type": "permanent"}; import_reason_name maps that text back to the enum name below.
+# An enum name in reason (another shape, a fork, a future API) is still taken as it is.
+IMPORT_REASONS = {
+    "not_upgrade": {"NotQualityUpgrade", "NotRevisionUpgrade", "NotCustomFormatUpgrade", "EpisodeAlreadyImported",
+                    "MovieAlreadyImported", "AlreadyImported", "ExistingFileHasBetterQuality"},
+    "needs_you": {"NotCustomFormatUpgradeAfterRename", "UnknownSeries", "UnknownMovie", "FileLocked",
+                  "MinimumFreeSpace", "UnableToParse", "InvalidSeasonOrEpisode", "UnverifiedSceneMapping",
+                  "InvalidFilePath", "SeriesFolder", "MovieFolder", "Error", "DecisionError", "Unknown",
+                  "EpisodeNotFoundInRelease", "MissingAbsoluteEpisodeNumber", "FullSeason", "PartialSeason",
+                  "SampleIndeterminate", "EpisodeUnmonitored", "MovieUnmonitored", "UnsupportedExtension",
+                  # the import-as reasons (IMPORT_AS_REASONS): the arr can't tell which title the file belongs to
+                  "MatchedToMovieById", "MatchedToSeriesById", "NotInGrabHistory"},
+    "failed_import": {"Sample", "NoAudio", "ArchiveFile", "MultiPartMovie"},
+    "malware": {"DangerousFile", "ExecutableFile"},
+    "will_resolve": {"TitleTba", "TitleMissing"},
+}
+IMPORT_REASON_CAT = {r: c for c, rs in IMPORT_REASONS.items() for r in rs}
+# the arrs' own rejection texts (ImportRejection(ImportRejectionReason.X, "...") in Radarr and Sonarr
+# MediaFiles/*Import), first match wins: AfterRename before the plain Custom Format upgrade
+IMPORT_REASON_TEXTS = [(re.compile(rx, re.I), name) for rx, name in (
+    (r"^Caution: Found potentially dangerous file", "DangerousFile"),
+    (r"^Caution: Found executable file", "ExecutableFile"),
+    (r"^Not a Custom Format upgrade.*\bAfterRename\b", "NotCustomFormatUpgradeAfterRename"),
+    (r"^Not a Custom Format upgrade", "NotCustomFormatUpgrade"),
+    (r"^Not a quality revision upgrade", "NotRevisionUpgrade"),
+    (r"^Not an upgrade for existing", "NotQualityUpgrade"),
+    (r"^Episode file already imported", "EpisodeAlreadyImported"),
+    (r"^Movie file already imported", "MovieAlreadyImported"),
+    (r"^Unknown Series\s*$", "UnknownSeries"),
+    (r"^Unknown Movie\s*$", "UnknownMovie"),
+    (r"^Unable to parse file", "UnableToParse"),
+    (r"^Invalid season or episode", "InvalidSeasonOrEpisode"),
+    (r"^Not enough free space", "MinimumFreeSpace"),
+    (r"^Episodes? .* (was|were) not found in the grabbed release", "EpisodeNotFoundInRelease"),
+    (r"does not have an absolute episode number and recently aired", "MissingAbsoluteEpisodeNumber"),
+    (r"^Single episode file contains all episodes", "FullSeason"),
+    (r"^Partial season packs are not supported", "PartialSeason"),
+    (r"^Unable to determine if file is a sample", "SampleIndeterminate"),
+    (r"^Sample\s*$", "Sample"),
+    (r"^No audio tracks detected", "NoAudio"),
+    (r"suspected multi-part file", "MultiPartMovie"),
+    (r"has a TBA title and recently aired", "TitleTba"),
+    (r"does not have a title and recently aired", "TitleMissing"),
+    (r"individual episode mappings on TheXEM", "UnverifiedSceneMapping"),
+    (r"^Unexpected error processing file", "Error"),
+    (r"matched to series by id", "MatchedToSeriesById"),
+    (r"matched to movie by id", "MatchedToMovieById"),
+    (r"was not found in the grab history", "NotInGrabHistory"),
+)]
+
+
+def import_reason_name(rj):
+    """a rejections[] entry -> the ImportRejectionReason name ("" when the text is not one the arrs send). The
+    reason is the message text on every v3 API; an enum name there (another shape) is taken as it is."""
+    reason = str((rj or {}).get("reason") or "").strip()
+    if reason in IMPORT_REASON_CAT:
+        return reason
+    text = str((rj or {}).get("message") or reason)
+    for rx, name in IMPORT_REASON_TEXTS:
+        if rx.search(text):
+            return name
+    return ""
+
+
+def import_verdict(items):
+    """/manualimport items -> (category, detail, file_score) from rejections[].reason (the arr's text, mapped by
+    import_reason_name), or (None, "", None) when no reason is one this knows (the message regexes then decide)"""
+    cats, why, score = [], [], None
+    all_junk = True         # failed_import only when every rejected file is junk (a sample next to a good file isn't)
+    for it in items or []:
+        s = it.get("customFormatScore")
+        if isinstance(s, (int, float)):
+            score = s if score is None else max(score, s)
+        item_cats = set()
+        for rj in it.get("rejections") or []:
+            reason = import_reason_name(rj)
+            c = IMPORT_REASON_CAT.get(reason)
+            if c:
+                cats.append(c)
+                why.append(reason)
+                item_cats.add(c)
+        if it.get("rejections") and "failed_import" not in item_cats:
+            all_junk = False
+    if not cats:
+        return None, "", score
+    # one file the arr can't place is enough for a person to look; else the most common verdict
+    for c in ("malware", "needs_you", "will_resolve", "not_upgrade", "failed_import"):
+        if c in cats:
+            if c == "failed_import" and not all_junk:
+                break       # another file was rejected for a reason not mapped here: the message regexes decide
+            return c, "import rejected: " + ", ".join(sorted(set(why)))[:180], score
+    return None, "", score
+
+
+# ---------------------------------------------------------------- grab loops
+GRAB_LOOP_HINTS = {
+    "will_resolve": "{App} waits for the episode title and imports on its own. Removing it only grabs another release "
+                    "that waits too. Set Episode Title Required to 'Only for bulk season releases' (Apps → fix) and "
+                    "make sure no other queue cleaner removes these.",
+    "not_upgrade": "{App} doesn't count these releases as upgrades over the file you have: check the profile's cutoff "
+                   "and the formats (Explain).",
+    "failed_import": "The releases are samples, have no audio or are archives: try another indexer or block the group.",
+    "malware": "The releases carry executable files: fakes from the indexer. Block them there.",
+    "needs_you": "{App} can't match the files on its own: import one by hand from the Queue (Import…).",
+}
+GRAB_LOOP_OTHER_TOOL = ("Something besides Optimizearr marks these failed in {App}: if another queue cleaner runs, let "
+                        "one tool clean the queue.")
+
+
+def queue_block_message(rs):
+    """the arr's first status message on a download's queue rows (why it waits or won't import), <= 200 chars, or
+    "" """
+    for r in rs or []:
+        for sm in (r.get("statusMessages") or []) if isinstance(r, dict) else []:
+            for m in (sm.get("messages") or []) if isinstance(sm, dict) else []:
+                if isinstance(m, str) and m.strip():
+                    return m.strip()[:200]
+    return ""
+
+
+def grab_loop_why(app, dl, fail_msg, ours):
+    """why one download of a loop left the queue without an import, in plain words"""
+    App = app.capitalize()
+    if dl in (ours or {}):
+        return f"removed by Optimizearr: {ours[dl]}"
+    if fail_msg is None:
+        return "left the queue with no import and no failure recorded (removed without a blocklist, or by the client)"
+    if fail_msg.strip().lower() == "manually marked as failed":
+        return f"marked failed through {App}'s API by another tool or by hand (blocklisted, searched again)"
+    return f"{App}: {fail_msg}" if fail_msg.strip() else "marked failed"
+
+
+def grab_loop_hint(app, said, why):
+    """one line on what to do, from the arr's own block messages (the queue-clean classifier) or the removals"""
+    App = app.capitalize()
+    cats = [IMPORT_REASON_CAT.get(import_reason_name({"reason": m})) for m in said]
+    for c in ("will_resolve", "malware", "failed_import", "needs_you", "not_upgrade"):
+        if c in cats:
+            return GRAB_LOOP_HINTS[c].replace("{App}", App)
+    if any("by another tool or by hand" in w for w, _ in why):
+        return GRAB_LOOP_OTHER_TOOL.replace("{App}", App)
+    return ""
+
+
+def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None):
+    """titles grabbed again and again without an import: {key: {title, grabs, failed, imported, releases, why, said,
+    hint}}. A season pack's many rows count once (by downloadId). min_count: queue_clean.grab_loop_max (a fixed 3
+    here made a lower setting do nothing). ours: {downloadId (upper): Optimizearr's removal reason}; blocks:
+    {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. A loop whose movie or episodes
+    were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
+    no longer stops a removal from searching again."""
+    now_ts = now_ts or time.time()
+    since = utc_from_ts(now_ts - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true"
+    recs = history_since(cli, since, ["grabbed", "downloadFailed", "downloadFolderImported"], inc)
+    ht = HISTORY_TYPES[app]
+    ours = ours or {}
+    blocks = blocks or {}
+
+    def et(r):
+        e = r.get("eventType")
+        return next((k for k, v in ht.items() if e in (k, v, str(v))), e)
+    by_dl = collections.defaultdict(lambda: {"eps": set(), "item": None, "title": "", "src": "", "at": ""})
+    imported, failed = set(), {}
+    got = {}                                  # movie or episode id -> its latest import, by any download
+    for r in recs:
+        e = et(r)
+        at = str(r.get("date") or "")
+        if e == "downloadFolderImported":
+            ik = r.get("movieId") if app == "radarr" else r.get("episodeId")
+            if ik is not None and at > got.get(ik, ""):
+                got[ik] = at
+        dl = str(r.get("downloadId") or "").upper()
+        if not dl:
+            continue
+        if e == "grabbed":
+            d = by_dl[dl]
+            d["item"] = r.get("movieId") if app == "radarr" else r.get("seriesId")
+            if r.get("episodeId"):
+                d["eps"].add(r["episodeId"])
+            d["title"] = ((r.get("movie") or r.get("series") or {}).get("title")) or d["title"] or "?"
+            d["src"] = r.get("sourceTitle") or d["src"]
+            d["at"] = max(d["at"], at)
+        elif e == "downloadFolderImported":
+            imported.add(dl)
+        elif e == "downloadFailed":
+            failed[dl] = str((r.get("data") or {}).get("message") or "")[:200]
+    q = {str(x).upper() for x in queued}
+    loops = collections.defaultdict(lambda: {"title": "", "grabs": 0, "failed": 0, "imported": 0, "releases": [],
+                                             "downloads": [], "_rel": [], "_why": collections.Counter(),
+                                             "_items": set(), "_last_fail": "", "said": []})
+    for dl, d in by_dl.items():
+        if d["item"] is None:
+            continue
+        key = f"{d['item']}" if app == "radarr" else f"{d['item']}:{','.join(str(x) for x in sorted(d['eps']))}"
+        L = loops[key]
+        L["title"] = d["title"]
+        L["grabs"] += 1
+        L["downloads"].append(dl)
+        L["_items"] |= {d["item"]} if app == "radarr" else d["eps"]
+        if dl in imported:
+            L["imported"] += 1
+        elif dl not in q:
+            L["failed"] += 1                  # grabbed, gone from the queue, never imported (or marked failed)
+            L["_why"][grab_loop_why(app, dl, failed.get(dl), ours)] += 1
+            L["_last_fail"] = max(L["_last_fail"], d["at"])
+        if d["src"]:
+            L["_rel"].append((d["at"], d["src"]))
+        m = blocks.get(dl)
+        if m and m not in L["said"] and len(L["said"]) < 3:
+            L["said"].append(m)
+    out = {}
+    for k, L in loops.items():
+        if L["grabs"] - L["imported"] < max(1, min_count):
+            continue
+        if L["_last_fail"] and L["_items"] and all(got.get(i, "") > L["_last_fail"] for i in L["_items"]):
+            continue                          # imported since its last failed grab: over
+        L["releases"] = [x[1] for x in sorted(L.pop("_rel"), key=lambda x: x[0], reverse=True)][:5]
+        L["why"] = [[w, c] for w, c in L.pop("_why").most_common(5)]
+        L["hint"] = grab_loop_hint(app, L["said"], L["why"])
+        L["app_name"] = app.capitalize()
+        L.pop("_items")
+        L.pop("_last_fail")
+        out[k] = L
+    return out
+
+
+def loop_our_removals(model, days):
+    """{downloadId (upper): why Optimizearr removed it} for the last `days` days: queue-clean's journals and the
+    page's Remove… (actions journals). Reads only."""
+    cut = (now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+    out = {}
+    for r in queue_clean_removals(model):
+        if r.get("downloadId") and str(r.get("at") or "") >= cut:
+            out[str(r["downloadId"]).upper()] = "queue-clean, " + str(r.get("category") or "?") + (
+                f" ({str(r.get('detail'))[:80]})" if r.get("detail") else "")
+    d = state_path(model, "journals")
+    try:
+        names = sorted(f for f in os.listdir(d) if re.fullmatch(r"actions-\d{8}\.jsonl", f))
+    except OSError:
+        names = []
+    for f in names:
+        try:
+            with open(os.path.join(d, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(e, dict) or e.get("phase") != "ok" or e.get("method") != "DELETE" or \
+                            not e.get("downloadId") or str(e.get("at") or "") < cut:
+                        continue
+                    if str(e.get("what") or "").startswith("Remove from queue"):
+                        out[str(e["downloadId"]).upper()] = "the page's " + (
+                            "Remove and blocklist…" if "+ blocklist" in str(e.get("what")) else "Remove…")
+        except OSError:
+            continue
+    return out
+
+
+QUEUE_MESSAGES_MAX = 2000
+
+
+def queue_messages_load(path, days, t_now=None):
+    """queue-messages.json: {instance: {downloadId: {msg, at}}}, the arr's last queue status message per download,
+    kept grab_loop_days and at most QUEUE_MESSAGES_MAX per library"""
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        d = {}
+    return queue_messages_prune(d if isinstance(d, dict) else {}, days, t_now)
+
+
+def queue_messages_prune(d, days, t_now=None):
+    cut = utc_from_ts((t_now or time.time()) - days * 86400).isoformat(timespec="seconds")
+    out = {}
+    for n, m in d.items():
+        if not isinstance(m, dict):
+            continue
+        keep = sorted(((str(k)[:100], {"msg": str(v.get("msg"))[:200], "at": str(v.get("at") or "")})
+                       for k, v in m.items() if isinstance(v, dict) and v.get("msg") and
+                       str(v.get("at") or "") >= cut), key=lambda x: x[1]["at"], reverse=True)[:QUEUE_MESSAGES_MAX]
+        if keep:
+            out[str(n)] = dict(keep)
+    return out
+
+
+def row_loop_key(app, rs):
+    r = rs[0]
+    if app == "radarr":
+        return f"{r.get('movieId')}" if r.get("movieId") is not None else None
+    eps = queue_episode_ids(rs)
+    return f"{r.get('seriesId')}:{','.join(str(x) for x in eps)}" if r.get("seriesId") is not None else None
+
+
+# ---------------------------------------------------------------- tracker errors
+def tracker_errors(snap, arr_cats, limit=30):
+    """torrents in an arr category (arr_cats None: any category) that are in error or stalled, or have no working
+    tracker: what their trackers say. "unregistered" when no tracker works and one says the torrent is gone
+    (QB_UNREGISTERED, case-insensitive). Any torrent client. Report only."""
+    out = []
+    if not snap.get("ok") or snap.get("client") is None:
+        return out
+    cand = [t for t in snap["torrents"].values() if (arr_cats is None or t.get("category") in arr_cats) and
+            (t.get("state") in ("error", "missingFiles", "stalledDL", "stalledUP") or not t.get("tracker"))]
+    for t in cand[:limit]:
+        try:
+            trs = _snap_client(snap, t).get("torrents/trackers", hash=t["hash"]) or []
+        except (QbitError, PermissionError):
+            continue
+        real = [x for x in trs if not str(x.get("url") or "").startswith("**")]
+        msgs = [str(x.get("msg") or "") for x in real if x.get("status") in QB_TRACKER_NOT_WORKING]
+        if not real or len(msgs) < len(real):
+            continue                                   # some tracker works
+        kind = "unregistered" if any(QB_UNREGISTERED.search(m) for m in msgs) else \
+            "tracker down" if any(QB_TRACKER_DOWN.search(m) for m in msgs) else "tracker error"
+        out.append({"hash": t["hash"], "name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
+                    "kind": kind, "message": (msgs[0] if msgs else "")[:150], "private": t.get("private"),
+                    "progress": t.get("progress"), "client": snap_label(snap, tid(t))})
+    return out
+
+
+# ---------------------------------------------------------------- qBittorrent settings lint
+def qbit_lint(prefs, cats, snap, arr_dcs):
+    F = []
+    arr_cat = collections.defaultdict(list)
+    for n, d in arr_dcs.items():
+        if d.get("category"):
+            arr_cat[d["category"]].append(n)
+    for c, ns in sorted(arr_cat.items()):
+        if c not in cats:
+            F.append(finding("danger", "qbit-category", f"category '{c}' ({', '.join(ns)}) does not exist in qBittorrent",
+                             "Add it: qBittorrent → Categories (the arr creates it on its first grab)"))
+        if len(ns) > 1:
+            F.append(finding("warn", "qbit-category", f"category '{c}' is shared by {', '.join(ns)}: each arr then "
+                             "sees the other's downloads", "Give each arr its own category"))
+    for c, v in sorted(cats.items()):
+        act = str(v.get("share_limit_action") or "")
+        if c in arr_cat and act in ("RemoveWithContent", "3"):
+            F.append(finding("danger", "qbit-share-limit", f"category '{c}' removes torrents with their files at its "
+                             "share limit: an arr that hasn't imported yet loses the download",
+                             "Set Stop or Remove (not with content): qBittorrent → category → share limit action"))
+    if prefs:
+        if prefs.get("max_ratio_enabled") and prefs.get("max_ratio_act") in (3, "3"):
+            F.append(finding("danger", "qbit-share-limit", "the global share limit removes torrents with their files",
+                             "Set Stop torrent: Options → BitTorrent → Seeding Limits"))
+        if not prefs.get("excluded_file_names_enabled"):
+            F.append(finding("info", "qbit-excluded-files", "Excluded file names is off: qBittorrent will write "
+                             "executables a bait torrent carries", "Turn it on with *.exe, *.scr, *.lnk, *.bat, *.cmd, *.msi, "
+                             "*.vbs, *.pif: Options → Downloads → Excluded file names"))
+        if prefs.get("auto_tmm_enabled") is False:
+            F.append(finding("info", "qbit-tmm", "Automatic Torrent Management is off: category save paths are ignored",
+                             "Set Automatic: Options → Downloads → Default Torrent Management Mode"))
+    up = snap.get("up_limit")
+    if up is None and prefs:
+        up = prefs.get("up_limit")
+    if isinstance(up, (int, float)) and 0 < up < 50 * 1024:
+        F.append(finding("info", "qbit-upload", f"upload is capped at {up / 1024:.0f} KiB/s: stalls on public swarms "
+                         "are likely self-inflicted (peers choke leechers that don't upload)",
+                         "Leave it if intended; otherwise raise the cap"))
+    if snap.get("connection_status") in ("firewalled", "disconnected"):
+        F.append(finding("warn", "qbit-connection", f"qBittorrent is {snap['connection_status']}: stall strikes are "
+                         "frozen until it connects", "Check the VPN and the forwarded port"))
+    return F
+
+
+def torrent_client_lint(kind, st):
+    """fleet's settings lint for Transmission and Deluge, like qbit_lint: settings that make the arrs' downloads
+    stall, vanish from their queue or arrive half-written. st: the client's lint_settings(). Read-only findings."""
+    F = []
+    if not isinstance(st, dict) or not st:
+        return F
+    if kind == "transmission":
+        if st.get("start-added-torrents") is False:
+            F.append(finding("warn", "client-paused-add", "Transmission adds torrents paused: what an arr grabs "
+                             "doesn't download until you start it", "Tick Start added torrents: Transmission → Preferences → "
+                             "Torrents"))
+        if st.get("rename-partial-files") is False and not st.get("incomplete-dir-enabled"):
+            F.append(finding("info", "client-partial-names", "Transmission writes unfinished files under their final "
+                             "names in the download folder: other tools (a media server scan, a backup) see "
+                             "half-written files", "Tick Append \".part\" to incomplete files' names, or keep incomplete "
+                             "torrents in another folder: Preferences → Torrents"))
+        r = st.get("seedRatioLimit")
+        if st.get("seedRatioLimited") and isinstance(r, (int, float)) and not isinstance(r, bool) and r < 1:
+            F.append(finding("info", "client-share-limit", f"Transmission stops seeding at ratio {r:g}: a private "
+                             "tracker's seed rules usually ask for more", "Leave it for public trackers; otherwise raise "
+                             "it or use per-torrent limits"))
+    elif kind == "deluge":
+        if st.get("add_paused") is True:
+            F.append(finding("warn", "client-paused-add", "Deluge adds torrents paused: what an arr grabs doesn't "
+                             "download until you resume it", "Untick Add torrents in Paused state: Deluge → Preferences → "
+                             "Downloads"))
+        if st.get("stop_seed_at_ratio") and st.get("remove_seed_at_ratio"):
+            F.append(finding("warn", "client-share-limit", f"Deluge removes torrents once they reach ratio "
+                             f"{st.get('stop_seed_ratio')}: one the arr hasn't imported yet drops out of its queue "
+                             "(its files stay on disk)", "Untick Remove torrent when share ratio is reached (the arr "
+                             "removes it after import): Preferences → Queue"))
+        if st.get("move_completed") is True:
+            F.append(finding("info", "client-move-completed", "Deluge moves finished downloads to another folder: "
+                             "the arrs import from the new place only if their remote path mapping covers it",
+                             "Check Settings → Download Clients → Remote Path Mappings in each arr"))
+    return F
+
+
