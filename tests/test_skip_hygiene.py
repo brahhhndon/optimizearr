@@ -21,6 +21,11 @@ ALLOWED = {
 }
 SKIP_RX = re.compile(r"""(skipTest|skipIf|skipUnless|unittest\.skip|SkipTest)\b""")
 REASON_RX = re.compile(r"""["']([^"']+)["']\s*\)\s*:?\s*$""")
+# the page script's node:test files (dev/js/test, run by the CI js job): no skip, todo or only at all. A skipped or
+# todo case passes in `npm test`, and only= quietly drops the rest under --test-only
+JS_TEST_DIR = os.path.join(os.path.dirname(HERE), "dev", "js", "test")
+JS_SKIP_RX = re.compile(r"""\b(?:test|it|describe|suite)\.(?:skip|todo|only)\b|\b(?:skip|todo|only)\s*:\s*(?:true|['"`])"""
+                        r"""|\bt\.(?:skip|todo|runOnly)\(""")
 
 
 class Skips(unittest.TestCase):
@@ -40,6 +45,32 @@ class Skips(unittest.TestCase):
         found = self.found()
         bad = [f"{f}:{n}: {why}" for f, why, n in found if (f, why) not in ALLOWED]
         self.assertEqual(bad, [], "a new skip: make the test fail instead, or add it to ALLOWED on purpose")
+
+    def js_found(self):
+        out = []
+        for d, _, names in os.walk(JS_TEST_DIR):
+            for name in sorted(names):
+                if not name.endswith((".mjs", ".js", ".cjs")):
+                    continue
+                path = os.path.join(d, name)
+                for n, line in enumerate(_testenv.read(path).splitlines(), 1):
+                    if JS_SKIP_RX.search(line) and not line.lstrip().startswith("//"):
+                        out.append(f"{os.path.relpath(path, JS_TEST_DIR)}:{n}: {line.strip()}")
+        return out
+
+    def test_no_skips_in_the_js_tests(self):
+        self.assertTrue(os.path.isdir(JS_TEST_DIR))
+        self.assertTrue([n for n in os.listdir(JS_TEST_DIR) if n.endswith(".test.mjs")])   # the scan reads them
+        self.assertEqual(self.js_found(), [], "a skipped, todo or only JS test: make it pass or fail instead")
+
+    def test_the_js_scan_sees_a_skip(self):
+        for bad in ('test.skip("x", () => {});', 'it.todo("x");', 'describe.only("x", () => {});',
+                    'test("x", { skip: true }, () => {});', 'test("x", { todo: "later" }, () => {});',
+                    "t.skip('why');", "t.todo();", 'test("x", { only: true }, () => {});'):
+            self.assertTrue(JS_SKIP_RX.search(bad), bad)
+        for good in ('assert.deepEqual(parseLines("x"), { lines: [], skipped: true });',
+                     'test("a pulse is taken only in the shape the server sends", () => {});'):
+            self.assertIsNone(JS_SKIP_RX.search(good), good)
 
     def test_allowed_list_is_not_stale(self):
         seen = {(f, why) for f, why, _ in self.found()}
