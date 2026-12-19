@@ -235,8 +235,8 @@ class Storage(unittest.TestCase):
     def test_shared_reason_said_once_and_no_empty_actions_column(self):
         d = {"files": {"at": "2026-12-01T00:00:00", "files": [hog(i) for i in range(1, 6)]}, "libs": LIBS, "ov": {}}
         h = S._storage_hogs(d, {})
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)               # said once, open
-        self.assertIn("<b>Why radarr rows have no Stage: Efficient button</b>", h)
+        self.assertEqual(h.count("Stage: Efficient button</b>"), 1)                   # said once, open
+        self.assertIn("<b>Why no row here has a Stage: Efficient button</b>", h)       # review 5: none here has one
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
         self.assertIn("is never searched again, however big", h)
         self.assertNotIn("<th class=act>", h)

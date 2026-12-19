@@ -221,5 +221,22 @@ class A7AboutNoScript(unittest.TestCase):
         self.assertIn("decision 6", S.render_about.__doc__)
 
 
+
+class StorageFoldNoRowHere(unittest.TestCase):
+    """review 5 (owner, 2026-12-18): when no row on the view has Stage: Efficient, the fold's title says so"""
+    LIBS = {"radarr": {"mode": "tiered", "type": "movies"}, "sonarr-4k": {"mode": "tiered", "type": "series"}}
+
+    def test_no_row_here(self):
+        h = S.efficient_missing_html(["radarr", "sonarr-4k"], self.LIBS, {}, none_here=True)
+        self.assertIn("<summary>Why no row here has a Stage: Efficient button</summary>", h)
+        self.assertIn("<b>radarr</b>", h)                        # each library's reason and link stay
+        one = S.efficient_missing_html(["radarr"], self.LIBS, {}, none_here=True)
+        self.assertIn("<b>Why no row here has a Stage: Efficient button</b>", one)
+
+    def test_some_rows_have_it_keeps_the_names(self):
+        h = S.efficient_missing_html(["radarr", "sonarr-4k"], self.LIBS, {})
+        self.assertIn("Why rows in ", h)
+        self.assertNotIn("no row here", h)
+
 if __name__ == "__main__":
     unittest.main()

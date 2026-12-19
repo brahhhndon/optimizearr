@@ -512,7 +512,9 @@ def _storage_hogs(d, q):
         if n not in adv_libs and n in libs and (libs.get(n) or {}).get("mode") != "protect" \
                 and variant_unavailable(n, "Efficient", libs, ov):
             adv_libs.append(n)
-    out[eff_at] = efficient_missing_html(sorted(adv_libs, key=str), libs, ov)
+    # review 5: when no row on this view has the button, the fold's title says so instead of implying others do
+    none_here = not any("Stage: Efficient" in str(a) for a in acts_of.values())
+    out[eff_at] = efficient_missing_html(sorted(adv_libs, key=str), libs, ov, none_here=none_here)
     for w, ns in by_why.items():
         if all(n in adv_libs and w == variant_unavailable(n, "Efficient", libs, ov)[3] for n in ns):
             continue                     # said above, with what to do
@@ -615,10 +617,11 @@ def storage_hogs_summary(files, libs=None):
             "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
 
 
-def efficient_missing_html(ns, libs, ov):
+def efficient_missing_html(ns, libs, ov, none_here=False):
     """Space hogs: the libraries whose rows can't get Stage: Efficient, in one muted line (not using Efficient is
     often a choice, not a problem). One library: its sentence and its link. Several: their names on one line, each
-    one's reason and link folded under it"""
+    one's reason and link folded under it. none_here: no row on this view has the button, so the title says that
+    (review 5) instead of naming libraries as if other rows had one"""
     if not ns:
         return ""
     more = (" Efficient asks the upgrade search for a smaller copy: a file that already has the best rank its "
@@ -627,7 +630,9 @@ def efficient_missing_html(ns, libs, ov):
         n = ns[0]
         words, href_, link_words, _w = variant_unavailable(n, "Efficient", libs, ov)
         managed = (libs.get(n) or {}).get("mode") in ("tiered", "ladder")
-        return (f"<p class=mut><b>Why {_e(n)} rows have no Stage: Efficient button</b>: {_e(words)}"
+        head = ("Why no row here has a Stage: Efficient button" if none_here else
+                f"Why {_e(n)} rows have no Stage: Efficient button")
+        return (f"<p class=mut><b>{head}</b>: {_e(words)}"
                 f"{more if managed else ''}"
                 + (f" <a href='{_e(href_)}'>{_e(link_words)} →</a>" if href_ else "") + "</p>")
     items = []
@@ -639,9 +644,10 @@ def efficient_missing_html(ns, libs, ov):
     names = Html(", ".join(f"<span class=nw>{_e(n)}</span>" for n in ns[:-1]) + f" and <span class=nw>{_e(ns[-1])}</span>")
     managed = any((libs.get(n) or {}).get("mode") in ("tiered", "ladder") for n in ns)
     # A4: the one "read more" fold style, as About this list beside it
-    # 1.0.6 H6: "rows in radarr and sonarr-4k", true whether or not any other row on the page has the button
-    return (f"<details class='hfold effmiss'><summary>Why rows in {names} have no Stage: Efficient "
-            f"button</summary><ul class=alist>{''.join(items)}</ul>"
+    # 1.0.6 H6: "rows in radarr and sonarr-4k" when some other row has the button; review 5: "no row here" when none does
+    head = ("Why no row here has a Stage: Efficient button" if none_here else
+            f"Why rows in {names} have no Stage: Efficient button")
+    return (f"<details class='hfold effmiss'><summary>{head}</summary><ul class=alist>{''.join(items)}</ul>"
             + (f"<p class=mut>{_e(more.strip())}</p>" if managed else "") + "</details>")
 
 

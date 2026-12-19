@@ -179,10 +179,12 @@ class NoButtonReasons(unittest.TestCase):
     def test_one_muted_line_for_several_libraries(self):
         files = [mv(1), mv(2, lib="radarr-b")]
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {})
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
+        self.assertEqual(h.count("Stage: Efficient button<"), 1)
         # A4 (round 26 check): the same "read more" fold as About this list, above the Download line
-        self.assertIn("<details class='hfold effmiss'><summary>Why rows in <span class=nw>radarr</span> and <span class=nw>radarr-b</span> have no Stage: "
-                      "Efficient button<", h)
+        # review 5: no row on this view has the button, so the title says so; each library stays named inside
+        self.assertIn("<details class='hfold effmiss'><summary>Why no row here has a Stage: Efficient button</summary>", h)
+        self.assertIn("<li><b>radarr</b>: ", h)
+        self.assertIn("<li><b>radarr-b</b>: ", h)
         self.assertLess(h.index("effmiss"), h.index("Download this list"))
         self.assertLess(h.index("About this list"), h.index("effmiss"))
         self.assertNotIn("<p class=warn><b>No Stage", h)
@@ -190,7 +192,7 @@ class NoButtonReasons(unittest.TestCase):
 
     def test_big_demo_one_line(self):
         st, h = get(DEMO.port, "/storage")
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
+        self.assertEqual(h.count("Stage: Efficient button<"), 1)
         self.assertNotIn("<p class=warn><b>No Stage", h)
 
 

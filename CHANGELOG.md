@@ -167,6 +167,8 @@ searches one season or one episode in place.
 - Tasks: a running job's time counts from the server's own count, so a browser clock that is off can't skew it.
 
 **Polish**
+- Storage: when no row on the view has a Stage: Efficient button, the fold says "Why no row here has a Stage: Efficient
+  button" (each library's reason and link stay inside), not "Why rows in radarr and sonarr-4k…".
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
