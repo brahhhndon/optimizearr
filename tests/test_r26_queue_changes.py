@@ -327,7 +327,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("run plan again", w[0])
         old = S.apply_failed_words(FAILED, "3 h ago", {"at": "2026-12-08T02:00:00", "rc": 0})
         self.assertIn("then run plan again and Apply", old[0])
-        self.assertIn('tone="warn" if failed else None', SRC)
+        self.assertIn('tone=None if dmo else "warn" if failed else None', SRC)
 
     def test_qc10_one_import_path_on_the_usenet_remove_confirm(self):
         w = S.queue_keep_words(USENET, "radarr")

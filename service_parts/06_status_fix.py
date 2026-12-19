@@ -3544,7 +3544,7 @@ def render_fix_bulk_confirm(p, back, error=None):
 MONITOR_LOW_FIX = ("Turned off by mistake? Monitor… lets Radarr/Sonarr and the upgrade search find a better copy (it "
                    "may download one). Meant it? Hide the row, or stage the title as Keep or Efficient.")
 MONITOR_DONE_FIX = ("Nothing would replace it, so watching it only costs searches. Unmonitor… stops Radarr/Sonarr "
-                    "searching for it; the files stay, and Monitor… on its page turns it back on.")
+                    "searching for it. The files stay, and Monitor… on its page turns it back on.")
 
 
 def _monitor_name(r):
@@ -3573,7 +3573,7 @@ def monitor_low_row(lib, app, r):
     off = ("The series and this season are" if r.get("series_on") is False and r.get("season_on") is False else
            "The series is" if r.get("series_on") is False else "This season is" if app == "Sonarr" else "It is")
     files = _int(r.get("files"))
-    detail = (f"{off} unmonitored, so nothing upgrades it. Its lowest-scoring file scores {score:,}; "
+    detail = (f"{off} unmonitored, so nothing upgrades it. Its lowest-scoring file scores {score:,}. "
               f"{str(r.get('profile') or 'its profile')} upgrades until {until:,} ({until - score:,} under).")
     why = []
     g = str(r.get("group") or "")
@@ -3626,7 +3626,7 @@ def monitor_done_row(lib, app, r):
            f"Quality: {'the lowest ' if many else ''}{q}, at least the cutoff {cq}.",
            f"Profile: {str(r.get('profile') or '?')[:100]}."]
     if r.get("status") == "continuing":
-        why.append("The series is still running: only this finished season would stop; its last season stays "
+        why.append("The series is still running: only this finished season would stop. Its last season stays "
                    "monitored for new episodes.")
     return {"ident": f"{item}:{sn or 0}", "what": what, "detail": detail, "fix": MONITOR_DONE_FIX, "why": why,
             "acts": [act], "link": title_href(lib, item)}
@@ -5018,7 +5018,7 @@ GLOSSARY = (
      "press Apply on it (Changes to apply). A backup is taken first."),
     ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
      "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in "
-     "the profile you set in the arr. The list only adds: a title Sonarr already holds in Keep or Efficient stays "
+     "the profile you set in Sonarr. The list only adds: a title Sonarr already holds in Keep or Efficient stays "
      "there when the list doesn't name it. To move one back, set its profile in Sonarr, or list it under "
      "`Standard` in the overlay file."),
     ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "

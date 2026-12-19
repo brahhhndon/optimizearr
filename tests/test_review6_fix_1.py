@@ -178,7 +178,8 @@ class PlacedGroups(unittest.TestCase):
                           "it out.", t)
             self.assertEqual(d.svc.placed_groups().get("pixelforge"), "x264 Tier 2")
             st, h = get(d.port, "/")
-            self.assertIn("17 to decide", text(h))
+            # 1.1.1: the demo's monitor review adds 6 Suggestions rows (3 unmonitored but upgradable, 3 at your quality)
+            self.assertIn("23 to decide", text(h))
 
 
 class ProfilesAgree(unittest.TestCase):

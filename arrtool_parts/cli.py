@@ -301,7 +301,7 @@ def main(argv=None):
     sp.add_argument("--pause", type=int, help="seconds to wait between batches"); sp.add_argument("--max-batches", type=int, default=0)
     sp.add_argument("--preview", type=int, nargs="?", const=10, metavar="N",
                     help="list the next N targets per lane, what goes first, and which guard holds each held target "
-                         "(with counts; also state/sweep-preview.json); no indexer call, no write to an arr")
+                         "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
     a = ap.parse_args(argv)

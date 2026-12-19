@@ -403,10 +403,6 @@ class SpentLaneParked(SB._Sweep):
         self.assertIn("radarr:3:", self.calls[1:], out)             # x264 came back, not dropped
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GuardOffIsAWriterOn(unittest.TestCase):
     """1.1.1: a Roll back or import that sets a guard false gets the danger confirm; on, or left out, is quiet"""
 
@@ -417,3 +413,7 @@ class GuardOffIsAWriterOn(unittest.TestCase):
             self.assertEqual(got, [f"sweep.{gk}"])
             self.assertEqual(S.writers_turned_on({"sweep": {gk: False}}, {}), [])
             self.assertEqual(S.writers_turned_on({}, {"sweep": {gk: True}}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
