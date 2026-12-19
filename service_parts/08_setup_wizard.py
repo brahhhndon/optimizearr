@@ -2869,7 +2869,8 @@ def wiz_map_fate(f):
     if fate == "ladder" and not wiz_map_no_change(f):
         # review 3 (B6): already the ladder's format, but a profile's score for it changes ("600 → 800" beside it)
         # review 7 (5): labeled Kept (Changes counts the format as kept), so the line says why a score still moves
-        t = "Kept: the format is already the ladder's. Only its score in the profiles changes."
+        # review 8 (8): the label above says Kept: the line says why, without the word again
+        t = "The format is already the ladder's. Only its score in the profiles changes."
     return word, t.format(to=str((f or {}).get("to") or "the ladder's format"), why=why)
 
 
@@ -2880,6 +2881,14 @@ def same_score_words(val, n, total=None):
     if isinstance(total, int) and total > n:
         return f"{val} in {n} of {total} profiles"
     return f"{val} in both profiles" if n == 2 else f"{val} in all {n} profiles"
+
+
+def one_score_words(val, name, total=None):
+    """a score only one of the library's profiles gives, in same_score_words' form with that profile named (review 8,
+    8): "2,150 in 1 of 4 profiles (1080p)"; just "1080p: 2,150" when the library's profile count isn't known or is 1"""
+    if isinstance(total, int) and not isinstance(total, bool) and total > 1:
+        return f"{val} in 1 of {total} profiles ({name})"
+    return f"{name}: {val}"
 
 
 def wiz_map_scores(scores, total=None):
@@ -2896,6 +2905,8 @@ def wiz_map_scores(scores, total=None):
         same.append(val)
     if len(same) > 1 and len(set(same)) == 1:
         return [same_score_words(same[0], len(same), total)]
+    if len(same) == 1:
+        return [one_score_words(same[0], out[0][:-len(same[0]) - 2], total)]
     return out or ["not scored"]
 
 

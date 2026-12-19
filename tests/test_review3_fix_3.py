@@ -41,7 +41,7 @@ class AppsTile(unittest.TestCase):
     def test_whole_phrases_never_cut(self):
         line = tile_line(apps_tile(self.st()))
         self.assertNotIn("…", line)
-        self.assertEqual(line.replace(NB, " "), "sonarr-anime: propers and repacks · 1 indexer to look at")
+        self.assertEqual(line.replace(NB, " "), "sonarr-anime: propers and repacks, 1 indexer to look at")   # review 8 (7)
         self.assertIn(f"1{NB}indexer{NB}to{NB}look{NB}at", line)         # a short phrase never breaks
 
     def test_a_phrase_that_does_not_fit_is_counted(self):

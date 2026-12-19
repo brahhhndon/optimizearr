@@ -296,7 +296,7 @@ class S93Mismatches(unittest.TestCase):
     def test_rename_said_once(self):
         h = page(DEMO, "/mismatches")
         self.assertEqual(h.count("Rename… on a row shows the new names and asks first"), 1)
-        self.assertIn("Renaming fixes these too (Rename… on a row, or the", h)
+        self.assertIn("Renaming fixes this one too (Rename… on a row, or the", h)     # review 8 (9): a group of one
 
 
 if __name__ == "__main__":

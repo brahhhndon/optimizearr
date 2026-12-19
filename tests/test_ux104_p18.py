@@ -271,7 +271,8 @@ class ProfilesPage(unittest.TestCase):
     def test_release_profiles_words(self):
         """1.F54"""
         rad = S.render_profiles({"libraries": [scored_lib()]})
-        self.assertIn("Release profiles: read here only for Sonarr libraries. Radarr's are not read or changed", rad)
+        self.assertIn("<h3>Release profiles</h3><p class=mut>Read here only for Sonarr libraries. Radarr's are not read or "
+                      "changed", rad)     # review 8 (13): its own heading
         son = S.render_profiles({"libraries": [scored_lib(app="sonarr", instance="sonarr")]})
         self.assertIn("No release profiles. None is needed: Optimizearr scores releases with custom formats.", son)
 

@@ -2252,7 +2252,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     now_ts = time.time()
     out = [flash_html(note, err), search_summary_html(st, activity), top, why_not_form(),
            f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section id=lanes><h2>What it searches "
-           "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine. <b>Fix</b> "
+           "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine, or a first copy "
+           # review 8 (12): Missing is an upgrade kind with no file yet
+           "of a missing title. <b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
            "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "

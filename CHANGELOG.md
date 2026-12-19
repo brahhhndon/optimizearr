@@ -518,6 +518,15 @@ searches one season or one episode in place.
   finds nothing to remove, it says that hold.
 - A long Edits in Radarr or Sonarr result (400 lines or more) is still a finding, not a failed job: the run keeps its
   "DRIFT:" heading and its per-library line. To fix says "changed by hand" only for a result with that heading.
+- To fix's Problems headline names "replaced with worse or back and forth" without its inner comma (the broken-now
+  split too). The empty To fix's "Run new and out of date checks" counts what the button runs, the same number as
+  Status.
+- Tasks names the job that is on and only reads but isn't in Run all checks (Poster cache), so the counts add up.
+- Scores in a pill have no plus sign (a plus means a change). A quoted profile name, a library heading on Profiles,
+  the Apps tile and Ranks' copy headings no longer leave a lone "·" at a line's end.
+- Smaller words: one profile's format score reads "2,150 in 1 of 4 profiles (1080p)", a one-file Mis-scored group
+  is singular, the Trends tile says "below the quality cutoff", Radarr's release-profile note and the size
+  suggestion have headings, and To fix's About box is one fact a line.
 
 </details>
 

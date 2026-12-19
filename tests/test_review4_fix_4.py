@@ -108,7 +108,7 @@ class Shorter(unittest.TestCase):
 
     def test_mis_scored_rename_note_is_lines(self):
         s = _testenv.service_source()
-        self.assertIn("<span class=ln>Renaming fixes these.</span>", s)
+        self.assertIn("<span class=ln>Renaming fixes {these}.</span>", s)     # review 8 (9): "this one" for one
 
     def test_organize_says_this_tool(self):
         self.assertNotIn("this version's ranks", _testenv.service_source())

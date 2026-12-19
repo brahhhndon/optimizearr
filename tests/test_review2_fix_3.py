@@ -45,7 +45,7 @@ class TasksTile(unittest.TestCase):
         line = tile_line(t)
         self.assertNotIn("…", line)                                         # never cut on the server
         self.assertLessEqual(len(line), S.TILE_SUB_MAX + len(max((S.job_label(n)[0] for n in found), key=len)))
-        self.assertRegex(line, r"^\d+ (reports|jobs) on · with findings: ")
+        self.assertRegex(line, r"^\d+ (reports|jobs) on · found by: ")
         self.assertRegex(line, r" \+\d+ more\Z")
         named = line.split(": ", 1)[1].rsplit(" +", 1)[0].split(", ")
         for nm in named:

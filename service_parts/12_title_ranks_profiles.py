@@ -1145,8 +1145,12 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         more = f" +{len(names) - 1}" if len(names) > 1 else ""
         # r6 checks: the profile's name may break after its " · " (never inside "1080p" or before the dot), so four
         # copies' columns leave the groups their room at 1280 (whole names squeezed them to 115px)
+        # review 8 (7): a copy's profile named "<base> · <kind>" shows only its base under the kind ("Efficient" over
+        # "1080p"): the kind said twice wrapped as "1080p ·" / "Efficient". Its whole name is on hover
+        shown = names[0][:-len(f" · {v}")] if names[0].endswith(f" · {v}") and len(names[0]) > len(f" · {v}") \
+            else names[0]
         return (f"<th class=num title='{_e(', '.join(names))}'>{_e(v)} <br><span class=mut>"
-                f"{_e(names[0]).replace(' · ', chr(0xa0) + '· ')}{more}</span></th>")
+                f"{_e(shown).replace(' · ', chr(0xa0) + '· ')}{more}</span></th>")
     names_of = {v: ladder_variant_names(v, profs) for v in vs}
 
     def score_key(v, names):
@@ -2000,7 +2004,11 @@ def render_profiles(d, note="", err=""):
                        f"<summary><h2>{head}"
                        # review 6: "3 settings" stays on one line (a phone broke it "3 / settings")
                        # review 7 (16): the "·" before it stays with it, never alone at a line's end
-                       + (f" <span class=nw>· {_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the next Apply"
+                       # review 8 (7): on a phone the part is a line of its own, its "·" left off (lchg, ldot:
+                       # 38-review8.css), so no line starts or ends with a lone "·"
+                       + (f" <span class=lchg><span class=nw><span class=ldot>· </span>"
+                          f"{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the "
+                          "next Apply</span>"
                           if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
                        + "</span></h2></summary>")
@@ -2086,10 +2094,15 @@ def render_profiles(d, note="", err=""):
                                "custom formats.</p>")
             else:
                 # Radarr has release profiles too, but this page reads (and stages) them only for Sonarr
-                out.append("<p class=mut>Release profiles: read here only for Sonarr libraries. Radarr's are not read "
-                           "or changed by Optimizearr. They are in Radarr under Settings → Profiles.</p>")
-            out.append(quality_sizes_html(live, want))
-            out.append(suggest_size_html(lb))
+                # review 8 (13): under its own heading, as Sonarr's release profiles are (it ran into the size
+                # suggestion below, which read as part of it)
+                out.append("<h3>Release profiles</h3><p class=mut>Read here only for Sonarr libraries. Radarr's are "
+                           "not read or changed by Optimizearr. They are in Radarr under Settings → Profiles.</p>")
+            qs_ = quality_sizes_html(live, want)
+            sug_ = suggest_size_html(lb)
+            out.append(qs_)
+            # review 8 (13): the size suggestion under a Quality sizes heading when no sizes fold above gives it one
+            out.append(("<h3>Quality sizes</h3>" if sug_ and not qs_ else "") + sug_)
         cmp = profile_compare(lb)
         if cmp:
             out.append(cmp)

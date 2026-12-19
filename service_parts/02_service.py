@@ -53,6 +53,8 @@ class Service:
         ALLOWED_VERSIONS_FN = lambda: allowed_versions(self.cfg)   # noqa: E731
         global SAVED_SECRET_FN
         NAV_OFF_FN, JOB_INFO_FN, SAVED_SECRET_FN = self.off_pages, self.job_brief, self.saved_secret
+        global UPDATE_RUN_N_FN
+        UPDATE_RUN_N_FN = self.update_run_count
         global THEME_FN, TOOLBAR_STATE_FN
         THEME_FN, TOOLBAR_STATE_FN = self.ui_theme, self.toolbar_state
         self.config_write_lock = threading.Lock()
@@ -5066,6 +5068,11 @@ class Service:
         new = self.new_jobs()
         return new + [n for n in self.out_of_date_jobs() if n not in new]
 
+    def update_run_count(self):
+        """review 8 (2): how many checks the update bar's button runs now (update_jobs): Status' and the empty To fix's
+        Run new and out of date checks say this one number"""
+        return len(self.update_jobs())
+
     def writers_left(self):
         """the jobs that change things and are on: they never run from a button on a page; each runs on its schedule
         or from its own page. In Tasks' order"""
@@ -5105,6 +5112,12 @@ class Service:
         reasons = self.out_of_date_reasons()
         out["old_jobs"] = [(n, reasons[n]) for n in reasons if n not in busy]
         out["new"] = [n for n in self.new_jobs() if n not in busy]       # an update's new checks: as Status' bar
+        # review 8 (3): the jobs on that only read but are no check (posters, a backup, the template lists): counted
+        # in Tasks' jobs on, never run by Run all checks. Named beside its number, so the two add up
+        cfg = self.cfg or {}
+        out["not_checks"] = [n for n in RECHECK_NOT_CHECKS if n in RUN_NOW and n in JOB_ARGS
+                             and n != "detect-deletions" and self.job_spec(n).get("enabled") is not False
+                             and job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None]
         return out
 
     def _src_words(self, n, manual=False):

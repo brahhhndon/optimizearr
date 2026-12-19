@@ -12,7 +12,8 @@ HELP_PAGE_WORDS = {
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
     "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
-    "/trends": "How your libraries change over time: x265 share, space saved, grabs.",
+    # review 8 (11): what Trends shows, by its own names
+    "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
     "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organize (one "
               "library's whole ladder, with your own ranks and the cutoff).",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
@@ -178,7 +179,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
 WHATIF_READ_ONLY = "<p class=mut>It only reads: nothing is changed.</p>"
 # B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and Ranks' card)
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
-                  "or down.<br>Example answer (not a real result): radarr: 0 files would score up and 4 down (of 12).</p>")
+                  "or down.<br>Example answer (not a real result): movies: 0 files would score up and 4 down (of 12).</p>")
 
 
 def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None):
@@ -2218,7 +2219,7 @@ def fit_names(lead, names, cap=None, sep=", "):
     """lead + as many whole names as fit `cap` characters, then "+N more" for the rest: a Status tile's line is never
     cut inside a name (review 2, item 5). The first name is always said whole, even past cap (the tile then takes a
     third line: status_tiles passes whole=True, so tile() doesn't cut it). A short name and "+N more" never break
-    across a line (_nb, review 3, A2). sep: between names (the Apps tile's phrases are " · ")"""
+    across a line (_nb, review 3, A2). sep: between names (the Apps tile passes ", ")"""
     cap = TILE_SUB_MAX if cap is None else cap
     names = [str(n) for n in names]
     if not names:
@@ -2325,7 +2326,8 @@ def status_tiles(st):
             n_look = look_count(probs, fl.get("unreachable")) + (ix if ixs else 0)
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
                  f"{n_look} to look at",
-                 fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=" · "),
+                 # review 8 (7): a comma between the phrases: " · " left its dot alone at a line's end (or start)
+                 fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=", "),
                  "bad" if bad else "warn",
                  " · ".join([str(t) for _, t in probs] + [wm for wm in [next(
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
@@ -2365,7 +2367,8 @@ def status_tiles(st):
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
     if found and not (failing or setup):
         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
-        line = fit_names(f"{plural(n_on, word)} on · with findings: ", named)
+        # review 8 (12): "with findings" is the value above it: the line names the jobs without saying it twice
+        line = fit_names(f"{plural(n_on, word)} on · found by: ", named)
     elif named:
         line = fit_names("", named)
     elif n_on:
@@ -3428,7 +3431,7 @@ def setup_action(key, st):
                 "<a href='/search#safety'>See them on Upgrade search</a></span>")
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
-        return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list them →</a> " +
+        return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list private trackers →</a> " +
                 post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
     if key == "phone alerts":
         return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "

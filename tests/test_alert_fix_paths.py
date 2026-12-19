@@ -328,7 +328,7 @@ class TitlePage(unittest.TestCase):
                           "tier": "x264 Tier 1"}],
                "ls_why": "arrtool.py leaving-soon --title OakTree --only radarr"}
         h = S.render_title(res, ctx, [], {"radarr": {"app": "radarr"}}, {})
-        self.assertIn("+1,920", h)
+        self.assertIn(">1,920</span>", h)     # review 8 (5): a score has no plus
         self.assertIn("x264 Tier 1</span>", h)
         self.assertIn("/explain?title=OakTree.2020.1080p.x264-GRP", h)
         self.assertIn("href='/leaving-soon?why=OakTree&amp;lib=radarr#why'", h)

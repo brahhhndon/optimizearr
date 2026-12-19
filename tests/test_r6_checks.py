@@ -104,7 +104,8 @@ class DemoScores(unittest.TestCase):
     def test_ranks_headings_break_after_the_dot(self):
         head = RENDERED["/tiers"][RENDERED["/tiers"].index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertIn("<span class=mut>1080p · Efficient</span>", head)
+        # review 8 (7): a copy named "<base> · <kind>" shows its base under the kind (no "·" to break at)
+        self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
         self.assertNotIn("mut nw", head)
         self.assertTrue(re.search(r"title='1080p · Efficient'", head))
 

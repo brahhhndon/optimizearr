@@ -915,7 +915,7 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
             b, m = (_int(x) for x in split)
             if not b and not m:
                 return ""
-            rest = names([(counts[a], FIX_AREAS[a]) for a in areas if counts.get(a) and a not in FIX_BROKEN_AREAS])
+            rest = names([(n, lbl) for a, n, lbl in keyed if a not in FIX_BROKEN_AREAS])
             if b:
                 return (f"<p class=pans><b><span class=nw>{b} broken now</span>"
                         + (f" · <span class=nw>{_e(plural(m, 'more problem'))}</span>" if m else "") + "</b>. "
@@ -933,7 +933,7 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
         head = (f"<b>{plural(total - old_n, 'suggestion')}</b>"
                 + (f" (and {old_n:,} from before the update)" if old_n else "")
                 + f", none of them urgent: {_e(named)}. " if total else "")
-        return (f"<p class=pans>{head}Stage only queues a change: nothing reaches Radarr/Sonarr until you apply it "
+        return (f"<p class=pans>{head}Stage only queues a change: nothing reaches Radarr and Sonarr until you apply it "
                 "on <a href='/changes'>Changes</a>.</p>")
     return ""
 
