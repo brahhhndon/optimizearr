@@ -112,7 +112,7 @@ Radarr/Sonarr's own list of every release its indexers have for one title, with 
 
 ## Keep this copy and Efficient (per-title exceptions)
 
-Keep this copy: never replace the file you have. Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library.
+Keep this copy: never replace the file you have. Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in the profile you set in the arr. The list only adds: a title Sonarr already holds in Keep or Efficient stays there when the list doesn't name it. To move one back, set its profile in Sonarr, or list it under `Standard` in the overlay file.
 
 ## Keep this copy and Hold out (Leaving Soon)
 

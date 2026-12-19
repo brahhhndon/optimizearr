@@ -176,7 +176,9 @@ class Integration(unittest.TestCase):
         smoves = {m["title"]: m["to"] for m in ops_s["moves"]}
         self.assertEqual(smoves.get("Example Keep Show"), "1080p" + T.SEP + "Keep")
         self.assertEqual(smoves.get("Example Sitcom"), "1080p" + T.SEP + "Efficient")
-        self.assertEqual(smoves.get("Silo"), "1080p")
+        # 1.1.1: Silo sits in Efficient in Sonarr and the overlay doesn't list it: the overlay only adds, so it stays
+        self.assertNotIn("Silo", smoves)
+        self.assertIn("the overlay only adds", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=plan_file)
         self.assertEqual(rc, 0, out)
         self.assertIn("APPLY OK", out)

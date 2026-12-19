@@ -2023,12 +2023,22 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
                                 f"leaves {'/'.join(sorted(suppressed))} this run. Fix overlay.json (or run overlay-pin) "
                                 f"and re-plan.")
         no_outbound = bool(suppressed)
+        # 1.1.1: the overlay only ever ADDS. A title the arr already holds in Keep or Efficient stays there unless the
+        # overlay names it somewhere else (another variant, or its "Standard" list). Before, one entry in a variant's
+        # list made every other title in that profile, set in the arr and never listed, move back to Standard on the
+        # next apply (Keep -> Standard turns upgrades back on): a page's Keep/Efficient button could do that.
+        held_live = []
         for s in items:
             cur = byid.get(s["qualityProfileId"])
             if not scored(cur):
                 continue
             v = want.get(s["id"])
-            if v and v not in R["variants"]:
+            if v == "Standard":
+                v = None                       # named for Standard on purpose: the one way out of a variant
+            elif v and v not in R["variants"]:
+                continue
+            elif v is None and variant_of(cur["name"]) in ("Keep", "Efficient"):
+                held_live.append(s["title"])
                 continue
             tgt = base_of(cur["name"]) + (SEP + v if v else "")
             if variant_of(cur["name"]) not in (None, "Keep", "Efficient"):
@@ -2039,6 +2049,10 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
                 continue
             if tgt != cur["name"]:
                 moves.append({"id": s["id"], "title": s["title"], "from": cur["name"], "to": tgt})
+        if held_live:
+            ops["notes"].append(f"{len(held_live)} titles stay in the Keep/Efficient profile Sonarr has them in, though "
+                                f"overlay.json doesn't list them: the overlay only adds. To move one back, set its "
+                                f"profile in Sonarr, or list it under \"Standard\" in overlay.json.")
     else:
         if "Lossless" not in R["variants"]:
             return moves

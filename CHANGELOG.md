@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.1)
+
+**Safety first: nothing the tool does makes a library worse than the owner chose**
+- The overlay file only adds now. Before, one title staged into Keep or Efficient (a page button) made the next plan
+  move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
+  turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
+  Sonarr or list it under `Standard` in overlay.json.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every
