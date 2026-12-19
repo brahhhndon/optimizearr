@@ -8,10 +8,14 @@ def signed(n):
 
 
 def gb_signed(x):
-    """+7.10 GB / −6.40 GB (a real minus sign)"""
+    """+7.1 GB / −6.4 GB (a real minus sign). Review 6 (F2 10): one decimal, as size_text and Status write the same
+    file ("6.4 GB smaller"); two only for a change under 0.1 GB, so it never reads 0"""
     if not isinstance(x, (int, float)) or isinstance(x, bool):
         return "-"
-    return ("+" if x > 0 else "−" if x < 0 else "") + f"{abs(x):,.2f} GB"
+    t = f"{abs(x):,.2f}" if 0 < abs(x) < 0.1 else num_text(round(abs(x), 1), 1)
+    if "," not in t and abs(x) >= 1000:
+        t = f"{round(abs(x), 1):,}".rstrip("0").rstrip(".")
+    return ("+" if x > 0 else "−" if x < 0 else "") + f"{t} GB"
 
 
 def bytes_signed(b):

@@ -11015,7 +11015,7 @@ class Service:
                     names = {(t["lib"], t["item"]): t["title"] + (f" ({t['year']})" if t.get("year") else "")
                              for t in self.find_index()}
                 what = names.get((lib, _int(item))) or unknown_title_name(lib, item)
-                what += f" S{_int(season)}" if re.match(r"^\d{1,4}\Z", season) else ""
+                what += season_suffix(season)
                 # Unmonitor… first, as the advice says (nothing was found at this quality, so searching again is
                 # the least likely fix); Search now under More (round 26, D7)
                 acts = sorted(self._key_acts(key, what), key=lambda a: a.get("do") != "unmonitor")

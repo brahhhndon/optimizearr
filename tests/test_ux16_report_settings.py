@@ -105,7 +105,7 @@ class ReportLeads(unittest.TestCase):
                                           "plex-addedat": {"enabled": False}, "plex-check": {"enabled": True}},
              "plex_check": {"at": "2026-12-12T08:31:00", "counts": {}, "instances": {}}}
         html = S.render_plex(d)
-        self.assertIn("<b>Plex and Radarr and Sonarr agree</b>", html)
+        self.assertIn("<b>Plex, Radarr and Sonarr agree</b>", html)
         self.assertIn("Date fix: <b>off</b>", html)
         self.assertLess(html.index("class=pans"), html.index("<h2>Plex check</h2>"))
         self.assertLess(html.index("<h2>Plex check</h2>"), html.index("id=jobs><details>"))

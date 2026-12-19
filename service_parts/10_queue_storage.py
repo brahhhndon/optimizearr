@@ -1798,7 +1798,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                      + "</p>")
         # one line and the button; the why behind a fold (said once)
         body = ((f"<p>{_e(kinds)}.</p>" if kinds else "")
-                + "<p><a class='btn small' href='/fix?area=loops'>More ways to fix them on To fix →</a></p>"
+                # review 6 (F2 10): "it" for one title
+                + "<p><a class='btn small' href='/fix?area=loops'>More ways to fix "
+                + ("it" if len(frows) == 1 else "them") + " on To fix →</a></p>"
                 + pills
                 # item 10: why each kind of card matters, once; A21: the key to the marks before the cards
                 + loop_why_html(kinds_shown)

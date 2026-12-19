@@ -166,7 +166,7 @@ class WhatIfAnswers(unittest.TestCase):
     def test_episodes_group_and_zero_libraries_are_one_line(self):
         files = [wi_row("Fjord Show", 2, f"Fjord.Show.S02E{i:02d}.1080p.x265-Fjordrip") for i in range(1, 14)]
         html = S.render_whatif(self.result(files), ["prof", "t1"], "Fjordrip", "t1")
-        self.assertEqual(html.count("Fjord Show S2<details class=names><summary>13 episodes</summary>"), 1)
+        self.assertEqual(html.count("Fjord Show S02<details class=names><summary>13 episodes</summary>"), 1)
         self.assertIn("Not used in radarr.", html)
         self.assertNotIn("<h2>radarr</h2>", html)
 

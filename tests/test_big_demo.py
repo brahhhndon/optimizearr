@@ -426,8 +426,8 @@ class SkippedTitlesHaveNames(unittest.TestCase):
     def test_to_fix_names_it_the_same(self):
         # the upgrade search's give-ups on To fix: the same words as /search for the title the audit doesn't list
         fix = SERVED["fix"]
-        self.assertEqual(fix["search:-:sonarr:950:1"], "a title not in the last audit (sonarr, id 950) S1")
-        self.assertEqual(fix["search:-:sonarr:101:4"], "Breaking Bad (2008) S4")
+        self.assertEqual(fix["search:-:sonarr:950:1"], "a title not in the last audit (sonarr, id 950) S01")
+        self.assertEqual(fix["search:-:sonarr:101:4"], "Breaking Bad (2008) S04")
         self.assertEqual(S.unknown_title_name("sonarr", 950), "a title not in the last audit (sonarr, id 950)")
         self.assertTrue(S.search_key_label("sonarr:950:1").startswith(S.unknown_title_name("sonarr", "950")))
 

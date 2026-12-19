@@ -140,7 +140,7 @@ class Summary(unittest.TestCase):
     def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
         warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
-        self.assertIn("its points still add to this tool's rank scores", warn)
+        self.assertIn("its points still add to or take away from this tool's rank scores", warn)
         for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "

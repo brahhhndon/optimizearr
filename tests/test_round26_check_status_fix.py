@@ -42,7 +42,7 @@ class BrokenNowAgrees(C.ServiceBase):
         self.assertEqual(items[0]["link"], "/settings?tab=libraries#lib-radarr")
 
     def test_full_disk_goes_to_storage_on_both_pages(self):
-        # R2: "Its own state can't be saved" from a full disk: Storage on Status as on To fix
+        # R2: "Optimizearr can't save its own state" from a full disk: Storage on Status as on To fix
         ew = S.problem_words("state not writable", "[Errno 28] No space left on device: '/config/state/x.json'")
         self.assertEqual(S.alert_place("state not writable", ew, "/system/about", "About"), ("/storage", "Storage"))
         if ew.kind == "disk":

@@ -2357,6 +2357,18 @@ SUBS_OLD_REPORT = ("This list is from an older Subtitle check that couldn't tell
 _TITLE_YEAR_RX = re.compile(r"\(\d{4}\)\s*\Z")
 
 
+def season_suffix(season):
+    """review 6 (F2 10): a season as every list writes it, " S02" (two digits, " Specials" for 0); "" when it isn't a
+    season number. One form on every page (Mis-scored, What if, Activity, the upgrade search's give-ups)"""
+    if isinstance(season, bool):
+        return ""
+    if isinstance(season, str) and re.match(r"^\d{1,4}\Z", season.strip()):
+        season = int(season.strip())
+    if isinstance(season, int):
+        return " Specials" if season == 0 else f" S{season:02d}"
+    return ""
+
+
 def title_words(title, year=None, season=None, episode=None):
     """one title as every list writes it: "Film (2020)", "Show S02", "Show · S02E04". The year is added only when
     the title doesn't end in one already, and never beside a season or an episode"""

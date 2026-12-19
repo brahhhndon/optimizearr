@@ -214,10 +214,10 @@ class BrokenDemoMediaAndLeavingSoon(unittest.TestCase):
         self.assertIn("The last check failed: <span class=errp>Plex refused its key", h)
         self.assertIn("href='/settings?tab=keys#key-PLEX_TOKEN'", h)
         self.assertIn("aria-label='Check again: Plex check'", h)
-        self.assertNotIn("<b>Plex and Radarr and Sonarr agree</b>", h)
+        self.assertNotIn("<b>Plex, Radarr and Sonarr agree</b>", h)
         _, p = self.plain_page("/media?server=plex")
         self.assertNotIn("The last check failed", p)
-        self.assertIn("<b>Plex and Radarr and Sonarr agree</b>", p)
+        self.assertIn("<b>Plex, Radarr and Sonarr agree</b>", p)
 
     def test_leaving_soon_shows_the_failed_sync_and_its_fix(self):
         _, h = get(self.broken.port, "/leaving-soon")

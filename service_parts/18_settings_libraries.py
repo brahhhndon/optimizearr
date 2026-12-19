@@ -2344,8 +2344,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
                     "result": "searched", "pill": "p-mut"})
         for r in grabs:
             out.append({"at": str(r["at"]), "kind": "upgrade search",
-                        "what": f"{r.get('instance')}: {r.get('title')}" + (f" S{r['season']}" if r.get("season")
-                                                                             else ""),
+                        "what": f"{r.get('instance')}: {r.get('title')}" + season_suffix(r.get("season")),
                         "result": "grabbed" + (f" {r['release']}" if r.get("release") else ""), "pill": "p-run",
                         "lib": r.get("instance"), "item": r.get("item"), "title": str(r.get("title") or "")})
     for n, j in (jobs or {}).items():

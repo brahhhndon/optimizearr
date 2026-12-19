@@ -322,6 +322,18 @@ class AfterApplyAndUpdate(Base):
         svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
         self.assertFalse((svc.after_update() or {}).get("plan"))
 
+    def test_notice_title_names_its_cause(self):
+        # review 6 (F2 2): "Updated to" only while the update is a cause; after an Apply it is checks to run again
+        up = S.after_update_html({"version": "1.1.0", "plan": False, "old": 1, "new": [],
+                                  "old_jobs": [["audit", "update"]], "writers": []})
+        self.assertIn("<h3>Updated to 1.1.0</h3>", up)
+        ap = S.after_update_html({"version": "1.1.0", "plan": False, "old": 2, "new": [],
+                                  "old_jobs": [["audit", "apply"], ["fleet", "settings"]], "writers": []})
+        self.assertIn(f"<h3>{S.AFTER_UPDATE_RERUN_TITLE}</h3>", ap)
+        self.assertNotIn("Updated to", ap)
+        self.assertIn("<p class=mut>These checks only read.</p>", ap)
+        self.assertNotIn("that only read are new", ap)
+
 
 class RunAll(Base):
     def test_run_all_checks_skips_busy_and_writers(self):
@@ -507,7 +519,9 @@ class QueueView(Base):
         html = S.after_update_html(au)
         self.assertIn("Run new and out of date checks (1)", html)
         self.assertIn("run-all-update", html)
-        self.assertIn("Run by you from their own page", html)
+        self.assertIn("Not run by this button, because they change things: ", html)
+        self.assertIn("Nothing here needs you to run them.", html)
+        self.assertNotIn("Run by you", html)                       # review 6 (F2 2): never reads as a to-do
         self.assertNotIn("name=job value=queue-clean", html)
         msg = self.svc.run_all(S.RUN_ALL_UPDATE)
         self.assertIn("Queued", msg)

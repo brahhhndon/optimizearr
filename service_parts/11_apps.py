@@ -1703,8 +1703,10 @@ def why_not_form(title="", season=None):
             "size=32 placeholder='movie or series, e.g. Heat (1995)'> <span class=wlab>season</span> <input type=number name=season "
             "aria-label='Season (optional)' min=0 max=999 placeholder='all' "
             f"value='{_e('' if season in (None, '') else season)}' class=w5> <button>Look it up</button></form>"
-            "<p class=mut>Looking a title up only reads, with the same rules as the upgrade search. The buttons on "
-            "the result act: Search now and Rescan files at once, Unmonitor… after a confirm, and the Stage buttons wait on Changes to apply."
+            # review 6 (F2 12): one fact a line, not one list sentence
+            "<p class=mut><span class=ln>Looking a title up only reads, with the same rules as the upgrade search."
+            "</span><span class=ln>Search now and Rescan files on the result act at once.</span>"
+            "<span class=ln>Unmonitor… asks first.</span><span class=ln>Stage buttons wait on Changes to apply.</span>"
             "</p></section>")
 
 

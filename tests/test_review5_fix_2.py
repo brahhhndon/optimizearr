@@ -153,7 +153,7 @@ class A4OneNameForTheChange(unittest.TestCase):
         self.assertIn("1 updated", ch)
         mp = page("/wizard?map=1")
         self.assertIn("1 format: updated", text(mp))
-        self.assertIn("The plan updates it: PixelForge added to its names", text(mp))
+        self.assertIn("Already the ladder's format. The plan changes it: the group PixelForge joins it", text(mp))
         self.assertNotIn("Replaced", text(mp))
         self.assertEqual(S.WIZ_MAP_FATES["replaced"][0], "Updated")
         self.assertIn("Updated", S.WIZ_MAP_ORDER)

@@ -4,8 +4,9 @@ HELP_PAGE_WORDS = {
     "/": "How things are right now, and the one list of what needs you. Start here each day.",
     "/fix": "Everything that needs a person: problems first, then suggestions and storage ideas.",
     "/queue": "Downloads Radarr/Sonarr are waiting on or stuck with, and what to do about each.",
-    "/changes": "What this tool will change in Radarr/Sonarr: stage, plan, check, Apply. Nothing reaches Radarr and Sonarr "
-                "before Apply. Undo an apply is its second tab.",
+    # review 6 (F2 10): one way of naming the two apps in a line
+    "/changes": "What this tool will change in Radarr and Sonarr: stage, plan, check, Apply. Nothing reaches Radarr and "
+                "Sonarr before Apply. Undo an apply is its second tab.",
     "/wanted": "Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
                "time.",
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
@@ -228,7 +229,7 @@ def whatif_rows(rows):
         groups.setdefault(k, []).append(x)
     out = []
     for (title, season, sf, st, fr, to), xs in groups.items():
-        what = str(title) + (f" S{season}" if season not in (None, "") else "")
+        what = str(title) + season_suffix(season)
         cls = "ok" if _int(st) > _int(sf) else "bad"
         # a grab has no file name: its date, in words (when_text is already HTML)
         names = [_e(x["name"]) if x.get("name") else when_text(x["date"]) if x.get("date") else "" for x in xs]
@@ -1464,7 +1465,7 @@ def _also_failing(tied):
         return ""
     # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
     return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
-            "<span class='fixline mut'>Check again runs them again.</span>")
+            "<span class='fixline mut'>Check apps again runs them again.</span>")
 
 
 # a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"): what is wrong is the reading's
@@ -1577,8 +1578,8 @@ def _same_cause_btn(cause):
 
 def recheck_form(back="/"):
     """Check again on an app that is down: the Apps check, and the config check and Check for edits that failed
-    because of it (each a read-only Run now)"""
-    return post_form("/jobs/run", {"job": RECHECK_APPS, "back": back}, "Check again", "small")
+    because of it (each a read-only Run now). Review 6 (F2 5): "Check apps again", To fix's name for the same button"""
+    return post_form("/jobs/run", {"job": RECHECK_APPS, "back": back}, RUN_AGAIN_WORDS["fleet"], "small")
 
 
 # Problems areas said under Broken now (open alerts, arr health): never "from before the update", they are current
@@ -1688,7 +1689,9 @@ def status_lists(st):
         broken.append(row("bad", "<b>Apply failed</b>: " + said_ +
                           "<span class=fixline>Some changes may have gone through and others not.</span>"
                           "<span class=fixline>Run plan again: it lists what is still different.</span>",
-                          "<a class='btn small' href='/changes#plan'>Run plan again →</a>"))
+                          # review 6 (F2 5): the same pair as To fix's row, a button that acts, then a link that goes
+                          post_form("/changes/plan", {}, "Run plan again", "small")
+                          + " <a class='btn small' href='/changes#plan'>Changes →</a>"))
     ra = st.get("restored_after_apply")
     if ra:
         broken.append(row("warn", f"<b>{_e(ra.get('instance') or 'A library')} was restored</b> <span class=mut>"

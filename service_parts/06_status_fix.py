@@ -7,7 +7,7 @@ ALERT_FIX = {
     "queue clean safety stop": ("Queue cleaning stopped itself", "/queue", "Queue"),
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
-    "state not writable": ("Its own state can't be saved", "/system/about", "About"),
+    "state not writable": ("Optimizearr can't save its own state", "/system/about", "About"),
     "sweep stopped on an error": ("The upgrade search stopped", "/system/logs?job=sweep", "Its log"),
     "apply from the page failed": ("Apply failed", "/changes#plan", "Run plan again"),
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
@@ -301,9 +301,11 @@ NOT_APPLIED_FIX = ("Review the plan on <a href='/changes#summary'>Changes</a> an
 NOT_APPLIED_MANY = "the plan isn't applied yet in "
 
 
-def not_applied_words(m):
-    """a library whose arr doesn't match the plan yet, in words"""
-    return f"{m.group(1)} doesn't match the plan yet ({plural(int(m.group(2)), 'change')} not applied)"
+def not_applied_words(m, more=False):
+    """a library whose arr doesn't match the plan yet, in words; more: the check found more than this ("…, and more"
+    inside the one bracket)"""
+    return (f"{m.group(1)} doesn't match the plan yet ({plural(int(m.group(2)), 'change')} not applied"
+            + (", and more)" if more else ")"))
 
 
 def verify_reason(lines, summ):
@@ -343,7 +345,8 @@ def verify_reason(lines, summ):
         w = why.group(1).strip()
         nap = _NOT_APPLIED_RX.match(w)
         if nap:
-            return not_applied_words(nap) + (" (and more)" if re.search(r"\(and \d+ more\)$", w) else "")
+            # review 6 (F2 12): one bracket, never "(1 change not applied) (and more)" (verify_groups reads both)
+            return not_applied_words(nap, more=bool(re.search(r"\(and \d+ more\)$", w)))
         lib = re.match(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (?!configured but not reachable)", w)
         return (f"{lib.group(1)}: a test release didn't score as expected" + (" (and more)" if "more)" in w else "")
                 if lib else w.replace(": configured but not reachable", ": not reachable"))
@@ -444,8 +447,9 @@ def alert_place(key, ew, href, label):
     return href, label
 
 
-_NAP_ONE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) doesn't match the plan yet \((\d+ changes?) not applied\)"
-                         r"( \(and more\))?\Z")
+# the words not_applied_words writes; " (and more)" after the bracket is how a saved alert from before review 6 says it
+_NAP_ONE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) doesn't match the plan yet \((\d+ changes?) not applied"
+                         r"(, and more\)|\) \(and more\)|\))\Z")
 _SCORE_ONE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+ test releases?) didn't score as expected\Z")
 _LIB_COUNTS_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) \((\d+)\)")
 VERIFY_WAITS = "The upgrade search waits until it passes."
@@ -466,7 +470,7 @@ def verify_groups(said):
     for r in [x.strip() for x in said.rstrip(".").split("; ") if x.strip()]:
         one, sc = _NAP_ONE_RX.match(r), _SCORE_ONE_RX.match(r)
         if one:
-            nap.append((one.group(1), one.group(2) + " not applied" + (" (and more)" if one.group(3) else "")))
+            nap.append((one.group(1), one.group(2) + " not applied" + (", and more" if one.group(3) != ")" else "")))
         elif r.startswith(NOT_APPLIED_MANY):
             nap += [(n, plural(int(c), "change") + " not applied")
                     for n, c in _LIB_COUNTS_RX.findall(r[len(NOT_APPLIED_MANY):])]
@@ -3272,7 +3276,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
               "check": "search subtitles for {these}",
               "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
                       "subtitles button does, one after another.",
-              "keeps": "The video files and Radarr and Sonarr. Nothing is deleted.",
+              "keeps": "The video files, Radarr and Sonarr. Nothing is deleted.",
               "undo": "none here: a subtitle Bazarr saves stays. Delete one in Bazarr."}),
     ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan", "cap": "rescan",
                  "head": "Rescan {n}?", "go": "Rescan {n}", "check": "rescan {these}",
@@ -3285,7 +3289,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
                       "head": "Refresh {n} in Plex?", "go": "Refresh {n} in Plex",
                       "check": "refresh {these} in Plex",
                       "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
-                      "keeps": "Your files and Radarr and Sonarr.",
+                      "keeps": "Your files, Radarr and Sonarr.",
                       "undo": "none needed: Plex only reads the item again."}),
     ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor", "cap": "unmonitor",
                    "head": "Unmonitor {n}?", "go": "Unmonitor {n}", "check": "unmonitor {these}",
@@ -3607,10 +3611,11 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     # a row whose buttons are one per season (Interactive Search season 1, season 2, …) shows them all
     shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1))
     if i.get("area") == "problem" and link in out:
-        # Broken now: the place it is fixed first (Apps, Its log; Apply failed's Run plan again before Changes), then
-        # its Run again, both on the row as on Status, never under More (round 26, D6)
+        # Broken now: the action first (Run again, Check apps again; Apply failed's Run plan again), then the place
+        # it is fixed (Apps, Its log, Changes), both on the row in Status' order, never under More (round 26, D6;
+        # review 6, F2 5: one order on both pages and every row)
         lead = [x for x in out if x not in run and x != link][:1] if st else []
-        lead += [link] + [x for x in run if x in out]
+        lead += [x for x in run if x in out] + [link]
         out = lead + [x for x in out if x not in lead]
         shown = len(lead)
     if out and is_del(out[0]):

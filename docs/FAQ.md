@@ -59,7 +59,7 @@ Settings → Import settings can read your `recyclarr.yml` or Configarr `config.
 
 Stop Recyclarr syncing a library before you make it Managed, or the two will fight. Your TRaSH formats that
 Optimizearr doesn't build are left as they are unless you choose otherwise, but in a profile the ladder scores their
-points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
+points add to or take away from the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
 formats you didn't build** lists each one with what it does, its library and score, the recommended button first
 (**Keep it scored as it is** or **Stop scoring it**: 0 in those profiles, shown in the plan before you Apply), and
 what it matches in its **Details**; not choosing is safe and leaves it as it is, and **Use all N recommendations**

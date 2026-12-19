@@ -2828,7 +2828,8 @@ WIZARD_MAP_PATH = "/wizard?map=1"
 WIZ_MAP_FATES = {
     "renamed": ("Renamed", "Becomes the ladder's {to}. The ladder's conditions and scores replace yours."),
     # review 5 (A4): Changes counts this change as "updated" (its summary's formats updated): the same word here
-    "replaced": ("Updated", "The ladder's format of this name. The plan updates it to the ladder's version."),
+    # review 6 (F2 9): plain words, "Already the ladder's format", never "The ladder's format of this name"
+    "replaced": ("Updated", "Already the ladder's format. The plan brings it up to date with the ladder."),
     "ladder": ("Kept", "Already the ladder's. No change."),
     "fixed": ("Kept", "Kept, with one fix: {why}."),
     "deleted": ("Deleted", "Deleted: {why}."),
@@ -2836,7 +2837,7 @@ WIZ_MAP_FATES = {
     "held_shape": ("Held", "Stays: its conditions don't look like this tool's old format of that name."),
     "kept_choice": ("Kept", "Kept as it is, as you chose."),
     "zeroed": ("Kept", "Stays, scored 0 in the scored profiles, as you chose."),
-    "kept_scored": ("Kept", "Stays and still scores. Its points add to the ladder's."),
+    "kept_scored": ("Kept", "Stays and still scores releases. Its points add to or take away from the ladder's."),
     "kept": ("Kept", "Stays as it is. It scores nothing."),
 }
 WIZ_MAP_ORDER = ("Renamed", "Updated", "Deleted", "Held", "Kept")
@@ -2861,8 +2862,8 @@ def wiz_map_fate(f):
     if fate == "fixed" and not why:
         t = "Kept, with a fix to its conditions."
     if fate == "replaced" and why:
-        # review 5 (C7, fix 2): the map says "updates it: PixelForge added to its names", a sentence on its own
-        t = f"The ladder's format of this name. The plan updates it: {why}."
+        # review 5 (C7, fix 2), review 6 (F2 9): what the plan changes, a sentence on its own
+        t = f"Already the ladder's format. The plan changes it: {why}."
     if fate == "deleted" and not why:
         t = "Deleted."
     if fate == "ladder" and not wiz_map_no_change(f):
@@ -3529,7 +3530,8 @@ def support_bundle_html(on):
                 "password on <a href='/settings?tab=login'>Settings → Login</a>.</p></section>")
     return ("<section id=support><h2>Support bundle</h2>" + help_list(
         ["The config, with keys, passwords, host names and IP addresses replaced.",
-         "Versions, each job's last result, the last config check and edits-in-the-arrs output, and the end of each log, redacted.",
+         "Versions, each job's last result, the output of the last config check and of Edits in Radarr or Sonarr, "
+         "and the end of each log, redacted.",
          # L9 (1.0.6): no file names in the words (the names stay on hover)
          Html("It never holds <span title='secrets.json'>your saved keys</span> or any key. Read it before you "
               "share it.")],

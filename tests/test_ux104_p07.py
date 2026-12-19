@@ -170,13 +170,14 @@ class Lead(unittest.TestCase):
         # command line folded; never "this page has no button for it"
         h = self.page({"lib": "sonarr"})
         t = text(h)
-        self.assertIn("Sonarr has no release name for these", t)
+        self.assertIn("No stored release name (typical of season-pack imports)", t)   # said once (review 6, F2 3)
+        self.assertNotIn("Sonarr has no release name for these", t)
         self.assertIn("open the title and use Replace file… in the season's files list (or Search season). Or leave them: they still play fine", t)
         self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)
         self.assertNotIn("this page has no button for it", t)
         self.assertNotIn("command line only", t)
-        self.assertIn(">Open title →</a>", h)
-        self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S1'", h)
+        self.assertIn(">Open the title →</a>", h)
+        self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S01'", h)
         radarr = S.no_release_name_words("Radarr", [row("no_release_name", "Film", 1)])
         self.assertIn("open the title and use Replace file… on its file", text(radarr))
         # names that lack the codec or group: Rename… on the row, and no "leave them" for a rename can fix them

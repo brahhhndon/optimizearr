@@ -1305,8 +1305,8 @@ def apply_unusual_note(n, est):
 OWN_TAKE_OVER = "Let the tool take it over"
 OWN_KEEP = "Keep mine separate"
 
-FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to this tool's rank "
-                   "scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles. The format itself stays in "
+FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to or take away from this "
+                   "tool's rank scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles. The format itself stays in "
                    "Radarr/Sonarr. A choice is staged here and saved in this tool's config. Nothing reaches Radarr or Sonarr "
                    "until you run plan again and Apply.")
 
@@ -1550,7 +1550,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
     one = f_total == 1
     out = [f"<div class=fmtblock id=formats>{flash_top}<h3>{FMT_OPTIONAL_HEAD}</h3><ul class=fmtfacts>"
            f"<li>{plural(f_total, 'format')} in your profiles {'was' if one else 'were'} not made by Optimizearr and "
-           f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
+           f"still {'scores' if one else 'score'} releases.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
            "does this).</li></ul>",
@@ -2836,8 +2836,9 @@ MM_COLS_NOSEL = "<colgroup class=mmcols><col class=mm-file><col class=mm-grp><co
 
 
 # one lead-in for the one repair-names command, whichever causes a library has
-MISMATCH_REPAIR_WORDS = ("Preview a scene-name repair: it gives files with no stored name, or renamed files that still "
-                         "score wrong, a scene name that scores as their rank (add --apply to change them):")
+# review 6 (F2 12): one fact a line ("\0" splits the lines where the fold shows it)
+MISMATCH_REPAIR_WORDS = ("Preview a scene-name repair.\0It gives each listed file a scene name that scores as its "
+                         "rank.\0Add --apply to change them:")
 
 
 def no_release_name_words(app_, rows, can_rename=True):
@@ -2845,14 +2846,14 @@ def no_release_name_words(app_, rows, can_rename=True):
     Rename… on its row; one that has both can't be fixed by a rename: replace it from its title page, or leave it (it
     plays fine). The scene-name repair stays in the Command line fold below"""
     gc, nr = no_rank_split(rows)
-    a = _e(app_)
     fix = ("open the title and use Replace file… on its file" if app_ == "Radarr" else
            # G1-sonarr-wording: a series' title page has Replace file… on each episode file too
            "open the title and use Replace file… in the season's files list (or Search season)" if app_ == "Sonarr"
            else
            "open the title and replace the file")
-    # one fact a line (layout check): what it is, what a rename does, what to do
-    lines = [f"{a} has no release name for these, so it scores them by the file name alone."]
+    # one fact a line (layout check): what a rename does, what to do. Review 6 (F2 3): what it is ("No stored
+    # release name ... scored from the file name only") is the group's gray line above: not said twice
+    lines = []
     if gc >= nr:
         lines += ["The names already carry the codec and the group: a rename changes nothing.",
                   f"To fix one, {fix}. Or leave them: they still play fine."]
@@ -2860,7 +2861,7 @@ def no_release_name_words(app_, rows, can_rename=True):
         lines += (["Where the name lacks the codec or the group, Rename… on the row adds them."] if can_rename else [])
         lines += ([f"Where the name already has both, {fix}. Or leave them: they still play fine."] if gc else [])
     return ("".join(f"<p>{x}</p>" for x in lines)
-            + "<p class=mut>The scene-name repair gives each file a release name instead: under Command line below.</p>")
+            + "<p>The scene-name repair gives each file a release name instead: under Command line below.</p>")
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
@@ -2961,7 +2962,8 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             if cause in MISMATCH_NAMING_CAUSES:
                 # 1.0.6 §9.3: the whole sentence under the first naming cause on the page; the later ones a short
                 # line that points to it
-                out.append("<p class=mut>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
+                # review 6 (F2 13): what to do is white body text in every group, what it means the gray line
+                out.append("<p>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
                            "fix</a>).</p>" if rename_said else
                            "<p><span class=ln>Renaming fixes these.</span><span class=ln>Rename… on a row shows the "
                            "new names and asks first.</span><span class=ln>The <a href='/naming'>Naming fix</a> sets "
@@ -2995,8 +2997,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                 out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
             for x in rows[:ROW_CAP]:
-                what = str(x.get("title") or "(no title)") + (f" S{x['season']}" if x.get("season") not in (None, "")
-                                                               else "")
+                what = str(x.get("title") or "(no title)") + season_suffix(x.get("season"))
                 # after the confirm (or a refusal) the page comes back with its filter and this library open
                 # Select the first 10: ticks only as many titles as one Rename selected… takes
                 btn = rename_btn(n, x, libs, seen, sa and len(seen) < BULK_RENAME_MAX, fid, parts=True,
@@ -3007,7 +3008,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                 if not act and cause == "no_release_name" and tl.startswith("<a "):
                     # no Rename… (the name already has the codec and the group): the title page is the next step
                     act = (f"<a class='btn small' href='{_e(title_href(n, x.get('item')))}' aria-label='Open "
-                           f"{_e(what[:120])}'>Open title →</a>")
+                           f"{_e(what[:120])}'>Open the title →</a>")
                 if cause == "no_tier_match" and x.get("name"):
                     # G1: read only, as on Upgrades rows: how this name scores and which rank it misses
                     act = (act + " " if act else "") + queue_explain_words({"release": x.get("name"), "instance": n})
@@ -3058,7 +3059,8 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             out.append(bulk_rename_form(sel_url, sa, fid, n, len(seen)))
         if cmds:
             out.append("<details class=cmdfold><summary>Command line</summary>" + "".join(
-                f"<p>{_e(label)}</p>" + cmd_block(cmd) for label, cmd in cmds) + "</details>")
+                "<p>" + "".join(f"<span class=ln>{_e(x)}</span>" for x in label.split("\0") if x) + "</p>"
+                + cmd_block(cmd) for label, cmd in cmds) + "</details>")
         out.append("</details></section>")
     if filt and (filt.get("q") or filt.get("kind") or filt.get("lib")):
         pass                    # rows filtered (or one library: the lead already says it): no second all-clear
@@ -3548,11 +3550,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              "by itself") if cat == "unpacking" else \
             ("Removing this kind is off in the queue rules (Settings → Rules → Queue cleaning rules)"
              if not on.get(cat) else
-             # review 5 (C8): a strike, what happens at the end and when it happens: three lines, no brackets
+             # review 5 (C8): a strike, what happens at the end and when it happens: three lines, no brackets.
+             # Review 6 (F2 11): the condition first, never "it is removed" under a headline that says nothing is
              ("A strike is each check that still finds it wrong.\0" if strikes else "") +
-             ("Once its strikes run out, it is removed" if strikes else "It is removed") +
+             ("" if apply_on else "Queue cleaning removes nothing now.\0") +
+             ("" if apply_on else "When removals are on: ") +
+             (("once" if not apply_on else "Once") + " its strikes run out, it is removed" if strikes else
+              ("it is removed" if not apply_on else "It is removed")) +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
-             ".\0That happens only while removals are on")
+             ".")
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         head = queue_head(cat)

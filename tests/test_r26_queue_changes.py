@@ -230,8 +230,9 @@ class WhatIfAndWhyNot(unittest.TestCase):
     def test_f7_why_not_says_what_the_buttons_do(self):
         h = S.why_not_form()
         self.assertNotIn("Nothing is searched or changed", h)
-        self.assertIn("The buttons on the result act: Search now and Rescan files at once, Unmonitor… after a "
-                      "confirm, and the Stage buttons wait on Changes to apply.", h)
+        for line in ("Search now and Rescan files on the result act at once.", "Unmonitor… asks first.",
+                     "Stage buttons wait on Changes to apply."):
+            self.assertIn(f"<span class=ln>{line}</span>", h)       # review 6 (F2 12): one fact a line
 
     def test_f7_buttons_in_two_named_rows_and_a_series_target(self):
         t = {"title": "Severance", "year": 2022, "instance": "sonarr", "id": 103, "app": "sonarr", "monitored": True,
