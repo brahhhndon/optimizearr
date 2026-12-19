@@ -213,6 +213,10 @@ searches one season or one episode in place.
 - A link whose #fragment isn't valid no longer stops a long list's search box from starting.
 
 **Polish**
+
+<details>
+<summary>More small fixes</summary>
+
 - After the update, drift and the setup wizard's map say "new formats in this update rely on the file marker" for a
   library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
 - A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
@@ -441,6 +445,8 @@ searches one season or one episode in place.
   beside the button. Its help no longer says it sets every number.
 - Search's "a search can't fix these" shows language names, not codes ("audio is French: no Japanese or English
   track").
+
+</details>
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
