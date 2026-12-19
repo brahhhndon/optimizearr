@@ -162,6 +162,18 @@ class Guards(_Radarr):
         self.radarr.history = [grab(1, 3, "ABC", 1100, "Rss"), imported(2, 3, "ABC")]
         self.assertNotIn("guard", self.row(3))
 
+    def test_a_drop_from_an_unranked_grab_is_not_held(self):
+        """live preview 2026-12-19: unknown x264 files grabbed at 0-630 that score about -525 now are no choice to
+        keep: only a file grabbed at DRIFT_FROM_MIN or more is held"""
+        self.movie_x265(3, -525)
+        self.radarr.history = [grab(1, 3, "ABC", 25, "Rss"), imported(2, 3, "ABC")]
+        self.assertNotIn("guard", self.row(3))
+
+    def test_a_legacy_label_is_never_a_compact_collection(self):
+        """live preview 2026-12-19: LEGACYREPLACE files (the owner's "replace me") were held as a compact group"""
+        self.movie_x265(3, 700, [self.compact], group="LEGACYREPLACE")
+        self.assertNotIn("guard", self.row(3))
+
     def test_compact_collection_on_a_standard_profile(self):
         self.movie_x265(3, 600, [self.compact], group="Edge2020")
         r = self.row(3)

@@ -597,6 +597,8 @@ SWEEP_GUARD_WORDS = {
     "unread": "grab history not read",
 }
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
+DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
+                                 # went from 25 to -525 is no choice to keep, and the search may replace it
 BLOCK_SCORE = -10000             # a format scored this low (or lower) is a block format
 COMPACT_TIERS = ("compact", "compact2", "megusta")
 COMPACT_SHARE = 0.6              # "mostly one compact group": at least this share of the title's (season's) files
@@ -764,7 +766,8 @@ def compact_collection(files, compact_names):
     by = collections.Counter()
     for f in files:
         names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
-        if names & compact_names:
+        # a legacy label (LEGACYREPLACE above all: the owner's "replace me") is never a compact group
+        if names & compact_names and not str(f.get("releaseGroup") or "").strip().upper().startswith("LEGACY"):
             by[str(f.get("releaseGroup") or "?").strip().lower()] += 1
     if not by:
         return None
@@ -811,7 +814,8 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                     hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
                 fs = f.get("customFormatScore")
-                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] - fs > DRIFT_STEP:
+                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and \
+                        p[1] - fs > DRIFT_STEP:
                     drift = ("drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the "
                                        f"scores moved, not the file. Check it before the upgrade search replaces it "
                                        f"(sweep.{SWEEP_GUARD_KEYS['drift']})"))
