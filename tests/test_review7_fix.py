@@ -245,10 +245,10 @@ class Nits(unittest.TestCase):
         self.assertIn("Titles in a grab loop", page("/queue"))
 
     def test_css(self):
-        css = source("ui/css/36-review7.css")
+        css = source("ui/css/37-review7.css")
         self.assertIn("p.ok+section#broken", css)
         self.assertIn("li.tdl", css)
-        self.assertIn(".mm-act", css)
+        self.assertIn("td.act>div.v{text-align:right}", css)
 
 
 class DemoStory(unittest.TestCase):

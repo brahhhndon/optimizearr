@@ -1,9 +1,0 @@
-/** review 7 (16). Mis-scored files: the actions column is wide enough for "Open the title →" (at 10% it ran ~20px
-past the column, right of the Rename… buttons in the card above), and every action ends at the column's right edge,
-so the buttons of each cause's table line up */
-@media (min-width:761px){col.mm-file{width:46%}col.mm-act{width:14%}table:has(>colgroup.mmcols) td.act>div.v{text-align:right}}
-/** Mis-scored files: the green "No mis-scored files in …" line keeps the usual gap above Also on To fix */
-p.ok+section#broken{margin-top:16px}
-/** Status, Broken now: a row with lines of its own (the config check's libraries) has its buttons centered on the
-row, as every other row does; a phone stacks them under the words (07-layout-a11y) */
-@media (min-width:761px){ol.todo>li.tdl{align-items:center}}
