@@ -1115,9 +1115,19 @@ def fix_checked_state():
     return when_, stale
 
 
+UPDATE_RUN_N_FN = lambda: None   # noqa: E731  the running Service's update_run_count(): what Status' button counts
+
+
 def fix_update_run_html(back="/fix"):
     """review 7 (10): the empty To fix's button for its out of date checks: Status' own Run new and out of date checks
-    (the same kind, label and set of jobs, counted as the service counts them), nothing when none can run now"""
+    (the same kind, label and set of jobs), nothing when none can run now. Review 8 (2): counted by the service
+    (update_run_count, the jobs the button runs), as Status counts them; the job views only without a service"""
+    try:
+        n = UPDATE_RUN_N_FN()
+    except Exception:                            # noqa: BLE001  an odd count falls back to the job views
+        n = None
+    if isinstance(n, int) and not isinstance(n, bool):
+        return run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, n, "small pri")
     n = 0
     for job in RUN_NOW:
         try:

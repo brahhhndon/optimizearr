@@ -22,7 +22,9 @@ ROOT = os.path.dirname(HERE)
 
 PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
          "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps")
-DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None)}
+DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None),
+         # review 8 (2): the review shots' empty state (tools/review_shots.py: --empty --state applied)
+         "empty": dict(state="applied", unraid=False, big=False, empty=True)}
 
 
 # --- reading a count from a page's HTML (stable markers only) --------------------------------------------------------
@@ -241,6 +243,14 @@ def schedule_on(html):
     return sum(vals) - (1 if sweep else 0)
 
 
+def update_button(html):
+    """the Run new and out of date checks button's (N): Status' update bar, the empty To fix and Tasks' Run all row
+    (its form's job=run-all-update), or None"""
+    m = re.search(r"name='job' value='run-all-update'>(?:(?!</form>).)*?<button[^>]*>[^<]*\((\d+)\)</button>", html,
+                  re.S)
+    return int(m.group(1)) if m else None
+
+
 def changes_libs(html):
     m = re.search(r"<table class='cards applytab'.*?</table>", html, re.S)
     if not m:
@@ -408,6 +418,13 @@ def metrics(pages):
                   re.search(r"aria-current=page>Missing<span class=sr> </span><span class=c>([\d,]+)", h))),
             R("Wanted: Missing heading", "/wanted", lambda h: section_count(h, "missing")),
             R("Wanted: Missing rows listed", "/wanted", wanted_missing_rows),
+        ], {}))
+    # review 8 (2): the update bar's button, as Status and the empty To fix count it (the jobs it runs: Service.
+    # update_jobs), while To fix shows it (only when its list is empty and a check behind it is out of date)
+    if update_button(g("/fix") or "") is not None:
+        out.append(("Run new and out of date checks", [
+            R("Status: update bar's button", "/", update_button),
+            R("To fix: empty list's button", "/fix", update_button),
         ], {}))
     # per library: the profiles Profiles lists a changing setting in against Changes' Profiles and Other columns
     for lib, n in sorted(profiles_libs(g("/profiles") or "").items()):

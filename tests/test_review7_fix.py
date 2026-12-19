@@ -110,7 +110,8 @@ class OrganizeProfiles(unittest.TestCase):
 
     def test_demo(self):
         h = page("/tiers/organize?lib=radarr")
-        self.assertIn(" · profile “1080p · Efficient”", h)
+        # review 8 (4): the name's own " · " held to its words (no line break inside the quotes)
+        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”", h)
         self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", h)
         self.assertNotIn("Radarr/Sonarr has", h)
         self.assertIn("Plan and apply on Changes →", h)
@@ -133,7 +134,7 @@ class SameScoreWords(unittest.TestCase):
         self.assertNotIn("+2,800", page("/changes"))
         m = page("/wizard?map=1")
         self.assertIn("600 → 800 in all 3 profiles", m)
-        self.assertIn("Kept: the format is already the ladder&#x27;s. Only its score in the profiles changes.", m)
+        self.assertIn("<b>Kept</b><br>The format is already the ladder&#x27;s. Only its score in the profiles changes.", m)
 
 
 class ErrorTail(unittest.TestCase):
@@ -233,7 +234,8 @@ class Nits(unittest.TestCase):
         self.assertIn("<div class=v>60 min<div class=mut>→ 120 min on Apply</div></div>", page("/profiles"))
 
     def test_profiles_heading_dot_kept_with_its_words(self):
-        self.assertIn("Radarr · Managed <span class=nw>· 4 settings</span> change on the next Apply", page("/profiles"))
+        self.assertIn("Radarr · Managed <span class=lchg><span class=nw><span class=ldot>· </span>4 settings</span> "
+                      "change on the next Apply</span>", page("/profiles"))
 
     def test_takeover_second_fact_on_its_own_line(self):
         h = page("/changes")

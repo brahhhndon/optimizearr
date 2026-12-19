@@ -21,6 +21,10 @@ KNOWN_OPEN = {
 }
 
 
+# the metrics the empty demo (nothing to fix) is read for: shown only there
+EMPTY_METRICS = {"Run new and out of date checks"}
+
+
 def setUpModule():
     global ROWS
     ROWS = {v: NT.table(NT.read_demo(v)) for v in NT.DEMOS}
@@ -42,6 +46,11 @@ class TestNumbersAgree(unittest.TestCase):
             by = {}
             for r in rows:
                 by.setdefault(r["metric"], []).append(r)
+            if v == "empty":
+                # review 8 (2): the empty demo is read for the counts only it shows (the empty To fix's button);
+                # its lists are empty by design, so the other metrics show in fewer places there
+                by = {m: rs for m, rs in by.items() if m in EMPTY_METRICS}
+                self.assertEqual(set(by), EMPTY_METRICS)
             for m, rs in by.items():
                 if m.startswith(("Staged changes", "Libraries Apply changes", "Profiles whose settings change")) and \
                         v == "big":
@@ -87,6 +96,7 @@ class TestNumbersAgree(unittest.TestCase):
             ("normal", "Profiles whose settings change, sonarr", "Changes: table, Profiles + Other"),
             # review5-crowding: the button leaves out an indexer off in Prowlarr, and its note says so
             ("big", "Suggested indexer priority changes", "Indexers: suggestions in the table"),
+            ("empty", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
         })
 
 

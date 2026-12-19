@@ -679,7 +679,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
            f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
-           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>left to upgrade</small></div>"
+           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>below the quality cutoff</small></div>"
            "</div></div>") if share is not None else ""
     # the tiles and the table are the history's last point: its date once, in this card's heading (never on each
     # sparkline); the audit card above has the audit's own age
@@ -1244,7 +1244,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     out.append("<section><h2>How it works</h2>" + help_list(
         [Html("After that, the next plan on <a href='/changes'>Changes</a> lists them to be unmonitored" +
               ("" if d.get("unmonitor") else " (unmonitoring is off in the Leaving Soon rules)") +
-              ". Nothing changes in Radarr/Sonarr until you apply that plan."),
+              ". Nothing changes in Radarr and Sonarr until you apply that plan."),
          Html("Nothing is deleted by a job: only <b>Delete ticked…</b> below, which you press, after a danger "
               "confirm. The collection itself is never deleted.") if (d.get("delete") or {}).get("enabled") and not off
          else "Nothing is deleted while Leaving Soon is off. The collection itself is never deleted." if off and

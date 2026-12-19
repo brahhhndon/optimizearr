@@ -3285,6 +3285,12 @@ def run_all_row(ra, back="/system/tasks"):
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
             + (f"<p class=mut>Run all checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
                "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
+            # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
+            + (lambda nc: f"<p class=mut>Not in it: {_e(', '.join(job_label(n)[0] for n in nc))}. "
+               + ("It is on and only reads, but checks nothing. It runs on its schedule or from its Run now."
+                  if len(nc) == 1 else
+                  "They are on and only read, but check nothing. They run on their schedule or from their Run now.")
+               + "</p>" if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
             + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
                if mins else "")
             + "<p class=mut>The jobs that change things never run from here.</p></section>")

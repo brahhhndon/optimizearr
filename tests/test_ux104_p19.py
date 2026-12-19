@@ -114,7 +114,8 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertIn("Keep <br><span class=mut>1080p\u00a0· Keep</span>", head)     # r6 checks: breaks after the dot
+        # review 8 (7): "1080p · Keep" under Keep shows its base only (the whole name on hover)
+        self.assertIn("<th class=num title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
         self.assertIn("Standard <br><span class=mut>1080p</span>", head)
         self.assertNotIn("Efficient", head)
         self.assertNotIn("Lossless", head)
@@ -135,7 +136,7 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         labels = set(re.findall(r"data-label='([^']*)'", h))
         self.assertIn("Standard 1080p", labels)
-        self.assertIn("Keep 1080p\u00a0· Keep", labels)          # r6 checks: the heading breaks only after the dot
+        self.assertIn("Keep 1080p", labels)          # review 8 (7): the copy's base profile under its kind
         self.assertFalse([x for x in labels if "Standard1080p" in x or "Keep1080p" in x], labels)
 
     def test_no_copies_no_columns(self):
@@ -424,8 +425,9 @@ class BigDemo(unittest.TestCase):
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
         self.assertNotIn(">Lossless <br>", head)                              # 5.17
-        self.assertIn("· Keep</span>", head)
-        self.assertIn("· Efficient</span>", head)
+        # review 8 (7): the copy's whole name on hover, its base profile under the kind
+        self.assertIn("title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
+        self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
         self.assertIn("doesn't use: Lossless</summary>", h)
         st, h = get(self.demo.port, "/tiers")
         self.assertEqual(st, 200)

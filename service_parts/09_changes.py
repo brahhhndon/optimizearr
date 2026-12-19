@@ -1365,6 +1365,9 @@ def fmt_scores_words(profiles, total=None):
     full = "; ".join(f"{n}: {fmt_n(v)}" for n, v in ps)
     if len(ps) > 1 and len({v for _, v in ps}) == 1:
         return same_score_words(fmt_n(ps[0][1]), len(ps), total), full
+    if len(ps) == 1:
+        # review 8 (8): one profile's score in the same form ("2,150 in 1 of 4 profiles (1080p)")
+        return one_score_words(fmt_n(ps[0][1]), ps[0][0], total), full
     return full, full
 
 
@@ -2882,7 +2885,11 @@ def no_release_name_words(app_, rows, can_rename=True):
     # one fact a line (layout check): what a rename does, what to do. Review 6 (F2 3): what it is ("No stored
     # release name ... scored from the file name only") is the group's gray line above: not said twice
     lines = []
-    if gc >= nr:
+    if gc >= nr == 1:
+        # review 8 (9): a group of one file says it in the singular
+        lines += ["The name already carries the codec and the group: a rename changes nothing.",
+                  f"To fix it, {fix}. Or leave it: it still plays fine."]
+    elif gc >= nr:
         lines += ["The names already carry the codec and the group: a rename changes nothing.",
                   f"To fix one, {fix}. Or leave them: they still play fine."]
     else:
@@ -2991,9 +2998,11 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                 # 1.0.6 §9.3: the whole sentence under the first naming cause on the page; the later ones a short
                 # line that points to it
                 # review 6 (F2 13): what to do is white body text in every group, what it means the gray line
-                out.append("<p>Renaming fixes these too (Rename… on a row, or the <a href='/naming'>Naming "
+                # review 8 (9): "this one" for a group of one file
+                these = "this one" if k == 1 else "these"
+                out.append(f"<p>Renaming fixes {these} too (Rename… on a row, or the <a href='/naming'>Naming "
                            "fix</a>).</p>" if rename_said else
-                           "<p><span class=ln>Renaming fixes these.</span><span class=ln>Rename… on a row shows the "
+                           f"<p><span class=ln>Renaming fixes {these}.</span><span class=ln>Rename… on a row shows the "
                            "new names and asks first.</span><span class=ln>The <a href='/naming'>Naming fix</a> sets "
                            "the naming format, then renames one pilot title, then the rest in batches.</span>"
                            "<span class=ln>It covers the libraries listed on Naming fix, step 1.</span></p>")

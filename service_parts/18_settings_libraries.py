@@ -2465,11 +2465,12 @@ def quality_pill(q):
 
 def score_pill(n):
     """a custom-format score as an outline label: plain above 0, red-edged below (a negative score is the one worth a
-    look), gray at 0"""
+    look), gray at 0. Review 8 (5): no plus sign: a plus means a change on the other pages ("3,360 (+1,400)"); a
+    score keeps its minus"""
     if not isinstance(n, (int, float)) or isinstance(n, bool):
         return ""
     n = int(n)
-    return f"<span class='pill lab {'sneg' if n < 0 else 'spos'}'>{n:+,d}</span>" if n else \
+    return f"<span class='pill lab {'sneg' if n < 0 else 'spos'}'>{n:,d}</span>" if n else \
         "<span class='pill p-mut'>0</span>"
 
 

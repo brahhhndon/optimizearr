@@ -88,6 +88,12 @@ class Words(unittest.TestCase):
                          ("2,800 in all 3 profiles", "1080p: 2,800; 1080p · Keep: 2,800; 1080p · Efficient: 2,800"))
         self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD: -500; UHD: 300",) * 2)
         self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p: 2,150",) * 2)
+        # review 8 (8): one profile of several, in the "N of M profiles" form, the profile named
+        self.assertEqual(S.fmt_scores_words([["1080p", 2150]], 4), ("2,150 in 1 of 4 profiles (1080p)",
+                                                                     "1080p: 2,150"))
+        self.assertEqual(S.wiz_map_scores([["1080p", 2150, 2150]], 4), ["2,150 in 1 of 4 profiles (1080p)"])
+        self.assertEqual(S.wiz_map_scores([["1080p", 100, 0]], 3), ["100 → 0 in 1 of 3 profiles (1080p)"])
+        self.assertEqual(S.wiz_map_scores([["1080p", 2150, 2150]]), ["1080p: 2,150"])
         self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 4)[0], "-500 in 2 of 4 profiles")
         self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 2)[0], "-500 in both profiles")
         self.assertEqual(S.wiz_map_scores([["a", -500, -500], ["b", -500, -500]], 4), ["-500 in 2 of 4 profiles"])

@@ -416,7 +416,7 @@ class Tables(unittest.TestCase):
         self.assertIn("<span class='pill p-usenet'>Usenet</span>", html)
         self.assertIn("<span class='pill q-bluray'>Bluray-1080p</span>", html)
         self.assertIn("<span class='pill q-web'>WEBDL-1080p</span>", html)
-        self.assertIn("<span class='pill lab spos'>+4,700</span>", html)
+        self.assertIn("<span class='pill lab spos'>4,700</span>", html)
         self.assertIn("<span class='pill lab sneg'>-10,000</span>", html)
         self.assertIn("<details class=pop><summary title='Rejected'", html)
         self.assertIn("<li>Size &lt;x&gt;</li>", html)

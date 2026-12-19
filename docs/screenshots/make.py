@@ -193,9 +193,12 @@ def rescore_files(rows):
     for r in rows:
         by[r["lib"]].append(r)
     for lib, rs in by.items():
-        new = demo_scores(lib, [(os.path.basename(r["path"]), r["size"],
+        # review 8 (6): a row with a "score_as" name is scored by that name (the arr reads the file as another
+        # format: Mis-scored's Gladiator scores as x264 Tier 1, so Storage shows that score, not the x265 one)
+        new = demo_scores(lib, [(r.get("score_as") or os.path.basename(r["path"]), r["size"],
                                  2160 if str(r.get("res", "")).startswith("3840") else 1080) for r in rs])
         for r, v in zip(rs, new):
+            r.pop("score_as", None)
             if v is not None:
                 r["score"] = v
 
@@ -265,6 +268,9 @@ def demo_config(tmp):
 # Tomorrow is the back-and-forth title, its copy now the x264 CtrlHD import of 6 days ago (Upgrades)
 FILE_STORY = {12: ("Gladiator.2000.Extended.1080p.BluRay.10bit-TAoE.mkv", "x265", "Bluray-1080p", 1800, 6.9),
               25: ("Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD.mkv", "x264", "Bluray-1080p", 1800, 13.2)}
+# review 8 (6): the name a story file is scored by, where the arr reads it as another format: Gladiator's x265 file
+# scores as x264 Tier 1 (Mis-scored says so), so Storage shows an x264 Tier 1 score for it, as for the other x264 files
+FILE_SCORED_AS = {12: "Gladiator.2000.Extended.1080p.BluRay.x264-CtrlHD.mkv"}
 
 
 def movie_files():
@@ -280,15 +286,18 @@ def movie_files():
         size = int(rt * gbm * GB * (0.9 + 0.2 * rnd.random()))
         src = "BluRay" if q.startswith("Bluray") else "WEB-DL"
         name = f"{dotted(title)}.{year}.1080p.{src}.{'DDP5.1.' if src == 'WEB-DL' else ''}{codec}-{g}.mkv"
+        score_as = None
         if mid in FILE_STORY:
             # review 7 (17): the file the other pages tell of (Mis-scored's Gladiator, Upgrades' Edge of Tomorrow)
             name, codec, q, score, size = FILE_STORY[mid]
             size, src = int(size * GB), "BluRay" if q.startswith("Bluray") else "WEB-DL"
+            score_as = FILE_SCORED_AS.get(mid)
         rows.append({"lib": "radarr", "app": "radarr", "item": mid, "file": 1000 + mid, "title": title, "year": year,
                      "season": None, "tmdb": tmdb, "tvdb": None, "size": size, "hours": round(rt / 60, 3),
                      "codec": codec, "video": "HEVC" if codec == "x265" else "AVC", "res": "1920x800",
                      "hdr": "", "audio": "EAC3 5.1" if src == "WEB-DL" else "DTS 5.1", "score": score, "quality": q,
-                     "path": f"/data/media/movies/{title.replace(':', '')} ({year})/{name}"})
+                     "path": f"/data/media/movies/{title.replace(':', '')} ({year})/{name}",
+                     **({"score_as": score_as} if score_as else {})})
     for mid in (1, 3, 4, 5, 7, 9, 13, 18, 19, 25):
         _, title, year, tmdb, rt = MOVIE[mid]
         remux = mid in (5, 9, 18)
@@ -717,7 +726,9 @@ def write_queue(sd):
     rows = [
         {"instance": "radarr", "downloadId": "4C2E9A71B0D35F68E1A2", "title": "Arrival", "movieId": 8, "queue_id": 329,
          "release": "Arrival.2016.1080p.BluRay.x265-SEV", "category": "needs_you", "force_import": True,
-         "detail": "Sample (the file is 5.4 GB)",
+         # review 8 (6): the download's own size (the hardlink check lists the same file at 6.1 GB), not the 5.4 GB
+         # Upgrades' imported Arrival saved
+         "detail": "Sample (the file is 6.1 GB)",
          "protocol": "torrent", "status": "completed"},
         {"instance": "radarr", "downloadId": "SABnzbd_nzo_k2v9q1", "title": "Prisoners", "movieId": 27, "queue_id": 311,
          "release": "Prisoners.2013.1080p.BluRay.x265.10bit-PixelForge", "category": "needs_you",

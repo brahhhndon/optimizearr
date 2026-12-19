@@ -566,14 +566,19 @@ def _org_who(c):
     return "profiles " + ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _org_who_html(c):
+    """_org_who, escaped, with each name's own " · " held to its words (review 8, 4: on a phone "“1080p ·" ended a
+    line and "Efficient”" began the next, so the dot read as the line's separator again)"""
+    return _e(_org_who(c)).replace(" · ", "&nbsp;·&nbsp;")
+
+
 def _org_cut_row(c, total_cols=5, lib=""):
     """one cutoff line across the ladder: where the arr stops upgrading, for which profiles, and how many files sit
     under it (upgrade candidates) now and with the staged changes"""
-    who = _org_who(c)
     # review 5 (B6): its "today" pill sits right after the score, where the ghost line's "after Apply" one does
     today = " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else ""
     head = (f"<span class=cutl><b>Upgrades stop at {_e(fmt_n(c['arr']))}</b></span>{today}"
-            f"<span class=cutl> · {_e(who)}</span>")
+            f"<span class=cutl> · {_org_who_html(c)}</span>")
     lines = []
     if not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
@@ -600,14 +605,13 @@ def _org_cut_row(c, total_cols=5, lib=""):
 
 def _org_ghost_row(c, total_cols=5, lib=""):
     """a faint line where a cutoff will be once the next Apply sets it (the arr has another number today)"""
-    who = _org_who(c)
     # review 2 (2): drawn like the other cutoff lines (a dashed rule, no pattern behind the words), with an "after
     # Apply" pill as Profiles marks a setting the next Apply changes
     # review 6 (F1-1): the score Apply sets and the profiles it sets it in, for tools/numbers_table.py (Profiles'
     # "Upgrade until score" cell says the same number)
     return (f"<tr class='cutrow ghost'{data_counts(after=c['apply'])} data-profiles='{_e(' | '.join(c['profiles']))}'>"
             f"<td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
-            f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_e(who)}<br>"
+            f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_org_who_html(c)}<br>"
             f"<span class=mut>{_e(arr_word(lib))} has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
 
 

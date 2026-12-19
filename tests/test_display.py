@@ -261,7 +261,7 @@ class Words(unittest.TestCase):
         self.assertIn(".when{white-space:nowrap}", S.CSS.replace("td.lib,th.lib,", ""))
 
     def test_thousands(self):
-        self.assertIn(">+2,700</span>", S.score_pill(2700))
+        self.assertIn(">2,700</span>", S.score_pill(2700))     # review 8 (5): a score has no plus
         self.assertEqual(S._cell(10000), "10,000")
 
     def test_hide_labels_and_snooze_tooltip(self):

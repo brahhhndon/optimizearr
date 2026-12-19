@@ -395,7 +395,7 @@ class SetupPage(unittest.TestCase):
               ["x264 text required", False, ""], ["private trackers", False, ""], ["sweep enabled", False, ""]]
         html = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}})
         row = html.split("Private trackers?", 1)[1].split("</tr>", 1)[0]
-        self.assertIn("Yes: list them", row)
+        self.assertIn("Yes: list private trackers →", row)       # review 8 (11): Queue's words
         self.assertIn("No private trackers", row)
         self.assertNotIn("after step", row)
         sweep = html.split("Turn on the upgrade search", 1)[1].split("</tr>", 1)[0]
