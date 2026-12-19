@@ -9,6 +9,7 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py 8800                     # another port
     python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
     python3 docs/screenshots/make.py --broken                 # the same demo, with things failing (for review shots)
+    python3 docs/screenshots/make.py --empty                  # the same demo, nothing to fix (review shots)
     python3 docs/screenshots/make.py --unraid --big           # a real-sized Unraid install, just applied (review)
     python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
     python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
@@ -3959,7 +3960,8 @@ def many_queue(sd):
     wj(p, q)
 
 
-def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False):
+def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False,
+          empty=False):
     """the demo's Service over made-up files in tmp. unraid, big, state: the --unraid, --big and --state variants
     (state "applied" or "staged"; default "applied" with big, else "staged", the README's). With no flags the demo
     is the README's, unchanged"""
@@ -4052,8 +4054,21 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         if not big:
             raise ValueError("out_of_step needs big (its libraries are the big demo's)")
         make_out_of_step(svc)
+    if empty:
+        make_empty(svc)
     fill_job_logs(svc)
     return svc
+
+
+def make_empty(svc):
+    """`--empty` (review shots): the demo with nothing to fix: To fix and Status's problems list nothing, the queue
+    holds nothing that needs a look. Everything else (libraries, jobs, reports) is the demo's own, so the pages show
+    their all-clear states, not a fresh install"""
+    svc._fix_items_build = lambda: []
+    qp = os.path.join(svc.state_dir, "queue-clean.json")
+    q = T.read_json_quiet(qp) or {}
+    q.update(rows=[], delayed=[], grab_loops=[])
+    wj(qp, q)
 
 
 def fill_job_logs(svc):
@@ -4430,6 +4445,9 @@ def main():
     ap.add_argument("--out-of-step", action="store_true",
                     help="with --big: every Managed library out of step with the plan, two Read only ones down and "
                          "a job stopped by a long exact error (Status, Tasks and To fix with long per-library lists)")
+    ap.add_argument("--empty", action="store_true",
+                    help="nothing to fix: To fix, Status's problems and the queue's flagged downloads empty (for the "
+                         "review shots' all-clear states)")
     ap.add_argument("--many", action="store_true",
                     help="two Bazarrs and two qBittorrents, for reviews of Settings → Integrations' several-servers "
                          "cards and the Queue naming the qBittorrent")
@@ -4441,7 +4459,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
         svc = build(tmp, broken=a.broken, unraid=a.unraid, big=a.big, state=a.state, jellyfin=a.jellyfin,
-                    many=a.many, out_of_step=a.out_of_step)
+                    many=a.many, out_of_step=a.out_of_step, empty=a.empty)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()
