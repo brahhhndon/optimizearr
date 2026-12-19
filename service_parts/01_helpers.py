@@ -1999,6 +1999,7 @@ FIX_AREAS = collections.OrderedDict([
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
     ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
+    ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing found"),
@@ -2021,7 +2022,8 @@ FIX_TABS = collections.OrderedDict([
     ("problems", ("Problems", ("problem", "queue", "drift", "health", "misscored", "mislabeled-remux", "import",
                                "language", "loops",
                                "usenet", "decode", "safety"))),
-    ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "newgroups", "trash", "dict", "search", "lqcand", "plex",
+    ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
+                                     "trash", "dict", "search", "lqcand", "plex",
                                      "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup"))),
     ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
 ])
@@ -2039,7 +2041,8 @@ def tab_counts(counts):
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
 FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
-               "audit": ("misscored", "fileonly"), "queue-clean": ("queue",), "search-report": ("search",),
+               "audit": ("misscored", "fileonly", "unmonitored", "at-quality"), "queue-clean": ("queue",),
+               "search-report": ("search",),
                "scorecard": ("lqcand",), "plex-check": ("plex",), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),

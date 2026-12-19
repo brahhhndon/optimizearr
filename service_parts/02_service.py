@@ -7630,6 +7630,30 @@ class Service:
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None,
                     why=words[1:2] + ([f"File: {str(r.get('file'))[:200]}"] if r.get("file") else []))
 
+    def monitor_review_fix_rows(self, add):
+        """To fix → Unmonitored but upgradable and At your quality and still monitored (1.1.1, plan item A9): the lists
+        the last audit wrote (arrtool monitor-review.json). Each row offers the single Monitor… or Unmonitor… (its
+        confirm page, any library in the config); the section's bar has their bulk forms (FIX_BULK_ACTS)"""
+        try:
+            with open(os.path.join(self.state_dir, arrtool.MONITOR_REVIEW_FILE)) as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            return
+        insts = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+        for n, v in sorted(insts.items()):
+            if not isinstance(v, dict) or v.get("error") or not self._act_ok(n) or \
+                    v.get("app") not in ("radarr", "sonarr"):
+                continue
+            app = arr_words(v["app"])
+            for r in [x for x in v.get("low") or [] if isinstance(x, dict)][:arrtool.MONITOR_REVIEW_ROWS_MAX]:
+                kw = monitor_low_row(n, app, r)
+                if kw:
+                    add("unmonitored", n, kw.pop("ident"), kw.pop("what"), **kw)
+            for r in [x for x in v.get("done") or [] if isinstance(x, dict)][:arrtool.MONITOR_REVIEW_ROWS_MAX]:
+                kw = monitor_done_row(n, app, r)
+                if kw:
+                    add("at-quality", n, kw.pop("ident"), kw.pop("what"), **kw)
+
     def report(self, kind):
         """the last result a report job saved (queue, upgrades, import-check, trash), or None"""
         try:
@@ -10811,6 +10835,7 @@ class Service:
                     cmd=self.cli_line(["repair-quality", "--only", n]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
         self.file_only_fix_rows(add)
+        self.monitor_review_fix_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first

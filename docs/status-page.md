@@ -158,7 +158,7 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 | Every 30 minutes | Queue cleaning, report only | **Queue** |
 | Every 6 hours | Apps check, **Edits in Radarr or Sonarr** | **Apps**, **Status** |
 | Daily 03:30 | **Config check** | **Status** |
-| Daily 04:00 | Library audit | **Mis-scored files** |
+| Daily 04:00 | Library audit | **Mis-scored files**, **To fix** |
 | Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
 | Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
 
@@ -407,9 +407,11 @@ find anything.
     over theirs and change nothing).
   - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
     **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
-    Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every command on a confirm
-    page first, then sends each one as its row's own button would, with a cap a press (10 searches or unmonitors, 20
-    rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked the list: search these 3 titles*;
+    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every
+    command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
+    searches or unmonitors, 25 monitors, 20 rescans or Plex refreshes, 40 skips). Monitor the ticked…'s confirm is
+    red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
+    may download. Its button needs the tick box *I checked the list: search these 3 titles*;
     without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
@@ -505,6 +507,20 @@ find anything.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+- **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
+  audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
+  unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
+  Allowed on. Each row says the score now and the until score, the release group and how the title was grabbed (by
+  hand with Interactive Search, or automatically, from the arr's history), and offers **Monitor…** (for a series that
+  is off, **Monitor the series…**, which also turns on its other seasons whose own flag is on; the row names them).
+  Left out as settled on purpose: Keep profiles, titles in your Keep or Efficient lists, and titles whose files are
+  mostly one compact group (Edge2020, NeoNoir, MeGusta and their ranks) that were picked by hand. The second lists
+  monitored titles whose every file scores at least the until score and meets the profile's quality cutoff, so
+  neither the arr nor the upgrade search would replace them: a movie, a complete season (every episode has a file;
+  never the last season of a running series or a season with an episode still to air), or a whole series once it has
+  ended and every season is done. Each offers **Unmonitor…**. Specials are left out of both, and each library lists
+  at most 300 rows a list. The section bars have **Monitor the ticked…** (a red confirm, at most 25 a press: each
+  title may download a new copy) and **Unmonitor the ticked…** (10 a press).
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
   **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
@@ -1663,7 +1679,8 @@ Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good**
 own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles
 for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…**, **Skip the
 ticked for 30 days…**: a blue confirm listing each command, its button behind the tick box *I checked the list*, 10 to
-40 a press, the undo of each row's own button), and **Rename selected…** on Mis-scored files. **Select all on this
+40 a press, the undo of each row's own button; and **Monitor the ticked…**, the same with a red confirm, 25 a press,
+undo Unmonitor the ticked…), and **Rename selected…** on Mis-scored files. **Select all on this
 page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); it works with script off,
 and with script on the ticks happen in place.

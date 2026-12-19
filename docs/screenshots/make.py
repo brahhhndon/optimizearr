@@ -430,6 +430,32 @@ def write_mismatches(sd):
                          "reencode": []}}})
 
 
+def write_monitor_review(sd):
+    """the audit's monitor review (1.1.1): To fix → Unmonitored but upgradable and At your quality and still
+    monitored, in the shape arrtool's monitor_review writes"""
+    def low(item, title, year, score, group, tier, hand, auto, season=None, **kw):
+        return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
+                     "until": 5600, "score": score, "files": kw.pop("files", 1), "group": group, "tier": tier,
+                     "share": 1.0, "hand": hand, "auto": auto, "unknown": 0}, **kw)
+
+    def done(item, title, year, season=None, **kw):
+        return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
+                     "until": 5600, "score": 5600, "files": kw.pop("files", 1), "quality": "Bluray-1080p",
+                     "cutoff_quality": "Bluray-1080p"}, **kw)
+    wj(os.path.join(sd, T.MONITOR_REVIEW_FILE), {"at": at(0, 10), "instances": {
+        "radarr": {"app": "radarr", "protected": False, "gap": 500, "low_count": 2, "done_count": 1,
+                   "low": [low(22, "Zodiac", 2007, 650, "MeGusta", "megusta", 0, 1),
+                           low(17, "Drive", 2011, 3700, "QxR", "qxr", 2, 0)],
+                   "done": [done(8, "Arrival", 2016)], "left_out": {"low_handpicked_compact": 1},
+                   "history_capped": False},
+        "sonarr": {"app": "sonarr", "protected": False, "gap": 500, "low_count": 1, "done_count": 2,
+                   "low": [low(106, "Chernobyl", 2019, 3700, "QxR", "qxr", 0, 0, season=1, files=5,
+                               series_on=False, season_on=True, also_on=[])],
+                   "done": [done(101, "Breaking Bad", 2008, whole=True, seasons=5, files=62),
+                            done(104, "The Bear", 2022, season=1, files=8, status="continuing")],
+                   "left_out": {}, "history_capped": False}}})
+
+
 def write_import_check(sd):
     wj(os.path.join(sd, "import-check.json"), {"at": at(0, 3), "days": 2, "instances": {
         "radarr": {"checked": 14, "no_mediainfo": 0, "rows": [
@@ -4131,6 +4157,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_audit(sd)
     write_audit_snapshot(sd, ALL_FILES)
     write_mismatches(sd)
+    write_monitor_review(sd)
     write_import_check(sd)
     write_hdr(sd)
     write_groups(sd)

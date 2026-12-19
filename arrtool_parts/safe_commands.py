@@ -72,8 +72,10 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # The page's bulk forms of these one-title commands (To fix → a section's bar → "Search the ticked…" and its kin,
 # POST /fix/bulk-act, 1.0.9). Each title is still the single command above, sent once per title with its own checks and
 # journal line; --bulk=N says how many commands the press sends, and a press past the command's cap is refused here as
-# well as in the service. Never a delete, a move, a removal or a monitor turned on.
+# well as in the service. Never a delete, a move or a removal. Monitor (1.1.1, approved by the owner 2026-12-19) only
+# as To fix's capped "Monitor the ticked…" behind its red confirm: monitoring turns the arr's own searching on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "monitor": 25,
                 "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
 # --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
