@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stoppedWords } from "../../../ui/js/lib/live-log.mjs";
-import { pageHref } from "../../../ui/js/lib/live-nav.mjs";
+import { pageHref, runPillAt } from "../../../ui/js/lib/live-nav.mjs";
 import { HttpError, LOGIN_WORDS } from "../../../ui/js/lib/net.mjs";
 import { countWords } from "../../../ui/js/lib/quick-bulk.mjs";
 
@@ -32,4 +32,14 @@ test("the sidebar's links stay the page's own paths, under the url base", () => 
   } finally {
     delete g.document;
   }
+});
+
+test("the running pill goes before the held pill, as the server writes them (runpill, heldpill, div.hl)", () => {
+  const hl = { id: "hl" };
+  const held = { id: "held" };
+  /** @param {Record<string, object>} nodes */
+  const head = (nodes) => /** @type {any} */ ({ querySelector: (/** @type {string} */ s) => nodes[s] ?? null });
+  assert.equal(runPillAt(head({ ":scope > div.hl": hl, ":scope > .heldpill": held })), held);
+  assert.equal(runPillAt(head({ ":scope > div.hl": hl })), hl);
+  assert.equal(runPillAt(head({})), null);
 });

@@ -102,8 +102,11 @@ class WriteGatesComplete(unittest.TestCase):
         # sweep.skip_file_only (1.0.10) is no writer: it only makes the upgrade search skip titles (the Schedule's tick)
         # service.fetch_metadata_gate and service.confirm_dialog (1.1.0) are page security settings, not writer switches:
         # rule 8 names them so an agent never loosens or sets them
+        # the upgrade search's fix lanes (sweep.lanes.<lane>, searches a day) are writers like sweep.repair_quality, with
+        # their own checks: a number, not a switch, so the Schedule's danger confirm (sweep_lanes_turning_on) and Roll
+        # back's (writers_turned_on) read them apart from WRITER_SWITCH_KEYS, and an import never proposes one
         own_checks = {"sweep.repair_quality", "sweep.skip_file_only", "service.fetch_metadata_gate",
-                      "service.confirm_dialog"}
+                      "service.confirm_dialog", "sweep.lanes.language", "sweep.lanes.hdr", "sweep.lanes.badfile"}
         for n in sorted(named):
             if "." not in n or n.startswith("service.jobs.") or n in own_checks:
                 continue
@@ -112,6 +115,10 @@ class WriteGatesComplete(unittest.TestCase):
             else:
                 self.assertIn(n, keys, f"AGENTS.md rule 8 names {n}, but WRITER_SWITCH_KEYS doesn't list it")
         self.assertEqual(set(S.ROLLBACK_SWITCH_WORDS), set(S.WRITER_SWITCH_KEYS))
+        # each fix lane rule 8 names is one the page knows, and each has its danger confirm's words
+        for L in S.SWEEP_FIX_LANES:
+            self.assertIn(f"sweep.lanes.{L}", named)
+            self.assertIn(f"sweep.lanes.{L}", S.SCHEDULE_WRITER_DOES)
 
 
 if __name__ == "__main__":

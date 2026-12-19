@@ -1994,8 +1994,12 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
     # scores yet: its titles move now, not on the plan after (which would then not be empty)
     want_scored = set((model.inst(name) or {}).get("score_profiles") or [])
 
+    gone = set(R.get("delete_profiles") or ())
+
+    # as plan_instance's scored_profiles: never a profile the plan deletes
     def scored(p):
-        return bool(p) and (any(fi["score"] for fi in p["formatItems"]) or scored_by_name(p["name"], want_scored))
+        return bool(p) and p["name"] not in gone and (any(fi["score"] for fi in p["formatItems"])
+                                                      or scored_by_name(p["name"], want_scored))
     if app == "sonarr":
         want, unresolved = resolve_overlay(model, name, items)
         # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title, or no overlay

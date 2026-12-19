@@ -201,6 +201,16 @@ function drawNav(p) {
   });
 }
 
+/**
+ * Where the running pill (and its bar) go in the header: before the held pill when it shows, else before div.hl, so
+ * the order is the server's (nav_fill): runbar, runpill, heldpill, div.hl (the CSS a.runpill+a.heldpill needs it).
+ * @param {ParentNode} head
+ * @returns {Element | null}
+ */
+export function runPillAt(head) {
+  return head.querySelector(":scope > .heldpill") ?? head.querySelector(":scope > div.hl");
+}
+
 /** @param {Pulse} p */
 function drawRunning(p) {
   once("running", p.running, () => {
@@ -215,7 +225,7 @@ function drawRunning(p) {
     if (!r) {
       return;
     }
-    const at = head.querySelector(":scope > div.hl");
+    const at = runPillAt(head);
     if (r.bar) {
       const bar = el("span", "runbar");
       bar.setAttribute("aria-hidden", "true");

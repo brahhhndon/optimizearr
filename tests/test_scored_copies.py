@@ -94,6 +94,16 @@ class PlanScoresCopies(RV.Base):
         ops, _ = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(self.sonarr, "sonarr"))
         self.assertNotIn(EFF, [u["name"] for u in ops["profile_update"]])
 
+    def test_deleted_copy_is_never_a_move_source(self):
+        # a copy of a named base is scored by name, but one in delete_profiles is never a move's source (as
+        # scored_profiles leaves it out): Silo stays where it is, not moved out of a profile the plan deletes
+        self.model.c["instances"]["sonarr"]["score_profiles"] = ["1080p"]
+        ops, _ = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(self.sonarr, "sonarr"))
+        self.assertIn(EFF, [m["from"] for m in ops["moves"]])        # the control: Silo leaves Efficient
+        self.model.c["instances"]["sonarr"]["delete_profiles"] = [EFF]
+        ops, _ = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(self.sonarr, "sonarr"))
+        self.assertNotIn(EFF, [m["from"] for m in ops["moves"]], ops["moves"])
+
 
 class PageAgrees(unittest.TestCase):
     def lb(self, sp):
@@ -117,6 +127,22 @@ class PageAgrees(unittest.TestCase):
         self.assertNotIn(warn, self.cell(["1080p"], True))       # the plan scores the copy with its ticked base
         self.assertNotIn(warn, self.cell(["1080p"], False))
         self.assertIn(warn, self.cell([], True))                  # base scored, not ticked: the copy is left out
+
+    def test_settings_warning_narrowed(self):
+        warn = "has no format scores yet and isn't ticked"
+
+        def cell(base_scored, copy_scored):
+            live = [{"name": "1080p", "scored": 40 if base_scored else 0}, {"name": EFF, "scored": 12 if copy_scored else 0}]
+            return S.libraries_profiles_cell("sonarr", {"score_profiles": [], "mode": "tiered",
+                                                        "variants": ["Efficient"]}, live)
+        # the base neither ticked nor scored, the copy carries scores of its own: the plan scores it, no warning
+        self.assertNotIn(warn, cell(False, True))
+        # neither carries scores and nothing is ticked: nothing in the library is scored, no warning on the copy
+        self.assertNotIn(warn, cell(False, False))
+        # the base carries scores but isn't ticked, the copy has none: the copy is left out, the warning says so
+        self.assertIn(warn, cell(True, False))
+        # the copy carries scores of its own: scored whatever its base, no warning
+        self.assertNotIn(warn, cell(True, True))
 
 
 if __name__ == "__main__":

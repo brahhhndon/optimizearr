@@ -12,7 +12,7 @@ header.top a.pill.heldpill+.hl{margin-left:4px}
 @media (min-width:1024px){header.top a.pill.heldpill{display:none}}
 @media (max-width:760px){header.top a.pill.heldpill{order:2;min-height:40px;margin:0;padding:0 10px;font-size:13px}
 header.top a.pill.heldpill .hpw{display:none}}
-/** 7: an amber row among Broken now (queue cleaning's safety stop, a restored library): the amber bar and head, the
+/** 7: an amber row on Status (queue cleaning's safety stop, a restored library; it leads the Problems): the amber bar and head, the
     text as a red row's */
 ol.todo>li.warn{border-left-color:var(--warn);color:var(--text)}
 ol.todo>li.warn .tdw>b:first-child{color:var(--warn)}
