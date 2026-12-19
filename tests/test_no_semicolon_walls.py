@@ -103,7 +103,6 @@ ALLOWED = {
     "settings_change_plain": (2, JOURNAL),
     "storage_folders_mutation": (1, JOURNAL),
     "summary_of": (1, PARSE + " (a job's summary line, said again in words)"),
-    "tool_sets_cell": (1, CELL),
     "variant_notes": (1, CELL),
     "verify_reason": (1, ALERT + " (verify_list_html and verify_lines split it on the page)"),
     "why_words_html": (1, HOVER),

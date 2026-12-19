@@ -1553,6 +1553,31 @@ def _same_cause(fails):
 _CAUSE_LIB_RX = re.compile(r"^([A-Za-z0-9][\w.-]{0,40}):\s")
 
 
+def _same_app_fails(problems, used=()):
+    """review 6 (F1-13): the open "job failed" problems not said yet that one app's refused key or one app down
+    explains (problem_words' kind, one of ERROR_WORDS, and head the same: "Plex refused its key"), two or more of them ->
+    [(the key whose row leads: a check that Run now re-runs first, [the other keys])]. Status → Broken now and To
+    fix's Broken now group the same ones, so their counts agree"""
+    by = {}
+    for p in problems:
+        k = str(p.get("key") or "")
+        # a problem with an area of its own is never grouped (To fix says it in that area when it has rows)
+        if not k.startswith("job failed: ") or k in used or PROBLEM_AREA.get(k):
+            continue
+        msg = p.get("msg") or ""
+        if looks_like_bug(msg):
+            continue
+        ew = problem_words(k, msg)
+        if ew.kind in ERROR_WORDS:            # one app's own failure: its key, its address, its login, its time
+            by.setdefault((ew.kind, ew.head), []).append(k)
+    out = []
+    for _kh, ks in sorted(by.items()):
+        if len(ks) > 1:
+            ks = sorted(ks, key=lambda k: (problem_job(k) is None, k))
+            out.append((ks[0], ks[1:]))
+    return out
+
+
 def _same_cause_html(cause, names):
     """one card for jobs that failed the same way: "radarr isn't answering · 10 jobs failed", the error's plain words
     and fix line (its address and key, built from names, never from the error), the exact error, the jobs by name"""
@@ -1725,6 +1750,21 @@ def status_lists(st):
         used.update(f"job failed: {n}" for n in names)
         used.update(f"job:{n}" for n in names)
         broken.append(row("bad", _same_cause_html(cause, names), _same_cause_btn(cause)))
+    # review 6 (F1-13): jobs that failed on one app's refused key or one app down (Plex's key: its check and Leaving
+    # Soon's sync) are one row, as an arr that is down is: its check's row leads, the others under it, never two reds
+    for lead_k, others in _same_app_fails(problems, used):
+        p = next(x for x in problems if x["key"] == lead_k)
+        for k in [lead_k] + others:
+            used.add(k)
+            used.add(f"job:{k[len('job failed: '):]}")
+        body, btns = problem_html(lead_k, p.get("msg") or "")
+        labels = [job_label(k[len("job failed: "):])[0] for k in others]
+        broken.append(row("bad", f"<b>{_e(alert_fix(lead_k)[0])}</b> <span class=mut>since "
+                          f"{when_text(p.get('since'))}</span>: {body}"
+                          f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(labels)}</span>"
+                          "<span class='fixline mut'>" + ("It runs again at its" if len(labels) == 1 else
+                                                          "They run again at their")
+                          + " next time once this is fixed.</span>", btns))
     for p in problems:
         k = p["key"]
         if k in used or (PROBLEM_AREA.get(k) and _int(tf.get(PROBLEM_AREA[k]))):
@@ -1846,13 +1886,16 @@ def todo_row_widths(rows):
     return [r.replace("<li class='dec prob'>", f"<li class='dec prob {cls}'>", 1) for r in rows] if cls else list(rows)
 
 
-# Status' Problems, most important first: downloads stuck, files that won't play, loops, then the rest
+# Status' Problems and To fix's Problems tab, most important first: downloads stuck, files that won't play, loops,
+# then the rest
 PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
                  "language", "mislabeled-remux")
 PROBLEM_ONE_CHECK_MIN = 10
 
 
 def problem_rank(a):
+    """the place of a Problems area in PROBLEM_ORDER. Review 6 (F1-10): Status' tiles and To fix's Problems tab (its
+    sections, chips and headline) both follow it, so the two pages list one problem list one way"""
     return PROBLEM_ORDER.index(a) if a in PROBLEM_ORDER else len(PROBLEM_ORDER)
 
 
@@ -2860,7 +2903,8 @@ def guard_brief(g):
 
 
 def render_safety(guards, sw):
-    """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 need Unraid") with the
+    """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
+    run them") with the
     table folded under it; otherwise the table, open. Each row says when that check makes the upgrade search wait;
     a check with no path set says "not set up", never "says wait" or a config key"""
     guards = guards or []
@@ -2927,7 +2971,10 @@ def render_safety(guards, sw):
                            + (f" ({guard_brief(g)})" if g.get("detail") else "") for g in used)
         na = len(guards) - len(used)
         # the checks that can't run here are gray: they say nothing is fine, only that they don't run
-        rest = (f" <span class=mut>· {na} need Unraid</span>" if static else f" <span class=mut>· {na} not used here"
+        # review 6 (F1-15): on a static connection they don't run, said as Settings → General says it, never "need"
+        off_ = [str(g.get("guard") or "") for g in guards if g.get("state") == "n/a"]
+        rest = (f" <span class=mut>· {na} not running ({_e(', '.join(x for x in off_ if x))}): a static "
+                "connection can't run them</span>" if static else f" <span class=mut>· {na} not used here"
                 "</span>") if na else ""
         return (f"<section id=safety><details><summary><b>Safety checks:</b> <span class=ok>{_e(brief)}</span>{rest}"
                 f"</summary>{table}{note}</details></section>")

@@ -232,8 +232,10 @@ class BrokenDemoMediaAndLeavingSoon(unittest.TestCase):
 
     def test_status_lists_both(self):
         _, h = get(self.broken.port, "/")
-        self.assertIn("Leaving Soon sync failed", h)
+        # review 6 (F1-13): one row, Plex's check leading, the sync under it (one key failure is one red row)
         self.assertIn("Plex check failed", h)
+        self.assertIn("Failed because of it too: <span class=chip>Leaving Soon sync</span>", h)
+        self.assertNotIn("<b>Leaving Soon sync failed</b>", h)
         for n in ("plex-check", "leaving-soon"):
             self.assertIn(f"job failed: {n}", self.broken.svc.problems)
         svc, _ = self.plain_page("/")

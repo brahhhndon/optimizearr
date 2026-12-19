@@ -6,6 +6,7 @@ and on the functions behind it."""
 import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
@@ -99,8 +100,8 @@ class PhoneFixCount(unittest.TestCase):
 
     def test_broken_demo(self):
         h = page("/", True)
-        self.assertIn("<a class='mfix bad' href='/fix' title='11 broken now, 11 more problems'><span aria-hidden=true>"
-                      "11</span>", h)
+        self.assertIn("<a class='mfix bad' href='/fix' title='10 broken now, 11 more problems'><span aria-hidden=true>"
+                      "10</span>", h)
 
 
 class BrokenNowWhole(unittest.TestCase):
@@ -108,9 +109,13 @@ class BrokenNowWhole(unittest.TestCase):
 
     def test_broken_demo(self):
         t = text(page("/fix", True))
-        self.assertIn("Broken now (11)", t)
+        # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it): 10 rows, all shown
+        self.assertIn("Broken now (10)", t)
         self.assertIn("Config check failed", t)
-        self.assertNotIn("Showing 10 of 11", t)
+        self.assertNotIn("Showing 10 of", t)
+        # more than FIX_PREVIEW rows are never cut: Broken now takes the whole page's cap
+        with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
+            self.assertIn('cap = FIX_PAGE if area or a == "problem" else FIX_PREVIEW', fh.read())
 
 
 class JobCounts(unittest.TestCase):
@@ -190,6 +195,104 @@ class ProfilesAgree(unittest.TestCase):
         cols = re.findall(r"<th[^>]*>(Standard|Efficient|Lossless|Keep) ", page("/tiers"))
         self.assertEqual(cols, ["Standard", "Efficient", "Lossless", "Keep"])
         self.assertNotIn("in all 2 profiles", text(page("/wizard?map=1")))
+
+
+class OneRowPerCause(unittest.TestCase):
+    """13: one Plex key failure is one row on Status and on To fix, with its check's retry"""
+
+    def test_status(self):
+        t = text(page("/", True))
+        self.assertIn("Plex check failed since 8 h ago : Plex refused its key.", t)
+        self.assertIn("Failed because of it too: Leaving Soon sync It runs again at its next time once this is fixed. "
+                      "Check Plex again", t)
+        self.assertNotIn("Leaving Soon sync failed since", t)
+
+    def test_fix(self):
+        t = text(page("/fix", True))
+        self.assertIn("Plex refused its key. Or a proxy in front of it wants its own login. Leaving Soon sync failed "
+                      "because of it too. The exact error: Plex could not be read", t)
+        self.assertNotIn("Leaving Soon sync failed Plex refused", t)
+
+    def test_unit(self):
+        probs = [{"key": "job failed: leaving-soon", "msg": "leaving-soon exited with code 1: LEAVING SOON: stopped, "
+                  "nothing changed: GET /library/sections: HTTP 401 Unauthorized"},
+                 {"key": "job failed: plex-check", "msg": "plex-check exited with code 2: STOP: Plex could not be "
+                  "read: GET /library/sections: HTTP 401 Unauthorized"},
+                 {"key": "job failed: scorecard", "msg": "scorecard exited with code 1: KeyError: 'indexerId'"}]
+        self.assertEqual(S._same_app_fails(probs), [("job failed: plex-check", ["job failed: leaving-soon"])])
+        self.assertEqual(S._same_app_fails(probs[:1] + probs[2:]), [])
+
+
+class OrderAndWords(unittest.TestCase):
+    """10, 11, 12, 14, 15, 16"""
+
+    def test_problem_order(self):
+        # 10: Status' problem tiles in To fix's order
+        h = page("/")
+        names = re.findall(r"<a href='/fix\?area=([a-z-]+)'>[^<]*</a> <b class=tn>", h)
+        self.assertEqual(names, sorted(names, key=S.problem_rank))
+        self.assertEqual(names, ["queue", "loops", "misscored", "import", "language"])
+        # and To fix's Problems chips and sections in that order too
+        f = page("/fix")
+        chips = re.findall(r"at=([a-z-]+)#[a-z-]+'>[^<]*<b class=c>", f)
+        self.assertEqual(chips, names)
+        self.assertEqual([a for a in re.findall(r"<section class=fold id='([a-z-]+)'>", f) if a in names], names)
+
+    def test_suggestions_headline(self):
+        lead = text(S.fix_tab_lead("suggestions", {"hdr": 5, "newgroups": 1, "search": 1, "lqcand": 1},
+                                   S.FIX_TABS["suggestions"][1]))
+        self.assertIn("8 suggestions , none of them urgent: new release groups to place (1), 4K HDR (5), searched "
+                      "again and again, nothing found (1) and 1 more.", lead)
+
+    def test_organize_arrows(self):
+        self.assertIn("No score on this ladder changes, so no row shows an arrow. A moved group's files count on its "
+                      "new rank once you apply it.", text(page("/tiers/organize")))
+        self.assertIn("Below, each staged move shows as its old score → its new score.",
+                      text(page("/tiers/organize?lib=sonarr")))
+
+    def test_empty_fix_says_when(self):
+        with big_demo(state=None, unraid=False, big=False, empty=True) as d:
+            h = get(d.port, "/fix")[1]
+        self.assertRegex(h, r"<b class=ach>No problems right now\.</b><p><span class=ln>Last checked <time "
+                            r"title='[^']+'>[^<]+</time>\.</span>")
+
+    def test_empty_fix_with_stale_checks(self):
+        old = S.JOB_INFO_FN
+        try:
+            S.JOB_INFO_FN = lambda n: {"last": "2026-12-19T01:00:00", "ood": n == "import-check",
+                                       "enabled": True}
+            when_, stale = S.fix_checked_state()
+        finally:
+            S.JOB_INFO_FN = old
+        self.assertTrue(when_.startswith("Last checked "))
+        self.assertEqual(stale, [S.job_label("import-check")[0]])
+
+    def test_upgrade_counts_named(self):
+        # 14: each count by what it counts
+        self.assertIn("below this score cutoff now", text(page("/tiers/organize")))
+        self.assertNotIn("upgrade candidate", page("/tiers/organize"))
+        self.assertIn("Below your quality: files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr). "
+                      "Organize counts something else: files below a score cutoff.", text(page("/trends")))
+        self.assertIn("titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking "
+                      "for an upgrade to them. Organize counts something else: files below a score cutoff.",
+                      text(page("/help")))
+        self.assertNotIn("quality (and score) the profile wants", page("/help"))
+
+    def test_static_guards_not_running(self):
+        # 15
+        self.assertIn("Queue OK (8 of 25) · 3 not running (cache, mover, parity): a static connection can't run "
+                      "them", text(page("/search")))
+
+    def test_upgrades_column(self):
+        # 16: the column counts imports that scored lower (Edge of Tomorrow's one), not titles
+        h = page("/upgrades")
+        self.assertIn("class=num>scored lower</th>", h)
+        self.assertNotIn("class=num>replaced with worse</th>", h)
+
+    def test_no_double_brackets(self):
+        # the words fixer's pattern: no area name holds brackets, so "(2)" is a heading's only one
+        self.assertEqual([n for n in S.FIX_AREAS.values() if "(" in n], [])
+        self.assertIn("Files that look broken · import check (2)", text(page("/fix")))
 
 
 if __name__ == "__main__":

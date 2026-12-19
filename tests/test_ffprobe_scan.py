@@ -189,7 +189,7 @@ class ToFix(SC.Page):
         code, body, _ = self.req("GET", "/fix?area=decode", self.html())
         page = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Files that won&#x27;t play (integrity scan)", page)
+        self.assertIn("Files that won&#x27;t play · integrity scan", page)
         self.assertNotIn("not found <b>", page)                          # escaped
 
 

@@ -1904,7 +1904,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        f"{_e(UPGRADE_LOOP_HEAD)} ↑</a></p>")
         # A25: a closed fold says its library's key figures in its heading (imports · upgrades · downgrades)
         figs = (f" <span class=mut>{count_words(r.get('imports'), 'import')} · {count_words(ups, 'upgrade')}"
-                + (f" · <span class=bad>{_int(c.get('down')):,} replaced with worse</span>" if _int(c.get("down"))
+                # review 6 (F1-16): imports that scored lower, counted as imports are (a title going back and
+                # forth has one too), never named as a count of titles "replaced with worse"
+                + (f" · <span class=bad>{_int(c.get('down')):,} scored lower</span>" if _int(c.get("down"))
                    else "") + "</span>")
         lib_secs.append((-_int(c.get("down")), -_int(r.get("imports")), len(lib_secs),
                          fold_section(upgrade_lib_anchor(n), _e(n) + figs, "".join(sec), open_=len(insts) == 1)))
@@ -2019,7 +2021,9 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None):
             + f"<span class=ln>{nxt}</span> "
             f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
-             "<th class=num>replaced with worse</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
+             # review 6 (F1-16): imports that scored lower than the file they replaced (events, as imports and
+             # upgrades are); the titles to look at are their own section, Replaced with worse, or back and forth
+             "<th class=num>scored lower</th><th class=num>saved</th></tr>" + "".join(rows) + "</table>"
              "<p class='mut uphone'><a href='#per-library'>Per library ↓</a></p>"
              if len(rows) > 1 else "")
     return lead + table

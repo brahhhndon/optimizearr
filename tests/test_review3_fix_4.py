@@ -77,7 +77,9 @@ class D5D6Words(Base):
         self.assertIn("Last night", S.TOOLBAR_LINK_HINTS)
 
     def test_trends_says_below_your_quality(self):
-        self.assertIn("Radarr and Sonarr call this Cutoff unmet", S.CUTOFF_UNMET_LINE)
+        # review 6 (F1-14): the quality cutoff by name, and Organize's score-cutoff count said apart
+        self.assertIn("files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr)", S.CUTOFF_UNMET_LINE)
+        self.assertIn("Organize counts something else: files below a score cutoff.", S.CUTOFF_UNMET_LINE)
 
     def test_job_label_and_help_words(self):
         self.assertEqual(S.job_label("arr-settings")[0], "Radarr and Sonarr settings snapshot")

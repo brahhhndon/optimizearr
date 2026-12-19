@@ -10576,6 +10576,14 @@ class Service:
                 link=f"/settings?tab=libraries#lib-{lib}" if _LIB_ANCHOR_RX.match(lib) else "/apps",
                 go="Its settings" if _LIB_ANCHOR_RX.match(lib) else "Apps")
             items[-1]["run"] = "fleet"
+        # review 6 (F1-13): jobs one app's key or address made fail are one row, as on Status (_same_app_fails)
+        also_of = {}
+        for lead_k, others in _same_app_fails([dict(p, key=k) for k, p in sorted(probs_now.items())
+                                               if k not in tied_ and isinstance(p, dict) and not (
+                                                   k.startswith("job failed: ") and job_found_something(
+                                                       k[len("job failed: "):], jobs_now.get(k[len("job failed: "):])))]):
+            tied_.update(others)
+            also_of[lead_k] = [job_label(k[len("job failed: "):])[0] for k in others]
         for k, p in sorted(probs_now.items()):
             jn = k[len("job failed: "):] if k.startswith("job failed: ") else None
             if jn and job_found_something(jn, jobs_now.get(jn)):
@@ -10615,8 +10623,11 @@ class Service:
                 lead_, lines_ = "", [(None, x) for x in verify_lines(ew.said)]
             if k == "apply from the page failed" and lines_:
                 detail_ = ""                # the raw "- a; - b" line says the same as the lines
+            also_ = also_of.get(k) or []
             add("problem", None, k, sentence(words),
-                ew.said + (f" The exact error: {detail_}" if detail_ else ""),
+                ew.said + (f" {' and '.join([', '.join(also_[:-1]), also_[-1]]) if len(also_) > 1 else also_[0]} "
+                           f"failed because of it too." if also_ else "")
+                + (f" The exact error: {detail_}" if detail_ else ""),
                 what_do + (f", then press {RUN_AGAIN_WORDS.get(job, 'Run again')}" if job else "") + ".",
                 link=href or "/", go=label or None, stage=stage,
                 lines=[lead_] * bool(lead_) + [f"{n}: {w}" if n else w for n, w in lines_] if lines_ else None)

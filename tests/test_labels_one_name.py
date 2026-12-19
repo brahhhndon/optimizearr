@@ -35,7 +35,7 @@ class Labels(unittest.TestCase):
     def test_one_delete_label_and_area_names(self):
         self.assertNotIn("Delete file and search…", SRC)
         self.assertNotIn('label="Replace corrupt file…"', SRC)
-        self.assertEqual(S.FIX_AREAS["decode"], "Files that won't play (integrity scan)")
+        self.assertEqual(S.FIX_AREAS["decode"], "Files that won't play · integrity scan")
         self.assertEqual(S.FIX_AREAS["problem"], "Broken now")    # the name Status uses (round 26, D6)
         self.assertEqual(S.FIX_TABS["storage"][0], "Storage ideas")
 

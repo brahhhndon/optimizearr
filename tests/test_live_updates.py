@@ -156,7 +156,8 @@ class PulseView(unittest.TestCase):
                 self.assertIn(S.nav_badge_html(spec), nav, g)
         self.assertEqual(S.nav_badge_spec("/fix", 11, self.BADGES), {"split": [4, 7], "w": "4 broken now, 7 more problems"})
         self.assertEqual(S.nav_badge_spec("/setup", 11, self.BADGES), {"ring": [3, 9]})
-        self.assertEqual(S.menu_fix_spec(11, self.BADGES), {"n": 11, "c": "bad", "w": "4 broken now, 7 more problems"})
+        # review 6 (F1-3): the phone's count is the red broken-now number alone, its words still both
+        self.assertEqual(S.menu_fix_spec(11, self.BADGES), {"n": 4, "c": "bad", "w": "4 broken now, 7 more problems"})
         self.assertIsNone(S.menu_fix_spec(0, {}))
         rows = S.nav_foot_rows(self.BADGES["foot"])
         self.assertEqual([r["h"] for r in rows], ["/search#sweep", "/settings?tab=general#report-only"])

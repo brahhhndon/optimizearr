@@ -568,8 +568,8 @@ def _org_cut_row(c, total_cols=5):
         lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
     if c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
-        w = (f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below it now (upgrade "
-             f"{'candidate' if b == 1 else 'candidates'})")
+        # review 6 (F1-14): what it counts, by name: the score cutoff, not Trends' quality cutoff (Cutoff unmet)
+        w = f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below this score cutoff now"
         if a is not None and a != b:
             lines.append(w + ".")
             w = f"With the staged changes applied: {fmt_n(a)}"
@@ -611,7 +611,7 @@ def _org_cut_html(c):
     return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
 
 
-def organize_staged_html(lib, n, here):
+def organize_staged_html(lib, n, here, arrows=True):
     """Organize's staged note (review 4, A1): how many changes are staged in all, and which of them change this
     ladder, so "2 changes staged" never sits over a list of one. n: every staged change; here: the ones for this
     library or every library that move a rank or a score (describe_edit's words)"""
@@ -627,8 +627,12 @@ def organize_staged_html(lib, n, here):
                      f"<p>The other {n - k} are for other libraries or other settings.</p>")
     else:
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
-    if k:
+    if k and arrows:
         lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
+    elif k:
+        # review 6 (F1-11): a group joining a rank changes no score, so no row has an arrow: said, never promised
+        lines.append("<p>No score on this ladder changes, so no row shows an arrow. A moved group's files count on "
+                     "its new rank once you apply it.</p>")
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
             + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
 
@@ -653,7 +657,7 @@ def render_organizer(v, note="", err=""):
         [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this tool's ranks, your legacy labels and your own ranks, "
               "each placed by its score."),
          "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
-         "replaced. A file below it is an upgrade candidate.",
+         "replaced. A file below it can still be replaced by a release that scores more.",
          Html("Move your own rows with Up, Down or Place. Each press is staged on <a href='/changes'>Changes</a>. "
               "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
@@ -665,7 +669,10 @@ def render_organizer(v, note="", err=""):
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     if v.get("staged"):
-        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or []))
+        rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
+        arrows = any(r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r.get("score"))
+                     or (r.get("files_after") is not None and r["files_after"] != r.get("files")) for r in rows_)
+        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows))
     if not v.get("files_total"):
         out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},

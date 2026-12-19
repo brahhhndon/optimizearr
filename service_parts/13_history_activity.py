@@ -577,8 +577,8 @@ def codec_bar(codec):
 
 
 # what "cutoff unmet" means, said once under Trends' table (round 2)
-CUTOFF_UNMET_LINE = ("<p class=mut>Below your quality: files still under the quality you want, so they can still be upgraded. "
-                     "Radarr and Sonarr call this Cutoff unmet.</p>")
+CUTOFF_UNMET_LINE = ("<p class=mut>Below your quality: files still below the quality cutoff (Cutoff unmet in "
+                     "Radarr and Sonarr). Organize counts something else: files below a score cutoff.</p>")
 
 
 def burn_text(b):

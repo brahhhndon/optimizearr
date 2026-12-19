@@ -430,7 +430,7 @@ find anything.
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
   (New release groups, Settings changed in Radarr/Sonarr, Differences from TRaSH and Dictionarry), the rest by size, and
   its summary names the biggest lists. A note row (nothing to do yet) has no tick box; its Hide is under More.
-- **Files that look broken (import check)** and **Files that won't play (integrity scan)** carry
+- **Files that look broken · import check** and **Files that won't play · integrity scan** carry
   **Replace file…**: it deletes the one file through the arr (into its Recycle Bin when it has one), then searches
   for the title again; undo is the Recycle Bin, and the search can't be taken back. With
   `integrity_scan.replace_corrupt: true` (off by default) an integrity-scan row uses a single danger confirm instead,

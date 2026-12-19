@@ -237,7 +237,7 @@ class ProfilesPage(unittest.TestCase):
         self.assertNotIn("<th>Managed</th>", h)
         self.assertIn("scores, upgrades and language <span class=nw>on Apply</span>", h)
         # the Keep copy: its language is Any already (H8: said as such, not as a change)
-        self.assertIn("scores <span class=nw>on Apply</span> (language already Any; upgrades stay off)", h)
+        self.assertIn("scores <span class=nw>on Apply</span> (language already Any, upgrades stay off)", h)
         self.assertNotIn("not managed", h)
         self.assertIn("Apply still sets the format scores in HD, HD · Keep (the scored profiles), with upgrades on "
                       "(not in a Keep copy) and the language Any", h)

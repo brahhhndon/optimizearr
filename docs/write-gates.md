@@ -1781,7 +1781,7 @@ it wrongly.
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
   button, not cached, tried again.
 - **Replace file…** as one confirmed action (off until
-  `integrity_scan.replace_corrupt`). On a To fix "Files that won't play (integrity scan)" row, in place
+  `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
   (`act_replace_corrupt`) deletes that one file through the arr, then searches for its movie or its season, as one
   confirmed action. A danger confirm (`--preview` only reads: the file, the scan's finding, the Recycle Bin, the space

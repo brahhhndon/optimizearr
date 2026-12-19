@@ -1351,11 +1351,12 @@ def tool_sets_cell(lb, p):
     words = (" and ".join(bits) if len(bits) < 3 else ", ".join(bits[:-1]) + " and " + bits[-1]) if bits else ""
     keep = t["scored"] and arrtool.variant_of(str(p.get("name") or "")) == "Keep"
     if keep:
+        # review 6 (F1-9): the demo's Keep copies show it; joined with a comma, never "; " (one-fact rule)
         already.append("upgrades stay off")
     w = qp_want_text(lb.get("want") or {}, p.get("name") or "")
     # review 3 (B2): "on Apply" stays together, never a lone "Apply" on its own line
     out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)} <span class=nw>on Apply</span>"
-           f"{' (' + _e('; '.join(already)) + ')' if already else ''}</span>" if words else "")
+           f"{' (' + _e(', '.join(already)) + ')' if already else ''}</span>" if words else "")
     if w:
         # review 4 (B7): "your settings ↓" follows "on Apply" on its line (two lines in the column, not three)
         # review 5 (C7): "scores and language on Apply (your settings ↓)", not a colon and a dot
