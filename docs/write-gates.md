@@ -2177,9 +2177,12 @@ starting app said it, and the arr may have applied the write.
     press. The confirm page the server answers is built and checked as always and loads no script. Only that answer
     (a confirm page, `Sec-Fetch-Dest: iframe`, `Sec-Fetch-Site: same-origin`) is framed: `frame-ancestors 'self'` and
     `X-Frame-Options: SAMEORIGIN`, with `target=_top` on its forms and links, so its button is a top-level
-    navigation a person presses and `_press_gate` judges it as any other. Every other reply keeps
-    `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain HTTP and
-    script off: the full confirm page, as before.
+    navigation a person presses and `_press_gate` judges it as any other. A press the frame posts whose answer is
+    not a confirm (the login has ended, Report only, safe mode, too many presses, a refusal) gets, instead of that
+    answer, a small fixed page (`framed_away_html`: no script, no form, framed the same way) that says what happened
+    and "Nothing was done", with one link that opens in the whole tab; `/login` itself is never framed. Every other
+    reply keeps `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain
+    HTTP and script off: the full confirm page, as before.
   - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS` (Search
     now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a

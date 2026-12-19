@@ -125,6 +125,8 @@ ACT_WAIT_FIRST = 2.0           # seconds the POST waits for a slow button before
 ACT_WAIT_PATH = "/act/wait"
 ACT_WAIT_KEEP = 900            # seconds a finished result can still be shown (an Interactive Search's list)
 ACT_WAIT_MAX = 20              # results kept at once
+ACT_WAIT_FULL = (f"{ACT_WAIT_MAX} slow buttons are still running. Wait for one to finish, then press this again. "
+                 "Nothing was sent.")
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
 ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),

@@ -9125,8 +9125,13 @@ class Service:
             now = time.monotonic()
             for k in [k for k, j in jobs.items() if j["done"] and now - j["start"] > ACT_WAIT_KEEP]:
                 del jobs[k]
+            # full: the oldest finished result goes first, and a running one never (its Working… page or an open
+            # Interactive Search list still waits for it). All running: this press is refused, nothing started
             while len(jobs) >= ACT_WAIT_MAX:
-                jobs.popitem(last=False)
+                old = next((k for k, j in jobs.items() if j["done"]), None)
+                if old is None:
+                    raise BlockingIOError(ACT_WAIT_FULL)
+                del jobs[old]
             jobs[tok] = job
 
         def run():

@@ -144,8 +144,12 @@ class SearchRoute(TS.Page):
         ck = self.set_password()
         self.svc.cfg["instances"]["sonarr"] = {"app": "sonarr", "url": "http://s:8989"}
         self.svc.act_start = lambda f, back, fn=None: ("0123456789abcdef", False)
-        self.assertIn("Andor, season 2 was sent", self.js(SEASON, ck)[1]["message"])
-        self.assertIn("Andor, one episode was sent", self.js(EPISODE, ck)[1]["message"])
+        # cr2 Fable 5: "is on its way", never "was sent" (arrtool may still be connecting, and can still refuse)
+        a = self.js(SEASON, ck)[1]
+        self.assertIn("Search now of Andor, season 2 is on its way: the link shows the result once it is in.",
+                      a["message"])
+        self.assertNotIn("was sent", a["message"])
+        self.assertIn("Andor, one episode is on its way", self.js(EPISODE, ck)[1]["message"])
 
     def test_its_limits_are_acts(self):
         ck = self.set_password()

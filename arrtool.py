@@ -115,11 +115,13 @@ PARTS_SHA256 = "8b2bc019473f867c6028a76ce4bfe13ab9a5a324ddfadad8f879082f37c2462f
 
 
 def parts_sha256():
-    """the sha of the parts' text, in PARTS order (what PARTS_SHA256 must be)"""
+    """the sha of the parts' text, in PARTS order (what PARTS_SHA256 must be). CRLF is read as LF first: a clone that
+    checked the parts out with Windows line ends holds the same code (Python reads both the same), so it must not be
+    refused as a mismatched copy (.gitattributes keeps them LF too)"""
     h = hashlib.sha256()
     for path in PART_FILES:
         with open(path, "rb") as fh:
-            h.update(fh.read())
+            h.update(fh.read().replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 

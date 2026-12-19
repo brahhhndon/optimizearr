@@ -1,0 +1,21 @@
+# Every text file is checked out with LF line ends, on every system (Git for Windows' core.autocrlf too):
+# arrtool.py refuses parts whose text doesn't match PARTS_SHA256, the page's script and stylesheet are served by
+# their hash, and the container's entrypoint must run under sh.
+*.py text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.sql text eol=lf
+*.svg text eol=lf
+*.xml text eol=lf
+*.tpl text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.jpg binary
+*.woff2 binary

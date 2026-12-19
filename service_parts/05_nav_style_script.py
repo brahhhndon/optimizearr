@@ -2468,8 +2468,9 @@ _JS_CACHE = {}
 
 
 def js_bundle():
-    """{"files": {name: bytes}, "hash": 12-hex, "sri": the entry's integrity value}, read once; files {} when the
-    entry module isn't there (a copy without ui/js): pages then load no script and keep the script-free CSP"""
+    """{"files": {name: bytes}, "hash": 12-hex, "sri": the entry's integrity value}, read once; files {} unless every
+    module in JS_FILES was read (a copy without ui/js, or missing one module, whose import would fail and leave no
+    module running): pages then load no script and keep the script-free CSP and their plain refresh"""
     if "files" not in _JS_CACHE:
         files = {}
         for name in JS_FILES:
@@ -2478,7 +2479,7 @@ def js_bundle():
                     files[name] = fh.read()
             except OSError:
                 pass
-        if JS_ENTRY not in files:
+        if JS_ENTRY not in files or len(files) != len(JS_FILES):
             files = {}
         h = hashlib.sha256()
         for name in sorted(files):
