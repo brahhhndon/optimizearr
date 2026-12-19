@@ -5508,7 +5508,8 @@ class Service:
             return said_with("this plan demotes files on disk into upgrade targets: tick that you read the FILES "
                              "DEMOTED list on Apply's confirm page", "apply needs --confirm-demotions")
         if ticked != (dm.get("digest") or "none"):
-            return "the files demoted are not the ones you confirmed (a newer plan ran): reload Changes and read them first"
+            return ("the files demoted are not the ones you confirmed (a newer plan ran): reload Changes and read "
+                    "them first")
         return None
 
     def queue_apply(self, plan_id, who, demotions=None):

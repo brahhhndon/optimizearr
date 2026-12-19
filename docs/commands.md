@@ -36,7 +36,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `fleet` | The Apps check: every arr's health, settings and siblings | Reads | Tasks and logs: Apps check |
 | `audit` | How your files score today | Reads | Tasks and logs: Library audit |
 | `plan` | Every change the config would make, as a plan file | Reads | Changes to apply → **Run plan** |
-| `apply PLAN` | Writes exactly that plan, backed up first | Writes formats, profiles, naming | Changes to apply → **Apply…** |
+| `apply PLAN` | Writes exactly that plan, backed up first (`--confirm-deletes`, `--confirm-demotions` when the plan asks) | Writes formats, profiles, naming | Changes to apply → **Apply…** |
 | `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
 | `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
@@ -168,6 +168,11 @@ Each one:
 - `repair-names [--apply] [--overwrite]` sets a scene name for files whose name can't be parsed (a fallback after the naming fix); `--overwrite` also replaces a scene name the arr already stored.
 - `rename-apply --affected --apply` (and `--every-title`) refuses until `--pilot TITLE --apply` renamed a title in that library under the current naming format; check that title in your media server first. A batch (`--affected --limit N --apply`) also needs `--understood`, and N is 10, 25 or 50.
 - `restore DIR --apply --understood`: `--understood` says you read the dry run; without it nothing is restored.
+- `plan` ends with a `FILES DEMOTED` block (1.1.1): the files the last `audit` saw, scored under today's formats and
+  scores and under the planned ones; a file that would drop into an upgrade target is listed by library and cause
+  with examples. `apply PLAN --confirm-demotions` is needed when it lists any, or says `NOT CHECKED` (no audit yet:
+  run `audit`, then plan again). `apply` scores them again and refuses a plan whose list differs from what it finds.
+  `apply PLAN --confirm-deletes` is needed when `FORMAT DELETES` has a `!!` line.
 
 Instance modes (the page's names first): **Managed** `tiered`, **Managed, own ladder** `ladder`, **Read only** `protect` (add `"rename": true` for a rename-only library) and **Language guards only** `addon` (only adds the language guards); the table is in [install.md](install.md#configuration-files). An `addon` library can also select an opt-in preset pack, `"pack": "uhd"` (2160p HDR / Dolby Vision / Atmos) or `"pack": "anime"` (TRaSH's anime tiers): the tool then adds that pack's TRaSH formats and scores too, through the same plan, apply and verify. Read [the pack notes](tiers.md#4k-and-anime-packs-opt-in) before turning one on. See [docs/diagnostics.md](diagnostics.md). Changes are listed in [CHANGELOG.md](../CHANGELOG.md).
 

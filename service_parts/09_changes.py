@@ -1999,41 +1999,54 @@ def plan_demotions(pd):
     return dm if isinstance(dm, dict) and dm.get("needed") else None
 
 
+def demotion_rank_words(name):
+    """a rank format's name without its list of groups: "x265 Tier 6 (Tigole, DarQ, …)" -> "x265 Tier 6" """
+    return re.sub(r"\s*\([^()]*\)\Z", "", str(name or "")) or "?"
+
+
 def demotion_example_words(x):
+    """one example, short: "Heat (1995): 3,760 → 650" (the ranks and the profile are their own columns)"""
     se = x.get("season")
     return (f"{x.get('title') or '?'}" + (f" ({x['year']})" if x.get("year") else "")
             + (f" S{se}" if se not in (None, "") else "")
             + (f", {_int(x.get('files'))} files" if _int(x.get("files")) > 1 else "")
-            + f": {x.get('from')} {_int(x.get('score_from'))} → {x.get('to')} {_int(x.get('score_to'))}"
-            + f" ({x.get('profile')}, until {_int(x.get('until'))})")
+            + f": {_int(x.get('score_from')):,} → {_int(x.get('score_to')):,}")
 
 
 def render_demotions(dm, short=False):
-    """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read. short: the confirm page's
-    copy (one example per cause)"""
+    """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read: one row per example (a
+    cause's count on its first). short: the confirm page's copy (one example per cause)"""
     total = _int(dm.get("total"))
-    out = [f"<div class=bad id=demoted><b>FILES DEMOTED: {total}</b>. Read every line before applying."
-           if total else "<div class=bad id=demoted><b>FILES DEMOTED: not checked</b>."]
-    out.append("<p>After Apply these files on disk score lower and become upgrade targets: the upgrade search and "
-               "RSS may replace them with releases the new scores rank higher. If that isn't what you want, don't "
-               "apply: keep the titles (Keep), change the score, or undo the rank move, then run plan again.</p>"
-               if total else "")
+    out = [f"<div class=bad id=demoted><p><b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
+           "applying.</p>" if total else "<div class=bad id=demoted><p><b>FILES DEMOTED: not checked</b>.</p>"]
+    if total:
+        out.append("<p>After Apply these files score lower and become upgrade targets.</p>"
+                   "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>"
+                   "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
+                   "then run plan again.</p>")
     for u in dm.get("unchecked") or []:
         out.append(f"<p><b>Not checked{': ' + _e(u['instance']) if u.get('instance') else ''}</b>: "
-                   f"{_e(u.get('why'))}. Apply then asks you to confirm anyway.</p>")
+                   f"{_e(u.get('why'))}.</p>")
+    if dm.get("unchecked"):
+        out.append("<p>Apply asks you to confirm anyway.</p>")
     rows = []
     for n, r in (dm.get("instances") or {}).items():
         for c in arrtool.DEMOTION_CAUSES:
             v = (r.get("causes") or {}).get(c)
             if not v:
                 continue
-            ex = v.get("examples") or []
-            rows.append(f"<tr><td>{_e(n)}</td><td>{_e(DEMOTION_CAUSE_WORDS.get(c, c))}</td><td>{_int(v.get('count'))}"
-                        "</td><td>" + "<br>".join(_e(demotion_example_words(x)) for x in ex[:1 if short else 5])
-                        + "</td></tr>")
+            ex = (v.get("examples") or [])[:1 if short else 5] or [{}]
+            for i, x in enumerate(ex):
+                first = i == 0
+                head = (f"<td>{_e(n)}</td><td>{_e(DEMOTION_CAUSE_WORDS.get(c, c))}</td><td>{_int(v.get('count'))}</td>"
+                        if first else "<td></td><td></td><td></td>")
+                tail = (f"<td>{_e(demotion_example_words(x))}</td><td>{_e(demotion_rank_words(x.get('from')))} → "
+                        f"{_e(demotion_rank_words(x.get('to')))}</td><td>{_e(x.get('profile'))}, until "
+                        f"{_int(x.get('until')):,}</td>" if x else "<td></td><td></td><td></td>")
+                rows.append(f"<tr>{head}{tail}</tr>")
     if rows:
-        out.append("<table><tr><th>library</th><th>why</th><th>files</th><th>for example</th></tr>" + "".join(rows)
-                   + "</table>")
+        out.append("<table><tr><th>library</th><th>why</th><th>files</th><th>for example</th><th>rank</th>"
+                   "<th>profile</th></tr>" + "".join(rows) + "</table>")
     out.append("</div>")
     return "".join(out)
 

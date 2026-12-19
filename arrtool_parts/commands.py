@@ -712,7 +712,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     names1 = {c.get("id"): c.get("name") for c in cfs1}
     spec0 = {c.get("id"): stable_hash(c.get("specifications")) for c in cfs0}
     # a planned format with the same id and the same conditions matches exactly what it did: judged once
-    same = {c.get("id") for c in cfs1 if c.get("id") in spec0 and spec0[c.get("id")] == stable_hash(c.get("specifications"))}
+    same = {c.get("id") for c in cfs1
+            if c.get("id") in spec0 and spec0[c.get("id")] == stable_hash(c.get("specifications"))}
     fresh = [c for c in cfs1 if c.get("id") not in same]
     rank_names = set((R.get("tier_cf") or {}).values()) | set(R.get("custom_cf") or ()) | \
         {k for k in (R.get("cfs") or {}) if str(k).startswith(("x264 Tier", "Large x264"))}
@@ -720,7 +721,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     lib_moves = {str(g).lower() for g in (model.library_moves(n) or {})} | \
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
-    sc_cache = {}
+    sc_cache, delta_cache = {}, {}
 
     def scores(p):
         k = id(p)
@@ -745,10 +746,19 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             continue
         out["files_checked"] += 1
         ctx = _demotion_ctx(f)
-        m0 = {c.get("id") for c in cfs0 if cf_matches(c, ctx, app)}
-        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if cf_matches(c, ctx, app)}
         sc0, _ = scores(p0)
         sc1, ranks1 = scores(p1)
+        # first only the formats whose match or score can differ: a file whose score can't drop is done
+        pk = (id(p0), id(p1))
+        if pk not in delta_cache:
+            delta_cache[pk] = [(c, (sc1.get(c.get("id"), 0) - sc0.get(c.get("id"), 0)) if c.get("id") in same
+                                else -sc0.get(c.get("id"), 0)) for c in cfs0
+                               if c.get("id") not in same or sc0.get(c.get("id"), 0) != sc1.get(c.get("id"), 0)] + \
+                [(c, sc1.get(c.get("id"), 0)) for c in fresh]
+        if sum(d for c, d in delta_cache[pk] if d and cf_matches(c, ctx, app)) >= 0:
+            continue
+        m0 = {c.get("id") for c in cfs0 if cf_matches(c, ctx, app)}
+        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if cf_matches(c, ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
         if s1 >= s0:
             continue

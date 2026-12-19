@@ -229,7 +229,9 @@ class ApplyPage(D.HttpBase):
         pid = self.make_plan(demotions=dict(self.DEMOTED))
         body = self.req("GET", "/changes", ck)[1].decode()
         self.assertIn("FILES DEMOTED: 1", body)
-        self.assertIn("Heat (1995): x265 Tier 6 (Tigole) 3760 → x265 fallback 650 (1080p, until 5600)", body)
+        for w in ("Heat (1995): 3,760 → 650", "x265 Tier 6 → x265 fallback", "1080p, until 5,600",
+                  "a format matches it differently"):
+            self.assertIn(w, body)
         self.assertIn("--confirm-demotions", body)                        # the server command carries it
         code, page, _ = self.apply(ck, pid, confirmed=False)
         page = page.decode()
