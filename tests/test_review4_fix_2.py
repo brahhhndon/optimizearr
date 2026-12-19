@@ -97,8 +97,9 @@ class OrganizeRow(unittest.TestCase):
     def test_today_pill(self):
         c = {"arr": 4800, "apply": 2200, "read": True, "differs": True, "profiles": ["HD"], "files": 0}
         row = S._org_cut_row(c)
-        self.assertIn("<span class=cutl><b>Upgrades stop at 4,800</b> · HD</span> <span class='pill p-mut'>today</span>",
-                      row)
+        # review 5 (B6): the pill right after the score, as the ghost line's "after Apply"
+        self.assertIn("<span class=cutl><b>Upgrades stop at 4,800</b></span> <span class='pill p-mut'>today</span>"
+                      "<span class=cutl> · HD</span>", row)
         self.assertNotIn("today</span>", S._org_cut_row(dict(c, differs=False)))
         self.assertNotIn("today</span>", S._org_cut_row(dict(c, read=False)))
         self.assertIn("section.organize tr.cutrow:not(.ghost) .pill{margin-left:4px;vertical-align:1px}", CSS)

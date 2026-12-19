@@ -358,6 +358,17 @@ searches one season or one episode in place.
 - Profiles says why Changes can count more profiles than it lists settings: Changes also counts format score changes.
 - Trends: the audit card's fold names its libraries, the table's note says "Not in the table" for Read only ones, and
   the forecast note names the Below your quality column.
+- Queue: on a wide screen the Download column is about 225 px again. A release name breaks only between its parts,
+  never inside "H.264" or "DDP5.1".
+- To fix: every What to do in a section is the same tinted box. 4K HDR's "Set all 2 to 1080p…" and Keep it fixed
+  sit in the box of the rows they set.
+- To fix: on a wide screen the section pills fade at the right while more are off to the side. A section whose
+  rows start under its heading has one line there, not two.
+- Phone: a link inside a sentence has no gaps around it. Organize's legacy rows give the name the row's width. The
+  Menu word sits in the middle of its box.
+- Organize: the "today" pill sits right after the score, as "after Apply" does.
+- Changes' short counts stay on one line. Storage keeps a 4K file's video and audio on one line. Help's page names
+  keep clear of their descriptions. A Templates group of one format has one Stage button.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

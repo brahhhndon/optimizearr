@@ -4078,11 +4078,18 @@ def fill_job_logs(svc):
 SCRUB = []        # (this machine's temp and repo folders, what a container would show)
 
 
+# folds a page's shots show open with no ?__open= (review 5, B8): Mis-scored files' "No stored release name" cause
+# (class mmcause), so its lead can be reviewed in the review shots' desk-mismatches.png
+DEMO_OPEN_DEFAULT = {"/mismatches": ("mmcause",)}
+
+
 def demo_open(body, path):
     """?__open=<class> (a README shot only): the page's <details class=<class>> folds drawn open, as a click would
-    leave them (the page has no script to open one, and the real page ignores the parameter)"""
-    q = urllib.parse.parse_qs(urllib.parse.urlparse(str(path or "")).query)
-    for cls in q.get("__open", []):
+    leave them (the page has no script to open one, and the real page ignores the parameter); DEMO_OPEN_DEFAULT's
+    folds too"""
+    u = urllib.parse.urlparse(str(path or ""))
+    q = urllib.parse.parse_qs(u.query)
+    for cls in q.get("__open", []) + list(DEMO_OPEN_DEFAULT.get(u.path, ())):
         if re.fullmatch(r"[\w-]{1,40}", cls):
             body = body.replace(f"<details class={cls}>", f"<details class={cls} open>")
     return body
@@ -4155,7 +4162,8 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          # one library, by GB per hour (the README's caption): its rows have their Stage: Efficient buttons, so the
          # table's button column isn't an empty strip beside the first screen's rows
          ("storage.png", "/storage?show=holdouts&lib=sonarr&sort=gbh&dir=desc", 1180, "dark", 1440),
-         ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
+         # 1280 wide (review 5, B7): at 1100 a title and its Why wrapped to two and three lines
+         ("leaving-soon.png", "/leaving-soon", 925, "dark", 1280),
          # the rules fold shown open (demo_open: the page itself has no way to open it without a click), scrolled
          # to the rules (a shot with steps is taken over DevTools, below)
          ("leaving-soon-rules.png", "/leaving-soon?__open=lsrules", 820, "dark", 1440, ("at", "#rules")),

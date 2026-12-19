@@ -390,10 +390,16 @@ def tier_move(old, new):
 _REL_GROUP_RX = re.compile(r"^(.*?)(-[A-Za-z0-9][A-Za-z0-9._]{0,30}?)((?:\.[a-z0-9]{2,4})?)\Z")
 
 
+# review 5 (B1): a dot inside a codec or channel token is no break chance: "H.264", "H.265", "DDP5.1", "AAC2.0"
+# stay whole (Queue's narrow Download column broke "H. / 264")
+_WB_KEEP_DOT_RX = re.compile(r"(?<=\d)\.(?=\d(?!\d))|(?<=\b[Hh])\.(?=26[45](?!\d))|(\.)")
+
+
 def _wb(s):
     """escaped text with a line-break chance after each dot and underscore: a long release name wraps between its
-    parts ("…DDP7.1.Atmos.") rather than mid-word (code.rel keeps overflow-wrap:anywhere only as the fallback)"""
-    return _e(s).replace(".", ".<wbr>").replace("_", "_<wbr>")
+    parts ("…DDP7.1.Atmos.") rather than mid-word (code.rel keeps overflow-wrap:anywhere only as the fallback). A dot
+    inside a codec or channel token ("H.264", "DDP5.1") is not a break chance"""
+    return _WB_KEEP_DOT_RX.sub(lambda m: ".<wbr>" if m.group(1) else ".", str(_e(s))).replace("_", "_<wbr>")
 
 
 def wrap_name(name):

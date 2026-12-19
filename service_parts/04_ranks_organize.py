@@ -539,7 +539,10 @@ def _org_cut_row(c, total_cols=5):
     under it (upgrade candidates) now and with the staged changes"""
     who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
            ) or "every profile this library scores"
-    head = f"<b>Upgrades stop at {_e(fmt_n(c['arr']))}</b> · {_e(who)}"
+    # review 5 (B6): its "today" pill sits right after the score, where the ghost line's "after Apply" one does
+    today = " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else ""
+    head = (f"<span class=cutl><b>Upgrades stop at {_e(fmt_n(c['arr']))}</b></span>{today}"
+            f"<span class=cutl> · {_e(who)}</span>")
     lines = []
     if not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
@@ -557,10 +560,9 @@ def _org_cut_row(c, total_cols=5):
     # data-cut / data-below: the line's score and the files under it, for the drag preview (power-rank.mjs)
     below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
     # review 4 (B10): a line the next Apply moves wears a gray "today" pill, the pair of its ghost line's amber
-    # "after Apply" one
-    today = " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else ""
+    # "after Apply" one (in head, after the score)
     return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)}><td colspan={total_cols}>"
-            f"<span class=cutl>{head}</span>{today}{sub}</td></tr>")
+            f"{head}{sub}</td></tr>")
 
 
 def _org_ghost_row(c, total_cols=5):

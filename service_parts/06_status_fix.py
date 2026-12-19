@@ -3149,12 +3149,19 @@ def remuxlabel_bulk_button(items):
             "labels…</button> ")
 
 
-def reslabel_bulk_button(items):
+def reslabel_bulk_button(items, whole=True):
     """the 4K HDR section bar's Set the ticked to their real size… (RESLABEL_POST with the ticked row ids; its confirm
     lists each file and leaves out any ticked row it can't set), only when a row of the section offers Set to …p…;
-    off until a page password is set"""
+    off until a page password is set. whole False: without the Set all N to …p… buttons (review 5, B2: they sit in
+    the group's What to do box instead, reslabel_whole_buttons)"""
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == RESLABEL_POST for i in items or ()):
         return ""
+    if not whole:
+        if not PAGE_AUTH_FN():
+            return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Set the ticked to their real size…</button> "
+        return (f"<button formaction='{RESLABEL_POST}' title='Sets the quality label of the ticked files labeled 2160p "
+                f"whose video is smaller; lists them and asks first (at most {RESLABEL_MAX} files a press)'>Set the "
+                "ticked to their real size…</button> ")
     by = collections.Counter()
     rows_by = collections.Counter()
     for i in items or ():
@@ -3175,6 +3182,20 @@ def reslabel_bulk_button(items):
             + "".join(f"<button class=whole formaction='{RESLABEL_POST}' name=all value={r} title='Every file of this list whose "
                       f"video is {r}p; lists them and asks first (at most {RESLABEL_MAX} a press)'>Set all {n} to "
                       f"{r}p…</button> " for r, n in alls))
+
+
+def reslabel_whole_buttons(items, fid):
+    """review 5 (B2): the 4K HDR section's Set all N to 1080p… (one per size) and its Keep it fixed link, for the What
+    to do box of the group of rows they act on, beside Select these N (they sat in the section's bar, under the last
+    group's rows). Each button names the section's own form (form=fid), so it sends what the bar's did, script or
+    not; "" when the section has none"""
+    if not re.fullmatch(r"bh-[a-z0-9_-]{1,40}", str(fid or "")):
+        return ""
+    whole = reslabel_bulk_button(items)[len(reslabel_bulk_button(items, whole=False)):]
+    if not whole:
+        return ""
+    whole = whole.replace("<button class=whole ", f"<button form={fid} class=whole ")
+    return f"<span class=bwhole>{with_keep_fixed(whole, 'fake_4k_labels').rstrip()}</span>"
 
 
 def replabel_bulk_button(items):
@@ -3343,7 +3364,8 @@ def fix_bulk_act_buttons(items):
 # for the bar's caps line (bulk_caps_line: the same constants the gates check). Adding a bulk action to a list is one
 # line here; each function gets the section's rows and returns "" when no row offers it
 FIX_BULK_BUTTONS = (
-    (("hdr",), lambda rows: with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels"),
+    (("hdr",), lambda rows, whole=True: (with_keep_fixed(reslabel_bulk_button(rows), "fake_4k_labels") if whole
+                                         else reslabel_bulk_button(rows, whole=False)),
      lambda rows: [("files to set", RESLABEL_MAX)]),
     (("mislabeled-remux",), remuxlabel_bulk_button, lambda rows: [("files to fix", REMUX_LABEL_MAX)]),
     (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language"),
@@ -3355,9 +3377,11 @@ FIX_BULK_BUTTONS = (
 )
 
 
-def fix_bulk_extra(area, rows):
-    """the section's own bulk buttons (FIX_BULK_BUTTONS), for its bar"""
-    return "".join(fn(rows) for areas, fn, _c in FIX_BULK_BUTTONS if areas is None or area in areas)
+def fix_bulk_extra(area, rows, whole=True):
+    """the section's own bulk buttons (FIX_BULK_BUTTONS), for its bar. whole False: 4K HDR's Set all N to …p… and
+    its Keep it fixed are in its group's What to do box (reslabel_whole_buttons), not in the bar"""
+    return "".join((fn(rows) if whole or areas != ("hdr",) else fn(rows, whole=False))
+                   for areas, fn, _c in FIX_BULK_BUTTONS if areas is None or area in areas)
 
 
 def fix_bulk_caps(area, rows):
@@ -4575,6 +4599,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # (without Select all), so one section shows one kind of guidance and "Select all 3" counts what it heads
         any_band = any(v >= 2 for k, v in band_n.items() if k)
         said = set()          # review 4 (B1): first sentences a band of this section already said
+        # review 5 (B2): 4K HDR's Set all N to …p… goes in the What to do box of the first group with rows it sets
+        # (a marker here, filled in once the loop knows whether the section has its bar)
+        whole_at, whole_fix = None, None
+        if a == "hdr":
+            whole_fix = next((r["fix"] for r in shown if isinstance(r.get("gate"), dict)
+                              and r["gate"].get("action") == RESLABEL_POST and r.get("fix")), None)
         for i in shown:
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
@@ -4584,9 +4614,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 # review 4 (B1): a band that opens with the sentence an earlier band of this section opened with
                 # (4K HDR's "The arr counts this smaller video as 4K.") says only what differs
                 btxt = band_words(i["fix"], said)
+                whole_here = whole_at is None and whole_fix is not None and i["fix"] == whole_fix
+                if whole_here:
+                    whole_at = len(out)
                 out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx><b>What to do:</b> "
-                           f"{advice_steps_html(btxt)}{fix_area_cmd(a, i['fix'])}</div>{band_select(i)}</div>"
-                           "</td></tr>")
+                           f"{advice_steps_html(btxt)}{fix_area_cmd(a, i['fix'])}</div>"
+                           + ("\x00whole\x00" if whole_here else "") + f"{band_select(i)}</div></td></tr>")
                 last = i["fix"]
             # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
             advice = f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i['fix'])}</div>" if per_row else ""
@@ -4618,6 +4651,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         out.append("</table>")
         pager_ = pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
             "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages) if area else ""
+        whole_ = reslabel_whole_buttons(rows, fid) if whole_at is not None and (hideable or stageable) else ""
+        if whole_at is not None:
+            out[whole_at] = out[whole_at].replace("\x00whole\x00", whole_)
         if hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
@@ -4626,7 +4662,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
-                                 extra=fix_bulk_extra(a, rows), caps=fix_bulk_caps(a, rows),
+                                 extra=fix_bulk_extra(a, rows, whole=not whole_), caps=fix_bulk_caps(a, rows),
                                  stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)

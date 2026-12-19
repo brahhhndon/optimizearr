@@ -2630,7 +2630,9 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
         n_std = sum(1 for m in shown if m["required"] or m["default"])
         # review 3 (B7): Stage is outlined, as on every other page (stg: 29-review3-pages.css); filled green is a
         # page's one main action
-        if ls and n_std:
+        # review 5 (B7): a group of one format has one Stage, its row's (Stage the group beside it staged the same)
+        one_ = len(shown) == 1 and not ca["formats"][shown[0]["id"]]["unusable"]
+        if ls and n_std and not one_:
             body.append(f"<form class=ctl method=post action='{TRASH_FORMAT_POST}'>{hid}"
                         f"<input type=hidden name=group value='{_e(g['id'])}'>{pick}"
                         f"<button class=stg>Stage the group</button><span class=hint>{_e(plural(n_std, 'format'))}, at "
