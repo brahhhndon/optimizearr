@@ -74,11 +74,11 @@ class ProblemTiles(unittest.TestCase):
         return [re.match(r"<li class='([^']*)'>", r).group(1) for r in self.rows(n)]
 
     def test_the_last_row_fills(self):
-        self.assertEqual(self.classes(3), ["dec prob", "dec prob", "dec prob w2"])
+        # review 6: a last tile is one cell like the rest (it read as bigger stretched); one alone takes the row
+        self.assertEqual(self.classes(3), ["dec prob"] * 3)
         self.assertEqual(self.classes(6), ["dec prob"] * 6)
-        # review 3 (C16): a last row of two keeps the first tile's edge; the last one takes the rest (w4)
-        self.assertEqual(self.classes(5), ["dec prob"] * 4 + ["dec prob w4 w2"])
-        self.assertEqual(self.classes(4), ["dec prob"] * 3 + ["dec prob w6"])
+        self.assertEqual(self.classes(5), ["dec prob"] * 5)
+        self.assertEqual(self.classes(4), ["dec prob"] * 4)
         self.assertEqual(self.classes(1), ["dec prob w6 w2"])
         self.assertEqual(self.classes(2), ["dec prob w3", "dec prob w3"])
         self.assertEqual(self.classes(0), [])

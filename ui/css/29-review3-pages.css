@@ -10,8 +10,6 @@
 .tiles>a.tile:last-child:nth-child(odd){grid-column:auto}
 .tiles>a.tile:last-child:nth-child(4n+1){grid-column:1/-1}
 .tiles>a.tile:nth-last-child(2):nth-child(4n+1),.tiles>a.tile:last-child:nth-child(4n+2),.tiles>a.tile:last-child:nth-child(4n+3){grid-column:span 2}}
-/** C16: Problems' last row of two keeps the first tile's edge on the six-column grid (todo_row_widths: w4) */
-@media (min-width:1280px){ol.todo>li.dec.w4{grid-column:span 4}}
 /** B4: Changes' recommended format choice looks like its neighbor: "(recommended)" is in its words, green is for a
     staged choice. The action column is wide enough for both buttons side by side */
 table.fmttab td button.pri.rowpri.fkrec{color:var(--hi);border-color:var(--btnb)}

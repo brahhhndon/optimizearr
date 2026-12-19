@@ -88,7 +88,7 @@ class JumpTo(unittest.TestCase):
     """B11: with script the box says it jumps, with a "/" hint; script off keeps the words for what it does then"""
 
     def test_script_off_words_stay(self):
-        self.assertIn("placeholder='Find a title or release name'", S.page("Status", ""))
+        self.assertIn("placeholder='Find a title'", S.page("Status", ""))
 
     def test_script_words_and_the_key_hint(self):
         mod = js("power-jump.mjs")

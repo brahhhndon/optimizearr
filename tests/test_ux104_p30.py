@@ -27,7 +27,7 @@ from _csscheck import css_has_rule  # noqa: E402
 
 # a placeholder may only be a format hint or an instruction: nothing a first-time owner could read as filled in
 PLACEHOLDER_OK = (re.compile(r"^(paste|type|find|filter) ", re.I),   # an instruction: "paste the key", "type it to save"
-                  re.compile(r"^Find a title or release name\Z"),
+                  re.compile(r"^Find a title\Z"),
                   re.compile(r"^HH:MM\Z"),                            # a time field's format
                   re.compile(r"^comma separated\Z"),                  # a list field's format
                   re.compile(r"^blank: ", re.I),                      # what a blank does, said as such

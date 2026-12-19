@@ -3464,7 +3464,7 @@ def about_time(x):
 def render_about(st, info):
     """System → About. Review 5 (A7): this page loads no script on purpose. It holds the support bundle's form
     (BUNDLE_POST), and the owner's decision 6 (1.1.0) keeps script off any page with it (NO_SCRIPT_RX). So its search
-    box keeps the server's words ("Find a title or release name", no "/" hint): without script the box finds titles
+    box keeps the server's words ("Find a title", no "/" hint): without script the box finds titles
     and release names only, and says just that. Not an early capture. (It has no About this page chip either, by an
     earlier choice: test_status_labels, "About this page" on About)"""
     v = st.get("versions") or {}

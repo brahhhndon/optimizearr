@@ -54,7 +54,7 @@ class Owner1FlashClose(unittest.TestCase):
 
 class PhoneLayout(unittest.TestCase):
     def test_m1_find_placeholder_fits_a_phone(self):
-        self.assertIn("placeholder='Find a title or release name'", S.page("Status", ""))
+        self.assertIn("placeholder='Find a title'", S.page("Status", ""))
 
     def test_m2_select_arrow_has_room(self):
         # 1.0.9: the arrow is drawn 12px in, with 34px kept for it (test_select_arrow.py has the rest)

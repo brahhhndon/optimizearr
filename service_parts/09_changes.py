@@ -587,12 +587,13 @@ def render_apply_form(cs, pl, short=False):
                 "<a href='#summary' class=nw>what it changes ↑</a></span></p></form>")
     return ("<form method=post action='/changes/apply' class=applyform>"
             f"<input type=hidden name=plan value='{_e(pl.get('at'))}'>"
-            # review 5 (C8): the steps are a list, one a line, not a list inside a sentence
-            "<p>Apply the plan:</p><ul class=alist><li>Backups first.</li><li>The changes.</li>"
+            # review 5 (C8): the steps are a list, one a line, not a list inside a sentence; review 6: numbered, the
+            # order is the point
+            "<p>Apply the plan:</p><ol class=alist><li>Backups first.</li><li>The changes.</li>"
             "<li>A check of what was changed.</li>"
             + ("<li>Copying the staged files into place.</li>" if pl.get("promote") else "") +
             ("<li>Keeping the old tiers copy in state/config-backups (it is no longer read).</li>" if pl.get("convert") else "")
-            + "<li>The config check.</li></ul>"
+            + "<li>The config check.</li></ol>"
             + ("" if plan_other_config(cs) else "<p>Apply refuses if anything changed since the plan.</p>")
             + ack +
             ("<p><button>Apply anyway…</button> <span class=mut>a confirm page comes next</span></p></form><p>"
@@ -1580,7 +1581,7 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
         if not own:
             continue
         n = str(lib.get("instance"))
-        rows, opened = [], False
+        rows = []
         for i, o in enumerate(own[:100]):
             name = str(o["name"])
             rid = f"own-{fmt_slug(n)}-{i}"
@@ -1625,9 +1626,10 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                         f"<div class=acts>{btn}</div></li>")
             if flash and flash[0] == rid:
                 rows.append(f"<li class=fknote>{flash[1]}</li>")
-                opened = True
-            opened = opened or now == "keep"
-        out.append(f"<details class=ownfmt{' open' if opened else ''}><summary><b>{_e(n)}</b> · "
+        # review 6: open. Apply takes over every format here that has no keep staged (there is no other choice to
+        # stage), so each is undecided until then, and Setup's Optional fold stays open while unanswered the same
+        # way (a staged keep or a press's note opened it before)
+        out.append(f"<details class=ownfmt open><summary><b>{_e(n)}</b> · "
                    f"{plural(len(own), 'format')}</summary><ul class=fmtrows>{''.join(rows)}</ul></details>")
     if not out:
         return ""
@@ -1816,6 +1818,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         if rows and not nothing and not plan_moved and not running else ""
     if strip:
         out.append(strip)
+    strip_at = len(out)                 # where the box of what Apply does goes when the strip holds Apply…
     if rows:
         table = ("<table class=applytab><colgroup><col class=c-lib><col class=c-fm><col class=c-pr><col class=c-ot>"
                  "<col class=c-up><col class=c-sp></colgroup><tr><th>Library</th><th>Formats</th><th>Profiles</th>"
@@ -1855,9 +1858,12 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         if "<button class=pri>Apply…</button>" in strip:
             # V1: the strip's Apply… is the view's one Apply up here: this box keeps only what Apply does (the
             # sentence), no second button and no second "a confirm page comes next"
-            m_ = re.search(r"(<p>Apply the plan:</p><ul class=alist>.*?</ul>(?:<p>Apply refuses.*?</p>)?)", form, re.S)
+            m_ = re.search(r"(<p>Apply the plan:</p><ol class=alist>.*?</ol>(?:<p>Apply refuses.*?</p>)?)", form, re.S)
             form = f"<div class=mut>{m_.group(1)}</div>" if m_ else ""
-        out.append(f"<div class=applygo id=applygo>{look}{form}{APPLY_FACTS}</div>")
+            # review 6: what Apply does sits right under the Apply… it is about, not after the takeover formats
+            out.insert(strip_at, f"<div class='applygo near' id=applygo>{look}{form}{APPLY_FACTS}</div>")
+        else:
+            out.append(f"<div class=applygo id=applygo>{look}{form}{APPLY_FACTS}</div>")
     if fblock and not plan_moved:
         out.append(fblock)
     if rows:

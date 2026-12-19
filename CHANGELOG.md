@@ -452,6 +452,15 @@ searches one season or one episode in place.
   beside the button. Its help no longer says it sets every number.
 - Search's "a search can't fix these" shows language names, not codes ("audio is French: no Japanese or English
   track").
+- Changes: what Apply does, as numbered steps, sits right under Apply…, not after the formats Apply takes over. Those
+  formats show open, since Apply replaces them unless you keep yours.
+- Status on a phone puts the gray sentence after the headline on its own line. Each Problems tile is one cell wide.
+- To fix: a Broken now row whose detail is only the exact error shows it on its own line, as the other rows do. 4K
+  HDR's Set all… sits under its steps, apart from Select these N. A phone shows no double line above a group's box.
+  An empty list shows no row help and no download links.
+- Setup lists optional steps before not-needed ones, the order of the folds. The Your formats and the ladder link
+  says what it is. Profiles keeps "3 settings" on one line. With script off, the search box says "Find a title",
+  short enough for a phone.
 
 </details>
 
