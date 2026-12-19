@@ -15,6 +15,9 @@ def _e(x):
     return html.escape(("" if x is None else str(x)).translate(BIDI_MARKS))
 
 
+_ENTITY_END_RX = re.compile(r"&(?:[A-Za-z]+|#x?[0-9A-Fa-f]+)\Z")
+
+
 def semi_lines(x):
     """text a report joins with "; " (the short facts of one item, kept as one field for search, export and the
     parsers), shown one fact a line: each part escaped, the parts joined with <br> (review 5: no "; " walls). Inside
@@ -26,7 +29,8 @@ def semi_lines(x):
         c = s[i]
         depth += c == "("
         depth -= c == ")" and depth > 0
-        if s.startswith("; ", i):
+        # the ";" that ends an escaped character ("-&gt; 800") is no join: the Changes table split "-&gt" from "800"
+        if s.startswith("; ", i) and not _ENTITY_END_RX.search("".join(cur[-12:])):
             if depth:
                 cur.append(", ")
             else:

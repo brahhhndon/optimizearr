@@ -2023,9 +2023,10 @@ _CODE_KEY_RX = re.compile(r"<code>([A-Za-z][A-Za-z0-9-]*(?:[._][A-Za-z0-9-]+)+)<
 
 
 def code_key_wbr(body):
-    """every <code>config.key_name</code> in body with a break chance after each underscore and dot"""
+    """every <code>config.key_name</code> in body with a break chance after each underscore and dot (a key has an
+    underscore: a file name such as overlay.json stays as it is)"""
     return _CODE_KEY_RX.sub(lambda m: "<code>" + re.sub(r"([._])", r"\1<wbr>", m.group(1)) + "</code>"
-                            if len(m.group(1)) >= 12 else m.group(0), body)
+                            if len(m.group(1)) >= 12 and "_" in m.group(1) else m.group(0), body)
 
 
 FOLD_SECTION_ROWS = 12     # a section whose tables hold more rows than this gets a heading that folds it

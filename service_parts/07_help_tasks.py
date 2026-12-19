@@ -858,7 +858,7 @@ def job_result_html(summary):
         # 1.0.10 (36): "2 duplicates, 866 titles also kept in 4K (expected), 1 untracked file, …. Read-only: …": one
         # count a line, then each sentence after it on its own line, never one paragraph
         lines = []
-        for i, s_ in enumerate(x for x in re.split(r"(?<=\.)\s+(?=[A-Z0-9])", t) if x.strip()):
+        for i, s_ in enumerate(x for x in re.split(r"(?<=\.)\s+(?=[A-Za-z0-9])", t) if x.strip()):
             items = split_top_commas(s_.rstrip(".")) if i == 0 else []
             lines += items if len(items) >= 3 and all(0 < len(x) <= 60 for x in items) else [s_]
         return (f"<details class=jres><summary class=mut>{_e(t[:JOB_RESULT_SHORT - 10].rstrip())}…</summary>"

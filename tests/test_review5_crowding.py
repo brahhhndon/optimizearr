@@ -55,6 +55,7 @@ class BreakHelpers(unittest.TestCase):
         self.assertIn("<code>exclude_<wbr>played_<wbr>within_<wbr>days</code>", h)
         self.assertIn("<code>a_b</code>", h)                             # short keys as they are
         self.assertIn("<code>x y_z</code>", h)
+        self.assertEqual(S.code_key_wbr("<code>overlay.json</code>"), "<code>overlay.json</code>")
         self.assertIn("body = code_key_wbr(", _testenv.service_source())       # every page
 
     def test_name_cells_use_the_helper(self):
@@ -113,6 +114,21 @@ class LanguageNames(unittest.TestCase):
 
     def test_search_page_uses_it(self):
         self.assertIn("lang_text_words(str(x.get('reason')", _testenv.service_source())
+
+
+class AfterTheSemicolonSplit(unittest.TestCase):
+    def test_escaped_arrow_is_no_join(self):
+        # "-&gt; 800": the ";" ends the escaped ">", it is not a "; " join (the Changes table showed "-&gt" / "800")
+        self.assertEqual(S.semi_lines("score 'x': 600 -> 800; Qualities: a -> b"),
+                         "score &#x27;x&#x27;: 600 -&gt; 800<br>Qualities: a -&gt; b")
+        self.assertEqual(S.semi_lines("a <b>; c"), "a &lt;b&gt;<br>c")
+
+    def test_job_result_sentences_one_a_line(self):
+        # the Edits check's per-library sentences start with a library name (lower case): one a line in its fold
+        h = S.job_result_html("radarr: 48 formats or scores differ from what Optimizearr set. radarr-anime: 17 "
+                              "formats or scores differ from what Optimizearr set. sonarr: 3 formats differ.")
+        self.assertIn("<ul class='mut jlines'><li>radarr: 48", h)
+        self.assertIn("<li>radarr-anime: 17", h)
 
 
 class Css(unittest.TestCase):
