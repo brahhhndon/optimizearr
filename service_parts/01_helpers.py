@@ -2597,8 +2597,8 @@ DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's whole output, {library: clean|edits|down|key}, or None when it
-    can't be told: drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
+    """each Managed library's result in a drift run's output, {library: clean|edits|down|key}, or None when it
+    can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
     library; a run of 1 that calls every library clean can't be right, so it is None too (owner, 2026-12-19)"""
@@ -2631,15 +2631,29 @@ def launch_argv(args):
     return args
 
 
+# the lines of a run the service keeps: the last PROC_KEEP_LINES, plus the "pinned" ones (a line starting with one of
+# PROC_PIN_STARTS and the PROC_PIN_AFTER lines after it, at most PROC_PIN_MAX in all) even after they fall out of the
+# last lines. Drift prints its "  by library:" line and its "DRIFT:" heading before its list: a list of 400 lines or
+# more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
+# without the heading would read as a failed job (code review 3, item 3)
+PROC_KEEP_LINES = 400
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
+PROC_PIN_MAX = 16
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
     def __init__(self, args, log, on_line=None):
         env = dict(os.environ, PYTHONUNBUFFERED="1", ARRTOOL_NO_NOTIFY="1")
+        self.lines = collections.deque(maxlen=PROC_KEEP_LINES)
+        self.lines_lock = threading.Lock()
+        self.count = 0              # every line the pump has read
+        self.pinned = []            # (line number, line): kept from the whole output (PROC_PIN_STARTS)
+        self._pin_left = 0
         self.p = subprocess.Popen(launch_argv(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                   bufsize=1, env=env, cwd=HERE)
-        self.lines = collections.deque(maxlen=400)
-        self.lines_lock = threading.Lock()
         self.t = threading.Thread(target=self._pump, args=(log, on_line), daemon=True)
         self.t.start()
 
@@ -2654,7 +2668,7 @@ class Proc:
                 except OSError:          # a full disk: keep draining the pipe, or the child blocks on its next print
                     pass
                 with self.lines_lock:
-                    self.lines.append(line.rstrip("\n"))
+                    self.keep(line.rstrip("\n"))
                 if on_line:
                     try:
                         on_line(line.rstrip("\n"))
@@ -2668,10 +2682,25 @@ class Proc:
             except OSError:
                 pass
 
+    def keep(self, line):
+        """one line read from the child (under lines_lock): into the last lines, and pinned when it is one of
+        PROC_PIN_STARTS or follows one closely"""
+        if len(self.pinned) < PROC_PIN_MAX:
+            if line.startswith(PROC_PIN_STARTS):
+                self.pinned.append((self.count, line))
+                self._pin_left = PROC_PIN_AFTER
+            elif self._pin_left > 0:
+                self.pinned.append((self.count, line))
+                self._pin_left -= 1
+        self.lines.append(line)
+        self.count += 1
+
     def snapshot(self):
-        """the last lines, copied while the pump can't append (a list() of a deque being appended to raises)"""
+        """the pinned lines that fell out of the last lines, then the last lines, in the order they were printed;
+        copied while the pump can't append (a list() of a deque being appended to raises)"""
         with self.lines_lock:
-            return list(self.lines)
+            first = self.count - len(self.lines)
+            return [x for i, x in self.pinned if i < first] + list(self.lines)
 
     def poll(self):
         rc = self.p.poll()
