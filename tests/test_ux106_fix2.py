@@ -95,7 +95,7 @@ class LadderNames(unittest.TestCase):
         h = S.whatif_form(["prof", "t1"], by_lib=[("radarr", ["prof", "t1"])])
         self.assertNotIn("trusted HEVC, HONE not-WEB-DL", h)
         self.assertIn("x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here", h)
-        self.assertIn("rows on the ladder (Large x264 files, a size rule;", h)
+        self.assertIn("rows on the ladder (Large x264 files, a size rule,", h)
 
 
 class StagedPlace(CH.Base):

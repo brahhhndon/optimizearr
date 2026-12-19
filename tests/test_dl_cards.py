@@ -291,7 +291,7 @@ class Wizard(unittest.TestCase):
         html = S._wiz_apps(d, W.ctx(cfg))
         for k in KINDS:
             self.assertNotIn(f"name='appurl~{k}'", html)
-        self.assertIn("it shows here once Radarr or Sonarr lists it as a download client", html)
+        self.assertIn("It shows here once Radarr or Sonarr lists it as a download client", html)
         html = S._wiz_apps(d, W.ctx(cfg, arr_dl_kinds=["deluge", "qbit"], arr_dl_read=True))
         self.assertIn("name='appurl~deluge'", html)
         self.assertIn("e.g. http://192.168.1.10:8112", html)

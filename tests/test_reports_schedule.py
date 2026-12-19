@@ -128,7 +128,7 @@ class ScheduleRows(unittest.TestCase):
             self.assertNotIn("[[", r)
             self.assertNotIn(" checked", re.search(r"<input type=checkbox (?:class=sw )?name='en_[^']+'[^>]*>", r).group(0))
         self.assertIn("turn RSS off in Radarr/Sonarr", S.job_label("load-report")[1])
-        self.assertIn("unblocking is yours to do", S.job_label("blocklist-report")[1])
+        self.assertIn("Unblocking is yours to do", S.job_label("blocklist-report")[1])
         self.assertIn("loosen a rule", S.job_label("removal-regret")[1])
 
     def test_turned_on_it_stays_on(self):

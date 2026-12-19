@@ -28,7 +28,7 @@ class Resume(C.ServiceBase):
         self.clock.advance(hours=1)
         svc.tick()
         self.assertEqual(len(self.runner.spawned), 1)
-        self.assertIn("resumes after the next nightly config check", svc.status()["sweep"]["reason"])
+        self.assertIn("Resumes after the next nightly config check", svc.status()["sweep"]["reason"])
         svc.run_now("verify")                     # a Run now verify unblocks like the nightly one, but never resumes
         svc.tick()
         self.assertEqual(self.runner.calls[-1], "verify")

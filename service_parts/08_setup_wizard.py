@@ -872,11 +872,11 @@ def wizard_groups_summary(g):
     if g["apps"]:
         asked = [a["app"] for a in g["apps"] if a.get("login") == "asked"]
         out.append(f"Connects {plural(len(g['apps']), 'app')}: " + ", ".join(a["app"] for a in g["apps"])
-                   + "".join(f"; {x} asked for a login: add its user name and password on step 5" for x in asked)
+                   + "".join(f". {x} asked for a login: add its user name and password on step 5" for x in asked)
                    + (". The keys not saved yet go on Settings → Keys" if any(a["env"] and not a["saved"]
                                                                             for a in g["apps"]) else ""))
     for a in g.get("addrs") or ():
-        out.append(f"{a['app']} address: {a['old']} → {a['new']} (the next checks use the new address; nothing else "
+        out.append(f"{a['app']} address: {a['old']} → {a['new']} (the next checks use the new address, and nothing else "
                    "changes" + ("" if a["saved"] or not a["envs"] else
                                ". Its key isn't sent there until it is saved for it") + ")")
     out += g["trackers"]

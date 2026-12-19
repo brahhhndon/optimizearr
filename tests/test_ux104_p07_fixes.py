@@ -141,7 +141,7 @@ class NoRankSplit(unittest.TestCase):
         self.assertIn("1 of them already carry the codec and the release group: renaming won't help those.", t)
         self.assertIn("The rest lack the codec in the name: Rename… on the row adds it.", t)
         self.assertNotIn("renaming won't change that", t)
-        self.assertIn("2 files matched no rank: 1 of them already carry the codec and the group; the rest lack the "
+        self.assertIn("2 files matched no rank: 1 of them already carry the codec and the group. The rest lack the "
                       "codec in the name (Rename… adds it)", t)
         nc = h[h.index(">No Codec</a>"):]
         self.assertIn(">Rename…</button>", nc[:nc.index("</tr>")])      # lacks the codec: Rename… on its row

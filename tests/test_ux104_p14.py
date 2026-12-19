@@ -139,7 +139,7 @@ class TurnedOffIndexers(unittest.TestCase):
         rows = S.prowlarr_display_rows(rep["prowlarr"])
         # one row for the indexer, a note; Prowlarr's own message about it is left out
         self.assertEqual([(r["check"], r["sev"]) for r in rows], [("prowlarr-definition", "info")])
-        self.assertIn("it can be deleted", rows[0]["msg"])
+        self.assertIn("It can be deleted", rows[0]["msg"])
         h = S.render_fleet(rep)
         self.assertIn("Delete…", h)                                    # still behind its red confirm
         # 1.0.8 C14: a note's Delete… is the outline button; the red fill is on its confirm page

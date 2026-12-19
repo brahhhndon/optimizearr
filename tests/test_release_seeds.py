@@ -91,7 +91,7 @@ class Marks(unittest.TestCase):
                       self.page([rel("d", seeders=0, leechers=0)]))
         h = self.page([rel("d", seeders=0)])
         self.assertIn("No seeders reported (leechers unknown)", h)
-        self.assertIn("title='0 seeders; leechers not reported'>0</span>", h)
+        self.assertIn("title='0 seeders. Leechers not reported'>0</span>", h)
 
     def test_usenet_and_unknown_never_marked(self):
         h = self.page([rel("u", "usenet", 0, 0), rel("q")])
