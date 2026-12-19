@@ -38,9 +38,10 @@ class Verdict(unittest.TestCase):
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
         self.assertIn("<a href='/fix?area=queue'>Downloads that need you</a> <b class=tn>2</b>", h)
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
-                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span><span class=sr>, </span>"
-                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span><span class=sr>, </span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span>"
                       "</span>", h)
+        # review 7 (2): To fix's own order (fix_area_rank): the lists that wait on a decision first, then by count
         # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
         self.assertLess(h.index("Problems"), h.index("To decide"))
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))

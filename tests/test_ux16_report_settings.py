@@ -167,7 +167,9 @@ class SettingsAndHelp(unittest.TestCase):
             self.assertNotIn("<details class=intro>", html, k)
 
     def test_staged_note_is_short_and_not_on_notifications(self):
-        self.assertIn("2 changes waiting", S.staged_note_html("rules", 2))
+        # review 7 (15): "staged", the word Status and Organize use for the same changes
+        self.assertIn("You have 2 staged changes on <a href='/changes'>Changes</a>.", S.staged_note_html("rules", 2))
+        self.assertLessEqual(S.staged_note_html("rules", 2).count("<p>"), 2)
         self.assertEqual(S.staged_note_html("notifications", 2), "")
 
     def test_schedule_folds_every_group_marks_recommended_and_waiting(self):

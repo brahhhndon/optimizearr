@@ -88,7 +88,7 @@ class FormatsMap(unittest.TestCase):
         word, t = S.wiz_map_fate(moved)
         self.assertEqual(word, "Kept")
         self.assertNotIn("No change", t)
-        self.assertIn("score changes to the ladder's", t)
+        self.assertEqual(t, "Kept: the format is already the ladder's. Only its score in the profiles changes.")
         m = dict(lib()["map"], formats=[moved])
         h = S.render_wizard_map({"libraries": [lib(map=m)]}, CFG, plan_rc=0)
         self.assertIn("1080p: 600 → 800", h)
