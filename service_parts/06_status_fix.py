@@ -3798,7 +3798,7 @@ def fix_check_parts(area, back, cls=""):
                "turn it on on Tasks</a></span>")
     if j and (j.get("running") or j.get("queued")):
         btn = (f"<span class='pill p-run'>{'checking now' if j.get('running') else 'check queued'}</span> "
-               f"<span class=mut>reload in a minute</span>")
+               f"<span class=mut>updates when it is done</span>{REFRESH_MARK}")   # 1.1.1: page() and the script reload
     when = f"<span class=mut>checked {when_text(j.get('last'))}</span> " if j and j.get("last") else ""
     return when, btn, j
 

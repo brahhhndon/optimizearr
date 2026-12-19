@@ -4,9 +4,16 @@
 //
 // Every 5 seconds while the tab is shown, none while it is hidden; slower after an error (up to a minute). The browser
 // asks with the last ETag, so a pulse that didn't change costs the server almost nothing (a 304).
-// When what the page shows has changed (a job finished, the queue or the config moved: pulse "state"), a quiet
-// "Updated: reload" link appears beside the heading. Script never reloads a page by itself, except the Working…
-// page once its result is in, and a page that asked to reload (live-every) when pulse can't be read.
+// When what the page shows has changed (a job finished, the queue or the config moved: pulse "state"), the page
+// loads itself again (1.1.1, item 43), keeping its address, its anchor, its scroll position and the folds the owner
+// opened or closed. It doesn't when that would lose something of the owner's: a form field they changed, a dialog,
+// menu or pop-up that is open, a toast (its Undo), a button still sending, text they selected or the focus in a
+// text box. Then the quiet "Updated: reload" link shows beside the heading and beside the line that waits on the
+// job, and the page reloads once that is over. Never for a page a POST answered (reloading it would send the form
+// again: the server marks the others live-reload), nor with ?norefresh=1 (Stop auto-refresh). A hidden tab doesn't
+// poll; it looks, and reloads, when it is shown again. One reload per change; a page that keeps changing reloads
+// more and more slowly (reloadGap). The Working… page reloads once its result is in (live-tasks.mjs), and a page
+// that asked to reload (live-every) does when pulse can't be read.
 
 import { setText } from "./dom.mjs";
 import { getJSON, LOGIN_WORDS, loginEnded } from "./net.mjs";
@@ -16,6 +23,15 @@ export const EVERY_MS = 5000; // a poll while the tab is shown
 export const WAIT_EVERY_MS = 2000; // on the Working… page: its result usually comes within a minute
 export const MAX_BACKOFF_MS = 60000;
 export const FAILS_BEFORE_FALLBACK = 3;
+export const MIN_AGE_MS = 4000; // a page this new never reloads itself (a poll comes every 5 s anyway)
+export const FREE_RELOADS = 3; // reloads in a row, each soon after the one before, before they slow down
+export const RESET_MS = 120000; // a reload this long after the last one starts the count again
+export const STATE_KEY = "oaLive"; // this page's own entry in history.state (the tab's history, never storage)
+
+/**
+ * @typedef {{n: number, at: number, y?: number, folds?: Fold[]}} LiveRec
+ * @typedef {{i: number, open: boolean, s: string}} Fold
+ */
 
 /**
  * @typedef {{n: number, c: string, w: string}} Count
@@ -70,12 +86,184 @@ export function nextDelay(base, fails) {
 }
 
 /**
+ * How long this page must have been open before it may reload itself: MIN_AGE_MS, doubled for each reload in a row
+ * past FREE_RELOADS (each within RESET_MS of the one before), at most a minute. n: the count to write with the
+ * reload.
+ * @param {unknown} rec the record the last reload left in history.state, if any
+ * @param {number} now Date.now()
+ * @returns {{n: number, gap: number}}
+ */
+export function reloadGap(rec, now) {
+  const r = /** @type {Partial<LiveRec>|null} */ (rec && typeof rec === "object" ? rec : null);
+  const at = typeof r?.at === "number" ? r.at : Number.NaN;
+  const was = typeof r?.n === "number" && r.n > 0 ? Math.floor(r.n) : 0;
+  const n = now - at >= 0 && now - at < RESET_MS ? was : 0;
+  const gap =
+    n < FREE_RELOADS ? MIN_AGE_MS : Math.min(MAX_BACKOFF_MS, MIN_AGE_MS * 2 ** Math.min(n - FREE_RELOADS + 1, 6));
+  return { n: n + 1, gap };
+}
+
+/**
+ * Whether the address asks for no reloading: ?norefresh=1, exactly (service.py refresh_control).
+ * @param {string} search location.search
+ */
+export function stopped(search) {
+  return new URLSearchParams(search || "").getAll("norefresh").includes("1");
+}
+
+/**
+ * Whether a named form field holds something the owner changed that the address doesn't carry. A GET form's field
+ * whose value is already in the address (a filter typed and kept there) comes back with the reload.
+ * @param {{name?: string, type?: string, value?: string, defaultValue?: string, checked?: boolean,
+ *   defaultChecked?: boolean, options?: ArrayLike<{selected: boolean, defaultSelected: boolean}>, multiple?: boolean,
+ *   selectedIndex?: number, form?: {method?: string}|null, files?: {length: number}|null, tagName?: string}} el
+ * @param {URLSearchParams} [params] the address's query
+ * @returns {boolean}
+ */
+export function fieldChanged(el, params) {
+  const type = String(el.type || "").toLowerCase();
+  if (!el.name || ["hidden", "submit", "button", "reset", "image"].includes(type)) {
+    return false; // unnamed: never sent, nothing to lose; a button has no input
+  }
+  let changed = false;
+  if (type === "checkbox" || type === "radio") {
+    changed = el.checked !== el.defaultChecked;
+  } else if (type === "file") {
+    changed = Boolean(el.files?.length);
+  } else if (el.options && String(el.tagName || "").toUpperCase() === "SELECT") {
+    const opts = Array.from(el.options);
+    const any = opts.some((o) => o.defaultSelected);
+    changed = any || el.multiple ? opts.some((o) => o.selected !== o.defaultSelected) : (el.selectedIndex ?? 0) > 0;
+  } else {
+    changed = (el.value ?? "") !== (el.defaultValue ?? "");
+  }
+  if (changed && params && String(el.form?.method || "").toLowerCase() === "get" && type !== "checkbox") {
+    return params.get(el.name) !== (el.value ?? "");
+  }
+  return changed;
+}
+
+/** A field you type in (the focus there means the owner may be about to type). */
+const TYPING =
+  "textarea, select, [contenteditable=''], [contenteditable=true], input:not([type]), " +
+  "input[type=text], input[type=search], input[type=number], input[type=email], input[type=url], " +
+  "input[type=password], input[type=date], input[type=time], input[type=tel]";
+/** Open things a reload would close: a dialog, a row's More menu, the phone menu, a pop-up, a busy button, a toast */
+const OPEN =
+  "dialog[open], input.rmr:checked, input.mtog:checked, .toolbar details.intro[open], [aria-busy=true], " +
+  "#oa-toasts > *";
+
+/**
+ * Why the page shouldn't reload now ("" when it may): the owner's input or something open that a reload would lose.
+ * @returns {string}
+ */
+export function holdReason() {
+  if (document.querySelector(OPEN)) {
+    return "open";
+  }
+  const act = document.activeElement;
+  if (act && act !== document.body && act.matches(TYPING)) {
+    return "focus";
+  }
+  if (String(document.getSelection?.() ?? "").trim()) {
+    return "selection";
+  }
+  const params = new URLSearchParams(location.search);
+  for (const form of Array.from(document.forms)) {
+    for (const el of Array.from(form.elements)) {
+      if (fieldChanged(/** @type {any} */ (el), params)) {
+        return "input";
+      }
+    }
+  }
+  return "";
+}
+
+/** this page's history entry's own record (from a reload), or null */
+function liveRec() {
+  const st = history.state;
+  return st && typeof st === "object" && st[STATE_KEY] && typeof st[STATE_KEY] === "object" ? st[STATE_KEY] : null;
+}
+
+/**
+ * Write rec into this history entry (the tab's own history: a reload keeps it, nothing else reads it).
+ * @param {LiveRec|null} rec
+ */
+function setLiveRec(rec) {
+  const st = history.state;
+  if (st !== null && typeof st !== "object") {
+    return false; // another kind of state: left alone
+  }
+  try {
+    history.replaceState({ ...(st || {}), [STATE_KEY]: rec }, "");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** a fold's key: its summary's first words */
+function foldKey(/** @type {HTMLDetailsElement} */ d) {
+  return (d.querySelector(":scope > summary")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+/** @returns {HTMLDetailsElement[]} the page's folds, in order */
+function folds() {
+  return /** @type {HTMLDetailsElement[]} */ (Array.from(document.querySelectorAll("main details")));
+}
+
+/**
+ * Put back what the reload kept: the folds the owner opened or closed (when the same fold is still there) and the
+ * scroll position, then hand scrolling back to the browser.
+ */
+function restore() {
+  const rec = liveRec();
+  if (!rec || typeof rec.y !== "number") {
+    return;
+  }
+  const all = folds();
+  for (const f of Array.isArray(rec.folds) ? rec.folds : []) {
+    const d = typeof f?.i === "number" ? all[f.i] : undefined;
+    if (d && foldKey(d) === f.s) {
+      d.open = Boolean(f.open);
+    }
+  }
+  const y = rec.y;
+  const back = () => {
+    window.scrollTo(0, y);
+    history.scrollRestoration = "auto";
+  };
+  setLiveRec({ n: rec.n, at: rec.at }); // read once: a later Back or reload is the browser's own
+  back();
+  if (document.readyState !== "complete") {
+    window.addEventListener("load", back, { once: true }); // images and fonts may still move the page
+  }
+}
+
+/**
  * A meta tag's content, or "".
  * @param {string} name
  * @returns {string}
  */
 function meta(name) {
   return document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") ?? "";
+}
+
+/**
+ * Fill the spot beside the line that waits on a job (Changes' running card, a "fills in when it finishes" line), the
+ * spot the owner is looking at: the same words, not a live region (the heading's spot says it once).
+ */
+function showUpdatedNearWait() {
+  const run = document.querySelector("main .running, main .refresh15");
+  // the mark's own line, or the running card's words (not the card itself: its spinner and words sit side by side)
+  const at = run?.classList.contains("refresh15") ? run.parentElement : (run?.querySelector(":scope > div") ?? run);
+  if (!at || at.querySelector(".live-upd")) {
+    return;
+  }
+  const spot = document.createElement("span");
+  spot.className = "live-upd live-near";
+  at.append(spot);
+  showUpdated(spot);
 }
 
 /** The "Updated: reload" spot beside the heading (made empty at start: a screen reader hears it when it fills). */
@@ -87,7 +275,9 @@ function updatedSpot() {
   const spot = document.createElement("span");
   spot.className = "live-upd";
   spot.setAttribute("role", "status");
-  h1.after(spot);
+  // after Stop auto-refresh when the page has one (service.py refresh_control puts it right after the heading)
+  const stop = h1.nextElementSibling?.matches("a.norefresh") ? h1.nextElementSibling : h1;
+  stop.after(spot);
   return spot;
 }
 
@@ -136,6 +326,13 @@ function start() {
   const base = wait ? WAIT_EVERY_MS : EVERY_MS;
   const every = Number.parseInt(meta("live-every"), 10);
   let baseline = meta("live-state");
+  const asGet = meta("live-reload") === "1"; // the server answered a GET: reloading sends nothing again
+  const mayReload = !wait && asGet && !stopped(location.search);
+  // the fallback below loads the page as its meta refresh would: a page a POST answered is asked for again by GET
+  const again = () => (asGet || wait ? location.reload() : location.replace(location.pathname + location.search));
+  const loaded = Date.now();
+  let pending = false; // the state moved and the page hasn't reloaded for it yet
+  let reloading = false;
   let gen = "";
   let fails = 0;
   let fellBack = false;
@@ -143,6 +340,39 @@ function start() {
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer;
   const spot = wait ? null : updatedSpot();
+  /** @type {Map<HTMLDetailsElement, boolean>} */
+  const foldsAtLoad = new Map();
+
+  /** reload now if nothing holds the page, else say "Updated" where the owner looks; true when reloading */
+  const tryReload = () => {
+    if (reloading) {
+      return true;
+    }
+    if (!mayReload || holdReason()) {
+      if (spot) {
+        showUpdated(spot);
+        showUpdatedNearWait();
+      }
+      return false; // looked at again with each poll: the reload comes once nothing holds the page
+    }
+    const { n, gap } = reloadGap(liveRec(), Date.now());
+    if (document.hidden || Date.now() - loaded < gap) {
+      return false; // shown again, or old enough, at a later poll
+    }
+    reloading = true;
+    /** @type {Fold[]} */
+    const moved = [];
+    for (const [i, d] of folds().entries()) {
+      if (foldsAtLoad.has(d) && foldsAtLoad.get(d) !== d.open) {
+        moved.push({ i, open: d.open, s: foldKey(d) });
+      }
+    }
+    if (setLiveRec({ n, at: Date.now(), y: window.scrollY, folds: moved })) {
+      history.scrollRestoration = "manual"; // restore() scrolls once the folds are back as they were
+    }
+    location.reload();
+    return true;
+  };
 
   const schedule = () => {
     clearTimeout(timer);
@@ -160,8 +390,12 @@ function start() {
       fails = 0;
       if (!baseline) {
         baseline = p.state;
-      } else if (p.state !== baseline && spot) {
-        showUpdated(spot);
+      } else if (p.state !== baseline) {
+        baseline = p.state; // one reload per change
+        pending = true;
+      }
+      if (pending && tryReload()) {
+        return; // the page is going: no more polls, no more drawing
       }
       if (p.gen !== gen) {
         gen = p.gen;
@@ -176,7 +410,7 @@ function start() {
         showLoginEnded(spot);
         if (every > 0 && !fellBack) {
           fellBack = true;
-          setTimeout(() => location.reload(), every * 1000);
+          setTimeout(again, every * 1000);
         }
         return;
       }
@@ -184,12 +418,16 @@ function start() {
       // pulse can't be read: a page that asked to reload does, as its refresh would have (once)
       if (fails >= FAILS_BEFORE_FALLBACK && every > 0 && !fellBack) {
         fellBack = true;
-        setTimeout(() => location.reload(), every * 1000);
+        setTimeout(again, every * 1000);
       }
     }
     schedule();
   }
 
+  for (const d of folds()) {
+    foldsAtLoad.set(d, d.open); // as the page came (before restore): a fold the reload put back is still moved
+  }
+  restore();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(timer);

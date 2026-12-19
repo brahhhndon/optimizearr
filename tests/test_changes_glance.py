@@ -62,13 +62,12 @@ class OneAnswer(unittest.TestCase):
             "plan failed": (render(plan={"at": PL["at"], "rc": 1, "edits": []}),
                             "The last plan failed: read what it printed under 2. Plan, then run it again."),
             "plan running": (render(plan=dict(PL, running=True), plan_details=CS.PD),
-                             f"Planning (only reads Radarr and Sonarr): this page refreshes every "
-                             f"{S.REFRESH_EVERY} s."),
+                             f"Planning (only reads Radarr and Sonarr): {S.RELOADS_WHEN_DONE}."),
             "out of date": (render(plan=dict(PL, stale=True, config_moved=True), plan_details=CS.PD,
                                    apply_command="a"), "Plan is out of date: the settings changed after this plan. "
                                                        "Run plan again. Apply waits for a plan that holds them."),
             "apply running": (FC.page(apply={"running": True, "started": PL["at"]}),
-                              f"Apply is running: this page refreshes every {S.REFRESH_EVERY} s.")}
+                              f"Apply is running: {S.RELOADS_WHEN_DONE}.")}
         for name, (h, want) in states.items():
             with self.subTest(name):
                 self.assertEqual(answers(h), [want])

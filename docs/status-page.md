@@ -331,8 +331,8 @@ A few things work the same on every page:
 
 Status is a summary: the upgrade search and its safety checks are on **Upgrade search**, the audit on **Trends**,
 disk space on **Storage**, unknown release groups on **To fix**. With script off, the page reloads itself only while a job runs, so
-open sections stay open, and **Stop auto-refresh** beside the heading ends that. With script on, it is not
-reloaded: it says when something changed.
+open sections stay open, and **Stop auto-refresh** beside the heading ends that. With script on, it reloads itself
+once something it shows has changed, keeping your place and the sections you opened.
 
 ## To fix
 
@@ -1286,7 +1286,8 @@ The jobs in detail:
   time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
   in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
   them (place, started by, time) are left out. With script off, the page reloads itself
-  every ten seconds while something runs. With script on, it says when something changed.
+  every ten seconds while something runs. With script on, the list follows the jobs as they run, and the page
+  reloads itself once one finishes.
   Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
@@ -1775,8 +1776,15 @@ Everything here also works without script. The script only makes it quicker, and
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs.
-  - When what a page shows has changed, a quiet **Updated: reload** link appears beside the heading. The page never
-    reloads by itself. You follow the link.
+  - When what a page shows has changed (a job finished, the queue or the config moved), the page reloads itself,
+    keeping its address, its place on the page and the sections you opened or closed. A tab in the background
+    reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
+    that.
+  - It doesn't reload while that would lose something of yours: a field you changed, a dialog, menu or pop-up that
+    is open, a message with Undo, a button still sending, text you selected or the cursor in a text box. Then a quiet
+    **Updated: reload** link shows beside the heading and beside the line that waits on the job, and the page reloads
+    once that is over. A page that answered a form you sent only shows the link (reloading it would send the form
+    again).
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:
