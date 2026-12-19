@@ -64,7 +64,7 @@ table.tfiles td[data-label=Audio] div.v>div.mut::before{content:" · "}}
     theirs; on a wide screen State is as wide as its pill */
 @media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr{grid-template-columns:minmax(0,1.7fr)
 minmax(0,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)}}
-@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:10.5em}}
+@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:13em}}   /* 13em: "held by the delay profile" (merge check) */
 /** B8: the Upgrades back-and-forth timeline: each age is one width, so every rank's swatch starts at one edge */
 ol.chain span.cwhen{display:inline-block;min-width:7em}
 /** Leaving Soon: "taken out of the collection" is as wide as the tables around it; its why starts where theirs does */

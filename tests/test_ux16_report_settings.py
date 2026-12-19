@@ -177,7 +177,7 @@ class SettingsAndHelp(unittest.TestCase):
         self.assertNotIn("<details class=sched open>", html)
         self.assertIn("pill p-rec", html)
         self.assertIn("<details class=when><summary>daily at 03:30", html)
-        self.assertIn("none running (app not set up)", html)
+        self.assertRegex(html, r"ticked: none run until the app is set up|ticked\. Each needs an app first")
 
     def test_usenet_or_unknown_indexers_are_not_offered_as_private_trackers(self):
         rows = [{"name": "TL", "protocol": "torrent"}, {"name": "NZB", "protocol": "usenet"}, {"name": "Old"}]

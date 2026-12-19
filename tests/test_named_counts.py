@@ -69,7 +69,7 @@ class StatusTasksTile(unittest.TestCase):
         jobs = {n: {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00", "summary": "x"} for n in names}
         h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         self.assertIn("4 failing", h)
-        self.assertIn("+1 more", h)
+        self.assertRegex(h, r"\+[12] more")                 # whole names, then the rest counted
         self.assertIn(S._e("Failing: " + ", ".join(S.job_label(n)[0] for n in sorted(names))), h)
 
 

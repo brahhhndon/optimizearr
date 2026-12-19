@@ -357,8 +357,12 @@ class SetupNumbers(C.ServiceBase):
         done = S.render_wizard_done(st, {}, None)
         got = re.findall(r"<li value=(\d+)><a href='[^']*'>([^<]+)</a>", done)
         self.assertTrue(got)
+        matched = 0
         for n, t in got:
-            self.assertEqual(nums[t], int(n), t)
+            if t in nums:                   # review 4 (A4): Setup's next step wears a dot, not its number
+                self.assertEqual(nums[t], int(n), t)
+                matched += 1
+        self.assertGreaterEqual(matched, len(got) - 1)
         self.assertIn("Settings → General → Config backups", done)
         self.assertNotIn("state/config-backups", done)
 

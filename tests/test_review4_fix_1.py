@@ -138,7 +138,7 @@ class RowsAndColumns(unittest.TestCase):
     def test_b7_audio_and_queue(self):
         self.assertIn("table.tfiles td[data-label=Audio] div.v>div.mut::before{content:\" · \"}", CSS)
         self.assertIn("grid-template-columns:minmax(0,1.7fr)\nminmax(0,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)", CSS)
-        self.assertIn("@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:10.5em}}", CSS)
+        self.assertIn("@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:13em}}", CSS)
 
     def test_b8_timeline_leaving_soon_tasks(self):
         self.assertIn("ol.chain span.cwhen{display:inline-block;min-width:7em}", CSS)
