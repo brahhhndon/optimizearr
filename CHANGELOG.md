@@ -332,6 +332,20 @@ searches one season or one episode in place.
   says "nothing below your quality ✓".
 - Mis-scored files' last card is "Also on To fix", and says each number once.
 - Demo: the staged plan holds the profile settings Profiles lists, so the two pages agree.
+- To fix: the What to do at a section's top is one tinted box everywhere, with no extra line over it. A group's
+  link says "Select these 3", and the section's own link counts what it ticks ("Select all 4 in this section").
+  4K HDR says "The arr counts this smaller video as 4K" once. Each row's own box has one right edge on every tab.
+- One look for a button that is off: the Plex date fix card's is dashed like every other.
+- Trends' metric picker is the segmented control other pick-one rows use, so its choices no longer look off.
+- Page head buttons hold their icon and label in the middle of the box.
+- Row buttons sit on the row's first line on Wanted, a series' episodes and Queue's other tables. Leaving Soon's tick
+  boxes sit on the title's line.
+- A series' episode rows are one line: quality, codec, size and score stay together, and Search is at the right.
+- More room where columns were narrow: Profiles' headers and "on Apply · your settings ↓", a title's audio and its
+  language on one line, Queue's Why (about 330 px at 1100 px wide, 290 at 1280).
+- The Upgrades back-and-forth timeline lines up. Leaving Soon's "taken out of the collection" table is full width.
+  Tasks' gray pill is the short "Only reads", on the job's name line. Why it only reads is the first line of More.
+- Templates: Stage in a row is the size of Stage the group, and the TRaSH score keeps clear of the next column.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

@@ -168,9 +168,9 @@ class OneRowAdvice(unittest.TestCase):
         self.assertEqual(html.count("<tr class=grp>"), 2)
         # 1.0.8: and its group's select; review 3 (B1): at the band's right, beside its words
         self.assertIn("<b>What to do:</b> Shared advice.</div><a class=bsel-g ", html)
-        self.assertIn(">Select all 3 in this group</a></div></div></td></tr>", html)
+        self.assertIn(">Select these 3</a></div></div></td></tr>", html)
         self.assertIn("<b>What to do:</b> Its own advice.</div></div></div></td></tr>", html)
-        self.assertNotIn("Select all 1 in this group", html)
+        self.assertNotIn("Select these 1", html)
         self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
         # a section with no band over two rows keeps each row's own advice in the row
         alone = S.render_fix([row("hdr", "A", fix="One."), row("hdr", "B", fix="Two.")], area="hdr")

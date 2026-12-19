@@ -132,8 +132,9 @@ class ToFix(unittest.TestCase):
         rows = [row("hdr", f"T{n}") for n in range(3)]
         with JobInfo():
             html = S.render_fix(rows, area="hdr")
-        self.assertRegex(html, r"<span class=bsall><a href='[^']*select_all=hdr[^']*' aria-label='Select all in this "
-                               r"section: [^']*'>Select all in this section</a></span></form>")
+        # review 4 (B1): it counts the rows it ticks
+        self.assertRegex(html, r"<span class=bsall><a href='[^']*select_all=hdr[^']*' aria-label='Select all 3 in "
+                               r"this section: [^']*'>Select all 3 in this section</a></span></form>")
         self.assertIn("form.bulk span.bsall{display:block;", CSS)
 
     def test_what_to_do_one_band_style(self):

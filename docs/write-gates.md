@@ -891,7 +891,7 @@ fixes, Stop skipping and the Apps fix buttons.
 ### To fix's bulk forms of the one-title commands (`/fix/bulk-act`, 1.0.9)
 
 Each To fix section has one bulk bar (`bulk_bar`: the form its tick boxes belong to, sticky while a row is ticked, "N
-ticked" counted by CSS, Select all in this section and Select all N in this group). Beside Hide selected and Stage
+ticked" counted by CSS, Select all N in this section and Select these N). Beside Hide selected and Stage
 selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at least one row of the section offers
 (`FIX_BULK_BUTTONS`: one line a list). Each is the bulk form of a single command above, and nothing else:
 

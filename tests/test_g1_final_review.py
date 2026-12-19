@@ -101,14 +101,17 @@ class TasksBadge(unittest.TestCase):
     def test_badge(self):
         self.assertIn("p-warn jbadge'>Changes things<", S.job_badge_html("sweep", {"writes": True}))
         b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its writing switch is off"})
-        self.assertIn("p-mut jbadge'>Only reads (its writing switch is off)<", b)
+        # review 4 (B8): the pill is short; why is its hover text (and More's first line, and on a phone the pill)
+        self.assertIn("p-mut jbadge' title='Only reads now: its writing switch is off.' "
+                      "data-why='its writing switch is off'>Only reads<", b)
         self.assertIn("p-mut jbadge'>Only reads<", S.job_badge_html("audit", {}))
 
     def test_tasks_page(self):
         _, h = get(DEMO.port, "/system/tasks")
         row = h[h.index("id='job-queue-clean'"):]
         row = row[:row.index("</tr>")]
-        self.assertIn("Only reads (its writing switch is off)", row)
+        self.assertIn(">Only reads</span>", row)
+        self.assertIn("<div class=mut>Only reads now: its writing switch is off.</div>", row)
         self.assertNotIn(">Changes things<", row)
         # a job's own "Changes things:" lead-in is gone where the badge says it
         self.assertNotRegex(h, r"jdesc'>Changes things:")
@@ -210,7 +213,7 @@ class SmallerFindings(unittest.TestCase):
 
     def test_one_band_kind_per_section(self):
         _, h = get(DEMO.port, "/fix?tab=storage")
-        self.assertNotRegex(h, r"Select all 1 in this group")
+        self.assertNotRegex(h, r"Select these 1<")
         sec = h[h.index("id='storage'"):]
         sec = sec[:sec.index("</section>")]
         self.assertNotIn("class=fxone", sec)               # a row alone gets the band too, not its own box

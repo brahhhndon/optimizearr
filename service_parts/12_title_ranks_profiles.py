@@ -1329,7 +1329,8 @@ def tool_sets_cell(lb, p):
     out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)}: <span class=nw>on Apply</span>"
            f"{' (' + _e('; '.join(already)) + ')' if already else ''}</span>" if words else "")
     if w:
-        out += ("<br>" if out else "") + managed_cell(lb["instance"], w)
+        # review 4 (B7): "your settings ↓" follows "on Apply" on its line (two lines in the column, not three)
+        out += (" <span class=mut aria-hidden=true>·</span> " if out else "") + managed_cell(lb["instance"], w)
     return out or "<span class=mut title='Optimizearr leaves this profile as it is'>–</span>"
 
 

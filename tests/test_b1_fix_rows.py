@@ -286,7 +286,7 @@ class BulkBar(Base):
         miss = next(i for i in items if i["id"] == "language:radarr:t:70:audio")
         tag = next(i for i in items if i["id"] == "language:radarr:t:80:tag")
         self.assertNotEqual(miss["gkey"], tag["gkey"])
-        self.assertIn(f"select_all=language%3A{miss['gkey']}#language'>Select all 2 in this group</a>", h)
+        self.assertIn(f"select_all=language%3A{miss['gkey']}#language'>Select these 2</a>", h)
         h2 = S.render_fix(items, area="language", select_all=f"language:{miss['gkey']}")
         ticked = re.findall(r"value='([^']+)' class=bsel[^>]* checked>", h2)
         self.assertEqual(sorted(ticked), ["language:radarr:t:70:audio", "language:radarr:t:71:audio"])

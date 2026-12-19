@@ -1184,9 +1184,18 @@ def job_badge_html(n, j=None):
     if w is True:
         return " <span class='pill p-warn jbadge'>Changes things</span>"
     if w is False:
-        return (f" <span class='pill p-mut jbadge'>Only reads ({_e(j.get('writes_off') or 'its writing switch is off')})"
-                "</span>")
+        # review 4 (B8): the pill is the short "Only reads", so it fits on the job's name line; why it only reads now
+        # is its hover text and a line in the row's More (job_off_why)
+        # (a phone, where More is hidden, shows the reason in the pill again: data-why, 30-review4-desktop.css)
+        why = j.get("writes_off") or "its writing switch is off"
+        return (f" <span class='pill p-mut jbadge' title='{_e(job_off_why(j))}' data-why='{_e(why)}'>Only reads</span>")
     return " <span class='pill p-mut jbadge'>Only reads</span>"
+
+
+def job_off_why(j):
+    """why a writer only reads now, as one line: "Only reads now: its writing switch is off." """
+    j = j if isinstance(j, dict) else {}
+    return f"Only reads now: {j.get('writes_off') or 'its writing switch is off'}."
 
 
 def task_name_html(n, jlog="", j=None):
@@ -1201,15 +1210,19 @@ def task_name_html(n, jlog="", j=None):
     short, cut = tasks_first_line(line)
     full = re.sub(r"^Only reads\.\s+", "", str(line or "").strip())
     desc = ""
-    more = (f"<details class=jmore><summary>More</summary><div class=mut>{settings_links_html(full)}</div></details>"
-            if short and cut and full else "")
+    # a writer that only reads now says why first in its More (its pill is the short "Only reads", job_badge_html)
+    why = f"<div class=mut>{_e(job_off_why(j))}</div>" if isinstance(j, dict) and j.get("writes") is False else ""
+    more = (f"<details class=jmore><summary>More</summary>{why}<div class=mut>{settings_links_html(full)}</div>"
+            "</details>" if short and cut and full else "")
+    if why and not more:
+        desc = why
     if more and str(jlog).startswith("<div class=jlog>"):
         # review 2 (19): three lines a job, not five: the name, one line of what it does, then More, its log and
         # Schedule on one line (the whole sentence opens under it)
         return (f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}<div class='mut jdesc cut'>"
                 f"{settings_links_html(short)}</div><div class=jfoot>{more}{jlog}</div>")
     if short:
-        desc = f"<div class='mut jdesc'>{settings_links_html(short)}{more}</div>"
+        desc = f"<div class='mut jdesc'>{settings_links_html(short)}{more}</div>" + desc
     return f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}{desc}{jlog}"
 
 

@@ -1,11 +1,9 @@
 /** Optimizearr's stylesheet, part 27: the 1.1.0 third screenshot review's visual fixes (review3-fix-1: A1, A3, A4,
     B3, B12 and C19). Every rule here works with script off too, unless it names script's own class (html.js). */
 /** A1: the Plex (and Jellyfin / Emby) date fix card is an ordinary card now (section.msempty, no longer the centered
-    empty state, whose display:grid with justify-items:center is why round 2's text-align rules didn't take). Its off
-    button is drawn solid and dimmed, not dashed like a placeholder, and its note sits right under it */
+    empty state, whose display:grid with justify-items:center is why round 2's text-align rules didn't take). Its
+    note sits right under its off button, which has the one off look every page uses (review 4, B2: dashed) */
 section.msempty div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:6px}
-section.msempty div.pline.offbtn>button[disabled],section.msempty div.pline.offbtn>button[disabled]:hover{
-border-style:solid;border-color:var(--btnb);background:var(--btn);color:var(--mut);opacity:.7}
 section.msempty div.pline.offbtn>span.mut{margin-left:0;padding-left:0}
 /** A3: a "What to do" box folded by Read more shows whole lines only: its clip stops at the text, not at the box's
     padding (where the top of the hidden fourth line showed), and Read more keeps a little space under the box */

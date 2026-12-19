@@ -380,10 +380,10 @@ find anything.
   what it runs (`arrtool plan`) with the exact line to paste one click away. A title row is marked *resolved since
   the scan* when a newer import came in (left out of the counts).
 - **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
-  right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all in this
-  section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
+  right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
+  this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
   phone it sits at the end of its list until you tick a row, then stays in view; each *What to do* band has
-  **Select all N in this group** for just its rows on the page.
+  **Select these N** for just its rows on the page.
   - **Counts and caps.** The bar's buttons are faded and it says *Tick rows first* until a row of that section is
     ticked, then counts them as you tick (*4 ticked:*; ticks in a folded list can't be counted, so the bar says
     *more in a closed one*). A line under the buttons gives each button's cap, from the numbers the confirm pages

@@ -41,11 +41,11 @@ class DateFixCard(unittest.TestCase):
             self.assertTrue(c.startswith(f"<h2>{T.MS_LABEL[kind]} date fix</h2>"), kind)
             self.assertNotIn("class=eic", c)
 
-    def test_its_off_button_is_solid_and_left_aligned(self):
+    def test_its_off_button_is_left_aligned(self):
         self.assertIn("section.msempty div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;"
                       "align-items:flex-start;gap:6px}", CSS)
-        self.assertIn("section.msempty div.pline.offbtn>button[disabled],section.msempty div.pline.offbtn>"
-                      "button[disabled]:hover{\nborder-style:solid;", CSS)
+        # review 4 (B2): its off button has the one off look (dashed), not a solid dimmed one of its own
+        self.assertNotIn("section.msempty div.pline.offbtn>button[disabled]", CSS)
         self.assertIn("27-review3-visual.css", S.css_files())
 
 

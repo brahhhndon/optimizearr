@@ -917,12 +917,14 @@ def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
 
 
 def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
-              caps=(), stage_note=True):
+              caps=(), stage_note=True, n=0):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
     Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
     the extra buttons' [(words, cap)] (fix_bulk_caps), for the bar's caps line. stage_note: the bar says that staging
-    changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10)"""
+    changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10). n: how
+    many rows of the section have a tick box here (review 4, B1: "Select all N in this section" counts what it
+    ticks, as a group's "Select these N" does)"""
     vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())]
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
@@ -931,9 +933,9 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     # the section's name in the link's accessible name (several sections share these words)
     def sec(words):
         return f" aria-label='{words}: {_e(FIX_AREAS.get(area, area))}'" if area else ""
+    sall = f"Select all {n} in this section" if isinstance(n, int) and n > 1 else "Select all in this section"
     sel = (f"<a href='{_e(base + frag)}'{sec('Clear the ticks')}>Clear the ticks</a>" if select_all else
-           f"<a href='{_e(base + sep + 'select_all=' + (area or '1') + frag)}'"
-           f"{sec('Select all in this section')}>Select all in this section</a>")
+           f"<a href='{_e(base + sep + 'select_all=' + (area or '1') + frag)}'{sec(sall)}>{sall}</a>")
     hides = (f"<button name=days value=30 title='At most {BULK_HIDE_MAX} rows a press'>Hide selected for 30 days"
              "</button> <button name=days value=forever title='Takes the ticked rows off To fix for good (Hidden "
              f"lists them; Show again brings one back); at most {BULK_HIDE_MAX} rows a press'>Hide selected for good"
@@ -3775,6 +3777,19 @@ ADVICE_STEPS_MIN = 3             # sentences: a What to do this long shows its f
 ADVICE_STEPS_LONG = 480          # characters: longer advice is shown as steps even where Read more would fold it
 
 
+def band_words(text, said):
+    """a To fix band's What to do without a first sentence an earlier band of its section already said (said: those
+    first sentences, added to here). Only when more is left: a band is never left empty"""
+    parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
+    if not parts:
+        return text
+    first = parts[0]
+    if first in said and len(parts) > 1:
+        return " ".join(parts[1:])
+    said.add(first)
+    return text
+
+
 def advice_steps_html(text):
     """a What to do as its first sentence, then each further one as a step in a list (one fact a line); shorter
     advice as running text (fix_advice_html)"""
@@ -4302,6 +4317,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             a in FIX_DECISION_AREAS if dec_ and not area else sec_no <= 3)
         stageable = set()                # libraries of this section's rows with a Stage-as tick box
         hideable = False                 # a row of this section with a "Hide selected" tick box
+        ticks_n = 0                      # rows of this section with a tick box (its bar's "Select all N")
         fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
@@ -4418,12 +4434,14 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                         f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
             sep_ = "&" if "?" in sel_base else "?"
             more_ = " on this page" if band_all[i["fix"]] > n_ else ""
+            # review 4 (B1): "Select these N" for a group's rows, so it never reads as a second "Select all" beside
+            # the section's own "Select all N in this section" at the bar's foot
             return (f"<a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
-                    f"Select all {n_} in this group{more_}</a>")
+                    f"Select these {n_}{more_}</a>")
 
         def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid):
             """one row of the section's table (a group row's members too, in its fold)"""
-            nonlocal hideable
+            nonlocal hideable, ticks_n
             # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
             i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
             sa_row = sa or (not member and isinstance(select_all, str) and
@@ -4515,6 +4533,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             det_plain, _sep, det_exact = plural_fix(i["detail"] or "")[:400].partition(" The exact error: ")
             # (a row with lines keeps its exact error too, under them, as Status → Broken now shows it)
             det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact else ""
+            ticks_n += 1 if pick or cb else 0
             cls_ = " ".join(x for x in (("ign" if i["ignored"] else ""), ("gm" if member else ""),
                                         ("grow" if group is not None else "")) if x)
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
@@ -4529,14 +4548,18 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # G1 S9: once a section has a band over two or more rows, a row alone with its advice gets a band too
         # (without Select all), so one section shows one kind of guidance and "Select all 3" counts what it heads
         any_band = any(v >= 2 for k, v in band_n.items() if k)
+        said = set()          # review 4 (B1): first sentences a band of this section already said
         for i in shown:
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
                 # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
                 # review 3 (B1): a band is a sub-heading row over its rows (not a second boxed What to do), its
                 # "Select all N in this group" at its right, the same place in every group
+                # review 4 (B1): a band that opens with the sentence an earlier band of this section opened with
+                # (4K HDR's "The arr counts this smaller video as 4K.") says only what differs
+                btxt = band_words(i["fix"], said)
                 out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx><b>What to do:</b> "
-                           f"{advice_steps_html(i['fix'])}{fix_area_cmd(a, i['fix'])}</div>{band_select(i)}</div>"
+                           f"{advice_steps_html(btxt)}{fix_area_cmd(a, i['fix'])}</div>{band_select(i)}</div>"
                            "</td></tr>")
                 last = i["fix"]
             # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
@@ -4576,7 +4599,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1" if show_ignored else "",
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
-            out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
+            out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
                                  extra=fix_bulk_extra(a, rows), caps=fix_bulk_caps(a, rows),
                                  stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
