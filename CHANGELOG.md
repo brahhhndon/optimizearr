@@ -459,6 +459,12 @@ searches one season or one episode in place.
   layout check has three more rules: `midword` (a release name broken mid-word), `pill` (a pill on two lines) and
   `tall` (a table cell's text past three lines at desktop widths). Pages mark the counts their sentences say with
   `data-count-*` attributes, which nothing reads at run time.
+- A job's result, a reason and a plan change split their facts the same way everywhere: a "; " inside brackets stays
+  with its fact, so a long result no longer cuts "(audio is fre; wanted English)" in two or counts one result too
+  many. A note on Why not? now shows one fact a line.
+- Test fixes: a reader in `numbers_table.py` that fails is reported instead of shown as "not shown", and the word
+  checks list each exception with its reason. The rendered-page checks run on live pages only, and the layout
+  check's browser tests run in CI (a new `layout` workflow).
 
 ## Version 1.0.10 (2026-12-17)
 
