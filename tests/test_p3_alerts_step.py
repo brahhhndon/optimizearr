@@ -63,7 +63,9 @@ class Page(VR.Base):
         ck = self.set_password()
         st = self.req("GET", "/setup", self.html(ck))[1].decode()
         self.assertIn("Get alerts on your phone", st)
-        self.assertIn("p-mut'>optional</span>", st)     # code review 2 (10): "(optional)" is its pill now
+        # its own fold, Optional (the owner, 2026-12-18). This server has a target already, so its pill says done;
+        # the "optional" pill this line found before was a not-needed step's, which says "not needed here" now
+        self.assertIn("<h2>Optional (1)</h2>", st)
         _, _, h = self.req("POST", "/fix/ignore", self.html(ck), {"id": S.PHONE_ALERTS_ID, "days": "forever"})
         self.assertIn("/setup", h["Location"])
         st = self.svc.status() if hasattr(self.svc, "status") else None

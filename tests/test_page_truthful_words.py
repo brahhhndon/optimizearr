@@ -273,7 +273,7 @@ class Setup(unittest.TestCase):
               "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
         self.assertIn("1 of 3 steps done.</span> <span class=ln>Next: <a", h)
-        self.assertIn("1 more step is optional (not in the 3).", h)
+        self.assertIn("1 more step is not needed here (not in the 3).", h)
         self.assertNotIn("to go.", h)
         self.assertNotIn("<span class=sr>4. </span>", h)
         self.assertIn("<span class=sr>3. </span>", h)

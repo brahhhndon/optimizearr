@@ -126,13 +126,14 @@ class A4Setup(unittest.TestCase):
     def test_next_step_has_no_number_and_the_count_stays_apart(self):
         h = S.render_setup({"checklist": self.CL, "setup_na": {"guards working": "fixed addresses"}, "jobs": {}})
         self.assertIn("4 of 6 steps done.", h)
-        self.assertIn("1 more step is optional (not in the 6).", h)
+        self.assertIn("1 more step is not needed here (not in the 6).", h)
         cur = h[h.index("class=cur"):]
         cur = cur[:cur.index("</tr>")]
         self.assertIn("<span class='stn stnext' aria-hidden=true>•</span>", cur)
         self.assertNotRegex(cur, r"class=stn aria-hidden=true>\d")
         self.assertIn("after the next step", h)
-        self.assertIn("<h2>Done (4) · Optional (1)</h2>", h)      # no ✓ while a step is open
+        self.assertIn("<h2>Done (4)</h2>", h)      # no ✓ while a step is open
+        self.assertIn("<h2>Not needed here (1)</h2>", h)
 
     def test_staged_note_is_quiet_on_steps_and_amber_on_the_wizard(self):
         h = S.render_setup({"checklist": self.CL, "setup_na": {}, "jobs": {}, "pending_changes": 2})
