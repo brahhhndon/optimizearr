@@ -417,13 +417,18 @@ class BigDemo(unittest.TestCase):
 
     def test_ranks_shows_only_the_library_copies(self):
         from _bigdemo import get
-        st, h = get(self.demo.port, "/tiers")
+        # review 6 (F1-9): the demo's radarr has an Efficient copy now (Keep, Lossless, Efficient); sonarr has Keep
+        # and Efficient, not Lossless: its ladder has no Lossless column and folds Lossless under the table
+        st, h = get(self.demo.port, "/tiers?lib=sonarr")
         self.assertEqual(st, 200)
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertNotIn(">Efficient <br>", head)                             # 5.17
+        self.assertNotIn(">Lossless <br>", head)                              # 5.17
         self.assertIn("· Keep</span>", head)
-        self.assertIn("doesn't use: Efficient</summary>", h)
+        self.assertIn("· Efficient</span>", head)
+        self.assertIn("doesn't use: Lossless</summary>", h)
+        st, h = get(self.demo.port, "/tiers")
+        self.assertEqual(st, 200)
         t = text(h)
         self.assertIn("Kira / KIRA", t)                                      # 7.4+ext
         self.assertIn("Kira and KIRA are 2 spellings of one name", t)

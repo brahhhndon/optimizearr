@@ -109,7 +109,8 @@ class StagedPlan(unittest.TestCase):
         pr, plan = self.plan()
         counts = {n: M.T.count_ops(v["ops"]) for n, v in plan["instances"].items()}
         total, libs = sum(counts.values()), sum(1 for k in counts.values() if k)
-        self.assertEqual((total, libs), (11, 3))         # with the profile settings Profiles lists (review 4, A1)
+        self.assertEqual((total, libs), (12, 3))         # with the profile settings Profiles lists (review 4, A1)
+        # review 6 (F1-9): sonarr's 1080p · Keep copy takes the staged score too
         self.assertTrue(pr["changes"].startswith(f"{total} change(s) planned across {libs} instance(s)"))
         with open(os.path.join(DEMO.svc.state_dir, "logs", "plan.log")) as fh:
             log = fh.read()
@@ -123,8 +124,8 @@ class StagedPlan(unittest.TestCase):
     def test_changes_page_says_one_number(self):
         words = text(get(DEMO.port, "/changes")[1])
         # review 4 (A1): the plan holds the profile settings Profiles lists too (3 in radarr, 2 in sonarr)
-        self.assertIn("Apply will make 11 changes in 3 libraries", words)
-        self.assertIn("11 changes planned in 3 libraries.", words)      # step 2 (round 26 E/F: plan_total_words)
+        self.assertIn("Apply will make 12 changes in 3 libraries", words)
+        self.assertIn("12 changes planned in 3 libraries.", words)      # step 2 (round 26 E/F: plan_total_words)
         self.assertNotIn("5 change", words)
 
 
