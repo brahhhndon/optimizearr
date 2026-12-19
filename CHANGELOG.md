@@ -593,6 +593,23 @@ searches one season or one episode in place.
   check's browser tests run in CI (a new `layout` workflow).
 - The `layout` workflow starts Chrome without its sandbox, which GitHub's runner may refuse. That happens only there:
   the layout check keeps the sandbox on everywhere else.
+- Tasks' group headings say the jobs on and how many of the group are off below ("3 jobs on · 5 more off below").
+  Status, Tasks and To fix name their lists in one order, and To fix's headline names each list without a comma of
+  its own ("replaced with worse or back and forth").
+- "Optimizearr can't save its own state" points to About and says it is the disk your /config folder is on, not
+  your media disk.
+- Organize names a cutoff line's profiles in quotes ("profiles “1080p” and “1080p · Lossless”") and says "Radarr
+  has" or "Sonarr has", not "Radarr/Sonarr has".
+- Changes and the formats map say a format's scores the same way ("2,800 in all 3 profiles", "800 in 2 of 3
+  profiles"), without plus signs. Changes' saved-space total adds up the sizes its rows show.
+- A down library's row no longer says its name twice. A job stopped at its time limit says to raise the limit in
+  its Change fold on Settings → Schedule.
+- Smaller wording: Help says "Radarr and Sonarr" throughout, Status' imports list is "Latest imports" as on
+  Upgrades, the Tasks tile says "jobs on", the Queue chip is "Titles in a grab loop", the Profiles delay table shows
+  "→ 120 min on Apply", and Settings' staged note says what saving does to staged changes. An empty To fix with
+  checks out of date offers Status' "Run new and out of date checks" button.
+- The demo tells one story: each title is the same file on every page, Wanted lists every missing title it counts,
+  the quality repair run changes 12 files of the 30, and the demo with nothing to fix shows Apps and Tasks clear.
 
 ## Version 1.0.10 (2026-12-17)
 

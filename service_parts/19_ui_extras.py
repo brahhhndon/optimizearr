@@ -75,7 +75,7 @@ JOB_BLURB = {
                                 "Radarr and Sonarr so lists (Find, Wanted, Leaving Soon) show them beside each title. Off, those "
                                 "lists show the title's initials, and a title's own page still gets its poster when "
                                 "you open it. About 25 KB each."),
-    "backup-check": ("Arr backup check", "Opens each app's newest backup and checks its database can be read back."),
+    "backup-check": ("Radarr and Sonarr backup check", "Opens each app's newest backup and checks its database can be read back."),
     "torrent-audit": ("Torrent check", "Reads the torrent clients for unregistered, done-seeding and "
                                        "orphaned torrents. Only reads. Any removal is a button you press."),
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
@@ -1322,7 +1322,7 @@ def render_backup_check(rep, job=None):
         off = bool(job) and not job.get("enabled")
         btn = ((run_now_cell("backup-check", job, "/backups") if job.get("enabled") else
                 turn_on_form("backup-check", "/backups")) if job else "")
-        return (head + "<p class=mut>No backup check yet. The Arr backup check opens each app's newest backup zip and "
+        return (head + "<p class=mut>No backup check yet. The Radarr and Sonarr backup check opens each app's newest backup zip and "
                 "checks its database with sqlite's integrity check, on a copy."
                 + (f" Turn it on under <a class=nw href='{schedule_href('backup-check')}'>Settings → Schedule</a>." if off
                    else "") + "</p>" + btn + "</section>")

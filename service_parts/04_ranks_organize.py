@@ -552,11 +552,24 @@ def organizer_own_id(name):
     return "own-" + re.sub(r"[^a-z0-9_.-]+", "-", str(name).lower())
 
 
-def _org_cut_row(c, total_cols=5):
+def _org_who(c):
+    """the profiles a cutoff line is for, each name in quotes: a name holds " · " itself ("1080p · Lossless"), so a
+    bare comma list read as one more part of the line (review 7, 4: "1080p, 1080p · Lossless")"""
+    names = [f"“{n}”" for n in c["profiles"][:4]]
+    more = len(c["profiles"]) - 4
+    if not names:
+        return "every profile this library scores"
+    if more > 0:
+        return "profiles " + ", ".join(names) + f" and {more} more"
+    if len(names) == 1:
+        return "profile " + names[0]
+    return "profiles " + ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _org_cut_row(c, total_cols=5, lib=""):
     """one cutoff line across the ladder: where the arr stops upgrading, for which profiles, and how many files sit
     under it (upgrade candidates) now and with the staged changes"""
-    who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
-           ) or "every profile this library scores"
+    who = _org_who(c)
     # review 5 (B6): its "today" pill sits right after the score, where the ghost line's "after Apply" one does
     today = " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else ""
     head = (f"<span class=cutl><b>Upgrades stop at {_e(fmt_n(c['arr']))}</b></span>{today}"
@@ -565,7 +578,8 @@ def _org_cut_row(c, total_cols=5):
     if not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
     elif c.get("differs"):
-        lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
+        # review 7 (9): the library's own app, not "Radarr/Sonarr", on one library's ladder
+        lines.append(f"{arr_word(lib)} has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
     if c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
         # review 6 (F1-14): what it counts, by name: the score cutoff, not Trends' quality cutoff (Cutoff unmet)
@@ -584,10 +598,9 @@ def _org_cut_row(c, total_cols=5):
             f"{head}{sub}</td></tr>")
 
 
-def _org_ghost_row(c, total_cols=5):
+def _org_ghost_row(c, total_cols=5, lib=""):
     """a faint line where a cutoff will be once the next Apply sets it (the arr has another number today)"""
-    who = (", ".join(c["profiles"][:4]) + (f" and {len(c['profiles']) - 4} more" if len(c["profiles"]) > 4 else "")
-           ) or "every profile this library scores"
+    who = _org_who(c)
     # review 2 (2): drawn like the other cutoff lines (a dashed rule, no pattern behind the words), with an "after
     # Apply" pill as Profiles marks a setting the next Apply changes
     # review 6 (F1-1): the score Apply sets and the profiles it sets it in, for tools/numbers_table.py (Profiles'
@@ -595,7 +608,7 @@ def _org_ghost_row(c, total_cols=5):
     return (f"<tr class='cutrow ghost'{data_counts(after=c['apply'])} data-profiles='{_e(' | '.join(c['profiles']))}'>"
             f"<td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
             f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_e(who)}<br>"
-            f"<span class=mut>Radarr/Sonarr has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
+            f"<span class=mut>{_e(arr_word(lib))} has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
 
 
 def _org_cut_lines(cuts):
@@ -607,8 +620,8 @@ def _org_cut_lines(cuts):
     return out
 
 
-def _org_cut_html(c):
-    return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
+def _org_cut_html(c, lib=""):
+    return _org_ghost_row(c, lib=lib) if c.get("ghost") else _org_cut_row(c, lib=lib)
 
 
 def organize_staged_html(lib, n, here, arrows=True):
@@ -634,7 +647,7 @@ def organize_staged_html(lib, n, here, arrows=True):
         lines.append("<p>No score on this ladder changes, so no row shows an arrow. A moved group's files count on "
                      "its new rank once you apply it.</p>")
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
-            + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
+            + "<p><a href='/changes'>Plan and apply on Changes →</a></p></section>")
 
 
 def render_organizer(v, note="", err=""):
@@ -683,7 +696,7 @@ def render_organizer(v, note="", err=""):
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]
         while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
-            out.append(_org_cut_html(cuts.pop(0)))
+            out.append(_org_cut_html(cuts.pop(0), lib))
         extra = ""
         if r["kind"] == "own":
             extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
@@ -706,7 +719,7 @@ def render_organizer(v, note="", err=""):
                    f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
-        out.append(_org_cut_html(c))
+        out.append(_org_cut_html(c, lib))
     out.append("</table></section>")
     out.append(organizer_own_html(v))
     out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "

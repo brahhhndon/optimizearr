@@ -41,7 +41,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
 | `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
-| `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Arr backup check |
+| `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Radarr and Sonarr backup check |
 | `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Radarr and Sonarr settings snapshot) | Reads | Tasks and logs: Arr connections snapshot |
 | `import --from TOOL FILE` | Another tool's settings as Optimizearr settings | Reads | Settings → Import settings |
 | **Formats, ranks and groups** | | |

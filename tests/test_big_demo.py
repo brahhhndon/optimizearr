@@ -942,7 +942,7 @@ class HeadlineNumbersAgree(unittest.TestCase):
 
     def test_status_tasks_are_the_tasks_page(self):
         status, tasks = self.page("/"), self.page("/system/tasks")
-        self.assertEqual(first_number(status, "{n} reports scheduled"), first_number(tasks, "{n} jobs on"))
+        self.assertEqual(first_number(status, "{n} reports on"), first_number(tasks, "{n} jobs on"))
 
 
 if __name__ == "__main__":

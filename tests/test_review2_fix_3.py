@@ -45,7 +45,7 @@ class TasksTile(unittest.TestCase):
         line = tile_line(t)
         self.assertNotIn("…", line)                                         # never cut on the server
         self.assertLessEqual(len(line), S.TILE_SUB_MAX + len(max((S.job_label(n)[0] for n in found), key=len)))
-        self.assertRegex(line, r"^\d+ (reports|jobs) scheduled · with findings: ")
+        self.assertRegex(line, r"^\d+ (reports|jobs) on · with findings: ")
         self.assertRegex(line, r" \+\d+ more\Z")
         named = line.split(": ", 1)[1].rsplit(" +", 1)[0].split(", ")
         for nm in named:
@@ -68,7 +68,7 @@ class TasksTile(unittest.TestCase):
                 for n in ("audit", "verify", "fleet", "drift", "groups", "upgrades")}
         line = tile_line(tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}})))
         self.assertNotIn("…", line)
-        self.assertTrue(line.startswith("6 reports scheduled: "), line)
+        self.assertTrue(line.startswith("6 reports on: "), line)
 
     def test_tiles_fill_their_last_row(self):
         self.assertIn("@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}", CSS)

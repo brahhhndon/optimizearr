@@ -1054,6 +1054,15 @@ def size_words(gb):
 EST_SAME_SHARE = 0.02       # an estimated change under 2% of the files' size (or under 1 GB) is "about the same size"
 
 
+def size_shown(gb):
+    """a size in GB rounded the way size_words writes it (whole GB from 10, one decimal below, TB to 0.1), as GB:
+    a total of rows sums the numbers the rows show, so "28 + 106" is headlined 134, not 135 (review 7, 14)"""
+    g = float(gb)
+    a = abs(g)
+    r = round(a / 1000, 1) * 1000 if a >= 1000 else float(round(a)) if a >= 10 else round(a, 1)
+    return r if g >= 0 else -r
+
+
 def est_saved_words(est, size_now=None):
     """an estimate's GB saved in words: "about 5.9 TB smaller", "about 189 GB larger", "about the same size" or
     "unknown" (never a negative number, never a doubled ~)"""
@@ -1347,15 +1356,27 @@ def int_text(v):
     return "" if v is None else str(v)
 
 
-def fmt_scores_words(profiles):
-    """a format's scores, short: "+2800 in 3 profiles" when they are all the same, else each profile's -> (short,
-    every profile's, for the hover)"""
+def fmt_scores_words(profiles, total=None):
+    """a format's scores, short: "2,800 in all 3 profiles" when they are all the same, else each profile's -> (short,
+    every profile's, for the hover). Review 7 (5): the formats map's form ("1080p: 2,150", "-500 in 2 of 4
+    profiles"; total: the profiles the library scores, when the plan says), not a second one with plus signs"""
     ps = [(str(p[0]), p[1]) for p in profiles or [] if isinstance(p, list) and len(p) == 2
           and isinstance(p[1], int) and not isinstance(p[1], bool)]
-    full = "; ".join(f"{n} {v:+,d}" for n, v in ps)
+    full = "; ".join(f"{n}: {fmt_n(v)}" for n, v in ps)
     if len(ps) > 1 and len({v for _, v in ps}) == 1:
-        return f"{ps[0][1]:+,d} in {len(ps)} profiles", full
+        return same_score_words(fmt_n(ps[0][1]), len(ps), total), full
     return full, full
+
+
+def plan_profile_totals(pd):
+    """{library: how many profiles its plan scores}, from each library's formats map (a plan from before 1.1.0 has
+    none: no "of N" then)"""
+    out = {}
+    for lib in (pd or {}).get("libraries") or []:
+        m = lib.get("map") if isinstance(lib, dict) else None
+        if isinstance(m, dict) and isinstance(m.get("profiles"), list):
+            out[str(lib.get("instance"))] = len(m["profiles"])
+    return out
 
 
 def _fmt_conds(f):
@@ -1468,12 +1489,13 @@ def fmtkeep_table(pd, staged=None, flash=None, plan_moved=False):
     show as staged, not as the plan's). Calm on purpose: leaving a format is safe, so no amber and no ⚠"""
     staged = staged or {}
     by = fmt_by_library(pd)
+    totals = plan_profile_totals(pd)
     rows, open_all, total = [], 0, 0
     for n, fs in by.items():
         for i, f in enumerate(fs):
             name = str(f["name"])
             rid = f"fmt-{fmt_slug(n)}-{i}"
-            short, full = fmt_scores_words(f.get("profiles"))
+            short, full = fmt_scores_words(f.get("profiles"), totals.get(n))
             now = fmt_now(f, staged, n)
             rec, why = fmt_recommend(f)
             open_all += now == "later"
@@ -1604,10 +1626,12 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                 how = (f"The tool's {by} replaces it." if by else
                        "This tool's rank formats do its job." if "superseded" in why else
                        f"Why: {why}." if why else "One of this tool's formats replaces it.")
+            rec2 = ""
             if same == "differs":
-                rec = (f"Recommended: {OWN_TAKE_OVER}, unless you changed yours on purpose. "
-                       f"{OWN_KEEP} keeps yours as it is and also adds the tool's own format beside it, so "
-                       "a release that matches both is scored twice.")
+                rec = f"Recommended: {OWN_TAKE_OVER}, unless you changed yours on purpose."
+                # review 7 (16): what the other choice does is a second fact: a gray line of its own
+                rec2 = (f"{OWN_KEEP} keeps yours as it is and also adds the tool's own format beside it, so a release "
+                        "that matches both is scored twice.")
             else:
                 rec = f"Recommended: {OWN_TAKE_OVER} (nothing to press)."
             now = staged.get((n, name))
@@ -1622,7 +1646,8 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
                 btn = fmtkeep_buttons(n, name, now or "later", ("keep",), {"keep": OWN_KEEP},
                                       arias={"keep": aria})
             rows.append(f"<li id='{_e(rid)}'><span class=ownwhat><span>{what}</span>"
-                        f"<span class='mut fkcond'>{_e(how)}</span><span class=fkrec>{_e(rec)}</span>{state}</span>"
+                        f"<span class='mut fkcond'>{_e(how)}</span><span class=fkrec>{_e(rec)}</span>"
+                        + (f"<span class='mut fkcond'>{_e(rec2)}</span>" if rec2 else "") + f"{state}</span>"
                         f"<div class=acts>{btn}</div></li>")
             if flash and flash[0] == rid:
                 rows.append(f"<li class=fknote>{flash[1]}</li>")
@@ -1896,8 +1921,11 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
         lane = ((est or {}).get("lanes") or {}).get("x264") if isinstance((est or {}).get("lanes"), dict) else None
         if isinstance(lane, dict) and _int(lane.get("files")) and isinstance(lane.get("est_saved_gb"), (int, float)) \
                 and not isinstance(lane.get("est_saved_gb"), bool):
-            gb += lane["est_saved_gb"]
-            size += lane.get("size_gb") if isinstance(lane.get("size_gb"), (int, float)) else 0
+            lsize = lane.get("size_gb") if isinstance(lane.get("size_gb"), (int, float)) else 0
+            # the number the library's own row shows (none when it says "about the same size"), so they add up
+            if est_saved_words(lane["est_saved_gb"], lsize or None) not in ("unknown", "about the same size"):
+                gb += size_shown(lane["est_saved_gb"])
+            size += lsize
     saved = est_saved_words(gb, size) if gb else "unknown"
     # the count is the answer right above; the strip adds what it comes to and the button
     words = (f"Afterwards the upgrade search may make {'this library' if len(libs) == 1 else 'these libraries'} "
@@ -2958,7 +2986,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             # V10: each cause group is a block of its own (a rule above the second and later ones)
             out.append(f"<details class=mmcause{' open' if i == 0 or (srt and mine) else ''}><summary><b>{k:,}</b> · "
                        f"{_e(filter_word(cause))}</summary><p class=mut>"
-                       f"{_e(sentence_case(arrtool.MISMATCH_CAUSES.get(cause, cause)))}.</p>")
+                       f"{_e(MISMATCH_CAUSE_UNDER.get(cause) or sentence_case(arrtool.MISMATCH_CAUSES.get(cause, cause)) + '.')}</p>")
             if cause in MISMATCH_NAMING_CAUSES:
                 # 1.0.6 §9.3: the whole sentence under the first naming cause on the page; the later ones a short
                 # line that points to it
@@ -3523,7 +3551,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     jumps += [(i, t, len(rep.get(k) or []), False) for i, t, k in (
         # review 6 (F1-6): a grab loop is a title grabbed again and again, not a download in the queue now: its chip
         # says titles, so the chips never seem to add up to more downloads than the headline counts
-        ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Grab loops: titles", "grab_loops"),
+        ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Titles in a grab loop", "grab_loops"),
         ("q-normal", "Downloading normally", "normal")) if rep.get(k) and (k != "normal" or normal_html)]
     # A15: the Blocklist report (folded, information only) has its chip too
     bl_n = sum(_int(v.get("count")) for v in (blocked.get("instances") or {}).values() if isinstance(v, dict)) \

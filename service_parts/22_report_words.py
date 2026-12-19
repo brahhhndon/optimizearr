@@ -881,22 +881,31 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
 FIX_BROKEN_AREAS = ("problem", "health")
 
 
+# review 7 (7): the To fix headline's names for the areas whose own name holds a comma: a comma list of names reads
+# one item per comma
+FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
+                       "search": "searched again and again with nothing found",
+                       "setup": "library setup", "plex": "media server out of step with Radarr and Sonarr",
+                       "usenet": "Usenet"}
+
+
 def fix_tab_lead(tab, counts, areas, split=None, old=()):
     """To fix: the tab's plain answer, its first line: how many things, of what, and the one next action. split: Status'
     (broken now, more problems) (problem_split): the Problems headline says the same two numbers as Status and the
     sidebar badge (1.0.5); None: the tab's own count. old: the areas from before the update (A9: Suggestions names
     its three biggest lists of now, never a stale one ahead of them)"""
     def names(parts):
+        # review 7 (7): a name with a comma of its own ("Replaced with worse, or back and forth") is said without
+        # it here (FIX_AREA_LEAD_WORDS), so the comma list reads as one item per name
         return ", ".join(f"{lbl[:1].lower() + lbl[1:] if not lbl[:2].isupper() else lbl} ({n:,})"
                          for n, lbl in parts[:3]) + (f" and {sum(n for n, _ in parts[3:]):,} more" if len(parts) > 3
                                                      else "")
-    parts = [(counts[a], FIX_AREAS[a]) for a in areas if counts.get(a)]
+    keyed = [(a, counts[a], FIX_AREA_LEAD_WORDS.get(a, FIX_AREAS[a])) for a in areas if counts.get(a)]
     if tab == "suggestions":
         # A9: the biggest first (Problems keeps its order: most urgent first). Review 6 (F1-10): after the lists that
-        # wait on a decision, as the chips and sections below are ordered, so the headline names them in their order
-        rank = {FIX_AREAS[a]: (a not in FIX_DECISION_AREAS, a in set(old or ()), -counts[a]) for a in areas
-                if counts.get(a)}
-        parts.sort(key=lambda x: rank[x[1]])
+        # wait on a decision, as the chips and sections below are ordered (one order: fix_area_rank)
+        keyed.sort(key=lambda x: fix_area_rank("suggestions", x[0], counts, old or ()))
+    parts = [(n, lbl) for _a, n, lbl in keyed]
     total = sum(n for n, _ in parts)
     named = names(parts)
     if tab == "problems":

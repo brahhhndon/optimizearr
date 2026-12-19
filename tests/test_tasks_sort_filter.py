@@ -149,8 +149,8 @@ class Filters(unittest.TestCase):
 class Groups(unittest.TestCase):
     def test_groups_as_schedule_with_counts(self):
         h = html()
-        self.assertIn("<tr class=grp><td colspan=6><b>Core checks</b> <span class=mut>· 3 jobs</span>", h)
-        self.assertIn("<b>Writers: they change things</b> <span class=mut>· 1 job</span>", h)
+        self.assertIn("<tr class=grp><td colspan=6><b>Core checks</b> <span class=mut>· 3 jobs on · 1 more off below</span>", h)
+        self.assertIn("<b>Writers: they change things</b> <span class=mut>· 1 job on · 1 more off below<span class=nw>", h)
         self.assertLess(h.find("<b>Core checks</b>"), h.find("<b>Writers: they change things</b>"))
 
     def test_no_job_lost_or_doubled(self):

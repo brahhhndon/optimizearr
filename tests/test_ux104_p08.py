@@ -120,7 +120,7 @@ class BackupList(unittest.TestCase):
         self.assertEqual(h.count("disabled>Turn on and run now…"), 1)
         self.assertIn("weekly Format and profile backup job", t)
         self.assertNotIn("No Take a backup now here", t)
-        self.assertIn("The Arr backup check opens", t)
+        self.assertIn("The Radarr and Sonarr backup check opens", t)
         self.assertIn("each week", S.JOB_BLURB["backup"][1])                 # Round 26 J10 wording               # the job's own words agree
 
 

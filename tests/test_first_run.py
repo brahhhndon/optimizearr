@@ -442,10 +442,10 @@ class StatusWhileSettingUp(unittest.TestCase):
             h = S.status_tiles(st)
         self.assertIn("Setup&#x27;s last step turns it on", h)
         self.assertNotIn("off in the config", h)
-        self.assertIn("2 reports scheduled", h)
+        self.assertIn("2 reports on", h)
         st["jobs"]["sweep"] = {"enabled": True}
         with mock.patch.object(S, "library_checked", return_value=True):
-            self.assertIn("3 jobs scheduled", S.status_tiles(st))
+            self.assertIn("3 jobs on", S.status_tiles(st))
 
 
 class Intro(unittest.TestCase):

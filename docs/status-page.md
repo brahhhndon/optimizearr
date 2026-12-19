@@ -116,7 +116,7 @@ line with a link to Changes.
    private trackers: your indexers as tick boxes (the ones Prowlarr marks private or semi-private first and ticked for
    you, then those whose privacy isn't known, unticked; the public ones folded under "Public indexers (no ratio to
    keep)") and a field for others; ticking or typing one answers Yes.
-6. **Reports:** the jobs that only read that are off by default (format and profile backup, arr backup check, tags and import lists,
+6. **Reports:** the jobs that only read that are off by default (format and profile backup, Radarr and Sonarr backup check, tags and import lists,
    file integrity, and the torrent check and dates snapshots when those apps are connected), each a tick box; one
    already on has its box ticked and grayed (Settings → Schedule turns it off). Everything that changes something
    stays as it is; the upgrade search stays off until Setup's last step turns it on, once the plan is applied and the
@@ -164,7 +164,7 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 **Last night** shows what ran between 20:00 and 08:00; **Run now** runs any job that only reads. Trends draws a disk-full
 forecast after about two days and a burn-down after about nine; the **Weekly report** comes Sunday at 09:00.
 
-**Off at first:** integrity scan, torrent audit, hygiene audit, backups, the arr backup check, posters (all
+**Off at first:** integrity scan, torrent audit, hygiene audit, backups, the Radarr and Sonarr backup check, posters (all
 only read). Turn each on from its empty page or **Settings → Schedule**.
 
 ## Finding your way around
@@ -245,7 +245,7 @@ A few things work the same on every page:
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
   (*1 step to do: updated to 1.0.9, so run plan and Apply*).
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
-  jobs scheduled (*6 reports scheduled: Library audit, Config check, …*, whole on hover).
+  jobs on (*6 reports on: Library audit, Config check, …*, whole on hover; Tasks says "jobs on" too).
 - The Apps summary lists the Radarr and Sonarr libraries it counts as chips, above the link to their table.
 - A page whose report hasn't been written yet says what it will show, when its job runs next, and offers **Run
   now**. An empty page whose job is off offers **Turn on and run now…** (a Settings save, confirm page first), only
@@ -311,7 +311,7 @@ A few things work the same on every page:
   card shows the same list, the same button and the same count.
 - **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
   has rows).
-- **Recent upgrades** (**Recent downloads and upgrades** when a first download is among them, marked *(new)*): the
+- **Latest imports** (the name Upgrades gives the same list; a first download is marked *(new)*): the
   newest five from the last upgrade report (size, codec and score change), each linked to its title page (a downgrade
   also to Explain), and how many more the whole report holds. Its score is the arr's **score at import**; a title
   page's Files show the score now; the small size bar shows how much smaller (left) or bigger (right) the new file is
@@ -1720,7 +1720,7 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   under its name. To fix keeps its filter, plain answer, Review all, Check all again and sort behind one line
   (**Filter, sort and checks**; open while a filter is on), so the first screen shows rows. A row's buttons and its
   More share one line, a long label wrapping inside its button; sort and filter pills wrap instead of running off the
-  edge. Status' Recent downloads and upgrades, Upgrades' Latest imports and the Tasks list are short rows, not a
+  edge. Latest imports (on Status and Upgrades) and the Tasks list are short rows, not a
   label for every value.
 - **Empty lists** are one quiet dashed line that says so and, where there is one, the next step.
 - **Long tables** (16 rows or more) keep their header row in view while they scroll on a wide screen, and Help's A–Z
