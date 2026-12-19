@@ -2861,10 +2861,8 @@ def wiz_map_fate(f):
     if fate == "fixed" and not why:
         t = "Kept, with a fix to its conditions."
     if fate == "replaced" and why:
-        # review 5 (C7): "PixelForge added to its names" read as a fragment: say what the plan does
-        add = re.match(r"(.+) added to its names\Z", why)
-        t = (f"The ladder's format of this name. The plan adds {add.group(1)} to its names." if add else
-             f"The ladder's format of this name. The plan updates it: {why}.")
+        # review 5 (C7, fix 2): the map says "updates it: PixelForge added to its names", a sentence on its own
+        t = f"The ladder's format of this name. The plan updates it: {why}."
     if fate == "deleted" and not why:
         t = "Deleted."
     if fate == "ladder" and not wiz_map_no_change(f):
