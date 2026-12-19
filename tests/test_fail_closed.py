@@ -347,6 +347,51 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade", "--max=1", "--understood"])
 
 
+    def test_report_mode_passes_the_same_hold(self):
+        """code review 3, item 2: the job without --apply (the owner's apply off, or Report only) marks the same
+        "not an upgrade" rows held as the bulk confirm, so the Queue page's count matches its confirm"""
+        svc = self.service(jobs={"queue-clean": {"every_hours": 0.5}, "drift": {"every_hours": 6}})
+        svc.jobs["verify"] = {"rc": 0, "passed": "2026-12-04T03:30:00"}
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        self.assertIsNotNone(svc.queue_apply_hold())
+        args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertIn("--hold-not-upgrade", args)
+        self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
+        self.assertEqual(args[args.index("--hold-not-upgrade"):], svc.not_upgrade_args())
+        svc.jobs["drift"] = {"rc": 3}                 # a run that didn't finish holds every library here too
+        args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
+        svc.jobs["drift"] = {"rc": 0}                 # a clean drift: nothing held, as with --apply
+        self.assertNotIn("--hold-not-upgrade", self.queue_args(svc))
+
+    def test_report_only_keeps_the_hold_and_drops_apply(self):
+        svc = self.queue_svc()
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        with mock.patch.object(svc, "report_only_on", return_value=True):
+            args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
+
+    def test_an_empty_preview_names_the_hold(self):
+        svc = self.queue_svc()
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        why = T.NOT_UPGRADE_LIB_WHY["edits"].format(lib="sonarr")
+        svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "not_upgrade_held": {"sonarr": why}}
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None), \
+                self.assertRaises(ValueError) as cm:
+            svc.queue_bulk_preview()
+        msg = str(cm.exception)
+        self.assertTrue(msg.startswith("nothing to remove"), msg)
+        self.assertIn("Downloads flagged 'not an upgrade' are kept for now in sonarr: " + why, msg)
+        self.assertNotIn("radarr", msg)
+        svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "not_upgrade_held": {}}
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None), \
+                self.assertRaises(ValueError) as cm:
+            svc.queue_bulk_preview()
+        self.assertNotIn("not an upgrade", str(cm.exception))
+
 class DriftByLibraryOutput(RV.Base):
     """drift's own output (the real cmd_drift, offline arrs), read by the service as each library's result"""
 

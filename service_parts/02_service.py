@@ -1306,7 +1306,9 @@ class Service:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
-            if extra and name == "queue-clean":
+            if name == "queue-clean":
+                # the "not an upgrade" hold, in report mode too: it only marks those rows held (nothing is sent
+                # without --apply), so the Queue page counts what the bulk confirm (which passes the same) lists
                 extra += self.not_upgrade_args()
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
@@ -8729,9 +8731,14 @@ class Service:
         rows = [x for x in res.get("preview") or [] if isinstance(x, dict)
                 and arrtool.QUEUE_BULK_ID_RX.match(str(x.get("id") or ""))]
         if not rows:
+            held = res.get("not_upgrade_held")
+            held = sorted((str(k), w) for k, w in held.items() if isinstance(w, str) and w) \
+                if isinstance(held, dict) else []
             raise ValueError("nothing to remove: a fresh check of the queue flags no download for removal now" +
                              (" (safety stop: " + "; ".join(map(str, res.get("safety_stop"))) + ")"
-                              if res.get("safety_stop") else ""))
+                              if res.get("safety_stop") else "") +
+                             "".join(f". Downloads flagged 'not an upgrade' are kept for now in {k}: {w}"
+                                     for k, w in held[:20]))
         return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX),
                 "safety_stop": [str(x) for x in res.get("safety_stop") or []][:10],
                 "not_upgrade_hold": res.get("not_upgrade_hold"), "not_upgrade_held": res.get("not_upgrade_held")}
