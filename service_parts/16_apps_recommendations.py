@@ -90,7 +90,7 @@ REC_TOOLS = collections.OrderedDict([
                  "what": "A small queue cleaner, one container per Radarr or Sonarr.",
                  "how": "Stop every Swaparr container (there is one per Radarr or Sonarr)."}),
     ("qbitrr", {"name": "qBitrr", "rx": r"qbitrr", "roles": ("queue", "search", "torrents"), "guide": "qbitrr",
-                "what": "One process for qBittorrent and Radarr and Sonarr: stalled downloads, searches and seeding.",
+                "what": "One process for qBittorrent, Radarr and Sonarr: stalled downloads, searches and seeding.",
                 "how": "Turn off qBitrr's queue handling and searches for the libraries Optimizearr cleans and "
                        "searches."}),
     ("qbit_manage", {"name": "qbit_manage", "rx": r"qbit[_-]?manage", "roles": ("torrents",), "guide": "qbit_manage",

@@ -1068,7 +1068,7 @@ def ls_recycle_html(rows):
         return ""
     words = {True: "Recycle Bin set: deleted files go there first",
              False: "<b class=bad>no Recycle Bin: deleted files are gone for good</b>",
-             None: "not known: press Check again on <a href='/apps'>Apps</a>, then open this again"}
+             None: "not known: press Check apps again on <a href='/apps'>Apps</a>, then open this again"}
     return ("<p>Each library's Recycle Bin, as the Apps check last read it:</p><ul>"
             + "".join(f"<li><b>{_e(n)}</b>: {words[v]}</li>" for n, v in rows) + "</ul>")
 
@@ -1269,8 +1269,8 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
     elif isinstance(pc, dict):
         found = found_words(pc)[1]
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
-        bits.append(f"<b>{_e(sv)} and Radarr and Sonarr agree</b>{_e(when)}." if not found else
-                    f"<b>{_e(sv)} and Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
+        bits.append(f"<b>{_e(sv)}, Radarr and Sonarr agree</b>{_e(when)}." if not found else
+                    f"<b>{_e(sv)}, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check")
@@ -1533,7 +1533,7 @@ def render_media(d, note="", err=""):
                    + ("" if pc.get("watch_read") else " · watched state not read") + "</p>")
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
-                   f"<p class=ok>Clean: {_e(sv)} and Radarr and Sonarr agree.</p>" if not found else
+                   f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>" if not found else
                    "<p>" + ms_counts_html(found, sv) + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
     else:
         out.append(f"<p class=mut>No {_e(sv)} check report yet: the "
@@ -1701,7 +1701,7 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<p class=mut>{when_rel_html(pc.get('at'), now)}</p>")
         out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
                    ms_none_compared(pc) else
-                   "<p class=ok>Clean: Plex and Radarr and Sonarr agree.</p>" if not found else
+                   "<p class=ok>Clean: Plex, Radarr and Sonarr agree.</p>" if not found else
                    "<p>" + ms_counts_html(found, "Plex") + " · <a href='/fix?area=plex'>see them on To fix</a></p>")
         if pc.get("instances"):
             out.append(ms_check_table(pc["instances"], "Plex", "plex"))
@@ -3015,7 +3015,7 @@ def folder_suggestions(state_dir, cfg):
             continue                     # they meet already: nothing to map
         prop = arrtool.propose_path_map(locs, targets=roots)
         if prop:
-            out[k] = {"map": dict(prop), "from": "its libraries' folders and Radarr and Sonarr's root folders"}
+            out[k] = {"map": dict(prop), "from": "its libraries' folders, and Radarr's and Sonarr's root folders"}
     return out
 
 
@@ -4567,7 +4567,7 @@ INTEGRATION_FIELD_HELP = {
     ("fleet", "failing_hours"): "An indexer Prowlarr has had turned off for this long is listed as failing.",
     ("watch_audit", "unwatched_days"): "A title nobody has finished in this long counts as unwatched.",
     ("watch_audit", "rewatch_plays"): "A title played this many times counts as rewatched.",
-    ("sub_audit", "languages"): "One language a line, as Bazarr and Radarr and Sonarr name it (e.g. English). Blank: the "
+    ("sub_audit", "languages"): "One language a line, as Bazarr, Radarr and Sonarr name it (e.g. English). Blank: the "
                                 "audio languages the import check wants, else English.",
 }
 # the usual port of each app, for the Address example

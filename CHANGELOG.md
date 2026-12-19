@@ -461,6 +461,26 @@ searches one season or one episode in place.
 - Setup lists optional steps before not-needed ones, the order of the folds. The Your formats and the ladder link
   says what it is. Profiles keeps "3 settings" on one line. With script off, the search box says "Find a title",
   short enough for a phone.
+- Your own formats that take points away no longer "still add points": they "still score releases", and the formats
+  map says their points add to or take away from the ladder's.
+- Status' notice after an Apply or a settings change is titled "Checks to run again" ("Updated to …" only after an
+  update). Its first line is split in two, and its writers line no longer reads as a to-do: "Not run by this button,
+  because they change things … Nothing here needs you to run them."
+- Mis-scored files and To fix say "No stored release name" once, not twice. Every group's "what to do" text has one
+  look. Seasons are written S02 there, as on every other page. The command line's lead is three short lines.
+- One name for each button: "Open the title →" everywhere, "Check apps again" on Status as on To fix. Broken now
+  shows the button that acts first, then the link that goes, on both pages and every row. Status' Apply failed row
+  has the Run plan again button and Changes → link, as To fix does.
+- "Optimizearr can't save its own state" (was "Its own state can't be saved"). "Plex, Radarr and Sonarr agree".
+  "Radarr/Sonarr health" and "Edits in Radarr or Sonarr" replace the last "arr" words on Settings and About.
+- The formats map: "Already the ladder's format. The plan changes it: …".
+- Upgrades says "it" for one title and sizes with one decimal (−6.4 GB, as Status). Keep it fixed on Rules says
+  "Reports only for now" with its switches off, as Tasks does. Help names Radarr and Sonarr one way in a line.
+- Queue's fake and stalled groups say first that queue cleaning removes nothing now, then what happens once removals
+  are on.
+- A failed config check reads "(1 change not applied, and more)", one bracket. "Or a proxy in front of it wants its
+  own login." is its own sentence on every row. The title lookup's help is one fact a line.
+- Wanted says it shows "up to" the first 50 of each library.
 
 </details>
 

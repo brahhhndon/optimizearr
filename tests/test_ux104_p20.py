@@ -121,7 +121,7 @@ class NoLibraryPicked(unittest.TestCase):
         self.assertIn("No Plex library is picked yet", w)
         self.assertIn("needs setup", w)
         self.assertNotIn("plex.sections", w)
-        self.assertNotIn("Plex and Radarr and Sonarr agree", w)                    # nothing was compared
+        self.assertNotIn("Plex, Radarr and Sonarr agree", w)                    # nothing was compared
         self.assertIn("Nothing compared yet", w)
         st, h = get(DEMO.port, "/settings?tab=integrations&open=plex")
         self.assertIn("Connected · libraries not picked", h)
@@ -158,7 +158,7 @@ class NotChecked(unittest.TestCase):
                                      "sonarr": {"files": 4, "missing": 0, "in_plex_roots": False}}}}
         h = S.render_media(d)
         self.assertIn("No Emby library covers", h)
-        self.assertNotIn("Clean: Emby and Radarr and Sonarr agree", h)
+        self.assertNotIn("Clean: Emby, Radarr and Sonarr agree", h)
         self.assertIn("Nothing compared yet", h)
 
 

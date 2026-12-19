@@ -70,7 +70,8 @@ class Jobs(unittest.TestCase):
         w = S.problem_words("verify failed", "Config check failed: " + S.verify_reason(
             [], "VERIFY FAILED - the sweep is locked. Why: binhex-radarr: live differs from desired (48 change(s)); "
                 "run plan + apply first (and 71 more)") + ".")
-        self.assertIn("binhex-radarr doesn't match the plan yet (48 changes not applied)", w.head)
+        self.assertIn("binhex-radarr doesn't match the plan yet (48 changes not applied", w.head)
+        self.assertNotIn(") (", w.head)                                   # review 6 (F2 12): one bracket
         self.assertIn("/changes#summary", w.fix)
         self.assertNotIn("edited in the arr", w.fix)
 

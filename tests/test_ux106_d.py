@@ -172,7 +172,7 @@ class L5Wording(unittest.TestCase):
         self.assertEqual(S.why_not_missing_count({"lane": "cutoff", "episodes": [1]}), 0)
 
     def test_stage_words(self):
-        self.assertIn("the Stage buttons wait on Changes to apply.", S.why_not_form())
+        self.assertIn("Stage buttons wait on Changes to apply.", S.why_not_form())
 
 
 class L7Links(unittest.TestCase):
@@ -263,7 +263,7 @@ class R7Upgrades(unittest.TestCase):
         self.assertTrue(card)
         self.assertIn("action='/act'", card.group(1))
         self.assertIn("name=back value='/upgrades#", card.group(1))
-        self.assertIn("More ways to fix them on To fix →", h)
+        self.assertRegex(h, r"More ways to fix (it|them) on To fix →")
 
     def test_calendar_groups_libraries(self):
         h = page(DEMO, "/wanted?tab=calendar")

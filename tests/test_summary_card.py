@@ -142,7 +142,7 @@ class StatusRowLines(unittest.TestCase):
     def test_also_failing_two_lines(self):
         h = S._also_failing([{"key": "verify failed"}])
         self.assertEqual(h, "<span class='fixline mut vnames'>Failed because of it too: <span class=chip>Config check"
-                            "</span></span><span class='fixline mut'>Check again runs them again.</span>")
+                            "</span></span><span class='fixline mut'>Check apps again runs them again.</span>")
 
     def test_restore_note_as_lines_says_the_same_words(self):
         for after in (True, False):

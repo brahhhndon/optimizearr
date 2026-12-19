@@ -143,7 +143,8 @@ class BrokenNow(C.ServiceBase):
         self.assertEqual(S.FIX_AREAS["problem"], "Broken now")
         self.assertIn("<h2>Broken now ", html)
         self.assertEqual(html.count("clears itself when its check passes"), 1)
-        self.assertLess(acts.index(">Apps →</a>"), acts.index(">Check apps again</button>"))
+        # review 6 (F2 5): the button that acts first, then the place it is fixed, as on Status
+        self.assertLess(acts.index(">Check apps again</button>"), acts.index(">Apps →</a>"))
         self.assertNotIn("class=rmenu", acts.split(">Check apps again</button>")[0])
 
 

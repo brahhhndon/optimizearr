@@ -218,7 +218,7 @@ class AppError(unittest.TestCase):
         self.assertIn("<a href='http://anime:8989/system/logs/files' target=_blank rel='noopener noreferrer'>"
                       "Open sonarr-anime&#x27;s logs ↗</a>", box)
         self.assertIn("value='recheck-apps'", box)
-        self.assertIn(">Check again</button>", box)
+        self.assertIn(">Check apps again</button>", box)          # review 6 (F2 5): one name
         # its way back is a plain /apps: /jobs/run takes only a page address, a #fragment would land on Tasks
         self.assertIn("name='back' value='/apps'", box)
         self.assertNotIn("#unreachable", box)
@@ -295,7 +295,7 @@ class AppErrorServed(unittest.TestCase):
         self.assertIn("Answered with an error", text(box))
         self.assertRegex(box, r"<a href='http://[^']+/system/logs/files' target=_blank rel='noopener noreferrer'>"
                               r"Open sonarr-anime&#x27;s logs ↗</a>")
-        self.assertIn(">Check again</button>", box)
+        self.assertIn(">Check apps again</button>", box)          # review 6 (F2 5): one name
 
     def test_check_again_comes_back_to_apps(self):
         box = self.box()

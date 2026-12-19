@@ -1440,7 +1440,7 @@ def stage_changes(svc):
              "moves": [], "notes": []}
         o.update(kw)
         return o
-    upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "PixelForge added to its names"}]
+    upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "the group PixelForge joins it"}]
     three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
 
     def sc(v, ps=None):
@@ -1524,7 +1524,7 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
     model = T.Model(data_path=data, config_path=config, overlay_path=overlay, moves_path=moves)
     tiered = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"]
     upd = [{"old_name": f"x264 {str(e.get('tier')).upper()}", "body": {"name": f"x264 {str(e.get('tier')).upper()}"},
-            "why": f"{e.get('group')} added to its names"} for e in edits if e.get("kind") == "move"]
+            "why": f"the group {e.get('group')} joins it"} for e in edits if e.get("kind") == "move"]
     prof = {}
     for e in edits:
         if e.get("kind") == "score":

@@ -192,9 +192,9 @@ class RunOnHeadlines(unittest.TestCase):
 
 class CrypticLines(unittest.TestCase):
     def test_wizard_map_names_the_plan(self):
-        # review 5 fix 2 owns this line: "The plan updates it: PixelForge added to its names."
+        # review 5 fix 2 owns this line; review 6 (F2 9): "The plan changes it: the group PixelForge joins it."
         with open(os.path.join(ROOT, "service_parts", "08_setup_wizard.py"), encoding="utf-8") as fh:
-            self.assertIn("The plan updates it: {why}.", fh.read())
+            self.assertIn("The plan changes it: {why}.", fh.read())
 
     def test_organize_says_old_score_to_new_score(self):
         t = RENDERED["/tiers/organize"][1]

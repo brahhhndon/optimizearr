@@ -1723,7 +1723,7 @@ PAGE_INTRO = {
     "Dictionarry lists": ("Where Dictionarry's release-group lists differ from this tool's ranks. It only reads, apart "
                           "from Stage.",
                           "Open What if to see what a move does to your files, then stage the ones you agree with."),
-    "Plex": ("Where Plex and Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
+    "Plex": ("Where Plex, Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
              "Most clear with a library scan in Plex. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
                      "everyone on that server can see. After the grace period, plan offers to unmonitor them. "
@@ -1779,7 +1779,7 @@ PAGE_INTRO = {
                      "profiles, apps and reports.",
                      "Answer each step and press Next. Nothing in the config changes until Save on the last step, "
                      "and Radarr and Sonarr only when you press Apply on Changes after that."),
-    "Jellyfin / Emby": ("Where Jellyfin or Emby and Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
+    "Jellyfin / Emby": ("Where Jellyfin or Emby, Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
                         "added (asks first, with its dry run)."),
@@ -3572,8 +3572,9 @@ ERROR_WORDS = {
     "redirect": ("sent the request on to another address",
                  ", so this isn't the app's own address. Use the final address: the app itself (http://host:port, "
                  "plus its URL Base if it has one)."),
-    "login": ("refused the login", " (or it asks for one and none is set)."),
-    "key": ("refused its key", " (or a proxy in front of it wants its own login)."),
+    # review 6 (F2 12): the "or" its own sentence, the same on every row (To fix's library rows drop the brackets)
+    "login": ("refused the login", ". Or it asks for one and none is set."),
+    "key": ("refused its key", ". Or a proxy in front of it wants its own login."),
     "timeout": ("took too long to answer", ": is it running, and not busy with something heavy?"),
     "dns": ("can't be found by its host name from this container",
             ": use the server's LAN address (an IP such as 192.168.1.10, with the app's port), or put it on the same "
@@ -4308,9 +4309,9 @@ MISMATCH_NO_RENAME_FIX = {
     "name_lacks_group": "Rename these files so their name carries the release group: the Naming fix does it for the "
                         "libraries it covers (it shows the new names and asks first). Or leave them: they still play "
                         "fine.",
-    "no_release_name": "Sonarr has no release name for these, so it scores them from the file name only, and renaming "
-                       "won't help. Open the title (each one named on the row) and use Replace file… there, or leave them: they "
-                       "still play fine.",
+    # review 6 (F2 3): the row's "What it means" already says there is no stored release name: not said twice
+    "no_release_name": "Renaming won't help. Open the title (each one named on the row) and use Replace file… there, "
+                       "or leave them: they still play fine.",
 }
 FIX_TITLES_SHOWN = 3          # a mis-scored row names up to this many titles; past it, the first two and "+N more"
 
@@ -4376,8 +4377,6 @@ PROBLEM_AREA = {"drift found": "drift", "fleet problems": "health", "upgrade loo
 _ONE_FILE_WORDS = (("Rename these files so their name carries", "Rename this file so its name carries"),
                    ("These names already carry", "This name already carries"), ("Sonarr scores these from",
                                                                                  "Sonarr scores it from"),
-                   ("Sonarr has no release name for these, so it scores them", "Sonarr has no release name for it, "
-                                                                               "so it scores it"),
                    ("Or leave them: they still play fine", "Or leave it: it still plays fine"),
                    ("or leave them: they still play fine", "or leave it: it still plays fine"),
                    ("renaming won't help them", "renaming won't help it"), ("the Naming fix for the rest", "the Naming "

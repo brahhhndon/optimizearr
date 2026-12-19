@@ -2283,7 +2283,10 @@ def render_keep_fixed(v):
     sws = kv.get("switches") if isinstance(kv.get("switches"), dict) else {}
     switches = v.get("switches") or {}
     on_n = sum(1 for k in arrtool.KEEP_FIXED_SWITCHES if switches.get(f"keep_fixed.{k}"))
-    pill = (f"<span class='pill p-ok'>{on_n} on</span>" if on_n else "<span class='pill p-mut'>Off</span>")
+    # review 6 (F2 10): with every switch off it still reports (its dry run below): Tasks' words for that, not "Off"
+    pill = (f"<span class='pill p-ok'>{on_n} on</span>" if on_n else
+            f"<span class='pill p-off' title='Its switches for changes are off: it only reports what it would change'>"
+            f"{WRITER_REPORTS_PILL}</span>")
     open_ = " open" if v_open_card() == KEEP_FIXED_CARD else ""
     parts = [help_line(Html(
         "Each switch makes one fix again by itself when the same problem comes back, with the same change, gate and "
@@ -2327,8 +2330,8 @@ def render_keep_fixed(v):
                               f"{_e(keep_fixed_files_words(k, n))}.</p>")
         parts.append("<div class=kfrow>" + render_writer_switch(sw, on, auth=True) + "".join(dry) + "</div>")
     return (f"<details class=icard id='int-{KEEP_FIXED_CARD}'{open_}><summary><span class=iname>Keep it fixed</span>"
-            f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Make a fix you accepted "
-            "once again by itself</span></summary>" + "".join(parts) + "</details>")
+            f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Repeats a fix you "
+            "already accepted, by itself, when the problem comes back.</span></summary>" + "".join(parts) + "</details>")
 
 
 def writers_turned_on(old, new):

@@ -808,7 +808,7 @@ backups, where Optimizearr's own settings are kept.
   cause only says the group is there) and says Rename… adds it to those; each of its rows has **Explain** (how the
   name scores: a group ranked only for another source or resolution matches no rank). *No stored release name* says the next step
   in plain words (Rename… where the name lacks the codec or group; otherwise replace the file from its title page, a
-  row's **Open title**, or leave it: it still plays fine), the scene-name repair in the Command line fold. Every
+  row's **Open the title**, or leave it: it still plays fine), the scene-name repair in the Command line fold. Every
   cause's table in a library has the same column widths, with the tick-box column in every table of a library when
   any row in it has a tick box, and the library's Rename selected… bar right under the rows that have them (a library
   with only one title to rename has neither: its row's Rename… does it); a rank
@@ -1287,7 +1287,7 @@ The jobs in detail:
   that passed runs Edits in Radarr or Sonarr and the audit again. Reports cover every library, so the whole report is
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
   back) until then; if the check finds it again it says **Still found after the fix**.
-- **Run now** is offered for every job that only reads (the config check, edits in the arrs, the Apps check, the audit and
+- **Run now** is offered for every job that only reads (the config check, Edits in Radarr or Sonarr, the Apps check, the audit and
   every report job, 35 in all: `RUN_NOW` in `service_parts/01_helpers.py`), once per job per 2 minutes; while it cools down the button
   is grayed, with two quiet lines under it: when it is ready ("Ready in 2 min.") and why. detect-deletions gets it
   only once it is on (it sends only Refresh). Jobs that
@@ -1306,7 +1306,7 @@ The jobs in detail:
   - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
   - Writers never catch up on their own.
 - The service keeps running when its state disk is full or read-only: the problem shows on Status as
-  **Its own state can't be saved** (the alert is called "state not writable"; it is pushed) until it can write
+  **Optimizearr can't save its own state** (the alert is called "state not writable"; it is pushed) until it can write
   again. One service uses a state folder at a time: a second container on the same `/config` stops at start.
 
 ## Settings
@@ -1594,7 +1594,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 Other places on the page:
 
 - **Support bundle** (System → Tasks and logs → About and support, once the page has a login): a .zip for an issue report with
-  the config (keys, passwords, host names and IPs replaced), versions, job results, the last config check and edits-in-the-arrs output
+  the config (keys, passwords, host names and IPs replaced), versions, job results, the output of the last config check and of Edits in Radarr or Sonarr
   and the end of each log, all redacted. No library titles unless you tick the box, and never `secrets.json` or a key.
   Read it before sharing.
 - **For dashboards:** `/api/summary` (JSON) and `/metrics` (Prometheus); pages send an ETag, so a dashboard polling
@@ -1901,7 +1901,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   h and 72 h, and a "resolved" notification when the check passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
-- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in the arrs (drift), plus any low alert raised during `notify.quiet_hours`.
+- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low alert raised during `notify.quiet_hours`.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
 after the nightly audit (`service.retention`; the newest backup of each library is always kept, and journals stay at

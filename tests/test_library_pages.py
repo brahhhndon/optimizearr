@@ -62,10 +62,13 @@ class Upgrades(unittest.TestCase):
     def test_minus_signs_and_size_color(self):
         h = self.page()
         self.assertIn("<span class=bad>−1,900</span>", h)
-        self.assertIn("<span class=sgrow>+7.00 GB</span>", h)                   # the file grew (slate, as its bar)
-        self.assertIn("<span class=ok>−6.40 GB</span>", h)                      # smaller is good
+        self.assertIn("<span class=sgrow>+7 GB</span>", h)                   # the file grew (slate, as its bar)
+        self.assertIn("<span class=ok>−6.4 GB</span>", h)                      # smaller is good
         self.assertNotIn(">-1,900<", h)
-        self.assertEqual(S.gb_signed(-1.5), "−1.50 GB")
+        self.assertEqual(S.gb_signed(-1.5), "−1.5 GB")
+        self.assertEqual(S.gb_signed(-6.4), "−6.4 GB")          # review 6: as Status writes it
+        self.assertEqual(S.gb_signed(0.04), "+0.04 GB")
+        self.assertEqual(S.gb_signed(1234.56), "+1,234.6 GB")
         self.assertEqual(S.bytes_signed(-2_000_000_000), "−2.0 GB")
 
     def test_heading_follows_the_filter_and_explains_the_gap(self):
