@@ -75,10 +75,10 @@ jobs:
       - name: lint and format (Biome)
         run: npm run lint
 
-  # pull requests: build the image for both platforms without pushing, so a Dockerfile or COPY mistake shows up
-  # before main
+  # every run (pull request, push to main, manual): build the image for both platforms without pushing, and start it,
+  # so a Dockerfile or COPY mistake shows up before main and never reaches :latest. The image job needs this one
+  # and has no condition that could skip it, so a skipped check never skips (or lets through) the publish
   image-check:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -133,7 +133,7 @@ jobs:
           echo "$out" | python3 -c "import sys; d=sys.stdin.read().split('---'); s=[x for x in d if 'kind: Service' in x]; lb=[x for x in s if 'LoadBalancer' in x]; assert len(s) == 2 and len(lb) == 1 and '8191' not in lb[0] and 'cfcache' not in lb[0], d"
 
   image:
-    needs: [test, js, helm]
+    needs: [test, js, helm, image-check]
     # main only: a manual run from another branch must not push :latest
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

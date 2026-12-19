@@ -213,7 +213,7 @@ A few things work the same on every page:
   and where its key goes. Each page's short explanation is folded under **About this page**; opened, it pushes the
   page down instead of covering it.
 - A button's result shows in a banner at the top of the page it comes back to (with its Undo, when it has one). The
-  **×** at the banner's top right closes it; reloading the page shows it again.
+  **×** at the banner's top right closes it. With script off, reloading the page shows it again; with script on, a closed message stays closed.
 - On a phone, a row of tabs (not a row of sort or filter pills, which wraps) is one line: with four tabs or more it
   scrolls sideways (a fade at its edge says there is more), and the tab you are on comes first when it would start off
   screen. In a card, a long value (a sentence, an error, a field) sits under its label instead of beside it.
@@ -317,8 +317,9 @@ A few things work the same on every page:
   warn when the title is playing.
 
 Status is a summary: the upgrade search and its safety checks are on **Upgrade search**, the audit on **Trends**,
-disk space on **Storage**, unknown release groups on **To fix**. The page reloads itself only while a job runs, so
-open sections stay open; **Stop auto-refresh** beside the heading ends that.
+disk space on **Storage**, unknown release groups on **To fix**. With script off, the page reloads itself only while a job runs, so
+open sections stay open, and **Stop auto-refresh** beside the heading ends that. With script on, it is not
+reloaded: it says when something changed.
 
 ## To fix
 
@@ -1206,7 +1207,7 @@ button at all.
   and get neither; Plan and Apply point to Changes. **How to read this log** explains only the markers that log can
   hold. **About and support** has versions, paths, the login mode, the update check, Get help and the support bundle.
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
-  and config save in one list, in words with title links, with a type filter (**All entries**, **Written by jobs** for
+  and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All entries). Each **Apply** (and
@@ -1222,7 +1223,7 @@ button at all.
   only" in amber when nothing closed it), named by its title (the one the writer journaled, else the last audit's for
   its id) with what changed under it ("quality: Remux-1080p → Bluray-1080p"); a run's writes next to each other are
   one line with their count and result ("96 changes in radarr · OK"), the rows in its fold, and **Its undo ↑** to its
-  run. At the top, on All entries and Written by jobs, **Runs and how to undo them** (the newest five, the rest under
+  run. At the top, on All entries and Done by jobs, **Runs and how to undo them** (the newest five, the rest under
   **Older runs**) folds each journal with its undo: **Undo this run…** for a plex-addedat, media-addedat, leaving-soon
   or Set to 1080p… run (a Leaving Soon run that wrote only the collection says there is nothing left to undo), the
   command folded under **Command for the server (advanced)** for the rest, and for the others what undo means for what
@@ -1263,8 +1264,9 @@ The jobs in detail:
   so far. A check the last Run all queued is marked *from Run all*, with a rough time left from each check's last run
   time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
   in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
-  them (place, started by, time) are left out. The page reloads itself
-  every ten seconds while something runs; Refresh reloads it by hand. It only reads.
+  them (place, started by, time) are left out. With script off, the page reloads itself
+  every ten seconds while something runs. With script on, it says when something changed.
+  Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
@@ -1823,7 +1825,8 @@ password lets someone in your home look without changing anything, and a viewer 
 Uptime Kuma or Prometheus. The tab leads with those uses; the headers (`Authorization: Bearer <token>` or
 `X-Optimizearr-Token: <token>`) and paths are folded under More, and the page that shows a new token says the same and
 links the docs. A viewer sees every page and API except Settings, with the buttons hidden, and every POST it sends is
-refused ([integrations.md](integrations.md#viewer-login)). **Remove…** uses the red confirm; **Rotate…** the amber
+refused, except the page-width and theme switches, which change only that browser's own cookie
+([integrations.md](integrations.md#viewer-login)). **Remove…** uses the red confirm; **Rotate…** the amber
 one (a new token is there at once). Either one stops every dashboard that uses the old token at once.
 
 ### Behind a reverse proxy or a host name

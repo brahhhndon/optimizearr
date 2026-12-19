@@ -2238,7 +2238,7 @@ starting app said it, and the arr may have applied the write.
   `secrets.json` keeps the token's SHA-256 and the password's PBKDF2 hash (as the page password); the token is shown
   once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. A
   viewer reads every page and API except Settings; every POST it sends gets 403 (its own Log out only clears its
-  cookie), and its pages leave out every POST form and form-bound tick box (`viewer_html`). Never let a viewer
+  cookie), except `/ui/width` and `/ui/theme`, which change only that browser's own cookie, and its pages leave out every POST form and form-bound tick box (`viewer_html`). Never let a viewer
   write, never give it Settings, and never make the viewer password the owner's. The owner's login is unchanged.
 - **ForwardAuth (`service.trusted_proxy`)** is the owner's to set. It trusts the user header only from a TCP peer
   inside its CIDRs: never widen them past the proxy's own address (`/32`, IPv6 `/128`; not its Docker network, whose

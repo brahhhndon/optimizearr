@@ -300,5 +300,75 @@ class DownloadClientDocs(unittest.TestCase):
                         "It is off until all three are on: `qbit_writes.enabled`"):
                 self.assertNotIn(bad, text, path)
 
+
+class PageLabelsInDocs(unittest.TestCase):
+    """a bold button, tab or pill name quoted in docs/status-page.md (Status, and System: Tasks and Activity) must be
+    text the page's own code can show, so a renamed label fails here instead of staying stale in the docs (the
+    words sweep once left "Written by jobs" and "Check for edits in the arrs" behind). Narrow on purpose"""
+
+    # bold phrases in those sections that are not a label on the page, each with the reason
+    NOT_LABELS = {
+        "The verdict line": "a description term, not a label",
+        "The list": "a description term",
+        "Tiles": "a description term",
+        "A safety check that isn't set up": "a description term",
+        "Review N problems →": "built from a count in code",
+        "Open <library>'s logs ↗": "built from a library name",
+        "Turned off in Prowlarr (N)": "a count is added to the label",
+        "Tasks and logs → Tasks": "a menu path: the page's tab names are checked one by one",
+        "Tasks and logs → Logs": "a menu path",
+        "Time zone": "a description term for the setting's line",
+        "Sort and filter (1.0.8)": "a version note follows the label",
+        "Re-checks by themselves": "a description term",
+        "Fixed just now: checking again…": "built from a state in code",
+        "Missed runs": "a description term",
+    }
+
+    def test_quoted_labels_exist_in_the_page_code(self):
+        src = _testenv.service_source()
+        lines = _testenv.read(os.path.join(ROOT, "docs", "status-page.md")).splitlines()
+        wanted, grab = [], False
+        for ln in lines:
+            if ln.startswith("## "):
+                grab = ln in ("## Status", "## System")
+            if not grab:
+                continue
+            for m in re.finditer(r"\*\*([^*\n]+?)\*\*", ln):
+                name = m.group(1).strip().rstrip(":").strip()
+                if name not in self.NOT_LABELS:
+                    wanted.append(name)
+        self.assertGreater(len(wanted), 30)
+        missing = []
+        for name in wanted:
+            base = re.split(r" \(N\)", name)[0].rstrip("…").strip()
+            if base not in src and name not in src:
+                missing.append(name)
+        self.assertEqual(missing, [], "a label the docs quote that no page code can show: rename it in the docs "
+                         "(or in NOT_LABELS with a reason)")
+
+    def test_the_allowlist_has_no_stale_entries(self):
+        doc = _testenv.read(os.path.join(ROOT, "docs", "status-page.md"))
+        for name in self.NOT_LABELS:
+            self.assertIn("**" + name, doc, name)
+
+    def test_old_names_are_gone(self):
+        for f in ("docs/status-page.md", "CHANGELOG.md", "docs/install.md"):
+            text = _testenv.read(os.path.join(ROOT, f))
+            for old in ("Written by jobs", "Check for edits in the arrs", "Host /var/run (read-only)"):
+                self.assertNotIn(old, text, f)
+
+
+class SecurityRoutesCount(unittest.TestCase):
+    def test_security_md_counts_the_script_routes(self):
+        import service as S
+        sec = re.sub(r"\s+", " ", _testenv.read(os.path.join(ROOT, "SECURITY.md")))
+        m = re.search(r"short fixed list of (\d+) routes", sec)
+        self.assertTrue(m, "SECURITY.md names the number of JS_POSTS routes")
+        self.assertEqual(int(m.group(1)), len(S.JS_POSTS))
+        # and lists each one
+        for route in S.JS_POSTS:
+            self.assertIn("`" + route + "`", sec, route)
+
+
 if __name__ == "__main__":
     unittest.main()
