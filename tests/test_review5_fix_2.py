@@ -171,9 +171,10 @@ class A5ProfilesAndChanges(unittest.TestCase):
 
     def test_profiles_says_why_changes_counts_more(self):
         cp = self.changes_profiles()
-        self.assertEqual(cp.get("sonarr"), 2)
+        # review 6 (F1-9): sonarr's Keep and Efficient copies are in the demo too: 3 profiles scored
+        self.assertEqual(cp.get("sonarr"), 3)
         pt = text(page("/profiles"))
-        self.assertIn("On Changes, sonarr shows 2 profiles: that also counts profiles whose format scores change, "
+        self.assertIn("On Changes, sonarr shows 3 profiles: that also counts profiles whose format scores change, "
                       "and scores are listed there, not here.", pt)
         # radarr's settings land in the same 2 profiles: no line for it
         self.assertNotIn("On Changes, radarr shows", pt)

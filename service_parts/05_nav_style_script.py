@@ -762,7 +762,10 @@ def menu_fix_spec(fix_count=None, badges=None):
     split = (badges or {}).get("fix_split")
     if isinstance(split, tuple) and len(split) == 2:
         b, m = (_int(x) for x in split)
-        n, color, words = b + m, "bad" if b else "warn", split_words((b, m))
+        # review 6 (F1-3): the red broken-now count while there is one (the sidebar's red pill and Status' "11 broken
+        # now"), else the more problems; never the two added up, a number no page shows. The words name both
+        n, color = (b, "bad") if b else (m, "warn")
+        words = split_words((b, m))
     else:
         n = _int(fix_count) if fix_count is not None else 0
         color, words = "bad", plural(n, "problem") + " to fix"
@@ -786,7 +789,7 @@ def nav_foot_rows(foot):
     rows = []
     sw = foot.get("sweep")
     if isinstance(sw, str) and sw:
-        dot = "ok" if sw == "running" else "bad" if sw == "error" else "warn" if sw == "stopping" else ""
+        dot = "ok" if sw == "running" else "bad" if sw == "error" else "warn" if sw in ("stopping", "held") else ""
         rows.append({"h": "/search#sweep", "d": dot, "t": f"Upgrade search: {sw}"})
     if "report_only" in foot:
         on = bool(foot["report_only"])

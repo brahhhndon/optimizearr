@@ -55,7 +55,7 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertIn("The import check's last report lists", sec)
         # Status says the same number for the broken files
         _, st = get(DEMO.port, "/")
-        m = re.search(r"area=import'>Files that look broken \(import check\)</a> <b class=tn>(\d+)</b>", st)
+        m = re.search(r"area=import'>Files that look broken · import check</a> <b class=tn>(\d+)</b>", st)
         self.assertTrue(m)
         self.assertEqual(int(m.group(1)), counts["import"])
 

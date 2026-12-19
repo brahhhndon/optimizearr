@@ -411,7 +411,7 @@ class Words(unittest.TestCase):
         cfg = {"service": {"jobs": jobs}}
         v = {"jobs": S.service_config(cfg)["jobs"], "blocks": blocks, "sweep": {}}
         h = S.render_config_tab("schedule", v, True)
-        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", h))
+        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'[^>]*>([^<]*)</span>", h))
 
     def test_writers_count_what_changes_things(self):
         blocks = {k: {"url": "http://x:1"} for k in ("qbit", "sab", "plex", "bazarr", "tautulli", "seerr")}
@@ -500,7 +500,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("Defaults, removals off", page)
         self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.", page)
         st, page = get(DEMO.port, "/settings?tab=schedule")
-        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", page))
+        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'[^>]*>([^<]*)</span>", page))
         self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ of \d+ on · \d+ can change your apps")
         self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up")
 

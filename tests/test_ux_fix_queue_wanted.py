@@ -191,8 +191,10 @@ class FixPage(unittest.TestCase):
         # another tab keeps the first three open
         html = S.render_fix([row(a, f"T{a}", None) for a in ("queue", "drift", "health", "misscored", "import")],
                             tab="problems")
+        # review 6 (F1-10): in Status' order (PROBLEM_ORDER): health, queue, misscored open, drift and import folded
         self.assertIn("id='health'><details open>", html)
-        self.assertIn("id='misscored'><details>", html)
+        self.assertIn("id='misscored'><details open>", html)
+        self.assertIn("id='drift'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):
         # TF39, TF40: the tick box in its own column; its word only for a screen reader; the kind after the title

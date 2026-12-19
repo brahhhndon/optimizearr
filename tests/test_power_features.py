@@ -145,7 +145,7 @@ class Marks(unittest.TestCase):
         self.assertIn("data-name='Legacy &lt;b&gt;' data-move=1>", h)            # escaped
         self.assertIn("<tr class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
         self.assertEqual(h.count("data-move=1"), 2)
-        self.assertIn("<tr class=cutrow data-cut=5600 data-below=8>", h)      # the staged count, as the line says
+        self.assertIn("<tr class=cutrow data-cut=5600 data-below=8 data-profiles='HD'>", h)   # the staged count
         self.assertIn("<option value='above:qxr' data-score=4100>just above QxR · 4,100</option>", h)
         # every movable row keeps its own Place form: the press that stages stays the owner's
         self.assertEqual(h.count("<button class=small aria-label='Stage the place of"), 2)

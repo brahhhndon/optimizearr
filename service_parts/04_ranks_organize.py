@@ -408,6 +408,26 @@ def organizer_own(R, cts):
              "score": S.get(arrtool.custom_tier_cf(str(ct.get("name"))), ct.get("score"))} for ct in cts]
 
 
+# the score thresholds Apply sets in every scored profile: (the arr's key, the Apps check's key, the page's words)
+APPLY_THRESHOLDS = (("minFormatScore", "min_score", "Min score"),
+                    ("cutoffFormatScore", "until_score", "Upgrade until score"),
+                    ("minUpgradeFormatScore", "min_upgrade", "Min upgrade step"))
+
+
+def profile_apply_thresholds(th, variants, name):
+    """review 6 (F1-1): the score thresholds the next Apply sets in the scored profile name, as arrtool's
+    profile_target works them out: the library's own (R["thresholds"]), a Keep, Efficient or Lossless copy's over
+    them (the data's variants). Organize's cutoff lines and Profiles' "Settings Optimizearr sets" both read it, so
+    the two pages say one number. -> {arr key: value}"""
+    out = dict(th) if isinstance(th, dict) else {}
+    v = arrtool.variant_of(name)
+    vd = (variants or {}).get(v) if v and isinstance(variants, dict) else None
+    vt = vd.get("thresholds") if isinstance(vd, dict) else None
+    if isinstance(vt, dict):
+        out.update(vt)
+    return out
+
+
 def organizer_cutoffs(fleet, lib, cfg, R, d):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
@@ -421,9 +441,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
     live = [p for p in live if isinstance(p, dict) and isinstance(p.get("name"), str)]
 
     def apply_of(name):
-        v = arrtool.variant_of(name)
-        vt = ((d.get("variants") or {}).get(v) or {}).get("thresholds") or {} if v else {}
-        return vt.get("cutoffFormatScore", th)
+        return profile_apply_thresholds(R.get("thresholds"), d.get("variants"), name).get("cutoffFormatScore", th)
     matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
     # a Keep copy never upgrades (Apply keeps its Upgrades Allowed off), nor does a profile with it off that Apply
     # won't turn on (the owner's own upgrade_allowed): no cutoff line, and its files are no upgrade candidates. A
@@ -550,8 +568,8 @@ def _org_cut_row(c, total_cols=5):
         lines.append(f"Radarr/Sonarr has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
     if c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
-        w = (f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below it now (upgrade "
-             f"{'candidate' if b == 1 else 'candidates'})")
+        # review 6 (F1-14): what it counts, by name: the score cutoff, not Trends' quality cutoff (Cutoff unmet)
+        w = f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below this score cutoff now"
         if a is not None and a != b:
             lines.append(w + ".")
             w = f"With the staged changes applied: {fmt_n(a)}"
@@ -561,7 +579,8 @@ def _org_cut_row(c, total_cols=5):
     below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
     # review 4 (B10): a line the next Apply moves wears a gray "today" pill, the pair of its ghost line's amber
     # "after Apply" one (in head, after the score)
-    return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)}><td colspan={total_cols}>"
+    return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)} "
+            f"data-profiles='{_e(' | '.join(c['profiles']))}'><td colspan={total_cols}>"
             f"{head}{sub}</td></tr>")
 
 
@@ -571,7 +590,10 @@ def _org_ghost_row(c, total_cols=5):
            ) or "every profile this library scores"
     # review 2 (2): drawn like the other cutoff lines (a dashed rule, no pattern behind the words), with an "after
     # Apply" pill as Profiles marks a setting the next Apply changes
-    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
+    # review 6 (F1-1): the score Apply sets and the profiles it sets it in, for tools/numbers_table.py (Profiles'
+    # "Upgrade until score" cell says the same number)
+    return (f"<tr class='cutrow ghost'{data_counts(after=c['apply'])} data-profiles='{_e(' | '.join(c['profiles']))}'>"
+            f"<td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
             f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_e(who)}<br>"
             f"<span class=mut>Radarr/Sonarr has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
 
@@ -589,7 +611,7 @@ def _org_cut_html(c):
     return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
 
 
-def organize_staged_html(lib, n, here):
+def organize_staged_html(lib, n, here, arrows=True):
     """Organize's staged note (review 4, A1): how many changes are staged in all, and which of them change this
     ladder, so "2 changes staged" never sits over a list of one. n: every staged change; here: the ones for this
     library or every library that move a rank or a score (describe_edit's words)"""
@@ -605,8 +627,12 @@ def organize_staged_html(lib, n, here):
                      f"<p>The other {n - k} are for other libraries or other settings.</p>")
     else:
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
-    if k:
+    if k and arrows:
         lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
+    elif k:
+        # review 6 (F1-11): a group joining a rank changes no score, so no row has an arrow: said, never promised
+        lines.append("<p>No score on this ladder changes, so no row shows an arrow. A moved group's files count on "
+                     "its new rank once you apply it.</p>")
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
             + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
 
@@ -631,7 +657,7 @@ def render_organizer(v, note="", err=""):
         [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this tool's ranks, your legacy labels and your own ranks, "
               "each placed by its score."),
          "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
-         "replaced. A file below it is an upgrade candidate.",
+         "replaced. A file below it can still be replaced by a release that scores more.",
          Html("Move your own rows with Up, Down or Place. Each press is staged on <a href='/changes'>Changes</a>. "
               "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
@@ -643,7 +669,10 @@ def render_organizer(v, note="", err=""):
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     if v.get("staged"):
-        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or []))
+        rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
+        arrows = any(r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r.get("score"))
+                     or (r.get("files_after") is not None and r["files_after"] != r.get("files")) for r in rows_)
+        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows))
     if not v.get("files_total"):
         out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},

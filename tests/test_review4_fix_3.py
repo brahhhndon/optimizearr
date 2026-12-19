@@ -85,8 +85,9 @@ class A1Units(unittest.TestCase):
         self.assertIn(">2 profiles<", row)
         self.assertIn(">1 delay profile<", row)
         p = get(DEMO.port, "/profiles")[1]
-        self.assertIn("radarr <span class='pill p-warn'>3 settings</span>", p)
-        self.assertIn("3 settings change on the next Apply", text(p))
+        # review 6 (F1-1): and the Efficient copy's Upgrade until score the next Apply sets
+        self.assertIn("radarr <span class='pill p-warn'>4 settings</span>", p)
+        self.assertIn("4 settings change on the next Apply", text(p))
         self.assertNotIn("Changes counts", text(p))
 
     def test_demo_organize_lists_what_it_counts(self):
@@ -184,7 +185,7 @@ class D4MisScoredLastCard(unittest.TestCase):
         h = S.render_import_check(self.IC, None, {"import": {"rows": 2, "todo": 2}, "language": {"rows": 1, "todo": 1}})
         self.assertIn("<h2>Also on To fix</h2>", h)
         t = text(h)
-        self.assertIn("Files that look broken (import check) : 2 to look at (runtime, audio, bitrate or resolution)", t)
+        self.assertIn("Files that look broken · import check : 2 to look at (runtime, audio, bitrate or resolution)", t)
         self.assertIn("Audio language : 1 to look at (only an audio-language note)", t)
         self.assertNotIn("To fix has them as", t)
         self.assertNotIn("last report lists", t)

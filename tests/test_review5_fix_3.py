@@ -198,7 +198,8 @@ class CrypticLines(unittest.TestCase):
 
     def test_organize_says_old_score_to_new_score(self):
         t = RENDERED["/tiers/organize"][1]
-        self.assertIn("each staged move shows as its old score → its new score", t)
+        # review 6 (F1-11): radarr's one staged change is a group move: no score changes, so no arrow is promised
+        self.assertIn("No score on this ladder changes, so no row shows an arrow.", t)
 
     def test_no_sample_legend(self):
         t = RENDERED["/tiers"][1]

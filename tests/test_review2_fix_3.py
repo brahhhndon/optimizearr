@@ -153,7 +153,7 @@ class FormatsMap(unittest.TestCase):
     def test_one_score_said_once(self):
         self.assertEqual(S.wiz_map_scores([["1080p", -10000, -10000], ["1080p · Keep", -10000, -10000],
                                            ["1080p · Efficient", -10000, -10000]]), ["-10,000 in all 3 profiles"])
-        self.assertEqual(S.wiz_map_scores([["a", 1, 2], ["b", 1, 2]]), ["1 → 2 in all 2 profiles"])
+        self.assertEqual(S.wiz_map_scores([["a", 1, 2], ["b", 1, 2]]), ["1 → 2 in both profiles"])
         self.assertEqual(S.wiz_map_scores([["a", 1, 1], ["b", 2, 2]]), ["a: 1", "b: 2"])
 
     def test_only_kept_formats_open_their_fold(self):

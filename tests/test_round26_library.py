@@ -228,8 +228,8 @@ class Search(unittest.TestCase):
             {"guard": g, "state": "n/a", "detail": "static connection: can't run here"} for g in ("cache", "mover",
                                                                                                   "parity")]
         h = S.render_safety(guards, {})
-        self.assertIn("<span class=mut>· 3 need Unraid</span>", h)
-        self.assertNotIn("need Unraid</span>", h.split("<span class=ok>")[1].split("</span>")[0] + "</span>")
+        self.assertIn("<span class=mut>· 3 not running (cache, mover, parity): a static connection can't run them</span>", h)   # review 6 (F1-15)
+        self.assertNotIn("not running", h.split("<span class=ok>")[1].split("</span>")[0] + "</span>")
 
     def test_time_left_once(self):
         sw = {"targets": 147, "done": 101, "remaining": 46}

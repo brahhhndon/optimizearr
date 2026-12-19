@@ -168,7 +168,7 @@ class Safety(unittest.TestCase):
         guards.append({"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)",
                        "checked": "12:00:00"})
         h = S.render_safety(guards, {})
-        self.assertIn("<span class=ok>Queue OK (9 of 25)</span> <span class=mut>· 3 need Unraid</span>", h)
+        self.assertIn("<span class=ok>Queue OK (9 of 25)</span> <span class=mut>· 3 not running (cache, mover, parity): a static connection can't run them</span>", h)
         self.assertNotIn("of 1 OK", h)
         self.assertNotIn("mover runs", h)                     # no cache tip: the cache check isn't in use
         self.assertNotIn("<code>sweep.disk_guards</code>", h)

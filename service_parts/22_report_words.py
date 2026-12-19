@@ -892,8 +892,10 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
                                                      else "")
     parts = [(counts[a], FIX_AREAS[a]) for a in areas if counts.get(a)]
     if tab == "suggestions":
-        # A9: the biggest first (Problems keeps its order: most urgent first)
-        rank = {FIX_AREAS[a]: (a in set(old or ()), -counts[a]) for a in areas if counts.get(a)}
+        # A9: the biggest first (Problems keeps its order: most urgent first). Review 6 (F1-10): after the lists that
+        # wait on a decision, as the chips and sections below are ordered, so the headline names them in their order
+        rank = {FIX_AREAS[a]: (a not in FIX_DECISION_AREAS, a in set(old or ()), -counts[a]) for a in areas
+                if counts.get(a)}
         parts.sort(key=lambda x: rank[x[1]])
     total = sum(n for n, _ in parts)
     named = names(parts)

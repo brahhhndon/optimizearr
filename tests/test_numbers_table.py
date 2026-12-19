@@ -43,7 +43,7 @@ class TestNumbersAgree(unittest.TestCase):
             for r in rows:
                 by.setdefault(r["metric"], []).append(r)
             for m, rs in by.items():
-                if m.startswith(("Staged changes", "Libraries Apply changes", "Profile settings that change")) and \
+                if m.startswith(("Staged changes", "Libraries Apply changes", "Profiles whose settings change")) and \
                         v == "big":
                     continue        # the big demo is just applied: nothing staged, nothing to apply
                 # code review 2 (8): every reading, not two of them: one dropped marker among six is seen too
@@ -84,7 +84,7 @@ class TestNumbersAgree(unittest.TestCase):
             ("big", "Downloads that need you", "Queue: headline"),
             ("big", "Downloads that need you", "Queue: Needs you group"),
             ("big", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
-            ("normal", "Profile settings that change, sonarr", "Changes: table, Profiles + Other"),
+            ("normal", "Profiles whose settings change, sonarr", "Changes: table, Profiles + Other"),
             # review5-crowding: the button leaves out an indexer off in Prowlarr, and its note says so
             ("big", "Suggested indexer priority changes", "Indexers: suggestions in the table"),
         })

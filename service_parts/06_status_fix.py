@@ -1084,6 +1084,27 @@ FIX_RESOLVED_BY_IMPORT = {"loops": "upgrades", "import": "import-check", "langua
 FIX_EMPTY = {"problems": "No problems right now. Suggestions and storage ideas are in the other tabs.",
              "suggestions": "No suggestions right now.", FIX_NEW_TAB: "Nothing new since the last scan.",
              "storage": "No storage ideas right now. They come from the weekly storage and watch-history audits."}
+def fix_checked_state():
+    """review 6 (F1-12): the empty Problems tab's facts: ("Last checked 3 h ago." as HTML (when_text), [the checks behind it that are
+    out of date or that are on and haven't run yet, by name]) from the jobs that fill its areas (JOB_INFO_FN). ("",
+    []) when no job can be read"""
+    jobs, seen = [], set()
+    for a in FIX_TABS["problems"][1]:
+        n = fix_check_job(a, JOB_INFO_FN)
+        if n and n not in seen:
+            seen.add(n)
+            try:
+                j = JOB_INFO_FN(n)
+            except Exception:                    # noqa: BLE001  an odd job view only loses the line
+                j = None
+            if isinstance(j, dict):
+                jobs.append((n, j))
+    lasts = [str(j.get("last")) for _n, j in jobs if j.get("last")]
+    when_ = f"Last checked {when_text(max(lasts))}." if lasts else ""
+    stale = [job_label(n)[0] for n, j in jobs if j.get("ood") or (j.get("enabled") and not j.get("last"))]
+    return when_, stale
+
+
 def fix_empty_words(tab, lib=None):
     """an empty To fix tab, in words: with a library picked, says the library (the other libraries may have some)"""
     t = FIX_EMPTY[tab]
@@ -4201,6 +4222,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     elif tab not in FIX_TABS and tab != FIX_NEW_TAB:
         tab = next((t for t in FIX_TABS if tabs[t]), "problems")
     areas = tuple(FIX_AREAS) if tab == FIX_NEW_TAB else FIX_TABS[tab][1]
+    if tab == "problems" and not area:
+        # review 6 (F1-10): most important first, Status' order (problem_rank), for the sections and jump chips both
+        areas = tuple(sorted(areas, key=problem_rank))
     if tab == "suggestions" and not area:
         # A9: the sections that wait on a decision first, then the rest by how many rows each has, the lists from
         # before the update last (the jump links follow the same order)
@@ -4326,7 +4350,20 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         elif tab == "problems":
             head, _sep, rest = fix_empty_words(tab, lib).partition(". ")
             # point to the other tabs only when one is listed
-            out.append(all_clear(head + ".", _e(rest) if tabs["suggestions"] or tabs["storage"] else ""))
+            when_, stale_ = fix_checked_state()
+            rest_ = _e(rest) if tabs["suggestions"] or tabs["storage"] else ""
+            if stale_:
+                # review 6 (F1-12): an empty list whose checks haven't all run since is no all-clear: said, no tick
+                out.append("<section class=empty><h2>" + _e(head) + ", as far as the last checks saw</h2><p>"
+                           + "<span class=ln>" + _e(f"{plural(len(stale_), 'check')} behind this list "
+                                                   f"{'is' if len(stale_) == 1 else 'are'} out of date or not run "
+                                                   f"yet: {', '.join(stale_)}.") + "</span>"
+                           "<span class=ln>Run them on <a href='/system/tasks?show=ood'>Tasks</a>.</span>"
+                           + (f"<span class=ln>{when_}</span>" if when_ else "") + "</p></section>")
+            else:
+                # review 6 (F1-12): when it was looked at, as Queue's empty page says it
+                out.append(all_clear(head + ".", (f"<span class=ln>{when_}</span>" if when_ else "")
+                                     + (f"<span class=ln>{rest_}</span>" if rest_ else "")))
         else:
             out.append(f"<section class=ok>{_e(fix_empty_words(tab, lib))}</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
@@ -4373,7 +4410,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
         # one area on its own page shows 200 rows a page, sortable; the tab a few per area, with a link to the rest
-        cap = FIX_PAGE if area else FIX_PREVIEW
+        # review 6 (F1-4): Broken now shows every row on the tab too, as Status does (it is never long, and a row
+        # it would cut, such as the failed config check that holds the upgrade search, is the one to see)
+        cap = FIX_PAGE if area or a == "problem" else FIX_PREVIEW
         # rows with the same advice are grouped under it, so it is printed once: above the table when the whole
         # area shares it, else as a heading row per group (in the order the advice first appears)
         order = list(dict.fromkeys(i["fix"] for i in rows))
@@ -4763,8 +4802,10 @@ GLOSSARY = (
      "the higher score."),
     ("Cutoff", "The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's "
      "Cutoff unmet list."),
-    ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still under the quality "
-     "(and score) the profile wants. Radarr/Sonarr keeps looking for an upgrade to them."),
+    # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
+    ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
+     "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. Organize counts something else: "
+     "files below a score cutoff."),
     ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in Radarr/Sonarr: "
      "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (Radarr/Sonarr "
      "stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat "

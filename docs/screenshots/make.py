@@ -233,7 +233,8 @@ def demo_config(tmp):
     cfg["instances"]["sonarr"]["delay_profiles"] = [{"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                                                      "torrent_delay": 60, "bypass_if_highest_quality": True}]
     # radarr takes Keep this copy too, so Leaving Soon's rows show Keep this copy, not Hold out (this run only)
-    cfg["instances"]["radarr"].setdefault("features", {})["variants"] = ["Keep", "Lossless"]
+    # review 6 (F1-9): and Efficient, the copy it has (Profiles lists it, Ranks gives it its column)
+    cfg["instances"]["radarr"].setdefault("features", {})["variants"] = ["Keep", "Lossless", "Efficient"]
     cfg["instances"]["radarr"]["quality_profiles"] = {"1080p": {"cutoff": "Bluray-1080p", "upgrade_allowed": True}}
     cfg["instances"]["radarr"]["delay_profiles"] = [{"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                                                      "torrent_delay": 120, "bypass_if_highest_quality": True}]
@@ -767,7 +768,9 @@ def write_storage(sd, files):
 
 def write_fleet(sd):
     def matrix(n, **kw):
-        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": 0, "until_score": 5600,
+        # review 6 (F1-1): a scored 1080p profile has the min score an earlier Apply set (-1,000); a 4K one (Read
+        # only) keeps Radarr/Sonarr's 0
+        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": -1000, "until_score": 5600,
                 "min_upgrade": 100, "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 3, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 2}
@@ -780,9 +783,11 @@ def write_fleet(sd):
     insts = {
         "radarr": inst("radarr", "5.28.0.10274", [T.finding("info", "unused-tag", "tag 'old-import' is used by nothing",
                                                              "Delete it: Settings → Tags")]),
-        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000),
+        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000,
+                          min_score=0),
         "sonarr": inst("sonarr", "4.0.16.2944", cutoff="WEB 1080p"),
-        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000),
+        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000,
+                          min_score=0),
         "sonarr-anime": inst("sonarr-anime", "4.0.16.2944", [T.finding(
             "warn", "propers", "Propers and Repacks is 'Prefer and Upgrade' while a Repack/Proper format carries a "
                                "score: a proper can replace a better-ranked encode",
@@ -820,21 +825,36 @@ def profiles(n):
               "upgrades": True, "allowed": [["Remux-2160p", None], ["Bluray-2160p", None],
                                             ["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-              "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100, "language": "Original"}]
+              "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+              "language": "Original"}]
         if not uhd:
             # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
-            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800,
+            # review 6 (F1-1): its cutoff the next Apply sets (4,800 → 2,200, Organize's "after Apply" line);
+            # once applied (the applied and big demos), the 2,200 Apply set
+            applied = VARIANT.get("big") or VARIANT.get("state") == "applied"
+            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=2200 if applied else 4800,
                           allowed=[["Bluray-1080p", None], ["WEB", ["WEBDL-1080p", "WEBRip-1080p", "WEBDL-720p"]]]))
+        if n == "radarr":
+            # review 6 (F1-9): the copies its config asks for (features.variants: Keep, Lossless), as an earlier
+            # Apply made them (the language Any, a Keep copy's upgrades off), so Ranks' columns are profiles here
+            q[1:1] = [dict(q[0], id=3, name="1080p · Keep", upgrades=False, language="Any"),
+                      dict(q[0], id=4, name="1080p · Lossless", language="Any")]
         return {"quality": q, "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet",
                                          "usenet_delay": 0, "torrent_delay": 60, "enable_usenet": True,
                                          "enable_torrent": True, "bypass_if_highest_quality": True}],
                 "release": []}
     uhd = n.endswith("4k")
-    return {"quality": [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
-                         "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
-                         [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-                         "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
-                         "language": "Original"}],
+    q = [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
+          "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
+          [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
+          "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+          "language": "Original"}]
+    if n == "sonarr":
+        # review 6 (F1-9): the copies its config asks for (features.variants: Keep, Efficient), as an earlier Apply
+        # made them (a Keep copy's upgrades off, an Efficient copy's cutoff its own), the ones the plan's lines name
+        q += [dict(q[0], id=2, name="1080p · Keep", upgrades=False),
+              dict(q[0], id=3, name="1080p · Efficient", until_score=2200)]
+    return {"quality": q,
             "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                        "torrent_delay": 120, "enable_usenet": True, "enable_torrent": True,
                        "bypass_if_highest_quality": True}],
@@ -1051,7 +1071,7 @@ def guards():
     why = ("static connection: this safety check can't run here (a free-space floor works with any connection: "
            "sweep.disk_guards in the config)")
     return [{"guard": g, "state": "n/a", "detail": why} for g in T.HOST_GUARDS] + \
-        [{"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
+        [{"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
 
 
 SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
@@ -1441,7 +1461,10 @@ def stage_changes(svc):
         o.update(kw)
         return o
     upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "the group PixelForge joins it"}]
-    three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
+    # review 6 (F1-9): the scored profiles each library has (Profiles lists them): radarr's 1080p and its Keep,
+    # Lossless and Efficient copies; sonarr's 1080p and its Keep and Efficient copies
+    three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Lossless", 0], ["1080p · Efficient", 0]]
+    son = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
 
     def sc(v, ps=None):
         return [[p, v] for p, _ in (ps or three)]
@@ -1467,12 +1490,12 @@ def stage_changes(svc):
                 fs("HD Bluray Tier 01", sc(1700), "groups", ["release group Lumenfall", "release group Northlight",
                                                              "release group Quietbay", "release group Tidewater"])])},
         "sonarr": {"ops": ops("sonarr", "sonarr", "tiered", cf_update=upd, profile_update=[
-            {"name": "1080p", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]},
-            {"name": "1080p · Efficient", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}],
+            {"name": p, "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}
+            for p, _ in son],
             foreign_scored=[
-                fs("PMTP - Islanders", sc(2800), "scoped",
+                fs("PMTP - Islanders", sc(2800, son), "scoped",
                    ["title matches Islanders (required)", "title matches PMTP (required)"]),
-                fs("x265 (Harbor) - Islanders", sc(2000), "scoped",
+                fs("x265 (Harbor) - Islanders", sc(2000, son), "scoped",
                    ["title matches Islanders (required)", "codec x265 (required)", "release group Harbor (required)"]),
                 fs("1080", sc(300, three[:1]), "other", ["resolution 1080p"])])},
         "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
@@ -2421,7 +2444,7 @@ def unraid_guards():
     return [{"guard": "cache", "state": "ok", "detail": f"cache is 41% full, {S.int_text(1123)} GB free", "free_bytes": int(1123 * GB)},
             mover,
             {"guard": "parity", "state": "ok", "detail": "idle"},
-            {"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
+            {"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
 
 
 BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)
@@ -2509,7 +2532,7 @@ def big_fleet(svc, sd):
     def matrix(n):
         uhd = n.endswith("4k")
         return {"profile": "2160p" if uhd else "1080p", "cutoff": "Remux-2160p" if uhd else "Bluray-1080p",
-                "upgrades": True, "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                "upgrades": True, "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
                 "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 7, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 1}
@@ -4042,6 +4065,9 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         make_big(svc)
     elif VARIANT["state"] == "applied":
         big_changes(svc, sd)
+        # review 6 (F1-8): the Apply put the README's staged move in use (PixelForge into x264 Tier 2), as a real
+        # Apply copies the staged rank moves into the config
+        wj(svc.moves_path, {"schema": 1, "moves": {"PixelForge": {"to": "t2", "shipped": []}}})
     else:
         stage_changes(svc)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})

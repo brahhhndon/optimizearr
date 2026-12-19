@@ -216,7 +216,7 @@ class Pages(unittest.TestCase):
     def test_c18_schedule_names_what_is_off(self):
         v = {"jobs": {"audit": {"enabled": False}, "fleet": {"enabled": True}}, "blocks": {}}
         h = S.render_config_tab("schedule", v, True)
-        sums = re.findall(r"<span class='mut scnt'>([^<]*)</span>", h)
+        sums = re.findall(r"<span class='mut scnt'[^>]*>([^<]*)</span>", h)
         self.assertTrue(any("off:" in s and "Library audit" in s for s in sums), sums)
         self.assertIn("details.sched>summary>b{color:var(--hi)}", S.CSS)
 

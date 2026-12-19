@@ -3521,7 +3521,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     normal_html = render_queue_normal(rep.get("normal") or [], libs, q,
                                       open_=not rep["rows"] or q.get("open") == "normal")
     jumps += [(i, t, len(rep.get(k) or []), False) for i, t, k in (
-        ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Grab loops", "grab_loops"),
+        # review 6 (F1-6): a grab loop is a title grabbed again and again, not a download in the queue now: its chip
+        # says titles, so the chips never seem to add up to more downloads than the headline counts
+        ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Grab loops: titles", "grab_loops"),
         ("q-normal", "Downloading normally", "normal")) if rep.get(k) and (k != "normal" or normal_html)]
     # A15: the Blocklist report (folded, information only) has its chip too
     bl_n = sum(_int(v.get("count")) for v in (blocked.get("instances") or {}).values() if isinstance(v, dict)) \
@@ -3725,7 +3727,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              "A title imported since (a season pack too) is left out.",
              Html("Titles that import and then keep being replaced are on <a href='/upgrades#needs'>Upgrades → "
                   "Replaced with worse, or back and forth</a>.")],
-            lead="Grabbed 3 or more times in the last days without an import.") + fold_rows(
+            lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
+                 "the queue now, so the count at the top leaves them out.") + fold_rows(
             ("queue", "loops"), "<tr><th>title</th><th>why</th><th>latest releases</th><th class=act>Actions</th></tr>", trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "

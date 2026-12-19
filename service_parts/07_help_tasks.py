@@ -1124,8 +1124,10 @@ def tasks_sort_rows(rows, sort, d):
     return [x for _, x in have] + [x for v, x in vals if v is None]
 
 
-def tasks_filter_ok(show, x, is_on):
-    """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show?"""
+def tasks_filter_ok(show, x, is_on, configured=None):
+    """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show? configured: the apps set
+    up (job_missing_app), so Writers counts the jobs its headings list (review 6, F1-5: a writer waiting for its app
+    sits under Needs an app first, as on Settings → Schedule)"""
     if not show:
         return True
     if show == "findings":
@@ -1135,7 +1137,7 @@ def tasks_filter_ok(show, x, is_on):
     if show == "ood":
         return bool(x[3].get("ood"))
     if show == "writers":
-        return schedule_group(x[2]) == SCHEDULE_WRITERS_GROUP
+        return schedule_group(x[2], job_missing_app(x[2], configured)) == SCHEDULE_WRITERS_GROUP
     return not is_on
 
 
@@ -1340,6 +1342,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     dots = log_links and any(x[3].get("runs") for x in on + off)
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
     legend = ["Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+              # review 6 (F1-5): why Settings → Schedule counts one job more
+              "The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it with "
+              "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
               "Findings: the report found something to look at. The job itself worked."]
@@ -1352,7 +1357,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "Each dot links to that run in the log. A faded dot's run is no longer in the lines the log page "
                    "shows."]
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
-    out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut>{_e(tally)}</p>"
+    out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
+           f"{_e(tally)}</p>"
            + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
@@ -1382,18 +1388,22 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     jobs that are off in their own fold. Links only: no write"""
     sort, d, show = view
     both = [(x, True) for x in on] + [(x, False) for x in off]
-    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o))}",
+    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o, configured))}",
                                page_url("/system/tasks", show=k, sort=sort, dir=d), k)
                               for k, lbl in TASKS_SHOW_WORDS], show))
 
     def body(rows, is_on, cols, short=False):
-        keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on)], sort, d)
+        keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on, configured)], sort, d)
         html_ = ""
         for g in SCHEDULE_GROUPS:
             items = [x for x in keep if schedule_group(x[2], job_missing_app(x[2], configured)) == g]
             if items:
+                # review 6 (F1-5): the upgrade search is a writer too, with its own card above: the jobs on say so
+                # where they count the writers (Settings → Schedule lists it in this group)
+                sw_ = ("<span class=nw> · the upgrade search has its own card above</span>"
+                       if is_on and g == SCHEDULE_WRITERS_GROUP else "")
                 html_ += (f"<tbody><tr class=grp><td colspan={cols}><b>{_e(g)}</b> <span class=mut>· "
-                          f"{_e(plural(len(items), 'job'))}</span></td></tr>"
+                          f"{_e(plural(len(items), 'job'))}{sw_}</span></td></tr>"
                           + "".join(row(x, is_on, short) for x in items) + "</tbody>")
         return html_, len(keep)
     if show != "off":
@@ -1410,7 +1420,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
               + sort_th("next", "next", sort, d, _href) + "<th><span class=sr>Actions</span></th></tr>") if short else head
         html_, n = body(off, False, 4 if short else 6, short)
         if n:
-            shown = [x for x in off if tasks_filter_ok(show, x, False)]
+            shown = [x for x in off if tasks_filter_ok(show, x, False, configured)]
             waiting = sum(1 for x in shown if x[3].get("enabled") and job_missing_app(x[2], configured))
             label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
                 f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
@@ -1541,6 +1551,31 @@ def _same_cause(fails):
 
 
 _CAUSE_LIB_RX = re.compile(r"^([A-Za-z0-9][\w.-]{0,40}):\s")
+
+
+def _same_app_fails(problems, used=()):
+    """review 6 (F1-13): the open "job failed" problems not said yet that one app's refused key or one app down
+    explains (problem_words' kind, one of ERROR_WORDS, and head the same: "Plex refused its key"), two or more of them ->
+    [(the key whose row leads: a check that Run now re-runs first, [the other keys])]. Status → Broken now and To
+    fix's Broken now group the same ones, so their counts agree"""
+    by = {}
+    for p in problems:
+        k = str(p.get("key") or "")
+        # a problem with an area of its own is never grouped (To fix says it in that area when it has rows)
+        if not k.startswith("job failed: ") or k in used or PROBLEM_AREA.get(k):
+            continue
+        msg = p.get("msg") or ""
+        if looks_like_bug(msg):
+            continue
+        ew = problem_words(k, msg)
+        if ew.kind in ERROR_WORDS:            # one app's own failure: its key, its address, its login, its time
+            by.setdefault((ew.kind, ew.head), []).append(k)
+    out = []
+    for _kh, ks in sorted(by.items()):
+        if len(ks) > 1:
+            ks = sorted(ks, key=lambda k: (problem_job(k) is None, k))
+            out.append((ks[0], ks[1:]))
+    return out
 
 
 def _same_cause_html(cause, names):
@@ -1715,6 +1750,21 @@ def status_lists(st):
         used.update(f"job failed: {n}" for n in names)
         used.update(f"job:{n}" for n in names)
         broken.append(row("bad", _same_cause_html(cause, names), _same_cause_btn(cause)))
+    # review 6 (F1-13): jobs that failed on one app's refused key or one app down (Plex's key: its check and Leaving
+    # Soon's sync) are one row, as an arr that is down is: its check's row leads, the others under it, never two reds
+    for lead_k, others in _same_app_fails(problems, used):
+        p = next(x for x in problems if x["key"] == lead_k)
+        for k in [lead_k] + others:
+            used.add(k)
+            used.add(f"job:{k[len('job failed: '):]}")
+        body, btns = problem_html(lead_k, p.get("msg") or "")
+        labels = [job_label(k[len("job failed: "):])[0] for k in others]
+        broken.append(row("bad", f"<b>{_e(alert_fix(lead_k)[0])}</b> <span class=mut>since "
+                          f"{when_text(p.get('since'))}</span>: {body}"
+                          f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(labels)}</span>"
+                          "<span class='fixline mut'>" + ("It runs again at its" if len(labels) == 1 else
+                                                          "They run again at their")
+                          + " next time once this is fixed.</span>", btns))
     for p in problems:
         k = p["key"]
         if k in used or (PROBLEM_AREA.get(k) and _int(tf.get(PROBLEM_AREA[k]))):
@@ -1836,13 +1886,16 @@ def todo_row_widths(rows):
     return [r.replace("<li class='dec prob'>", f"<li class='dec prob {cls}'>", 1) for r in rows] if cls else list(rows)
 
 
-# Status' Problems, most important first: downloads stuck, files that won't play, loops, then the rest
+# Status' Problems and To fix's Problems tab, most important first: downloads stuck, files that won't play, loops,
+# then the rest
 PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
                  "language", "mislabeled-remux")
 PROBLEM_ONE_CHECK_MIN = 10
 
 
 def problem_rank(a):
+    """the place of a Problems area in PROBLEM_ORDER. Review 6 (F1-10): Status' tiles and To fix's Problems tab (its
+    sections, chips and headline) both follow it, so the two pages list one problem list one way"""
     return PROBLEM_ORDER.index(a) if a in PROBLEM_ORDER else len(PROBLEM_ORDER)
 
 
@@ -2168,7 +2221,7 @@ def status_tiles(st):
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
-    def tile(href, label, value, sub="", cls="", hint="", whole=False):
+    def tile(href, label, value, sub="", cls="", hint="", whole=False, counts=None):
         # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi").
         # whole: a line fit_names made, already whole names (review 2, item 5)
         sub = str(sub or "")
@@ -2176,7 +2229,9 @@ def status_tiles(st):
             hint = hint or sub
             sub = sub[:TILE_SUB_MAX].rsplit(" ", 1)[0].rstrip(":,;·") + "…"
         tt = f" title='{_e(hint)}'" if hint else ""
-        tiles.append(f"<a class='tile {cls}' href='{href}'{tt}><span>{_e(label)}</span><b>{_e(value)}</b>"
+        # counts: the numbers the tile says, as data-count-* (data_counts) for tools/numbers_table.py
+        tiles.append(f"<a class='tile {cls}' href='{href}'{tt}{data_counts(**(counts or {}))}><span>{_e(label)}</span>"
+                     f"<b>{_e(value)}</b>"
                      f"<span>{_e(sub)}</span></a>")
     vj = jobs.get("verify") or {}
     va = s.get("verify_age_h")
@@ -2249,15 +2304,18 @@ def status_tiles(st):
                    and not (r0["health_errors"] or r0["danger"] or _int(r0.get("health_warnings")))
                    and r0.get("warn_checks") else "")
             # review 3 (A2): whole phrases, then "+N more", as the Tasks tile does: never two "…" in one line
+            # review 6 (F1-7): the number counts what the line under it lists: the apps' things and, when they
+            # aren't among them, the flagged indexers (the sidebar's System badge adds the same two)
+            n_look = look_count(probs, fl.get("unreachable")) + (ix if ixs else 0)
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
-                 f"{look_count(probs, fl.get('unreachable'))} to look at",
+                 f"{n_look} to look at",
                  fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=" · "),
                  "bad" if bad else "warn",
                  " · ".join([str(t) for _, t in probs] + [wm for wm in [next(
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
-                     "")] if wm] + ([ixs] if ixs else [])), whole=True)
+                     "")] if wm] + ([ixs] if ixs else [])), whole=True, counts={"look": n_look})
         elif ix:
-            tile("/indexers#health", "Apps", "healthy", ixs, "warn")
+            tile("/indexers#health", "Apps", "healthy", ixs, "warn", counts={"look": ix})
         else:
             tile("/apps", "Apps", "all healthy", plural(len(fl["rows"]), "library", "libraries"), "ok")
     elif (jobs.get("fleet") or {}).get("rc") not in (None, 0) and not (jobs.get("fleet") or {}).get("key_fixed"):
@@ -2308,7 +2366,7 @@ def status_tiles(st):
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
          "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
          (whole + " · " + sched if found and not (failing or setup) else whole) if named and plain_ != whole
-         else sched if on and plain_ != sched else "", whole=True)
+         else sched if on and plain_ != sched else "", whole=True, counts={"on": n_on})
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:
@@ -2845,7 +2903,8 @@ def guard_brief(g):
 
 
 def render_safety(guards, sw):
-    """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 need Unraid") with the
+    """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
+    run them") with the
     table folded under it; otherwise the table, open. Each row says when that check makes the upgrade search wait;
     a check with no path set says "not set up", never "says wait" or a config key"""
     guards = guards or []
@@ -2912,7 +2971,10 @@ def render_safety(guards, sw):
                            + (f" ({guard_brief(g)})" if g.get("detail") else "") for g in used)
         na = len(guards) - len(used)
         # the checks that can't run here are gray: they say nothing is fine, only that they don't run
-        rest = (f" <span class=mut>· {na} need Unraid</span>" if static else f" <span class=mut>· {na} not used here"
+        # review 6 (F1-15): on a static connection they don't run, said as Settings → General says it, never "need"
+        off_ = [str(g.get("guard") or "") for g in guards if g.get("state") == "n/a"]
+        rest = (f" <span class=mut>· {na} not running ({_e(', '.join(x for x in off_ if x))}): a static "
+                "connection can't run them</span>" if static else f" <span class=mut>· {na} not used here"
                 "</span>") if na else ""
         return (f"<section id=safety><details><summary><b>Safety checks:</b> <span class=ok>{_e(brief)}</span>{rest}"
                 f"</summary>{table}{note}</details></section>")

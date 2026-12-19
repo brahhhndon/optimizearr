@@ -142,12 +142,12 @@ class RecommendedOff(unittest.TestCase):
 
     def test_a_recommended_job_off_is_named_and_its_fold_opens(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": False}, "arr-settings": {}})
-        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class='mut scnt'>3 of 4 on · 1 "
+        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='4'>3 of 4 on · 1 "
                       "recommended job off: Format and profile backup</span>", h)
 
     def test_all_recommended_on_stays_folded(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": True}})
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>3 of 3 on · all of them "
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all of them "
                       "recommended</span>", h)
 
     def test_two_off_is_counted(self):

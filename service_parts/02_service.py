@@ -543,6 +543,26 @@ class Service:
         same = os.path.abspath(moves) == os.path.join(os.path.dirname(os.path.abspath(config)), arrtool.RANK_MOVES_FILE)
         return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves])
 
+    def placed_groups(self):
+        """review 6 (F1-8): {group, lowercased: the rank's words} for the groups the config in use places itself: a
+        rank move (rank-moves.json, every library's) and the owner's own ranks. Read-only; {} when they can't be
+        read"""
+        out = {}
+        try:
+            doc = arrtool.load_rank_moves(self.moves_path)
+        except (arrtool.Abort, OSError, ValueError, TypeError, AttributeError):
+            doc = None
+        for (g, _lib), to in arrtool.rank_moves_flat(doc).items():
+            out.setdefault(str(g).lower(), tier_word(to))
+        insts = (self.cfg or {}).get("instances")
+        for ic in insts.values() if isinstance(insts, dict) else ():
+            cts = ic.get("custom_tiers") if isinstance(ic, dict) else None
+            for ct in cts if isinstance(cts, list) else ():
+                if isinstance(ct, dict) and isinstance(ct.get("groups"), list):
+                    for g in ct["groups"]:
+                        out.setdefault(str(g).lower(), str(ct.get("name") or "your own rank"))
+        return out
+
     def live_tier_data(self):
         """the tier data in use, as every arrtool command loads it (the rank moves laid on)"""
         return arrtool.load_tier_data(self.data_path, self.moves_path)[0]
@@ -7211,7 +7231,7 @@ class Service:
         # arrows show), else the live one (a row that goes keeps its live place)
         rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
                                   r["score"] if r["score"] is not None else -10 ** 9))
-        cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, model.d)
+        cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, b.d)  # the plan's data
         files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
         now = arrtool.ladder_file_scores(model, lib, files) if files else []
         after = arrtool.ladder_file_scores(staged, lib, files) if files and staged is not None else None
@@ -7447,6 +7467,13 @@ class Service:
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
                 lb["own_room"] = rooms[lb["instance"]]
+        # review 6 (F1-1): the score thresholds Apply sets in a Managed library's scored profiles (its own, and a
+        # Keep / Efficient copy's), from the plan's Builder as Organize's cutoff lines read them
+        for n, th in self.apply_thresholds([lb["instance"] for lb in out["libraries"]
+                                            if lb.get("mode") == "tiered"]).items():
+            for lb in out["libraries"]:
+                if lb["instance"] == n:
+                    lb.update(th)
         # review 5 (A5): how many quality profiles the plan changes in each library (Changes' Profiles column), so
         # the lead can say why Changes counts more of them than this page lists settings (format scores)
         try:
@@ -7456,6 +7483,27 @@ class Service:
                                     and isinstance(x.get("summary"), dict)}
         except Exception:                    # noqa: BLE001  an odd plan file only loses the line
             out["plan_profiles"] = {}
+        return out
+
+    def apply_thresholds(self, names):
+        """review 6 (F1-1), read-only: {library: {"thresholds": R["thresholds"], "variants": the data's variants}}
+        for the Managed libraries names, from the config as it is now (profile_apply_thresholds reads them). A
+        library whose Builder can't be worked out is left out (Profiles then shows no threshold change for it)"""
+        if not names:
+            return {}
+        try:
+            m = self.load_model()             # the live config: a GET writes nothing
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+            return {}
+        out = {}
+        for n in names:
+            try:
+                b = arrtool.Builder(m, n)
+                R = b.build()
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            out[n] = {"thresholds": dict(R.get("thresholds") or {}),
+                      "variants": {k: v for k, v in (b.d.get("variants") or {}).items() if isinstance(v, dict)}}
         return out
 
     def own_format_rooms(self, names):
@@ -10528,6 +10576,14 @@ class Service:
                 link=f"/settings?tab=libraries#lib-{lib}" if _LIB_ANCHOR_RX.match(lib) else "/apps",
                 go="Its settings" if _LIB_ANCHOR_RX.match(lib) else "Apps")
             items[-1]["run"] = "fleet"
+        # review 6 (F1-13): jobs one app's key or address made fail are one row, as on Status (_same_app_fails)
+        also_of = {}
+        for lead_k, others in _same_app_fails([dict(p, key=k) for k, p in sorted(probs_now.items())
+                                               if k not in tied_ and isinstance(p, dict) and not (
+                                                   k.startswith("job failed: ") and job_found_something(
+                                                       k[len("job failed: "):], jobs_now.get(k[len("job failed: "):])))]):
+            tied_.update(others)
+            also_of[lead_k] = [job_label(k[len("job failed: "):])[0] for k in others]
         for k, p in sorted(probs_now.items()):
             jn = k[len("job failed: "):] if k.startswith("job failed: ") else None
             if jn and job_found_something(jn, jobs_now.get(jn)):
@@ -10567,8 +10623,11 @@ class Service:
                 lead_, lines_ = "", [(None, x) for x in verify_lines(ew.said)]
             if k == "apply from the page failed" and lines_:
                 detail_ = ""                # the raw "- a; - b" line says the same as the lines
+            also_ = also_of.get(k) or []
             add("problem", None, k, sentence(words),
-                ew.said + (f" The exact error: {detail_}" if detail_ else ""),
+                ew.said + (f" {' and '.join([', '.join(also_[:-1]), also_[-1]]) if len(also_) > 1 else also_[0]} "
+                           f"failed because of it too." if also_ else "")
+                + (f" The exact error: {detail_}" if detail_ else ""),
                 what_do + (f", then press {RUN_AGAIN_WORDS.get(job, 'Run again')}" if job else "") + ".",
                 link=href or "/", go=label or None, stage=stage,
                 lines=[lead_] * bool(lead_) + [f"{n}: {w}" if n else w for n, w in lines_] if lines_ else None)
@@ -10857,6 +10916,9 @@ class Service:
                 for x in (g.get("new") or [] if isinstance(g.get("new"), list) else [])]
         newg = [x for x in newg if x and not arrtool.not_a_group(x)]
         newg.sort(key=lambda x: -_int((detail.get(str(x).lower()) or {}).get("grabs")))
+        # review 6 (F1-8): a group an Apply placed after this check ran (a rank move in use now, or one of your own
+        # ranks) is filed as placed, never "to do" again until the next check leaves it out
+        placed = self.placed_groups()
         for name in newg:
             d = detail.get(str(name).lower()) or {}
             ai = new_group_ai_dub(d)
@@ -10865,13 +10927,16 @@ class Service:
                 # 1.0.7: a group whose grab is named as an AI dub starts on LQ, blocked, with the reason; staging it
                 # is still the owner's press (and nothing reaches the arrs until Apply)
                 d = dict(d, suggest="lq")
+            pl_ = placed.get(str(name).lower()) if str(name).lower() not in moves else None
             add("newgroups", None, str(name).lower(), str(name),
                 (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
                 "Stage it in a rank, or as LQ, blocked: LQ means low quality, and a blocked group is never "
                 "grabbed. Or leave it unranked: that is fine, a group nothing ranks scores 0.",
                 link="/changes", go="Open Changes",
-                stage=(new_group_pick(name, d) or new_group_stage(name, d)) if ai else
-                new_group_stage(name, d) or new_group_pick(name, d))
+                stage=None if pl_ else (new_group_pick(name, d) or new_group_stage(name, d)) if ai else
+                new_group_stage(name, d) or new_group_pick(name, d),
+                filed=f"Placed in {pl_} by an Apply after this check ran. The next check leaves it out."
+                if pl_ else None)
             if str(name).lower() in moves:
                 items[-1]["staged"] = tier_word(moves[str(name).lower()])
                 items[-1].pop("stage", None)
@@ -12688,6 +12753,15 @@ class Service:
             sw = dict(self.sweep)
         foot["sweep"] = ("off" if not sw.get("enabled") else "stopping" if os.path.exists(self.stop_file)
                          else str(sw.get("state") or ""))
+        # review 6 (F1-2): an error that is a wait for the config check is "held" (amber), the word Status and Tasks
+        # say for it (sweep_reason_words), never "error"
+        if foot["sweep"] == "error" or (foot["sweep"] not in ("off", "stopping") and sw.get("blocked")):
+            try:
+                w = sweep_reason_words("error", sw.get("blocked") or sw.get("reason"))[0]
+            except Exception:                    # noqa: BLE001  an odd stored reason keeps the stored word
+                w = None
+            if w in ("held", "error"):
+                foot["sweep"] = w
         try:
             foot["report_only"] = bool(self.report_only_on())
         except Exception:

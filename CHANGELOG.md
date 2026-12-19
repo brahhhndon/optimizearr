@@ -481,6 +481,31 @@ searches one season or one episode in place.
 - A failed config check reads "(1 change not applied, and more)", one bracket. "Or a proxy in front of it wants its
   own login." is its own sentence on every row. The title lookup's help is one fact a line.
 - Wanted says it shows "up to" the first 50 of each library.
+- Profiles lists the score thresholds the next Apply sets (an Efficient copy's Upgrade until score 4,800 → 2,200,
+  as Organize's "after Apply" line says), each with "→ N on Apply" under it, and counts them in its settings.
+- The sidebar says the upgrade search is held, in amber, when a failed config check holds it (was "error").
+- The phone's To fix count is the red broken-now number alone when something is broken.
+- To fix lists every Broken now row, as Status does (it cut at 10).
+- Tasks' Writers count matches the writers it lists and says the upgrade search has its own card. Status, Tasks and
+  Settings → Schedule say one number of jobs on.
+- Queue's grab loops chip says "titles", and its lead says these aren't downloads in the queue now.
+- Status' Apps tile counts the flagged indexer it names, as the sidebar and Apps do.
+- A new release group an Apply placed after the check ran is filed as placed, not "to do".
+- The demo's libraries have the per-title copies their config lists, so Ranks' columns, Profiles and the plan agree.
+  Two profiles are "both profiles", never "all 2".
+- Status lists its problems in To fix's order. Suggestions' headline names the lists that wait on a decision first,
+  as its chips and sections do.
+- Organize says when a staged change moves no score, instead of promising arrows.
+- An empty To fix says when it last checked, and names the checks that are out of date or haven't run (no green tick
+  then).
+- One Plex key failure is one row on Status and To fix: Plex check leads, with its Check Plex again; Leaving Soon sync
+  is listed under it as "failed because of it too".
+- The upgrade counts are named by what they count: Organize "below this score cutoff", Trends and Help "below the
+  quality cutoff (Cutoff unmet)".
+- The upgrade search's safety line says "3 not running (cache, mover, parity): a static connection can't run them"
+  (was "3 need Unraid").
+- Upgrades' per-library column is "scored lower" (imports that scored lower), not "replaced with worse".
+- To fix area names hold no brackets ("Files that look broken · import check (2)"), so a heading has one.
 
 </details>
 

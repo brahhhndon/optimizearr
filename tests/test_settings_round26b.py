@@ -93,7 +93,7 @@ class ScheduleRows(unittest.TestCase):
 
     def test_sch_writers_summary(self):
         h = sched({"queue-clean": {"enabled": True}}, blocks={})
-        self.assertRegex(h, r"Writers: they change things</b> <span class='mut scnt'>\d+ of \d+ on · \d+ can change "
+        self.assertRegex(h, r"Writers: they change things</b> <span class='mut scnt'[^>]*>\d+ of \d+ on · \d+ can change "
                             r"your apps( · off: [^<]+)?</span>")
 
 

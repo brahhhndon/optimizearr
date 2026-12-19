@@ -225,7 +225,7 @@ def sched_view(**kw):
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>2 of 2 on", html)  # all fold
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='2' data-count-jobs='2'>2 of 2 on", html)  # all fold
         self.assertIn("<b>Writers: they change things</b>", html)
         self.assertIn("<details class=sched><summary><b>Library reports</b>", html)
         # Plex isn't set up: its jobs wait in their own fold with the way to set it up
