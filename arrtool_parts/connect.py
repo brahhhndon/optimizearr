@@ -214,7 +214,7 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
         if missing:
             # the real cause (a refused key, the wrong app on that port), not only "not reachable"
             die("not found / not reachable: " + "; ".join(
-                n + (f" ({connect_error_words(errors[n])})" if n in errors else "") for n in sorted(missing)) +
+                n + (f" ({connect_error_words(errors[n], lib_app_name(model, n))})" if n in errors else "") for n in sorted(missing)) +
                 (f" (--app {model.cli_app} leaves out the other app)" if getattr(model, "cli_app", None) else ""))
     # a configured library that is down or whose key was rotated must not vanish without a word while drift, doctor
     # and verify report OK for the rest. model.unreachable lets them fail instead.

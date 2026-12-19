@@ -419,7 +419,7 @@ class Model:
             pm = bc.get("path_map")
             if pm is not None and (not isinstance(pm, dict) or not all(
                     isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
-                die(f'config: {blk}.path_map maps Plex paths to Radarr and Sonarr\' paths, e.g. {{"/media": "/data/media"}}')
+                die(f'config: {blk}.path_map maps Plex paths to Radarr\'s and Sonarr\'s paths, e.g. {{"/media": "/data/media"}}')
             sc = bc.get("sections") if blk == "plex" else None
             if sc is not None and not (
                     (isinstance(sc, list) and all(isinstance(x, (str, int)) and not isinstance(x, bool) for x in sc))

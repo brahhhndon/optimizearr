@@ -2900,7 +2900,16 @@ def wiz_map_rollout(ro, file_only):
     ro = ro if isinstance(ro, dict) else {}
     later = "round 2" if ro.get("held") else "this plan"
     lines = []
-    if ro.get("stage") == "P0":
+    if ro.get("stage") == "P1" and ro.get("update"):
+        # a library past the 1.0.9 rollout whose update adds formats that rely on the marker: no "round 2" here
+        later = "the next plan" if ro.get("held") else "this plan"
+        lines = (["New formats in this update rely on the file marker.",
+                  "Run plan again on Changes. The plan checks the file marker first.",
+                  "Then Apply adds them."]
+                 if ro.get("held") else
+                 ["New formats in this update rely on the file marker.",
+                  "The file marker was checked on your library. This plan adds them."])
+    elif ro.get("stage") == "P0":
         lines = ["This plan is round 1 of 2.",
                  f"Round 1 adds only {arrtool.FILE_MARKER_CF} (0 points). It marks files on disk.",
                  "Apply it, then run plan again.",

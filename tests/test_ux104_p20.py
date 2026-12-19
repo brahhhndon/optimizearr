@@ -190,7 +190,8 @@ class PlexPage(unittest.TestCase):
 
     def test_findings_link_goes_to_to_fix(self):
         self.assertEqual(S.FINDINGS_LINK["plex-check"], "/fix?area=plex")
-        self.assertIn("href='/fix?area=plex'", S.job_pill("plex-check", {"rc": 1, "fails": 0})[1])
+        self.assertIn("href='/fix?area=plex'", S.job_pill("plex-check", {"rc": 1, "fails": 0,
+                                                                    "summary": "PLEX CHECK: 2 titles missing"})[1])
 
     def test_weekly_not_nightly(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(True, False)})

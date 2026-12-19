@@ -175,9 +175,16 @@ class PartsHash(unittest.TestCase):
         self.edit_part(d)
         for argv in (("arrtool.py", "--help"), ("arrtool_main.py", "--help")):
             r = self.run_tool(d, *argv)
-            self.assertNotEqual(r.returncode, 0, argv)
+            # code review 2 (H2): 3, "failed", from both entry points: never 1, which drift and groups-report use
+            # for "found something" (the service starts every job through arrtool_main.py)
+            self.assertEqual(r.returncode, 3, (argv, r.stderr))
             self.assertIn("Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py", r.stderr)
             self.assertNotIn("usage", r.stdout.lower())
+            # the owner's sentence is the last line, as STOP: (the page's job summary), the developer's hint above
+            last = r.stderr.strip().splitlines()[-1]
+            self.assertTrue(last.startswith("STOP: Optimizearr can't start: the files"), last)
+            self.assertIn("Install the whole release again", last)
+            self.assertNotIn("Developers", last)
         r = self.run_tool(d, "-c", "import arrtool")           # the service imports it: the import fails too
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("ImportError: Optimizearr can't start", r.stderr)
@@ -187,6 +194,18 @@ class PartsHash(unittest.TestCase):
             with open(os.path.join(d, "arrtool_parts", p + ".py"), "rb") as fh:
                 h.update(fh.read())
         self.assertIn(f'PARTS_SHA256 = "{h.hexdigest()}"', r.stderr)
+
+    def test_any_import_failure_exits_3_with_one_stop_line(self):
+        """code review 2 (H2): arrtool_main.py's import failing for any other reason (statedb missing, a part that
+        can't be read) is a failed start too: exit 3 and one STOP line last, never Python's exit 1"""
+        d = self.copy_tool()
+        os.remove(os.path.join(d, "statedb.py"))
+        r = self.run_tool(d, "arrtool_main.py", "--help")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        last = r.stderr.strip().splitlines()[-1]
+        self.assertTrue(last.startswith("STOP: Optimizearr can't start: ModuleNotFoundError"), last)
+        self.assertIn("Install the whole release again", last)
+        self.assertNotIn("usage", r.stdout.lower())
 
     def test_the_tool_sha_changes_when_a_part_does(self):
         d = self.copy_tool()

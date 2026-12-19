@@ -92,6 +92,8 @@ class NotUpgradeHold(F.QueueClean):
         self.assertIn("kept for now", out)
         html = S.render_queue(self.report(), None, "cmd")
         self.assertIn("held, not removed", html)
+        self.assertIn("Why: The live formats aren", html)           # why it holds, not "a choice in the rules"
+        self.assertNotIn("a choice in the", html)
 
     def test_drift_hold_from_the_service(self):
         self.queue()
@@ -117,6 +119,62 @@ class ServicePassesDriftHold(C.ServiceBase):
         svc.jobs["drift"] = {"rc": 0}
         svc.run_job("queue-clean")
         self.assertNotIn("--hold-not-upgrade", seen[1])
+
+    def test_a_drift_that_did_not_finish_holds_too(self):
+        """code review 2 (new 1): crash (3), Abort (2), time limit (124), couldn't start (99): the formats weren't
+        checked, so "not an upgrade" is held, with its own reason. Only a clean 0 lets it through"""
+        svc = self.service(jobs={"queue-clean": {"every_hours": 0.5, "apply": True}})
+        svc.jobs["verify"] = {"rc": 0, "passed": "2026-12-04T03:30:00"}
+        seen = []
+        svc.runner.run = lambda name, args, log, should_abort=None: (seen.append(args), (0, ["QUEUE CLEAN: 0"]))[1]
+        for rc in (2, 3, 124, 99):
+            svc.jobs["drift"] = {"rc": rc, "summary": "STOP: Optimizearr can't start: x"}
+            svc.run_job("queue-clean")
+            args = seen[-1]
+            self.assertIn("--apply", args)
+            self.assertIn("--hold-not-upgrade", args, rc)
+            why = args[args.index("--hold-not-upgrade") + 1]
+            self.assertIn(f"didn't finish (exit {rc})", why)
+            self.assertIn("'not an upgrade' can't be trusted yet", why)
+        svc.jobs["drift"] = {"rc": 1, "summary": "DRIFT: radarr: 1 difference(s)"}
+        self.assertIn("found formats edited", svc.not_upgrade_hold())
+        svc.jobs["drift"] = {"rc": 0, "summary": "no drift"}
+        self.assertIsNone(svc.not_upgrade_hold())
+        svc.jobs.pop("drift")                        # never ran: arrtool's own verified-config check still holds
+        self.assertIsNone(svc.not_upgrade_hold())
+        # the page's bulk Remove passes the same hold
+        svc.jobs["drift"] = {"rc": 3}
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None):
+            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade"], {"understood": "1", "n": "1"})
+        self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
+
+
+class DriftRcOneWithoutItsHeadline(C.ServiceBase):
+    """code review 2 (H2): rc 1 is "found something" for drift and groups-report only with their own headline; a tool
+    that can't start (an older launcher exited 1) is a failed job, said as one"""
+
+    def test_drift_and_groups_report_rc_1_without_the_headline_fail(self):
+        svc = self.service(jobs={"drift": {"every_hours": 6}, "groups-report": {"every_hours": 24}})
+        stop = "STOP: Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py."
+        alerts = []
+        svc.alert = lambda key, *a, **k: alerts.append(key) or True
+        for name in ("drift", "groups-report"):
+            svc.runner.run = lambda n, args, log, should_abort=None: (1, ["Developers: set PARTS_SHA256", stop])
+            svc.run_job(name)
+            j = svc.jobs[name]
+            self.assertEqual(j["fails"], 1, name)
+            self.assertEqual(j["runs"][-1]["kind"], "failed", name)
+            self.assertIn(f"job failed: {name}", alerts)
+            self.assertEqual(S.job_pill(name, j)[0], "failed", name)
+        self.assertNotIn("drift found", alerts)
+        self.assertNotIn("new release groups", alerts)
+        # with the headline it is findings, as before
+        alerts.clear()
+        svc.runner.run = lambda n, args, log, should_abort=None: (1, ["DRIFT: radarr: 1 difference(s) from desired state"])
+        svc.run_job("drift")
+        self.assertIn("drift found", alerts)
+        self.assertEqual(svc.jobs["drift"]["fails"], 0)
+        self.assertEqual(S.job_pill("drift", svc.jobs["drift"])[0], "findings")
 
 
 # ---------------------------------------------------------------- history reads ask only for the events they use

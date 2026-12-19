@@ -696,8 +696,9 @@ def _job_pill(name, j, rc, counts=None):
         return "ok", "<span class='pill p-ok'>OK</span>"
     fails = _int(j.get("fails"))
     # rc 1 with the job's own headline is "found something" whatever "fails" holds (1.0.1 stored some as failures);
-    # never "exit code 1" under Findings
-    if rc == 1 and ((not fails and name in FINDINGS_LINK) or job_found_something(name, j)):
+    # never "exit code 1" under Findings. Without it, rc 1 is a failure: a tool that can't start, or a crash before
+    # the report, isn't findings
+    if rc == 1 and job_found_something(name, j):
         return "findings", (f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>"
                             "Findings</a>")
     what = "timed out" if rc == 124 else ("stopped" if rc == 1 and name == "queue-clean" and not fails

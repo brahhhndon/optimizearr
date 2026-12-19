@@ -116,6 +116,9 @@ searches one season or one episode in place.
 - Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
 - Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
 - A page answered "unchanged" always repeats the security header it was first sent with.
+- Queue cleaning keeps its "not an upgrade" removals whenever the last Edits in Radarr or Sonarr check didn't end
+  clean. Before, only a check that found edits held them. Now a check that crashed, timed out or couldn't start holds
+  them too, and the queue page says why.
 
 **State database**
 - A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends
@@ -196,6 +199,10 @@ searches one season or one episode in place.
 - A link whose #fragment isn't valid no longer stops a long list's search box from starting.
 
 **Polish**
+- After the update, drift and the setup wizard's map say "new formats in this update rely on the file marker" for a
+  library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
+- A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
+  app yet says "Radarr or Sonarr", not "an app". A few help texts and the path_map message read right again.
 - Review 5, one fact a line: the facts pages joined with "; " are split into lines, lists and sentences on every
   page (To fix areas, Profiles, Changes, Upgrades, Settings tabs, Tasks, Apps, Queue, Setup and the rest). On the
   demos that is 334 joins to none on the normal demo and 883 to none on the big one. Machine text shown as it is
@@ -461,6 +468,10 @@ searches one season or one episode in place.
   so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.
 - arrtool refuses to start when a file in `arrtool_parts/` isn't the one its release shipped (a part edited or copied
   without the rest), so the tool's sha, which a plan and the verify stamp record, always covers every part.
+- A tool that can't start (a part that doesn't match, a missing file) exits 3 from both `arrtool.py` and the
+  service's launcher. Its last line is "STOP: Optimizearr can't start: …", so Tasks shows a failed job with the
+  owner's sentence. Before, the launcher exited 1, which drift and the new-groups report count as "found something".
+- drift and the new-groups report count exit 1 as findings only with their own headline. Anything else is a failed job.
 - The x264 checks cover the new formats: no WEB-DL lift may match an x265 title, and the WEB-DL lift and season-pack
   ranges must end above where they start. New fixtures sit at each range's exact edges.
 - The page's CSS moved out of Python into `ui/css/`; the served stylesheet was checked byte for byte at the move.

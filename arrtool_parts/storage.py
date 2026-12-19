@@ -37,7 +37,7 @@ def storage_conf_errors(c):
     if not isinstance(pm, dict) or not [k for k in pm if not k.startswith("_")] or not all(
             isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
             for k, v in pm.items() if not k.startswith("_")):
-        errs.append('storage.path_map maps Radarr and Sonarr\' paths to the same folders here (mounted read-only), e.g. '
+        errs.append('storage.path_map maps Radarr\'s and Sonarr\'s paths to the same folders here (mounted read-only), e.g. '
                     '{"/data": "/mnt/user/data"}')
     tr = sc.get("torrent_roots")
     if tr is not None and not (isinstance(tr, list) and all(isinstance(x, str) and x.strip() for x in tr)):

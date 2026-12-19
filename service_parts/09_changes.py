@@ -3412,9 +3412,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               f"{_e(trackers)}</p></details>"))
     nu = rep.get("not_upgrade_hold")
     if isinstance(nu, str) and nu and any(r.get("held") for r in rep["rows"]):
-        notes.append(("warn", "\"Not an upgrade\" downloads are held, not removed (a choice in the "
-                              f"<a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>). Malware, fake, stalled and "
-                              "failed downloads are unaffected."))
+        # code review 2 (new 1): why it holds (the last check for edits found some or didn't finish, or verify
+        # hasn't passed on this config), not a rule the owner chose
+        notes.append(("warn", "\"Not an upgrade\" downloads are held, not removed.<br>"
+                              f"Why: {_e(sentence(nu).rstrip('.'))}.<br>"
+                              "Malware, fake, stalled and failed downloads are unaffected."))
     apply_on = hold is None
     qb = rep.get("qbit") or {}
     if qb.get("configured") and not qb.get("ok"):

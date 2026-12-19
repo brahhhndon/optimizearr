@@ -111,16 +111,25 @@ def docker_socket_note(model):
     return out + ". Remove the mount and skip the mover guard if you'd rather not: see docs/install.md, \"The /var/run mount\"."
 
 
-def connect_error_words(err):
+def lib_app_name(model, n):
+    """'Radarr' or 'Sonarr' for library n (its config's app), else None: the words then say 'Radarr/Sonarr'"""
+    insts = (getattr(model, "c", None) or {}).get("instances")
+    ic = insts.get(n) if isinstance(insts, dict) else None
+    return {"radarr": "Radarr", "sonarr": "Sonarr"}.get(str(ic.get("app") or "").lower()) if isinstance(ic, dict) else None
+
+
+def connect_error_words(err, app=None):
     """why a library didn't answer, in words: a refused key (HTTP 401/403), the wrong app on that port (a 404 or an
-    HTML page), or the transport error itself. The key is never in err (Client errors carry no key)."""
+    HTML page), or the transport error itself. The key is never in err (Client errors carry no key). app: "Radarr" or
+    "Sonarr" when the caller knows the library's app (lib_app_name), so a refused key names where to copy it from"""
     t = str(err or "")
     if re.search(r"answers as |answered, but not as", t):
         return redact(t)[:160]
     if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
         # conn_words' instruction (Test says the same), with the code the arr really sent
         code = re.search(r"\b(40[13])\b", t)
-        return (f"Radarr/Sonarr refused the key (HTTP {code.group(1) if code else 401}): copy it again from Radarr/Sonarr "
+        who = app if app in ("Radarr", "Sonarr") else "Radarr/Sonarr"
+        return (f"{who} refused the key (HTTP {code.group(1) if code else 401}): copy it again from {who} "
                 f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
     if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
         m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
@@ -296,12 +305,12 @@ def unreachable_hint(model, n):
     """doctor's line for a library that didn't answer: where it looked, why, and from where to check it"""
     url = (getattr(model, "connect_urls", {}) or {}).get(n)
     err = str((getattr(model, "connect_errors", {}) or {}).get(n) or "")
-    why = connect_error_words(err) if err else ""
+    why = connect_error_words(err, lib_app_name(model, n)) if err else ""
     where = " (in Docker, from inside the container: a container name only resolves on a shared Docker network)" \
         if os.path.exists("/.dockerenv") else ""
     if err == APPDATA_GONE_WORDS:
         return f"{n}: configured but {APPDATA_GONE_WORDS}"
-    if why.startswith(("Radarr/Sonarr refused", "answers as", "answered, but", "something else answers")):
+    if why.startswith(("Radarr/Sonarr refused", "Radarr refused", "Sonarr refused", "answers as", "answered, but", "something else answers")):
         return f"{n}: configured but not read" + (f" at {url}" if url else "") + f": {why}"
     return (f"{n}: configured but not reachable" + (f" at {url}" if url else "") + (f" ({why})" if why else "") +
             f". Check the url and that the app is running, from this machine{where}")
@@ -548,11 +557,11 @@ def cmd_plan(model, args):
     for n in [] if args.only else (getattr(model, "unreachable_ro", None) or []):
         if n not in down:
             print(f"  note: {n} (Read only) not read: " + connect_error_words(
-                (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
+                (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     if down and not plan["instances"]:
         # nothing was compared: "0 change(s) planned" would read as "nothing to change", so no plan file is written
         errs = getattr(model, "connect_errors", None) or {}
-        die("plan: no library could be read (" + ", ".join(n + (f": {connect_error_words(errs[n])}" if errs.get(n) else "")
+        die("plan: no library could be read (" + ", ".join(n + (f": {connect_error_words(errs[n], lib_app_name(model, n))}" if errs.get(n) else "")
                                                         for n in down) +
             "): nothing was compared, so this is not a plan. Fix the address or key on Apps, then run plan again.")
     # a configured library that couldn't be read can't say whether it scores a format by that name: every delete then
@@ -1228,7 +1237,7 @@ def cmd_verify(model, args):
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
         untested.append(f"{n} (Read only) was not read: " + connect_error_words(
-            (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable"))
+            (getattr(model, "connect_errors", None) or {}).get(n) or "not reachable", lib_app_name(model, n)))
     has_managed = any(isinstance(ic, dict) and ic.get("mode") != "protect"
                       for ic in (model.c.get("instances") or {}).values())
     if not checks and not fails and not inconclusive and not (not args.only and sweep_protected(model) and
@@ -1338,7 +1347,10 @@ def cmd_drift(model, args):
         if count_ops(ops):
             problems.append(f"{n}: {count_ops(ops)} difference(s) from desired state")
         ro = ops.get("rollout") or {}
-        if ro.get("held"):
+        if ro.get("held") and ro.get("update"):
+            # a library past the 1.0.9 rollout whose update adds formats that rely on the marker: not "round 2"
+            problems.append(f"{n}: {UPDATE_WORDS}: plan and Apply")
+        elif ro.get("held"):
             # between the file marker's rounds: never "no drift" until round 2 is applied
             problems.append(f"{n}: rollout round {'1 of 2' if ro.get('stage') == 'P0' else '2'} pending (changes "
                             "pending: plan and Apply again)")
@@ -1355,11 +1367,11 @@ def cmd_drift(model, args):
     ro_down = list(getattr(model, "unreachable_ro", None) or [])
     errs = getattr(model, "connect_errors", None) or {}
     for n in ro_down:
-        print(f"  note: {n} (Read only) not read: {connect_error_words(errs.get(n) or 'not reachable')}")
+        print(f"  note: {n} (Read only) not read: {connect_error_words(errs.get(n) or 'not reachable', lib_app_name(model, n))}")
     if ro_down and not clients and not problems:
         # nothing was compared: "no drift" would read as "all fine"
         problems.append("no library could be read: " + "; ".join(
-            f"{n}: {connect_error_words(errs.get(n) or 'not reachable')}" for n in ro_down))
+            f"{n}: {connect_error_words(errs.get(n) or 'not reachable', lib_app_name(model, n))}" for n in ro_down))
     # service.py alerts on drift itself (once a day at most); without this, every 6-hourly run would alert too
     url = None if os.environ.get("ARRTOOL_NO_NOTIFY") else (model.c.get("notify") or {}).get("ntfy_url")
     if problems:
