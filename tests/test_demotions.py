@@ -150,6 +150,53 @@ class Demotions(RV.Base):
             self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
         self.assertIn("not what plan finds now", str(cm.exception))
 
+    def as_in_1_1_0(self):
+        """Radarr as 1.1.0 left it: every tier refused any title with UTR in it, and the fallback took them all"""
+        for c in self.radarr.cfs:
+            c["specifications"] = [dict(s, fields=[dict(f, value=r"\bUTR\b") if f.get("name") == "value" else f
+                                                   for f in s["fields"]]) if s["name"].startswith("Not UTR") else s
+                                   for s in c["specifications"] if s["name"] != "Not an encoder's UTR re-post"]
+
+    def file_score(self, row):
+        sc = {fi["format"]: fi["score"] for fi in self.prof["formatItems"]}
+        ctx = T._demotion_ctx(row)
+        return sum(sc.get(c["id"], 0) for c in self.radarr.cfs if T.cf_matches(c, ctx, "radarr"))
+
+    def test_utr_reposts_of_an_encoder_are_never_demoted(self):
+        """1.1.1: a UTR re-post naming its encoder QxR's way scores as the encoder. The owner's real files are renamed
+        ("21 Jump Street (2012) [Bluray-1080p][x265]-UTR.mkv", release group UTR) with the release as the scene name,
+        or without a scene name: none may drop (the first plan built scored the renamed scene-name file 10)"""
+        self.as_in_1_1_0()
+        base = {"item": self.hacksaw["id"], "title": "Hacksaw Ridge", "year": 2016, "season": None, "group": "UTR",
+                "size": 8 * 1024 ** 3, "res": 1080, "codec": "x265", "profile": "1080p", "monitored": True,
+                "src": "bluray"}
+        renamed = "Hacksaw Ridge (2016) [Bluray-1080p][x265]-UTR"
+        rows = [dict(base, name="Hacksaw Ridge 2016 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]",
+                     file=renamed + ".mkv", scene=True),
+                dict(base, name="Hacksaw Ridge (2016) (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [UTR]",
+                     file=renamed + ".mkv", scene=True),
+                dict(base, name="REUP Hacksaw Ridge PROPER 1080p Bluray x265 HEVC 10bit AAC 6 1 Tigole-UTR",
+                     file=renamed + ".mkv", scene=True),
+                dict(base, name=renamed, file=renamed + ".mkv", scene=False),
+                dict(base, name="Hacksaw Ridge (2016) (1080p WEBRip x265 HEVC 10bit AAC 5.1 Sartre) [UTR]",
+                     file=renamed + ".mkv", scene=True, src="webrip")]
+        before = [self.file_score(r) for r in rows]
+        self.assertTrue(all(s >= 650 for s in before), before)           # all fallback in 1.1.0
+        T.write_snapshot(self.model, "snapshot-files.json.gz",
+                         {RADARR: {"app": "radarr", "files": rows}, "sonarr": {"app": "sonarr", "files": []}})
+        path, plan, out = self.plan()
+        dem = plan["demotions"]
+        self.assertEqual((dem["checked"], dem["total"], dem["needed"]), (True, 0, False), out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertEqual(rc, 0, out)
+        after = [self.file_score(r) for r in rows]
+        self.assertTrue(all(a >= b for a, b in zip(after, before)), (before, after))
+        tig, qxr = (next(fi["score"] for fi in self.prof["formatItems"] if fi["format"] == self.cf(n)["id"])
+                    for n in (TIGOLE_CF, "x265 QxR"))
+        self.assertGreaterEqual(after[0], tig)                           # the Tigole re-post scores as Tigole
+        self.assertGreaterEqual(after[1], qxr)                           # the r00t one as QxR
+        self.assertEqual(after[2:], before[2:])                          # REUP, no scene name, Sartre WEB: fallback
+
 
 class DemotionMath(unittest.TestCase):
     """file_demotions on hand-made states: which drops count"""

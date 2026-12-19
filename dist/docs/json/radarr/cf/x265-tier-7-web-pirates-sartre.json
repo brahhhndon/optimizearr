@@ -67,7 +67,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?!.*\\b(?:PiRaTeS|Sartre)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
+        "value": "\\bUTR\\b"
       }
     },
     {

@@ -44,7 +44,10 @@ minor, and 2.0.0 is kept for a major update.
 **Scoring fixes (data version 2026.12.19)**
 - A UTR re-post that names its encoder the way QxR does, "(1080p Bluray x265 … Tigole) [UTR]", scores as that
   encoder's rank again, not as x265 fallback (650). Before, a Tigole encode grabbed at 3,760 later scored 650, so any
-  bigger x264 release replaced it. Any other UTR title ("… Tigole-UTR", a REUP) stays fallback.
+  bigger x264 release replaced it. Any other UTR title ("… Tigole-UTR", a REUP) stays fallback. A file renamed by the
+  naming fix ("… [Bluray-1080p][x265]-UTR.mkv") scores from its scene name the same way, and one with no scene name
+  stays fallback. A re-post from an encoder whose rank takes only one source (Sartre, PiRaTeS, HONE beside the
+  untouched HEVC format) stays fallback, so no re-post is left with no rank.
 - Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
   ("… AAC 5.1 Extras QxR") or right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]").
   An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block. A bare "Bonus" no longer blocks;
