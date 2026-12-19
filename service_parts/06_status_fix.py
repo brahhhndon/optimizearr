@@ -4581,7 +4581,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
                        f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
             # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
-            det_plain, _sep, det_exact = plural_fix(i["detail"] or "")[:400].partition(" The exact error: ")
+            # review 6: a detail that is only the exact error (no plain words before it) is split the same way
+            det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
+            det_plain = det_plain.strip()
             # (a row with lines keeps its exact error too, under them, as Status → Broken now shows it)
             det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact else ""
             ticks_n += 1 if pick or cb else 0
@@ -4589,9 +4591,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                         ("grow" if group is not None else "")) if x)
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
-                    f"{' · ' if i['library'] and i['detail'] and not lines else ''}"
+                    f"{' · ' if i['library'] and det_plain and not lines else ''}"
                     f"{'' if lines else semi_lines(det_plain)}"
-                    f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{lines}{det_exact}{means}"
+                    f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
                     f"<td class='act fx'><div class=acts>{acts}{see}{ign}</div></td></tr>")
@@ -4681,9 +4683,11 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                  fback)
         if forms:
             out.insert(bulk_at, forms)
-    out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = not there on the last scan. Every "
-               "button is logged in the <a href='/activity'>Activity log</a>.</p>")
-    out.append(export_links("/fix/export", tab=None if area else tab, area=area))
+    if in_tab:
+        # review 6: the rows' help and the download links only under rows (an empty list showed both)
+        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = not there on the last scan. Every "
+                   "button is logged in the <a href='/activity'>Activity log</a>.</p>")
+        out.append(export_links("/fix/export", tab=None if area else tab, area=area))
     # the browser tab names the tab or area showing ("Storage ideas · To fix")
     view = FIX_AREAS.get(area, area) if area else (FIX_TABS.get(tab) or ("",))[0]
     return page("To fix", one_primary(top_flash + "".join(out)), doc_title=f"{view} · To fix" if view else None)

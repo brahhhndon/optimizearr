@@ -108,12 +108,14 @@ class TileGrid(unittest.TestCase):
         rows = S.todo_row_widths([f"<li class='dec prob'><span>{i}</span></li>" for i in range(n)])
         return [re.match(r"<li class='([^']*)'>", r).group(1) for r in rows]
 
-    def test_problems_last_row_keeps_the_first_edge(self):
-        self.assertEqual(self.classes(5), ["dec prob"] * 4 + ["dec prob w4 w2"])
-        self.assertEqual(self.classes(8), ["dec prob"] * 7 + ["dec prob w4"])
+    def test_problems_tiles_are_one_cell_each(self):
+        # review 6 (F3 10): no last tile stretched over two cells; two in all still share the row
+        self.assertEqual(self.classes(5), ["dec prob"] * 5)
+        self.assertEqual(self.classes(8), ["dec prob"] * 8)
         self.assertEqual(self.classes(2), ["dec prob w3", "dec prob w3"])
-        self.assertEqual(self.classes(4), ["dec prob"] * 3 + ["dec prob w6"])
-        self.assertIn("@media (min-width:1280px){ol.todo>li.dec.w4{grid-column:span 4}}", CSS)
+        self.assertEqual(self.classes(4), ["dec prob"] * 4)
+        self.assertEqual(self.classes(1), ["dec prob w6 w2"])
+        self.assertNotIn("li.dec.w4", S.CSS)
 
 
 class Tasks(unittest.TestCase):

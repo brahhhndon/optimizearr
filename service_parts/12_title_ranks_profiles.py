@@ -1966,7 +1966,8 @@ def render_profiles(d, note="", err=""):
                                                                   if isinstance(p, dict)])))
             out.append(f"<section id='lib-{_e(n)}' class=fold{data_counts(settings=k_)}><details{' open' if see_ else ''}>"
                        f"<summary><h2>{head}"
-                       + (f" · {_e(plural(k_, 'setting', 'settings'))} {'changes' if k_ == 1 else 'change'} on the next Apply"
+                       # review 6: "3 settings" stays on one line (a phone broke it "3 / settings")
+                       + (f" · <span class=nw>{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the next Apply"
                           if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
                        + "</span></h2></summary>")

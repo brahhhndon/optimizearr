@@ -1824,24 +1824,13 @@ def status_lists(st):
 
 
 def todo_row_widths(rows):
-    """Status' Problems tiles with the classes that let the last row fill its width (review C15) on the grid the rows
-    above it use (review 3, C16): three a row on a wide screen (6 columns, each tile 2). A last row of two keeps the
-    first tile's edge and the last one takes the rest (w4); one alone takes the row (w6); two in all share it (w3).
-    Two a row below that (w2: the last one alone). rows: the "<li class='dec prob'>" strings, in order"""
-    n = len(rows)
-    out = []
-    for i, r in enumerate(rows):
-        cls = []
-        if n == 2:
-            cls.append("w3")
-        elif n % 3 == 2 and i == n - 1:
-            cls.append("w4")
-        elif n % 3 == 1 and i == n - 1:
-            cls.append("w6")
-        if n % 2 == 1 and i == n - 1:
-            cls.append("w2")
-        out.append(r.replace("<li class='dec prob'>", f"<li class='dec prob {' '.join(cls)}'>", 1) if cls else r)
-    return out
+    """Status' Problems tiles on one grid (review 3, C16): three a row on a wide screen (6 columns, each tile 2), two a
+    row below that. Every tile is one cell wide (review 6: a last tile stretched over two cells read as bigger than the
+    rest; a short last row leaves its cells empty). Only a tile with no other beside it takes the row: one alone (w6,
+    and w2 below 1280 px, as To decide's lone tile does), two in all sharing it (w3).
+    rows: the "<li class='dec prob'>" strings, in order"""
+    cls = {1: "w6 w2", 2: "w3"}.get(len(rows))
+    return [r.replace("<li class='dec prob'>", f"<li class='dec prob {cls}'>", 1) for r in rows] if cls else list(rows)
 
 
 # Status' Problems, most important first: downloads stuck, files that won't play, loops, then the rest
@@ -3432,7 +3421,9 @@ def setup_map_line(st):
     the map can say something (a saved library that isn't Read only). Not a step: never numbered or counted"""
     if not (st or {}).get("ladder_map"):
         return ""
-    return f"<p class=st-map><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"
+    # review 6: a few words on what the link is, so it doesn't float between two cards
+    return (f"<p class=st-map><span class=mut>What the plan does with the formats you already have:</span> "
+            f"<a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>")
 
 
 def setup_staged_line(n):
@@ -3534,10 +3525,11 @@ def render_setup(st):
             + (f" <span class=ln>Next: {cur_title}</span>" if cur_n else "")
             # review 4 (A4): the steps not needed here are outside the count ("1 more"), so "9 of 10" plus "1 not
             # needed" never adds up to a finished 10 while a step is next
-            + (f" <span class=ln>{n_na} more {'step is' if n_na == 1 else 'steps are'} not needed here "
-               f"(not in the {len(counted)}).</span>" if n_na else "")
+            # review 6: Optional first, the order of the folds below
             + (f" <span class=ln>{n_opt} more {'step is' if n_opt == 1 else 'steps are'} optional "
                f"(not in the {len(counted)}).</span>" if n_opt else "")
+            + (f" <span class=ln>{n_na} more {'step is' if n_na == 1 else 'steps are'} not needed here "
+               f"(not in the {len(counted)}).</span>" if n_na else "")
             + (f" <span class=ln>More steps appear once a library is Managed ({_e(' and '.join(later))}).</span>" if later else "")
             + "</p></div>")
     # the upgrade search on before the naming and x264 steps: it may grab files the tiers can't tell apart yet

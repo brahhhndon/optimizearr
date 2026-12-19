@@ -214,7 +214,8 @@ function jump(form, box) {
 
 // B11 (1.1.0 review): with script the box also jumps to pages, so it says so; a phone gets the short words that fit
 // beside the running dot and three buttons at 375 px ("Find or jump to" was cut).
-// Without script the server's words stay ("Find a title or release name"): that is all the box does then
+// Without script the server's words stay ("Find a title", short enough for a phone; review 6): that is all the box
+// does then (its label says "Find a title or a release name")
 const JUMP_WORDS = "Jump to a page or title";
 const JUMP_WORDS_SHORT = "Jump to";
 

@@ -2138,7 +2138,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
             f"<form class=find method=get action='/find' role=search><input type=search "
-            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title or release name' "
+            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title' "
             f"aria-label='Find a title or a release name'></form>{HEADER_LINKS}</header>"
             f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{_e(h1 or title)}</h1>{intro_html(intro or title)}"
             f"{tbar}</div>"

@@ -1,0 +1,21 @@
+/** review 6 (F3 layout). Status's hero on a phone: the gray sentence after the headline is a line of its own at its
+own line height (it started on the headline's line, then wrapped at the headline's height with a big gap). The side
+counts' own flex row (the broken state's dots) keeps its rule */
+@media (max-width:760px){section.needs.hero p.verdict>.vsub:not(:has(>.nw>.vdot)){display:block;margin:4px 0 0;line-height:1.45}}
+/** Changes: Apply's steps are numbered (the order is the point); in the box right under the strip's Apply… they run
+in one row on a wide screen, one a line on a phone. Its lines use the box's whole width (text-wrap:pretty left a
+short last line ~110px from the edge on a phone) */
+ol.alist{margin:6px 0 0;padding-left:22px}ol.alist li{margin:2px 0}
+div.applygo.near{margin:10px 0 14px;padding:10px 18px}div.applygo.near>div.mut>p{margin:0}
+@media (min-width:761px){div.applygo.near ol.alist{display:flex;flex-wrap:wrap;gap:2px 26px;margin:4px 0 6px;padding-left:0;list-style-position:inside}div.applygo.near ol.alist li{margin:0}}
+div.applygo p,div.applygo li{text-wrap:wrap}
+/** To fix on a phone: a group's box right after a card row has no top rule of its own (the card's bottom rule is
+there, 14px above it: two rules). The first group, under the table's head, keeps its rule (30-review4-desktop) */
+@media (max-width:760px){table.fixt.cards tr:not(.grp)+tr.grp>td{border-top:0}}
+/** To fix, 4K HDR's What to do box: Set all N to 1080p… is one of the steps, so it sits under them, on the left; the
+group's Select these N (for Hide selected, a different count) stays at the box's top right, apart from it */
+table.fixt tr.grp div.bgrp:has(>span.bwhole){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:baseline}
+table.fixt tr.grp div.bgrp:has(>span.bwhole)>div.bgtx{grid-area:1/1}
+table.fixt tr.grp div.bgrp:has(>span.bwhole)>a.bsel-g{grid-area:1/2}
+table.fixt tr.grp div.bgrp:has(>span.bwhole)>span.bwhole{grid-area:2/1/3/3;justify-self:start}
+@media (max-width:760px){table.fixt tr.grp div.bgrp:has(>span.bwhole){grid-template-columns:minmax(0,1fr)}table.fixt tr.grp div.bgrp:has(>span.bwhole)>a.bsel-g{grid-area:3/1;justify-self:start}table.fixt tr.grp div.bgrp:has(>span.bwhole)>span.bwhole{grid-area:2/1}}
