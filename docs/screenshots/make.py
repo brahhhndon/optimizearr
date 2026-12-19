@@ -14,7 +14,7 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
 """
 import argparse, collections, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
-import base64, hashlib, html, re, time, urllib.parse, urllib.request
+import base64, hashlib, re, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
@@ -4065,13 +4065,9 @@ class DemoHandler(S.Handler):
         return "admin"
 
     def send_header(self, k, v):
-        # the phone shot frames the page at 390 px (headless Chrome's window is never that narrow): same-site only
-        if k == "X-Frame-Options":
-            v = "SAMEORIGIN"
-        elif k == "Content-Security-Policy":
+        if k == "Content-Security-Policy":
             # the icons are inlined as data: URLs in the demo (inline_icons), so a shot never waits for them
-            v = v.replace("frame-ancestors 'none'", "frame-ancestors 'self'").replace("img-src 'self'",
-                                                                                     "img-src 'self' data:")
+            v = v.replace("img-src 'self'", "img-src 'self' data:")
         return super().send_header(k, v)
 
     def do_GET(self):
@@ -4083,17 +4079,6 @@ class DemoHandler(S.Handler):
                 set_theme(self.service, t)
             self.send_response(204)
             self.end_headers()
-            return None
-        if self.path.startswith("/__phone"):
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            src, h = q.get("u", ["/"])[0], int(q.get("h", ["1700"])[0])
-            page = (f'<!DOCTYPE html><html><body style="margin:0;background:#1e1e1e"><iframe src="{html.escape(src)}" '
-                    f'style="border:0;width:390px;height:{h}px;display:block"></iframe></body></html>').encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
             return None
         return super().do_GET()
 
@@ -4126,12 +4111,13 @@ def serve(svc, port):
 # the Organize row the README's drag shot holds: a rank of the owner's own (it has a grip with script on)
 ORGANIZE_DRAG = "table[data-oa=organize] tr[data-move] .grip"
 
-# (file, path, window height, theme, width, steps...): a shot with steps is taken over the DevTools protocol (Chrome
-# driven as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then
-# the window is captured. Without steps, Chrome's own --screenshot takes it
+# (file, path, window height, theme, width, steps...): every shot is taken over the DevTools protocol (Chrome driven
+# as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then the
+# window is captured. A width under PHONE_MAX is emulated as a phone
 SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("status-light.png", "/", 1160, "light", 1440),
-         ("mobile.png", "/__phone?u=/fix&h=800", 800, "dark", 390),
+         # a phone: the page itself at 390 px with mobile emulation (overlay scroll bars), no frame (review 4, A5)
+         ("mobile.png", "/fix", 800, "dark", 390),
          # the README tour's six: 1100 wide at 2x, so a half-width cell on GitHub stays readable
          # 1280 wide (review 3, C20): at 1100 the Prisoners row's More dropped under its two buttons
          ("fix.png", "/fix", 895, "dark", 1280),
@@ -4290,6 +4276,10 @@ def drive(chrome, steps):
     time.sleep(0.3)                     # the page's own answer to the last step (a list drawn, a note written)
 
 
+# a shot narrower than this is a phone: the page's phone layout starts at 760 px (ui/css: max-width:760px)
+PHONE_MAX = 761
+
+
 def shoot_driven(port, out, path, h, w, steps, tries=3):
     """one shot with the page script on (steps: none, or drive()'s), over DevTools (tools/layout_check.py's Chrome: a private profile, every
     host but 127.0.0.1 resolving to nothing, the main frame's scrollbars hidden). Captured until two captures in a
@@ -4298,7 +4288,9 @@ def shoot_driven(port, out, path, h, w, steps, tries=3):
     import layout_check as L
     chrome = L.Chrome(CHROME)
     try:
-        chrome.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "mobile": False,
+        # a phone width is emulated as a phone (tools/layout_check.py's 390 px pass does the same): its scroll bars
+        # overlay the page, so it lays out at the full 390 px
+        chrome.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "mobile": w < PHONE_MAX,
                                                            "deviceScaleFactor": 2 if w <= 1200 else 1}, session=True)
         chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion",
                                                                  "value": "reduce"}]}, session=True)
@@ -4364,37 +4356,11 @@ def shoot(svc, port, outdir, only=None, tries=3, shots=None):
             continue
         set_theme(svc, theme)
         out = os.path.abspath(os.path.join(outdir, name))
-        # every shot but the phone's frame is taken over DevTools, with the page script on and started: Chrome's
-        # own --screenshot could catch a page before its script ran (the header box's old words) and left a scroll
-        # bar's gutter on a long page (the header 15 px short, the sidebar's names wrapped)
-        if steps or not path.startswith("/__phone"):
-            sizes = shoot_driven(port, out, path, h, w, steps, tries)
-            if not steady(sizes):
-                unsteady.append(f"{name} ({', '.join(str(x) for x in sizes)} bytes)")
-            if os.path.getsize(out) > 600 * 1024:
-                subprocess.run(["sips", "-s", "format", "png", "-s", "formatOptions", "low", out], capture_output=True)
-            print(f"{name}: {os.path.getsize(out) // 1024} KB", flush=True)
-            continue
-        best, sizes = None, []
-        for i in range(tries):
-            tmp = f"{out}.{i}.png"
-            subprocess.run([CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu", "--hide-scrollbars", f"--window-size={w},{h}",
-                            "--virtual-time-budget=10000",
-                            # the page's own reduced-motion rules: no fold fade or chevron turn caught mid-way
-                            "--force-prefers-reduced-motion",
-                            "--run-all-compositor-stages-before-draw",
-                            "--force-device-scale-factor=" + ("2" if w <= 1200 else "1"), f"--screenshot={tmp}",
-                            f"http://127.0.0.1:{port}{path}"], check=True, capture_output=True, timeout=120)
-            sizes.append(os.path.getsize(tmp))
-            if best is None or sizes[-1] > os.path.getsize(best):
-                if best:
-                    os.remove(best)
-                best = tmp
-            else:
-                os.remove(tmp)
-            if len(sizes) >= 2 and steady(sizes):
-                break
-        os.replace(best, out)
+        # every shot is taken over DevTools, with the page script on and started: Chrome's own --screenshot could
+        # catch a page before its script ran (the header box's old words) and left a scroll bar's gutter on a long
+        # page (the header 15 px short, the sidebar's names wrapped). The phone shot too (review 4, A5): it was a
+        # 390 px iframe, whose page kept a 15 px scroll bar strip and laid out at about 375 px
+        sizes = shoot_driven(port, out, path, h, w, steps, tries)
         if not steady(sizes):
             unsteady.append(f"{name} ({', '.join(str(x) for x in sizes)} bytes)")
         if os.path.getsize(out) > 600 * 1024:            # README weight: a palette-free re-encode keeps text sharp

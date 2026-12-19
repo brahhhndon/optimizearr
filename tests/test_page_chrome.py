@@ -176,7 +176,7 @@ class Badges(C.ServiceBase):
         html = S.nav_fill(S.page("Status", ""), "/", 0, None, "verify")
         # a scheduled job's pill opens its own row on Tasks
         self.assertIn("<a class='pill p-run runpill rp-job' href='/system/tasks#job-verify' title='Running now: verify' "
-                      "aria-label='Running now: verify'>Running: verify</a><div class=hl>", html)
+                      "aria-label='Running: verify'>Running: verify</a><div class=hl>", html)
         self.assertIn("<span class=runbar aria-hidden=true></span>", html)
         self.assertNotIn("Running:", S.nav_fill(S.page("Status", ""), "/", 0))
         self.assertIn("@keyframes runbar", S.CSS)

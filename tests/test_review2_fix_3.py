@@ -94,10 +94,10 @@ class RunningDot(unittest.TestCase):
     def test_kind_and_name(self):
         h = S.running_html("upgrade search")
         self.assertIn("class='pill p-mut runpill rp-search'", h)
-        self.assertIn("aria-label='Upgrade search: running'", h)
+        self.assertIn("aria-label='Searching for upgrades'", h)          # the pill's words (review 4, C7)
         h = S.running_html("audit")
         self.assertIn("runpill rp-job'", h)
-        self.assertIn("aria-label='Running now: ", h)
+        self.assertIn("aria-label='Running: ", h)
         self.assertEqual(S.running_spec("audit")["k"], "job")
 
     def test_the_script_draws_the_same(self):

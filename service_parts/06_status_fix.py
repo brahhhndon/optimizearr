@@ -917,11 +917,12 @@ def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
 
 
 def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
-              caps=()):
+              caps=(), stage_note=True):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
     Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
-    the extra buttons' [(words, cap)] (fix_bulk_caps), for the bar's caps line"""
+    the extra buttons' [(words, cap)] (fix_bulk_caps), for the bar's caps line. stage_note: the bar says that staging
+    changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10)"""
     vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())]
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
@@ -942,7 +943,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     # review 2 (13): Select all in this section is on a line of its own at the bar's bottom left, in every section
     # (never after a sentence or beside another button)
     note = ("<span class=mut><span class=tkoff>Tick rows first. </span>"
-            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs else "") + "</span>"
+            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs and stage_note else "")
+            + "</span>"
             + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
                              + list(caps or ())) + f"<span class=bsall>{sel}</span>")
     return bulk_bar(fid, BULK_HIDE_POST, back, [hides, stage, extra], note)
@@ -4575,7 +4577,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a,
-                                 extra=fix_bulk_extra(a, rows), caps=fix_bulk_caps(a, rows)))
+                                 extra=fix_bulk_extra(a, rows), caps=fix_bulk_caps(a, rows),
+                                 stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
         out.append(pager_)
         out.append(fold_)

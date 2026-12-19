@@ -74,8 +74,11 @@ class TrendsKey(unittest.TestCase):
 
 
 class Screenshots(unittest.TestCase):
-    def test_every_shot_but_the_phone_frame_waits_for_the_page_script(self):
-        self.assertIn('if steps or not path.startswith("/__phone"):', MAKE)
+    def test_every_shot_waits_for_the_page_script(self):
+        # review 4 (A5): the phone shot too, emulated as a phone, not a 390 px iframe with a scroll bar strip
+        self.assertIn("sizes = shoot_driven(port, out, path, h, w, steps, tries)", MAKE)
+        self.assertNotIn("__phone", MAKE)
+        self.assertNotIn("--screenshot=", MAKE)
         self.assertIn('raise RuntimeError(f"{path}: the page script did not start")', MAKE)
 
     def test_no_scroll_bar_gutter_in_a_shot(self):

@@ -1,0 +1,9 @@
+/** Light theme rules: the light theme of 31-review4-phone.css (C6, the 1.1.0 fourth screenshot review).
+    service.load_css puts them where the light marker named review4 stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+/** C6: an off switch's track is outlined at about 3.6:1 on white (the light button edge), not the pale line at
+    about 1.5:1: the control's edge passes WCAG 1.4.11 (3:1 for a control's parts) */
+:root{--swoff:var(--btnb)}
+input[type=checkbox].sw:not(:checked){border-color:var(--swoff)}

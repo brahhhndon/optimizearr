@@ -883,7 +883,8 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
                 # everywhere, To fix's green one with its dot (review 3, B9)
                 act = f"<td class=act><span class='pill p-ok'>Staged: {_e(tier_word(r['staged']))}</span></td>"
             else:
-                lbl = LQ_STAGE if r["tier"] == "lq" else "Stage"
+                # review 4 (B10): the button names what it stages, as the green "Staged: x264 Tier 2" pill does
+                lbl = LQ_STAGE if r["tier"] == "lq" else f"Stage: {tier_word(r['tier'])}"
                 act = "<td class=act>" + post_form(
                     "/changes/move", {"group": r["group"], "tier": r["tier"]}, lbl, "small",
                     aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"

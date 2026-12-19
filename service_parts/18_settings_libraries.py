@@ -4391,7 +4391,7 @@ def apps_look_words(frows, href):
                 key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))
     if not fs:
         notes = sum(1 for f in frows if isinstance(f, dict))
-        return (f"<a class=mut href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
+        return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
                 "<span class=mut>-</span>")
     first = check_words(fs[0].get("check")) or str(fs[0].get("msg") or "")[:80]
     more = f" <span class=mut>+{len(fs) - 1} more</span>" if len(fs) > 1 else ""

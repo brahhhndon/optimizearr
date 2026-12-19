@@ -429,7 +429,11 @@ class ChromeFlags(unittest.TestCase):
         self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", argv)
 
     def test_screenshot_and_poster_tools_too(self):
-        for rel in ("docs/screenshots/make.py", "tools/make_demo_posters.py", "tools/layout_check.py"):
+        # the screenshots start Chrome only through this tool's Chrome (review 4, A5: no plain --screenshot run)
+        make = _testenv.read(os.path.join(ROOT, "docs/screenshots/make.py"))
+        self.assertIn("chrome = L.Chrome(CHROME)", make)
+        self.assertNotIn("--headless", make)
+        for rel in ("tools/make_demo_posters.py", "tools/layout_check.py"):
             src = _testenv.read(os.path.join(ROOT, rel))
             n = src.count('"--headless=new"')
             self.assertGreater(n, 0, rel)

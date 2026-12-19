@@ -821,18 +821,19 @@ def running_html(running):
 
 def running_spec(running):
     """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar, "k": what
-    runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader}), or None: the
+    runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader, the pill's own
+    words, so the phone's dot (which shows no word) is named as the wide header says it, review 4 C7}), or None: the
     page script redraws the pill from pulse (pulse_view)"""
     if not running:
         return None
     r = str(running)[:40]
     if r == "upgrade search":
         return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False, "k": "search",
-                "a": "Upgrade search: running",
+                "a": "Searching for upgrades",
                 "title": "The upgrade search is running: it searches a few titles at a time, all day"}
     job = next((n for n in JOB_ORDER if job_label(n)[0] == r or n == r), None)
     return {"t": f"Running: {r}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
-            "bar": True, "k": "job", "a": f"Running now: {r}", "title": f"Running now: {r}"}
+            "bar": True, "k": "job", "a": f"Running: {r}", "title": f"Running now: {r}"}
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")

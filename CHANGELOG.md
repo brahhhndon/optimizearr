@@ -310,6 +310,17 @@ searches one season or one episode in place.
   Profiles. Profiles' own-formats block opens with its verdict and folds the long resolution advice. Changes says
   "a check of what was written" and "3 renamed". Indexers: "Lower its priority…", "queries (including RSS)", and the
   opening line leaves the numbers to the table. Activity's Type column says change and button, not write and command.
+- Phone: a short tab row never breaks a word ("Step / s" on Setup). A fold title that wraps lines up under its first
+  word. Tasks' filter is one row that scrolls. Organize's legacy rows keep Down and Place on their files line.
+  Trends' metric buttons share one row and the library key sits closer.
+- Phone: tick boxes are 24 px, and close link pairs ("log · schedule", "CSV · JSON") are taller to press.
+- Light theme: an off switch has a darker outline, so its edge shows on white.
+- The running dot on a phone is named with the same words as the header's pill.
+- Small fixes: room around "season" and "to" between fields, the private-trackers button and link one size, About's
+  tick label on one line, To fix's section pills one row while they stick, Apps' "1 note" a plain link, Copies side
+  by side in a card without a column that said the same on every row, "Stage: x264 Tier 3" on Suggested ranks, no
+  second "Staging changes nothing" line on Suggestions, and a gray "today" pill on Organize's cutoff that Apply moves.
+- Screenshots: the phone shot is the page at 390 px, without a scroll bar strip on the right.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

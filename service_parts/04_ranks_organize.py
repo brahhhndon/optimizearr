@@ -533,8 +533,11 @@ def _org_cut_row(c, total_cols=5):
     sub = "".join(f"<br><span class=mut>{_e(x)}</span>" for x in lines)
     # data-cut / data-below: the line's score and the files under it, for the drag preview (power-rank.mjs)
     below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
+    # review 4 (B10): a line the next Apply moves wears a gray "today" pill, the pair of its ghost line's amber
+    # "after Apply" one
+    today = " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else ""
     return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)}><td colspan={total_cols}>"
-            f"<span class=cutl>{head}</span>{sub}</td></tr>")
+            f"<span class=cutl>{head}</span>{today}{sub}</td></tr>")
 
 
 def _org_ghost_row(c, total_cols=5):

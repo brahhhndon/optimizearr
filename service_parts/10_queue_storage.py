@@ -966,13 +966,18 @@ def _storage_copies(d, q):
         out.append("<p class=mut>A series' copy goes in Sonarr: unmonitor the series in that library, then delete its "
                    "files there" + (" (the Sonarr link on its row)" if linked else "") + ". Open the title shows each "
                    "file.</p>")
-    out.append("<table class=cpsum><tr>" + sort_th("title", "title", srt, dd, chref)
-               + sort_th("copies", "size", srt, dd, chref) + sort_th("smaller copy", "back", srt, dd, chref)
+    # review 4 (B10): the summary is a card, as every other list is; with only HD + 4K pairs on the page the "smaller
+    # copy" column would say the same words on every row (the headline says it once), so it is left out
+    pairs_only = all(copies_is_4k_pair(g) for g in shown)
+    out.append("<section class=cpsumc><table class=cpsum><tr>" + sort_th("title", "title", srt, dd, chref)
+               + sort_th("copies", "size", srt, dd, chref)
+               + ("" if pairs_only else sort_th("smaller copy", "back", srt, dd, chref))
                + "</tr>" + "".join(
         f"<tr><td><a href='{_e(copies_fold_href(keep, srt, dd, p, g))}'>{_e(_row_title(dict(g, season=None)))}</a></td>"
         f"<td>{' · '.join(f'{_e(n)} {_gb2(copies_bytes(g, n))}' for n in g['copies'])}</td>"
-        f"<td>{_e(COPIES_PAIR_WORDS if copies_is_4k_pair(g) else copies_smaller_words(g))}</td></tr>"
-        for g in shown) + "</table>")
+        + ("" if pairs_only else
+           f"<td>{_e(COPIES_PAIR_WORDS if copies_is_4k_pair(g) else copies_smaller_words(g))}</td>") + "</tr>"
+        for g in shown) + "</table></section>")
     for gi, g in enumerate(shown):
         names = list(g["copies"])
         # the copies kept twice at the same resolution (not the biggest of each): the suggested ones to delete

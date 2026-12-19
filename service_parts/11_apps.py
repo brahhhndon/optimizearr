@@ -1700,7 +1700,7 @@ WHY_NOT_MAX = 200
 def why_not_form(title="", season=None):
     return ("<section id=why-not><h2>Why hasn't this title upgraded?</h2><form class=whyf method=get action='/why-not'>"
             f"<input type=search name=title aria-label='Title' value='{_e(title)}' required maxlength={WHY_NOT_MAX} "
-            "size=32 placeholder='movie or series, e.g. Heat (1995)'> season <input type=number name=season "
+            "size=32 placeholder='movie or series, e.g. Heat (1995)'> <span class=wlab>season</span> <input type=number name=season "
             "aria-label='Season (optional)' min=0 max=999 placeholder='all' "
             f"value='{_e('' if season in (None, '') else season)}' class=w5> <button>Look it up</button></form>"
             "<p class=mut>Looking a title up only reads, with the same rules as the upgrade search. The buttons on "
