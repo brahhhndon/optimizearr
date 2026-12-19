@@ -2083,6 +2083,14 @@ starting app said it, and the arr may have applied the write.
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
+  - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
+    (listed, never searched) when its file is at its profile's until score, carries a block format, came from a
+    hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
+    is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). Each but the until score
+    is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
+    `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
+    (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
+    `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
   - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
     else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and

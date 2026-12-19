@@ -253,7 +253,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     # release, and tag excludes per lane (sweep_extras_check)
                     "max_searches_per_hour", "cutoff_season_search", "recent_release_retry", "lane_exclude_tags",
                     # 1.0.10: skip a title the last audit found scored down by a file-only format (off unless set)
-                    "skip_file_only"}
+                    "skip_file_only",
+                    # 1.1.1: the upgrade search's guards, on unless set to false (turning one off is the owner's)
+                    "respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -370,6 +372,10 @@ class Model:
         sfo = (c.get("sweep") or {}).get("skip_file_only") if isinstance(c.get("sweep"), dict) else None
         if sfo is not None and not isinstance(sfo, bool):
             die("config: sweep.skip_file_only is true or false (off by default)")
+        for gk in ("respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"):
+            gv = (c.get("sweep") or {}).get(gk) if isinstance(c.get("sweep"), dict) else None
+            if gv is not None and not isinstance(gv, bool):
+                die(f"config: sweep.{gk} is true or false (on by default: the upgrade search's guard)")
         sweep_extras_check(c)
         for e in report_only_conf_errors(c) + ignored_downloads_errors(c):
             die(f"config: {e}")

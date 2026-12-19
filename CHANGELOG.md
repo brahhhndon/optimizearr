@@ -10,6 +10,20 @@ minor, and 2.0.0 is kept for a major update.
   move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
   turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
   Sonarr or list it under `Standard` in overlay.json.
+- The upgrade search's guards: a target is held (listed, never searched) when its file came from a release picked by
+  hand (Interactive Search) or a manual import (`sweep.respect_handpicked`), scores more than one tier step lower than
+  when it was grabbed (`sweep.respect_score_drift`: the UTR re-posts of Tigole encodes grabbed at 3,760, 650 now),
+  belongs to a title that is mostly one compact group on a Standard profile (`sweep.respect_compact_collections`), or
+  carries a block format (`sweep.respect_blocked`). All on by default; turning one off is the owner's. They cover the
+  x264, cf_score and cutoff lanes. The grab and import history they read is cached in `state/sweep-provenance.json`
+  (all of it once, then only what is new); with none read, a library's targets are held until it can be.
+- Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
+  (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
+  fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
+- `sweep --preview` lists what would be searched first and, for every held target, which guard holds it, with counts;
+  the sweep also writes it to `state/sweep-preview.json` for the page. `why-not` names the guard.
+- A CLI sweep that runs past a day no longer drops a lane whose daily share was spent: its targets wait and come back
+  when the 24-hour window frees a search.
 
 **Scoring fixes (data version 2026.12.19)**
 - A UTR re-post that names its encoder the way QxR does, "(1080p Bluray x265 … Tigole) [UTR]", scores as that
