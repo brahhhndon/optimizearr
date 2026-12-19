@@ -225,6 +225,41 @@ class MetaRefresh(unittest.TestCase):
         self.assertNotIn("http-equiv=refresh", S.refresh_control(plain, "/apps", "norefresh=1"))
 
 
+class Item43Words(unittest.TestCase):
+    """1.1.1 (item 43): the words a page says about reloading are true with script on and off"""
+
+    def test_changes_says_it_reloads_when_done(self):
+        h = S.job_running_html("Planning", S.PLAN_STEPS, queued=True)
+        self.assertIn(S.RELOADS_WHEN_DONE, h)
+        self.assertNotIn("refreshes every", h)
+        self.assertNotIn("refreshes every", S.job_running_html("Planning", S.PLAN_STEPS, started=None))
+
+    def test_a_running_backup_and_a_running_check_reload_the_page(self):
+        h = S.backup_now_html({"running": True})
+        self.assertIn(S.REFRESH_MARK, h)
+        self.assertNotIn("refresh in a minute", h)
+        p = S.page("Backups", "<section>" + h + "</section>")
+        self.assertIn("<meta name=live-every content=15>", p)       # the meta refresh with script off
+
+    def test_stop_auto_refresh_shows_with_script_too(self):
+        css = S.load_css()
+        self.assertNotIn("a.norefresh{display:none}", css)
+        with open(os.path.join(ROOT, "ui", "css", "17-js-live.css")) as fh:
+            self.assertNotIn("a.norefresh{display:none}", fh.read())
+
+    def test_the_script_reloads_only_where_it_may(self):
+        with open(os.path.join(ROOT, "ui", "js", "lib", "live-pulse.mjs")) as fh:
+            js = fh.read()
+        # a page that answered a POST, a page with ?norefresh=1 and the Working… page never reload on a change
+        self.assertIn('meta("live-reload") === "1"', js)
+        self.assertIn("!stopped(location.search)", js)
+        self.assertIn("const mayReload = !wait && asGet", js)
+        # the fallback asks for a POST's page again by GET, never by reload (that would send the form again)
+        self.assertIn("location.replace(location.pathname + location.search)", js)
+        self.assertNotIn("setTimeout(() => location.reload()", js)
+        self.assertEqual(S.LIVE_RELOAD_META, "<meta name=live-reload content=1>")
+
+
 class Pages(OX.Base):
     def test_page_carries_the_state_it_was_made_at(self):
         self.go()
@@ -234,11 +269,26 @@ class Pages(OX.Base):
         self.assertEqual(m.group(1), json.loads(self.req("GET", S.PULSE_PATH)[1])["state"])
         self.assertIn("id=run-queue", page)
 
+    def test_item43_a_gets_page_may_reload_itself_a_posts_page_may_not(self):
+        # the script reloads a page once pulse's state moves, but only a page a GET answered: reloading a page a POST
+        # answered would send its form again, so that one only says "Updated"
+        self.go()
+        page = self.req("GET", "/changes", {"Accept": "text/html"})[1].decode()
+        self.assertIn("<meta name=live-state content='", page)
+        self.assertEqual(page.count(S.LIVE_RELOAD_META), 1)
+        code, body, _ = self.req("POST", S.BULK_HIDE_POST, dict(self.origin, Accept="text/html"), {"days": "x"})
+        page = body.decode()
+        self.assertGreaterEqual(code, 400)
+        self.assertIn(S.script_html(), page)
+        self.assertIn("<meta name=live-state content='", page)
+        self.assertNotIn("live-reload", page)
+
     def test_a_confirm_carries_none(self):
         self.go()
         page = self.req("POST", "/logout", dict(self.origin, Accept="text/html"), {})[1].decode()
         self.assertIn("name=confirmed", page)
         self.assertNotIn("live-state", page)
+        self.assertNotIn("live-reload", page)
 
     def test_working_page(self):
         self.go()

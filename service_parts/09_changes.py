@@ -141,14 +141,17 @@ def apply_words(summary):
 
 APPLY_STEPS = ("backups", "write", "check what was written", "config check")
 PLAN_STEPS = ("read Radarr and Sonarr", "work out the changes", "write the plan file")
-REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Apply runs
+REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Apply runs (with script off)
+# 1.1.1 (item 43): true both ways: with script the page reloads once the job is done; without, it refreshes every
+# REFRESH_EVERY s until then
+RELOADS_WHEN_DONE = "this page reloads when it is done"
 
 
 def job_running_html(what, steps, started=None, queued=False, extra=""):
     """a job that is working, not a warning: a CSS spinner (still under prefers-reduced-motion), the bold line, its
     steps as a muted list, and when it started"""
-    when = (f"waiting to start · this page refreshes every {REFRESH_EVERY} s" if queued else
-            (f"started {when_text(started)} · " if started else "") + f"this page refreshes every {REFRESH_EVERY} s")
+    when = (f"waiting to start · {RELOADS_WHEN_DONE}" if queued else
+            (f"started {when_text(started)} · " if started else "") + RELOADS_WHEN_DONE)
     return (f"<div class=running role=status><span class=spin aria-hidden=true></span><div><p><b>{_e(what)}</b></p>"
             f"<p class='mut runsteps'>{' → '.join(_e(x) for x in steps)}</p><p class=mut>{when}</p>{extra}"
             "</div></div>")
@@ -1746,9 +1749,9 @@ def top_answer(cs, pl, pd, fresh, card):
     Apply card says it (or nothing is known yet)"""
     ap = cs.get("apply") or {}
     if ap.get("running") or ap.get("queued"):
-        return "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
+        return "run", f"Apply is running: {RELOADS_WHEN_DONE}."
     if pl.get("running") or pl.get("queued"):
-        return "run", f"Planning (only reads Radarr and Sonarr): this page refreshes every {REFRESH_EVERY} s."
+        return "run", f"Planning (only reads Radarr and Sonarr): {RELOADS_WHEN_DONE}."
     if card:
         return None
     if fresh[0] == "none":
@@ -1817,7 +1820,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = "warn", ("Plan is out of date: you staged format choices after it. Decide the rest, then run "
                               "plan again. Apply waits for that plan.")
     elif ap.get("running") or ap.get("queued"):
-        tone, text = "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
+        tone, text = "run", f"Apply is running: {RELOADS_WHEN_DONE}."
     elif fresh[0] == "stale":
         tone, text = "warn", f"{fresh[1]} {fresh[2]}"
     elif nothing:

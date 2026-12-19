@@ -159,7 +159,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  a page never fails over this (a test's stand-in service)
                 ps = ""
             if LIVE_STATE_RX.match(ps):
-                body = body.replace(URL_BASE_META, URL_BASE_META + f"<meta name=live-state content='{ps}'>", 1)
+                # 1.1.1 (item 43): the script reloads the page once that state moves; live-reload says the page
+                # answered a GET, so a reload sends nothing again (a page a POST answered only says "Updated")
+                live = f"<meta name=live-state content='{ps}'>" + (LIVE_RELOAD_META if self.command == "GET" else "")
+                body = body.replace(URL_BASE_META, URL_BASE_META + live, 1)
         xfo = None
         if csp is CSP_SCRIPT and not getattr(self, "_viewer", False):
             # 1.1.0 PR 7: the forms the page script may send in place (data-inplace), and with the confirm dialog on

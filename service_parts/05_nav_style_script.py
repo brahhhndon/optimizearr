@@ -2546,6 +2546,7 @@ NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
 LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page
+LIVE_RELOAD_META = "<meta name=live-reload content=1>"   # a GET's page: the script may reload it (Handler._send)
 
 
 def page_script(title, body, bare=False, script=True):

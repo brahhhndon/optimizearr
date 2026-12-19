@@ -1502,7 +1502,10 @@ def backup_now_html(job):
     if not isinstance(job, dict):
         return ""
     if job.get("running") or job.get("queued"):
-        return "<p><span class='pill p-run'>running</span> a backup is being taken: refresh in a minute.</p>"
+        # 1.1.1 (item 43): the mark makes page() reload it while the job runs (script off); with script the page
+        # reloads itself once the job is done
+        return ("<p><span class='pill p-run'>running</span> a backup is being taken: this page fills in when it "
+                f"finishes.{REFRESH_MARK}</p>")
     if job.get("enabled"):
         cell = run_now_cell("backup", job, "/backups", "Take a backup now")
         return f"<p>{cell} <span class=mut>reads each library and saves a <b>backup</b> snapshot here</span></p>" \

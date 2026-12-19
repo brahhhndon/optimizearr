@@ -33,6 +33,20 @@ minor, and 2.0.0 is kept for a major update.
   year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
   character, now "-ZigZag".
 
+**Pages reload themselves when they go stale (with the script)**
+- A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
+  its address, anchor, scroll position and the folds you opened. Changes said "this page refreshes every 5 s" while a
+  plan or an Apply ran but only showed a quiet **Updated: reload** link beside the heading, often off screen. It now
+  says "this page reloads when it is done", and does.
+- It doesn't reload while that would lose something of yours (a field you changed, an open dialog, menu or pop-up, a
+  message with Undo, a button still sending, selected text, the cursor in a text box): the **Updated: reload** link
+  shows beside the heading and beside the running line instead, and the page reloads once that is over. A page that
+  answered a form you sent only shows the link; reloading it would send the form again.
+- A tab in the background reloads when you come back to it. One reload per change; a page that keeps changing reloads
+  more slowly, down to once a minute. **Stop auto-refresh** shows with script on too and stops it.
+- Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
+  with script on or off.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

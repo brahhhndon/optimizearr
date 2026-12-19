@@ -2,11 +2,13 @@
     service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
     A note like this one (slash, two stars) and the line break after it are dropped when served.
     Each file's last line break is dropped too: the parts join with nothing between them. */
-/** With script on, a page never reloads itself (pulse says "Updated" instead): no Stop auto-refresh link */
-html.js a.norefresh{display:none}
-/** "Updated: reload" beside the heading, quiet until something a page shows has changed */
+/** "Updated: reload" beside the heading, quiet until something a page shows has changed and the page can't reload
+    itself (1.1.1: it does when nothing of the owner's would be lost). Stop auto-refresh shows with script too: the
+    page reloads itself when its job is done, and ?norefresh=1 stops that */
 .live-upd{font-size:var(--fs-meta);margin-left:8px;white-space:nowrap;color:var(--mut)}
 .live-upd a{color:var(--link)}
 /** the Logs page's live tail and the Working… page's count: one muted line */
 .live-note{font-size:var(--fs-meta);color:var(--mut);margin:6px 0 0}
 .live-upd.live-login{white-space:normal}
+/** the same words beside the line that waits on the job (Changes' running card, a "fills in" line) */
+.live-upd.live-near{display:inline-block;margin-left:0}
