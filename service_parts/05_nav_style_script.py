@@ -1247,7 +1247,7 @@ def render_disk(rows, libs=None):
             bar = (f"<span class=dbar role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
                    f"</span>{pct}%")
         else:
-            bar = "<span class=mut>total unknown (the arr reports free space only)</span>"
+            bar = "<span class=mut>total unknown (Radarr/Sonarr reports free space only)</span>"
         approx = "≈ " if r.get("total") is not None else ""
         out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
@@ -1544,7 +1544,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         # A20: "Showing N of M", as every list that stops short says it, and where the rest are
         # G1 (nice to have 5): the table shows its first rows with "Show N more"; this line says what the list holds
         out.append(f"<p class=mut>This list holds {ROW_CAP:,} of the {len(rows):,} · all {len(rows):,} are in the "
-                   "download below (the imports Optimizearr keeps, not every import in the arr).</p>")
+                   "download below (the imports Optimizearr keeps, not every import in Radarr/Sonarr).</p>")
     out.append(export_links("/upgrades/export", q=q.get("q") or None, lib=q.get("lib") or None,
                             within=within or None, show=show or None, sort=sort, dir=dd) + "</section>")
     return "".join(out)
@@ -1625,10 +1625,10 @@ PAGE_INTRO = {
     "Template sizes": ("TRaSH's quality-size presets, bundled with this version.",
                        "Stage a preset for a library, then plan and Apply on Changes."),
     "Wanted": ("Every library's missing and cutoff-unmet titles and what comes out in the next two weeks, read from "
-               "the arrs when you open it. Use it to see what's still missing.",
-               "Open a library's tab for its whole list, page by page. Search now asks the arr for that one title or "
-               "episode; Interactive Search lists its releases. Nothing else here changes anything."),
-    "Status": ("How everything is doing right now: problems, the upgrade search, the arrs and the jobs. Start here "
+               "Radarr and Sonarr when you open it. Use it to see what's still missing.",
+               "Open a library's tab for its whole list, page by page. Search now asks Radarr/Sonarr for that one title or "
+               "episode. Interactive Search lists its releases. Nothing else here changes anything."),
+    "Status": ("How everything is doing right now: problems, the upgrade search, Radarr and Sonarr and the jobs. Start here "
                "each day.",
                "Finish Setup first: while it has steps left, its next one is the top line (it ends with the upgrade "
                "search turning on). Then work down the one list under the headline: Broken now first (each row has "
@@ -1638,7 +1638,7 @@ PAGE_INTRO = {
                "Use it when the sidebar shows a number.",
                "Work down Problems first. A row's first button fixes it here (Search now, Interactive Search, Search "
                "subtitles, Import…, Rename…, Replace file…, Unmonitor…, Stage this rank or Stage: block this group) or, for some areas, "
-               "opens the place it's fixed; Hide this row puts away one you've decided to leave. Buttons that change "
+               "opens the place it's fixed. Hide this row puts away one you've decided to leave. Buttons that change "
                "something ask first. Tick rows to use the section's bar: Hide, Stage, and the bulk form of a row's "
                "buttons (Search the ticked…, Unmonitor the ticked…, Skip the ticked for 30 days… and others). Each "
                "lists every command and asks first, a few at a time."),
@@ -1648,21 +1648,21 @@ PAGE_INTRO = {
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that were replaced with worse or went back and forth. Use it to check last night's "
                  "upgrades. It only reads, apart from the buttons. Scores are the ones Radarr/Sonarr recorded when each "
-                 "file was imported or replaced (size-based formats included); where it recorded none, this tool's "
+                 "file was imported or replaced (size-based formats included). Where it recorded none, this tool's "
                  "formats score the names.",
-                 "Look at Replaced with worse, or back and forth; Fix them on To fix has each title's buttons (pick "
+                 "Look at Replaced with worse, or back and forth. Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
                  "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
-                 "scored only from a legacy label; hide it on To fix."),
+                 "scored only from a legacy label. Hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. It only reads, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "
-               "profile) or skip it for 90 days, with the buttons on its row; Stop skipping wakes a skipped one. To "
+               "profile) or skip it for 90 days, with the buttons on its row. Stop skipping wakes a skipped one. To "
                "unmonitor a title, open its page (its name is a link) and press Unmonitor… there."),
     "Why not": ("Why one title isn't being upgraded or searched for. It only reads.", "Type a title and read the reason."),
-    "Mismatches": ("Files whose score in the arr differs from what their name scores now. Use it after the naming "
+    "Mismatches": ("Files whose score in Radarr/Sonarr differs from what their name scores now. Use it after the naming "
                    "fix to find the files left over.",
-                   "Rename… a title here (it shows the arr's old → new names and asks first); it re-reads the "
+                   "Rename… a title here (it shows Radarr/Sonarr's old → new names and asks first). It re-reads the "
                    "files."),
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
@@ -1672,42 +1672,42 @@ PAGE_INTRO = {
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
                 "press Apply. "
-                "Nothing reaches the arrs before Apply."),
+                "Nothing reaches Radarr and Sonarr before Apply."),
     "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
                        "the cutoff, with the files on each.",
                        "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
-                       "on Changes; nothing reaches the arrs before Apply."),
+                       "on Changes. Nothing reaches Radarr and Sonarr before Apply."),
     "What if": ("A dry run: what would move if a release group had another rank. It only reads.",
                 "Pick a group and a rank, press Show, and stage the move if you like what you see."),
-    "Explain a release": ("How a release name scores, as your arr parses it. Use it when the arr grabbed something "
+    "Explain a release": ("How a release name scores, as Radarr/Sonarr parses it. Use it when Radarr/Sonarr grabbed something "
                           "you didn't expect. It only reads.",
                           "Paste a release name to see each format it matches and why."),
     "TRaSH lists": ("Where this tool's release-group ranks differ from the TRaSH Guides. It only reads, apart from "
                     "Stage.",
-                    "Stage the ones you agree with; acknowledge the ones you disagree with on purpose."),
+                    "Stage the ones you agree with. Acknowledge the ones you disagree with on purpose."),
     "Dictionarry lists": ("Where Dictionarry's release-group lists differ from this tool's ranks. It only reads, apart "
                           "from Stage.",
                           "Open What if to see what a move does to your files, then stage the ones you agree with."),
-    "Plex": ("Where Plex and the arrs disagree: missing items, old paths, lost watch state.",
-             "Most clear with a library scan in Plex; each row says which. Buttons that change Plex ask first."),
+    "Plex": ("Where Plex and Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
+             "Most clear with a library scan in Plex. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
                      "everyone on that server can see. After the grace period, plan offers to unmonitor them. "
                      "Nothing is deleted unless you turn Delete on and then delete each title yourself, behind a "
                      "confirm page.",
-                     "Read the list; press Keep this copy on one you want to keep (it leaves the list; on a library "
+                     "Read the list. Press Keep this copy on one you want to keep. It leaves the list. On a library "
                      "with no Keep profile the button says Hold out (this run only) and keeps it off the list only "
-                     "for now). Unmonitoring happens only "
-                     "through Changes: plan, read, Apply."),
+                     "for now. Unmonitoring happens only "
+                     "through Changes: plan, check, Apply."),
     "Trends": ("How the library has changed over time: codecs, mis-scored files, cutoff and free space. It only reads.",
                "Nothing to do: it's for reading."),
     "Weekly report": ("The week in one page: grabs, upgrades, space, problems. It only reads.",
                       "Nothing to do: it's for reading."),
     "Apps": ("Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. Use it "
              "when Status shows an app warning.",
-             "Red rows are broken, amber ones are worth a look, gray ones are notes. A row with a fix button: press it "
-             "(it shows the setting before → after and asks first; Undo is under Changed from this page). Any other "
+             "Red rows are broken, amber ones are worth a look, gray ones are notes. A row with a fix button: press it. "
+             "It shows the setting before → after and asks first. Undo is under Changed from this page. Any other "
              "row: fix it in the app through its Open link. Recommendations lists other tools that do some of this "
-             "tool's jobs and can cause its warnings; each card says how to turn that part off in that app. "
+             "tool's jobs and can cause its warnings. Each card says how to turn that part off in that app. "
              "Optimizearr never changes it for you."),
     "Tasks": ("The scheduled jobs: when each last ran, how it went, when it runs next. Running and queued shows "
               "what is running or waiting now, whatever started it. Use it to check last night's runs.",
@@ -1717,19 +1717,19 @@ PAGE_INTRO = {
     "Logs": ("Each job's log, newest lines last. It only reads.", "Open a job's log when its result says failed."),
     "Activity log": ("Everything this tool did or noticed, newest first. Use it to see what changed and to undo it. "
                      "It only reads, apart from its Undo buttons (each asks first).", "Filter by kind to find one thing."),
-    "Undo an apply": ("Backups of the arr settings taken before each apply, and the arrs' own backups, checked. "
+    "Undo an apply": ("Backups of Radarr/Sonarr settings taken before each apply, and Radarr and Sonarr's own backups, checked. "
                       "Use a backup to undo an apply.", "Restore… shows its dry run and asks first."),
     "Settings": ("This tool's own settings: keys, login, schedule, notifications, libraries and the apps it "
-                 "connects to. Nothing here writes to Radarr/Sonarr.",
+                 "connects to. Nothing here changes Radarr/Sonarr.",
                  "Each form says what it changes: a config save shows a confirm page first, keeps the old file "
-                 "(state/config-backups) and is used at once; a key is saved and tested at once (you log in once, "
-                 "as in the arr apps)."),
-    "Naming fix": ("Sets the arrs' file naming so every new file name carries its codec and release group, then "
+                 "(state/config-backups) and is used at once. A key is saved and tested at once (you log in once, "
+                 "as in Radarr/Sonarr apps)."),
+    "Naming fix": ("Sets Radarr and Sonarr's file naming so every new file name carries its codec and release group, then "
                    "renames the files already there, a pilot title first.",
                    "Set the naming, rename one pilot title and check it in your media server, then rename the rest."),
     "Lidarr": ("Each Lidarr's quality profiles, size limits and Wanted totals, as the Lidarr profiles report last read "
-               "them. It only reads: Optimizearr never writes to Lidarr.",
-               "Read them; change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
+               "them. It only reads: Optimizearr never changes Lidarr.",
+               "Read them. Change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
                "on (Settings → Schedule). While it is on, a Check again button shows at the top right and reads "
                "them now."),
     "Profiles": ("Each library's quality, delay and release profiles as Radarr/Sonarr have them now, next to what "
@@ -1738,34 +1738,34 @@ PAGE_INTRO = {
                  "read, Apply). Read only libraries can't be staged here."),
     "Rank ladder": ("Every rank this tool sorts releases by, highest score first, with the groups in it and the score "
                     "in each variant profile. It only reads.",
-                    "Find a group; its chip opens What if, to see what moving it would change."),
-    "Setup": ("The first-run steps, in order.", "Press each step's button; the next one opens when it's done."),
+                    "Find a group. Its chip opens What if, to see what moving it would change."),
+    "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
                      "Answer each step and press Next. Nothing in the config changes until Save on the last step, "
-                     "and your arrs only when you press Apply on Changes after that."),
-    "Jellyfin / Emby": ("Where Jellyfin or Emby and the arrs disagree, the date-added fix, and Leaving Soon's "
+                     "and Radarr and Sonarr only when you press Apply on Changes after that."),
+    "Jellyfin / Emby": ("Where Jellyfin or Emby and Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
-                        "Most rows clear with a library scan on the server; Put the date back… fixes one item's date "
+                        "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
                         "added (asks first, with its dry run)."),
     "Storage": ("Where the disk goes: the biggest files, GB per hour, files not in x265 yet, titles kept in more than "
                 "one library side by side, the quarantine, and how much of the library the integrity scan has "
                 "checked. Use it when the disk is filling up.",
                 "Read first. Stage a big title with Stage: Efficient (Changes → plan → Apply), delete one copy of a title kept "
-                "twice (Delete this copy… asks first), and empty quarantine folders past their expiry (asks first; "
+                "twice (Delete this copy… asks first), and empty quarantine folders past their expiry (asks first, "
                 "can't be undone)."),
     "Find": ("Every title in your Radarr and Sonarr libraries that matches what you typed, from the last library "
              "audit. It only reads.",
              "Open a title to see its files, history and buttons."),
-    "Title": ("One movie or show: its files and how they score, its history in the arr, and where the upgrade "
+    "Title": ("One movie or show: its files and how they score, its history in Radarr/Sonarr, and where the upgrade "
               "search stands with it.",
-              "Search now and Rescan files act at once; a button ending in … shows what it will do and asks first."),
+              "Search now and Rescan files act at once. A button ending in … shows what it will do and asks first."),
 }
 
 
 # the jargon each page uses, linked to its Help entry from the page's About box (where a newcomer looks first)
 PAGE_GLOSS = {
-    "Status": (("the arrs", "arr"), ("upgrade search", "upgrade-search"), ("safety checks", "safety-checks"),
+    "Status": (("Radarr and Sonarr", "arr"), ("upgrade search", "upgrade-search"), ("safety checks", "safety-checks"),
                ("mover", "mover-and-parity"), ("config check", "config-check"), ("Findings", "findings"),
                ("held", "held")),
     "To fix": (("problems", "problems"), ("buttons", "buttons"), ("hide", "hide"),
@@ -1790,10 +1790,10 @@ PAGE_GLOSS = {
     "Leaving Soon": (("grace period", "grace-period"), ("Keep this copy and Hold out", "keep-this-copy-and-hold-out")),
     "Storage": (("quarantine", "quarantine"), ("x265 and x264", "x265-and-x264"), ("ladder", "ladder"),
                 ("upgrade until score", "min-score"), ("Keep and Efficient", "keep-this-copy-and-efficient")),
-    "Setup": (("the arrs", "arr"), ("Read only and Managed", "read-only-and-managed"), ("config check", "config-check")),
+    "Setup": (("Radarr and Sonarr", "arr"), ("Read only and Managed", "read-only-and-managed"), ("config check", "config-check")),
     "Search": (("upgrade search states", "upgrade-search-states"), ("lanes", "lanes"), ("safety checks", "safety-checks"),
                ("cutoff", "cutoff"), ("indexer", "indexer"), ("skip in upgrade search", "skip-in-upgrade-search")),
-    "Apps": (("the arrs", "arr"), ("apps", "apps"), ("indexer", "indexer"), ("Remove Failed", "remove-failed"),
+    "Apps": (("Radarr and Sonarr", "arr"), ("apps", "apps"), ("indexer", "indexer"), ("Remove Failed", "remove-failed"),
              ("recommendation", "recommendation")),
     "Tasks": (("Findings", "findings"), ("held", "held"), ("report only", "report-only"),
               ("config check", "config-check"), ("upgrade search states", "upgrade-search-states")),
@@ -1807,8 +1807,8 @@ PAGE_GLOSS = {
     "Wanted": (("wanted", "wanted"), ("cutoff", "cutoff"), ("monitored", "monitored")),
     "Explain a release": (("custom format and score", "custom-format-and-score"), ("rank", "release-group-rank"),
                           ("min score", "min-score"), ("low quality", "low-quality")),
-    "Plex": (("the arrs", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
-    "Jellyfin / Emby": (("the arrs", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
+    "Plex": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
+    "Jellyfin / Emby": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
     "Settings": (("connection", "connection"), ("Read only and Managed", "read-only-and-managed"),
                  ("safety checks", "safety-checks"), ("report only", "report-only"), ("decision", "decision")),
     "Find": (("monitored", "monitored"), ("Read only and Managed", "read-only-and-managed")),
@@ -1941,7 +1941,7 @@ def toolbar_actions(title, back=None):
         else:
             action, fields = target, {}
             hint = {"/api/stop-sweep": "Stop the upgrade search after its current batch",
-                    "/changes/plan": "Run the plan (only reads the arrs)"}.get(target, label)
+                    "/changes/plan": "Run the plan (only reads Radarr and Sonarr)"}.get(target, label)
         hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in fields.items())
         # the screen reader hears what it runs too (its visible words first, WCAG 2.5.3): "Check again: run the
         # Apps check now"
@@ -2336,7 +2336,7 @@ def lost_password_html(path, secrets=None, viewer_line=True):
              "that isn't valid JSON locks the page and stops every saved key from working.",
              "Save the file and start the container.",
              # where the code is: a list inside this step, not a second list after the steps that reads as more steps
-             "The new setup code is in the log and in the setup-code.txt file; open Settings and enter it with a new "
+             "The new setup code is in the log and in the setup-code.txt file. Open Settings and enter it with a new "
              "password. Where to find the code:"
              + help_list(setup_code_where(path if host_config_path(path) else ""))]
     out = "<ol class=help>" + "".join(f"<li>{x}</li>" for x in steps) + "</ol>"
@@ -3086,8 +3086,8 @@ SUMMARY_PREFIXES = (
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
-     "This plan would break a rank rule, so nothing was written: "),
-    (re.compile(r"BLOCKED before any write:\s*"), "Nothing was written: "),
+     "This plan would break a rank rule, so nothing was changed: "),
+    (re.compile(r"BLOCKED before any write:\s*"), "Nothing was changed: "),
     (re.compile(r"DOCTOR OK\b"), "Setup check passed"),
     (re.compile(r"DOCTOR FAILED:?\s*"), "Setup check failed: "),
     (re.compile(r"STOP:\s*"), "Refused: "),
@@ -3188,9 +3188,9 @@ def _copies_words(m):
 SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Verify failed\b"), "Config check failed"),
                  (re.compile(r"\b[Nn]o drift: live matches desired state and all invariants hold"),
-                  "No edits in the arrs: every format and score matches your settings"),
-                 (re.compile(r"\bNo drift\b"), "No edits in the arrs"),
-                 (re.compile(r"\bno drift\b"), "no edits in the arrs"),
+                  "No edits in Radarr and Sonarr: every format and score matches your settings"),
+                 (re.compile(r"\bNo drift\b"), "No edits in Radarr and Sonarr"),
+                 (re.compile(r"\bno drift\b"), "no edits in Radarr and Sonarr"),
                  (re.compile(r"(\d+) change(?:s|\(s\))? planned; invariants ok on the planned state\.?"),
                   r"\1 changes planned; the result was checked against the rank rules."),
                  # arrtool writes "48 difference(s) from desired state" (the "(s)" too)
@@ -3214,7 +3214,7 @@ SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Off \(qbit_writes\.space_pause\.enabled\); nothing held"),
                   "Off (turn it on in Settings → Rules); nothing paused"),
                  (re.compile(r"^Needs storage\.path_map \([^)]*\); nothing scanned"),
-                  "Nothing scanned: tell it where the arrs' folders are in this container (Settings → General "
+                  "Nothing scanned: tell it where Radarr and Sonarr's folders are in this container (Settings → General "
                   "→ Folders)"),
                  (re.compile(r"(\d+) put back, (\d+) FAILED"), r"\1 dates put back, \2 failed"),
                  (re.compile(r"\b(\d+) FAILED\b"), r"\1 couldn't be changed"),
@@ -3335,7 +3335,7 @@ HEALTH_WORDS = {
     "DownloadClientRootFolderCheck": "a download client saves into a library root folder",
     "RootFolderCheck": "a root folder is missing",
     "ImportMechanismCheck": "completed download handling is off",
-    "RemotePathMappingCheck": "a download path isn't visible to the arr (remote path mapping)",
+    "RemotePathMappingCheck": "a download path isn't visible to Radarr/Sonarr (remote path mapping)",
     "UpdateCheck": "an update can't be installed",
     "ApplicationLongTermStatusCheck": "an app linked to Prowlarr has failed for over 6 hours",
     "ApplicationStatusCheck": "an app linked to Prowlarr is failing",
@@ -3991,8 +3991,8 @@ def last_run_words(job, info):
     if pm:
         # a setting to fill in, not a bug: which client's folders, and the card where they are set
         if pm.group(1) == "storage":
-            return ErrorWords("said", "It needs to know where the arrs' folders are inside this container", ".",
-                              f"Fill in <a href='{FOLDERS_HREF}'>Settings → General → Folders</a> (the arrs' path "
+            return ErrorWords("said", "It needs to know where Radarr and Sonarr's folders are inside this container", ".",
+                              f"Fill in <a href='{FOLDERS_HREF}'>Settings → General → Folders</a> (Radarr and Sonarr's path "
                               "= this machine's path), and mount those folders read-only in the container.", summ)
         who = PATH_MAP_CLIENTS.get(pm.group(1), pm.group(1))
         return ErrorWords("said", f"It needs to know where {who}'s downloads are inside this container", ".",
@@ -4026,9 +4026,9 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # To fix → Encodes the arr holds as Remux (mismatches.json "remux", from the audit; repair-quality on the command line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
-    (re.compile(r"^no runtime"), "Unreadable: the arr couldn't read how long it runs. Play it; if it doesn't play, "
+    (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it; if it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^no audio track"), "No sound: the arr found no audio track. Play it; if it is silent, Replace "
+    (re.compile(r"^no audio track"), "No sound: Radarr/Sonarr found no audio track. Play it; if it is silent, Replace "
                                      "file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^runs \d+ min, expected"), "Shorter than its series and its season: play it to the end. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
@@ -4036,7 +4036,7 @@ IMPORT_PROBLEM_FIX = (
     (re.compile(r"Mbit/s overall"), "Small for its resolution, which may be fine (a compact x265 encode is): play "
                                     "a minute of it. If it is blocky or blurry, Replace file… deletes it and searches "
                                     "for a new copy (asks first); if it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Smaller video than its label: the arr counts it as a higher resolution than "
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Smaller video than its label: Radarr/Sonarr counts it as a higher resolution than "
                                         "it is. Replace file… gets a real copy (asks first), or Hide it if it's fine "
                                         "to keep."),
 )
@@ -4065,7 +4065,7 @@ _FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (
 FILED_OLD_SD = ("An SD file from before {year} and no better release has turned up: probably the best copy that "
                 "exists.")
 FILED_OLD_SD_YEAR = 2008
-FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as the arr says it should be."
+FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as Radarr/Sonarr says it should be."
 FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
                    "the file, just not first\" in this section says which).")
 FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
@@ -4107,7 +4107,7 @@ def import_filed_rows(ic):
             fid = r.get("file_id") or r.get("file")
             out.append(dict(area="import", lib=n, ident=f"{fid}:runtime", what=_title(r),
                             detail=str(r.get("problem") or "")[:300], filed=str(r["note"])[:400],
-                            fix="Rescan files on its title page updates the runtime the arr stored.",
+                            fix="Rescan files on its title page updates the runtime Radarr/Sonarr stored.",
                             why=[f"File: {r.get('file')}"] if r.get("file") else None,
                             link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
                             igroup="Shorter than expected"))
@@ -4182,10 +4182,10 @@ def import_problem_fix(probs):
     return next((fix for rx, fix in IMPORT_PROBLEM_FIX if rx.search(first)), IMPORT_FIX_DEFAULT)
 
 
-REMUX_MEANS = ("The arr reads the title tag inside the MKV when it imports, and an encode made from a Remux often "
+REMUX_MEANS = ("Radarr/Sonarr reads the title tag inside the MKV when it imports, and an encode made from a Remux often "
                "keeps the source's title. The file then counts as a Remux: it scores as one, and the upgrade search "
-               "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is the "
-               "arr's label for the file, not what the file is; a file renamed since may carry the word in its name "
+               "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is "
+               "Radarr/Sonarr's label for the file, not what the file is; a file renamed since may carry the word in its name "
                "too.")
 REMUX_FIX = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score as "
              "a Remux. Fix the label… sets each file's quality to what it is and renames it; it lists the files and "

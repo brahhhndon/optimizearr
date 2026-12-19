@@ -175,7 +175,7 @@ def legacy_where_words(score, levels, cutoff, gap):
     if not isinstance(score, int) or isinstance(score, bool):
         return "not used on this library"
     if isinstance(cutoff, int) and score >= cutoff:
-        return "never replaced: it is at the cutoff, where the arr stops upgrading"
+        return "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading"
     rep = [lv for lv in levels if lv["hi"] >= score + gap]
     peer = [lv for lv in levels if lv["hi"] < score + gap]
     if not rep:
@@ -606,7 +606,7 @@ def organize_staged_html(lib, n, here):
     else:
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
     if k:
-        lines.append("<p>The arrows show this ladder once they are applied.</p>")
+        lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
             + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
 
@@ -638,7 +638,7 @@ def render_organizer(v, note="", err=""):
               "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
               "A rank's name opens its groups on Ranks.",
               "File counts come from the last library audit"
-              + (f" ({v['files_at']})" if v.get("files_at") else "") + "; cutoffs from the last Apps check"
+              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Cutoffs come from the last Apps check"
               + (f" ({v['fleet_at']})" if v.get("fleet_at") else "") + ". Nothing here calls Radarr or Sonarr."]))
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
@@ -922,7 +922,7 @@ def _describe_edit(e):
         m = e["match"]
         name = ("default (no tags)" if not m else "tags " + ", ".join(m)) if e["section"] == "delay_profiles" else m
         if e.get("value") is None:
-            return f"{e['instance']}: stop managing the {what} {name} (instances.json; the arr's profile stays)"
+            return f"{e['instance']}: stop managing the {what} {name} (instances.json; Radarr/Sonarr's profile stays)"
         sets = ", ".join(f"{key_label(k)} {json.dumps(v, ensure_ascii=False)}" for k, v in e["value"].items()
                          if k not in ("tags", "name"))
         return f"{e['instance']}: {what} {name}: {sets[:300]} (instances.json)"

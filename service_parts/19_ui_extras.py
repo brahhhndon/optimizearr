@@ -30,7 +30,7 @@ JOB_BLURB = {
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
     "drift": ("Edits in Radarr or Sonarr", "Looks for formats, scores or profiles edited in Radarr/Sonarr since the last "
               "apply."),
-    "fleet": ("Apps check", "Reads every arr's health, version and risky settings (the Apps page)."),
+    "fleet": ("Apps check", "Reads every app's health, version and risky settings (the Apps page)."),
     "audit": ("Library audit", "Reads every file's name and score and finds the mis-scored ones."),
     "groups-report": ("New release groups", "Lists release groups grabbed lately that no rank knows yet."),
     "repair-imports": ("Repair imports", REPAIR_IMPORTS_DOES[0].upper() + REPAIR_IMPORTS_DOES[1:] + "."),
@@ -50,39 +50,39 @@ JOB_BLURB = {
                           "GitHub each run, for the Templates page. Sends nothing about your library; stages nothing."),
     "backup": ("Format and profile backup", "Saves a weekly copy by default (on Sundays) of each library's "
                "formats, profiles, size limits, naming and settings, for Undo an apply to compare and restore. Apply takes its own copy first, so "
-               "an apply can be undone with this off too. Only reads the arrs."),
+               "an apply can be undone with this off too. Only reads Radarr and Sonarr."),
     "search-report": ("Search report", "Sums up what the upgrade search looked for and what it keeps not finding."),
     "hdr-audit": ("4K HDR check", "Checks 4K files for an HDR format your players handle."),
     "group-audit": ("Release group check", "Finds files whose release group is stored wrong, or far smaller than "
                     "their group's norm."),
     "scorecard": ("Indexer scorecard", "Counts grabs, fakes and failures per indexer and release group."),
-    "plex-check": ("Plex check", "Compares Plex with the arrs: missing items, old paths, lost watch state."),
+    "plex-check": ("Plex check", "Compares Plex with Radarr and Sonarr: missing items, old paths, lost watch state."),
     "plex-snapshot": ("Plex dates snapshot", "Records Plex's date added for every item, so an upgrade's date can be "
                       "put back."),
-    "plex-addedat": ("Plex date fix", "Writes to Plex: puts the original date added back on titles an arr upgraded."),
+    "plex-addedat": ("Plex date fix", "Changes Plex: puts the original date added back on titles an app upgraded."),
     "sub-audit": ("Subtitle check", "Finds foreign-language titles with no subtitle in your language, and dubbed "
                   "ones."),
     "requests-audit": ("Requests check", "Finds requests in Seerr that never reached your media server."),
     "usenet-audit": ("Usenet check", "Reads SABnzbd's and NZBGet's history for failed or stuck downloads."),
-    "storage-audit": ("Storage check", "Finds files stored twice and folders no arr knows."),
+    "storage-audit": ("Storage check", "Finds files stored twice and folders no app knows."),
     "watch-audit": ("Watch history ideas", "Suggests Keep this copy, Efficient and 4K changes from what people watch."),
-    "leaving-soon": ("Leaving Soon sync", "Writes the Leaving Soon collection in Plex, Jellyfin or Emby."),
-    "media-check": ("Jellyfin / Emby check", "Compares Jellyfin or Emby with the arrs."),
+    "leaving-soon": ("Leaving Soon sync", "Changes the Leaving Soon collection in Plex, Jellyfin or Emby."),
+    "media-check": ("Jellyfin / Emby check", "Compares Jellyfin or Emby with Radarr and Sonarr."),
     "media-snapshot": ("Jellyfin / Emby dates snapshot", "Records Jellyfin's or Emby's date added for every item."),
-    "media-addedat": ("Jellyfin / Emby date fix", "Writes to Jellyfin or Emby: puts the original date added back "
+    "media-addedat": ("Jellyfin / Emby date fix", "Changes Jellyfin or Emby: puts the original date added back "
                       "after upgrades."),
-    "posters": ("Poster cache", "Only reads (it saves posters in this app's own folder). Copies posters from your "
-                                "arrs so lists (Find, Wanted, Leaving Soon) show them beside each title; off, those "
+    "posters": ("Poster cache", "Only reads (it saves posters in this app's own folder). Copies posters from "
+                                "Radarr and Sonarr so lists (Find, Wanted, Leaving Soon) show them beside each title; off, those "
                                 "lists show the title's initials, and a title's own page still gets its poster when "
                                 "you open it. About 25 KB each."),
-    "backup-check": ("Arr backup check", "Opens each arr's newest backup and checks its database can be read back."),
+    "backup-check": ("Arr backup check", "Opens each app's newest backup and checks its database can be read back."),
     "torrent-audit": ("Torrent check", "Reads the torrent clients for unregistered, done-seeding and "
                                        "orphaned torrents (only reads; any removal is a button you press)."),
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
                                               "fail to decode (only reads)."),
     "lidarr-report": ("Lidarr profiles", "Reads each Lidarr's quality profiles, size limits, Wanted totals and "
                                          "artists per profile, for Profiles → Lidarr (only reads; Lidarr is never "
-                                         "written)."),
+                                         "changed)."),
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
     "blocklist-report": ("Blocklist report", "Counts each library's blocklist by reason and finds good releases "
@@ -97,24 +97,24 @@ JOB_BLURB = {
     "arr-settings": ("Radarr and Sonarr settings snapshot", "Keeps a copy of Radarr's and Sonarr's download clients, indexers, "
                                               "lists, connections, folders and host settings (never a password or key) and "
                                               "lists what changed since the last run (only reads)."),
-    "mover-pause": ("Pause torrents for the mover", "Writes to the torrent clients whose "
+    "mover-pause": ("Pause torrents for the mover", "Changes the torrent clients whose "
                                                     "buttons are on: stops the seeding torrents on the cache "
                                                     "shortly before the Unraid mover runs, and starts exactly those "
                                                     "again once it is done."),
     "qbit-tag": ("Tag torrents by tracker", "Adds each torrent's tracker tag in the torrent "
                                             "client (not Deluge or rTorrent: no tags), as qbit_manage's tag by "
-                                            "tracker does (report only until its write box on Settings → Schedule "
+                                            "tracker does (report only until its tick on Settings → Schedule "
                                             "is ticked; Undo on To fix)."),
     "qbit-signals": ("Tag dead and unlinked torrents", "Tags torrents that look dead, have no library hardlink or "
                                                        "whose tracker fails, in the torrent client (not "
                                                        "Deluge or rTorrent: no tags): tags only (report only "
-                                                       "until its write box on Settings → Schedule is ticked; Undo "
+                                                       "until its tick on Settings → Schedule is ticked; Undo "
                                                        "on To fix)."),
     "qbit-category": ("Move finished torrents' category", "Moves finished, imported torrents to the category your "
                                                           "rules name (category moves, set in the config file), "
-                                                          "never a shared one (report only until its write box on "
+                                                          "never a shared one (report only until its tick on "
                                                           "Settings → Schedule is ticked; Undo on To fix)."),
-    "space-pause": ("Pause torrents when space is low", "Writes to the torrent clients whose buttons are "
+    "space-pause": ("Pause torrents when space is low", "Changes the torrent clients whose buttons are "
                                                          "on: stops the torrents downloading while "
                                                          "free space is below your floor, and starts exactly those "
                                                          "again once it is back."),
@@ -146,14 +146,14 @@ SCHEDULE_GUIDES = {         # g:<key> -> (doc, anchor): the heading's GitHub anc
 JOB_WORDS = {
     "sweep": "Changes things: asks Radarr and Sonarr, a few titles at a time all day, to search for a better copy "
              "(titles under their profile's cutoff, which is the quality it stops upgrading at, x264 files, x265 "
-             "files below their best rank). When one is found the arr downloads it and replaces your file. What it "
+             "files below their best rank). When one is found Radarr/Sonarr downloads it and replaces your file. What it "
              "has searched is on [[search|Upgrade search]].",
     "verify": "Only reads. Re-checks that the formats and scores in Radarr and Sonarr still work the way this app set "
-              "them (the arr's own name parser, the rank rules, and a plan that would change nothing). A failure "
+              "them (Radarr/Sonarr's own name parser, the rank rules, and a plan that would change nothing). A failure "
               "shows on [[status|Status]] under Broken now.",
-    "drift": "Only reads. Compares each arr's custom formats, scores and profiles with what this app last applied and "
-             "lists edits made in the arr since, under [[fix:drift|To fix → Edits in Radarr or Sonarr]].",
-    "fleet": "Only reads. Reads each arr's health messages, version and risky settings and reports what is new, on "
+    "drift": "Only reads. Compares each app's custom formats, scores and profiles with what this app last applied and "
+             "lists edits made in Radarr/Sonarr since, under [[fix:drift|To fix → Edits in Radarr or Sonarr]].",
+    "fleet": "Only reads. Reads each app's health messages, version and risky settings and reports what is new, on "
              "[[apps|Apps]].",
     "audit": "Only reads. Reads every library file's name and checks it scores the way its rank says, then lists the "
              "ones that score wrong, with the cause, on [[mism|Mis-scored files]]. Renaming is a button you press "
@@ -163,11 +163,11 @@ JOB_WORDS = {
     "repair-imports": "Changes things: for recent imports that lost their release group, sets the group in Radarr or "
                       "Sonarr and renames the file, in every library that isn't Read only. Each change is listed on "
                       "the [[activity|Activity log]].",
-    "queue-clean": "Only reads unless you tick the box below. Checks the arrs' download queues for stuck, fake or "
+    "queue-clean": "Only reads unless you tick the box below. Checks Radarr and Sonarr's download queues for stuck, fake or "
                    "failed downloads and lists them on [[queue|Queue]]; ticked, it removes them.",
     "upgrade-report": "Only reads. Lists what was upgraded in the last 30 days and the titles that keep being replaced "
                       "with worse copies or swapped back and forth, under [[fix:loops|To fix → Replaced with worse, or back and forth]].",
-    "import-check": "Only reads. Checks the media info each arr stored for every file and flags ones that look "
+    "import-check": "Only reads. Checks the media info each app stored for every file and flags ones that look "
                     "broken: no runtime, cut short, no audio track, far too small for its resolution, a picture "
                     "size that doesn't match its label, or audio in an unexpected language. They are listed under "
                     "[[fix:import|To fix → Files that look broken]]; the file itself is never touched.",
@@ -183,19 +183,19 @@ JOB_WORDS = {
     "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR where an HDR release "
                  "probably exists, an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "
                  "under [[fix:hdr|To fix → 4K HDR]].",
-    "group-audit": "Only reads. Finds files whose release group the arr stored wrong or not at all although the file "
+    "group-audit": "Only reads. Finds files whose release group Radarr/Sonarr stored wrong or not at all although the file "
                    "name shows it ([[fix:group|To fix → Release group stored wrong]]), and files far smaller than "
                    "their group's usual size ([[fix:size|To fix → Encodes far smaller than their group's norm]]).",
     "scorecard": "Only reads. Counts, for each indexer and release group, how many grabs were imported, failed or "
                  "turned out fake. The counts are on [[indexers|Indexers]]; groups that keep sending fakes are under "
                  "[[fix:lqcand|To fix → Groups that keep sending fakes]].",
-    "plex-check": "Only reads. Compares your arrs with Plex: files Plex doesn't have, old paths after a rename, "
+    "plex-check": "Only reads. Compares Radarr and Sonarr with Plex: files Plex doesn't have, old paths after a rename, "
                   "duplicates, items Plex couldn't match, and watched marks that were lost. Listed under "
-                  "[[fix:plex|To fix → Media server out of step with the arrs]].",
+                  "[[fix:plex|To fix → Media server out of step with Radarr and Sonarr]].",
     "plex-snapshot": "Only reads. Records the date Plex shows each movie and episode as added, so [[job:plex-addedat|"
-                     "Plex date fix]] can put it back after an upgrade. Stored in this app's own folder; nothing in "
+                     "Plex date fix]] can put it back after an upgrade. Stored in this app's own folder. Nothing in "
                      "Plex changes.",
-    "plex-addedat": "Changes things in Plex: when an arr replaces a file with an upgrade, Plex shows the title as "
+    "plex-addedat": "Changes things in Plex: when an app replaces a file with an upgrade, Plex shows the title as "
                     "newly added. This sets its date added back to the original one recorded by [[job:plex-snapshot|"
                     "Plex dates snapshot]], and nothing else. Undo: [[plex|Media servers → Plex]] or the "
                     "[[activity|Activity log]] → this run → Undo this run…",
@@ -208,7 +208,7 @@ JOB_WORDS = {
     "usenet-audit": "Only reads. Reads SABnzbd's and NZBGet's history for failed or stuck downloads and lists them "
                     "under [[fix:usenet|To fix → Usenet]]. It changes nothing in those apps.",
     "storage-audit": "Only reads. Finds titles kept in two libraries and the space each codec uses; with "
-                     "[[folders|Settings → General → Folders]] filled in, it also walks your folders for files no arr "
+                     "[[folders|Settings → General → Folders]] filled in, it also walks your folders for files no app "
                      "knows and downloads kept beside their library copy. Results: [[storage|Storage]] and "
                      "[[fix:storage|To fix → Duplicates and disk used twice]]. It never deletes, moves or renames "
                      "anything.",
@@ -216,33 +216,33 @@ JOB_WORDS = {
                    "suggest Keep this copy, Efficient and 4K changes. They wait under [[fix:watch|To fix → Storage "
                    "ideas from watch history]] until you stage one.",
     "leaving-soon": "Changes things in your media server: puts the titles Leaving Soon picked into a collection in "
-                    "Plex, Jellyfin or Emby. It deletes nothing; that is a separate button on [[leaving|Leaving "
+                    "Plex, Jellyfin or Emby. It deletes nothing. That is a separate button on [[leaving|Leaving "
                     "Soon]]. Undo: the [[activity|Activity log]] → this run → Undo this run…",
-    "media-check": "Only reads. Compares your arrs with Jellyfin or Emby: files it doesn't have, old paths after a "
+    "media-check": "Only reads. Compares Radarr and Sonarr with Jellyfin or Emby: files it doesn't have, old paths after a "
                    "rename, duplicates, items it couldn't match, and watched marks that were lost. Listed under "
-                   "[[fix:plex|To fix → Media server out of step with the arrs]].",
+                   "[[fix:plex|To fix → Media server out of step with Radarr and Sonarr]].",
     "media-snapshot": "Only reads. Records the date Jellyfin or Emby shows each item as added, so [[job:media-addedat|"
-                      "Jellyfin / Emby date fix]] can put it back after an upgrade. Stored in this app's own folder; "
-                      "nothing in your media server changes.",
-    "media-addedat": "Changes things in Jellyfin or Emby: when an arr replaces a file with an upgrade, the title looks "
+                      "Jellyfin / Emby date fix]] can put it back after an upgrade. Stored in this app's own folder. "
+                      "Nothing in your media server changes.",
+    "media-addedat": "Changes things in Jellyfin or Emby: when an app replaces a file with an upgrade, the title looks "
                      "newly added. This sets its date added back to the original one recorded by [[job:media-snapshot|"
                      "Jellyfin / Emby dates snapshot]]. Undo: the [[activity|Activity log]] → this run → Undo this "
                      "run…",
     "torrent-audit": "Only reads. Reads your torrent clients and lists torrents worth tidying: ones whose tracker says "
-                     "they are gone (unregistered), ones done seeding, ones no arr knows (orphans), and torrents that "
+                     "they are gone (unregistered), ones done seeding, ones no app knows (orphans), and torrents that "
                      "share files (cross-seeds). It removes nothing: each removal is a button you press under "
                      "[[fix:torrents|To fix → Torrent clients: torrents to tidy]].",
     "integrity-scan": "Only reads. Opens library files with ffprobe (a video-info tool), a batch a run, newest imports "
                       "first, and remembers each one it checked. Files that won't open or have decode errors are "
                       "listed under [[fix:decode|To fix → Files that won't play]], each with a Replace file… button "
                       "you press.",
-    "backup-check": "Only reads. Opens each arr's newest own backup and checks its database can be read back. The "
-                    "arrs' backups are listed on [[backups|Undo an apply]]; a backup that fails the check is a "
+    "backup-check": "Only reads. Opens each app's newest own backup and checks its database can be read back. "
+                    "Radarr and Sonarr's backups are listed on [[backups|Undo an apply]]. A backup that fails the check is a "
                     "problem on [[status|Status]].",
     "profile-templates": "Only reads. Downloads TRaSH's and Dictionarry's ready-made quality profiles from GitHub each "
                          "run, for [[templates|Profiles → Templates]]. Sends nothing about your library and stages "
                          "nothing.",
-    "backup": "Doesn't change your arrs: saves a copy of each library's formats, profiles and naming each week, in "
+    "backup": "Doesn't change Radarr and Sonarr: saves a copy of each library's formats, profiles and naming each week, in "
               "this app's own folder, for [[backups|Undo an apply]] to compare and restore. Apply takes its own copy "
               "first, so Undo works with this off too.",
     "hygiene-audit": "Only reads. Finds tags nothing uses ([[fix:tags|To fix → Tags nothing uses]]), how much of what "
@@ -250,8 +250,8 @@ JOB_WORDS = {
                      "series whose next season won't be grabbed ([[fix:seasons|To fix → New seasons that won't be "
                      "grabbed]]).",
     "detect-deletions": "Changes things: when a library has fewer files than at the last run (they were deleted "
-                        "outside the arr), tells that arr to refresh the title so it notices. A refresh only, at "
-                        "most 20 a run; it never deletes anything.",
+                        "outside Radarr/Sonarr), tells that app to refresh the title so it notices. A refresh only, at "
+                        "most 20 a run. It never deletes anything.",
     "mover-pause": "Changes things in your torrent clients: shortly before the Unraid mover starts, stops the seeding "
                    "torrents whose files are on the cache (the mover can't move files a running torrent holds open), "
                    "and starts exactly those again when it is done. If one stays stopped, start it from [[fix:"
@@ -261,25 +261,25 @@ JOB_WORDS = {
                 "tag. Deluge and rTorrent have none. [[g:tag|Guide ↗]]",
     "qbit-signals": "Only reads until you tick the box below. Ticked, it tags torrents worth a look, in the torrent clients that have tags: dead (no seeders, or the tracker says it is gone, several checks in a row), noHL "
                     "(\"unlinked\": finished a day or more ago and no copy of its files in your library, so nothing "
-                    "shares its space), and tracker error (no tracker works). It only tags; nothing is stopped or "
+                    "shares its space), and tracker error (no tracker works). It only tags. Nothing is stopped or "
                     "removed. [[g:signals|Guide ↗]]",
-    "qbit-category": "Only reads until you tick the box below. Ticked, it moves finished torrents that no arr still has "
+    "qbit-category": "Only reads until you tick the box below. Ticked, it moves finished torrents that no app still has "
                      "in its queue into the category your rules name (for example radarr to radarr-seeding), so they "
-                     "keep seeding outside the arr's category. It skips torrents whose files another torrent shares. "
+                     "keep seeding outside Radarr/Sonarr's category. It skips torrents whose files another torrent shares. "
                      "Not for Transmission, which has no categories. [[g:category|Guide ↗]]",
     "space-pause": "Changes things in your torrent clients: while free disk space is below your floor, stops the "
                    "torrents that are downloading, and starts exactly those again when space is back. It never "
                    "touches Usenet downloads. If one stays stopped, start it from [[fix:torrents|To fix → Torrent "
                    "clients: torrents to tidy]]. [[g:space|Guide ↗]]",
-    "arr-settings": "Only reads. Keeps a copy of each arr's download clients, indexers, import lists, connections, "
+    "arr-settings": "Only reads. Keeps a copy of each app's download clients, indexers, import lists, connections, "
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
-                    "under [[fix:settings|To fix → Arr settings changed]].",
+                    "under [[fix:settings|To fix → Settings changed in Radarr/Sonarr]].",
     "lidarr-report": "Only reads. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
                      "profile, for [[lidarr|Profiles → Lidarr]]. Lidarr is never changed.",
     "load-report": "Only reads. Counts how often each library checks its indexers for new releases (RSS) and what it "
-                   "grabbed in 30 days, and names the idle ones, where you can turn RSS off in the arr. Shown on "
+                   "grabbed in 30 days, and names the idle ones, where you can turn RSS off in Radarr/Sonarr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
-    "blocklist-report": "Only reads. Counts each library's blocklist by reason (queue cleaning's own, or the arr's), "
+    "blocklist-report": "Only reads. Counts each library's blocklist by reason (queue cleaning's own, or Radarr/Sonarr's), "
                         "flags entries from indexers you no longer have and good releases blocked only for stalling; "
                         "unblocking is yours to do. Shown on [[blrep|Queue → Blocklist, by reason]].",
     "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
@@ -579,7 +579,7 @@ def render_settings_changes(rep):
                         + f"<details class=errd><summary>The exact change</summary><code>{_e(pw.exact[:400])}</code>"
                         f"</details></td><td class=mut>{when_text(c.get('at'))}</td></tr>")
     head = (f"<section id=arr-settings><h2>Settings changed</h2><p class=mut>Snapshot {when_text(rep.get('at'))}. "
-            "Changes in each arr's download clients, indexers, lists, connections, folders and host settings over the "
+            "Changes in each app's download clients, indexers, lists, connections, folders and host settings over the "
             f"last {_e(plural(_int(rep.get('recent_days')) or 7, 'day'))}; passwords and keys show only as (set).</p>")
     if not rows:
         return head + "<p class=ok>Nothing changed.</p></section>"
@@ -776,7 +776,7 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
     more = f"<p class=mut>The first {len(hits)} of {total}: type more of the name.</p>" if total > len(hits) else ""
     return (f"<section><h2>Titles <span class=mut>({total})</span></h2><table><tr><th>title</th><th>library</th>"
             "<th class=num>files (audit)</th><th class=num>size</th><th>codec</th></tr>" + "".join(rows) + "</table>" + more +
-            "<p class=mut>From the last audit's file list (no arr was asked). Open a title for its files, episodes "
+            "<p class=mut>From the last audit's file list (no app was asked). Open a title for its files, episodes "
             "and buttons.</p></section>")
 
 
@@ -960,7 +960,7 @@ def render_seasons(res, back, libs=None, snoozed=()):
         out.append(f"<p class=mut>The first {arrtool.TITLE_EPISODES_MAX} episodes.</p>")
     if _int(res.get("files_total")) > len(files):
         out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
-    out.append("<p class=mut>Search asks the arr for that one episode now; Interactive Search lists its releases to "
+    out.append("<p class=mut>Search asks Radarr/Sonarr for that one episode now; Interactive Search lists its releases to "
                "pick from (a minute or two). A season's Interactive Search lists season packs.</p></section>")
     return "".join(out)
 
@@ -1049,7 +1049,7 @@ def render_lidarr_page(rep, job=None):
     body = render_lidarr_report(rep, job)
     if not body:
         body = ("<section class=empty><h2>No Lidarr</h2><p>Lidarr is read when the config lists one: its quality "
-                "profiles, size limits and Wanted totals show here. This tool never writes to Lidarr.</p></section>")
+                "profiles, size limits and Wanted totals show here. This tool never changes Lidarr.</p></section>")
     return page("Lidarr", body, current="/profiles/lidarr")
 
 
@@ -1066,7 +1066,7 @@ def render_lidarr_report(rep, job=None):
                    "Settings → Schedule</a>.") + "</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
-    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never writes to Lidarr.</p>"]
+    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never changes Lidarr.</p>"]
     nr = _strs(rep.get("not_read"))
     if nr:
         out.append(f"<p class=warn>Not reachable: {_e(', '.join(nr)[:300])}</p>")
@@ -1152,8 +1152,8 @@ def render_load_report(rep, job=None):
         # 1.0.10 (36): the libraries as chips, then what to do and what it leaves working, a line each
         out.append(f"<p class=warn><b>{plural(len(idle), 'library', 'libraries')} grabbed nothing in 30 days</b> but "
                    f"{'checks' if len(idle) == 1 else 'check'} RSS all day:</p>{sc_chips(idle, cap=40)}"
-                   "<p class=mut>To spare your indexers, turn RSS off for that library in the arr: Settings → Indexers "
-                   "→ RSS Sync Interval 0.</p><p class=mut>Searches (yours and the upgrade search) still work; new "
+                   "<p class=mut>To spare your indexers, turn RSS off for that library in Radarr/Sonarr: Settings → Indexers "
+                   "→ RSS Sync Interval 0.</p><p class=mut>Searches (yours and the upgrade search) still work. New "
                    "releases are then found only by a search.</p>")
     else:
         out.append("<p class=mut>No library is idle: each one grabbed something in the last 30 days, or has RSS "
@@ -1166,7 +1166,7 @@ def render_load_report(rep, job=None):
         iv = _num_or_none(v.get("rss_interval"))
         every = "off" if iv == 0 else f"every {_e(int(iv))} min" if iv else "?"
         g = _num_or_none(v.get("grabs_30d"))
-        todo = ("<span class=warn>Idle: turn RSS off in the arr</span>" if v.get("idle") else
+        todo = ("<span class=warn>Idle: turn RSS off in Radarr/Sonarr</span>" if v.get("idle") else
                 "<span class=mut>RSS is off</span>" if iv == 0 else "<span class=mut>nothing to do</span>")
         out.append(f"<tr><td>{_e(n)}</td><td class=num>{_int(v.get('monitored')):,}</td><td>{every}</td>"
                    f"<td class=num>{_int(v.get('rss_indexers'))}</td><td class=num>"
@@ -1196,7 +1196,7 @@ def render_blocklist_report(rep, job=None):
             "releases blocked only because their download stalled.", job, "/queue#q-blrep"), open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
         if isinstance(rep.get("instances"), dict) else {}
-    out = [f"<p class=mut>Read {when_text(rep.get('at'))}. Unblocking is your call: in the arr (Activity → "
+    out = [f"<p class=mut>Read {when_text(rep.get('at'))}. Unblocking is your call: in Radarr/Sonarr (Activity → "
            "Blocklist), or <b>Unblock…</b> on a good release above. This list changes nothing.</p>"]
     if not inst:
         out.append("<p class=mut>No library's blocklist could be read on that run. Check <a href='/apps'>Apps</a>, "
@@ -1210,12 +1210,12 @@ def render_blocklist_report(rep, job=None):
                for x in v.get("by_reason") or [] if isinstance(x, list))
     if not mine:
         out.append("<p class=mut>None of these were blocked by queue cleaning (it has no removals on record), so "
-                   "each reason is the arr's own message.</p>")
+                   "each reason is Radarr/Sonarr's own message.</p>")
     stalls = sum(len(v.get("stalled_good_tier") or []) for v in inst.values() if isinstance(v.get("stalled_good_tier"), list))
     if stalls:
         out.append(f"<p class=warn><b class=ln>{plural(stalls, 'good release')} {'is' if stalls == 1 else 'are'} "
                    "blocked only because the download stalled.</b><span class=ln>A stall is often the tracker or the "
-                   "client, not the release.</span><span class=ln>Unblock it in the arr, or with <b>Unblock…</b> under "
+                   "client, not the release.</span><span class=ln>Unblock it in Radarr/Sonarr, or with <b>Unblock…</b> under "
                    "<a href='#q-blocklisted'>Good releases blocklisted for stalling</a>, if you want it tried again."
                    "</span></p>")
     # A16: one table for every library (library, why, from indexers you removed, by indexer), the "a removed indexer
@@ -1241,7 +1241,7 @@ def render_blocklist_report(rep, job=None):
                    + "</td></tr>")
     if gone_n:
         out.append(f"<p class=warn><b>{plural(gone_n, 'entry', 'entries')} came from indexers you removed.</b> They "
-                   "still block those releases from every indexer: clear them in the arr (Activity → Blocklist) if "
+                   "still block those releases from every indexer: clear them in Radarr/Sonarr (Activity → Blocklist) if "
                    "you want them back.</p>")
     out.append(fold_rows(("blrep",), "<tr><th>library</th><th>why it was blocked</th><th>from indexers you removed"
                                      "</th><th>by indexer</th></tr>", trs))
@@ -1287,7 +1287,7 @@ def render_removal_regret(rep, job=None):
         out.append(f"<p class=warn><b class=ln>{plural(len(rows), 'removal')} of {n_rem:,} scored higher than what "
                    f"came in later.</b><span class=ln>Most were removed as {_e(cats[0].replace('_', ' '))}.</span>"
                    f"<span class=ln>If one reason keeps coming up, loosen that rule on <a href='{_e(rules)}'>Settings → "
-                   "Rules → Queue cleaning rules</a>; to get a better copy now, search the title again in the arr."
+                   "Rules → Queue cleaning rules</a>; to get a better copy now, search the title again in Radarr/Sonarr."
                    "</span></p>")
         trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(str(x.get('release') or '')[:160])}"
                f"</div></td><td>{_e(x['instance'])}</td><td>{_e(str(x.get('category') or '?').replace('_', ' '))}</td>"
@@ -1322,11 +1322,11 @@ def render_backup_check(rep, job=None):
         off = bool(job) and not job.get("enabled")
         btn = ((run_now_cell("backup-check", job, "/backups") if job.get("enabled") else
                 turn_on_form("backup-check", "/backups")) if job else "")
-        return (head + "<p class=mut>No backup check yet. The Arr backup check opens each arr's newest backup zip and "
+        return (head + "<p class=mut>No backup check yet. The Arr backup check opens each app's newest backup zip and "
                 "checks its database with sqlite's integrity check, on a copy."
                 + (f" Turn it on under <a class=nw href='{schedule_href('backup-check')}'>Settings → Schedule</a>." if off
                    else "") + "</p>" + btn + "</section>")
-    out = [head, f"<p class=mut>checked {when_text(rep.get('at'))}. Each arr's newest zip in its Backups folder; the "
+    out = [head, f"<p class=mut>checked {when_text(rep.get('at'))}. Each app's newest zip in its Backups folder; the "
                  "database inside is copied out and checked Read only (config.xml in it is never opened).</p>"]
     if rep.get("note"):
         # the job's own words, and where the connection is set when that is what it needs
@@ -1352,18 +1352,18 @@ def render_backup_check(rep, job=None):
                     when_text(r.get("made"), zone=True) if dt else
                     _e(str(r.get("made") or "-")[:16].replace("T", " ")) + (f"<div class=mut>{_e(days)}</div>"
                                                                              if days else ""))
-            stale = (f"<div class=warn>The newest backup is {plural(int(age), 'day')} old: check the arr's backup "
+            stale = (f"<div class=warn>The newest backup is {plural(int(age), 'day')} old: check Radarr/Sonarr's backup "
                      "schedule (System → Backup there), or make one now.</div>" if old else "")
             out.append(f"<tr><td>{_e(n)}</td><td>{_e(r.get('backup') or '-')}<div class=mut>"
                        f"{_e(backup_size_text(r.get('size')) if r.get('size') else '')}</div></td>"
                        f"<td class={'warn' if old else ''}>{made}"
                        f"</td><td class={'warn' if ok and old else 'ok' if ok else 'bad'}>"
                        f"{'reads back fine' if ok else _e(res or 'problem')}{stale}"
-                       + ("" if ok else "<div class=mut>Make a new backup in the arr (System → Backup), then Check "
+                       + ("" if ok else "<div class=mut>Make a new backup in Radarr/Sonarr (System → Backup), then Check "
                           "again.</div>") + "</td></tr>")
         out.append("</table>")
     elif not rep.get("note"):
-        out.append("<p class=mut>No arr backup folder found under the appdata mount.</p>")
+        out.append("<p class=mut>No app backup folder found under the appdata mount.</p>")
     if job:
         out.append(f"<div>{run_now_cell('backup-check', job, '/backups', 'Check again')}</div>")
     out.append("</section>")
@@ -1444,7 +1444,7 @@ def wanted_acts(app, lib, r, back, libs, future=False):
     calendar row that hasn't come out yet (nothing to find before it airs)"""
     if future:
         return WANTED_NOT_OUT
-    where = f"<span class=mut>search it in {_e(APP_NAMES.get(app, 'the arr'))}</span>"
+    where = f"<span class=mut>search it in {_e(APP_NAMES.get(app, 'Radarr/Sonarr'))}</span>"
     if lib not in (libs or {}) or _int(r.get("item")) <= 0:
         return where
     base = {"instance": lib, "item": str(_int(r["item"])), "title": str(r.get("title") or "")[:200]}
@@ -1630,7 +1630,7 @@ def _wanted_list_html(items, back, libs, show_lib=False, date_head="air date", f
     if later:
         later = sorted(later, key=lambda x: (_cal_day(x[2]) or "9999", str(x[2].get("title") or "").lower()))
         out.append(f"<details class=hfold id=not-out><summary>Not out yet ({len(later)})</summary>"
-                   "<p class=mut>Monitored, but not released yet: the arr grabs each one once it comes out, so there "
+                   "<p class=mut>Monitored, but not released yet: Radarr/Sonarr grabs each one once it comes out, so there "
                    "is nothing to search for now.</p>"
                    + _wanted_rows_html(later, back, libs, show_lib, date_head, first_head, future=True) + "</details>")
     return "".join(out)
@@ -1828,7 +1828,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     out.append(f"<section id={tab}><h2>{WANTED_ALL_TABS[tab]}, every library <span class=mut>"
                f"({shown_n}{', without ' + _e(', '.join(failed)) if failed else ''})"
                f"</span></h2><p class=mut>{_help_h(what)}<br>Shows the first "
-               f"{arrtool.WANTED_PAGE} of each library; open a library for the rest of its list.</p>"
+               f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p>"
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
@@ -1914,7 +1914,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh) if fresh else "")
     if not lib:
         out.append("<section class=empty><h2>Pick a library above</h2><p>Each tab reads that library's Wanted lists "
-                   f"and calendar from the arr (a few seconds; reused for {WANTED_TTL // 60} minutes).</p></section>")
+                   f"and calendar from Radarr/Sonarr (a few seconds; reused for {WANTED_TTL // 60} minutes).</p></section>")
         out.append(_wanted_unlisted_note(unlisted))
         return page("Wanted", "".join(out), current="/wanted")
     if not isinstance(d, dict):
@@ -2398,7 +2398,7 @@ TEMPLATE_NOTE = help_list(
           "Then plan, read and Apply on <a href='/changes'>Changes</a>, as with any profile setting."),
      Html("<b>Scores stay yours</b>: this tool's own formats and score thresholds keep deciding which release wins, "
           "so a template's format scores are listed, never staged."),
-     "Nothing here writes to an arr.",
+     "Nothing here changes an app.",
      "The profile templates job downloads TRaSH's and Dictionarry's lists from GitHub each time it runs. It only "
      "downloads: nothing about your library is sent."],
     lead="Each template becomes the allowed qualities (highest first), Upgrade Until, upgrades on or off and, on "
@@ -2482,8 +2482,8 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                        f"<td>{stage}</td></tr>")
         out.append("</table></details></section>")
     out.append("<p class=mut>The library and profile lists come from the Apps check's last read of your profiles "
-               "(<a href='/profiles'>Profiles</a>). A quality name your arr doesn't have stops the plan on Changes, "
-               "before anything is written.</p>")
+               "(<a href='/profiles'>Profiles</a>). A quality name Radarr/Sonarr doesn't have stops the plan on Changes, "
+               "before anything is changed.</p>")
     return page("Templates", templates_tabs("") + "".join(out), current="/templates")
 
 
@@ -2562,7 +2562,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
     out = [templates_tabs("formats"), flash_html(note, err),
            "<p class=pans><b>Optional extras: most owners need none of these.</b> Add one only for something the ladder "
            "doesn't cover, for example to prefer Atmos audio or one streaming service. Stage it for a library, then "
-           "plan and Apply on <a href='/changes'>Changes</a>; nothing here writes to an arr.</p>", help_list(
+           "plan and Apply on <a href='/changes'>Changes</a>; nothing here changes an app.</p>", help_list(
         ["Stage the group stages a group's required and default formats at score 0; then give each the score you "
          "want in its row."],
         more=[Html("<b>Score</b>: 0 marks matching releases without changing which one wins. A positive score is a "
@@ -2677,7 +2677,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
             "tf-dotnet", _e(f"{plural(len(dotnet), 'format')} can't be checked safely here, so they aren't offered"),
             "<p class=mut>Their regex uses a look-behind of varying length, which only .NET (Radarr and Sonarr) "
             "understands. This tool checks every regex before it stages one, so these aren't offered here; add them "
-            "in the arr yourself if you want them.</p><ul>" + "".join(f"<li>{_e(n)}</li>" for n in dotnet.values())
+            "in Radarr/Sonarr yourself if you want them.</p><ul>" + "".join(f"<li>{_e(n)}</li>" for n in dotnet.values())
             + "</ul>", open_=False))
     return page("Templates", "".join(out), current="/templates", intro="Template formats")
 
@@ -2738,7 +2738,7 @@ def render_trash_sizes(cat, libs, have=None, note="", err="", insts=None):
         ["Stage puts every quality of the preset into the library's quality_sizes (min, preferred and max in MB "
          "per minute); a quality the library doesn't have is left out and named.",
          Html("Then plan, read and Apply on <a href='/changes'>Changes</a>; a quality's size you set yourself on "
-              "<a href='/profiles'>Profiles</a> is replaced. Nothing here writes to an arr."),
+              "<a href='/profiles'>Profiles</a> is replaced. Nothing here changes an app."),
          "A Managed library already gets a size floor from this tool (the smallest a good compact x265 encode "
          "is), so it needs no preset: most presets would refuse those encodes."],
         lead=Html("TRaSH Guides' quality-size presets. " + trash_source_line(cat))))
@@ -2974,7 +2974,7 @@ AFTER_APPLY_JOBS = ("drift", "audit")
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")
 _NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"
-_ASKS_THE_ARR = "it asks the arr to search, grab or refresh; what arrives shows on the Queue and in the next reports"
+_ASKS_THE_ARR = "it asks Radarr/Sonarr to search, grab or refresh; what arrives shows on the Queue and in the next reports"
 _QUEUE_MARKS = "the Queue page marks the row at once; queue cleaning, which lists the queue, is a writer and never re-run"
 # a page button (an /act "do", or a slow button's kind run by act_start): the checks to run again after it worked
 RECHECK_ACTS = {
@@ -2988,8 +2988,8 @@ RECHECK_ACTS = {
     "subs": ((), "it asks Bazarr to search; the subtitle check reads what arrives at its next run"),
     "sab-resume": ((), "the Queue page reads the download client when it opens"),
     "nzbget-resume": ((), "the Queue page reads the download client when it opens"),
-    "monitor": ((), "the title's own page reads it from the arr when it opens"),
-    "unmonitor": ((), "the title's own page reads it from the arr when it opens"),
+    "monitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
+    "unmonitor": ((), "the title's own page reads it from Radarr/Sonarr when it opens"),
     "delete-file": (("audit",), ""), "unblock": ((), _ASKS_THE_ARR), "rename": (("audit",), ""),
     "plex-refresh": (("plex-check",), ""), "plex-fix-date": (("plex-check",), ""),
     "ms-fix-date": (("media-check",), ""), "ms-refresh": (("media-check",), ""),
@@ -3053,7 +3053,7 @@ RECHECK_SECTIONS = {
     "quarantine_on": ((), _SAVE_ONLY), "writer_switch": ((), _SAVE_ONLY), "ro_exceptions": ((), _SAVE_ONLY),
     "stop_checking": (("fleet",), ""), "stop_checking_undo": (("fleet",), ""),
 }
-_STAGES_ONLY = "it stages, plans or takes out a change on Changes: no arr changes until Apply"
+_STAGES_ONLY = "it stages, plans or takes out a change on Changes: no app changes until Apply"
 _HIDES = "it hides a row; nothing changed in an app"
 # every page POST: "act" (its button's row in RECHECK_ACTS), "section" (its form's row in RECHECK_SECTIONS, and the
 # config check), the jobs, or () with the reason
@@ -3371,7 +3371,7 @@ def after_update_html(au, back="/"):
         return ""
     out = [f"<h3>Updated to {_e(au.get('version'))}</h3>"]
     if au.get("plan"):
-        out.append("<p>Run plan and Apply so the new formats reach your arrs. "
+        out.append("<p>Run plan and Apply so the new formats reach Radarr and Sonarr. "
                    "<a class=nw href='/changes'>Changes to apply →</a></p>")
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]

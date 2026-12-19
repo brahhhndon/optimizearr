@@ -657,8 +657,8 @@ def hog_why_words(w):
     w = str(w or "")
     fixed = {"Read only library": ("is a Read only library", "are Read only"),
              "not in this tool's config": ("is not in this tool's config", "are not in this tool's config"),
-             "the audit has no arr id for it": ("has files the storage report has no arr id for",
-                                                "have files the storage report has no arr id for"),
+             "the audit has no app id for it": ("has files the storage report has no app id for",
+                                                "have files the storage report has no app id for"),
              "already replaced": ("had its files replaced since the storage report",
                                   "had their files replaced since the storage report")}
     if w in fixed:
@@ -690,7 +690,7 @@ def hog_no_action(r, libs, ov, replaced=None):
     if (libs.get(n) or {}).get("mode") == "protect":
         return "Read only library"
     if _int(r.get("item")) <= 0:
-        return "the audit has no arr id for it"
+        return "the audit has no app id for it"
     adv = variant_unavailable(n, "Efficient", libs, ov)
     if adv:
         return adv[3]
@@ -953,7 +953,7 @@ def _storage_copies(d, q):
                 "A 4K library next to an HD one (1080p or less) is usually on purpose: those pairs are hidden until "
                 "you show them, and the headline counts only titles kept twice at the same resolution (a title in "
                 "three libraries with two HD copies counts, for its HD copies).",
-                Html("<b>Delete this copy…</b> asks first: the arr deletes the one file (into its Recycle Bin if "
+                Html("<b>Delete this copy…</b> asks first: Radarr/Sonarr deletes the one file (into its Recycle Bin if "
                      "it has one) and unmonitors the title in that library, so it isn't downloaded again.")]) +
            "</details>"]
     if not groups:
@@ -1058,7 +1058,7 @@ QUARANTINE_CATCHES = ("It catches only files this tool's own buttons take out of
                       "files are under one of the media folders, on the same disk (its confirm says whether they go "
                       "to the quarantine or the client deletes them). It does "
                       "not catch deletes made through Radarr or Sonarr (Delete this copy…, Replace file…, Leaving "
-                      "Soon, or a delete in the arr itself: those go to the arr's Recycle Bin, if it has one) or queue "
+                      "Soon, or a delete in Radarr/Sonarr itself: those go to Radarr/Sonarr's Recycle Bin, if it has one) or queue "
                       "cleaning's removals (the download client deletes those).")
 
 
@@ -1225,7 +1225,7 @@ def _storage_integrity(d, q):
         if "ffprobe" in sk.lower():
             why = "this image has no ffprobe, so the scan can't look inside files"
         elif no_map:
-            why = "it didn't know where the arrs' folders are on this machine"
+            why = "it didn't know where Radarr and Sonarr's folders are on this machine"
         else:
             why = ""
         # no folder map: the fix is the Folders field (where the arrs' folders are mounted here); once it is filled
@@ -1235,7 +1235,7 @@ def _storage_integrity(d, q):
                    f"<a href='{schedule_href('integrity-scan')}'>When it runs</a>")
             cls = "mut"
         elif no_map:
-            nxt = (" Set where the arrs' folders are mounted here: Folders on <a href='/settings?tab=general#folders'>"
+            nxt = (" Set where Radarr and Sonarr's folders are mounted here: Folders on <a href='/settings?tab=general#folders'>"
                    "Settings → General</a>.")
             cls = "warn"
         else:
@@ -1304,7 +1304,7 @@ SWEEP_LANE_WHAT = {
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",
-    "badfile": "files the import check found broken, where the arr would take another copy; one that comes back "
+    "badfile": "files the import check found broken, where Radarr/Sonarr would take another copy; one that comes back "
                "the same, or after 2 empty searches, rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
 SWEEP_LANE_OFF = "off until you set a daily limit"
@@ -1810,7 +1810,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                           "the same list on To fix has them all.</p>" for n_, more_ in over)
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
                 "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
-                "new name. A single lower-scoring copy is often a release the arr grabbed on its own (an RSS grab) or "
+                "new name. A single lower-scoring copy is often a release Radarr/Sonarr grabbed on its own (an RSS grab) or "
                 "one you picked. Each card's Explain puts its releases side by side.</p></details>")
         # To fix's number for the same titles beside the list's (one source: Service.fix_area_tally), and where the
         # others went (a newer import since, hidden, resting), so 18 here and 17 there never stand unexplained (A8)
@@ -1842,7 +1842,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         gain = _int(r.get("score_gain"))
         sec.append("<div class='strip ustats'>"
                    + stat(r.get("imports"), "import" if _int(r.get("imports")) == 1 else "imports",
-                          tip="every file the arr imported in these days")
+                          tip="every file Radarr/Sonarr imported in these days")
                    + stat(c.get("up"), "better", "ok", "replaced by a better-scoring copy")
                    + stat(c.get("down"), "worse", "bad", f"replaced by a lower-scoring copy: see {UPGRADE_LOOP_HEAD}")
                    + stat(c.get("same"), "same score", tip="re-imported at the same score: a repack or proper")
@@ -1935,7 +1935,7 @@ def upgrades_legend_html(yields=(), lane_tip=False, moves=False):
     yd = next(iter(yields)) if len(set(yields)) == 1 else 0
     within = f"within {count_words(yd, 'day')}" if yd > 0 else "within a few days"
     out = ["<p class='mut ukey'>Better / worse: the new file scores higher / lower than the one it replaced. Same "
-           "score: a repack or proper. First copy: the title had no file before. Scores here are the arr's at import; "
+           "score: a repack or proper. First copy: the title had no file before. Scores here are Radarr/Sonarr's at import; "
            "a title page's Files show the score now.</p>"]
     if yields:
         out.append(f"<p class='mut ukey'>Upgrades imported: an import counts for the upgrade search when it arrived "

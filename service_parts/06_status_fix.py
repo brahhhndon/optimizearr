@@ -431,7 +431,7 @@ def problem_words(key, msg):
             and ew.kind == "said":
         ew = ew._replace(fix=NOT_APPLIED_FIX)
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
-        ew = ew._replace(fix="Usually a format or score was edited in the arr: <a href='/system/tasks#job-drift'>"
+        ew = ew._replace(fix="Usually a format or score was edited in Radarr/Sonarr: <a href='/system/tasks#job-drift'>"
                              "Check for edits</a>, then <a href='/changes#plan'>Run plan and Apply</a> puts it back.")
     return ew
 
@@ -945,7 +945,7 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     # review 2 (13): Select all in this section is on a line of its own at the bar's bottom left, in every section
     # (never after a sentence or beside another button)
     note = ("<span class=mut><span class=tkoff>Tick rows first. </span>"
-            + ("Staging changes nothing in the arrs until you Apply on Changes. " if vs and stage_note else "")
+            + ("Staging changes nothing in Radarr and Sonarr until you Apply on Changes. " if vs and stage_note else "")
             + "</span>"
             + bulk_caps_line(([("to hide", BULK_HIDE_MAX)] if hide else []) + ([("to stage", BULK_MAX)] if vs else [])
                              + list(caps or ())) + f"<span class=bsall>{sel}</span>")
@@ -955,8 +955,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 def stage_button(v, formaction=None):
     """a bulk bar's Stage selected: Keep this copy / Efficient, its cap in its tip"""
     fa = f" formaction='{formaction}'" if formaction else ""
-    return (f"<button{fa} name=variant value='{v}' title='At most {BULK_MAX} titles a press; nothing changes in the "
-            f"arrs until you plan and Apply on Changes'>Stage selected: {VARIANT_WORDS.get(v, v)}</button> ")
+    return (f"<button{fa} name=variant value='{v}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr or Sonarr "
+            f"until you plan and Apply on Changes'>Stage selected: {VARIANT_WORDS.get(v, v)}</button> ")
 
 
 def bulk_caps_line(caps):
@@ -1027,7 +1027,7 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
 
 def bulk_hint_words():
     # no cap here: the bar's caps line says it (Per press, at most: 50 to stage)
-    return "Tick titles to stage them together. Nothing changes in the arrs until you plan and Apply on Changes."
+    return "Tick titles to stage them together. Nothing changes in Radarr and Sonarr until you plan and Apply on Changes."
 
 
 def rule_stage_forms(items, ov, back):
@@ -1332,7 +1332,7 @@ FIX_GO = {"/": "See it on Status", "/queue": "See it on Queue", "/changes": "Pla
           "/settings": "Open its settings"}
 # a Usenet row's title in words (the report's kinds are ids)
 USENET_KIND_WORDS = {"paused": "Paused", "failed": "Failed download", "not_imported": "Not imported",
-                     "arr_stuck": "Stuck in the arr's queue", "setting": "Setting to change"}
+                     "arr_stuck": "Stuck in Radarr/Sonarr's queue", "setting": "Setting to change"}
 # an arr's own page for an area; never its home page "/" (it says nothing about the row: the title link does)
 FIX_ARR_PATH = {"queue": "/activity/queue", "health": "/system/status", "loops": "/activity/history",
                 "search": "/wanted/missing"}
@@ -1374,7 +1374,7 @@ ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "r
               "target", "value", "understood", "profile", "monitored", "client", "seeds")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
-DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this arr the file is gone for good"
+DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
 # the danger confirms of the qBittorrent and quarantine buttons
 # Remove with files: the tick names the one outcome that applies (the quarantine is on, or the files are deleted)
 REMOVE_FILES_DELETED = "I understand these torrents are removed and their files are deleted for good"
@@ -1408,10 +1408,10 @@ def delete_file_blocklist_box(preview):
 def add_title_check(p):
     """Add to Radarr/Sonarr…: refused before the confirm page when there is nothing to pick"""
     if not [m for m in p.get("matches") or [] if isinstance(m, dict) and not m.get("in_library")]:
-        raise ValueError(f"the arr's lookup found nothing new for \"{str(p.get('term') or '')[:100]}\": "
-                         "add it in the arr (Add New), where you can search by another name")
+        raise ValueError(f"Radarr/Sonarr's lookup found nothing new for \"{str(p.get('term') or '')[:100]}\": "
+                         "add it in Radarr/Sonarr (Add New), where you can search by another name")
     if not p.get("profiles"):
-        raise ValueError("the arr has no quality profile to pick")
+        raise ValueError("Radarr/Sonarr has no quality profile to pick")
 
 
 def add_title_confirm_text(f, p):
@@ -1470,11 +1470,11 @@ def replace_corrupt_confirm_text(f, p):
     rb = str(p.get("recycle") or "")
     days = _int(p.get("recycle_days"))
     if rb:
-        gone = ("<div class='banner bad' role=alert><b>The file is deleted</b> into the arr's Recycle Bin (<code>"
-                f"{_e(rb)}</code>" + (f"; the arr empties it after {days} days" if days else "") + ").</div>")
-        undo = "move it back from the Recycle Bin, then Refresh the title in the arr; the search can't be taken back."
+        gone = ("<div class='banner bad' role=alert><b>The file is deleted</b> into Radarr/Sonarr's Recycle Bin (<code>"
+                f"{_e(rb)}</code>" + (f"; Radarr/Sonarr empties it after {days} days" if days else "") + ").</div>")
+        undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr; the search can't be taken back."
     else:
-        gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> This arr has no Recycle Bin "
+        gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
                 "(Settings → Media Management).</div>")
         undo = "none: with no Recycle Bin the file can't be brought back, and the search can't be taken back."
     season = p.get("season")
@@ -1485,10 +1485,10 @@ def replace_corrupt_confirm_text(f, p):
         f"<h2>Replace the corrupt file of {what}?</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(p.get('file') or '')}</code>"
         f" <span class=mut>({_e(size_text(p.get('size')))})</span></p>"
         "<p>The file check couldn't play this file through, so it is probably damaged.</p>" + gone
-        + "<p>One file at a time. The file, the scan's finding and the arr's record are checked again right before "
-          "the delete, and both steps are written to the Activity log.</p>"
+        + "<p>One file at a time. The file, the scan's finding and Radarr/Sonarr's record are checked again right before "
+          "the delete, and both steps are recorded in the Activity log.</p>"
         + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""),
-        does=f"The arr deletes this file, then {then}.",
+        does=f"Radarr/Sonarr deletes this file, then {then}.",
         keeps="The title and its other files.",
         undo=undo,
         detail=f"Found: {_e(kind or 'failing to decode')}" + (f": <code>{_e(p.get('error'))}</code>"
@@ -1513,8 +1513,8 @@ def force_import_confirm_text(f, p):
     return confirm_text(
         (f"<h2>Force import {_e(title)} into {lib}?</h2>" if title else
          f"<h2>Force import this download into {lib}?</h2>")
-        + "<p>This download finished, but the arr wouldn't bring it into the library, because it thought the file "
-        "was a sample or wasn't sure of the title. This tells the arr to import it anyway"
+        + "<p>This download finished, but Radarr/Sonarr wouldn't bring it into the library, because it thought the file "
+        "was a sample or wasn't sure of the title. This tells Radarr/Sonarr to import it anyway"
         + (f", as <b>{_e(target)}</b>" if target else "") + (" and the episodes below" if eps else "") + ":</p>"
         "<table><tr><th>File</th><th>Quality</th><th>Size</th>" + ("<th>Episodes</th>" if eps else "")
         + f"<th>Blocked as</th></tr>{rows}</table>"
@@ -1523,13 +1523,13 @@ def force_import_confirm_text(f, p):
         keeps="The download itself, in the download client; a torrent keeps seeding.",
         undo=import_undo_words(f.get("instance")),
         detail="Copy mode: the download itself is never moved or deleted. A Usenet download is refused unless its "
-               "download client has Remove Completed off in the arr. The last column is the reason the arr gave "
+               "download client has Remove Completed off in Radarr/Sonarr. The last column is the reason Radarr/Sonarr gave "
                "for blocking it (Sample, MatchedToMovieById).")
 
 
 def import_undo_words(instance):
     """Import… and Force import…: one Undo sentence for the same undo (HTML)"""
-    return f"none from this page. To undo, delete the file in {_e(instance or 'the arr')}: the title → Files → Delete."
+    return f"none from this page. To undo, delete the file in {_e(instance or 'Radarr/Sonarr')}: the title → Files → Delete."
 
 
 def hours_ago_words(h):
@@ -1573,13 +1573,13 @@ def force_import_check(preview):
     fs = preview.get("files") if isinstance(preview, dict) else None
     n = len([x for x in fs if isinstance(x, dict)]) if isinstance(fs, list) else 0
     if n < 1:
-        raise ValueError("Force import: the arr lists no file to import for this download")
+        raise ValueError("Force import: Radarr/Sonarr lists no file to import for this download")
     if n > arrtool.FORCE_IMPORT_MAX:
-        raise ValueError(f"Force import: {n} files, more than {arrtool.FORCE_IMPORT_MAX} at once; import it in the "
-                         "arr (Activity → Queue → Manual Import)")
+        raise ValueError(f"Force import: {n} files, more than {arrtool.FORCE_IMPORT_MAX} at once; import it in "
+                         "Radarr/Sonarr (Activity → Queue → Manual Import)")
 
 
-CLIENT_UNDERSTOOD["force-import"] = ("I understand the arr imports these files as they are, and nothing on this page "
+CLIENT_UNDERSTOOD["force-import"] = ("I understand Radarr/Sonarr imports these files as they are, and nothing on this page "
                                      "undoes it")
 
 
@@ -1606,16 +1606,16 @@ FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "
                      "indexer-delete": "Delete the indexer",
                      "indexer-suggested": "Set these priorities", "cutoff-score": "Set the cutoff score",
                      "proxy-host": "Point it here"}
-ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search: can take a minute or two",
+ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive Search: can take a minute or two",
             "subs": "Bazarr searches its providers for this title now",
             "sab-resume": "Starts SABnzbd's downloads again", "grab": "Sends this release to your download client",
-            "search": "The arr searches for this title now", "refresh": "The arr re-reads this title and its files",
+            "search": "Radarr/Sonarr searches for this title now", "refresh": "Radarr/Sonarr re-reads this title and its files",
             "monitor": "Asks first", "unmonitor": "Asks first", "queue-remove": "Asks first",
             "delete-file": "Asks first", "import": "Shows what would be imported, then asks",
             "replace-corrupt": "Shows what is deleted and searched for, then asks (a red confirm)",
             "force-import": "Shows each file and its title, then asks",
-            "add-title": "Shows the arr's matches for the folder's name, then asks (nothing is searched)",
-            "episode-search": "The arr searches for this one episode now",
+            "add-title": "Shows Radarr/Sonarr's matches for the folder's name, then asks (nothing is searched)",
+            "episode-search": "Radarr/Sonarr searches for this one episode now",
             "episode-releases": "Asks every indexer for this one episode: can take a minute or two",
             "queue-grab": "Skips the delay profile's wait: the download client gets it now",
             "unblock": "Shows the blocklist entry, then asks", "rename": "Shows the new file names, then asks",
@@ -1624,7 +1624,7 @@ ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search
             "ms-fix-date": "Shows the date the media server would get back, then asks",
             "ms-refresh": "Asks first, then the media server re-reads this item's metadata",
             "nzbget-resume": "Starts NZBGet's downloads again",
-            "ls-keep": "Holds it out of Leaving Soon now and stages Keep this copy on Changes (no Plex or arr change)",
+            "ls-keep": "Holds it out of Leaving Soon now and stages Keep this copy on Changes (no Plex, Radarr or Sonarr change)",
             "snooze": "The upgrade search skips it for a while (this tool's own state only)",
             "unsnooze": "Ends your skip: the upgrade search may pick it again (nothing is searched now)",
             "snooze-series": "The upgrade search skips every season of this series for a while (this tool's own "
@@ -1649,7 +1649,7 @@ ACT_HINT = {"releases": "Asks every indexer, as the arr's own Interactive Search
             "qbit-undo": "Shows what goes back, then asks",
             "qbit-mover-resume": "Shows the torrents stopped for the Unraid mover, then asks",
             "qbit-space-resume": "Shows the torrents stopped because the disk was nearly full, then asks",
-            "qbit-unlimit-seed": "Shows each torrent's limits now, then asks; Undo only where no arr could remove it",
+            "qbit-unlimit-seed": "Shows each torrent's limits now, then asks; Undo only where no app could remove it",
             "quarantine": "Shows where each file goes, then asks (a tick box); Undo moves them back",
             "quarantine-undo": "Shows what goes back, then asks",
             "quarantine-expire": "Shows each expired file and its age, then asks (a tick box); can't be undone"}
@@ -1825,7 +1825,7 @@ def render_queue_bulk_confirm(p):
                       for s in p.get("safety_stop") or []) +
             "<p>A fresh check of the queue just now flags each of them. Right before each removal it is checked "
             "again: a download that finished, moved on or is flagged for another reason by then is skipped, not "
-            "removed. Blocklisted means the arr won't grab that same release again.</p>"
+            "removed. Blocklisted means Radarr/Sonarr won't grab that same release again.</p>"
             + "".join(trs)
             + (f"<p class=warn>{p['more']} more are flagged: they are not on this list and stay for now (at most "
                f"{QUEUE_BULK_MAX} per confirm). Press the button again afterwards.</p>" if p.get("more") else ""))
@@ -1834,14 +1834,14 @@ def render_queue_bulk_confirm(p):
     return render_confirm(
         "Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}", "/queue",
         danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs,
-        does="Each download listed below leaves the arr's queue now. A torrent also leaves the download client with "
+        does="Each download listed below leaves Radarr/Sonarr's queue now. A torrent also leaves the download client with "
              "its files, unless it is still seeding or another torrent shares them; a Usenet download only leaves "
              "the queue.",
         keeps="Usenet downloads' files in the download client, and torrents on private trackers (they stay "
               "seeding).",
-        undo="none from here. A blocklisted release can be taken off the arr's blocklist (Activity → Blocklist) and "
+        undo="none from here. A blocklisted release can be taken off Radarr/Sonarr's blocklist (Activity → Blocklist) and "
              "the title searched again; deleted torrent files are gone.",
-        detail="Each removal is written to the Activity log (Queue cleaning) first.")
+        detail="Each removal is recorded in the Activity log (Queue cleaning) first.")
 
 
 def render_undo_confirm(p):
@@ -1866,20 +1866,20 @@ def render_undo_confirm(p):
         danger=True, check=UNDO_UNDERSTOOD, inputs=inputs,
         does="Each item below goes back to how it was before that run.",
         keeps="Everything that run did not touch, and anything that changed since the run.",
-        undo=(f"none by button. The undo writes its own entry in the Activity log; Set to 1080p… on "
+        undo=(f"none by button. The undo adds its own entry to the Activity log; Set to 1080p… on "
               f"<a href='/fix?area=hdr'>To fix → 4K HDR</a> sets a label again (at most {RESLABEL_MAX} files a press)."
               if RESLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
-              "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
+              "none by button. The undo adds its own entry to the Activity log; Let the upgrade search replace… "
               "on <a href='/fix?area=language'>To fix → Audio language</a> gives the files the low score again."
               if REPLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
-              "none by button. The undo writes its own entry in the Activity log; Let the upgrade search replace… "
+              "none by button. The undo adds its own entry to the Activity log; Let the upgrade search replace… "
               "on <a href='/fix?area=dubbed'>To fix → Dubbed</a> gives the files the low score again."
               if REALLOW_JOURNAL_RX.match(str(p.get("journal") or "")) else
-              "none by button. The undo writes its own entry in the Activity log and renames the files back; Fix the "
-              "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes the arr holds as Remux</a> sets them "
+              "none by button. The undo adds its own entry to the Activity log and renames the files back; Fix the "
+              "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes Radarr/Sonarr holds as Remux</a> sets them "
               "again after the next audit."
               if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
-              "none by button. The undo writes its own entry in the Activity log, and the items it puts back are kept "
+              "none by button. The undo adds its own entry to the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
         detail=f"Journal <code>{_e(p.get('journal'))}</code>")
@@ -1898,8 +1898,8 @@ def render_remuxlabel_confirm(p):
                   for x in (p.get("refused") or [])[:50])
     n = len(rows)
     head = (f"<h2>Fix the Remux label of {plural(n, 'file')}?</h2>" if n else "<h2>Nothing here can be fixed</h2>")
-    body = (head + "<p>The arr holds these files as Remux, but each is an encode. This sets each file's quality to "
-            "what it is (BluRay or WEB at its resolution), then has the arr rename those files. Right before each "
+    body = (head + "<p>Radarr/Sonarr holds these files as Remux, but each is an encode. This sets each file's quality to "
+            "what it is (BluRay or WEB at its resolution), then has Radarr/Sonarr rename those files. Right before each "
             f"change the file is read again: one that changed since is left alone. At most {REMUX_LABEL_MAX} files "
             "a press.</p>"
             + ("<table><tr><th>title and file</th><th>library</th><th>label now → after</th></tr>" + trs + "</table>"
@@ -1914,12 +1914,12 @@ def render_remuxlabel_confirm(p):
         "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
         "/fix?area=mislabeled-remux", tone="warn",
         check=one_file_words(REMUX_LABEL_UNDERSTOOD, n) if n else None, inputs=inputs,
-        does="Each file's quality in the arr changes to what the file is, and the arr renames those files (a name "
+        does="Each file's quality in Radarr/Sonarr changes to what the file is, and Radarr/Sonarr renames those files (a name "
              "that carries the label gets the new one).",
         keeps="The files' contents: nothing is moved, deleted or searched.",
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
               "lists each file still as this left it, asks, and puts the old quality back (and renames them again). "
-              "Each change is written to the Activity log first."),
+              "Each change is recorded in the Activity log first."),
         detail="<code>python3 arrtool.py repair-quality --undo JOURNAL --apply</code> (in the container: the "
                "journal is under the state folder's journals)")
 
@@ -1942,7 +1942,7 @@ def render_reslabel_confirm(p):
             # the confirm's heading is a flex row (icon, text): a non-breaking hyphen keeps "Bluray-1080p" whole
             + (f" to {_e(tos[0]).replace('-', chr(0x2011))}" if len(tos) == 1 else "") + "?</h2>" if n else
             "<h2>Nothing here can be set</h2>")
-    body = (head + "<p>The arr holds these files as 2160p, but their video is smaller, so it counts them as 4K: the "
+    body = (head + "<p>Radarr/Sonarr holds these files as 2160p, but their video is smaller, so it counts them as 4K: the "
             "profile's cutoff and upgrades treat them wrongly. This sets each label to the same source at the size "
             "the video really is. Right before each change the file is read again: one whose label or video changed "
             f"since is left alone. At most {RESLABEL_MAX} files a press.</p>"
@@ -1957,12 +1957,12 @@ def render_reslabel_confirm(p):
     return render_confirm(
         "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
         "/fix?area=hdr", tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
-        does="Each file's quality label in the arr changes, and nothing else.",
+        does="Each file's quality label in Radarr/Sonarr changes, and nothing else.",
         keeps=("The files themselves: nothing is renamed, moved, deleted or searched. So a file name that carries the "
                "label (such as “[Bluray-2160p]”) keeps the old one until the file is next renamed: the rename on "
                "<a href='/mismatches'>Mis-scored files</a> does that, and shows the new names first."),
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
-              "lists each label still as this left it, asks, and puts those back. Each change is written to the "
+              "lists each label still as this left it, asks, and puts those back. Each change is recorded in the "
               "Activity log first."),
         detail="<code>python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code> (in the container: "
                "<code>docker exec optimizearr python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code>; "
@@ -2005,7 +2005,7 @@ def replabel_next_step(x, back):
              "label": "Monitor this title…" if code == "monitor" else f"Monitor season {sn}…"}
         if code == "monitor-season":
             a["season"] = str(sn)
-        return (f"<div class=rnext>{act_form(a, back, 'small')} <span class=mut>Monitoring turns on the arr's search "
+        return (f"<div class=rnext>{act_form(a, back, 'small')} <span class=mut>Monitoring turns on Radarr/Sonarr's search "
                 f"for it too (the confirm says what changes); {REPLABEL_AGAIN}.</span></div>")
     if code == "episode":
         link = (f" <a href='{_e(title_href(lib, item))}'>Open the title</a>" if lib and item > 0 else "")
@@ -2105,20 +2105,20 @@ def render_replabel_confirm(p):
         "Let the upgrade search replace", body, REPLABEL_POST, {},
         f"Give {plural(n, 'file')} the low score" if n else None, back, tone="warn",
         check=REPLABEL_UNDERSTOOD if n else None, inputs=inputs,
-        does=(f"{'The' if one else 'Each'} file's release group label in the arr becomes the low-scoring legacy "
+        does=(f"{'The' if one else 'Each'} file's release group label in Radarr/Sonarr becomes the low-scoring legacy "
               "label (the table shows it), and nothing else now. After that the upgrade search downloads a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
-              "the arr replaces the file when it imports one. The language guards score releases named as dubs or "
+              "Radarr/Sonarr replaces the file when it imports one. The language guards score releases named as dubs or "
               "dual-audio copies down; one whose name doesn't say its languages can't be told apart, so To fix "
               f"checks {'the' if one else 'each'} new copy again. The Activity log notes "
               f"{'the' if one else 'each'} file's reason."),
         keeps=(f"{'The file itself' if one else 'The files themselves'}, for now: this press deletes, moves, renames "
                f"and searches nothing. {'It' if one else 'Each file'} stays until a better copy is imported."),
-        risk=("A file already replaced: the arr deletes the old file when it imports the new copy (into its "
+        risk=("A file already replaced: Radarr/Sonarr deletes the old file when it imports the new copy (into its "
               "Recycle Bin, if you set one), and Undo can't bring it back."),
         undo=("On <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo), <b>Undo this run…</b> "
               "lists each file that still has the low-scoring label, asks, and puts its old label back. Each change "
-              "is written to the Activity log first."),
+              "is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
                "<code>python3 arrtool.py relabel-replace --undo JOURNAL --apply</code> (in the container: "
                "<code>docker exec optimizearr python3 arrtool.py relabel-replace --undo JOURNAL --apply</code>; "
@@ -2150,7 +2150,7 @@ def render_realow_confirm(p):
         if not g:
             return ""
         if x.get("grab_blocked"):
-            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which the arr has blocklisted.</div>"
+            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which Radarr/Sonarr has blocklisted.</div>"
         return (f"<div class=warn>Came from <span class=nw>{_e(g)}</span>, still allowed: the upgrade search can grab "
                 "this same release again.</div>")
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>{grab(x)}</td>"
@@ -2177,7 +2177,7 @@ def render_realow_confirm(p):
                    "press this button again. Nothing was changed.</div>")
     grabs = [x for x in rows if x.get("grab") and not x.get("grab_blocked")]
     if grabs:
-        alerts += (f"<div class='banner warn' role=alert><b>The same release can come back.</b> The arr's history "
+        alerts += (f"<div class='banner warn' role=alert><b>The same release can come back.</b> Radarr/Sonarr's history "
                    f"shows {'this file' if one else plural(len(grabs), 'file')} came from a release that is still "
                    "allowed, and nothing here blocklists it: the upgrade search may grab that same release again. "
                    "If it does, the title shows on To fix under <a href='/fix?area=loop'>Replaced with worse, or back and forth</a>.</div>")
@@ -2212,19 +2212,19 @@ def render_realow_confirm(p):
         "Let the upgrade search replace", body, REALLOW_POST, {},
         f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
         check=realow_check(n) if go else None, inputs=inputs,
-        does=(f"{'The' if one else 'Each'} file's release group in the arr becomes the low-scoring label "
+        does=(f"{'The' if one else 'Each'} file's release group in Radarr/Sonarr becomes the low-scoring label "
               f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
-              "the arr replaces the file when it imports one; the subtitle check looks at the new copy again."),
+              "Radarr/Sonarr replaces the file when it imports one; the subtitle check looks at the new copy again."),
         keeps=(f"{'The file itself' if one else 'The files themselves'}, for now: this press deletes, moves, renames "
                f"and searches nothing. {'It keeps' if one else 'Each keeps'} its name on disk (a rename leaves it "
                "out while it has the label) and stays until a better copy is imported."),
-        risk=("A file already replaced: the arr deletes the old file when it imports the new copy (into its "
+        risk=("A file already replaced: Radarr/Sonarr deletes the old file when it imports the new copy (into its "
               "Recycle Bin, if you set one), and Undo can't bring it back. The new copy is picked by rank, not by "
               "its language or subtitles alone, so check it when it arrives."),
         undo=("On <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo), <b>Undo this run…</b> "
               "lists each file that still has the low-scoring label, asks, and puts its old release group back "
-              "exactly. Each change is written to the Activity log first."),
+              "exactly. Each change is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
                "<code>python3 arrtool.py relabel-real --undo JOURNAL --apply</code> (without --apply it lists what it "
                "would put back). The journal is <code>journals/replace-real-….jsonl</code>, named in the result. "
@@ -2255,7 +2255,7 @@ def render_relabel_confirm(p):
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",
-        undo="not from the page. Each change is written to the Activity log first, and one command puts back each "
+        undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
              "group that is still as this left it (it is in Details).",
         detail="<code>python3 arrtool.py undo-labels JOURNAL --apply</code> (in the container: <code>docker exec "
                "optimizearr python3 arrtool.py undo-labels JOURNAL --apply</code>). The journal is "
@@ -2288,7 +2288,7 @@ def delete_file_label(f):
 
 # N14: what monitoring turns on besides the flag, said on every Monitor… confirm (the title page's and the Let the
 # upgrade search replace… confirm's Monitor this title…)
-MONITOR_ALSO_WORDS = ("Monitoring also turns on the arr's own searching for it: missing episodes (or a missing film) "
+MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
                       "again. If Leaving Soon unmonitored this title, monitoring it again counts as keeping it: "
                       "Leaving Soon never deletes it after that.")
@@ -2379,7 +2379,7 @@ def import_confirm_text(f, preview):
         body += "<p class=warn>Refused:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in refused[:20]) + "</ul>"
     return confirm_text(
         head + body,
-        does="The arr copies each file into the title's folder, or links it so it takes no extra space (a hardlink).",
+        does="Radarr/Sonarr copies each file into the title's folder, or links it so it takes no extra space (a hardlink).",
         keeps="The download itself stays in the download client (a torrent keeps seeding).",
         undo=import_undo_words(f.get("instance")),
         detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
@@ -2459,7 +2459,7 @@ def rename_warn_html(files, naming_todo=None):
                             f"{_e(' and '.join(ls))}</li>")
     if lost:
         out.append(f"<div class=warn><p>{plural(len(lost), 'new name')} {'loses' if len(lost) == 1 else 'lose'} what "
-                   "the arr scores by:</p><ul>" + "".join(lost[:10]) + "</ul>"
+                   "Radarr/Sonarr scores by:</p><ul>" + "".join(lost[:10]) + "</ul>"
                    + (f"<p class=mut>And {len(lost) - 10} more.</p>" if len(lost) > 10 else "") + "</div>")
     return "".join(out)
 
@@ -2487,11 +2487,11 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"<p class=pans>The indexer reported <b>no seeders</b> for <b>{rel}</b> when you searched. A torrent with no "
             "seeders usually stalls in the download client and never finishes; the count can be out of date, so it "
             "is yours to try.</p>",
-            does=f"<b>{lib or 'The arr'}</b> sends this release to your download client, as Interactive Search in the "
-                 "arr does.",
+            does=f"<b>{lib or 'Radarr/Sonarr'}</b> sends this release to your download client, as Interactive Search in "
+                 "Radarr/Sonarr does.",
             keeps="Your current file, if there is one: it is replaced only when a download finishes and imports.",
-            undo="remove it from the arr's queue if it stalls or you change your mind (Remove… on Queue, or the "
-                 "arr's Activity → Queue).")
+            undo="remove it from Radarr/Sonarr's queue if it stalls or you change your mind (Remove… on Queue, or "
+                 "Radarr/Sonarr's Activity → Queue).")
     if do in ("monitor", "unmonitor"):
         mon = do == "monitor"
         # a series with no season named: say the whole series is meant (Why not may have looked up one season)
@@ -2500,27 +2500,27 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                  if _int(f.get("item")) > 0 and f.get("instance") else "on its title page")
         return confirm_text(
             f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}{whole}?</h2>",
-            does=(f"<b>{lib or 'The arr'}</b> starts watching for this title again: it downloads it when a release "
+            does=(f"<b>{lib or 'Radarr/Sonarr'}</b> starts watching for this title again: it downloads it when a release "
                   "shows up. It doesn't search right now (press Search for that). " + MONITOR_ALSO_WORDS
                   if mon else
-                  f"<b>{lib or 'The arr'}</b> stops searching for it and upgrading it."),
+                  f"<b>{lib or 'Radarr/Sonarr'}</b> stops searching for it and upgrading it."),
             keeps="Its files and its other settings." if mon else "Its files stay.",
-            undo=(f"Unmonitor… {here_}, or in the arr." if mon else
-                  f"Monitor… {here_}, or in the arr (the title → Monitored)."))
+            undo=(f"Unmonitor… {here_}, or in Radarr/Sonarr." if mon else
+                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."))
     if do == "queue-remove":
         rel = what if f.get("title") else _e(f.get("release") or "this download")
         proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
         bl = f.get("blocklist") == "1"
         torrent = ("The torrent and its downloaded files are removed from the download client" +
-                   (". It is blocklisted so the arr won't grab it again, and the arr searches for another release"
+                   (". It is blocklisted so Radarr/Sonarr won't grab it again, and Radarr/Sonarr searches for another release"
                     if bl else "") + ".")
-        usenet = ("This is a Usenet download: it is only dropped from the arr's queue. It is never blocklisted.")
+        usenet = ("This is a Usenet download: it is only dropped from Radarr/Sonarr's queue. It is never blocklisted.")
         does = torrent if proto == "torrent" else usenet if proto == "usenet" else (
             "If it is a torrent: " + torrent[0].lower() + torrent[1:] + " If it is a Usenet download: it is only "
-            "dropped from the arr's queue, and it is never blocklisted.")
+            "dropped from Radarr/Sonarr's queue, and it is never blocklisted.")
         keeps = ("The download client keeps the download and its files." if proto == "usenet" else
                  "A torrent whose files another torrent shares (a cross-seed) is not removed from the client: "
-                 "only the arr's queue entry goes and it keeps seeding." + (
+                 "only Radarr/Sonarr's queue entry goes and it keeps seeding." + (
                      "" if proto == "torrent" else " A Usenet download's files stay in the client."))
         kind = queue_remove_kind(f, preview)
         head = {"usenet": f"Take {rel} off the queue?",
@@ -2528,30 +2528,30 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                 "blocklist": f"Remove {rel}, delete its downloaded files and blocklist it?",
                 "unknown": (f"Remove {rel}, delete its downloaded files and blocklist it?" if bl else
                             f"Remove {rel} from the queue?")}[kind]
-        undo = {"usenet": "nothing is lost: the download client still has it. To bring it in, use the arr's Wanted → "
+        undo = {"usenet": "nothing is lost: the download client still has it. To bring it in, use Radarr/Sonarr's Wanted → "
                           "Manual Import, pointed at the client's completed folder.",
-                "torrent": "none for the deleted files. The arr can search for the title again.",
-                "blocklist": "the blocklist entry can be removed in the arr (Activity → Blocklist), or with Unblock… "
+                "torrent": "none for the deleted files. Radarr/Sonarr can search for the title again.",
+                "blocklist": "the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist), or with Unblock… "
                              f"on {QUEUE_BLOCKLIST_LINK}; the deleted files can't be brought back.",
                 "unknown": "none for files the client deletes" + (
-                    "; the blocklist entry can be removed in the arr (Activity → Blocklist)." if bl else
-                    ". The arr can search for the title again.")}[kind]
+                    "; the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist)." if bl else
+                    ". Radarr/Sonarr can search for the title again.")}[kind]
         pv = preview if isinstance(preview, dict) else {}
         unpack = ""
         if pv.get("unpacking"):
             # a healthy download still unpacking: its files aren't in the completed folder yet, so the usual undo
             # (Manual Import from there) can't work until the client finishes
-            unpack = ("<p><b>It is still unpacking.</b> After it is removed from the queue, the arr won't import it "
+            unpack = ("<p><b>It is still unpacking.</b> After it is removed from the queue, Radarr/Sonarr won't import it "
                       "by itself, even once the unpacking is done.</p>")
             undo = {"usenet": "nothing is lost: the download client keeps it and finishes unpacking it. Once it is "
-                              "done, bring it in with the arr's Wanted → Manual Import, pointed at the client's "
+                              "done, bring it in with Radarr/Sonarr's Wanted → Manual Import, pointed at the client's "
                               "completed folder.",
-                    "torrent": "none for the deleted files, including what was being unpacked. The arr can search "
+                    "torrent": "none for the deleted files, including what was being unpacked. Radarr/Sonarr can search "
                                "for the title again.",
-                    "blocklist": "the blocklist entry can be removed in the arr (Activity → Blocklist), or with "
+                    "blocklist": "the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist), or with "
                                  f"Unblock… on {QUEUE_BLOCKLIST_LINK}; the deleted files, including what was being "
                                  "unpacked, can't be brought back.",
-                    "unknown": "if the client keeps it, wait until it finishes unpacking, then use the arr's Wanted → "
+                    "unknown": "if the client keeps it, wait until it finishes unpacking, then use Radarr/Sonarr's Wanted → "
                                "Manual Import; files the client deletes can't be brought back."}[kind]
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
                 "ratio.</p>" if pv.get("private") else "")
@@ -2563,38 +2563,38 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                             does=_e(does), keeps=_e(keeps), undo=undo)   # undo: the fixed words above (HTML)
     if do == "delete-file":
         search = f.get("after") == "search"
-        does = ("The arr deletes this file, then searches for a new copy." if search else
-                "The arr deletes this file, then stops watching the title in this library (unmonitors it), so it "
+        does = ("Radarr/Sonarr deletes this file, then searches for a new copy." if search else
+                "Radarr/Sonarr deletes this file, then stops watching the title in this library (unmonitors it), so it "
                 "isn't downloaded again.")
         keeps = ("The title itself and its other files." if search else
-                 "The title in the arr, and other libraries' copies.")
+                 "The title in Radarr/Sonarr, and other libraries' copies.")
         freed = (preview or {}).get("freed_words") if isinstance(preview, dict) else None
         bl = (preview or {}).get("blocklist") if isinstance(preview, dict) else None
         extra = ""
         if isinstance(bl, dict) and search:
             extra = (f"<p><b>Blocklist:</b> you may also blocklist the release it came from (<code>"
                      f"{_e(bl.get('release'))}</code>{', ' + _e(bl.get('indexer')) if bl.get('indexer') else ''}), "
-                     "so the arr doesn't grab that one again: tick the box below. The arr marks that grab failed; the "
-                     "torrent stays in the download client. To take it back, remove it from the arr's Activity → "
+                     "so Radarr/Sonarr doesn't grab that one again: tick the box below. Radarr/Sonarr marks that grab failed; the "
+                     "torrent stays in the download client. To take it back, remove it from Radarr/Sonarr's Activity → "
                      "Blocklist (the page's Unblock).</p>" if bl.get("ok") else
                      f"<p class=mut>The release can't be blocklisted from here: {_e(bl.get('why'))}.</p>")
         rb = delete_file_bin(preview)
         days = (preview or {}).get("recycle_days") if isinstance(preview, dict) else None
         if rb:
-            gone = ("<div class='banner warn' role=alert><b>The file is deleted</b> into the arr's Recycle Bin "
-                    f"(<code>{_e(rb)}</code>" + (f"; the arr empties it after {_int(days)} days" if _int(days) else "")
+            gone = ("<div class='banner warn' role=alert><b>The file is deleted</b> into Radarr/Sonarr's Recycle Bin "
+                    f"(<code>{_e(rb)}</code>" + (f"; Radarr/Sonarr empties it after {_int(days)} days" if _int(days) else "")
                     + ").</div>")
-            undo = "move it back from the Recycle Bin, then Refresh the title in the arr."
+            undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr."
         elif rb == "":
-            gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> This arr has no Recycle Bin "
+            gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
                     "set (Settings → Media Management). Tick the box below to go ahead.</div>")
             undo = "none: with no Recycle Bin the file can't be brought back."
         else:
             gone = (f"<div class='banner bad' role=alert><b>Couldn't read {lib}'s Recycle Bin setting just now.</b> "
                     "If it has one, the file goes there and you can restore it; if it has none, the file is gone for "
-                    "good. Tick the box below only if that's OK (Settings → Media Management in the arr shows "
+                    "good. Tick the box below only if that's OK (Settings → Media Management in Radarr/Sonarr shows "
                     "it).</div>")
-            undo = ("if the arr has a Recycle Bin, move the file back from it and Refresh the title; if it has none, "
+            undo = ("if Radarr/Sonarr has a Recycle Bin, move the file back from it and Refresh the title; if it has none, "
                     "there is no undo.")
         ep = episode_of(f.get("path")) if search else None
         # an episode's file names the episode: "Replace S03E01 of Dark?", not "Dark's file"
@@ -2632,15 +2632,15 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return add_title_confirm_text(f, p)
     if do == "unblock":
         return confirm_text(
-            f"<h2>Unblock this release for {what}?</h2><p>In <b>{lib}</b>, from the arr's blocklist:</p>"
+            f"<h2>Unblock this release for {what}?</h2><p>In <b>{lib}</b>, from Radarr/Sonarr's blocklist:</p>"
             f"<table><tr><th>release</th><td>{_e(p.get('release'))}</td></tr><tr><th>blocklisted</th><td>"
             f"{_when(p.get('date'))}</td></tr><tr><th>reason</th><td>"
             f"{_e(p.get('message') or '?')}</td></tr><tr><th>indexer</th><td>{_e(p.get('indexer'))} "
             f"{proto_pill(p.get('protocol'))}</td></tr></table>",
-            does="The arr forgets this one entry, so it may grab that release again. <b>Unblock and search</b> also "
+            does="Radarr/Sonarr forgets this one entry, so it may grab that release again. <b>Unblock and search</b> also "
                  "searches for the title now.",
             keeps="Nothing else on the blocklist changes.",
-            undo="none from here. If the arr grabs that release again, remove it from the queue with Remove… and tick "
+            undo="none from here. If Radarr/Sonarr grabs that release again, remove it from the queue with Remove… and tick "
                  "blocklist.")
     if do == "rename":
         files = [x for x in p.get("files") or [] if isinstance(x, dict)]
@@ -2652,17 +2652,17 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                 + "</ul>") if held else ""
         if not files:
             return (f"<h2>Nothing to rename for {what}</h2><p>In <b>{lib}</b>, "
-                    + ("every file the arr's rename preview lists keeps its name here.</p>" if held else
-                       "the arr's rename preview lists no file: the names already match its naming format.</p>")
+                    + ("every file Radarr/Sonarr's rename preview lists keeps its name here.</p>" if held else
+                       "Radarr/Sonarr's rename preview lists no file: the names already match its naming format.</p>")
                     + kept)
         # B4-B6: the library is named in What happens (no stray "In radarr." line); the note runs the card's width
         return confirm_text(
-            f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from the "
-            "arr's own rename preview (its naming format). Only these files change.</p>"
+            f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from "
+            "Radarr/Sonarr's own rename preview (its naming format). Only these files change.</p>"
             + rename_warn_html(files, naming_todo) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
-            + "</table>" + kept, does=f"<b>{lib or 'The arr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
+            + "</table>" + kept, does=f"<b>{lib or 'Radarr/Sonarr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
             undo=RENAME_UNDO)
     if do in ("plex-fix-date", "ms-fix-date"):
         sv = "Plex" if do == "plex-fix-date" else _e(arrtool.MS_LABEL.get(f.get("server"), "the media server"))
@@ -2678,7 +2678,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             keeps=f"The file, its watched state and everything else in {sv}.",
             undo="Activity log → this run → Undo this run… puts the newer date back.",
             detail=f"{field} <b>{_e(p.get('section'))}</b> (from {_e(p.get('instance'))}); the date comes from the "
-                   f"{_e(p.get('source'))}; written to the {cmd} journal; only the field DateCreated changes.")
+                   f"{_e(p.get('source'))}; recorded in the {cmd} journal; only the field DateCreated changes.")
     if do == "ms-refresh":
         sv = arrtool.MS_LABEL.get(f.get("server"), "the media server")
         return confirm_text(
@@ -2817,7 +2817,7 @@ def client_confirm_text(f, p):
                  "lowered.")
         undo = ("usually yes (To fix → Undo). It is refused when putting the old limit back would make the torrent "
                 "count as finished right away, because Radarr or Sonarr would then remove it and its files.")
-        detail = "Undo needs Remove Completed off in every arr's download client settings."
+        detail = "Undo needs Remove Completed off in every app's download client settings."
     elif do == "qbit-undo":
         head = f"<h2>Undo the last change to {tor} in {_e(where)}?</h2>"
         does = ("Tags this page added come off, files it told the client to skip download again, and seeding limits "
@@ -3052,11 +3052,11 @@ def snooze_menu(t, back, inline=False):
         return act_form(dict(base, do=undo, label=lab, aria=f"{lab}: {str(t['title'] or '')[:200]}{season}"), back)
     what = "Skip the whole series" if whole else "Skip in upgrade search"
     row = (f"<div class=mrow title='The upgrade search skips {'every season of this series' if whole else 'this title'} "
-           f"for a while; nothing changes in the arr'><span class=mut>{what}:</span> " + "".join(
+           f"for a while; nothing changes in Radarr/Sonarr'><span class=mut>{what}:</span> " + "".join(
                act_form(dict(base, do=do, days=d, label="Skip for good" if d == "forever" else f"Skip {d} days",
                              aria=f"{what} {'for good' if d == 'forever' else f'for {d} days'}"),
                         back, "small") for d in arrtool.SNOOZE_DAYS)
-           + " <span class=mut>nothing changes in the arr</span></div>")
+           + " <span class=mut>nothing changes in Radarr/Sonarr</span></div>")
     if inline:
         return row
     return row_menu(f"sn|{t['instance']}|{t['item']}|{'*' if whole else t['season']}", t["title"], [[row]], what)
@@ -3144,7 +3144,7 @@ def remuxlabel_bulk_button(items):
         return ""
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Fix the ticked labels…</button> "
-    return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files the arr holds as Remux "
+    return (f"<button formaction='{REMUX_POST}' title='Sets the quality of the ticked files Radarr/Sonarr holds as Remux "
             f"and renames them; lists them and asks first (at most {REMUX_LABEL_MAX} files a press)'>Fix the ticked "
             "labels…</button> ")
 
@@ -3261,7 +3261,7 @@ def fix_bulk_only(kind, raw, err):
 FIX_BULK_ACTS = collections.OrderedDict([
     ("search", {"dos": ("search", "episode-search"), "button": "Search the ticked…", "verb": "Search", "cap": "search",
                 "head": "Search {n}?", "go": "Search {n}", "check": "search {these}",
-                "does": "The arr searches your indexers for each title, season or episode listed, as its Search "
+                "does": "Radarr/Sonarr searches your indexers for each title, season or episode listed, as its Search "
                         "button does, one after another. A release it finds is grabbed by your profiles' usual rules.",
                 "keeps": "Your files, settings and monitoring. Nothing is deleted.",
                 "undo": "none: a search can't be taken back. A download it starts shows on Queue, where you can "
@@ -3272,27 +3272,27 @@ FIX_BULK_ACTS = collections.OrderedDict([
               "check": "search subtitles for {these}",
               "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
                       "subtitles button does, one after another.",
-              "keeps": "The video files and the arrs. Nothing is deleted.",
+              "keeps": "The video files and Radarr and Sonarr. Nothing is deleted.",
               "undo": "none here: a subtitle Bazarr saves stays; delete one in Bazarr."}),
     ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan", "cap": "rescan",
                  "head": "Rescan {n}?", "go": "Rescan {n}", "check": "rescan {these}",
-                 "does": "The arr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
+                 "does": "Radarr/Sonarr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
                          "does.",
                  "keeps": "Everything: a rescan only reads the files again.",
-                 "undo": "none needed: nothing changes but what the arr knows about the files."}),
+                 "undo": "none needed: nothing changes but what Radarr/Sonarr knows about the files."}),
     ("plex-refresh", {"dos": ("plex-refresh",), "button": "Refresh the ticked in Plex…", "verb": "Refresh in Plex",
                       "cap": "refresh in Plex",
                       "head": "Refresh {n} in Plex?", "go": "Refresh {n} in Plex",
                       "check": "refresh {these} in Plex",
                       "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
-                      "keeps": "Your files and the arrs.",
+                      "keeps": "Your files and Radarr and Sonarr.",
                       "undo": "none needed: Plex only reads the item again."}),
     ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "verb": "Unmonitor", "cap": "unmonitor",
                    "head": "Unmonitor {n}?", "go": "Unmonitor {n}", "check": "unmonitor {these}",
-                   "does": "Each title (or season) listed is set to unmonitored in the arr, as its Unmonitor… "
-                           "button does: the arr stops searching for it, and the upgrade search skips it.",
+                   "does": "Each title (or season) listed is set to unmonitored in Radarr/Sonarr, as its Unmonitor… "
+                           "button does: Radarr/Sonarr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
-                   "undo": "Monitor… on each title's page, one at a time (it also turns the arr's own search back "
+                   "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
                            "on)."}),
     ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…", "cap": "skip",
                 "verb": "Skip in upgrade search for 30 days",
@@ -3300,7 +3300,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
                 "check": "skip {these} in the upgrade search for 30 days",
                 "does": "The upgrade search skips each title (or season, or whole series) listed for 30 days, as "
                         "its Skip 30 days button does.",
-                "keeps": "Everything in the arrs: only this tool's own upgrade-search state changes.",
+                "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
                 "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time; or wait 30 days."}),
 ])
 for _k, _v in FIX_BULK_ACTS.items():
@@ -3573,7 +3573,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
                  f"Open the movie in {app_} ↗" if where.startswith("/movie/") else f"Open in {app_} ↗")
         url = _e(str(a["ui"]).rstrip("/") + where)
         arr_btn = (f"<a class=btn href='{url}' target=_blank rel='noopener noreferrer' "
-                   f"title='opens the arr in a new tab'>{_e(words)}</a>")
+                   f"title='opens Radarr/Sonarr in a new tab'>{_e(words)}</a>")
         # an arr health message is fixed in the arr: its page first, Apps (to check again) after
         if i.get("area") == "health" and link in out:
             out.insert(out.index(link), arr_btn)
@@ -3720,7 +3720,7 @@ def storage_ideas_head(live, items):
                   "Settings →</a>"
                   "</p></div>")
     if qoff:
-        html_ += ("<p class=mut>Quarantine is off, so files not in any arr have no Quarantine… button: turn it on at "
+        html_ += ("<p class=mut>Quarantine is off, so files not in any app have no Quarantine… button: turn it on at "
                   "<a href='/settings?tab=general#quarantine'>Settings → General → Quarantine</a>.</p>")
     return html_, out_items
 
@@ -4606,6 +4606,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         if a == "hdr":
             whole_fix = next((r["fix"] for r in shown if isinstance(r.get("gate"), dict)
                               and r["gate"].get("action") == RESLABEL_POST and r.get("fix")), None)
+        said_wtd = []         # review 5 (C4): "What to do:" is said once a section; later blocks are just the words
+
+        def wtd_label():
+            return "" if said_wtd else (said_wtd.append(1) or "<b>What to do:</b> ")
         for i in shown:
             alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
             if not shared and not per_row and not alone and i["fix"] != last:
@@ -4618,17 +4622,17 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 whole_here = whole_at is None and whole_fix is not None and i["fix"] == whole_fix
                 if whole_here:
                     whole_at = len(out)
-                out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx><b>What to do:</b> "
+                out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx>{wtd_label()}"
                            f"{advice_steps_html(btxt)}{fix_area_cmd(a, i['fix'])}</div>"
                            + ("\x00whole\x00" if whole_here else "") + f"{band_select(i)}</div></td></tr>")
                 last = i["fix"]
             # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
-            advice = f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i['fix'])}</div>" if per_row else ""
+            advice = f"<div class='mut fxadv'>{wtd_label()}{advice_lines_html(i['fix'])}</div>" if per_row else ""
             if alone and i["fix"]:
                 acmd = fix_area_cmd(a, i["fix"])
                 # Read more folds the words only: a row whose box holds a command fold too shows it whole
-                advice = (f"<div class=fxone><b>What to do:</b> {fix_advice_html(i['fix'])}{acmd}</div>" if acmd
-                          else fix_advice_block(i["fix"], "<div class=fxone><b>What to do:</b> ", "</div>"))
+                advice = (f"<div class=fxone>{wtd_label()}{fix_advice_html(i['fix'])}{acmd}</div>" if acmd
+                          else fix_advice_block(i["fix"], f"<div class=fxone>{wtd_label()}", "</div>"))
                 last = None
             if i.get("members") and i["id"] in members_of:
                 ms_ = members_of[i["id"]]
@@ -4636,7 +4640,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 out.append(row_html(i, advice, group=ms_))
                 for m in ms_[:FIX_GROUP_SHOWN]:
                     # a member whose advice differs from its group's says its own
-                    madv = (fix_advice_block(m["fix"], "<div class=fxone><b>What to do:</b> ", "</div>")
+                    madv = (fix_advice_block(m["fix"], f"<div class=fxone>{wtd_label()}", "</div>")
                             if m.get("fix") and m["fix"] != i["fix"] else "")
                     out.append(row_html(m, madv, member=True))
                 if len(ms_) > FIX_GROUP_SHOWN:
@@ -4688,30 +4692,30 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
 # /help: the words this app uses, once each, in plain language. Each entry has an id (/help#<id>) that pages link
 # their first use of the word to (gloss_link).
 GLOSSARY = (
-    ("Arr (the arrs)", "Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download and file "
-     "your movies and shows. Optimizearr never downloads anything itself; it changes settings in the arrs and asks "
+    ("Arr (Radarr and Sonarr)", "Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download and file "
+     "your movies and shows. Optimizearr never downloads anything itself. It changes settings in Radarr and Sonarr and asks "
      "them to search."),
-    ("Indexer", "A site the arrs search for releases (a Usenet indexer or a torrent tracker). Prowlarr is the app "
-     "that keeps the list of them for every arr. Too many searches can get you banned, which is why the upgrade "
+    ("Indexer", "A site Radarr and Sonarr search for releases (a Usenet indexer or a torrent tracker). Prowlarr is the app "
+     "that keeps the list of them for every app. Too many searches can get you banned, which is why the upgrade "
      "search is slow."),
-    ("Grab and import", "Grab: the arr sends a release to the download client. Import: the finished download is "
+    ("Grab and import", "Grab: Radarr/Sonarr sends a release to the download client. Import: the finished download is "
      "moved into your library, replacing the old file if there was one."),
-    ("Monitored", "The arr only looks for releases of a monitored title. Unmonitor… stops it looking; the files "
+    ("Monitored", "Radarr/Sonarr only looks for releases of a monitored title. Unmonitor… stops it looking. The files "
      "stay."),
-    ("Blocklist", "The arr's list of releases it must not grab again."),
-    ("RSS", "The arr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a "
+    ("Blocklist", "Radarr/Sonarr's list of releases it must not grab again."),
+    ("RSS", "Radarr/Sonarr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a "
      "search for one title."),
     ("Findings", "A job's result: it worked and found something for you to look at. Not a failure."),
     ("Held", "Waiting on purpose because a rule or check says wait: a job that ran and did nothing this time, or the "
      "upgrade search while the nightly config check has failed. The reason is beside it. It tries again by itself at "
-     "its next run, or once the check passes; nothing is wrong unless it stays held for days."),
+     "its next run, or once the check passes. Nothing is wrong unless it stays held for days."),
     ("Report only", "A job that lists what it would do and changes nothing. It changes things only after you tick "
      "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
      "run."),
     ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
      "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of "
-     "those deletes anything. A gray button is off; the line at the top of the page says why (most often: the page "
-     "has no password yet, and these buttons reach the arrs)."),
+     "those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page "
+     "has no password yet, and these buttons reach Radarr and Sonarr)."),
     ("Upgrade search states", "Searching: it is searching now. Between runs: the last round finished and it starts "
      "again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used "
      "its searches for the hour or the day and goes on as older ones age out. Waiting on a safety check: a check "
@@ -4720,98 +4724,98 @@ GLOSSARY = (
      "search waits until it passes. Finishing its batch: a stop was asked for (by you, or for the nightly config "
      "check) and the current batch ends first. Stopped on an error: the last run hit an error, the page says "
      "which, and it starts again after the next config check passes. Stopped by you: you pressed Stop upgrade "
-     "search; it starts again after the next nightly config check passes. Off: turn it on under Settings → Schedule."),
+     "search. It starts again after the next nightly config check passes. Off: turn it on under Settings → Schedule."),
     ("Library", "One Radarr or Sonarr app, for example radarr or radarr-4k."),
-    ("Connection (static or local)", "How Optimizearr finds the arrs. Static: a fixed list, each library's address "
+    ("Connection (static or local)", "How Optimizearr finds Radarr and Sonarr. Static: a fixed list, each library's address "
      "and key typed in (anywhere). Local (Unraid): it reads each app's address and key from its appdata folder, can "
      "find new libraries, and reads the cache, mover and parity for the upgrade search's safety checks. Set it on "
      "Settings → General → Connection."),
     ("Language guards", "Formats that keep a library from grabbing a release in the wrong language (dubbed only, "
-     "foreign only, not the original language). A Managed library gets them with its ladder; a library set to "
+     "foreign only, not the original language). A Managed library gets them with its ladder. A library set to "
      "Language guards only gets just these and keeps its own formats."),
     ("Read only and Managed (library type)", "Whether this tool may change a library's formats and scores. Read "
-     "only: never changed by plan and Apply; reports still read it and the page's one-title buttons (Search now, "
+     "only: never changed by plan and Apply. Reports still read it and the page's one-title buttons (Search now, "
      "Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language "
-     "guards only: the library keeps its own formats; only the language guards are added. Managed (4K) and Managed "
-     "(anime): the library keeps its own formats and profiles; TRaSH's 2160p or anime formats are added and scored "
+     "guards only: the library keeps its own formats. Only the language guards are added. Managed (4K) and Managed "
+     "(anime): the library keeps its own formats and profiles. TRaSH's 2160p or anime formats are added and scored "
      "(the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In "
      "the config file: protect, tiered, addon, addon with \"pack\": \"uhd\" or \"anime\", and ladder.)"),
-    ("Release-group rank", "How good a release group's encodes are. Higher ranks score more, so the arr "
-     "prefers and upgrades to them. x265 ranks are for HEVC files, x264 ranks for AVC. The format names in the arr "
+    ("Release-group rank", "How good a release group's encodes are. Higher ranks score more, so Radarr/Sonarr "
+     "prefers and upgrades to them. x265 ranks are for HEVC files, x264 ranks for AVC. The format names in Radarr/Sonarr "
      "(x264 Tier 1, x265 Prof) keep their old word."),
     ("Ladder", "This tool's ranking of release groups and encoders, best first. For each rank it builds a custom "
-     "format in Radarr/Sonarr, worth more points the better the group, so the arr picks the better release and "
-     "upgrades to it later. The movie ladder is for movies (standard in the config file); the tv ladder also ranks "
+     "format in Radarr/Sonarr, worth more points the better the group, so Radarr/Sonarr picks the better release and "
+     "upgrades to it later. The movie ladder is for movies (standard in the config file). The tv ladder also ranks "
      "MeGusta's episode encodes."),
     ("x265 and x264 (HEVC and AVC)", "Two video codecs. x265 (HEVC) files are usually about half the size of x264 "
      "(AVC) files at the same quality, which is why this tool prefers good x265 encodes by default."),
     ("Custom format and score", "A custom format is a rule in Radarr/Sonarr that matches release names (a group, a "
-     "codec, a language). Each one adds points to a profile's score; the arr grabs and upgrades to the release with "
+     "codec, a language). Each one adds points to a profile's score. Radarr/Sonarr grabs and upgrades to the release with "
      "the higher score."),
-    ("Cutoff", "The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's "
+    ("Cutoff", "The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's "
      "Cutoff unmet list."),
-    ("Below your quality", "What Trends calls the arr's Cutoff unmet: titles whose file is still under the quality "
-     "(and score) the profile wants. The arr keeps looking for an upgrade to them."),
-    ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in the arr: "
-     "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (the arr "
+    ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still under the quality "
+     "(and score) the profile wants. Radarr/Sonarr keeps looking for an upgrade to them."),
+    ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in Radarr/Sonarr: "
+     "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (Radarr/Sonarr "
      "stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat "
      "the file by at least this much)."),
-    ("Mis-scored file", "A file whose score in the arr differs from what its name should score now, usually because "
+    ("Mis-scored file", "A file whose score in Radarr/Sonarr differs from what its name should score now, usually because "
      "the name lacks the codec or the release group."),
     ("Legacy import (LEGACY264, LEGACY265)", "A label Optimizearr gives a file in place of a release group, so "
      "the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was "
-     "labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the "
+     "labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title. The "
      "number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a "
      "Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time "
      "(an old one, or a big one whose bitrate is low). "
      "LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language "
      "you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose "
      "release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search "
-     "replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label "
+     "replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label "
      "only sets their score."),
-    ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so the arr "
-     "never grabs them; LQ, last resort scores just below zero, so the arr takes one only when nothing better is out."),
+    ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so Radarr/Sonarr "
+     "never grabs them. LQ, last resort scores just below zero, so Radarr/Sonarr takes one only when nothing better is out."),
     ("Upgrade search", "A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks "
      "for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile "
-     "allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio "
+     "allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio "
      "language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says "
      "no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds "
      "look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, "
-     "the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report "
+     "Radarr/Sonarr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report "
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
-     "are off (0) until you set a daily limit for them; all of them only search."),
+     "are off (0) until you set a daily limit for them. All of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
      "cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, "
-     "those three don't run; the queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
+     "those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait "
      "(it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards."),
     ("Mover and parity", "Unraid's mover moves new files from the fast cache to the array (they leave the cache "
-     "once they are there); a parity check reads every disk. Both make the server slow, so the upgrade search waits for them."),
+     "once they are there). A parity check reads every disk. Both make the server slow, so the upgrade search waits for them."),
     ("Config check", "Checks that the custom formats and scores in Radarr/Sonarr match what this tool set "
      "up, and that its sample release names score as expected. Runs nightly and right after each Apply. In logs "
      "and the config file: verify."),
-    ("Edits in Radarr or Sonarr", "A format, score or profile was edited in the arr since the last apply. The "
+    ("Edits in Radarr or Sonarr", "A format, score or profile was edited in Radarr/Sonarr since the last apply. The "
      "next plan shows how to put it back, or you keep the edit. In logs and the config file: drift."),
-    ("Stage", "Add a change to the list on Changes instead of sending it to the arr. Nothing changes until you run "
-     "the plan, read it and press Apply. Unstage takes one back; Discard staged changes… drops them all."),
+    ("Stage", "Add a change to the list on Changes instead of sending it to Radarr/Sonarr. Nothing changes until you run "
+     "the plan, read it and press Apply. Unstage takes one back. Discard staged changes… drops them all."),
     ("Decision", "One of the tool's optional choices (decisions in the config file), set on Changes with the "
      "Decision row and applied like any staged change. Not the same as Settings → Rules, which hold the queue "
      "cleaning and Leaving Soon rules."),
-    ("Plan and Apply", "A plan lists every change this tool would make in Radarr/Sonarr; nothing is written until you "
+    ("Plan and Apply", "A plan lists every change this tool would make in Radarr/Sonarr. Nothing is changed until you "
      "press Apply on it (Changes to apply). A backup is taken first."),
     ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
      "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library."),
-    ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes write to it; "
-     "the arrs never see it directly."),
+    ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
+     "Radarr and Sonarr never see it directly."),
     ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "
      "prefers smaller files, Lossless keeps big audio tracks, the Keep profile never replaces what you have."),
     ("Lossless audio", "TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless "
-     "variant keeps them; the default ranks prefer smaller files."),
+     "variant keeps them. The default ranks prefer smaller files."),
     ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with "
-     "this tool's; nothing is copied from the network."),
+     "this tool's. Nothing is copied from the network."),
     ("Skip in upgrade search", "Rest one title in the upgrade search for 7, 30 or 90 days or for good. "
-     "Only this tool's own search state changes; Stop skipping ends it (the upgrade search may then pick it again)."),
-    (LOOPS_NAME, "Titles the arr replaced with a lower-scoring copy, or swapped back and forth again and again: two "
+     "Only this tool's own search state changes. Stop skipping ends it (the upgrade search may then pick it again)."),
+    (LOOPS_NAME, "Titles Radarr/Sonarr replaced with a lower-scoring copy, or swapped back and forth again and again: two "
      "formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a "
      "search and Skip in upgrade search, and their chain of grabs is on Upgrades. Not the same as Grab loops on Queue: "
      "a download grabbed again and again that never imports."),
@@ -4819,7 +4823,7 @@ GLOSSARY = (
      "staged on Changes and stays once you Apply it. Hold out (this run only) is what a library with no Keep profile "
      "shows: the title leaves the list for now and can come back at the next run."),
     ("Hide", "Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. "
-     "Nothing else changes; Hidden above the list brings a row back."),
+     "Nothing else changes. Hidden above the list brings a row back."),
     ("Filed as fine", "Titles To fix looked at and left alone on purpose, each with its reason (a short-runtime "
      "season, an old low-bitrate file, a change Optimizearr made itself). They are not counted as problems."),
     ("Group row (See the N titles)", "One finding that shows up in several places (the episodes of a season, "
@@ -4831,13 +4835,13 @@ GLOSSARY = (
     ("Saves this card only", "On a Settings tab with several cards, each card is its own form: its Save sends that "
      "card's fields and leaves every other card as saved. Edits typed into another card and not saved are not kept."),
     ("Problems, suggestions, storage ideas", "The three tabs on To fix. Problems are wrong now and count on the "
-     "sidebar badge; suggestions are worth a look; storage ideas are ways to get disk space back."),
+     "sidebar badge. Suggestions are worth a look. Storage ideas are ways to get disk space back."),
     ("Strike", "One failed check on a stuck or stalled download. After the number of strikes the queue rules allow "
      "(3 by default), it may be removed, and only when removals are on."),
     ("Cross-seed", "Another torrent sharing the same files, often on a second tracker. Removing one never deletes "
      "the files the other still seeds."),
     ("Private trackers", "Torrent sites that track your upload ratio. Removing a torrent from the client can hurt "
-     "it, so their downloads are only taken off the arr's queue when you list them in the queue rules."),
+     "it, so their downloads are only taken off Radarr/Sonarr's queue when you list them in the queue rules."),
     ("Quarantine", "Moves a file aside into a dated folder in the same share instead of deleting it. You empty "
      "expired folders yourself, on a confirm page."),
     ("Leaving Soon", "A collection in your media server of titles your rules say nobody watches. After the grace "
@@ -4845,29 +4849,29 @@ GLOSSARY = (
      "you turn Delete on and then delete each title yourself, behind a confirm page."),
     ("Grace period", "The days a title stays on Leaving Soon before anything is offered."),
     ("Apps", "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings."),
-    ("Activity log and backups", "Every write this tool makes is logged with what was there before, so it can be "
-     "undone. Before each Apply, a snapshot of each arr's settings is saved; Undo an apply (on Changes) puts it "
+    ("Activity log and backups", "Every change this tool makes is logged with what was there before, so it can be "
+     "undone. Before each Apply, a snapshot of each app's settings is saved. Undo an apply (on Changes) puts it "
      "back. Config backups (Settings → General) are copies of this tool's own config file."),
     ("x265 share", "How many of a library's files are x265 (HEVC), the smaller format, as a share of all its files. "
      "It rises as the upgrade search replaces x264 files."),
     ("Last night", "What ran and changed between 20:00 and 08:00: the button on Status and the Last night filter on the "
      "Activity log show it."),
-    ("Interactive Search", "The arr's own list of every release its indexers have for one title, with its score "
-     "and why it would or wouldn't grab each. Opening it searches the indexers once; nothing is grabbed until you "
+    ("Interactive Search", "Radarr/Sonarr's own list of every release its indexers have for one title, with its score "
+     "and why it would or wouldn't grab each. Opening it searches the indexers once. Nothing is grabbed until you "
      "press Grab on a release."),
-    ("Delay profile", "An arr setting that holds a new release back for a while (minutes or hours) so a better one "
-     "can turn up first. The Queue lists downloads waiting on one; Grab now sends one at once."),
-    ("Remove Failed", "An arr setting (Settings → Download Clients) that deletes a failed download's files from the "
+    ("Delay profile", "An app setting that holds a new release back for a while (minutes or hours) so a better one "
+     "can turn up first. The Queue lists downloads waiting on one. Grab now sends one at once."),
+    ("Remove Failed", "An app setting (Settings → Download Clients) that deletes a failed download's files from the "
      "download client. A blocklisted download counts as failed, so this tool never blocklists a Usenet download, and "
      "blocklists a shared (cross-seeded) torrent only when Remove Failed is known to be off."),
-    ("Staged changes", "Changes you staged and haven't applied yet. Nothing in the arrs changes until you plan "
+    ("Staged changes", "Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan "
      "and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, "
      "rank-moves.json, overlay.json)."),
-    ("Wanted", "The arr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
+    ("Wanted", "Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
     ("Naming fix", "A library's file names must carry the codec and the release group, or this tool can't tell what "
-     "a file is and scores it wrong. The Naming fix (on Mis-scored files) sets the arr's naming format, renames one "
+     "a file is and scores it wrong. The Naming fix (on Mis-scored files) sets Radarr/Sonarr's naming format, renames one "
      "pilot title for you to check in your media server, then renames the rest in batches. Each step asks first."),
-    ("Quality profile", "An arr setting that says which qualities (1080p Blu-ray, 2160p WEB…) a title may have, which "
+    ("Quality profile", "An app setting that says which qualities (1080p Blu-ray, 2160p WEB…) a title may have, which "
      "one it stops upgrading at (the cutoff) and which custom-format scores count. A library's titles each use one."),
     ("Remux", "A copy of a disc's video and audio put into a new file without re-encoding: the full quality of the "
      "disc and a very large file. Compare an encode, which is re-compressed to be smaller."),
@@ -4880,13 +4884,13 @@ GLOSSARY = (
      "that app. Only a suggestion: Optimizearr never changes another app. This is mine, stop telling me hides it."),
     ("Your own rank", "A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one "
      "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
-     "that library; if you remove the rank later, they stay on no rank until you move them back."),
+     "that library. If you remove the rank later, they stay on no rank until you move them back."),
     ("Organize", "Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, "
-     "your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on "
+     "your own ranks and the cutoff), with the files on each. Your own rows move there. Each move is staged on "
      "Changes."),
-    ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When the arr "
+    ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When Radarr/Sonarr "
      "imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy "
-     "exists without double the space. It only works inside one file system, so the arr containers should mount the "
+     "exists without double the space. It only works inside one file system, so Radarr/Sonarr containers should mount the "
      "media share as one bind."),
 )
 

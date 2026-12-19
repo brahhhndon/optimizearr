@@ -585,7 +585,7 @@ def wizard_word_items(draft, cfg, noted=False):
                     add("addr", f"{k[4:]} address: {was} → {v}.", {"lib": k[4:], "old": was, "new": v})
                 elif k.startswith("mode_"):
                     mode = ("tiered", v[7:]) if v.startswith("tiered:") else (v, None)
-                    later = " (nothing is written to it until you review a plan and press Apply on Changes)."
+                    later = " (nothing is changed in it until you review a plan and press Apply on Changes)."
                     pk = v[6:] if v in ("addon:uhd", "addon:anime") else None
                     add("mode", f"{k[5:]}: " + (f"Managed{later}" if v.startswith(
                                                     "tiered:") else
@@ -885,10 +885,10 @@ def wizard_groups_summary(g):
     return out
 
 
-WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is written once; the old one is kept (<a "
+WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is created once; the old one is kept (<a "
                   "href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> rolls it "
                   "back).</li><li>Then it reads your libraries (the Apps check, the library audit and Upgrades) and "
-                  "makes a plan. Nothing is sent to an arr until you press Apply on Changes.</li></ol>")
+                  "makes a plan. Nothing is sent to an app until you press Apply on Changes.</li></ol>")
 
 
 # a setting the config leaves out, and what that means where it is known
@@ -1170,7 +1170,7 @@ def wizard_add_hand(f, draft, cfg):
 
 # ------------------------------------------------------------------------------------- the wizard's pages
 WIZARD_OFFER = ("<div class='pline wiz-offer'><p class=mut>New here, or changing the basics? The wizard walks through "
-                "libraries, profiles and apps in seven steps; nothing is saved until its last step.</p><div class=btnrow>"
+                "libraries, profiles and apps in seven steps. Nothing is saved until its last step.</p><div class=btnrow>"
                 + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "small") + "</div></div>")
 
 
@@ -1379,7 +1379,7 @@ def _wiz_page(i, body, msg="", err="", refresh=False, warn=frozenset()):
 def _wiz_welcome(ctx):
     out = [help_list(
         ["It reads your Radarr and Sonarr and scores releases by encoder quality, x265 first.",
-         "It changes your arrs only when you review a plan and press Apply on Changes: this wizard never does.",
+         "It changes Radarr and Sonarr only when you review a plan and press Apply on Changes: this wizard never does.",
          "It never deletes media on its own; every delete is a button you press, on a confirm page."],
         lead="This wizard sets up the basics in seven short steps, then reads your libraries once to show what "
              "it would change.")]
@@ -1460,9 +1460,9 @@ def _wiz_libraries(draft, ctx):
         addr_rows = ("<table class='wlibs cards'><tr><th>Library</th><th>App</th><th>Address</th>"
                      "<th>API key</th></tr>" + "".join(rows) + "</table>" + wiz_reach_summary(unreached, True)
                      + help_list(
-                         [Html("Type each address: <code>http://radarr:7878</code> is right only when the arrs share "
+                         [Html("Type each address: <code>http://radarr:7878</code> is right only when Radarr and Sonarr share "
                                "a Docker network with this container."),
-                          "Paste its API key (in the arr: Settings → General → API Key) and press Save and test: the "
+                          "Paste its API key (in Radarr/Sonarr: Settings → General → API Key) and press Save and test: the "
                           "key is tested at the address you typed, at once. Next saves and tests a key you typed too.",
                           # 1.0.6 L2: the key store by what it is; its file name on hover, not in the sentence
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
@@ -1570,13 +1570,13 @@ def _wiz_host_field(draft, ctx):
         return ""
     hint = ctx.get("host_hint") or ""
     val = _wt(ctx, "host", typed or hint)
-    lead = ("<section class=warn id=host><h3>The server's address</h3><p>This container reads each arr's key from "
-            "its appdata folder, so there is no key to paste. What it needs is the address the arrs answer at: "
+    lead = ("<section class=warn id=host><h3>The server's address</h3><p>This container reads each app's key from "
+            "its appdata folder, so there is no key to paste. What it needs is the address Radarr and Sonarr answer at: "
             "without it nothing can be read (step 4's profiles and step 5's apps wait for it).</p>"
             if not typed else "<section class=info id=host><h3>The server's address</h3>")
-    note = (f"<p class=mut>{_e(hint)} was found automatically: the arrs answered there from this container. The "
+    note = (f"<p class=mut>{_e(hint)} was found automatically: Radarr and Sonarr answered there from this container. The "
             "server's LAN address (e.g. 192.168.1.10) works too.</p>" if hint and not typed else
-            "<p class=mut>The server's LAN address, which the arrs' ports are published on, e.g. 192.168.1.10.</p>")
+            "<p class=mut>The server's LAN address, which Radarr and Sonarr's ports are published on, e.g. 192.168.1.10.</p>")
     return (lead + f"<label>Server address <input name=host value='{_e(val)}' maxlength=253 spellcheck=false "
             "aria-label='Server address'></label>" + note +
             "<p class=help>Saved with the rest on the last step (as connection.host; Settings → General → Connection "
@@ -1858,7 +1858,7 @@ WIZ_NOT_SURE = ("Not sure about a library? Keep the type it has; for a new one p
 
 # step 3's lead when no library is marked Suggested: no word about a mark the page doesn't show (J9)
 WIZ_TASTE_PLAIN = ("Pick what Optimizearr may change in each library. Not sure? Read only changes nothing. Nothing is "
-                   "written until you review a plan and press Apply on Changes.")
+                   "changed until you review a plan and press Apply on Changes.")
 # a 4K library's grayed Managed, said beside it
 WIZ_4K_GRAY = "not for 4K: use Managed (4K)"
 
@@ -1959,7 +1959,7 @@ def _wiz_profiles(draft, ctx):
             body.append(f"<p class=help>{_e(KIND_WORDS[mode])}: its own formats, profiles and qualities stay. The "
                         f"pack's formats are scored in the profiles {you} and in every profile that already has "
                         f"format scores, {ticked}; Upgrades Allowed is left as it is (a profile with it off never "
-                        "upgrades: turn it on in the arr if you want upgrades there).</p>")
+                        "upgrades: turn it on in Radarr/Sonarr if you want upgrades there).</p>")
         if profs:
             pick = cur or ([profs[0]["name"]] if _int(profs[0].get("titles")) > 0 else [])
             body.append("".join(
@@ -1978,7 +1978,7 @@ def _wiz_profiles(draft, ctx):
             body.append((f"<div class='mut errbox'>Couldn't read the profiles; type their names below. "
                          f"{error_fix_html(err, lib=n)}</div>" if err else "")
                         + f"<label>Profile names <input name='ptext~{_e(n)}' maxlength=400 value='{_e(_wt(ctx, f'ptext~{n}', ', '.join(cur)))}' "
-                          "placeholder='comma separated'><span class=fhelp>As the arr names them, e.g. HD-1080p, "
+                          "placeholder='comma separated'><span class=fhelp>As Radarr/Sonarr names them, e.g. HD-1080p, "
                           "Ultra-HD</span></label>")
         body.append(wiz_size_suggestion(n, app, mode, ci))
         body.append("</fieldset>")
@@ -2184,13 +2184,13 @@ def wiz_connected_addr(b, cur, has_keys, ctx=None, draft=None):
         val = _wt(ctx, f"appurl~{b}", moved or now)
         field = f"<input name='appurl~{b}' value='{_e(val)}' maxlength=200 aria-label='{_e(name)} address'>"
         if moved and moved != now:
-            note = (f"<span class=fhelp><span class='pill p-find'>changed</span> was {_e(now)}. Save writes the new "
+            note = (f"<span class=fhelp><span class='pill p-find'>changed</span> was {_e(now)}. Save keeps the new "
                     "one; the next checks use it and nothing else changes."
                     + (" Its key goes to the new address only once it is saved for it (below)."
                        if any(r.get("kind") == b for r in ctx.get("app_slots") or []) else "") + "</span>")
             pill = ""
         else:
-            note = "<span class=fhelp>In the config now. Moved? Type its new address here; Save writes it.</span>"
+            note = "<span class=fhelp>In the config now. Moved? Type its new address here; Save keeps it.</span>"
         return f"<label class=waddr>{WIZ_ADDR_LABEL} {field}{pill}</label>{note}"
     urls = [str(c.get("url")) for c in (cur if isinstance(cur, list) else [cur])
             if isinstance(c, dict) and c.get("url")]
@@ -2436,7 +2436,7 @@ def wiz_row_keys(b, ctx, connected, picked, moved=False):
 WIZ_JOB_NEEDS = {"integrity-scan": Html("It needs your media mounted in this container (the Compose file's /host/media "
                                    "line; on Unraid's template, fill in its empty Media share path) and "
                                    "Folders on <a href='/settings?tab=general#folders'>Settings → General</a> naming "
-                                   "where the arrs' folders are mounted here. Without them, it scans nothing.")}
+                                   "where Radarr and Sonarr's folders are mounted here. Without them, it scans nothing.")}
 
 
 WIZ_JOBS_LEAD = "This wizard doesn't turn on anything that changes your library:"
@@ -2507,7 +2507,7 @@ def wiz_save_warnings(new):
     if ex:
         out.append((_e(", ".join(ex)) if len(ex) <= WIZ_NAMES_SHOWN else f"{len(ex)} libraries")
                    + (" still uses" if len(ex) == 1 else " still use") + " the example address: "
-                   "right only when the arrs share a Docker network with this container. "
+                   "right only when Radarr and Sonarr share a Docker network with this container. "
                    "<a href='/wizard?step=2'>Step 2: Libraries</a>"
                    + (wiz_name_fold(ex, "library", "libraries") if len(ex) > WIZ_NAMES_SHOWN else ""))
     return out
@@ -2645,7 +2645,7 @@ def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None, aske
     lines = wizard_groups_summary(wizard_groups(draft, cfg, noted, saved_envs, usage, asked)) if words else []
     return ("<h2>Save the setup?</h2>" + warn + "<ul class=wwords>" + "".join(f"<li>{_e(w)}</li>" for w in lines)
             + "</ul>" + confirm_lines(
-                does="Optimizearr's own settings file is written once. Then it reads your libraries (the Apps check, "
+                does="Optimizearr's own settings file is created once. Then it reads your libraries (the Apps check, "
                      "the library audit and Upgrades) and makes a plan.",
                 keeps="Nothing is sent to Radarr or Sonarr until you press Apply on Changes.",
                 undo="the old settings are kept: <a href='/settings?tab=general#config-backups'>Settings → General → "
@@ -2663,7 +2663,7 @@ def read_only_libs(cfg):
 
 
 # what a page says where the audit (and so Trends and the weekly report) skipped Read only libraries
-RO_NOT_SCORED_HTML = ("Read only libraries aren't scored; <a href='/upgrades'>Upgrades</a>, <a href='/apps'>Apps</a> "
+RO_NOT_SCORED_HTML = ("Read only libraries aren't scored. <a href='/upgrades'>Upgrades</a>, <a href='/apps'>Apps</a> "
                       "and <a href='/queue'>Queue</a> still work on them.")
 
 
@@ -2692,7 +2692,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
     busy = [n for n in WIZARD_FIRST_LOOK if (jobs.get(n) or {}).get("running") or (jobs.get(n) or {}).get("queued")]
     plan = plan or {}
     unscored = dict(unscored or ())
-    out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is written. Nothing was sent to an arr. "
+    out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is saved. Nothing was sent to an app. "
            "The old one is kept: <a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> "
            "rolls it back.</p></section>"]
     if busy:
@@ -2730,7 +2730,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
             out.append("<section><h2>What it found</h2><p>Files that would score wrong: not checked, every library is "
                        f"Read only.</p>{ro_p}</section>")
         else:
-            out.append("<section><h2>What it found</h2><p class=mut>The audit hasn't written a result yet; Status shows "
+            out.append("<section><h2>What it found</h2><p class=mut>The audit hasn't saved a result yet; Status shows "
                        "it when it has.</p></section>")
     # a key saved for an address the Save changed is as missing as one never saved
     need = [r for r in keys or [] if r.get("state") in ("unset", "moved")
@@ -2861,7 +2861,10 @@ def wiz_map_fate(f):
     if fate == "fixed" and not why:
         t = "Kept, with a fix to its conditions."
     if fate == "replaced" and why:
-        t = f"The ladder's format of this name. The plan updates it: {why}."
+        # review 5 (C7): "PixelForge added to its names" read as a fragment: say what the plan does
+        add = re.match(r"(.+) added to its names\Z", why)
+        t = (f"The ladder's format of this name. The plan adds {add.group(1)} to its names." if add else
+             f"The ladder's format of this name. The plan updates it: {why}.")
     if fate == "deleted" and not why:
         t = "Deleted."
     if fate == "ladder" and not wiz_map_no_change(f):
@@ -3245,7 +3248,7 @@ def log_what_to_do(job, lines):
         what = ("It stopped on an error inside Optimizearr itself: a bug, not a setting. <a href='/system/about#support'>"
                 f"Download the support bundle</a> and open an issue. First {again}; it may pass.")
     elif job == "verify" and ew.kind in ("said", "unknown"):
-        what = ("A test release didn't score as expected: usually a format or score was edited in the arr. Press "
+        what = ("A test release didn't score as expected: usually a format or score was edited in Radarr/Sonarr. Press "
                 "<a href='/system/tasks#job-drift'>Check for edits</a>, then <a href='/changes#plan'>Run plan and "
                 "Apply</a> on Changes puts it back; the "
                 "config check runs again after Apply.")
@@ -3286,7 +3289,7 @@ def log_next_steps(job, lines):
     tail_ = (lines or [])[-200:]
     out = log_down_steps(tail_)
     if job == "verify" and any(re.search(r"\bFAIL\b", str(ln)) for ln in tail_):
-        out.append("A format or score in the arr differs from your config: someone edited it in the arr, or the last "
+        out.append("A format or score in Radarr/Sonarr differs from your config: someone edited it in Radarr/Sonarr, or the last "
                    "plan wasn't applied. <a href='/changes#plan'>Changes → Run plan</a> shows the difference, and "
                    "Apply puts your values back.")
     return ("<section class=warn><h2>What to do</h2>" + "".join(f"<p>{x}</p>" for x in out) + "</section>") \
@@ -3354,7 +3357,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         if not lines and job == "sweep":
             # the upgrade search has no Run now on Tasks: it runs by itself once it is on
             body = ("<p class=mut><a href='/system/logs'>All logs</a></p><section class=empty><h2>Nothing logged yet"
-                    "</h2><p>The upgrade search hasn't written a log yet. If it is off, turn it on under "
+                    "</h2><p>The upgrade search hasn't saved a log yet. If it is off, turn it on under "
                     f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>; once it is on, the first lines "
                     "appear here after its first batch. <a href='/search#sweep'>Upgrade search</a> shows what it "
                     "is doing now.</p></section>")
@@ -3368,10 +3371,10 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
             return page(f"Log: {name}", body, h1=f"Logs · {name}")
         if not lines:
             how = ("<a href='/changes#plan'>Run plan on Changes</a>, then come back here." if job in LOG_CHANGES else
-                   "it writes its first lines when it has something to say." if job in LOG_NO_RUNS else
+                   "it adds its first lines when it has something to say." if job in LOG_NO_RUNS else
                    f"<a href='/system/tasks#job-{_e(job)}'>run it from Tasks</a>, then come back here.")
             body = (f"<p class=mut><a href='/system/logs'>All logs</a></p><section class=empty><h2>Nothing logged yet"
-                    f"</h2><p>{_e(name)} hasn't written a log yet: {how}</p></section>")
+                    f"</h2><p>{_e(name)} hasn't saved a log yet: {how}</p></section>")
             return page(f"Log: {name}", body, h1=f"Logs · {name}")
         html_, kept = log_view(lines, level, q)
         # the filter showing now is marked (a filled pill, aria-current) and said in words
@@ -3425,9 +3428,9 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         rows.append(f"<tr><td><a href='/system/logs?job={_e(n)}'>{_e(nm)}</a>{idn}</td><td>{when_text(when, now)}</td>"
                     f"<td>{st_.st_size / 1024:.0f} KB</td></tr>")
     rows += empty if rows else []
-    body = ("<section><table><tr><th>log</th><th>last written</th><th>size</th></tr>" + "".join(rows) +
+    body = ("<section><table><tr><th>log</th><th>last updated</th><th>size</th></tr>" + "".join(rows) +
             "</table><p class=mut>Each log keeps about 5 MB and three old copies. Keys and tokens are blanked.</p>"
-            "</section>" if rows else "<section class=empty><h2>No logs yet</h2><p>Each job writes one when it "
+            "</section>" if rows else "<section class=empty><h2>No logs yet</h2><p>Each job saves one when it "
             "first runs.</p></section>")
     return page("Logs", body)
 
@@ -3468,7 +3471,7 @@ def render_about(st, info):
             ("State folder", f"{info.get('state')}{on_host(info.get('state'))}"
                              + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else "")),
             ("State database", state_db_words(st.get("state_db"))),
-            ("Connection to the arrs", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
+            ("Connection to Radarr and Sonarr", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
             # A15: the relative style every other time on these pages uses (the exact time on hover)
@@ -3482,7 +3485,7 @@ def render_about(st, info):
              + (" (no zone set, or TZ is not a zone name)" if zone_is_utc() else "")))
     get_help = ("<section id=help><h2>Get help</h2><p>Found a bug or have a question? " + ext_link(ISSUES_URL, "Open an issue on GitHub") +
                 ". The <a href='#support'>Support "
-                "bundle</a> below builds a redacted .zip to attach; read it before you share it.</p>"
+                "bundle</a> below builds a redacted .zip to attach. Read it before you share it.</p>"
                 + lost_login_fold(info) + "</section>")
     support = ("<section><h2>Support the project</h2><p class=mut>Optimizearr is free. If it saves you time, you "
                "can chip in: " + ", ".join(ext_link(u, t) for t, u in SUPPORT_LINKS) + ".</p></section>")

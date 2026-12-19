@@ -3,7 +3,7 @@
 LG_HINT = ("Scores down a foreign dub, dual audio or a release not in the original language. Untick for anime or "
            "non-English originals.")
 # 5.14: what one Save… does, said once on the tab
-LIBRARIES_SAVE_WORDS = ("Save… writes nothing to Radarr or Sonarr. Read only is saved at once: the upgrade search and "
+LIBRARIES_SAVE_WORDS = ("Save… changes nothing in Radarr or Sonarr. Read only is saved at once: the upgrade search and "
                         "the other writers stop using the library at their next run, and its formats stay as they "
                         "are. Every other type (Managed, Managed (4K), Managed (anime), Language guards only) is "
                         "staged on Changes and takes effect when you plan and Apply there. Profiles, language guards "
@@ -211,7 +211,7 @@ def managed_feats(cfg, n):
 
 def read_only_now_words(n, cfg):
     """the confirm line for a managed library made Read only on Settings → Libraries (saved at once)"""
-    app = APP_NAMES.get((((cfg or {}).get("instances") or {}).get(n) or {}).get("app"), "the arr")
+    app = APP_NAMES.get((((cfg or {}).get("instances") or {}).get(n) or {}).get("app"), "Radarr/Sonarr")
     return (f"{n} becomes Read only now: the upgrade search and other writers stop using it at their next run. Its "
             f"formats stay in {app} as they are.")
 
@@ -230,7 +230,7 @@ def variants_left_words(f, cfg):
         have = [v for v in _wiz_variants(i.get("features")) if v]
         if not want or want[0] == "tiered" or not have:
             continue
-        app = APP_NAMES.get(i.get("app"), "the arr")
+        app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
         out.append(f"{n}: its per-title copies ({', '.join(have)}) aren't built once it isn't Managed. The "
                    f"setting stays saved, and the copies' quality profiles (and any title on one) stay in {app} as they "
                    "are; the copies are used again if it turns Managed.")
@@ -303,7 +303,7 @@ SAVE_CONFIRM_DOES = {
     "integration_many": "This saves the {title} card of Settings → Integrations in Optimizearr's own settings.",
     "general": "This saves {what} in Optimizearr's own settings.",
     # 6.12 / 7.F9: one plain sentence each (the URL is a secret on Keys, never in the settings)
-    "notify_add": "Optimizearr will send to {what}. Its URL is never written to the settings: paste it below, "
+    "notify_add": "Optimizearr will send to {what}. Its URL is never changed anything in the settings: paste it below, "
                   "and it is kept in Optimizearr's saved keys.",
     "notify_remove": "Optimizearr stops sending to {what}. What was saved for it on Settings → Keys (its URL or "
                      "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used; remove it there if you don't "
@@ -339,7 +339,7 @@ def remove_library_keeps(name, cfg):
     i = ((cfg or {}).get("instances") or {}).get(name) if isinstance((cfg or {}).get("instances"), dict) else None
     if not isinstance(i, dict) or i.get("mode") in (None, "protect"):
         return ""
-    app = APP_NAMES.get(i.get("app"), "the arr")
+    app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
     return (f"{_e(name)}'s formats and scores stay in {_e(app)} and keep working: Optimizearr only stops looking "
             "after them. To roll them back first, press Restore… for this library on <a href='/backups'>Undo an "
             "apply</a> (its confirm shows what it changes), then remove the library.")
@@ -353,7 +353,7 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
     staged = any(e["mode"] is not None for e in mode_edits or [])
-    keeps = ("Radarr, Sonarr and your files. A change of type is staged on Changes instead: nothing is written to "
+    keeps = ("Radarr, Sonarr and your files. A change of type is staged on Changes instead: nothing is changed to "
              "them until you plan and Apply." if staged else
              "Radarr, Sonarr, your other apps and your files: this save changes nothing in them.")
     if sec == "instance_remove" and remove_library_keeps(f.get("instance"), cfg):
@@ -372,7 +372,7 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     if keys_going:
         undo += (" The removed saved " + ("key isn't" if len(keys_going) == 1 else "keys aren't") + " in that "
                  "backup: save " + ("it" if len(keys_going) == 1 else "them") + " again on Settings → Keys.")
-    detail = ("<p class=mut>The config keys this save writes (the old file is kept in "
+    detail = ("<p class=mut>The config keys this save changes (the old file is kept in "
               "<code>state/config-backups</code>):</p><ul>" + "".join(f"<li><code>{_e(x)}</code></li>" for x in ch)
               + "</ul>") if ch else None
     return (f"<h2>{_e(save_confirm_words(f, what)[0])}</h2>{diff}",
@@ -876,7 +876,7 @@ def config_mutation(f, cfg):
             raise ValueError("appdata folder: a local connection needs it. On Unraid, mount the appdata share in "
                              f"this container (at {APPDATA_MOUNT}) and type that folder")
         if method == "local" and not host:
-            raise ValueError("server address: a local connection needs it (the address the arrs' ports answer on, "
+            raise ValueError("server address: a local connection needs it (the address Radarr and Sonarr's ports answer on, "
                              "e.g. 192.168.1.10); without it every job stops")
         if method == "local" and not appdata_has_configs(appdata):
             raise ValueError(f"appdata folder: {appdata} " + (
@@ -902,7 +902,7 @@ def config_mutation(f, cfg):
                 raise ValueError("this config is already set up: nothing to start")
             c.pop("_seeded_by", None)
         return mutate, ("start the jobs: the config is set up (the reports run on their schedules; anything that "
-                        "changes an arr stays off until you turn it on)")
+                        "changes an app stays off until you turn it on)")
     if sec == "sweep_on":
         def mutate(c):
             jobs = c.setdefault("service", {}).setdefault("jobs", {})
@@ -1188,7 +1188,7 @@ def render_key_table(rows, auth, view):
                     + (f"<span class='mut kwhere'>{_e(where)}</span>" if where else "") + more)
         addr = '<br>'.join(_e(u) for u in r['urls'] if u and not u.startswith('notify:')) or (
             '<span class=mut>its notification target</span>' if r.get('kind') == 'notify' else
-            '<span class=mut>from the arrs</span>')
+            '<span class=mut>from Radarr and Sonarr</span>')
         acts = (f"<span class='mut kenv'>{_e(key_container_words(r))}</span>" if r.get("state") == "env" else "") \
             + (key_row_acts(r, split=True) if auth else "")
         out.append(f"<tr id='key-{_e(r['env'])}'><td>{svc_cell}</td><td class=kaddr>{addr}</td>"
@@ -1315,7 +1315,7 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
                        "here once it is in the config (<a href='/settings?tab=libraries'>Settings → Libraries</a>), "
                        "as does a Plex, Tautulli, Seerr, Bazarr, SABnzbd or qBittorrent service (set up on "
                        "<a href='/settings?tab=integrations'>Settings → Integrations</a> or the "
-                       "<a href='/wizard'>setup wizard</a>). With a local or ssh connection the arr keys are read "
+                       "<a href='/wizard'>setup wizard</a>). With a local or ssh connection Radarr/Sonarr keys are read "
                        "from the apps themselves.</p>")
         else:
             out.append(render_key_table(rows, auth, view or {}))
@@ -1468,7 +1468,7 @@ def backup_compare_html(cmp, bs, protected=()):
             return " · ".join(f"{w} {_v((v or {}).get(k))}" for k, w in (("minSize", "min"),
                                                                          ("preferredSize", "preferred"),
                                                                          ("maxSize", "max")))
-        out.append("<h3>Size limits</h3><p class=mut>Megabytes per minute, as the arr shows them.</p>"
+        out.append("<h3>Size limits</h3><p class=mut>Megabytes per minute, as Radarr/Sonarr shows them.</p>"
                    + _compare_rows([(_e(x["quality"]), _e(sz(x["old"])), _e(sz(x["new"]))) for x in d["sizes"]],
                                    key="sizes"))
     for k, lab, words in (("naming", "Naming", NAMING_KEY_WORDS), ("mediamanagement", "Media management", {})):
@@ -1511,7 +1511,7 @@ def backup_now_html(job):
                 f"<b>Take a backup now</b> yet. Turn it on under <a class=nw href='{schedule_href('backup')}'>Settings → "
                 "Schedule</a>. Apply takes a backup of its own first either way.</p>" + on)
     return (f"<p>{on} <span class=mut>turns the weekly format and profile backup on (a confirm page first) and takes one now. "
-            "It only reads the arrs.</span></p>" if on else "")
+            "It only reads Radarr and Sonarr.</span></p>" if on else "")
 
 
 def restore_button(name, inst, protected=()):
@@ -1541,7 +1541,7 @@ def page_write_html(run, kinds=None):
         return ""
     out = []
     if run.get("running") or run.get("queued"):
-        out.append(f"<p class=warn>{_e(PAGE_WRITE_WHAT.get(run.get('queued_kind') or run.get('kind'), 'A page write'))} "
+        out.append(f"<p class=warn>{_e(PAGE_WRITE_WHAT.get(run.get('queued_kind') or run.get('kind'), 'A change from a page button'))} "
                    f"{'is running' if run.get('running') else 'is queued'}. This page checks again every 15 seconds."
                    "</p>")
     # while a step waits or runs, the box is about that step alone: the last one's output would read as its own
@@ -1697,7 +1697,7 @@ def naming_diff_html(diff):
     out = tbl(files) if files else ""
     if folders:
         out += ("<p><b>Folder format</b> (new titles only: renaming files never moves an existing title's folder, and "
-                "this tool doesn't move folders; the arr's own Movie/Series Editor does):</p>" + tbl(folders))
+                "this tool doesn't move folders; Radarr/Sonarr's own Movie/Series Editor does):</p>" + tbl(folders))
     return out
 
 
@@ -1944,7 +1944,7 @@ def naming_undo_html(old, libs, inline=False):
     if inline:
         return " Set it back to: " + "; ".join(rows[:16]) + "."
     rows = [f"<li>{r}</li>" for r in rows]
-    return ("<div class=nundo><p><b>Undo:</b> set it back to the old format in the arr (Settings → Media Management "
+    return ("<div class=nundo><p><b>Undo:</b> set it back to the old format in Radarr/Sonarr (Settings → Media Management "
             "→ Episode or Movie Naming, and the folder format and Rename switch there):</p><ul>" + "".join(rows[:16])
             + "</ul></div>")
 
@@ -1986,7 +1986,7 @@ def naming_confirm_text(kind, st, meta):
                 + confirm_lines(
                     does="Radarr and Sonarr use the new file naming format. New downloads get the new names.",
                     keeps="Files already on disk are not renamed yet, and nothing is downloaded or deleted.",
-                    undo="set the old format back in the arr: it is written to the Activity log before the change, "
+                    undo="set the old format back in Radarr/Sonarr: it is recorded in the Activity log before the change, "
                          "and the Naming fix shows it under step 2." + (undo or "")))
     if kind == "rename-pilot":
         t = st["order"][meta["i"]]
@@ -1997,9 +1997,9 @@ def naming_confirm_text(kind, st, meta):
                 f"<tr><td class=rnow><code>{wrap_name(x.get('old'))}</code></td><td><code>{wrap_name(x.get('new'))}"
                 "</code></td></tr>" for x in files) + "</table>")
         elif files == []:
-            table = "<p class=mut>The arr's rename preview lists no file for it: its names already match.</p>"
+            table = "<p class=mut>Radarr/Sonarr's rename preview lists no file for it: its names already match.</p>"
         return (f"<h2>Rename {_e(t.get('title'))}?</h2><p>In <b>{_e(t.get('instance'))}</b>: its files get the new "
-                f"names (the arr's own Rename).</p>{table}" + confirm_lines(
+                f"names (Radarr/Sonarr's own Rename).</p>{table}" + confirm_lines(
                     does="Only this one title is renamed. Then open it in your media server and check it plays, with "
                          "its watch state and subtitles.",
                     keeps="Every other title, and the files' contents and folders.",
@@ -2007,32 +2007,32 @@ def naming_confirm_text(kind, st, meta):
                          "rename it again."))
     libs = ", ".join(st["pilot_ok"])
     first = [t for t in st.get("order") or [] if t.get("instance") in st["pilot_ok"]][:meta["limit"]]
-    nxt = ("<p>The first titles in the rename plan (the arr re-reads the list when you press):</p><ul>" + "".join(
+    nxt = ("<p>The first titles in the rename plan (Radarr/Sonarr re-reads the list when you press):</p><ul>" + "".join(
         f"<li>{_e(t.get('title'))} <small>({_e(t.get('instance'))})</small></li>" for t in first) + "</ul>"
            if first else "")
     return (f"<h2>Rename up to {meta['limit']} titles?</h2><p>In <b>{_e(libs)}</b>: the next {meta['limit']} titles "
             "from the rename plan that still have files to rename. Only libraries whose pilot you checked under this "
             "format. <a href='/naming'>Naming</a> lists the plan.</p><p><b>What can go wrong:</b> a media server may "
             "treat a renamed file as new, and lose its watched mark or date added.</p>" + confirm_lines(
-                does=f"The arr renames the files of those {meta['limit']} titles on disk to the new naming format "
+                does=f"Radarr/Sonarr renames the files of those {meta['limit']} titles on disk to the new naming format "
                      "(the same change you checked on the pilot title).",
                 keeps="The files' contents and folders, and every title after these (press again for the next "
                       "batch).",
                 undo="none by button: set the old format back (the Naming fix shows it under step 2) and rename "
-                     "back in the arr.", detail=nxt))
+                     "back in Radarr/Sonarr.", detail=nxt))
 
 
 # E36: "All entries" is every entry; "Written by jobs" only what the jobs wrote (two names that can't be read as one).
 # Review 4 (A3): each tab counts lines of the list (a run's writes are one line, "96 changes in radarr"), so no tab
 # is named "changes": a count of lines can't read as a count of changes
 HISTORY_KINDS = (("", "All entries"), ("overnight", "Last night"), ("apply", "Applies"), ("command", "Buttons pressed"),
-                 ("write", "Written by jobs"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
+                 ("write", "Done by jobs"), ("webhook", "Webhooks"), ("backup", "Backups"), ("config", "Config saves"),
                  ("undo", "Undo"))
 # kinds whose entries never name a library: no Library filter there (it would only ever find nothing)
 HISTORY_NO_LIB_KINDS = frozenset({"config", "undo"})
 # each filter's own empty page: what would show there, and how it gets there
 HISTORY_EMPTY = {
-    "": ("Nothing yet", "Applies, page buttons, writes, webhook calls, backups and config saves show here as they "
+    "": ("Nothing yet", "Applies, page buttons, changes, webhook calls, backups and config saves show here as they "
                         "happen."),
     "overnight": ("Nothing last night", "Nothing ran or changed between the times above: no job run, no upgrade "
                                         "search, no import."),
@@ -2040,7 +2040,7 @@ HISTORY_EMPTY = {
                                    "its backup, and Restore… puts it back.")),
     "command": ("No buttons pressed yet", "Search now, Grab, Monitor and the other page buttons show here once "
                                           "pressed."),
-    "write": ("No writes yet", "Writes the jobs make (labels, Leaving Soon, date fixes) show here. An Apply's "
+    "write": ("No changes yet", "Changes the jobs make (labels, Leaving Soon, date fixes) show here. An Apply's "
                                "changes are under Applies."),
     "webhook": ("No webhook calls yet", Html("Radarr, Sonarr and the others can call this page when they grab or "
                                              "import, so the right job runs at once.<br><span class=nw>How to set them up:</span> "
@@ -2289,7 +2289,7 @@ def history_events(rows, backups, hook_events, config_saves, libs=None, config_n
         # the two share a time, and the Apply is the row people look for)
         ev.append({"at": _stamp_iso(name), "kind": "backup", "what": BACKUP_ROW_WORDS.get(label, "Backup taken"),
                    "result": ("saved: " + ", ".join(held[:6]) + (f" and {len(held) - 6} more" if len(held) > 6 else ""))
-                   if held else "arr settings saved", "bad": False, "href": show, "name": name, "libs": held})
+                   if held else "Radarr/Sonarr settings saved", "bad": False, "href": show, "name": name, "libs": held})
     notes = config_notes if isinstance(config_notes, dict) else {}
     for c in config_saves:
         note = str(notes.get(c) or "")
@@ -2581,9 +2581,9 @@ def render_releases(res, f, back, tok=None, view=None):
             f"{plural(_int(res.get('total')), 'release')} from your indexers"
             f"{', the best ' + str(len(rows)) + ' shown' if _int(res.get('total')) > len(rows) else ''}.</p>"
             + help_list(["For a dub, pick one whose languages show the original language.",
-                         Html("If the arr later says <i>not an upgrade</i>, finish it in the arr's Activity → Queue "
+                         Html("If Radarr/Sonarr later says <i>not an upgrade</i>, finish it in Radarr/Sonarr's Activity → Queue "
                               "(Manual Import).")],
-                        lead="Grab sends the release to your download client, as Interactive Search in the arr does.")
+                        lead="Grab sends the release to your download client, as Interactive Search in Radarr/Sonarr does.")
             + f"<p><a class=btn href='{_e(back)}'>← Back</a></p>")
     cur = res.get("current") if isinstance(res.get("current"), dict) else None
     mine = _score_int(cur.get("score")) if cur else None
@@ -2660,35 +2660,35 @@ def render_releases(res, f, back, tok=None, view=None):
 # rule that matches wins, so a longer resource (moviefile) comes before a shorter one (movie). A journal lists each
 # sentence once
 _UNDO_MONITOR = "A monitor change: set it back with Monitor… or Unmonitor… on the title's page."
-_UNDO_TITLE = "A title's settings were changed in the arr: set them back on the title's page, or in the arr."
+_UNDO_TITLE = "A title's settings were changed in Radarr/Sonarr: set them back on the title's page, or in Radarr/Sonarr."
 ACTION_UNDO_WORDS = (
     ("", r"indexer(?:/|\Z)", "An indexer was changed (turned off or on): change it back in Prowlarr, or on Indexers."),
-    ("POST", r"command(?:/|\Z)", "Searches and refreshes need no undo: they only asked the arr to look."),
-    ("POST", r"release(?:/|\Z)", "A grab: if you didn't want it, remove it from the arr's queue."),
+    ("POST", r"command(?:/|\Z)", "Searches and refreshes need no undo: they only asked Radarr/Sonarr to look."),
+    ("POST", r"release(?:/|\Z)", "A grab: if you didn't want it, remove it from Radarr/Sonarr's queue."),
     ("POST", r"queue/grab(?:/|\Z)", "A held download was let through to the client: if you didn't want it, remove it "
-                                    "from the arr's queue."),
+                                    "from Radarr/Sonarr's queue."),
     ("DELETE", r"queue(?:/|\Z)", "A download removed from the queue stays removed: search for it again if you want "
                                  "it."),
-    ("POST", r"history/failed(?:/|\Z)", "Marked as failed: the release is on the arr's blocklist. Remove it there "
+    ("POST", r"history/failed(?:/|\Z)", "Marked as failed: the release is on Radarr/Sonarr's blocklist. Remove it there "
                                         "(Activity → Blocklist) to let it be grabbed again."),
-    ("DELETE", r"blocklist(?:/|\Z)", "A release taken off the arr's blocklist: the arr may grab it again. Mark it "
+    ("DELETE", r"blocklist(?:/|\Z)", "A release taken off Radarr/Sonarr's blocklist: Radarr/Sonarr may grab it again. Mark it "
                                      "failed again if you don't want it."),
-    ("", r"(?:importlistexclusion|exclusions?)(?:/|\Z)", "An import exclusion: remove it in the arr (Settings → Import "
+    ("", r"(?:importlistexclusion|exclusions?)(?:/|\Z)", "An import exclusion: remove it in Radarr/Sonarr (Settings → Import "
                                                         "Lists → Exclusions)."),
     ("DELETE", r"(?:movie|episode)file(?:/|\Z)", "A deleted file can't be put back: search for the title again."),
     ("", r"(?:movie|episode)file(?:/|\Z)", "A file's details (its quality or language) were changed: set them back "
-                                           "in the arr (the title's Files)."),
-    ("DELETE", r"(?:movie|series)(?:/|\Z)", "A title removed from the arr: add it again (and search, if its files were "
+                                           "in Radarr/Sonarr (the title's Files)."),
+    ("DELETE", r"(?:movie|series)(?:/|\Z)", "A title removed from Radarr/Sonarr: add it again (and search, if its files were "
                                             "deleted with it: those can't be put back)."),
     ("PUT", r"(?:movie|series|episode)(?:/|\Z)", None),         # a monitor change or another setting: the row says
     ("", r"torrents(?:/|\Z)", "A torrent change: change it back in the torrent client."),
-    ("", r"downloadclient(?:/|\Z)", "A download client setting: change it back in the arr (Settings → Download "
+    ("", r"downloadclient(?:/|\Z)", "A download client setting: change it back in Radarr/Sonarr (Settings → Download "
                                     "Clients)."),
 )
 UNDO_JOURNAL_WORDS = {
     "queue": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
     "queue-clean": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
-    "import-as": "None by button: the file is in the library now. If it was the wrong one, delete it in the arr and "
+    "import-as": "None by button: the file is in the library now. If it was the wrong one, delete it in Radarr/Sonarr and "
                  "search again.",
     "cross-seed": "Nothing to undo: it only asked cross-seed to look for matches.",
 }
@@ -2828,7 +2828,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
     if lib and kind not in HISTORY_NO_LIB_KINDS:
         out.append(f"<p class=mut>Only entries about {_e(lib)}: Applies and backups that hold it, its page buttons "
-                   "and writes. Job runs and config saves aren't about one library, so they're left out.</p>")
+                   "and changes. Job runs and config saves aren't about one library, so they're left out.</p>")
     keep = {"sort": sort, "dir": d} if sort else {}
 
     def href(k, nd):
@@ -3181,7 +3181,7 @@ PROWLARR_SYNC_WORDS = {"ok": ("ok", "in step with Prowlarr"), "drift": ("warn", 
                        "no app": ("mut", "Prowlarr has no app for this library: add it in Prowlarr → Settings → Apps, "
                                          "or ignore this if its indexers are set by hand"),
                        "ambiguous": ("mut", "two Prowlarr apps have this library's address: remove one in Prowlarr "
-                                            "(Settings → Apps); not compared until then"),
+                                            "(Settings → Apps). It is not compared until then"),
                        "not read": ("bad", Html("its indexers were not read: see its row on "
                                                 "<a href='/apps#unreachable'>Apps</a>")),
                        # the Apps check couldn't read the library at all: its old sync note isn't shown as news
@@ -3218,7 +3218,7 @@ def render_prowlarr_sync(fleet):
     def names(v):
         """one name a line (a run of names joined by commas wrapped raggedly in a narrow cell)"""
         return "<br>".join(_e(x) for x in (v if isinstance(v, list) else [])[:12]) or "-"
-    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each arr's indexers against what Prowlarr syncs to it, "
+    out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each app's indexers against what Prowlarr syncs to it, "
            "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app, after you confirm.</span> "
                                                    "<span class=ln>The next Apps check shows the result.</span>" if drift else
                                                    "<span class=ln>Nothing differs.</span>") + (f" {opn}" if opn else "") + "</p>"]
@@ -3243,7 +3243,7 @@ def render_prowlarr_sync(fleet):
                    "the library</th><th>priority differs</th></tr>")
         for r in rest:
             cls, words = PROWLARR_SYNC_WORDS.get(str(r.get("state")), ("mut", str(r.get("state") or "?")))
-            prio = "<br>".join(f"{_e(p.get('name'))}: Prowlarr {_e(p.get('prowlarr'))}, arr {_e(p.get('arr'))}"
+            prio = "<br>".join(f"{_e(p.get('name'))}: Prowlarr {_e(p.get('prowlarr'))}, app {_e(p.get('arr'))}"
                                for p in (r.get("priority") if isinstance(r.get("priority"), list) else [])[:8]
                                if isinstance(p, dict)) or "-"
             note = f" <span class=mut>({_e(r.get('note'))})</span>" if r.get("note") else ""
@@ -3300,10 +3300,10 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     # the arrs' own grab history, as the scorecard counted it (Prowlarr's grab counts, in the health table, differ:
     # Prowlarr also counts grabs the arrs never recorded, and its own window)
     grabs_p = (f"<p class=mut>From the last Indexers report, counted {_when(rep.get('at'))}: "
-               f"{plural(rep.get('grabs'), 'grab')} the arrs recorded in the last "
-               f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported; failed "
-               "and removed ones count against it, and ones still downloading don't count yet. Prowlarr's own grab "
-               "count, in its indexer health table, also holds grabs the arrs didn't record, so the two differ.</p>")
+               f"{plural(rep.get('grabs'), 'grab')} Radarr and Sonarr recorded in the last "
+               f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported. "
+               "Failed and removed ones count against it. Ones still downloading don't count yet. Prowlarr's own grab "
+               "count, in its indexer health table, also holds grabs Radarr and Sonarr didn't record, so the two differ.</p>")
     out = []
     ix = [r for r in rep["indexers"] if isinstance(r, dict)]
     gsort = sort if sort in GROUP_SORTS else None
@@ -3321,15 +3321,15 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     # C23 (1.0.8): "removed" only when an indexer has removals; else said once above the table
     rem_col = any(isinstance(r.get("removed_by"), dict) and r["removed_by"] for r in ix)
     # the search box sits above every section it filters (health, sync, the scorecard, all indexers, groups)
-    out.append(f"<section id=results><h2>{IX_RESULTS_HEAD} <span class=mut>({plural(len(ix), 'indexer')}, from your "
-               "arrs' grab history)</span></h2>" + grabs_p
+    out.append(f"<section id=results><h2>{IX_RESULTS_HEAD} <span class=mut>({plural(len(ix), 'indexer')}, from "
+               "Radarr and Sonarr's grab history)</span></h2>" + grabs_p
                + (nothing_matches(q, page_url("/indexers", q=""), " in the scorecard table") if none_shown else "")
                + (f"<p class=mut>{len(ix_shown)} of {plural(len(ix), 'indexer')} shown.</p>"
                   if q and not none_shown and len(ix_shown) < len(ix) else "")
                + ("<p class=mut>No grab was removed by queue cleaning or by hand, so there is no removed column."
                   "</p>" if not rem_col and not none_shown and len(ix) > 1 else "")
                + ("" if none_shown else "<div class=ixsort><table><tr>" + sort_th("indexer", "indexer", sort, d, href) +
-                  sort_th("grabs the arrs recorded", "grabs", sort, d, href, "num") +
+                  sort_th("grabs Radarr and Sonarr recorded", "grabs", sort, d, href, "num") +
                   sort_th("imported OK", "ok", sort, d, href, "num") +
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
                   sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
@@ -3391,7 +3391,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(help_list(
             ["Only indexers with at least 5 finished grabs are ranked.",
              ("Set the suggested priorities… sets every suggested number (after the →) in Prowlarr at once. It shows each change and "
-              "asks first; Apps → Changed from this page undoes them." if batch
+              "asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first); any other number you set yourself: "
               "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
               "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
@@ -3496,7 +3496,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    + ("" if grem or (q and not grp_shown) else "<p class=mut>No grab from these groups was removed, "
                       "so there is no removed column.</p>")
                    + ("" if q and not grp_shown else "<div class=ixsort><table><tr>" + sort_th("group", "group", gsort, d, ghref)
-                      + sort_th("grabs the arrs recorded", "ggrabs", gsort, d, ghref, "num")
+                      + sort_th("grabs Radarr and Sonarr recorded", "ggrabs", gsort, d, ghref, "num")
                       + sort_th("imported OK", "gok", gsort, d, ghref, "num")
                       + "<th class=num>typical hours to import</th>" + sort_th("x265", "gx265", gsort, d, ghref, "num")
                       + ("<th>removed</th>" if grem else "") + "</tr>"))
@@ -4567,14 +4567,14 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                    " (old copies kept for reference: never a problem)</summary><ul class=alist>" + "".join(items)
                    + "</ul>" + ARCHIVED_HOW
                    + ("<p class=mut>Stop checking… takes one out of this tool's config (a backup is kept). "
-                      "The arr itself is not touched.</p>" if "Stop checking" in "".join(items) else "")
+                      "Radarr/Sonarr itself is not touched.</p>" if "Stop checking" in "".join(items) else "")
                    + "</details></td></tr>")
     arr.append("</table></div>")
     def lib_fold(n, r):
         frows = lib_rows(n, r)                                    # one table: the columns line up
         if not frows:
             return ""
-        tag = " <span class=mut>Only reads: never written</span>" if r.get("read_only") else \
+        tag = " <span class=mut>Only reads: never changed</span>" if r.get("read_only") else \
             " <span class=mut>Read only</span>" if r.get("protected") else ""
         frows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
         bad_n, warn_n, notes = sev_counts(frows)
@@ -4600,7 +4600,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         # Lidarr, Readarr and Whisparr: only here (their state, as the Radarr and Sonarr table says it, and their
         # settings), never in the Radarr and Sonarr table or its count
         body = ["<p class=mut>It only reads their health, version, naming and media-management settings. This tool never "
-                "writes to them.</p><table><tr><th>app</th><th>version</th><th>state</th><th>naming</th>"
+                "changes them.</p><table><tr><th>app</th><th>version</th><th>state</th><th>naming</th>"
                 "<th>media management</th></tr>"]
         by_n = {r["instance"]: r for r in rows_all}
         for n, v in others.items():
@@ -4869,7 +4869,7 @@ def whole_days(d):
 
 # C23 (1.0.8): what a left-out column said, once, above its table (any other column: "<heading>: <value> for each")
 IX_SAME_WORDS = {"enable": lambda v: "all enabled" if v == "yes" else "all turned off",
-                 "till": lambda v: "none backed off by Prowlarr (switched off for a while after failures)" if v == "-" else f"disabled till {v}",
+                 "till": lambda v: "no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)" if v == "-" else f"disabled till {v}",
                  "flags": lambda v: "no flags" if v == "-" else f"flags: {v}",
                  "fails": lambda v: "no failed queries" if v.startswith("0") else f"failed queries: {v} each",
                  "avg": lambda v: "no answer times" if v == "-" else f"average answer time: {v} each",
@@ -4981,7 +4981,9 @@ def render_fleet_indexers(rep, total=None, suggested=None):
         rid, c = by_id[id(r)]
         return f"<tr id={rid}>" + "".join(c[k] for k in keys) + "</tr>"
     if same:
-        out.append(f"<p class=mut>The same for every indexer, so not a column: {_e('; '.join(same))}.</p>")
+        # review 5 (C5, C7): one fact a line, never a "; " join
+        out.append("<p class=mut>The same for every indexer, so not a column:</p><ul class=alist>"
+                   + "".join(f"<li>{_e(x)}</li>" for x in same) + "</ul>")
     rows_bad = [row(r) for r in bad[:ROW_CAP]]
     ok_cut = ok[:max(0, ROW_CAP - len(rows_bad))]
     # C23: the ones turned off in Prowlarr after a divider line of their own, not between the enabled ones
@@ -5089,7 +5091,7 @@ def render_fleet_clients(rep, cfg=None):
             card = client_card(r.get("client"))
             out.append(f"<tr><td>{_e(r.get('client'))}</td><td class=bad colspan=7>not read: "
                        f"{error_fix_html(r.get('why') or '?', card)}"
-                       + ("" if card else "<span class=fixline> It comes from the arr: check it in the arr's Settings "
+                       + ("" if card else "<span class=fixline> It comes from Radarr/Sonarr: check it in Radarr/Sonarr's Settings "
                                           "→ Download Clients.</span>") + "</td></tr>")
             continue
         conn = str(r.get("connection") or "")

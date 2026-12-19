@@ -1897,7 +1897,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 self.service.end_sessions()
             except (OSError, ValueError) as e:
-                return self._send(500, f"not logged out: secrets.json could not be written ({type(e).__name__}). "
+                return self._send(500, f"not logged out: secrets.json could not be saved ({type(e).__name__}). "
                                        "Check that the config folder is writable by the container's user "
                                        "(PUID/PGID).\n")
             return self._send(303, "logged out: every session (every browser) has ended", extra={
@@ -2102,7 +2102,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         html_ = "text/html" in (self.headers.get("Accept") or "")
         try:
             if not svc.auth_on():
-                raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+                raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
             if f.get("confirmed") != "1":
                 picks = list(dict.fromkeys(v for k, v in got if k == "sel"))
                 if not picks:
@@ -2131,7 +2131,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError(f"1 to {BULK_RENAME_MAX} titles, as the confirm page listed them")
             msg = svc.bulk_rename([parse_rename_pick(v) for v in picks])
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
-            why = "it took too long; the arr may still be working on it" if isinstance(
+            why = "it took too long; Radarr/Sonarr may still be working on it" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
@@ -2215,7 +2215,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                          "Nothing was done.", 403)
         try:
             if not svc.auth_on():
-                raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+                raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
             if svc.report_only_on() and f.get("do") not in ACT_READS + ACT_REPORT_ONLY_OK:
                 if search_now:
                     return self._js_reply(False, REPORT_ONLY_REFUSAL, 409)
@@ -2331,7 +2331,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             what = str(f.get('title') or 'this title')[:120]
             what = (f"{what}, one episode" if f.get("do") == "episode-search" else
                     f"{what}, season {f['season']}" if f.get("season") else what)
-            return self._js_reply(True, f"Search now of {what} was sent. The arr "
+            return self._js_reply(True, f"Search now of {what} was sent. Radarr/Sonarr "
                                         "is still answering: the link shows the result once it is in.",
                                   link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
         job = svc.act_take(tok) or {}
@@ -2460,7 +2460,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f"{' in <b>' + _e(job['f'].get('instance')) + '</b>' if job['f'].get('instance') else ''}. "
                 f"This usually takes {_e(wait)}. This page checks again every 3 seconds and shows the result when it "
                 f"is in; started {int(job.get('age') or 0)} s ago.</p><p class=mut>Leaving this page doesn't stop it: "
-                f"the arr finishes the command either way.</p></div><div class=dlg-f><a class=btn "
+                f"Radarr/Sonarr finishes the command either way.</p></div><div class=dlg-f><a class=btn "
                 f"href='{_e(job['back'])}'>Back</a></div></section>")
         self._readable = True
         # the heading names the action (the card says its state), as the confirm page before it did
@@ -2847,7 +2847,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "ok", extra={"Location": flash_to(RECOMMEND_PATH + "?new=1", "msg",
                                                                          svc.flash_error(msg))})
             if not svc.auth_on():
-                raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+                raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
             if path == APPS_BULK_POST:
                 kind, libs_ = f.get("kind", ""), multi("lib")
                 apps_bulk_pick(svc, kind, libs_)           # refused here, before anything is read or sent
@@ -2966,7 +2966,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
             return self._act_result(svc.act_take(tok))
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
-            why = "it took too long; see the Activity log (Queue cleaning) and the arr's queue" if isinstance(
+            why = "it took too long; see the Activity log (Queue cleaning) and Radarr/Sonarr's queue" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to("/queue", "error", svc.flash_error(why))})
@@ -2998,7 +2998,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             res = svc.ls_delete(args, f)
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
-            why = "it took too long; the arr may still be working on it (see the Activity log)" if isinstance(
+            why = "it took too long; Radarr/Sonarr may still be working on it (see the Activity log)" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": back_with("/leaving-soon", "error",
@@ -3202,7 +3202,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     svc.wizard_store(dict(state, draft=draft, step=2))
                 if not wizard_host(draft, svc.cfg or {}):
                     raise ValueError("type the server's address first (above Find libraries): this container reads "
-                                     "the keys from appdata, but not where the arrs answer")
+                                     "the keys from appdata, but not where Radarr and Sonarr answer")
                 res = svc.discover_arrs(fresh=True, host=wizard_host_arg(draft, svc.cfg or {}))
                 rows_ = _wiz_found_libs(res, svc.cfg or {})
                 if any(ok for _r, ok, _w in rows_):
@@ -3357,7 +3357,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         # the advice first (the message is cut at its limit), then the addresses
                         return to(2, err="Nothing answered at "
                                   + plural(len(quiet), "address", "addresses") + " (Next again goes on anyway; a name such as "
-                                  "radarr works only on the arrs' Docker network, else use the LAN address): "
+                                  "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 svc.wizard_store(dict(state, draft=draft, step=i + 1, typed=None))
                 return to(i + 1)
@@ -3846,8 +3846,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f.get("from") == "leaving-soon" and html_:
                     # B31 (1.0.8): back to Leaving Soon, its answer at the top
                     return self._send(303, "ok", extra=dict(extra, Location=flash_to("/leaving-soon", "msg", svc.flash_error(
-                        ("Leaving Soon is on. Its job, Leaving Soon sync, writes the collection when it runs. "
-                         if f.get("enabled") == "on" else "Leaving Soon is off: nothing more is written. ")
+                        ("Leaving Soon is on. Its job, Leaving Soon sync, changes the collection when it runs. "
+                         if f.get("enabled") == "on" else "Leaving Soon is off: nothing more is changed. ")
                         + BACKUP_KEPT_WORDS))))
                 if f.get("section") == "ls_delete" and html_:
                     return self._send(303, "ok", extra=dict(extra, Location=flash_to("/leaving-soon", "msg", svc.flash_error(
@@ -4523,7 +4523,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "later": "let the tool's format take it over"} if own else
                             {"keep": "keep it scored as it is", "zero": "stop scoring it",
                              "later": "decide later"}).get(choice, choice)
-                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in the arr until you run plan again "
+                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until you run plan again "
                            "and Apply; you can decide the rest first.")
             elif path == "/changes/overlay":
                 svc.stage({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),

@@ -80,8 +80,8 @@ CHECK_MEANS = {
     "RemotePathMappingCheck": "The download client reports a folder this app can't see, so finished downloads can't "
                               "be imported. A remote path mapping or a volume mount is wrong.",
     "RootFolderCheck": "A library folder is missing (a disk or mount is gone); titles in it look missing.",
-    "MountCheck": "A folder the app writes to is mounted read-only; imports and renames fail.",
-    "RecyclingBinCheck": "The Recycle Bin folder can't be written to, so deleted files can't be kept there.",
+    "MountCheck": "A folder the app saves to is mounted read-only; imports and renames fail.",
+    "RecyclingBinCheck": "Nothing can be saved to the Recycle Bin folder, so deleted files can't be kept there.",
     "ImportListStatusCheck": "An import list keeps failing; titles on it aren't added.",
     "ImportListRootFolderCheck": "An import list points at a library folder that is missing.",
     "NotificationStatusCheck": "A notification (Connect) keeps failing; you may miss alerts.",
@@ -416,11 +416,11 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                              "profile changes.")
             elif lib.get("mode") == "protect":
                 f["note"] = ("No button for this row (the Apps check that found it ran on an older version: press "
-                             "Check apps again). Or change it in the arr: Settings → Profiles → the profile → Upgrade "
+                             "Check apps again). Or change it in Radarr/Sonarr: Settings → Profiles → the profile → Upgrade "
                              "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
-                             "doesn't manage cutoff scores here; change it in the arr.")
+                             "doesn't manage cutoff scores here; change it in Radarr/Sonarr.")
         out.append(f)
     return out
 
@@ -449,7 +449,7 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                         "The indexer is not deleted; its settings stay."),
     "indexer-priority": ("When two indexers have the same release, Radarr and Sonarr take it from the other one first.",
                          "The indexer stays on, with all its other settings."),
-    "indexer-reject-blocklisted": ("The arr checks a torrent against its blocklist before it sends it to the "
+    "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
     "delay-protocol": ("When both a torrent and a Usenet release are found, the library waits for the preferred "
                        "one.", "Its other delay settings."),
@@ -457,7 +457,7 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                    "Every other media management setting."),
     "mm-episode-title": ("Season packs can be imported before each episode's title is known.",
                          "Every other media management setting."),
-    "cutoff-score": ("The arr stops upgrading a title once its file scores this much, a score the profile's formats "
+    "cutoff-score": ("Radarr/Sonarr stops upgrading a title once its file scores this much, a score the profile's formats "
                      "can reach. Until now it kept looking for a score no release can have.",
                      "The profile's formats, scores, qualities and every other setting."),
     "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) through this "
@@ -561,39 +561,39 @@ def fix_confirm_text(f, p):
         does, keeps = FIX_WHAT[do]
         undo_ = (f"Apps → {FIX_CHANGED_LINK} puts the old value back"
                  + (" (Put the old host back…)" if do == "proxy-host" else "")
-                 + ". It is read again from the app before it is written and after.")
+                 + ". It is read again from the app before it is changed and after.")
         if do == "proxy-host":
             detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
                        "right before the change; the Undo puts the old Host back without a test")
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
-                            detail=detail + ". Written to the Activity log first: the setting, its old and new "
+                            detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do in arrtool.FIX_FIELD_ACTIONS:
         detail += f". Setting: {_e(arrtool.FIX_FIELD_ACTIONS[do][4])} (<code>{_e(arrtool.FIX_FIELD_ACTIONS[do][1])}</code>)"
         does, keeps = FIX_WHAT[do]
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps),
                             undo=f"Apps → {FIX_CHANGED_LINK} puts the old value back. It is read again from the "
-                                 "app before it is written and after.",
-                            detail=detail + ". Written to the Activity log first: the setting, its old and new "
+                                 "app before it is changed and after.",
+                            detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do == "indexer-suggested":
         return confirm_text("".join(out), does="Prowlarr gets each indexer's suggested priority (lower is tried first): "
-                                               "the arrs take a release from the indexer whose grabs most often import "
+                                               "Radarr and Sonarr take a release from the indexer whose grabs most often import "
                                                "before the others.",
                             keeps="Every other setting of these indexers, and every indexer not listed. One whose "
                                   "priority was changed in Prowlarr since the scorecard read it is left as it is.",
                             undo=f"Apps → {FIX_CHANGED_LINK} puts each one's old priority back, one at a time. "
-                                 "Each is read again from Prowlarr before it is written and after.",
-                            detail=detail + ". Written to the Activity log first, one line per indexer: its name, its "
+                                 "Each is read again from Prowlarr before it is changed and after.",
+                            detail=detail + ". Recorded in the Activity log first, one line per indexer: its name, its "
                                             "old and new priority, never the record.")
     if danger:
         return confirm_text("".join(out), does="Prowlarr deletes this indexer and its settings.",
                             keeps="Every other indexer. Only an indexer with no definition that is already disabled "
                                   "can be deleted here.",
-                            undo="none.", detail=detail + ". Written to the Activity log first: its name, kind and id.")
+                            undo="none.", detail=detail + ". Recorded in the Activity log first: its name, kind and id.")
     if do == "prowlarr-sync":
         return confirm_text("".join(out), does="Prowlarr sends its indexers to Radarr and Sonarr now.",
-                            keeps="Every setting in the arrs other than their synced indexers.",
+                            keeps="Every setting in Radarr and Sonarr other than their synced indexers.",
                             undo="none needed; run it again any time.", detail=detail)
     return confirm_text("".join(out), does="The app tests each indexer listed below now. A passing test clears its "
                                            "failure backoff.",
@@ -674,7 +674,7 @@ def render_fix_recent(recent):
     # Stop checking is said only when one of its rows is listed, with what it is
     stop = any(isinstance(r.get("undo"), dict) and r["undo"].get("form") == "config" for r in rows)
     out.append("</table>" + ("</details>" if len(presses) > FIX_RECENT_OPEN else "")
-               + "<p class=mut>Each Undo asks first, shows the setting now and after, and writes the old value "
+               + "<p class=mut>Each Undo asks first, shows the setting now and after, and puts the old value back "
                "back the same way."
                + (" Stop checking… (it takes an old library copy out of this tool's config) is undone by putting back "
                   "the config backup it made." if stop else "") + "</p></section>")
@@ -706,7 +706,7 @@ APPS_BULK_CHECK = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Has
                    "delay-protocol": "A delay profile prefers a protocol with no download client",
                    "mm-propers": "Propers and Repacks upgrade on their own",
                    "mm-episode-title": "Episode Title Required is Always",
-                   "arr-retest": "Indexers failing in the arr"}
+                   "arr-retest": "Indexers failing in Radarr/Sonarr"}
 APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blocklisted can come straight back under "
                                                "another name.",
                  "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
@@ -748,7 +748,7 @@ DECISIONS_LOCK = threading.Lock()
 DECISIONS_BAD = ("state/decisions.json can't be read (a hand edit?): move it aside to start a new one; nothing was "
                  "recorded")
 
-RECOMMEND_GROUPS = (("apps", "Arr settings (Apps)"), ("indexers", "Indexer priorities"), ("lanes", "Fix searches"),
+RECOMMEND_GROUPS = (("apps", "Radarr/Sonarr settings (Apps)"), ("indexers", "Indexer priorities"), ("lanes", "Fix searches"),
                     ("datefix", "Date fix libraries"), ("folders", "Folder mappings"), ("notify", "Notifications"))
 RECOMMEND_MAX = 60               # rows one Apply may take
 RECOMMEND_FORM_MAX = 16384
@@ -951,7 +951,7 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         return ""
     return ("<section id=bulk><h2>Same fix in several libraries</h2>"
             + ("<p class=mut>One press for the same fix in each library ticked. It asks first and shows every "
-               "library's setting now and after; each library is written through its own fix button's check, one at "
+               "library's setting now and after; each library is changed through its own fix button's check, one at "
                "a time. The buttons in each library below still work on their own.</p>" + "".join(rows) if rows else "")
             + ("<h3>Pressed from here</h3><ul class=alist>" + "".join(undo[:5]) + "</ul>" if undo else "")
             + "</section>")
@@ -1051,9 +1051,9 @@ def apps_bulk_confirm(p):
     else:
         does = "Each ticked library tests its enabled indexers now, one library at a time."
         keeps, undo = "Every setting: nothing is changed.", "none needed."
-    detail = (f"Each library is its own write, the same command its single button sends (<code>act --do={_e(do)}"
+    detail = (f"Each library is its own change, the same command its single button sends (<code>act --do={_e(do)}"
               "</code>), read again right before it is sent; a library already set by then is skipped and said. "
-              "Written to the Activity log first, one library at a time; one library's error doesn't stop the "
+              "Recorded in the Activity log first, one library at a time; one library's error doesn't stop the "
               f"others. At most {APPS_BULK_MAX} libraries a press, one fix a press.")
     return confirm_text(body, does=_e(does), keeps=_e(keeps), undo=undo, detail=detail), todo
 
@@ -1084,7 +1084,7 @@ def apps_bulk_apply(svc, kind, picked, record=True):
             try:
                 res = svc.act(dict(a))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
-                why = ("it took too long; the arr may still be working on it" if
+                why = ("it took too long; Radarr/Sonarr may still be working on it" if
                        isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))[:300]
                 break
             if isinstance(res, dict) and res.get("ok") is False:
@@ -1195,7 +1195,7 @@ def apps_undo_all_confirm(press, acts, left):
                         undo="press the fix again (Apps).",
                         detail="Each is the single fix's act with the old value (<code>--value</code>), accepted only "
                                "when it is the before of the newest journaled change; read again before and after; "
-                               "written to the Activity log first.")
+                               "recorded in the Activity log first.")
 
 
 def fix_value_words(a):
@@ -1364,7 +1364,7 @@ def recommendations(svc):
         out.append({"id": "indexers:suggested", "group": "indexers", "kind": "indexers", "stamp": stamp,
                     "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": True, "writer": False,
                     "title": f"Set the suggested priorities for {plural(len(names), 'indexer')} in Prowlarr",
-                    "reason": "The arrs take a release first from the indexers whose grabs most often import.",
+                    "reason": "Radarr and Sonarr take a release first from the indexers whose grabs most often import.",
                     "changes": [f"{n}: Priority {p} → {s}" for n, p, s in moves]})
     # (c) fix searches: a number a day for each kind that has titles waiting and is off (never one the owner set)
     sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
@@ -1517,7 +1517,7 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
         btn = ("<button form=recf class=pri>Apply the ticked…</button>" if PAGE_AUTH_FN() else
                f"<button class=pri disabled title='{_e(NOPASS_TIP)}'>Apply the ticked…</button>")
         out.append(f"<section><div class=acts>{btn} {recheck}</div><p class=mut>Apply asks first. Each change goes "
-                   "through the same check as its own button or Settings save, and is written to the Activity "
+                   "through the same check as its own button or Settings save, and is recorded in the Activity "
                    "log.</p></section>")
     return page("Recommended setup", "".join(out), current=RECOMMEND_PATH)
 
@@ -1567,13 +1567,13 @@ def recommend_confirm(tick, dec, left):
                      "no longer flagged).</p>")
     return confirm_text(
         "".join(parts),
-        does="Each change in turn, through the same check as its own button: an arr setting through the Apps fix "
-             "(each library read again right before it is written), the indexer priorities through Set the "
+        does="Each change in turn, through the same check as its own button: an app setting through the Apps fix "
+             "(each library read again right before it is changed), the indexer priorities through Set the "
              "suggested priorities, fix searches and date fix libraries through a Settings save.",
         keeps="Everything not listed, and any value you set yourself.",
-        undo=f"Apps → {FIX_CHANGED_LINK} for arr settings and indexer priorities; a Settings save is rolled back on "
+        undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities; a Settings save is rolled back on "
              f"{CONFIG_BACKUPS_LINK}.",
-        detail="Every change is written to the Activity log first; each Settings save keeps the old config file. "
+        detail="Every change is recorded in the Activity log first; each Settings save keeps the old config file. "
                "Your choices are recorded in state/decisions.json."), writer
 
 
@@ -1919,7 +1919,7 @@ def why_off_list_words(t):
     v = str(t.get("verdict") or "")
     if v.startswith("a protected library in sweep.protected_libraries"):
         return ("its library is Read only, so the upgrade search looks there only for missing titles and ones below "
-                "the cutoff, with the arr's own search and scores")
+                "the cutoff, with Radarr/Sonarr's own search and scores")
     if v.startswith("a protected library"):
         return ("its library is Read only, so the upgrade search never searches it (a library's kind is set on "
                 "<a href='/settings?tab=libraries'>Settings → Libraries</a>)")
@@ -1960,7 +1960,7 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
     instead, so the page gives one answer"""
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     close = (" ".join(diag_link(_e(w)) for w in state["words"]) + " " + title_state_tail(state, lib)) if state else ""
-    unmon = ("It isn't monitored, so the arr won't grab a better copy for it: press <b>Monitor…</b> to change that."
+    unmon = ("It isn't monitored, so Radarr/Sonarr won't grab a better copy for it: press <b>Monitor…</b> to change that."
              if t.get("monitored") is False else "")
     if not tg:
         why = why_off_list_words(t)
@@ -2006,7 +2006,7 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             elif "(sweep.skip_file_only)" in sk:
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
-                        "Settings → Schedule</a>). Lowering or removing that format's score in the arr ends it.")
+                        "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
                         "fix</a> first.")
@@ -2062,7 +2062,7 @@ def why_not_file_only_html(t):
     rows = [r for r in t.get("file_only") if isinstance(r, dict)] if isinstance(t.get("file_only"), list) else []
     if not rows:
         return ""
-    app = t.get("app") if t.get("app") in ("radarr", "sonarr") else "the arr"
+    app = t.get("app") if t.get("app") in ("radarr", "sonarr") else "Radarr/Sonarr"
     out = []
     for r in rows[:5]:
         f = f": {_e(str(r.get('file'))[:200])}" if r.get("file") else ""
@@ -2186,7 +2186,7 @@ def render_fix_lanes(fx, libs=None):
         cap = v.get("per_day")
         state = (SWEEP_LANE_OFF if cap == 0 else "no daily limit" if cap is None else f"{_e(cap)} a day")
         out.append(f"<h3>{_e(sweep_lane_words(L))} <span class=mut>({state})</span></h3>"
-                   f"<p class=mut>{plural(n, 'title')} it would search; {plural(nc, 'file')} a search can't fix.</p>")
+                   f"<p class=mut>{plural(n, 'title')} it would search. {plural(nc, 'file')} a search can't fix.</p>")
         if rows:
             out.append(f"<details class=hfold><summary>What it would search ({n})</summary><table><tr><th>title</th>"
                        "<th>why</th><th>now</th></tr>")
@@ -2265,7 +2265,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td><td>{_e(v.get('today'))}</td>"
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
-               "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row: each starts off; give "
+               "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
                "one a few searches a day to turn it on. The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"

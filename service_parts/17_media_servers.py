@@ -405,7 +405,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                         + field_help(
                             "Torrents already stay seeding when qBittorrent marks them private or Prowlarr lists "
                             "their indexer as private. List a private tracker here when it isn't in Prowlarr, so "
-                            "queue cleaning only takes its downloads off the arr's queue. "
+                            "queue cleaning only takes its downloads off Radarr/Sonarr's queue. "
                             + integration_field_help(name, key, kind, dv)) + "</label>"
                         # the legend says where the names come from, so a tick box shows the bare name
                         + ("<fieldset class=picks><legend>Seen in your queues and Prowlarr: tick to add</legend>"
@@ -709,7 +709,7 @@ def kinds_help(intro="", pick=True):
 
 
 KIND_DOES = {
-    "protect": "nothing. Its formats and profiles are never written. Reports still read it, and the page's Search "
+    "protect": "nothing. Its formats and profiles are never changed. Reports still read it, and the page's Search "
                "buttons still work.",
     "addon": "adds up to seven language guard formats and scores them in the profiles you name and in every profile "
              "that already has format scores. A dub or a release not in the original language is refused; dual "
@@ -814,7 +814,7 @@ def ladders_for(app, ladders):
 
 FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps); it is never "
                          "a library here and is only read",
-               "readarr": "only read, for the cross-seed and Remove Completed checks; never written",
+               "readarr": "only read, for the cross-seed and Remove Completed checks; never changed",
                "whisparr": "shown on Apps, only read",
                "prowlarr": "never a library here; its indexers show on Indexers, and its own card is on Settings → "
                            "Integrations"}
@@ -834,7 +834,7 @@ def found_addable(r, configured):
     if r.get("archived"):
         return False, "an archived folder"
     if r.get("duplicate_of"):
-        return False, f"the same arr as {r['duplicate_of']}"
+        return False, f"the same app as {r['duplicate_of']}"
     if not r.get("answering"):
         return False, "doesn't answer" + (f": {r['error']}" if r.get("error") else "")
     if r.get("holyarrs"):
@@ -911,10 +911,10 @@ def render_find_libraries(v):
                    "<th>address</th><th>status</th></tr>" + "".join(trs) + "</table>"
                    + (_pw_field() + " <button>Add ticked…</button>" if n_ok else "")
                    + "</form>" + help_list(
-                       ["Its lists show on Wanted and Apps, and its Search buttons work. Nothing else is written to "
+                       ["Its lists show on Wanted and Apps, and its Search buttons work. Nothing else is changed in "
                         "it until you make it managed above.",
                         f"Its key is read from its folder. At most {FIND_ADD_MAX} at once.",
-                        "Nothing is sent to the arr from here."],
+                        "Nothing is sent to Radarr/Sonarr from here."],
                        lead="Each ticked one is added as Read only."))
     else:
         out.append("<p class=mut>Every Radarr and Sonarr found is already a library.</p>")
@@ -972,8 +972,8 @@ def render_instance_forms(v):
             "</label>" + key + _pw_field() + "<p class=help>A new library starts Read only.</p><div class=saverow>"
             "<button>Add…</button></div></form>" + help_list(
                 ["Make it managed above once its key is saved and the Apps check reaches it."] +
-                ([] if static else ["With discovery the name must be the arr's folder in the appdata share."]) +
-                ["Nothing is sent to the arr from here."]) + "</details>" +
+                ([] if static else ["With discovery the name must be Radarr/Sonarr's folder in the appdata share."]) +
+                ["Nothing is sent to Radarr/Sonarr from here."]) + "</details>" +
             (f"<details class=hfold{' open' if v.get('remove') in modes else ''}><summary>Remove a library</summary>"
              f"<table class=rmlib>{rm}</table><p class=help>Takes the "
              "library out of Optimizearr's config only (a confirm page says what stops). Refused while another "
@@ -1140,7 +1140,7 @@ def ro_exceptions_confirm_text(adding, what):
             "save lets these changes through:</p><ul>" + rows + "</ul>" + confirm_lines(
                 does="From the next run or button press, the changes listed reach these libraries, each behind its "
                      "own button or job switch as usual. Nothing changes by saving this.",
-                keeps="Everything else stays Read only: no formats, profiles or naming settings are written to these "
+                keeps="Everything else stays Read only: no formats, profiles or naming settings are saved to these "
                       "libraries, and nothing is deleted from them by this.",
                 undo="untick the box on Settings → Libraries and save (no confirm needed to take one out).",
                 detail="<p>The config keys:</p><ul>" + "".join(
@@ -1510,7 +1510,7 @@ def instance_remove_mutation(f, cfg):
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
                     "Optimizearr's config. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
-                    "the arr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
+                    "Radarr/Sonarr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
                     "(unused) so adding it back picks them up")
 
 
@@ -1518,7 +1518,7 @@ def instance_remove_mutation(f, cfg):
 # (the service refuses without it); turning one off is an ordinary save
 # 7.11: what Repair imports does, one sentence on its Schedule row and on its turn-on confirm: it renames files, and
 # only in the libraries it may write to (arrtool's repair_recent_imports skips read-only ones)
-REPAIR_IMPORTS_DOES = ("writes to Radarr/Sonarr: sets the release group of recent imports that lost it, then renames "
+REPAIR_IMPORTS_DOES = ("changes Radarr/Sonarr: sets the release group of recent imports that lost it, then renames "
                        "those files, in every library that isn't Read only")
 SCHEDULE_WRITERS = ("sweep", "repair-imports", "plex-addedat", "leaving-soon", "media-addedat", "detect-deletions",
                     "mover-pause", "space-pause")
@@ -1526,10 +1526,10 @@ SCHEDULE_WRITER_DOES = {
     "sweep": ("looks for a better copy of your titles, a few at a time, all day. When it finds one, Radarr or Sonarr "
               "downloads it and replaces the file you have"),
     "repair-imports": REPAIR_IMPORTS_DOES,
-    "plex-addedat": "writes to Plex: puts original added dates back after upgrades",
-    "leaving-soon": "writes the Leaving Soon collection in your media server",
-    "media-addedat": "writes to Jellyfin/Emby: puts original added dates back after upgrades",
-    "detect-deletions": "sends the arr's Refresh for titles that lost files (at most 20 a run)",
+    "plex-addedat": "changes Plex: puts original added dates back after upgrades",
+    "leaving-soon": "changes the Leaving Soon collection in your media server",
+    "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
+    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
     "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run; a "
@@ -1693,7 +1693,7 @@ ICARD_CLOSE = "<span class='btn small iact iclose'>Close</span>"
 
 # 7.17: the torrent jobs' sentence (JOB_BLURB, also on Tasks) points to Settings → Schedule; on Schedule itself the box
 # is right below it
-APPLY_SELF_REF = "report only until its write box on Settings → Schedule is ticked"
+APPLY_SELF_REF = "report only until its tick on Settings → Schedule is ticked"
 APPLY_BELOW = "only reports until you tick the box below"
 
 
@@ -1741,8 +1741,8 @@ def schedule_run_line(n, j, on, now=None, shown=None):
 # the keys and labels writers_turned_on uses for the same ticks (Roll back… and the Schedule say the same)
 APPLY_TICK_KEY = {"qbit-tag": "qbit_tag_apply", "qbit-signals": "qbit_signals_apply",
                   "qbit-category": "qbit_category_apply"}
-APPLY_TICK_LABEL = {"qbit-tag": "Tag torrents: write the tags",
-                    "qbit-signals": "Tag dead and unlinked torrents: write the tags",
+APPLY_TICK_LABEL = {"qbit-tag": "Tag torrents: set the tags",
+                    "qbit-signals": "Tag dead and unlinked torrents: set the tags",
                     "qbit-category": "Move finished torrents' category"}
 
 
@@ -2005,7 +2005,7 @@ ROLLBACK_SWITCH_WORDS = {
     ("qbit_writes", "space_pause.enabled"): ("Space pause", "stops and starts downloading torrents around a free-space "
                                              "floor"),
     ("qbit_writes", "category_moves.enabled"): ("Category moves", "changes finished torrents' categories"),
-    ("leaving_soon", "enabled"): ("Leaving Soon", "writes the Leaving Soon collection in your media server"),
+    ("leaving_soon", "enabled"): ("Leaving Soon", "changes the Leaving Soon collection in your media server"),
     ("leaving_soon", "delete.enabled"): ("Leaving Soon: Delete ticked…", "offers deleting titles past their grace "
                                          "period (each one still behind its own confirm)"),
     ("leaving_soon", "plex_promote.home"): ("Leaving Soon on your Plex home", "pins the collection to your home"),
@@ -2020,7 +2020,7 @@ ROLLBACK_SWITCH_WORDS = {
     ("leaving_soon", "delete.allow_protected"): ("Leaving Soon: Delete ticked… on Read only libraries",
                                                  "offers deleting titles of Read only libraries"),
     ("leaving_soon", "delete.add_import_exclusion"): ("Leaving Soon: add an import exclusion",
-                                                      "adds each deleted title to the arr's import exclusions"),
+                                                      "adds each deleted title to Radarr/Sonarr's import exclusions"),
     ("queue_clean", "change_category"): ("Queue cleaning: change category", "moves a kept torrent to its "
                                          "post-import category in the torrent client"),
     ("qbit_writes", "remove_files_to_quarantine"): ("Remove with files: to quarantine", "moves a removed torrent's "
@@ -2075,7 +2075,7 @@ def keep_fixed_apply_hold(cfg, config_error=None):
     """None when the keep-fixed job may write this run (a switch that changes an arr is on); else why it only reads.
     date_fix_libraries alone needs no --apply: that change is the service's own config save, after the run"""
     if config_error:
-        return "writes paused: " + str(config_error)
+        return "changes paused: " + str(config_error)
     if not any(arrtool.keep_fixed_on(cfg or {}, k) for k in arrtool.KEEP_FIXED_ARR_SWITCHES):
         return "report only: no Keep it fixed switch is on (Settings → Rules → Keep it fixed)"
     return None
@@ -2151,7 +2151,7 @@ def keep_fixed_confirm_text(sw, want, cfg=None, backlog=None):
             "changes by turning this on.</p>"
             + (f"<p><b>Files it would change:</b> {_e(keep_fixed_files_words(sw, backlog))}.</p>"
                if sw in KEEP_FIXED_FILE_SWITCHES else "") + confirm_lines(
-                does=f"At most {cap} changes a run, each written to the Activity log first and read back after. "
+                does=f"At most {cap} changes a run, each recorded in the Activity log first and read back after. "
                      "Each run that changes something sends one notice listing the changes.",
                 keeps="Read only libraries, and any value someone set by hand: when a value it set is changed back "
                       "(by you, Prowlarr's sync or another tool), it leaves it alone and says so. If that happens "
@@ -2347,9 +2347,9 @@ def writers_turned_on(old, new):
             base, extra = writer_does(n, sweep_repairs_on(new if isinstance(new, dict) else {}))
             out.append((n, job_label(n)[0], f"{base}. {extra}" if extra else base))
     for n, k, lbl, does in (("queue-clean", "qc_apply", "Queue cleaning: remove downloads", SCHEDULE_WRITER_DOES["qc_apply"]),
-                            ("qbit-tag", "qbit_tag_apply", "Tag torrents: write the tags",
+                            ("qbit-tag", "qbit_tag_apply", "Tag torrents: set the tags",
                              SCHEDULE_WRITER_DOES["qbit-tag"]),
-                            ("qbit-signals", "qbit_signals_apply", "Tag dead and unlinked torrents: write the tags",
+                            ("qbit-signals", "qbit_signals_apply", "Tag dead and unlinked torrents: set the tags",
                              SCHEDULE_WRITER_DOES["qbit-signals"]),
                             ("qbit-category", "qbit_category_apply", "Move finished torrents' category",
                              SCHEDULE_WRITER_DOES["qbit-category"])):
@@ -2371,7 +2371,7 @@ def writers_turned_on(old, new):
     if arrtool.report_only_conf_on(old if isinstance(old, dict) else {}) and \
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):
         out.append(("report_only", "Report only off",
-                    "turns every writer that is on back on: jobs write again and the page's buttons send"))
+                    "turns every writer that is on back on: jobs change things again and the page's buttons send"))
     # each other qBittorrent server's own buttons switch (several qBittorrents: qbit[i].writes)
     was_on = {x["name"] for x in arrtool.block_confs(old if isinstance(old, dict) else {}, "qbit")
               if x.get("writes") is True}
@@ -2484,7 +2484,7 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
                       + SCHEDULE_UNDO),
             detail=(sweep_repairs_fold(repairs) + "<p class=mut><code>sweep.repair_quality</code> (off unless set) "
                     "fixes encodes held as a Remux. </p>" if sweep else "") + keys +
-                   ("" if keys else "Optimizearr's settings are written; the old file is kept in "
+                   ("" if keys else "Optimizearr's settings are saved; the old file is kept in "
                                     "<code>state/config-backups</code>.")))
 
 
@@ -2667,9 +2667,9 @@ def _skip_file_only_form(f, sw):
 # never removes, and where to look first (1.0.5)
 QC_APPLY_WORDS = (
     "Unticked, it only lists stuck downloads on <a href='/queue'>Queue</a>. Ticked, each run removes them: malware, "
-    "fakes, failed imports, stalled torrents and downloads the arr won't import, most only after several runs in a "
-    "row; it blocklists each and searches again. Never Usenet files or a torrent that shares files with another "
-    "(cross-seed). Look at what Queue lists first; the rules are on "
+    "fakes, failed imports, stalled torrents and downloads Radarr/Sonarr won't import, most only after several runs in a "
+    "row. It blocklists each and searches again. Never Usenet files or a torrent that shares files with another "
+    "(cross-seed). Look at what Queue lists first. The rules are on "
     "<a href='/settings?tab=rules&amp;open=queue_clean#int-queue_clean'>Settings → Rules → Queue cleaning rules</a>.")
 
 
@@ -2909,7 +2909,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
 SKIP_FILE_ONLY_WORDS = (
     "Ticked, the upgrade search skips a title the last audit found scored down by a format only a stored file can "
     "carry (often your own format, such as one for MP4 files): a new copy would carry the same penalty, so searching "
-    "again only loops. It uses the audit's list as it is; run audit to refresh it. Unticked, those titles are "
+    "again only loops. It uses the audit's list as it is. Run audit to refresh it. Unticked, those titles are "
     "searched as before from the next run. To end the loop for good, lower or remove that format's score.")
 
 

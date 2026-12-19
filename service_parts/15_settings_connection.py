@@ -145,7 +145,7 @@ def host_guards_confirm_text(adds, what):
             + "</ul><p>Pick this only if the server has no such thing (no cache pool, no mover, no Unraid parity), "
             "or you accept the search running while it works.</p>" + confirm_lines(
                 does=f"This saves {_e(what)}. The upgrade search then runs without waiting for the checks above.",
-                keeps="The download queue, disk, indexer and arr health checks stay on.",
+                keeps="The download queue, disk, indexer and Radarr/Sonarr health checks stay on.",
                 undo="pick <b>Check it, reading:</b> again on Settings → General → Safety checks. The old settings are kept: "
                      "Settings → General → Config backups rolls them back."))
 
@@ -172,7 +172,7 @@ def conn_static_confirm_text(adds, what):
             + "</ul><p>Pick Static only if the server has no such thing (it isn't Unraid), or you accept the search "
             "running while they work.</p>" + confirm_lines(
                 does=f"This saves {_e(what)}. The upgrade search then runs without waiting for the checks above.",
-                keeps="The download queue, disk, indexer and arr health checks stay on.",
+                keeps="The download queue, disk, indexer and Radarr/Sonarr health checks stay on.",
                 undo="set Method back to <b>Local</b> on Settings → General → Connection. The old settings are kept: "
                      "Settings → General → Config backups rolls them back."))
 
@@ -259,7 +259,7 @@ def pool_candidates_html(v, read_ok=False):
                     f"<code>{_e(dl.get('here') or '')}</code>, on the same pool): that is the path to read.")
     elif dl.get("share"):
         bits.append(f"The torrent client saves to <code>{_e(dl.get('here') or '')}</code>, in a user share: Unraid "
-                    "writes new files to that share's pool first (Shares → the share → Primary storage), so read "
+                    "puts new files on that share's pool first (Shares → the share → Primary storage), so read "
                     "that pool.")
     return "<p class='help gsees'>" + " ".join(bits) + "</p>" if bits else ""
 
@@ -316,7 +316,7 @@ def render_host_guards_form(v):
                     "This server has none (the search won't wait for it)</span></label></fieldset>")
     return ("<section id=safety-checks><h2>Safety checks</h2><p class=help>The upgrade search waits while the cache pool is "
             "filling, the mover runs or a parity check runs. A check it can't read makes it wait too, so pick one "
-            "for each row. The download queue, disk, indexer and arr health checks are always on.</p>"
+            "for each row. The download queue, disk, indexer and Radarr/Sonarr health checks are always on.</p>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=host_guards>"
             + "".join(rows) + _pw_field() + "<div class=saverow><button>Save safety checks…</button></div></form></section>")
 

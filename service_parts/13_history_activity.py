@@ -376,8 +376,8 @@ def render_weekly(d, ago=0):
         out.append("<section><h2>What the jobs did</h2><ul>" + "".join(did(i, x) for i, x in enumerate(d["robots"]))
                    + "</ul></section>")
     fc = any(v.get("days_left") or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
-    out.append("<section class=mut>Built from the files the jobs already wrote (audit history, upgrade, queue and "
-               "search reports); no arr was called."
+    out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
+               "search reports); no app was called."
                + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
                + "</section>")
     # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week
@@ -838,7 +838,7 @@ def undo_cmd(cmd, note="", summary="Show the command"):
 
 
 UNDO_EXTRA_BACKS = frozenset({"/activity"})     # an Undo pressed elsewhere than its own page comes back here
-UNDO_NOTHING_LS = "It only wrote the collection, so there is nothing to undo."
+UNDO_NOTHING_LS = "It only changed the collection, so there is nothing to undo."
 UNDO_JOURNAL_READ_MAX = 4 << 20                 # a bigger journal is never called empty (its button stays)
 
 
@@ -855,7 +855,7 @@ def nothing_to_undo_words(job, summary):
     sm = "; ".join(str(x) for x in summary or [] if str(x).strip())
     plain = sm.strip().lower().rstrip(".") in ("", "nothing to do", "nothing to do (demo)")
     if plain and job == "leaving-soon":
-        return "Nothing to put back: this run wrote only the collection, and the next sync rewrites it."
+        return "Nothing to put back: this run changed only the collection, and the next sync rewrites it."
     if plain:
         return "Nothing to put back: everything this run changed has changed again since, or is gone."
     return ("Nothing to put back: " + sm)[:500]
@@ -888,7 +888,7 @@ def undo_button(name, label="Undo this run…", back=None, path=None):
     if not undo_spec(name):
         return ""
     if path and LS_JOURNAL_RX.match(str(name)) and ls_journal_nothing(path):
-        return "<span class=mut>Nothing left to undo: it wrote only the collection.</span>"
+        return "<span class=mut>Nothing left to undo: it changed only the collection.</span>"
     off = "" if PAGE_AUTH_FN() else f" disabled title='{_e(NOPASS_TIP_UNDO)}'"
     bk = f"<input type=hidden name=back value='{_e(back)}'>" if back in UNDO_EXTRA_BACKS else ""
     return (f"<form class=inline method=post action='{UNDO_POST}'><input type=hidden name=journal value='{_e(name)}'>"
@@ -1263,7 +1263,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         lead=Html(f"Titles your rules pick go into the collection <b>{_e(col)}</b> in "
                   + ls_servers_words(d.get("servers"))
                   + f" for <b>{_e(plural(d.get('grace_days'), 'day'))}</b>.")) +
-               f"<p>Leaving Soon sync <span class=mut>(it writes the collection only)</span>: "
+               f"<p>Leaving Soon sync <span class=mut>(it changes the collection only)</span>: "
                f"{'<span class=ok>on</span>' if j.get('enabled') else '<span class=mut>off</span>'} · "
                # its state once: "never run", or the last run's pill and when
                + (f"last run {pill} {when_text(j.get('last'))}" if j.get("last") else "never run")
@@ -1293,7 +1293,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     if lr:
         # the time once (_when is already relative), then what the run did
         did = ("stopped" if lr.get("error") and not lr.get("libraries") else
-               "wrote the collection" if lr["mode"] == "apply" else "dry run")
+               "changed the collection" if lr["mode"] == "apply" else "dry run")
         out.append(f"<p>{_when(lr.get('at'))} <span class=mut>({did})</span></p>")
         hint_at = len(out)               # H12: the tick boxes' hint goes here, above the first table, once known
         if lr.get("error"):
@@ -1381,12 +1381,12 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
             out.append("</details>")
         if keep_note:
             out.append("<p class=mut>Keep this copy: the title leaves the list at the next sync, and once you apply "
-                       "it on Changes it is never put back. The button itself writes nothing to the media server or "
-                       "the arr.</p>")
+                       "it on Changes it is never put back. The button itself changes nothing in the media server or "
+                       "Radarr/Sonarr.</p>")
         if hold_libs:
             names = sorted({n for n, _ in hold_libs})
             out.append("<p class=mut>Hold out (this run only) takes a title out of the collection for now (the next "
-                       "run takes it out; nothing is written to the media server or the arr by the button). "
+                       "run takes it out; nothing is changed in the media server or Radarr/Sonarr by the button). "
                        + _e(" and ".join(names)) + (" has" if len(names) == 1 else " have")
                        + " no Keep profile, so the title can come back at a later run"
                        + (": the tick boxes there stage Efficient, not Keep this copy." if any(st for _, st in hold_libs)
@@ -1420,7 +1420,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                    "<span class=mut>shows what goes back, then asks</span></div>" + undo_cmd(u["command"], "On the server: this dry run "
                    "shows what an undo would change; add --apply to do it."))
     else:
-        out.append("<p class=mut>Leaving Soon has never written to a media server.</p>")
+        out.append("<p class=mut>Leaving Soon has never changed anything in a media server.</p>")
     out.append(ALL_UNDOS + "</section>" + ls_rules_section(d.get("rules")) + ls_why_section(d))
     return page("Leaving Soon", "".join(out), current="/leaving-soon")
 
@@ -1432,14 +1432,14 @@ def ls_off_steps(d):
     job_on = bool((d.get("job") or {}).get("enabled"))
     rules = ("/settings?tab=rules&open=leaving_soon#int-leaving_soon")
     done = lambda t: f" <span class=ok>Done: {_e(t)}.</span>"  # noqa: E731
-    return ("<section id=ls-steps><h2>Leaving Soon is off</h2><p>Nothing is picked and nothing is written. Three "
+    return ("<section id=ls-steps><h2>Leaving Soon is off</h2><p>Nothing is picked and nothing is changed. Three "
             "steps turn it on:</p><ol class=help>"
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
             + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
             # B31 (1.0.8): a button with the red confirm every Settings switch has, not a config file edit
-            "<li>Turn Leaving Soon on. It asks first, on a confirm page that says what it writes; nothing is "
-            "written until its job runs."
+            "<li>Turn Leaving Soon on. It asks first, on a confirm page that says what it changes. Nothing is "
+            "changed until its job runs."
             + ("<div class=btnrow>" + post_form(CONFIG_POST, {"section": "writer_switch", "switch":
                                                              "leaving_soon.enabled", "enabled": "on",
                                                              "from": "leaving-soon"}, "Turn Leaving Soon on…",
@@ -1531,7 +1531,7 @@ def ls_why_section(d):
     sel = w.get("lib") if w.get("lib") in libs else libs[0]
     opts = "".join(f"<option value='{_e(x)}'{' selected' if x == sel else ''}>{_e(x)}</option>" for x in libs)
     out = ["<section id=why><h2>Why is it in, or not?</h2><p class=mut>Checks one title against its library's "
-           "rules, one by one: the first one that fails is why it isn't picked. Only reads; nothing is written.</p>"
+           "rules, one by one: the first one that fails is why it isn't picked. Only reads. Nothing is changed.</p>"
            "<form method=get action='/leaving-soon#why' class=filters><label>Title <input name=why maxlength=120 "
            f"size=40 required placeholder='e.g. Heat (1995)' value='{_e(w.get('title') or '')}'></label> <label>Library <select name=lib>{opts}"
            "</select></label> <button>Check</button></form>"]
@@ -1673,11 +1673,11 @@ def render_ls_past_grace(d, libs=None, filt=None):
     if on:
         out.append(help_list(
             [Html(f"Tick up to <b>{cap}</b> and press <b>Delete ticked…</b>. A red confirm page shows each title's "
-                  "size and path and whether each arr's Recycle Bin is set, and asks you to tick that the files are "
+                  "size and path and whether each app's Recycle Bin is set, and asks you to tick that the files are "
                   "deleted."),
              "Every title is checked again right before it is deleted: still past its grace period, not played since, "
              "not marked Keep this copy or held out, not yours.",
-             "Nothing here runs on a schedule. There is no undo except the arr's Recycle Bin."],
+             "Nothing here runs on a schedule. There is no undo except Radarr/Sonarr's Recycle Bin."],
             lead="Titles whose grace period ended and that still match the rules."))
     elif not rows and not (filt and filt.get("past_any", True)):
         # nothing waits: one quiet line, the switch as a plain small button (never the page's loudest control)
@@ -1857,7 +1857,7 @@ def ls_delete_mutation(f, cfg):
                     if want == "on" else "Leaving Soon: delete OFF")
 
 
-QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files out of the arrs' folders"
+QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files out of Radarr and Sonarr's folders"
 
 
 def quarantine_on_mutation(f, cfg):
@@ -1898,7 +1898,7 @@ def quarantine_confirm_text(want, conf):
                      f"every file first, at most {_int(conf.get('max_per_confirm'))} files a press, and it never "
                      "runs on a schedule.",
                 keeps="Files are moved, never copied or deleted. Anything under usenet/complete or usenet/incomplete, "
-                      "any file an arr or a torrent still uses, and anything outside the media folders is refused. "
+                      "any file an app or a torrent still uses, and anything outside the media folders is refused. "
                       + _e(quarantine_expire_words(conf.get("expire_days") or 30, conf.get("cleanup_enabled"))),
                 undo=quarantine_undo_link() + " puts a move's files back (the same button is beside each dated "
                      "folder on Storage → Quarantine), and you can turn quarantine off here at any time.",
@@ -1950,7 +1950,7 @@ TORRENT_JOB_SWITCH_WORDS = {
         "off: it stops no torrent."),
     "qbit_writes.category_moves.enabled": (
         "qbit-category", "on: finished torrents move to the category its rules name (its job runs on Settings → "
-        "Schedule, and writes only with its own write tick).",
+        "Schedule, and changes things only with its own tick).",
         "off: no torrent's category is changed."),
 }
 

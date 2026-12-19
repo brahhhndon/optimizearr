@@ -102,7 +102,7 @@ def import_part_words(name, mapped, cap=20):
                if len(lines) > cap else ""))
 
 
-CONNECTION_WORDS = {"static": "Static (a fixed address for each app; on Unraid, Local adds the cache, mover and "
+CONNECTION_WORDS = {"static": "Static (a fixed address for each app. On Unraid, Local adds the cache, mover and "
                                "parity checks)",
                     "local": "Local (Unraid: reads each app's address and key from its appdata folder)"}
 
@@ -110,7 +110,7 @@ CONNECTION_WORDS = {"static": "Static (a fixed address for each app; on Unraid, 
 def arr_word(lib):
     """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "The arr" when the name says neither"""
     n = str(lib or "").lower()
-    return "Radarr" if n.startswith("radarr") else "Sonarr" if n.startswith("sonarr") else "The arr"
+    return "Radarr" if n.startswith("radarr") else "Sonarr" if n.startswith("sonarr") else "Radarr/Sonarr"
 
 
 _QR_SIZE = re.compile(r"\(the file is ([\d.]+ ?[GMT]B)\)", re.I)
@@ -122,7 +122,7 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
     "sample" too big to be one says so; can_import: the row has Import… (else no button is named)"""
     t = str(raw or "")
     app_ = arr_word(lib)
-    app_ = "Radarr/Sonarr" if app_ == "The arr" else app_
+    app_ = "Radarr/Sonarr" if app_ == "Radarr/Sonarr" else app_
     what = "movie" if app_ == "Radarr" else "episode" if app_ == "Sonarr" else "title"
     asks = ": Import… shows the file and asks first." if can_import else "."
     if re.match(r"\s*(import rejected: )?sample\b", t, re.I):
@@ -256,9 +256,9 @@ def tiers_lead(d, lib, vs):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     std = (f"Titles on {_e(', '.join(profs[:3]))}{' …' if len(profs) > 3 else ''} use the <b>Standard</b> column."
            if profs else "Its titles use the <b>Standard</b> column.")
-    return (f"<p class=pans><b>Higher rows win: {_e(lib)} prefers files from the ranks near the top.</b> {std} The arr "
-            "replaces a file when a release on a better rank scores at least the profile's minimum upgrade step more."
-            "</p>")
+    return (f"<p class=pans><span class=ln><b>Higher rows win: {_e(lib)} prefers files from the ranks near the top.</b></span>"
+            f"<span class=ln>{std}</span><span class=ln>Radarr/Sonarr replaces a file only when a release on a better "
+            "rank scores at least the profile's minimum upgrade step more.</span></p>")
 
 
 def tiers_notes(d, vs):
@@ -329,7 +329,7 @@ def profiles_plan_note(n, libs_n, read_at, plan):
     seen = when_text(read_at) if read_at else "an older one"
     # nothing to do here (the newer read found them matching): a plain note, one fact a line
     return (f"<div class=note id=profiles-vs-plan><p>Profiles' last read ({seen}) lists {what} that differ from your "
-            f"config.</p><p>The plan from {when_text(plan['at'])} read the arrs later and found them matching.</p>"
+            f"config.</p><p>The plan from {when_text(plan['at'])} read Radarr and Sonarr later and found them matching.</p>"
             "<p>Check again on <a href='/profiles'>Profiles</a> reads them now.</p></div>")
 
 
@@ -494,7 +494,8 @@ def indexers_lead_tail(c, named=(), off_said=False):
         out.append(" ".join(f"<b class=bad>{_e(n)}</b> is enabled, but only {_e(round(ok))}% of its grabs import."
                             if en else f"Only {_e(round(ok))}% of <b class=bad>{_e(n)}</b>'s grabs import."
                             for n, ok, en in low[:3]) + (f" And {len(low) - 3} more." if len(low) > 3 else ""))
-    return " ".join(out)
+    # review 5 (C6): one fact a line
+    return "".join(f"<span class=ln>{x}</span>" for x in out)
 
 
 def indexers_lead(rep, fleet):
@@ -511,9 +512,9 @@ def indexers_lead(rep, fleet):
     c = indexers_lead_counts(rep, fleet)
     bad = c["look"]
     batch_names = scorecard_batch_names(rep)
-    pend = (f" <a href='#suggested'>{plural(c['pending'], 'suggested priority', 'suggested priorities')}</a> "
-            f"{'is' if c['pending'] == 1 else 'are'} waiting: Set the suggested priorities… lists each change and asks "
-            "first.") if c["pending"] else ""
+    pend = (f"<span class=ln><a href='#suggested'>{plural(c['pending'], 'suggested priority', 'suggested priorities')}"
+            f"</a> {'is' if c['pending'] == 1 else 'are'} waiting: Set the suggested priorities… lists each change and "
+            "asks first.</span>") if c["pending"] else ""
     if not bad:
         n = c["fine"] if hrows else len(score) - len(c["low"])
         total = c["enabled"] if hrows else len(score)
@@ -531,7 +532,7 @@ def indexers_lead(rep, fleet):
         else:
             works = f"<b>No {en} works normally</b>"
         done = ": nothing to do here." if not c["low"] and not c["pending"] and n else "."
-        return f"<p class=pans>{works}{done}" + (f" {tail}" if tail else "") + pend + "</p>"
+        return f"<p class=pans><span class=ln>{works}{done}</span>" + tail + pend + "</p>"
     words = {"SLOW": "is slow to answer", "FAILING": "fails many of its searches", "ZERO-YIELD":
              "is searched but nothing is grabbed from it", "DISABLED": "is being backed off by Prowlarr"}
     one, said_batch = [], False
@@ -558,13 +559,15 @@ def indexers_lead(rep, fleet):
                         # M24 (1.0.6): a link that jumps to the button, not one that reads as the button
                         + ": <a href='#suggested'>see them below ↓</a>.")
         one.append(f"<b>{_e(nm)}</b> {_e(' and '.join(why) or 'needs a look')}{step or '.'}")
-    fine = (f" {plural(c['fine'], 'other enabled indexer')} {'works' if c['fine'] == 1 else 'work'} normally."
-            if c["fine"] else "")
+    fine = (f"<span class=ln>{plural(c['fine'], 'other enabled indexer')} {'works' if c['fine'] == 1 else 'work'} "
+            "normally.</span>" if c["fine"] else "")
     tail = indexers_lead_tail(c, {str(r.get("name")) for r in bad[:3]})
     # normal-size text: a list of what needs a look, not a headline (the answer line of the other pages)
-    return (f"<p class=ixlead><b>{plural(len(bad), 'indexer')} need{'s' if len(bad) == 1 else ''} a look</b>: "
-            + " ".join(one) + (f" And {_e(len(bad) - 3)} more." if len(bad) > 3 else "")
-            + fine + (f" {tail}" if tail else "") + ("" if said_batch else pend) + "</p>")
+    # one fact a line (review 5, C6): the count and the first indexer, each other one, the rest, the others, the tail
+    head = f"<b>{plural(len(bad), 'indexer')} need{'s' if len(bad) == 1 else ''} a look</b>: "
+    lines = [head + one[0]] + one[1:] + ([f"And {_e(len(bad) - 3)} more."] if len(bad) > 3 else [])
+    return ("<p class=ixlead>" + "".join(f"<span class=ln>{x}</span>" for x in lines) + fine + tail
+            + ("" if said_batch else pend) + "</p>")
 
 
 def why_case(t):
@@ -749,9 +752,9 @@ def plex_snapshot_words(j, now=None):
     on = "nightly runs are on" if j.get("enabled") else "nightly runs are off"
     if j.get("last"):
         # H6: what is true: it ran (the Jobs table's Done) and there is still no saved snapshot to show
-        return (f"The dates snapshot ran {rel_time(j['last'], now) or when_plain(j['last'])} but saved nothing yet; "
-                f"its {on}.")
-    return f"No snapshot yet: the Plex dates snapshot writes it ({on})."
+        return (f"The dates snapshot ran {rel_time(j['last'], now) or when_plain(j['last'])} but saved nothing yet. "
+                f"Its {on}.")
+    return f"No snapshot yet: the Plex dates snapshot saves it ({on})."
 
 
 def plex_turn_on_words(jobs, snap="plex-snapshot", fix_job="plex-addedat"):
@@ -785,12 +788,12 @@ def plex_lead(d, jobs, now=None, card=False):
     elif isinstance(pc, dict):
         found = sum(_int(v) for v in (pc.get("counts") or {}).values())
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
-        bits.append(f"<b>Plex and the arrs agree</b>{_e(when)}." if not found else
-                    f"<b>Plex and the arrs disagree on {plural(found, 'item')}</b>{_e(when)}: "
+        bits.append(f"<b>Plex and Radarr and Sonarr agree</b>{_e(when)}." if not found else
+                    f"<b>Plex and Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
     else:
         bits.append("<b>Not checked yet</b>: the " + _e((ms_cadence(jobs, "plex-check", "weekly") + " Plex check").strip())
-                    + " compares Plex with the arrs.")
+                    + " compares Plex with Radarr and Sonarr.")
     if d.get("sections_set") is False and not card:
         # connected, and no library picked: the snapshot and the date fix save nothing (1.5). Said once, here, and
         # before the Schedule step: picking the libraries comes first. With the Plex date fix card below, the card
@@ -807,10 +810,15 @@ def plex_lead(d, jobs, now=None, card=False):
            "Settings → Schedule</a>).")
     if card and not fix_on:
         how = ". How to turn it on is under Plex date fix, below."
-    bits.append(f"Date fix: <b>{'on' if fix_on else 'off'}</b>. It keeps upgraded titles from showing as new in "
-                "Plex" + ("." if fix_on else how))
+    # review 5 (C6): one fact a line
+    bits.append(f"Date fix: <b>{'on' if fix_on else 'off'}</b>.")
+    if not fix_on and how.startswith(". "):
+        bits.append("It keeps upgraded titles from showing as new in Plex.")
+        bits.append(how[2:])
+    else:
+        bits.append("It keeps upgraded titles from showing as new in Plex" + ("." if fix_on else how))
     # the where-to line on its own line, under the answer: small type mid-paragraph reads as a broken line
-    return ("<p class=pans>" + " ".join(bits) + "</p><p class=mut>Plex's address and token are on "
+    return ("<p class=pans>" + "".join(f"<span class=ln>{b}</span>" for b in bits) + "</p><p class=mut>Plex's address and token are on "
             "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>")
 
 

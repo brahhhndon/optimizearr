@@ -127,14 +127,14 @@ ACT_WAIT_KEEP = 900            # seconds a finished result can still be shown (a
 ACT_WAIT_MAX = 20              # results kept at once
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
-ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (the arr's Interactive Search)", "1–2 min"),
+ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
-                  "import": ("The arr is importing the download", "up to a minute"),
-                  "force-import": ("The arr is importing the download (copy: the download stays)", "up to a minute"),
-                  "search": ("Sending the search to the arr", "a few seconds"),
-                  "episode-search": ("Sending the search to the arr", "a few seconds"),
-                  "delete-file": ("The arr is deleting the file", "a few seconds"),
-                  "replace-corrupt": ("The arr is deleting the corrupt file, then searching for a new copy",
+                  "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
+                  "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
+                  "search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
+                  "episode-search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
+                  "delete-file": ("Radarr/Sonarr is deleting the file", "a few seconds"),
+                  "replace-corrupt": ("Radarr/Sonarr is deleting the corrupt file, then searching for a new copy",
                                       "a few seconds"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
@@ -164,7 +164,7 @@ def act_error_words(f, e):
     (said_with): "Import of CleanTree: radarr took too long to answer. The request was sent and may still finish: …" /
     "Rename of CleanTree: couldn't reach radarr. Check Apps." A refusal this code wrote keeps its own words"""
     f = f if isinstance(f, dict) else {}
-    do, lib = str(f.get("do") or ""), str(f.get("instance") or "the arr")[:100]
+    do, lib = str(f.get("do") or ""), str(f.get("instance") or "Radarr/Sonarr")[:100]
     name = act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "That button"
     title = str(f.get("title") or "")[:120]
     # a button with no name of its own (most row buttons post no label): the title alone leads, never "That button"
@@ -190,10 +190,10 @@ def act_error_words(f, e):
         return lead + " ".join(said)
     if not lead or why.startswith(name) or why.startswith(lead.strip()):
         if not lead and not detail:
-            why, detail = said_parts(why, lib if lib != "the arr" else None)
+            why, detail = said_parts(why, lib if lib != "Radarr/Sonarr" else None)
         return said_with(why, detail)                   # it names the button already (too_soon_words)
     if not detail:
-        plain, detail = said_parts(why, lib if lib != "the arr" else None)
+        plain, detail = said_parts(why, lib if lib != "Radarr/Sonarr" else None)
         why = plain
     return said_with(lead + said_mid(why), detail)
 
@@ -346,9 +346,9 @@ def stop_line_words(line):
         n = _STOP_NEWER_RX.match(why)
         if n:
             why = (f"it runs {n.group(1)} {n.group(2)}, newer than the {n.group(3)} Optimizearr was tested on, so it "
-                   "writes nothing there yet")
+                   "changes nothing there yet")
         elif "is only read in this tool" in why:
-            why = f"{why.split(' is only read', 1)[0]} is only read by Optimizearr: it is read, never written"
+            why = f"{why.split(' is only read', 1)[0]} is only read by Optimizearr: it is read, never changed"
         elif why.startswith("HolyArrs is not supported"):
             why = "it is HolyArrs, which Optimizearr only reads"
         elif "not one of the page's safe commands" in why:
@@ -1215,7 +1215,7 @@ def update_html(enabled, info):
     """About's "Updates" row: off, never checked, a failed check, up to date, or a newer release (a link)"""
     if not enabled:
         return ("Not checked. Turn on <a href='/settings?tab=general'>Settings → General → Look for a new release "
-                "once a day</a>: one request to api.github.com for the latest release; nothing about your server is "
+                "once a day</a>: one request to api.github.com for the latest release. Nothing about your server is "
                 "sent.")
     if not info:
         return "On: the first check runs within a minute."
@@ -1420,7 +1420,7 @@ STALE_SETTINGS_KEPT = ("Something else changed these settings since you opened t
 
 NOTHING_TO_SAVE_WORDS = "Nothing to save: the form already matches the settings."
 NOTHING_TO_SAVE_BODY = ("<h2>Nothing to save</h2><p>The form already matches the settings, so there is nothing to "
-                        "write. Change a field first, then save.</p>")
+                        "save. Change a field first, then save.</p>")
 
 
 class NothingToSave(ValueError):
@@ -1991,8 +1991,8 @@ def tree_size(path):
 LOOPS_NAME = "Replaced with worse, or back and forth"
 FIX_AREAS = collections.OrderedDict([
     ("problem", "Broken now"), ("queue", "Downloads that need you"), ("drift", "Edits in Radarr or Sonarr"),
-    ("health", "Arr health errors and dangers"), ("misscored", "Mis-scored files"),
-    ("mislabeled-remux", "Encodes the arr holds as Remux"),
+    ("health", "Radarr/Sonarr health errors and dangers"), ("misscored", "Mis-scored files"),
+    ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken (import check)"), ("language", "Audio language"), ("hdr", "4K HDR"),
     ("group", "Release group stored wrong"), ("size", "Encodes far smaller than their group's norm"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
@@ -2000,7 +2000,7 @@ FIX_AREAS = collections.OrderedDict([
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing found"),
     ("lqcand", "Groups that keep sending fakes"),
-    ("plex", "Media server (Plex, Jellyfin, Emby) out of step with the arrs"),
+    ("plex", "Media server (Plex, Jellyfin, Emby) out of step with Radarr and Sonarr"),
     ("requests", "Requests not in your media server yet"), ("dubbed", "Dubbed: not in the original language"),
     ("subs", "Foreign-language titles with no subtitle in your language"),
     ("subscore", "Subtitle scores and Bazarr language profiles"),
@@ -2008,8 +2008,8 @@ FIX_AREAS = collections.OrderedDict([
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play (integrity scan)"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
-    ("seasons", "New seasons that won't be grabbed"), ("settings", "Arr settings changed"),
-    ("safety", "Arr settings that touch the safety rules"),
+    ("seasons", "New seasons that won't be grabbed"), ("settings", "Settings changed in Radarr/Sonarr"),
+    ("safety", "Radarr/Sonarr settings that touch the safety rules"),
     ("setup", "Library setup: anime series type, 4K and 1080p pairs"),
 ])
 # the To fix tabs: Problems is what's wrong now (it alone counts on the sidebar badge), Suggestions are things worth a
@@ -2172,7 +2172,7 @@ def settings_change_plain(c, app="radarr"):
         exact = arrtool._settings_change_words(dict(c, section=sec, what=what, name=name))
     except (IndexError, TypeError, KeyError):      # a hand-edited report: its readable fields only, never an error
         exact = arrtool._settings_change_words(dict(c, section=sec, what=what, name=name, fields=fields))
-    appn = APP_NAMES.get(str(app or ""), "the arr")
+    appn = APP_NAMES.get(str(app or ""), "Radarr/Sonarr")
     noun = SETTINGS_SECTION_WORDS.get(sec, sec.lower() if sec != "?" else "setting")
     chg = {str(f): (o, n) for f, o, n in fields}
     detail = "; ".join(f"{settings_field_words(f)} {settings_value_words(o)} → {settings_value_words(n)}"
@@ -2184,9 +2184,9 @@ def settings_change_plain(c, app="radarr"):
     if sec == "version":
         head = f"{appn} updated: {name}"
         why = (f"An update can change {appn}'s settings and defaults. Optimizearr checks the version before every "
-               "write and waits on one it hasn't been tested with.")
+               "change and waits on one it hasn't been tested with.")
         who = f"{appn}'s own updater, or a new container image."
-        fix = ("Nothing to do if you meant to update. If a write is refused after it, Config check on Status says "
+        fix = ("Nothing to do if you meant to update. If a change is refused after it, Config check on Status says "
                "whether this version is tested yet.")
     else:
         searches = [chg.get(k) for k in arrtool.SETTINGS_SEARCH_FIELDS]
@@ -2229,8 +2229,8 @@ def settings_change_plain(c, app="radarr"):
                       "happened on its own." if all(s and s[1] is False for s in searches) or
                       ("enable" in chg and chg["enable"][1] is False) or what == "removed" else
                       "A change to the indexer or its sync profile in Prowlarr shows up here after its next sync."))
-            fix = ("Change Prowlarr's indexers in Prowlarr, not in the arr: Prowlarr writes its own values back over "
-                   "a change made in the arr. If it is failing, test it in Prowlarr; to turn it back on, enable it "
+            fix = ("Change Prowlarr's indexers in Prowlarr, not in Radarr/Sonarr: Prowlarr puts its own values back over "
+                   "a change made in Radarr/Sonarr. If it is failing, test it in Prowlarr; to turn it back on, enable it "
                    "there, then Sync now on Indexers → Prowlarr sync.")
         else:
             who = (f"Someone in {appn}'s settings, an update, or another tool that changes them (Recyclarr, "
@@ -2238,7 +2238,7 @@ def settings_change_plain(c, app="radarr"):
             where = {"Indexer": "Settings → Indexers", "Download client": "Settings → Download Clients",
                      "Import list": "Settings → Import Lists", "Connection": "Settings → Connect",
                      "General": "Settings → General"}.get(sec)
-            fix = ("Nothing to do if you made this change. If you didn't, set it back in the arr"
+            fix = ("Nothing to do if you made this change. If you didn't, set it back in Radarr/Sonarr"
                    + (f" ({where})." if where else "."))
         if safety == "usenet":
             rf, rc = chg.get("removeFailedDownloads"), chg.get("removeCompletedDownloads")
@@ -2248,38 +2248,38 @@ def settings_change_plain(c, app="radarr"):
                         f"{'on' if sw[0][1] else 'off'}")
             parts = []
             if rf:
-                parts.append("With Remove Failed on, the arr deletes a failed Usenet download's files from the client, "
+                parts.append("With Remove Failed on, Radarr/Sonarr deletes a failed Usenet download's files from the client, "
                              "and a blocklisted download counts as failed." if rf[1] is True else
                              "With Remove Failed off, failed Usenet downloads stay in the client until you remove "
                              "them.")
             if rc:
-                parts.append("With Remove Completed on, the arr removes a Usenet download from the client once it is "
+                parts.append("With Remove Completed on, Radarr/Sonarr removes a Usenet download from the client once it is "
                              "imported, its files with it." if rc[1] is True else
                              "With Remove Completed off, imported Usenet downloads stay in the client's complete folder "
                              "until you or the client clean them up.")
-            parts.append("That is the arr's doing: Optimizearr never blocklists or deletes a Usenet download and "
+            parts.append("That is Radarr/Sonarr's doing: Optimizearr never blocklists or deletes a Usenet download and "
                          "leaves the Usenet complete and incomplete folders alone, so check this is what you want.")
             why = " ".join(parts)
-            fix = ("If you didn't mean it, set it back in the arr (Settings → Download Clients, the client's Remove "
+            fix = ("If you didn't mean it, set it back in Radarr/Sonarr (Settings → Download Clients, the client's Remove "
                    "Completed and Remove Failed).")
         elif safety == "root":
             why = (f"A root folder is where {appn}'s files live. Quarantine, Leaving Soon, the folder mappings and "
                    "the disk checks all work from these paths: a folder added, removed or moved changes what they "
                    "see, and titles in a removed one are left with no home.")
-            fix = ("Check the folder in the arr (Settings → Media Management → Root Folders) and that the library "
+            fix = ("Check the folder in Radarr/Sonarr (Settings → Media Management → Root Folders) and that the library "
                    "still finds its files, then press Check apps again on Apps.")
         elif safety == "path":
             why = (f"A remote path mapping tells {appn} where the download client's files are on its own disk. A wrong "
                    "one stops imports, and Optimizearr's download checks (the Usenet and cross-seed guards, "
                    "quarantine) match files by these paths too.")
-            fix = ("Check the mapping in the arr (Settings → Download Clients → Remote Path Mappings): Host is the "
-                   "client's host as the arr calls it, Remote Path the client's own folder, Local Path the same "
-                   "folder as the arr sees it.")
+            fix = ("Check the mapping in Radarr/Sonarr (Settings → Download Clients → Remote Path Mappings): Host is the "
+                   "client's host as Radarr/Sonarr calls it, Remote Path the client's own folder, Local Path the same "
+                   "folder as Radarr/Sonarr sees it.")
         elif safety == "auth":
             why = (f"These settings decide who can open {appn} without a password. Loosened (None, or Disabled for "
                    "Local Addresses on a server others can reach), anyone who can reach its address can change "
-                   "everything, the settings Optimizearr writes included.")
-            fix = ("If you didn't do it, set it back in the arr (Settings → General → Security) and change the "
+                   "everything, the settings Optimizearr changes included.")
+            fix = ("If you didn't do it, set it back in Radarr/Sonarr (Settings → General → Security) and change the "
                    "password and the API key there (then save the new key on Settings).")
     if secret:
         why += " Passwords and keys are never kept, so a changed one shows only as (set)."
@@ -2300,7 +2300,7 @@ def settings_ours_words(ours):
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
 REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet", re.I)
 # a request waiting for approval in Seerr: what to do about it (A29)
-REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to the arr; "
+REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr; "
                         "nothing here changes it.")
 
 
@@ -2392,7 +2392,7 @@ _SEASON_DIR_RX = re.compile(r"^(season ?\d+|specials|s\d{1,3}|extras|featurettes
 _SERIES_SEASON_DIR_RX = re.compile(r"^(.*\S)[ ._-]+season[ ._-]?\d+\Z", re.I)
 
 
-STORAGE_KINDS = {"untracked": "not in any arr", "not_linked": "stored twice"}
+STORAGE_KINDS = {"untracked": "not in any app", "not_linked": "stored twice"}
 # the To fix row when quarantine is on but a media mount is read-only (the image's templates mount media read-only by
 # default; the owner changes it)
 def quarantine_mount_fix(roots):
@@ -2456,12 +2456,12 @@ def hdr_fix(problems, blocked=None):
         res = arrtool.measured_res({"resolution": m.group(1)}) if m else 0
         to = f"{res}p" if res in (1080, 720, 480) else "its real size"
         if blocked:
-            return (f"The arr counts this smaller video as 4K. Set to {to}… isn't offered here: {blocked}. For a real "
-                    "4K copy, use Interactive Search and grab one anyway: the arr may mark them as no upgrade.")
+            return (f"Radarr/Sonarr counts this smaller video as 4K. Set to {to}… isn't offered here: {blocked}. For a real "
+                    "4K copy, use Interactive Search and grab one anyway: Radarr/Sonarr may mark them as no upgrade.")
         # V5: the same words whatever the size (the row's button names it), so one What to do covers the rows
-        return ("The arr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
+        return ("Radarr/Sonarr counts this smaller video as 4K. The row's Set to button corrects the label to the size the "
                 "video really is, and asks first. Or, for a real 4K copy, use Interactive "
-                "Search and grab one anyway. The arr may mark them as no upgrade.")
+                "Search and grab one anyway. Radarr/Sonarr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
         return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere; DV-only does not."
     if "generated" in p:
@@ -2808,7 +2808,7 @@ def safe_mode_html():
             "<a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last working "
             f"settings back.</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
             "<p class=mut>Until it loads, nothing runs: every scheduled job, the upgrade search, webhooks, Run now and "
-            "every button that changes something are off, and no arrtool write runs. The Cloudflare cache is not "
+            "every button that changes something are off, and nothing is changed in Radarr or Sonarr. The Cloudflare cache is not "
             "started. Pages show a stand-in config with no libraries.</p></section>")
 
 

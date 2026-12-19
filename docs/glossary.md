@@ -8,27 +8,27 @@ use that the page does not define (File on disk, Large x264, PUID and PGID, Reve
 
 ## Activity log and backups
 
-Every write this tool makes is logged with what was there before, so it can be undone. Before each Apply, a snapshot of each arr's settings is saved; Undo an apply (on Changes) puts it back. Config backups (Settings → General) are copies of this tool's own config file.
+Every change this tool makes is logged with what was there before, so it can be undone. Before each Apply, a snapshot of each app's settings is saved. Undo an apply (on Changes) puts it back. Config backups (Settings → General) are copies of this tool's own config file.
 
 ## Apps
 
 Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings.
 
-## Arr (the arrs)
+## Arr (Radarr and Sonarr)
 
-Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download and file your movies and shows. Optimizearr never downloads anything itself; it changes settings in the arrs and asks them to search.
+Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download and file your movies and shows. Optimizearr never downloads anything itself. It changes settings in Radarr and Sonarr and asks them to search.
 
 ## Below your quality
 
-What Trends calls the arr's Cutoff unmet: titles whose file is still under the quality (and score) the profile wants. The arr keeps looking for an upgrade to them.
+What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still under the quality (and score) the profile wants. Radarr/Sonarr keeps looking for an upgrade to them.
 
 ## Blocklist
 
-The arr's list of releases it must not grab again.
+Radarr/Sonarr's list of releases it must not grab again.
 
 ## Buttons (… asks first)
 
-A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off; the line at the top of the page says why (most often: the page has no password yet, and these buttons reach the arrs).
+A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
 
 ## Config check
 
@@ -36,7 +36,7 @@ Checks that the custom formats and scores in Radarr/Sonarr match what this tool 
 
 ## Connection (static or local)
 
-How Optimizearr finds the arrs. Static: a fixed list, each library's address and key typed in (anywhere). Local (Unraid): it reads each app's address and key from its appdata folder, can find new libraries, and reads the cache, mover and parity for the upgrade search's safety checks. Set it on Settings → General → Connection.
+How Optimizearr finds Radarr and Sonarr. Static: a fixed list, each library's address and key typed in (anywhere). Local (Unraid): it reads each app's address and key from its appdata folder, can find new libraries, and reads the cache, mover and parity for the upgrade search's safety checks. Set it on Settings → General → Connection.
 
 ## Cross-seed
 
@@ -44,11 +44,11 @@ Another torrent sharing the same files, often on a second tracker. Removing one 
 
 ## Custom format and score
 
-A custom format is a rule in Radarr/Sonarr that matches release names (a group, a codec, a language). Each one adds points to a profile's score; the arr grabs and upgrades to the release with the higher score.
+A custom format is a rule in Radarr/Sonarr that matches release names (a group, a codec, a language). Each one adds points to a profile's score. Radarr/Sonarr grabs and upgrades to the release with the higher score.
 
 ## Cutoff
 
-The quality (and score) at which the arr stops upgrading a title. Below it, the title is on the arr's Cutoff unmet list.
+The quality (and score) at which Radarr/Sonarr stops upgrading a title. Below it, the title is on Radarr/Sonarr's Cutoff unmet list.
 
 ## Decision
 
@@ -56,7 +56,7 @@ One of the tool's optional choices (decisions in the config file), set on Change
 
 ## Delay profile
 
-An arr setting that holds a new release back for a while (minutes or hours) so a better one can turn up first. The Queue lists downloads waiting on one; Grab now sends one at once.
+An app setting that holds a new release back for a while (minutes or hours) so a better one can turn up first. The Queue lists downloads waiting on one. Grab now sends one at once.
 
 ## Dictionarry
 
@@ -64,7 +64,7 @@ A community database of custom formats and quality profiles, like TRaSH's. This 
 
 ## Edits in Radarr or Sonarr
 
-A format, score or profile was edited in the arr since the last apply. The next plan shows how to put it back, or you keep the edit. In logs and the config file: drift.
+A format, score or profile was edited in Radarr/Sonarr since the last apply. The next plan shows how to put it back, or you keep the edit. In logs and the config file: drift.
 
 ## File on disk
 
@@ -80,7 +80,7 @@ A job's result: it worked and found something for you to look at. Not a failure.
 
 ## Grab and import
 
-Grab: the arr sends a release to the download client. Import: the finished download is moved into your library, replacing the old file if there was one.
+Grab: Radarr/Sonarr sends a release to the download client. Import: the finished download is moved into your library, replacing the old file if there was one.
 
 ## Grace period
 
@@ -92,23 +92,23 @@ One finding that shows up in several places (the episodes of a season, a library
 
 ## Hardlink
 
-A second name for the same file on disk, so the same bytes are not stored twice. When the arr imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy exists without double the space. It only works inside one file system, so the arr containers should mount the media share as one bind.
+A second name for the same file on disk, so the same bytes are not stored twice. When Radarr/Sonarr imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy exists without double the space. It only works inside one file system, so Radarr/Sonarr containers should mount the media share as one bind.
 
 ## Held
 
-Waiting on purpose because a rule or check says wait: a job that ran and did nothing this time, or the upgrade search while the nightly config check has failed. The reason is beside it. It tries again by itself at its next run, or once the check passes; nothing is wrong unless it stays held for days.
+Waiting on purpose because a rule or check says wait: a job that ran and did nothing this time, or the upgrade search while the nightly config check has failed. The reason is beside it. It tries again by itself at its next run, or once the check passes. Nothing is wrong unless it stays held for days.
 
 ## Hide
 
-Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. Nothing else changes; Hidden above the list brings a row back.
+Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. Nothing else changes. Hidden above the list brings a row back.
 
 ## Indexer
 
-A site the arrs search for releases (a Usenet indexer or a torrent tracker). Prowlarr is the app that keeps the list of them for every arr. Too many searches can get you banned, which is why the upgrade search is slow.
+A site Radarr and Sonarr search for releases (a Usenet indexer or a torrent tracker). Prowlarr is the app that keeps the list of them for every app. Too many searches can get you banned, which is why the upgrade search is slow.
 
 ## Interactive Search
 
-The arr's own list of every release its indexers have for one title, with its score and why it would or wouldn't grab each. Opening it searches the indexers once; nothing is grabbed until you press Grab on a release.
+Radarr/Sonarr's own list of every release its indexers have for one title, with its score and why it would or wouldn't grab each. Opening it searches the indexers once. Nothing is grabbed until you press Grab on a release.
 
 ## Keep this copy and Efficient (per-title exceptions)
 
@@ -120,15 +120,15 @@ Keep this copy takes a title off Leaving Soon for good: it is staged on Changes 
 
 ## Ladder
 
-This tool's ranking of release groups and encoders, best first. For each rank it builds a custom format in Radarr/Sonarr, worth more points the better the group, so the arr picks the better release and upgrades to it later. The movie ladder is for movies (standard in the config file); the tv ladder also ranks MeGusta's episode encodes.
+This tool's ranking of release groups and encoders, best first. For each rank it builds a custom format in Radarr/Sonarr, worth more points the better the group, so Radarr/Sonarr picks the better release and upgrades to it later. The movie ladder is for movies (standard in the config file). The tv ladder also ranks MeGusta's episode encodes.
 
 ## Lanes
 
-The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, the arr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you set a daily limit for them; all of them only search.
+The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, Radarr/Sonarr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you set a daily limit for them. All of them only search.
 
 ## Language guards
 
-Formats that keep a library from grabbing a release in the wrong language (dubbed only, foreign only, not the original language). A Managed library gets them with its ladder; a library set to Language guards only gets just these and keeps its own formats.
+Formats that keep a library from grabbing a release in the wrong language (dubbed only, foreign only, not the original language). A Managed library gets them with its ladder. A library set to Language guards only gets just these and keeps its own formats.
 
 ## Large x264
 
@@ -144,7 +144,7 @@ A collection in your media server of titles your rules say nobody watches. After
 
 ## Legacy import (LEGACY264, LEGACY265)
 
-A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title; the number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time (an old one, or a big one whose bitrate is low). LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it; its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
+A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title. The number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time (an old one, or a big one whose bitrate is low). LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
 
 ## Library
 
@@ -152,31 +152,31 @@ One Radarr or Sonarr app, for example radarr or radarr-4k.
 
 ## Lossless audio
 
-TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless variant keeps them; the default ranks prefer smaller files.
+TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless variant keeps them. The default ranks prefer smaller files.
 
 ## Low quality (LQ)
 
-Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so the arr never grabs them; LQ, last resort scores just below zero, so the arr takes one only when nothing better is out.
+Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so Radarr/Sonarr never grabs them. LQ, last resort scores just below zero, so Radarr/Sonarr takes one only when nothing better is out.
 
 ## Min score, Upgrade until score, Min upgrade step
 
-A quality profile's three score settings, in the arr: Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (the arr stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat the file by at least this much).
+A quality profile's three score settings, in Radarr/Sonarr: Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (Radarr/Sonarr stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat the file by at least this much).
 
 ## Mis-scored file
 
-A file whose score in the arr differs from what its name should score now, usually because the name lacks the codec or the release group.
+A file whose score in Radarr/Sonarr differs from what its name should score now, usually because the name lacks the codec or the release group.
 
 ## Monitored
 
-The arr only looks for releases of a monitored title. Unmonitor… stops it looking; the files stay.
+Radarr/Sonarr only looks for releases of a monitored title. Unmonitor… stops it looking. The files stay.
 
 ## Mover and parity
 
-Unraid's mover moves new files from the fast cache to the array (they leave the cache once they are there); a parity check reads every disk. Both make the server slow, so the upgrade search waits for them.
+Unraid's mover moves new files from the fast cache to the array (they leave the cache once they are there). A parity check reads every disk. Both make the server slow, so the upgrade search waits for them.
 
 ## Naming fix
 
-A library's file names must carry the codec and the release group, or this tool can't tell what a file is and scores it wrong. The Naming fix (on Mis-scored files) sets the arr's naming format, renames one pilot title for you to check in your media server, then renames the rest in batches. Each step asks first.
+A library's file names must carry the codec and the release group, or this tool can't tell what a file is and scores it wrong. The Naming fix (on Mis-scored files) sets Radarr/Sonarr's naming format, renames one pilot title for you to check in your media server, then renames the rest in batches. Each step asks first.
 
 ## No seeds (Interactive Search)
 
@@ -184,23 +184,23 @@ A torrent the indexer reports with no seeders will likely stall, so its row is d
 
 ## Organize
 
-Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there; each move is staged on Changes.
+Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there. Each move is staged on Changes.
 
 ## Overlay
 
-This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes write to it; the arrs never see it directly.
+This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. Radarr and Sonarr never see it directly.
 
 ## Plan and Apply
 
-A plan lists every change this tool would make in Radarr/Sonarr; nothing is written until you press Apply on it (Changes to apply). A backup is taken first.
+A plan lists every change this tool would make in Radarr/Sonarr. Nothing is changed until you press Apply on it (Changes to apply). A backup is taken first.
 
 ## Private trackers
 
-Torrent sites that track your upload ratio. Removing a torrent from the client can hurt it, so their downloads are only taken off the arr's queue when you list them in the queue rules.
+Torrent sites that track your upload ratio. Removing a torrent from the client can hurt it, so their downloads are only taken off Radarr/Sonarr's queue when you list them in the queue rules.
 
 ## Problems, suggestions, storage ideas
 
-The three tabs on To fix. Problems are wrong now and count on the sidebar badge; suggestions are worth a look; storage ideas are ways to get disk space back.
+The three tabs on To fix. Problems are wrong now and count on the sidebar badge. Suggestions are worth a look. Storage ideas are ways to get disk space back.
 
 ## PUID and PGID
 
@@ -208,7 +208,7 @@ The user and group numbers the container runs as (Unraid's are 99 and 100). Set 
 
 ## Quality profile
 
-An arr setting that says which qualities (1080p Blu-ray, 2160p WEB…) a title may have, which one it stops upgrading at (the cutoff) and which custom-format scores count. A library's titles each use one.
+An app setting that says which qualities (1080p Blu-ray, 2160p WEB…) a title may have, which one it stops upgrading at (the cutoff) and which custom-format scores count. A library's titles each use one.
 
 ## Quarantine
 
@@ -216,7 +216,7 @@ Moves a file aside into a dated folder in the same share instead of deleting it.
 
 ## Read only and Managed (library type)
 
-Whether this tool may change a library's formats and scores. Read only: never changed by plan and Apply; reports still read it and the page's one-title buttons (Search now, Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language guards only: the library keeps its own formats; only the language guards are added. Managed (4K) and Managed (anime): the library keeps its own formats and profiles; TRaSH's 2160p or anime formats are added and scored (the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In the config file: protect, tiered, addon, addon with "pack": "uhd" or "anime", and ladder.)
+Whether this tool may change a library's formats and scores. Read only: never changed by plan and Apply. Reports still read it and the page's one-title buttons (Search now, Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language guards only: the library keeps its own formats. Only the language guards are added. Managed (4K) and Managed (anime): the library keeps its own formats and profiles. TRaSH's 2160p or anime formats are added and scored (the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In the config file: protect, tiered, addon, addon with "pack": "uhd" or "anime", and ladder.)
 
 ## Recommendation
 
@@ -224,11 +224,11 @@ A card on Apps → Recommendations: another tool you run that does one of Optimi
 
 ## Release-group rank
 
-How good a release group's encodes are. Higher ranks score more, so the arr prefers and upgrades to them. x265 ranks are for HEVC files, x264 ranks for AVC. The format names in the arr (x264 Tier 1, x265 Prof) keep their old word.
+How good a release group's encodes are. Higher ranks score more, so Radarr/Sonarr prefers and upgrades to them. x265 ranks are for HEVC files, x264 ranks for AVC. The format names in Radarr/Sonarr (x264 Tier 1, x265 Prof) keep their old word.
 
 ## Remove Failed
 
-An arr setting (Settings → Download Clients) that deletes a failed download's files from the download client. A blocklisted download counts as failed, so this tool never blocklists a Usenet download, and blocklists a shared (cross-seeded) torrent only when Remove Failed is known to be off.
+An app setting (Settings → Download Clients) that deletes a failed download's files from the download client. A blocklisted download counts as failed, so this tool never blocklists a Usenet download, and blocklists a shared (cross-seeded) torrent only when Remove Failed is known to be off.
 
 ## Remux
 
@@ -236,7 +236,7 @@ A copy of a disc's video and audio put into a new file without re-encoding: the 
 
 ## Replaced with worse, or back and forth
 
-Titles the arr replaced with a lower-scoring copy, or swapped back and forth again and again: two formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a search and Skip in upgrade search, and their chain of grabs is on Upgrades. Not the same as Grab loops on Queue: a download grabbed again and again that never imports.
+Titles Radarr/Sonarr replaced with a lower-scoring copy, or swapped back and forth again and again: two formats keep outscoring each other, or a release keeps coming back under a new name. They are on To fix with a search and Skip in upgrade search, and their chain of grabs is on Upgrades. Not the same as Grab loops on Queue: a download grabbed again and again that never imports.
 
 ## Report only
 
@@ -248,7 +248,7 @@ A web server in front of another one (Nginx Proxy Manager, Traefik, Caddy) that 
 
 ## RSS
 
-The arr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a search for one title.
+Radarr/Sonarr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a search for one title.
 
 ## RSS grabs
 
@@ -256,7 +256,7 @@ The arr checks each indexer's newest releases on a timer and grabs any that matc
 
 ## Safety checks
 
-Things that pause the upgrade search: too many downloads queued, and on Unraid the cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, those three don't run; the queue, free space, health, indexer and cap checks do). Each shows OK, says wait (it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards.
+Things that pause the upgrade search: too many downloads queued, and on Unraid the cache pool filling up or the mover or a parity check running (with fixed addresses, the static connection, those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait (it is why the search waits now), not used here, or couldn't check. In logs and the config file: guards.
 
 ## Saves this card only
 
@@ -264,15 +264,15 @@ On a Settings tab with several cards, each card is its own form: its Save sends 
 
 ## Skip in upgrade search
 
-Rest one title in the upgrade search for 7, 30 or 90 days or for good. Only this tool's own search state changes; Stop skipping ends it (the upgrade search may then pick it again).
+Rest one title in the upgrade search for 7, 30 or 90 days or for good. Only this tool's own search state changes. Stop skipping ends it (the upgrade search may then pick it again).
 
 ## Stage
 
-Add a change to the list on Changes instead of sending it to the arr. Nothing changes until you run the plan, read it and press Apply. Unstage takes one back; Discard staged changes… drops them all.
+Add a change to the list on Changes instead of sending it to Radarr/Sonarr. Nothing changes until you run the plan, read it and press Apply. Unstage takes one back. Discard staged changes… drops them all.
 
 ## Staged changes
 
-Changes you staged and haven't applied yet. Nothing in the arrs changes until you plan and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, rank-moves.json, overlay.json).
+Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, rank-moves.json, overlay.json).
 
 ## Strike
 
@@ -280,15 +280,15 @@ One failed check on a stuck or stalled download. After the number of strikes the
 
 ## TRaSH Guides
 
-A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with this tool's; nothing is copied from the network.
+A popular community set of custom formats and scores. TRaSH compare (Ranks) compares its lists with this tool's. Nothing is copied from the network.
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (the arr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 
-Searching: it is searching now. Between runs: the last round finished and it starts again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used its searches for the hour or the day and goes on as older ones age out. Waiting on a safety check: a check says wait (the page names it) and the search goes on when it clears. Paused: the nightly config check is running, a plan is being applied, or the settings file has an error. Held: the config check failed, so the search waits until it passes. Finishing its batch: a stop was asked for (by you, or for the nightly config check) and the current batch ends first. Stopped on an error: the last run hit an error, the page says which, and it starts again after the next config check passes. Stopped by you: you pressed Stop upgrade search; it starts again after the next nightly config check passes. Off: turn it on under Settings → Schedule.
+Searching: it is searching now. Between runs: the last round finished and it starts again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used its searches for the hour or the day and goes on as older ones age out. Waiting on a safety check: a check says wait (the page names it) and the search goes on when it clears. Paused: the nightly config check is running, a plan is being applied, or the settings file has an error. Held: the config check failed, so the search waits until it passes. Finishing its batch: a stop was asked for (by you, or for the nightly config check) and the current batch ends first. Stopped on an error: the last run hit an error, the page says which, and it starts again after the next config check passes. Stopped by you: you pressed Stop upgrade search. It starts again after the next nightly config check passes. Off: turn it on under Settings → Schedule.
 
 ## Variants (Standard, Efficient, Lossless, Keep)
 
@@ -296,7 +296,7 @@ Copies of each quality profile with different taste: Efficient prefers smaller f
 
 ## Wanted
 
-The arr's missing and cutoff-unmet lists and the coming 14 days, read on request.
+Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request.
 
 ## Writers
 
@@ -312,4 +312,4 @@ How many of a library's files are x265 (HEVC), the smaller format, as a share of
 
 ## Your own rank
 
-A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library; if you remove the rank later, they stay on no rank until you move them back.
+A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library. If you remove the rank later, they stay on no rank until you move them back.

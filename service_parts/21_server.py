@@ -293,9 +293,9 @@ def probe_arr_host(ports, get=None, route="/proc/net/route"):
     return next((c for c in cands if any(o for (c2, _p), o in zip(jobs, ok) if c2 == c)), None)
 
 
-HOST_WHY_FOUND = ("found automatically: the arrs answered here from this container. The server's LAN address (e.g. "
-                  "192.168.1.10), which the arrs' ports are published on, works too")
-HOST_WHY_SET = "the server's LAN address, which the arrs' ports are published on, e.g. 192.168.1.10"
+HOST_WHY_FOUND = ("found automatically: Radarr and Sonarr answered here from this container. The server's LAN address (e.g. "
+                  "192.168.1.10), which Radarr and Sonarr's ports are published on, works too")
+HOST_WHY_SET = "the server's LAN address, which Radarr and Sonarr's ports are published on, e.g. 192.168.1.10"
 
 
 def seed_guard_paths(run="/host/run", cache="/host/cache", mdstat="/proc/mdstat"):

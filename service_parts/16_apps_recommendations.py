@@ -45,13 +45,13 @@ REC_ROLES = {
     "torrents": {"part": "torrent removals, tags and categories", "warns": ("left-queue",),
                  "change": "Only one tool removes or moves torrents. A download no longer leaves the queue with no "
                            "reason recorded.",
-                 "instead": ("Or keep it, and leave Optimizearr's torrent writes off", "/settings?tab=schedule")},
+                 "instead": ("Or keep it, and leave Optimizearr's torrent changes off", "/settings?tab=schedule")},
 }
 # a card's part of Optimizearr that is off already: said instead of an "Or keep it, and turn … off" link
 REC_OFF_WORDS = {"queue": "Optimizearr's queue cleaning is already off here.",
                  "search": "Optimizearr's upgrade search is already off here.",
-                 "formats": "No library is Managed here, so Optimizearr writes no formats, scores or naming.",
-                 "torrents": "Optimizearr's torrent writes are already off here."}
+                 "formats": "No library is Managed here, so Optimizearr changes no formats, scores or naming.",
+                 "torrents": "Optimizearr's torrent changes are already off here."}
 # the curated list: key (Look for apps' DETECT_HELPERS key where it has one), name, a pattern for folder, connection
 # and address names, roles, what it is, how to turn the overlapping part off in that app, the switching guide's
 # section. evidence_only: shown only while a warning it can cause is seen (Notifiarr is mostly notifications)
@@ -62,7 +62,7 @@ REC_TOOLS = collections.OrderedDict([
                  "how": "Stop its container, or turn off its instances for the libraries Optimizearr searches (and "
                         "its stalled-download removal, if on).",
                  "note": "Its repository was taken down in February 2026 after a security review. If you ran it, "
-                         "rotate the API key of every arr it held."}),
+                         "rotate the API key of every app it held."}),
     ("newtarr", {"name": "NewtArr or NeutArr", "rx": r"newtarr|neutarr", "roles": ("search",),
                  "guide": "huntarr-newtarr-neutarr", "what": "An upgrade searcher (a Huntarr fork).",
                  "how": "Stop its container, or turn off its instances for the libraries Optimizearr searches."}),
@@ -87,10 +87,10 @@ REC_TOOLS = collections.OrderedDict([
                     "how": "Stop its container, or turn off its remove_* jobs (and search_missing, "
                            "search_unmet_cutoff if on) in its config.yaml."}),
     ("swaparr", {"name": "Swaparr", "rx": r"swaparr", "roles": ("queue",), "guide": "swaparr",
-                 "what": "A small queue cleaner, one container per arr.",
-                 "how": "Stop every Swaparr container (there is one per arr)."}),
+                 "what": "A small queue cleaner, one container per Radarr or Sonarr.",
+                 "how": "Stop every Swaparr container (there is one per Radarr or Sonarr)."}),
     ("qbitrr", {"name": "qBitrr", "rx": r"qbitrr", "roles": ("queue", "search", "torrents"), "guide": "qbitrr",
-                "what": "One process for qBittorrent and the arrs: stalled downloads, searches and seeding.",
+                "what": "One process for qBittorrent and Radarr and Sonarr: stalled downloads, searches and seeding.",
                 "how": "Turn off qBitrr's queue handling and searches for the libraries Optimizearr cleans and "
                        "searches."}),
     ("qbit_manage", {"name": "qbit_manage", "rx": r"qbit[_-]?manage", "roles": ("torrents",), "guide": "qbit_manage",
@@ -98,10 +98,10 @@ REC_TOOLS = collections.OrderedDict([
                      "how": "Turn off its rem_unregistered, tag_nohardlinks, cat_change and tagging commands. Its "
                             "share limits can stay."}),
     ("recyclarr", {"name": "Recyclarr", "rx": r"recyclarr", "roles": ("formats",), "guide": "recyclarr--configarr",
-                   "what": "Syncs TRaSH Guides formats, scores, quality sizes and naming into the arrs on a schedule.",
+                   "what": "Syncs TRaSH Guides formats, scores, quality sizes and naming into Radarr and Sonarr on a schedule.",
                    "how": "Take each Managed library out of Recyclarr's config, or stop its schedule."}),
     ("configarr", {"name": "Configarr", "rx": r"configarr", "roles": ("formats",), "guide": "recyclarr--configarr",
-                   "what": "Syncs TRaSH Guides formats, scores and naming into the arrs on a schedule.",
+                   "what": "Syncs TRaSH Guides formats, scores and naming into Radarr and Sonarr on a schedule.",
                    "how": "Take each Managed library out of Configarr's config, or stop its schedule."}),
     ("profilarr", {"name": "Profilarr", "rx": r"profilarr", "roles": ("formats",), "guide": "profilarr",
                    "what": "Syncs formats and quality profiles from its own database.",
@@ -119,10 +119,10 @@ REC_UNKNOWN = collections.OrderedDict([
                      "what": "Radarr or Sonarr says a download was marked failed through its API, or left its queue "
                              "with no import, and Optimizearr didn't do it. It may be a queue cleaner this page "
                              "doesn't recognize, a script, a download client removing it, or someone pressing Remove "
-                             "in the arr's own Queue.",
+                             "in Radarr/Sonarr's own Queue.",
                      "how": "If you run another queue cleaner (Cleanuparr, Decluttarr, Swaparr, qBitrr, Huntarr), "
                             "turn its removals off there.", "guide": ""}),
-    ("other-formats", {"name": "Something else writes formats or scores", "roles": ("formats",), "on": ("format-drift",),
+    ("other-formats", {"name": "Something else changes formats or scores", "roles": ("formats",), "on": ("format-drift",),
                        "what": "Check for edits found the same format or score change coming back after it was "
                                "fixed. Another tool probably syncs these libraries.",
                        "how": "If you run Recyclarr, Configarr, Profilarr or Notifiarr's TRaSH sync, take these "
@@ -335,7 +335,7 @@ def render_app_recs(recs):
     if not (shown or hid):
         return ""
     body = ["<p class=help>Other tools that do some of Optimizearr's jobs.<br>Found from what this page already "
-            "reads: each arr's connections, the apps found by the Look for apps button on <a href='/settings?tab=integrations'>"
+            "reads: each app's connections, the apps found by the Look for apps button on <a href='/settings?tab=integrations'>"
             "Settings → Integrations</a>, and the warnings on Queue and To fix.<br>Suggestions "
             "only: Optimizearr never changes another app's settings or logins.</p>"]
     body += [rec_card_html(c) for c in shown]
@@ -560,7 +560,7 @@ def render_detect_bar(v):
     if not isinstance(d, dict):
         return ("<div class=findpanel><h3>Look for apps on this server</h3><p class=help>Finds qBittorrent, "
                 "Transmission, Deluge, rTorrent, SABnzbd, NZBGet, Plex, Jellyfin, Emby, Tautulli, Seerr and Bazarr "
-                "by their folder in the appdata share and their usual port (or the address an arr's download client "
+                "by their folder in the appdata share and their usual port (or the address an app's download client "
                 "names), and other apps that share their work (Byparr or FlareSolverr, Recyclarr, Configarr, "
                 "Profilarr, Notifiarr, Cleanuparr, Huntarr, Decluttarr, Unpackerr, cross-seed). It only reads: no "
                 "key or login is sent, and no file in their folders is opened."
@@ -582,7 +582,7 @@ def render_detect_bar(v):
                   "was asked). <a href='/settings?tab=general#connection'>Set the server address on Settings → "
                   "General → Connection</a>, then Look again.</p>")
     elif hint:
-        nohost = (f"<p class=help>Looked at {_e(hint)}, where the arrs answer from here. It isn't saved yet: "
+        nohost = (f"<p class=help>Looked at {_e(hint)}, where Radarr and Sonarr answer from here. It isn't saved yet: "
                   "<a href='/settings?tab=general#connection'>set it on Settings → General → Connection</a>.</p>")
     # 1.F24: only an app that answered counts as found; a folder that didn't answer (a leftover test container, an
     # app that is stopped) is listed apart, each linked to its card, and the panel keeps its heading
@@ -1066,7 +1066,7 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, fol
                         "each of them" + (" and the upgrade search waits while any one is paused." if name in
                                           ("sab", "nzbget") else
                                           "; each one serves the libraries ticked in its row." if name == "bazarr" else
-                                          ". A torrent stays in its client unless it is in the qBittorrent the arr's "
+                                          ". A torrent stays in its client unless it is in the qBittorrent Radarr/Sonarr's "
                                           "download client points at (the same host and port as its Address here), "
                                           "and each server has its own buttons switch."))
             + "".join(rows) + _many_add_form(name, confs, arr_libs)

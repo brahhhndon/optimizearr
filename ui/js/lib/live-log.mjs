@@ -63,7 +63,7 @@ function start() {
   }
   const note = document.createElement("p");
   note.className = "live-note";
-  setText(note, "New lines appear here as they are written.");
+  setText(note, "New lines appear here as the log grows.");
   pre.after(note);
   /** @type {Stream|null} */
   let es = null;

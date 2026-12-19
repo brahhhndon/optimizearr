@@ -109,7 +109,7 @@ PLAN_PART_WORDS = {"tool": "Optimizearr was updated", "rank data": "the rank dat
 # "What Apply printed"). The page's own refusals ("refused: ...") already read as sentences
 APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?APPLY OK\b"),
-     "Every change was written and read back, and a fresh plan finds nothing left to change."),
+     "Every change was made and read back, and a fresh plan finds nothing left to change."),
     (re.compile(r"(?:STOP:\s*)?this plan was made with a different (tool|rank data|config or overlay|config|overlay)(?= \(|\.)(.*?)\."
                 r" Run plan again"), lambda m: "Nothing was applied: " + PLAN_PART_WORDS[m.group(1)]
      + (f" ({m.group(2).strip(' ()').replace('->', '→')})" if m.group(2).strip(" ()") else "")
@@ -182,7 +182,7 @@ def earlier_apply_fold(lines):
     restore = any("restore" in x.lower() for x in lines)
     return (f"<details class=earlierapply><summary>{_e(name)}</summary><p class=mut>Printed before the Apply above, "
             "so it says nothing about it." + (
-                " Its restore line would undo that later Apply too: to put an arr back, use Restore… on "
+                " Its restore line would undo that later Apply too: to put an app back, use Restore… on "
                 "<a href='/backups'>Undo an apply</a>, which shows what it would change first." if restore else "")
             + "</p>"
             f"<pre>{_e(chr(10).join(lines))}</pre></details>")
@@ -246,8 +246,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     if ok and rb:
         # the config was rolled back after this Apply, so "live and checked" no longer holds
         rest += (f"<div class=sc-warn><p>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
-                 f"{_when(rb.get('at'))}).</p><p>Run plan to see where the arrs and the config differ.</p></div>")
-    undo = ("<p class=sc-quiet>To put an arr back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
+                 f"{_when(rb.get('at'))}).</p><p>Run plan to see where Radarr and Sonarr and the config differ.</p></div>")
+    undo = ("<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
     if landed:
         rest += undo + ("<div class=sc-actions>" + post_form("/changes/plan", {}, "Run plan again", "small")
                         + " <span class=mut>to see whether they're still there.</span></div>")
@@ -462,8 +462,8 @@ def apply_failed_words(ap, when=None, pl=None):
     body = re.sub(r"^(?:STOP:\s*)?(?:apply failed|APPLY FAILED):\s*", "", raw, flags=re.I)
     m = _APPLY_REQ_RX.search(body)
     lib = m.group(1) if m else ""
-    app = arr_word(lib) if lib else "the arr"
-    app = lib if app == "The arr" else app
+    app = arr_word(lib) if lib else "Radarr/Sonarr"
+    app = lib if app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
@@ -472,7 +472,7 @@ def apply_failed_words(ap, when=None, pl=None):
     else:
         err = said_mid(error_words(body).head)
     where = f" in {lib}" if lib else ""
-    return (f"The last Apply failed {when_plain(ap['at']) if when is None else when}{where}: {err}. What was written before the error is still in "
+    return (f"The last Apply failed {when_plain(ap['at']) if when is None else when}{where}: {err}. What was changed before the error is still in "
             f"{app}. " + (f"Once {app} answers again (System → Status), press Apply: the plan is already current. Or "
                           f"put {app} back with Restore… on Undo an apply." if plan_after_apply(pl, ap) else
                           f"Check {app} is running (System → Status), then run plan again and Apply, or put {app} "
@@ -487,9 +487,9 @@ def apply_failed_html(ap, pl=None):
         return ""
     head, _, rest = w[0].partition(": ")
     # 1.0.9: what failed, what is still written, what to do, each on its own line (the same words)
-    err, sep, after = rest.partition(" What was written before the error is still in ")
+    err, sep, after = rest.partition(" What was changed before the error is still in ")
     still, _, todo = after.partition(". ")
-    lines = [err, f"What was written before the error is still in {still}.", todo] if sep and todo else [rest]
+    lines = [err, f"What was changed before the error is still in {still}.", todo] if sep and todo else [rest]
     lines = [_e(x).replace("Undo an apply", "<a href='/backups'>Undo an apply</a>") for x in lines]
     return (f"<div class=applyfail><p><b class=bad>{_e(head).replace(chr(0), when_text(ap['at']))}:</b> {lines[0]}</p>"
             + "".join(f"<p>{x}</p>" for x in lines[1:]) + "</div>")
@@ -529,8 +529,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "Sonarr, reads them back to make sure they took, and runs the config check."
              + ("" if other_config else " Apply refuses if anything changed since the plan."),
         keeps="Your files: nothing is downloaded, renamed or deleted by Apply.",
-        undo="Restore… on <a href='/backups'>Undo an apply</a> puts each arr back (each library's backup is taken "
-             "right before its writes; a confirm page shows what it would change). The config files it copied in "
+        undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
+             "right before its changes; a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
              "backups</a>.")]
     if libs:
@@ -547,7 +547,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
         out.append("<div class=sc><div class=sc-block><p><b>Nothing to change:</b></p>" + sc_chips(
             [n + (f" ({mode_words(m, ld)})" if m not in ("tiered", "?") else "") for n, m, ld in calm]) + "</div></div>")
     if ro_:
-        out.append(f"<div class=sc><div class=sc-block><p><b>Read only, never written:</b></p>{sc_chips(ro_)}"
+        out.append(f"<div class=sc><div class=sc-block><p><b>Read only, never changed:</b></p>{sc_chips(ro_)}"
                    "</div></div>")
     # the fine print last, under the lists it is about
     out.append(confirm_lines(detail="The config files are <code>instances.json</code> and <code>rank-moves.json</code>, "
@@ -587,11 +587,14 @@ def render_apply_form(cs, pl, short=False):
                 "<a href='#summary' class=nw>what it changes ↑</a></span></p></form>")
     return ("<form method=post action='/changes/apply' class=applyform>"
             f"<input type=hidden name=plan value='{_e(pl.get('at'))}'>"
-            "<p>Apply the plan: backups first, then the writes, then a check of what was written, "
-            + ("copying the staged files into place, " if pl.get("promote") else "") +
-            ("keeping the old tiers copy in state/config-backups (it is no longer read), " if pl.get("convert") else "")
-            + "and the config check." + ("" if plan_other_config(cs) else " Apply refuses if anything changed since the plan.")
-            + "</p>" + ack +
+            # review 5 (C8): the steps are a list, one a line, not a list inside a sentence
+            "<p>Apply the plan:</p><ul class=alist><li>Backups first.</li><li>The changes.</li>"
+            "<li>A check of what was changed.</li>"
+            + ("<li>Copying the staged files into place.</li>" if pl.get("promote") else "") +
+            ("<li>Keeping the old tiers copy in state/config-backups (it is no longer read).</li>" if pl.get("convert") else "")
+            + "<li>The config check.</li></ul>"
+            + ("" if plan_other_config(cs) else "<p>Apply refuses if anything changed since the plan.</p>")
+            + ack +
             ("<p><button>Apply anyway…</button> <span class=mut>a confirm page comes next</span></p></form><p>"
              "<a href='#plan'>↑ Run plan again</a> <span class=mut>the safer way: a plan from the config as it is "
              "now</span></p>"
@@ -834,7 +837,7 @@ def plan_note_items(notes):
         m = _UPG_OFF_RX.match(x)
         if m:
             out.append(("warn", f"{m.group(1)} has Upgrades Allowed off, so its new scores never upgrade a file. Turn "
-                                "it on in the arr, or on Profiles."))
+                                "it on in Radarr/Sonarr, or on Profiles."))
             continue
         if "is under the floor" in x and "not raised" in x:
             out.append(("held", sentence(plural_fix(x)).rstrip(".") + "."))
@@ -942,7 +945,7 @@ def held_moves_html(pd):
             "<code>overlay.json</code> or correct it there by hand (or pin it with overlay-pin, below), then Run plan "
             "again.</p><p class=mut><b>Command line:</b> <code>python3 arrtool.py overlay-pin</code> shows each "
             "listed title with the id it would pin, so a renamed title is still found; with <code>--apply</code> it "
-            "writes them into the lists. Then run plan again.</p></details></div>")
+            "adds them to the lists. Then run plan again.</p></details></div>")
 
 
 def render_plan_rows(lib):
@@ -1022,8 +1025,8 @@ def render_plan_summary(pd, words=False):
         out.append(f"<details class=hfold><summary>{plural(len(fo), 'format')} you didn't build still "
                    f"{'carries' if len(fo) == 1 else 'carry'} a score (optional)</summary><p class=mut>Those points "
                    "add to the rank scores, so a release can be counted twice (a TRaSH or Recyclarr set left in "
-                   "place does this). Leaving them is safe: the plan keeps them as they are. Set them to 0 in the "
-                   "arr, turn the other sync tool off for this library, or press Keep it scored as it is on Changes "
+                   "place does this). Leaving them is safe: the plan keeps them as they are. Set them to 0 in "
+                   "Radarr/Sonarr, turn the other sync tool off for this library, or press Keep it scored as it is on Changes "
                    "if you mean it.</p>"
                    "<table><tr><th>library</th><th>format</th><th>scores</th></tr>" + rows + "</table></details>")
     return "".join(out)
@@ -1299,7 +1302,7 @@ OWN_KEEP = "Keep mine separate"
 
 FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to this tool's rank "
                    "scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles; the format itself stays in "
-                   "the arr. A choice is staged here and saved in this tool's config; nothing reaches Radarr or Sonarr "
+                   "Radarr/Sonarr. A choice is staged here and saved in this tool's config; nothing reaches Radarr or Sonarr "
                    "until you run plan again and Apply.")
 
 
@@ -1448,7 +1451,7 @@ def fmt_undecided(pd, staged=None):
 
 def fmt_row_sentence(why):
     """a recommendation's reason as the row's one sentence: "It pushes these releases down; …." """
-    t = str(why or "").strip().rstrip(".")
+    t = re.sub(r"; (\w)", lambda m: ". " + m.group(1).upper(), str(why or "").strip().rstrip("."))
     return (t[:1].upper() + t[1:] + ".") if t else ""
 
 
@@ -1541,7 +1544,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"still {'adds' if one else 'add'} points.</li><li><b>Leaving {'it' if one else 'them'} is safe:</b> the "
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
-           "does this).</li><li>The button marked (recommended) on each row is the choice we recommend.</li></ul>",
+           "does this).</li></ul>",
            f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
@@ -1727,11 +1730,11 @@ def top_answer(cs, pl, pd, fresh, card):
 
 
 APPLY_FACTS = ("<details class=applyfacts><summary>What Apply does and doesn't do</summary><ul class=alist>"
-               "<li><b>Writes only what the plan lists, in Radarr and Sonarr:</b> custom formats, their scores and "
+               "<li><b>Changes only what the plan lists, in Radarr and Sonarr:</b> custom formats, their scores and "
                "quality profile settings (and any size limits, naming or title moves the plan lists). Each library "
                "is backed up first.</li>"
                "<li><b>No media file is deleted, moved or downloaded</b> when you press Apply.</li>"
-               "<li><b>Afterwards</b> the arrs' own RSS grabs follow the new scores. The <a href='/search#sweep'>upgrade "
+               "<li><b>Afterwards</b> Radarr and Sonarr's own RSS grabs follow the new scores. The <a href='/search#sweep'>upgrade "
                "search</a> replaces files only if it is turned on, a few titles a day.</li>"
                "<li><b>Undo:</b> Restore… on <a href='/backups'>Undo an apply</a> puts back each library's formats, "
                "profiles, size limits, naming and media management settings, and which profile each title was in. "
@@ -1815,7 +1818,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         else:
             out.append("<h3 class=applyhead>What Apply changes</h3>" + table)
         if ups:
-            out.append("<p class=mut>Apply writes formats, scores and settings only. The upgrades and the space "
+            out.append("<p class=mut>Apply changes formats, scores and settings only. The upgrades and the space "
                        "saved in this table come later, a few a day, once the <a href='/search#sweep'>upgrade search</a> is "
                        "on.</p>")
         if still:
@@ -1843,8 +1846,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         if "<button class=pri>Apply…</button>" in strip:
             # V1: the strip's Apply… is the view's one Apply up here: this box keeps only what Apply does (the
             # sentence), no second button and no second "a confirm page comes next"
-            m_ = re.search(r"<p>(Apply the plan: .*?)</p>", form, re.S)
-            form = f"<p class=mut>{m_.group(1)}</p>" if m_ else ""
+            m_ = re.search(r"(<p>Apply the plan:</p><ul class=alist>.*?</ul>(?:<p>Apply refuses.*?</p>)?)", form, re.S)
+            form = f"<div class=mut>{m_.group(1)}</div>" if m_ else ""
         out.append(f"<div class=applygo id=applygo>{look}{form}{APPLY_FACTS}</div>")
     if fblock and not plan_moved:
         out.append(fblock)
@@ -1884,7 +1887,7 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
     # the count is the answer right above; the strip adds what it comes to and the button
     words = (f"Afterwards the upgrade search may make {'this library' if len(libs) == 1 else 'these libraries'} "
              f"<b>{_e(saved)}</b> over time, a few titles a day." if saved not in ("unknown", "about the same size")
-             else "Apply writes formats, scores and settings only; nothing is downloaded or deleted.")
+             else "Apply changes formats, scores and settings only; nothing is downloaded or deleted.")
     form = render_apply_form(cs, pl)
     plain = ("<button class=pri>Apply…</button>" in form and not n_warn and not (pd or {}).get("deletes")
              and "name=ack" not in form)
@@ -2168,7 +2171,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                                                                 (" for the staged changes" if len(cs["edits"]) > 1 else " for the staged change")
                                                                 if cs["edits"] else ""),
                              "pri" if fresh[0] in ("stale", "none") and not moved else "") +
-                   " <span class='mut bhint'>reads Radarr/Sonarr, writes only a plan file</span>")
+                   " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>")
     if pl.get("at"):
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
@@ -2283,7 +2286,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                            "the FORMAT DELETES block of the plan output above first; the command includes "
                            "--confirm-deletes.</p>")
             out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
-                       "a check of what it wrote" + (", copies the staged files into place" if pl.get("promote") else "") +
+                       "a check of what it changed" + (", copies the staged files into place" if pl.get("promote") else "") +
                        (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +
                        ", then runs the config check. Apply refuses if anything changed since the plan.</p>")
             if (cs.get("plan_details") or {}).get("deletes"):
@@ -2318,7 +2321,7 @@ def explain_switch(sandbox=False):
     """the two ways to explain a name, as a tab row: ask the arr, or the sandbox (no arr)"""
     return ("<div class='qf sub' role=navigation aria-label='How to explain'>"
             f"<a href='/explain'{'' if sandbox else ' aria-current=page'}>Ask Radarr/Sonarr</a>"
-            f"<a href='/explain?sandbox=1'{' aria-current=page' if sandbox else ''}>Sandbox (no arr)</a></div>")
+            f"<a href='/explain?sandbox=1'{' aria-current=page' if sandbox else ''}>Sandbox (no app)</a></div>")
 
 
 def explain_rank(e):
@@ -2383,7 +2386,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
            f"value='{_e(title)}' required placeholder='{EXAMPLE_RELEASE}'></label><label>Library <select name=instance>{opts}</select></label>"
            "<button>Explain</button></form><p class=mut>Asks Radarr/Sonarr how it reads the name (only reads) "
            "and compares it with what this tool's formats expect. To try titles or a regex of your own without asking "
-           "an arr, use the <a href='/explain?sandbox=1'>sandbox</a>.</p></section>"]
+           "an app, use the <a href='/explain?sandbox=1'>sandbox</a>.</p></section>"]
     several = ("<section><h2>Several at once</h2><form method=get action='/explain'><label>Release names, one per line "
                f"(up to 50)<br><textarea name=titles rows=6 cols=70 maxlength=16000 placeholder='{EXAMPLE_RELEASES}'>"
                f"{_e(titles)}</textarea></label>"
@@ -2402,8 +2405,8 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                    f"<a href='{_e(page_url('/explain', title=title[:300]))}'>Explain it in every library</a></p>")
     if err and fallback:
         out.append(f"<section class=warn><p><b>Radarr/Sonarr could not be asked</b> ({_e(err)}). Below is this "
-                   "tool's own scoring of the name, from the rank data and the config: what the arr should say once "
-                   "it answers. The arr's own parse can differ; <a href='"
+                   "tool's own scoring of the name, from the rank data and the config: what Radarr/Sonarr should say once "
+                   "it answers. Radarr/Sonarr's own parse can differ; <a href='"
                    + _e(page_url("/explain", title=title, instance=instance)) + "'>try again</a>.</p></section>")
     elif err:
         out.append(f"<section class=bad id=msg role=alert tabindex=-1>{error_fix_html(err, lib=instance)}</section>")
@@ -2482,7 +2485,7 @@ def sandbox_form(titles="", regex="", instance=None, libs=(), arr=False):
             f"<label>Library <select name=instance>{opts}</select></label><label><input type=checkbox name=arr value=1"
             f"{' checked' if arr else ''}> also check with Radarr/Sonarr (their own parser; it only reads)</label>"
             "<button>Test</button></form><p class=mut>Uses this tool's ranks and formats with your config, as the "
-            "plan would build them; no arr is asked unless you tick the box. Your regex runs in Python with a "
+            "plan would build them; no app is asked unless you tick the box. Your regex runs in Python with a "
             f"{REGEX_TIMEOUT}-second limit; Radarr and Sonarr use .NET regexes, which agree on almost every pattern "
             "these formats use.</p></section>")
 
@@ -2722,9 +2725,9 @@ def bulk_rename_form(sel_url, select_all, fid="brename", section=None, n=None):
 
 
 # the three lines of both rename confirms (one title and Rename selected…)
-RENAME_DOES = "The arr renames these files on disk to its naming format."
+RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
 RENAME_KEEPS = "The files' contents, their folders and every other file."
-RENAME_UNDO = ("none by button; rename the files back in the arr. A media server may show a renamed file as new: "
+RENAME_UNDO = ("none by button; rename the files back in Radarr/Sonarr. A media server may show a renamed file as new: "
                "<a href='/media?server=plex'>Media servers → Plex</a> finds those.")
 
 
@@ -2732,7 +2735,7 @@ def bulk_rename_confirm_text(done, refused, naming_todo=()):
     """Rename selected…: per title, the arr's own rename preview (old → new); the titles left out and why"""
     nf = sum(len(fs) for _, _, fs in done)
     out = [f"<h2>Rename {plural(nf, 'file')} of {plural(len(done), 'title')}?</h2><p>The new names come from each "
-           "arr's own rename preview. Only these files change. Each title is renamed separately and logged in the "
+           "app's own rename preview. Only these files change. Each title is renamed separately and logged in the "
            "Activity log.</p>"]
     todo = sorted({k[0] for k, _, _ in done} & set(naming_todo or ()))
     if todo:
@@ -2819,7 +2822,7 @@ MM_COLS_NOSEL = "<colgroup class=mmcols><col class=mm-file><col class=mm-grp><co
 
 # one lead-in for the one repair-names command, whichever causes a library has
 MISMATCH_REPAIR_WORDS = ("Preview a scene-name repair: it gives files with no stored name, or renamed files that still "
-                         "score wrong, a scene name that scores as their rank (add --apply to write):")
+                         "score wrong, a scene name that scores as their rank (add --apply to change them):")
 
 
 def no_release_name_words(app_, rows, can_rename=True):
@@ -2870,7 +2873,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         busy_ = job_busy_line("audit", aj) if not btn and (aj.get("running") or aj.get("queued")) else ""
         # say "Check again runs the audit now" only when that button is there and ready (not in its wait)
         ready = bool(btn) and "disabled" not in btn
-        how = ("Check again runs the audit now; the nightly run does it too." if ready else
+        how = ("Check again runs the audit now. The nightly run does it too." if ready else
                "The audit can be run from here again when the button's wait ends; the nightly run does it too."
                if btn else "" if busy_ else "The nightly audit will redo it.")
         # A10: the sentence first, the button on its own row under it
@@ -2913,7 +2916,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             continue
         fid = section_form_id("mm", n)
         sa = q.get("select_all") in ("1", n)
-        app_ = APP_NAMES.get(str(((libs or {}).get(n) or {}).get("app") or r.get("app") or ""), "the arr")
+        app_ = APP_NAMES.get(str(((libs or {}).get(n) or {}).get("app") or r.get("app") or ""), "Radarr/Sonarr")
         mine = q.get("open") == n
 
         def href(k, nd, n=n, fid=fid):
@@ -2948,7 +2951,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                            "<p><span class=ln>Renaming fixes these.</span><span class=ln>Rename… on a row shows the "
                            "new names and asks first.</span><span class=ln>The <a href='/naming'>Naming fix</a> sets "
                            "the naming format, then renames one pilot title, then the rest in batches.</span>"
-                           "<span class=ln>It covers the libraries its step 1 lists.</span></p>")
+                           "<span class=ln>It covers the libraries listed on Naming fix, step 1.</span></p>")
                 rename_said = True
             elif cause == "no_release_name":
                 out.append(no_release_name_words(app_, rows, bool(libs and n in libs and rename_ok(libs, n))))
@@ -3165,13 +3168,13 @@ def qb_seeds_words(n):
 
 # why a Usenet Needs you row has no Import…: said once in the group's lead line, not on every row
 QUEUE_USENET_NOIMPORT = ("A Usenet download has no Import… here: this tool can't tell whether Radarr or Sonarr "
-                         "deletes finished Usenet downloads (its Remove Completed setting), so import those in the "
-                         "arr (Activity → Queue → Manual Import)")
+                         "deletes finished Usenet downloads (its Remove Completed setting), so import those in "
+                         "Radarr/Sonarr (Activity → Queue → Manual Import)")
 def queue_keep_words(r, app=""):
     """the remove confirms' line for a Needs you row: the download is probably fine, and what keeps it instead"""
     if r.get("category") != "needs_you":
         return ""
-    who = APP_NAMES.get(str(app or ""), "the arr")
+    who = APP_NAMES.get(str(app or ""), "Radarr/Sonarr")
     keep = ("Import… on its row keeps it" if r.get("protocol") == "torrent" or r.get("remove_completed_off") is True
             # before removing: the queue's own Manual Import; after it, the Undo line's Wanted → Manual Import
             else f"import it in {who} first (Activity → Queue → Manual Import), while it is still on the queue")
@@ -3182,7 +3185,7 @@ def queue_noimport_note(r, libs):
     """a Needs you row with no Import… button: why, in one line for the Why cell (not squeezed into the buttons'
     column), and where to import it instead. "" when the row has Import…"""
     lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
-    app = APP_NAMES.get(str(lib_.get("app") or ""), "the arr")
+    app = APP_NAMES.get(str(lib_.get("app") or ""), "Radarr/Sonarr")
     if r.get("protocol") == "usenet":
         if str(lib_.get("ui") or "").startswith(("http://", "https://")):
             return ""       # the group's lead line says why and where; Open in <app> ↗ on the row goes there
@@ -3211,7 +3214,7 @@ def queue_act_cell(r, libs, marks, rid):
         out = "".join(act_form(a, back, "pri") for a in main)
         if not imp:
             lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
-            app = APP_NAMES.get(str(lib_.get("app") or ""), "the arr")
+            app = APP_NAMES.get(str(lib_.get("app") or ""), "Radarr/Sonarr")
             ui = str(lib_.get("ui") or "")
             # the arr's own queue first, where Manual Import is (the address is the Apps check's, never a request's)
             # why there is no Import… is said in the Why cell (queue_noimport_note), not here
@@ -3255,7 +3258,7 @@ def queue_state_html(state, r, mark=None):
     tail = f"<div class=mut>({_e(paren)}</div>" if br else ""
     nxt = ""
     if r.get("error"):        # a failed removal: what to do next (the arr's own queue is the other place to remove it)
-        nxt = (f"<div class=mut>Press Remove… again, or remove it in {_e(APP_NAMES.get(str(r.get('app') or ''), 'the arr'))}"
+        nxt = (f"<div class=mut>Press Remove… again, or remove it in {_e(APP_NAMES.get(str(r.get('app') or ''), 'Radarr/Sonarr'))}"
                " → Activity → Queue.</div>")
     return f"<span class='pill {cls}'>{_e(head)}</span>" + tail + (f"<div class=mut>{_e(rest)}</div>" if rest else "") + nxt
 
@@ -3458,7 +3461,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     if rep["rows"]:
         # what a removal does to each kind, in the About fold; the protocol filter keeps only its own sentence
         use_ = ("Usenet downloads are only taken off the queue: their files stay in the download client and they are "
-                "never blocklisted (a blocklisted download counts as failed, and the arr's Remove Failed would delete "
+                "never blocklisted (a blocklisted download counts as failed, and Radarr/Sonarr's Remove Failed would delete "
                 "it).")
         tor_ = ("Torrents are removed from the client with their files, unless another torrent shares those files (a "
                 "cross-seed) or their tracker is on your "
@@ -3502,19 +3505,23 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
             "Check the release in Radarr; remove it there if it is a fake" if cat == "early" else \
             ("Until then queue cleaning never removes it; after a wait (24 hours by default, in the queue rules) it "
-             "is checked like any other download. Remove… on a row is yours to press: the arr then won't import it "
+             "is checked like any other download. Remove… on a row is yours to press: Radarr/Sonarr then won't import it "
              "by itself") if cat == "unpacking" else \
             ("Removing this kind is off in the queue rules (Settings → Rules → Queue cleaning rules)"
              if not on.get(cat) else
-             ("Once its strikes run out (a strike is each check that still finds it wrong) it is removed" if strikes else "It is removed") +
+             # review 5 (C8): a strike, what happens at the end and when it happens: three lines, no brackets
+             ("A strike is each check that still finds it wrong.\0" if strikes else "") +
+             ("Once its strikes run out, it is removed" if strikes else "It is removed") +
              (", blocklisted (torrents only)" if bl else ", not blocklisted") + (" and searched again" if search else "") +
-             " (only while removals are on)")
+             ".\0That happens only while removals are on")
         if srt:
             rows = sorted(rows, key=QUEUE_SORTS[srt], reverse=d == "desc")
         head = queue_head(cat)
         # round 4 (D1, D3): the meaning's "; " clauses are sentences of their own, and Radarr/Sonarr, not "the arr"
         what_s = ". ".join(sentence(w) for w in re.sub(r"\bthe arr\b", "Radarr/Sonarr", what).split("; "))
-        intro = f"<p class=mut>{_e(what_s)}. {_e(sentence(how))}.</p>".replace(
+        how_lines = [x for x in str(how).split("\0") if x]
+        how_html = "".join(f"<span class=ln>{_e(sentence(x.rstrip('.')))}.</span>" for x in how_lines)
+        intro = f"<p class=mut><span class=ln>{_e(what_s)}.</span>{how_html}</p>".replace(
             "→ Queue cleaning rules)", f"→ <a href='{PRIVATE_TRACKERS_HREF}'>Queue cleaning rules</a>)")
         if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
@@ -3553,7 +3560,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             no_imp = cat == "needs_you" and bool(r_acts) and not any(a.get("do") == "import" for a in r_acts)
             ia = import_cmd(r.get("instance"), r.get("downloadId")) if import_cmd and cat == "needs_you" and \
                 not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
-            ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title the arr "
+            ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title Radarr/Sonarr "
                        f"matched; only when the match is the only problem. It shows the plan first, then add --apply.</p>"
                        f"<pre>{_e(ia)}</pre></details>") if ia else ""
             nimp = queue_noimport_note(r, libs) if no_imp else ""
@@ -3592,7 +3599,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                              + (f"; {plural(moving, 'download')} moving normally." if moving else ".")))
     if rep.get("delayed"):
         intro = ("<p class=mut>Held back so a better release can turn up first. Grab now sends one to the download "
-                 "client at once (as the arr's own Grab now on the queue); queue cleaning never touches these.</p>")
+                 "client at once (as Radarr/Sonarr's own Grab now on the queue); queue cleaning never touches these.</p>")
         trs = []
         for r in rep["delayed"][:200]:
             mark = queue_mark(r, marks)
@@ -3624,7 +3631,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 n_btn += 1
             else:
                 # G1 S7: no title or entry id to send (an older report, a library not set up here): the arr's own page
-                btn = "<span class=mut>in the arr (Activity → Blocklist)</span>"
+                btn = "<span class=mut>in Radarr/Sonarr (Activity → Blocklist)</span>"
             trs.append(f"<tr><td>{title_link(x.get('title') or '', n, x.get('item'), libs)}"
                        f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, stalled</td>"
                        f"<td>{_e(str(x.get('date') or '')[:10])}</td>"
@@ -3633,7 +3640,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         intro = (f"<p class=mut>From the last Blocklist report ({when_text((blocked or {}).get('at'))}): upper-rank releases "
                  "queue-clean removed only because the torrent stalled. "
                  + ("Unblock… shows the entry and asks; it can search again too.</p>" if n_btn else
-                    "Unblock them in the arr (Activity → Blocklist) if you want them tried again.</p>"))
+                    "Unblock them in Radarr/Sonarr (Activity → Blocklist) if you want them tried again.</p>"))
         out.append(fold_section("q-blocklisted", "Good releases blocklisted for stalling", intro + fold_rows(
             ("queue", "bl"), QUEUE_COLS + "<tr><th>release</th><th>library</th><th>why</th><th>blocklisted</th>"
                              "<th class=act><span class=sr>Actions</span></th></tr>", trs)
@@ -3646,7 +3653,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             n = str(x.get("instance") or "")
             item = str(x.get("key") or "").split(":")[0]
             why = "<br>".join(f"{_e(w)} ×{_int(c)}" for w, c in x.get("why") or [])
-            said = "".join(f"<div class=mut>{_e(x.get('app_name') or 'The arr')} said: {_e(m)}</div>"
+            said = "".join(f"<div class=mut>{_e(x.get('app_name') or 'Radarr/Sonarr')} said: {_e(m)}</div>"
                            for m in x.get("said") or [])
             # 1.0.9: the next step is a Recommendation line (rec_line); when another tool may have taken the grabs
             # out (marked failed through the API, or gone with no failure recorded) it links Apps → Recommendations
@@ -3668,7 +3675,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                        + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
                        + "</div></td></tr>")
         out.append(fold_section("q-grab-loops", "Grab loops", help_list(
-            [Html("<b>Why</b> says what took each grab out of the queue, and what the arr said while it waited."),
+            [Html("<b>Why</b> says what took each grab out of the queue, and what Radarr/Sonarr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
              "A title imported since (a season pack too) is left out.",
              Html("Titles that import and then keep being replaced are on <a href='/upgrades#needs'>Upgrades → "
@@ -3678,12 +3685,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
                                                                 "in qBittorrent and search again"),
-                           ("qb_only", "In qBittorrent only", "Unfinished, in an arr category, but in no arr queue: "
-                                                              "the arr lost track of it. Import it from the title's "
+                           ("qb_only", "In qBittorrent only", "Unfinished, in an app category, but in no app queue: "
+                                                              "Radarr/Sonarr lost track of it. Import it from the title's "
                                                               "page when it finishes, or remove it in qBittorrent"),
-                           ("arr_only", "In a queue only", "In an arr queue, but qBittorrent doesn't have it: remove "
-                                                           "it from the arr's queue (Remove… on its row above, or "
-                                                           "Activity → Queue in the arr)")):
+                           ("arr_only", "In a queue only", "In an app queue, but qBittorrent doesn't have it: remove "
+                                                           "it from Radarr/Sonarr's queue (Remove… on its row above, or "
+                                                           "Activity → Queue in Radarr/Sonarr)")):
         if rep.get(k):
             trs = [f"<tr><td>{_e(x.get('name') or x.get('title'))}</td><td>{_e(x.get('kind') or x.get('instance') or x.get('category'))}"
                    f"</td><td class=mut>{_e(x.get('message') or x.get('state') or x.get('downloadId'))}</td></tr>"

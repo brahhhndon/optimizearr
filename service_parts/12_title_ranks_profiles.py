@@ -135,7 +135,7 @@ def title_files_table(res, files, back, libs):
     lib, item = res["instance"], res["id"]
     base = {"instance": lib, "item": str(item), "title": str(res.get("title") or "")[:200]}
     out = ["<table class=tfiles><tr><th>file</th><th>quality</th><th>codec</th><th>audio</th><th>subtitles</th><th>group</th>"
-           "<th class=num title='The score the arr gives this file now'>score now</th>"
+           "<th class=num title='The score Radarr/Sonarr gives this file now'>score now</th>"
            "<th class=act><span class=sr>Actions</span></th></tr>"]
     for f in files:
         bits = [x for x in (f.get("resolution"), f.get("hdr"), size_text(f.get("size"))) if x and x != "-"]
@@ -764,19 +764,19 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     hist = res.get("history")
     if isinstance(hist, list) and hist:
         # a long-running series has a long history: it folds after the first rows
-        d.append(f"<h3>{_e(APP_NAMES.get(app, 'Arr'))} history</h3>" + fold_rows(
+        d.append(f"<h3>{_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} history</h3>" + fold_rows(
             ("hist", lib, res.get("id")), "<tr><th>when</th><th>event</th>"
-                 "<th>release</th><th>quality</th><th class=num title='The score the arr gave it then (at the grab or "
+                 "<th>release</th><th>quality</th><th class=num title='The score Radarr/Sonarr gave it then (at the grab or "
                  "import); the score now is under Files'>score then</th><th class=act></th></tr>",
             [title_history_row(h, lib) for h in hist if isinstance(h, dict)]))
     elif hist is None:
-        d.append("<p class=mut>The arr's history for this title was not read (an older arr?).</p>")
+        d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
     where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>"
     out.append("<section id=diag><h2>Diagnostics</h2>" + where + ("".join(d) if d else
                                                    "<p class='mut emptyl'>Nothing open for this title in the reports.</p>")
-               + "<p class=mut>From the jobs' last reports and the arr's history; nothing here changes anything "
-               "until you press a button (each one that changes the arr asks first)."
+               + "<p class=mut>From the jobs' last reports and Radarr/Sonarr's history. Nothing here changes anything "
+               "until you press a button. Each button that changes Radarr/Sonarr asks first."
                "</p></section>")
     # why not: on request only (it reads the queue, the grabs and the upgrade search's state)
     # asked for, the card goes right under the title, not under the history
@@ -1120,7 +1120,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
            Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
                 f"after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a>")],
         lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
-                  "(no arr call)."))
+                  "(no app call)."))
     if notes and any(notes.get(v) for v in vs):
         guide += ("<ul class=mut>" + "".join(f"<li><b>{_e(v)}</b>: {_e(notes[v])}</li>" for v in vs if notes.get(v))
                   + "</ul>")
@@ -1149,7 +1149,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         return f" data-k='{_e(v)}'" + (f" title='{_e(v + ': ' + ', '.join(names))}'" if names else "")
     # M26 (1.0.6): what the bar under each rank means, its colors named once
     legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard. A bold 0 means no points there. "
-              "The bar under a rank: its Standard score against the top one. Its color: "
+              "No sample means no example file in your library. The bar under a rank: its Standard score against the top one. Its color: "
               "<span class=nw><i class=lt-t1></i><i class=lt-t3></i><i class=lt-t6></i> x265, best to lower</span> · "
               "<span class=nw><i class=lt-x1></i><i class=lt-x3></i> x264</span> · "
               "<span class=nw><i class=lt-tbad></i> blocked (low quality)</span></p>")
@@ -1218,7 +1218,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         if r.get("tier") in LQ_ROW_WORDS:       # "LQ, blocked", not "blocked LQ"; the format's name on hover
             kind_pill, name = "", (f"<span class='t tier lt-{tok}' title='format: {_e(cf)}'>"
                                    f"{_e(LQ_ROW_WORDS[r['tier']])}</span>")
-        num_ = (f"<span title='same score as #{tie_of[k]}: the arr treats them as equal'>= {tie_of[k]}</span>"
+        num_ = (f"<span title='same score as #{tie_of[k]}: Radarr/Sonarr treats them as equal'>= {tie_of[k]}</span>"
                 if k in tie_of and tie_of[k] != k else
                 f"<span title='the first of ranks with the same score'>{k}</span>" if k in tie_of else str(k))
         out.append(f"<tr><td class=num>{num_}</td><td class=lfull>{kind_pill}{name}{rung}</td>"
@@ -1227,7 +1227,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                    + (f"<td class=act>{ex}</td>" if explain else "") + "</tr>")
     out.append("</table>" + ("" if shown else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>") +
                help_list(["A group chip opens What if for that group."] +
-                           (["“= 7”: the same score as rank 7. The arr treats ranks with the same score as equal: it "
+                           (["“= 7”: the same score as rank 7. Radarr/Sonarr treats ranks with the same score as equal: it "
                              "won't replace a file of one with a release of the other."] if ties else []) +
                            (["A bold score in a variant's column differs from Standard's: that variant scores this "
                              "rank differently.", "A bold 0 means that variant gives no points for this rank."]
@@ -1326,11 +1326,13 @@ def tool_sets_cell(lb, p):
         already.append("upgrades stay off")
     w = qp_want_text(lb.get("want") or {}, p.get("name") or "")
     # review 3 (B2): "on Apply" stays together, never a lone "Apply" on its own line
-    out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)}: <span class=nw>on Apply</span>"
+    out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)} <span class=nw>on Apply</span>"
            f"{' (' + _e('; '.join(already)) + ')' if already else ''}</span>" if words else "")
     if w:
         # review 4 (B7): "your settings ↓" follows "on Apply" on its line (two lines in the column, not three)
-        out += (" <span class=mut aria-hidden=true>·</span> " if out else "") + managed_cell(lb["instance"], w)
+        # review 5 (C7): "scores and language on Apply (your settings ↓)", not a colon and a dot
+        cell = managed_cell(lb["instance"], w)
+        out += ((" <span class=mut aria-hidden=true>·</span> " + cell) if already else f" ({cell})") if out else cell
     return out or "<span class=mut title='Optimizearr leaves this profile as it is'>–</span>"
 
 
@@ -1372,8 +1374,8 @@ def profile_stage_note(stop=True, lead=True):
     lead: the line that names the forms (left out inside a library's own Stage a profile setting fold, review 2)"""
     return help_list(
         ["Each form changes one setting in your config. Blank fields are left as they are.",
-         "Stop managing hands the setting back to the arr, which keeps it as it is." if stop else "",
-         Html("Nothing reaches the arr until you Apply on <a href='/changes'>Changes</a>: plan, read, Apply.")],
+         "Stop managing hands the setting back to Radarr/Sonarr, which keeps it as it is." if stop else "",
+         Html("Nothing reaches Radarr/Sonarr until you Apply on <a href='/changes'>Changes</a>: plan, check, Apply.")],
         lead=Html("<b>Stage a profile setting</b> under each library:") if lead else None)
 
 
@@ -1420,10 +1422,10 @@ SUGGEST_SIZE_QUALITY = "Bluray-1080p"
 
 # E31: what the quality profile table's columns mean, in plain words with their unit (the arr's own names in Help)
 PROFILE_COLUMNS_HELP = ("<details class=hmore><summary>What these columns mean</summary>" + help_list([
-    "Quality cutoff: the quality at which the arr stops upgrading a title for a better quality.",
-    "Upgrades: whether the arr upgrades files in this profile at all. With it off, the upgrade search skips them.",
+    "Quality cutoff: the quality at which Radarr/Sonarr stops upgrading a title for a better quality.",
+    "Upgrades: whether Radarr/Sonarr upgrades files in this profile at all. With it off, the upgrade search skips them.",
     "Min score, in points: a release that scores less is never grabbed.",
-    "Upgrade until score, in points: once a file scores this much, the arr stops upgrading it.",
+    "Upgrade until score, in points: once a file scores this much, Radarr/Sonarr stops upgrading it.",
     "Min upgrade step, in points: a new release must score at least this many points more than the file.",
 ]) + "</details>")
 
@@ -1485,7 +1487,7 @@ def profile_forms(lb, prefill=False):
           if qnames else "")
     lst = f" list='{_e(dl_id)}'" if qnames else ""
     prof = (_fl("Base profile", _fsel("profile", [(b, b) for b in bases])) if bases else
-            _fl("Base profile", "<input name=profile required maxlength=120>", "its name in the arr, without "
+            _fl("Base profile", "<input name=profile required maxlength=120>", "its name in Radarr/Sonarr, without "
                 "· Keep / · Efficient"))
 
     def stop(key):
@@ -1588,8 +1590,8 @@ def quality_sizes_html(live, want):
     out = [f"<details class='hmore flat qsizes'{' open' if qw else ''}><summary><h3>Quality sizes "
            f"<span class=mut>· {plural(n_q, 'quality', 'qualities')}, "
            f"{plural(len(qw), 'set by your config', 'set by your config') if qw else 'none managed'}</span></h3></summary>"
-           "<p class=mut>Megabytes per minute of runtime, as the arr's own size sliders show them (GB per hour "
-           "beside). A release outside min and max is rejected; preferred is the size the arr aims for. "
+           "<p class=mut>Megabytes per minute of runtime, as Radarr/Sonarr's own size sliders show them (GB per hour "
+           "beside). A release outside min and max is rejected; preferred is the size Radarr/Sonarr aims for. "
            + ("A dash under Your config: your config doesn't set that quality's sizes." if qw else
               "Your config sets none of these sizes.") + "</p>"]
     if sizes:
@@ -1640,7 +1642,7 @@ def quality_sizes_form(lb, hid, prefill=False):
              if profile_manages(lb, "quality_sizes") else "") + "</span>"
             "<button>Stage</button>"
             "<span class=hint>MB per minute (blank: leave it; none: no limit for preferred or max). Applied on "
-            "Changes: plan, read, Apply.</span></form>")
+            "Changes: plan, check, Apply.</span></form>")
 
 
 def _pv(v):
@@ -1744,12 +1746,12 @@ def profile_compare(lb, count=False):
                 will = w is not None and wv is not None and lt != wt
                 differ[0] += will
                 if will:
-                    diffs.append((what, label, profile_field_words(f), lt if lp is not None else "not in the arr", wt))
+                    diffs.append((what, label, profile_field_words(f), lt if lp is not None else "not in Radarr/Sonarr", wt))
                 # a delay keeps its unit, as the lead line says it
                 unit = " min" if f in ("usenet_delay", "torrent_delay") else ""
                 lt_, wt_ = (lt + unit if lt.isdigit() else lt), (wt + unit if wt.isdigit() else wt)
                 cells = (f"<td class=f>{_e(profile_field_words(f))}</td><td class='{'same' if lt == wt else ''}'>"
-                         f"{_e(lt_) if lp is not None else '<span class=mut>not in the arr</span>'}</td>"
+                         f"{_e(lt_) if lp is not None else '<span class=mut>not in Radarr/Sonarr</span>'}</td>"
                          + (f"<td class=chg>{_e(wt_)} <span class='pill p-warn'>after Apply</span></td>"
                             if will else f"<td>{_e(wt_)}</td>"))
                 stt = None
@@ -1787,7 +1789,7 @@ def profile_compare(lb, count=False):
             f"{'it' if n == 1 else 'them'}</span>" if n else " <span class='pill p-ok'>in sync ✓</span>")
     # the column says who asks for the value: the config, or (for the upgrades and language it sets on its own in the
     # scored profiles) Optimizearr
-    th = ("<tr><th>Setting</th><th>In the arr now</th><th>"
+    th = (f"<tr><th>Setting</th><th>In {_e(APP_NAMES.get(str(lb.get('app')), 'Radarr/Sonarr'))} now</th><th>"
           + ("Your config or Optimizearr" if profile_tool_changes(lb) else "Your config") + "</th>"
           + ("<th>Staged</th>" if st_on else "")
           + "</tr>")
@@ -1879,8 +1881,8 @@ def own_room_html(r):
     room, left = r["room"], _int(r.get("left"))
     fs = [f for f in r.get("formats") or [] if isinstance(f, dict) and f.get("name")]
     # round 4 (D4): past the room the verdict is the first line, then the facts under it, one a line
-    lines = [f"<b>Your own formats use {_e(pts(_int(r.get('used'))))}: <span class='pill p-warn'>{_e(pts(-left))} "
-             "over</span> the room.</b>"] if left < 0 and fs else []
+    lines = [f"<b><span class='pill p-warn'>{_e(pts(-left))} over</span> the room for your own formats.</b>"] \
+        if left < 0 and fs else []
     lines.append(f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
                  "<b>Room for your own formats:</b> none. A positive score doesn't fit here.")
     if fs:
@@ -1967,7 +1969,7 @@ def render_profiles(d, note="", err=""):
         if lb.get("protected"):
             # where the mode is changed, one link away
             out.append("<p><span class='pill p-mut'>Read only</span> <span class=mut>Its profiles are "
-                       "never written, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
+                       "never changed, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
                        f"#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → Libraries</a>.</span></p>")
         elif lb.get("mode") == "addon":
             out.append("<p class=mut>This library only gets the language guards; a profile setting you stage here "
@@ -2035,7 +2037,7 @@ def render_profiles(d, note="", err=""):
             else:
                 # Radarr has release profiles too, but this page reads (and stages) them only for Sonarr
                 out.append("<p class=mut>Release profiles: read here only for Sonarr libraries. Radarr's are not read "
-                           "or changed by Optimizearr; they are in Radarr under Settings → Profiles.</p>")
+                           "or changed by Optimizearr. They are in Radarr under Settings → Profiles.</p>")
             out.append(quality_sizes_html(live, want))
             out.append(suggest_size_html(lb))
         cmp = profile_compare(lb)
@@ -2043,7 +2045,7 @@ def render_profiles(d, note="", err=""):
             out.append(cmp)
             if lb.get("staged") is not None:
                 out.append("<p class=mut><b class=warn>Staged</b>: waiting on <a href='/changes'>Changes</a> "
-                           "(plan, read, Apply).</p>")
+                           "(plan, check, Apply).</p>")
         if not want:
             sp = [str(p.get("name")) for p in (live or {}).get("quality") or [] if isinstance(p, dict)
                   and profile_tool_sets(lb, p)["scored"]]

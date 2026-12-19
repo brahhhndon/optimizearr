@@ -4,9 +4,9 @@ HELP_PAGE_WORDS = {
     "/": "How things are right now, and the one list of what needs you. Start here each day.",
     "/fix": "Everything that needs a person: problems first, then suggestions and storage ideas.",
     "/queue": "Downloads Radarr/Sonarr are waiting on or stuck with, and what to do about each.",
-    "/changes": "What this tool will change in Radarr/Sonarr: stage, plan, read, Apply. Nothing reaches the arrs "
+    "/changes": "What this tool will change in Radarr/Sonarr: stage, plan, check, Apply. Nothing reaches Radarr and Sonarr "
                 "before Apply. Undo an apply is its second tab.",
-    "/wanted": "The arr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
+    "/wanted": "Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
                "time.",
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
     "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
@@ -15,15 +15,15 @@ HELP_PAGE_WORDS = {
     "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organize (one "
               "library's whole ladder, with your own ranks and the cutoff).",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
-    "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match the arrs.",
+    "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
     "/leaving-soon": "Titles your rules say nobody watches, with a grace period before anything is offered.",
     "/setup": "First time? The steps in order, and the setup wizard.",
     "/apps": "Every Radarr, Sonarr, Lidarr and Prowlarr this tool reads: health, version and risky settings. "
              "Recommendations: other tools that cause outside warnings, and how to turn that part off.",
-    "/indexers": "Prowlarr's indexers: which need a look, and how each arr's list compares.",
+    "/indexers": "Prowlarr's indexers: which need a look, and how each app's list compares.",
     "/system/tasks": "Every job: what is running and queued now, when it last ran, what it found, Run now, and its "
                      "log.",
-    "/activity": "Every write this tool made, with what was there before.",
+    "/activity": "Every change this tool made, with what was there before.",
     "/settings": "This tool's own setup: keys, libraries, schedule, notifications, apps."}
 
 
@@ -49,7 +49,7 @@ def render_help():
         f"more in the {ext_link(REPO_URL + '/tree/main/docs', 'docs folder')}.</p></section>")
     # the intro is a card of its own, so the cards below keep the page's usual gap
     return page("Help", "<section id=start><p class=pans><b>New here?</b> <a href='/setup'>Setup</a> walks you "
-                "through it; the words every page uses are explained below.</p>"
+                "through it. The words every page uses are explained below.</p>"
                 "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
                 "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
                 "nothing. A gray button is off: the line at the top of its page says why. "
@@ -615,7 +615,7 @@ OLD_RESULT_WORDS = {"update": "from before the update", "apply": "from before th
 OLD_RESULT_WHY = {"update": "An older version of Optimizearr made it, with older rules: its findings may not hold any "
                             "more.",
                   "apply": "It ran before the last Apply, a config check that passed since or a settings change, so "
-                           "it can't say what the arrs hold now: Changes says what matches."}
+                           "it can't say what Radarr and Sonarr hold now: Changes says what matches."}
 
 
 def old_result_kind(name, j):
@@ -1165,12 +1165,12 @@ def job_write_state(n, cfg):
     spec = jobs.get(n) if isinstance(jobs.get(n), dict) else {}
     if n in APPLY_JOBS:
         if spec.get("apply") is not True:
-            return False, "its writing switch is off"
+            return False, "its switch for changes is off"
         if n in writer_setup_state(cfg) and not writer_setup_state(cfg)[n]:
             return False, "not set up yet"
         return True, ""
     if n == "keep-fixed":
-        return (True, "") if keep_fixed_any_on(cfg) else (False, "its writing switches are off")
+        return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches for changes are off")
     if n in ("mover-pause", "space-pause") and not writer_setup_state(cfg).get(n):
         return False, "not set up yet"
     return True, ""
@@ -1189,7 +1189,7 @@ def job_badge_html(n, j=None):
         # never write): it says what it does now, in the outlined p-off look, apart from both gray "Only reads" and
         # amber "Changes things". Why is its hover text and a line in the row's More (job_off_why)
         # (a phone, where More is hidden, shows the reason in the pill again: data-why, 30-review4-desktop.css)
-        why = j.get("writes_off") or "its writing switch is off"
+        why = j.get("writes_off") or "its switch for changes is off"
         return (f" <span class='pill p-off jbadge' title='{_e(job_off_why(j))}' data-why='{_e(why)}'>"
                 f"{WRITER_REPORTS_PILL}</span>")
     return " <span class='pill p-mut jbadge'>Only reads</span>"
@@ -1202,7 +1202,7 @@ WRITER_REPORTS_PILL = "Reports only for now"
 def job_off_why(j):
     """why a writer only reports now, as one line: "Reports only for now: its writing switch is off." """
     j = j if isinstance(j, dict) else {}
-    return f"{WRITER_REPORTS_PILL}: {j.get('writes_off') or 'its writing switch is off'}."
+    return f"{WRITER_REPORTS_PILL}: {j.get('writes_off') or 'its switch for changes is off'}."
 
 
 def task_name_html(n, jlog="", j=None):
@@ -1288,7 +1288,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         if is_on and not miss and not act and n not in RUN_NOW:
             # a job that can write has no Run now (never: RUN_NOW is for jobs that only read): said, not a blank cell
             # I5: two words in the narrow last column; why on hover
-            act = ("<span class=mut title='It can write, so it runs on its schedule only: only a job that only reads "
+            act = ("<span class=mut title='It can change things, so it runs on its schedule only: only a job that only reads "
                    "can be started from this page'>schedule only</span>")
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
@@ -1338,7 +1338,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         label = f"{plural(len(off) - waiting, 'job')} off" if not waiting else \
             f"{plural(len(off) - waiting, 'job')} off, {waiting} waiting for an app"
         out.append(f"<details><summary>{label}</summary><p class=mut>"
-                   "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that write stay off "
+                   "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that change things stay off "
                    "until you turn them on. A job that reads an app you haven't set up waits here until you add it on "
                    "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>"
                    # I5: no off job has run: no Last run and Took columns that hold only "-"
@@ -1388,7 +1388,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
             label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
                 f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
             out.append(f"<details{' open' if show in ('off', 'writers') else ''}><summary>{label}</summary><p class=mut>"
-                       "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that write stay "
+                       "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that change things stay "
                        "off until you turn them on. A job that reads an app you haven't set up waits here until you add "
                        "it on <a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>"
                        # G1 (nice to have 7): the fold and its label whatever the columns (the condition took them
@@ -1836,11 +1836,11 @@ def restore_config_note(kept=None, after_apply=True, lines=False):
     link = ("<a href='/settings?tab=general#config-backups'>Settings → General → Config backups</a>"
             + (f" ({_e(', '.join(names))})" if names else ""))
     if after_apply:
-        said = ["Restore puts the arr back, but your config still asks for this Apply's changes (rank-moves.json, "
+        said = ["Restore puts Radarr/Sonarr back, but your config still asks for this Apply's changes (rank-moves.json, "
                 "instances.json).", f"Roll the config back too on {link}, or stage the moves back on Changes.",
                 "Until one of those is done, the nightly config check fails and the upgrade search waits."]
     else:
-        said = ["Restore puts the arr back as the backup has it; your config (rank-moves.json, instances.json) "
+        said = ["Restore puts Radarr/Sonarr back as the backup has it; your config (rank-moves.json, instances.json) "
                 "doesn't change.", f"If it asks for something the backup lacks, roll the config back too on {link}, "
                 "or stage the moves back on Changes.",
                 "Until the two match, the nightly config check fails and the upgrade search waits."]
@@ -2011,14 +2011,14 @@ def needs_you_html(st, hide=False):
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
-                     f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is written until Apply is "
+                     f"({plural(waiting, 'change')}) is ready to read.<span class=ln>Nothing is changed until Apply is "
                      "pressed and confirmed.</span></span><span class=tda><a class='btn small' href='/changes#plan'>Read the plan →</a>"
                      "</span></li>")
     if staged:
         items.append(f"<li class=th>{'After that' if items else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b> the "
                      f"{plural(staged, 'staged change')}.<span class=ln>The plan shows what each change would do in Radarr/Sonarr."
-                     "</span><span class=ln>Nothing is written until Apply is pressed and confirmed.</span></span><span class=tda><a "
+                     "</span><span class=ln>Nothing is changed until Apply is pressed and confirmed.</span></span><span class=tda><a "
                      "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
@@ -2398,7 +2398,7 @@ def render_sweep_task(st):
             "</table></section>")
 
 
-SEARCH_RESULT_WORDS = {"searched": "asked the arr to search", "grabbed": "grabbed a better copy",
+SEARCH_RESULT_WORDS = {"searched": "asked Radarr/Sonarr to search", "grabbed": "grabbed a better copy",
                        "nothing": "nothing good enough found"}
 
 
@@ -2507,7 +2507,7 @@ def sweep_reason_words(state, reason):
             name = GUARD_NAMES[unset]
             if "is not set" in raw:
                 return ("waiting on a safety check", f"Waiting on the {name} check: it isn't set up. Pick one on "
-                        "Settings → General → Safety checks; the search won't start until it is set or turned off.",
+                        "Settings → General → Safety checks. The search won't start until it is set or turned off.",
                         raw)
             return ("waiting on a safety check", f"Waiting on the {name} check: it can't be read. Check its path or "
                     "mount on Settings → General → Safety checks; the search won't start until it can be read or is "
@@ -2634,8 +2634,8 @@ def held_todo(reason):
                 f"tonight). If that check finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
-                "<p><b>What to do:</b> a format or score in the arr differs from your config (someone edited it in "
-                f"the arr, or the last plan wasn't applied). {_HELD_CHANGES} shows the difference and Apply puts your "
+                "<p><b>What to do:</b> a format or score in Radarr/Sonarr differs from your config (someone edited it in "
+                f"Radarr/Sonarr, or the last plan wasn't applied). {_HELD_CHANGES} shows the difference and Apply puts your "
                 f"values back; the config check runs again after Apply. {_HELD_LOG}</p>")
     if cause == "down":
         return (("/apps", "Open Apps"),
@@ -2648,8 +2648,8 @@ def held_todo(reason):
                 "Save it on <a href='/settings?tab=keys'>Settings → Keys</a>; the search goes on after the next "
                 f"config check passes. {_HELD_LOG} · {_HELD_CHANGES}</p>")
     return (("/system/logs?job=verify&level=error", "Config check log"),
-            "<p><b>What to do:</b> the config check stopped on an error before it could compare your config with the "
-            "arr. Its log says what went wrong; the search goes on after the next config check passes. If the log "
+            "<p><b>What to do:</b> the config check stopped on an error before it could compare your config with "
+            "Radarr/Sonarr. Its log says what went wrong; the search goes on after the next config check passes. If the log "
             f"names a format or score, {_HELD_CHANGES} shows the difference.</p>")
 
 
@@ -2795,9 +2795,9 @@ def search_summary_html(st, activity):
         return ""
     if not bits:
         return f"<p class=pans><b>{_e(head)}</b>.</p>"
-    lead = f"<b>{_e(head)}</b>. " if head else ""
-    rest = "; ".join(bits)
-    return f"<p class=pans>{lead}{rest[0].upper() + rest[1:]}.</p>"
+    # review 5 (C5, C6): one fact a line, never a "; " join
+    lead = f"<span class=ln><b>{_e(head)}</b>.</span>" if head else ""
+    return "<p class=pans>" + lead + "".join(f"<span class=ln>{b[0].upper() + b[1:]}.</span>" for b in bits) + "</p>"
 
 
 GUARD_UNSET_WORDS = ("Not set up: pick one on Settings → General → Safety checks. The search won't start until it is "
@@ -2880,7 +2880,7 @@ def render_safety(guards, sw):
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
     table = ("<table><tr><th>check</th><th>state</th><th>waits when</th><th>detail</th><th></th></tr>" + rows + "</table>" +
-             (f"<p class=mut>Checked at {_e(at[:5])}; read again at most once a minute."
+             (f"<p class=mut>Checked at {_e(at[:5])}. Read again at most once a minute."
               + (" A full cache empties when Unraid's mover runs (Unraid: Main → Move)." if cache_used else "")
               + "</p>" if at else ""))
     note = (f"<p class=mut>{_e(arrtool.STATIC_GUARDS_WORDS)} A free-space limit works with any connection: set it in "
@@ -3196,21 +3196,21 @@ SETUP_STEPS = {
                                 "needs its address fixed on Settings → Libraries, or its key on Settings → Keys."),
     "first audit done": ("Run the first audit", "Reads every file's name and score; most pages fill in from it."),
     "VERIFY PASSED": ("Review the plan and apply it", "The plan lists each format and score it would set. Nothing is "
-                      "written until you press Apply; then the config check confirms it."),
+                      "changed until you press Apply; then the config check confirms it."),
     "naming fixed": ("Fix the file names", "Files without codec or release group in their names score as unknown, "
-                     "so the upgrade search would replace good files. The arr renames them on disk to its naming "
+                     "so the upgrade search would replace good files. Radarr/Sonarr renames them on disk to its naming "
                      "format; check one title in your media server first."),
     "x264 text required": ("Require x264 in the name", "Once file names carry the codec, an x264 rank needs \"x264\" "
                            "in the name, so a mislabeled file can't pass as one."),
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "
                        "and the cache, mover and parity on Unraid."),
     "private trackers": ("Private trackers?", PRIVATE_TRACKERS_ASK),
-    "phone alerts": ("Get alerts on your phone", "A push when something breaks, a library goes missing "
-                     "or the safety stop trips: ntfy, Discord, Apprise or a webhook. Without it, problems wait on "
-                     "Status."),
+    "phone alerts": ("Get alerts on your phone", "A phone alert when something breaks, a library goes "
+                     "missing or the safety stop trips. Works with ntfy, Discord, Apprise or a webhook. Without it, "
+                     "problems wait on Status."),
     "sweep enabled": ("Turn on the upgrade search", "A slow, steady search for better copies, paced for your "
                       "indexers."),
-    "fleet job ran": ("First Apps check", "Health and risky settings for every arr."),
+    "fleet job ran": ("First Apps check", "Health and risky settings for every app."),
 }
 
 
@@ -3444,7 +3444,7 @@ def render_setup(st):
         if key in na:
             # a step not needed here has no number: the numbers run 1 … the count Setup says
             name = (f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>")
-            done_rows.append(f"<tr><td><span class='pill p-mut'>not needed</span></td><td class=stc>{name}<div class=mut>"
+            done_rows.append(f"<tr><td><span class='pill p-mut'>optional</span></td><td class=stc>{name}<div class=mut>"
                              f"{_e(na[key])}</div></td><td class=act></td></tr>")
             continue
         n += 1
@@ -3496,7 +3496,7 @@ def render_setup(st):
             + (f" <span class=ln>Next: {cur_title}</span>" if cur_n else "")
             # review 4 (A4): the steps not needed here are outside the count ("1 more"), so "9 of 10" plus "1 not
             # needed" never adds up to a finished 10 while a step is next
-            + (f" <span class=ln>{n_na} more {'step isn' if n_na == 1 else 'steps aren'}'t needed on this server "
+            + (f" <span class=ln>{n_na} more {'step is' if n_na == 1 else 'steps are'} optional "
                f"(not in the {len(counted)}).</span>" if n_na else "")
             + (f" <span class=ln>More steps appear once a library is Managed ({_e(' and '.join(later))}).</span>" if later else "")
             + "</p></div>")
@@ -3516,7 +3516,7 @@ def render_setup(st):
             # a finished checklist folds away under the all-clear above it (B30)
             # review 4 (A4): no ✓ on the fold while a step is still open: it read as "all done"
             (f"<section class=fold><details><summary><h2>Done ({done})"
-             + (f" · Not needed here ({n_na})" if n_na else "") + (" ✓" if all_done else "")
+             + (f" · Optional ({n_na})" if n_na else "") + (" ✓" if all_done else "")
              + f"</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"
              if done_rows else ""))
     return page("Setup", body,

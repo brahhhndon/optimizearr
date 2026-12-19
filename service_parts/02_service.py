@@ -376,12 +376,12 @@ class Service:
     def qbit_job_apply_hold(self, name):
         """None when qbit-signals / qbit-category may write this run; else why it runs report-only"""
         if self.job_spec(name).get("apply") is not True:
-            return (f"report only: nothing is written until you tick “{APPLY_TICK[name][0].split(' (')[0]}” on its "
+            return (f"report only: nothing is changed until you tick “{APPLY_TICK[name][0].split(' (')[0]}” on its "
                     "row on Settings → Schedule")
         if self.report_only_on():
             return REPORT_ONLY_HOLD
         if getattr(self, "config_error", None):
-            return "writes paused: " + self.config_error
+            return "changes paused: " + self.config_error
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
             return f"report only: {torrent_off_words(self.cfg)[0]} ({torrent_off_words(self.cfg)[1]})"
         if name == "qbit-category" and not arrtool.category_moves_conf(self.cfg or {})["enabled"]:
@@ -1396,12 +1396,12 @@ class Service:
             bad = dict(STATE_WRITE_ERRORS)
         if bad:
             path, why = sorted(bad.items())[0]
-            self.alert("state not writable", f"The service can't write {path} ({why})" +
+            self.alert("state not writable", f"The service can't save to {path} ({why})" +
                        (f" and {len(bad) - 1} more file(s)" if len(bad) > 1 else "") + ". Free space on the disk that "
                        "holds /config, or fix its permissions (PUID/PGID). Jobs keep running, but their logs and "
-                       "results may be lost; writers stop on their own journal writes.")
+                       "results may be lost; changing jobs stop on their own when the journal can't be saved.")
         elif "state not writable" in self.problems:
-            self.resolve("state not writable", "the state folder can be written again")
+            self.resolve("state not writable", "the state folder can be saved to again")
 
     def take_signal(self):
         """the SIGTERM handler only sets self.signaled (it may run while this thread holds a lock the shutdown
@@ -2056,7 +2056,7 @@ class Service:
         """a Libraries Mode pick on the confirm page, in words: what is staged (or taken out), and what waits for it"""
         n = e["instance"]
         i = ((self.cfg or {}).get("instances") or {}).get(n) or {}
-        app = APP_NAMES.get(i.get("app"), "the arr")
+        app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
         if e["mode"] is None:
             return (f"{n}: back to {inst_mode_words(i)}: the staged type change is taken out "
                     "of Changes") if self.mode_staged(n) else ""
@@ -2068,7 +2068,7 @@ class Service:
             # what to know before a pack goes on (docs/tiers.md, "Before you turn a pack on")
             extra = " " + " ".join(kind_caveats(e["pack"], i.get("app")))
         return (f"{n}: {inst_mode_words(i)} → {mode_words(e['mode'], e.get('ladder'), e.get('pack'))}, "
-                f"staged on Changes. Nothing is written to {app} until you plan and Apply.{extra.rstrip()}")
+                f"staged on Changes. Nothing is changed to {app} until you plan and Apply.{extra.rstrip()}")
 
     def _mode_edit(self, edit):
         """a library's mode, staged: a library in the config whose live mode is read only or managed (anything else is
@@ -2204,7 +2204,7 @@ class Service:
         if not isinstance(ic, dict) or ic.get("app") not in ("radarr", "sonarr"):
             raise ValueError("library: a Radarr or Sonarr library in the config")
         if ic.get("mode") == "protect":
-            raise ValueError(f"{n} is Read only: its profiles are never written, so nothing can be "
+            raise ValueError(f"{n} is Read only: its profiles are never changed, so nothing can be "
                              "staged for it")
         if sec not in PROFILE_KEYS:
             raise ValueError("section: quality_profiles, quality_sizes, delay_profiles or release_profiles")
@@ -2228,7 +2228,7 @@ class Service:
         elif sec == "quality_sizes":
             m = str(edit.get("match") or "").strip()
             if not m or len(m) > 60 or any(ord(c) < 32 for c in m) or m.startswith("_"):
-                raise ValueError("quality: a quality's name as the arr shows it (up to 60 characters)")
+                raise ValueError("quality: a quality's name as Radarr/Sonarr shows it (up to 60 characters)")
             if val is not None and (set(val) - set(arrtool.QS_FIELDS) or not all(
                     v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) for v in val.values())):
                 raise ValueError("sizes: min, preferred and max in MB per minute")
@@ -4596,7 +4596,7 @@ class Service:
             return "not a webhook job"
         spec = self.job_spec(name)
         if name in WEBHOOK_WRITERS and spec.get("enabled") is not True:
-            return f"off: it writes, so it runs only once you turn it on (service.jobs.{name}.enabled)"
+            return f"off: it changes things, so it runs only once you turn it on (service.jobs.{name}.enabled)"
         if spec.get("enabled") is False:
             return f"off (service.jobs.{name}.enabled)"
         if name in CONFIG_HELD_WRITERS and getattr(self, "config_error", None):
@@ -5636,7 +5636,7 @@ class Service:
         if not isinstance(ic, dict):
             return f"{instance} is not in the config now"
         if ic.get("mode") == "protect":
-            return f"{instance} is Read only: restore never writes to it"
+            return f"{instance} is Read only: restore never changes it"
         snap = self.backup_snapshot(name, instance)
         if not isinstance(snap, dict):
             return "that backup's file can't be read"
@@ -5993,7 +5993,7 @@ class Service:
         if ((self.cfg or {}).get("instances") or {}).get(lib, {}).get("app") not in ("radarr", "sonarr"):
             raise ValueError("lib: not a Radarr or Sonarr library")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")):
-            raise ValueError("id: the arr's id for the movie or series")
+            raise ValueError("id: Radarr/Sonarr's id for the movie or series")
         if not self.explain_lock.acquire(blocking=False):
             raise BlockingIOError(busy_words("title lookup"))
         try:
@@ -7466,7 +7466,7 @@ class Service:
             if not isinstance(v, dict) or not isinstance(v.get("rows"), list) or \
                     (isinstance(insts, dict) and n not in insts):
                 continue
-            app = v.get("app") if v.get("app") in ("radarr", "sonarr") else "the arr"
+            app = v.get("app") if v.get("app") in ("radarr", "sonarr") else "Radarr/Sonarr"
             for r in [x for x in v["rows"] if isinstance(x, dict)][:self.FILE_ONLY_FIX_MAX]:
                 words = arrtool.file_only_words(app, r)
                 sn = f" S{_int(r.get('season')):02d}" if _int(r.get("season")) else ""
@@ -7843,7 +7843,7 @@ class Service:
         running now"""
         if not self.auth_on():
             raise ValueError("set a page password first (Settings → Login): an undo changes your media server or "
-                             "your arr")
+                             "Radarr/Sonarr")
         spec = undo_spec(name)
         if not spec:
             raise ValueError("journal: the name of a Plex, Jellyfin/Emby, Leaving Soon or Set to 1080p… run's journal")
@@ -7935,7 +7935,7 @@ class Service:
     def relabel_target(self, row):
         """the (library, stored, found) a Relabel… row names, or ValueError; only with a page password set"""
         if not self.auth_on():
-            raise ValueError("set a page password first (Settings → Login): a relabel changes your arr")
+            raise ValueError("set a page password first (Settings → Login): a relabel changes Radarr/Sonarr")
         t = self.relabel_rows().get(str(row or "")[:200])
         if not t:
             raise ValueError("That row is not on To fix any more (or its library is Read only): check again")
@@ -8022,7 +8022,7 @@ class Service:
         files over the cap). Only rows remuxlabel_rows offers; at most REMUX_LABEL_MAX files (the rest counted, for
         another press); ValueError when none is left"""
         if not self.auth_on():
-            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+            raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.remuxlabel_rows()
         picks, seen, left, over = [], set(), 0, 0
         for i in ids:
@@ -8133,7 +8133,7 @@ class Service:
         out, files over the cap). Only rows reslabel_rows offers; at most RESLABEL_MAX files (the rest counted, for
         another press); ValueError when none is left"""
         if not self.auth_on():
-            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+            raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.reslabel_rows()
         picks, seen, left, over = [], set(), 0, 0
         for i in ids:
@@ -8263,7 +8263,7 @@ class Service:
         press); ValueError when none is left. only: the confirmed press's LIB:FILE:LABEL:REASON list, the files its
         confirm page showed: a file the reports offer now but the page didn't show is left out (counted)"""
         if not self.auth_on():
-            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+            raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.replabel_rows()
         picks, seen, left, over = [], set(), 0, 0
         for i in ids:
@@ -8437,7 +8437,7 @@ class Service:
         realow_rows offers; at most REALLOW_MAX files. only: the confirmed press's LIB:FILE:REASON:GROUP list, the
         files its confirm page showed: a file the report offers now but the page didn't show is left out"""
         if not self.auth_on():
-            raise ValueError("set a page password first (Settings → Login): this changes your arr")
+            raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.realow_rows()
         picks, seen, left, over = [], set(), 0, 0
         for i in ids:
@@ -8748,7 +8748,7 @@ class Service:
             raise ValueError("library: not one in the config")
         if do == "import":
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is Read only: import it in the arr (Activity → Queue → Manual Import)")
+                raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
             if not re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", f.get("download", "")):
                 raise ValueError("download: the download client's id for it")
             return (["import-as", f"--instance={inst}", f"--download={f['download']}"],
@@ -8756,7 +8756,7 @@ class Service:
         if do == "add-title":
             return self._add_title_args(f, inst, icfg)
         if not num("item"):
-            raise ValueError("item: the arr's id for the title")
+            raise ValueError("item: Radarr/Sonarr's id for the title")
         args = ["act", f"--do={do}", f"--instance={inst}", f"--item={f['item']}"]
         if f.get("season"):
             if not re.match(r"^\d{1,4}\Z", f["season"]):
@@ -8773,19 +8773,19 @@ class Service:
             args += [f"--guid={guid}", f"--indexer={f['indexer']}"] + ([f"--release={release}"] if release else [])
         if do == "queue-remove":
             if not num("queue"):
-                raise ValueError("queue: the arr's queue id")
+                raise ValueError("queue: Radarr/Sonarr's queue id")
             args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
         if do in arrtool.REPLACE_ACTIONS:
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in the arr)")
+                raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in Radarr/Sonarr)")
             if not num("file"):
-                raise ValueError("file: the arr's id for the file that fails to decode")
+                raise ValueError("file: Radarr/Sonarr's id for the file that fails to decode")
             args.append(f"--file={f['file']}")
         if do == "force-import":
             if icfg.get("mode") == "protect":
-                raise ValueError(f"{inst} is Read only: import it in the arr (Activity → Queue → Manual Import)")
+                raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
             if not num("queue"):
-                raise ValueError("queue: the arr's queue id")
+                raise ValueError("queue: Radarr/Sonarr's queue id")
             args.append(f"--queue={f['queue']}")
             if f.get("key"):
                 if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
@@ -8793,7 +8793,7 @@ class Service:
                 args.append(f"--key={f['key']}")
         if do == "delete-file":
             if not num("file") or f.get("after") not in ("search", "unmonitor"):
-                raise ValueError("file: the arr's file id, and what to do after it")
+                raise ValueError("file: Radarr/Sonarr's file id, and what to do after it")
             if f.get("blocklist") not in (None, "", "1") or (f.get("blocklist") == "1" and f["after"] != "search"):
                 raise ValueError("blocklist: only with Replace file… (delete the file, then search)")
             args += [f"--file={f['file']}", f"--after={f['after']}"] + (["--blocklist"] if f.get("blocklist") == "1"
@@ -8805,16 +8805,16 @@ class Service:
             args.append(f"--episode={f['episode']}")
         if do == "queue-grab":
             if not num("queue"):
-                raise ValueError("queue: the arr's queue id")
+                raise ValueError("queue: Radarr/Sonarr's queue id")
             args.append(f"--queue={f['queue']}")
         if do == "unblock":
             if not num("blk") or f.get("after") not in (None, "", "search"):
-                raise ValueError("blk: the arr's blocklist id (after: search or nothing)")
+                raise ValueError("blk: Radarr/Sonarr's blocklist id (after: search or nothing)")
             args += [f"--blk={f['blk']}"] + (["--after=search"] if f.get("after") == "search" else [])
         if do == "rename":
             if icfg.get("mode") == "protect" and icfg.get("rename") is not True:
                 raise ValueError(f"{inst} is Read only and its renames are off (\"rename\": true in the config): "
-                                 "rename it in the arr")
+                                 "rename it in Radarr/Sonarr")
             if app == "radarr" and f.get("season"):
                 raise ValueError("a movie has no season")
             if f.get("files"):
@@ -8853,7 +8853,7 @@ class Service:
         if app not in arrtool.ADD_TITLE_PATH:
             raise ValueError(f"{inst}: only a Radarr or Sonarr library takes a title from here")
         if icfg.get("mode") == "protect":
-            raise ValueError(f"{inst} is Read only: add the title in the arr itself")
+            raise ValueError(f"{inst} is Read only: add the title in Radarr/Sonarr itself")
         tgt = f.get("target", "")
         if not arrtool.QUARANTINE_ID_RX.match(tgt):
             raise ValueError("target: the id of an untracked folder from the last storage-audit")
@@ -10564,8 +10564,8 @@ class Service:
                     str(r.get("title") or "?"), f"Would be removed ({why}): {r.get('detail') or r.get('release') or ''}",
                     # H5: the button each row has (Remove…); a torrent's blocklist one is under More
                     "Queue cleaning would remove these, but it only reports for now. Remove… on the row takes one "
-                    "out (asks first). For a torrent, Remove and blocklist… under More also stops the arr grabbing it "
-                    "again, and the arr searches for another copy.",
+                    "out (asks first). For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
+                    "again, and Radarr/Sonarr searches for another copy.",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
         dj = self.jobs.get("drift") or {}
         if dj.get("rc") == 1 and not self.drift_stale():
@@ -10580,10 +10580,10 @@ class Service:
                     "Check its address and key (Settings, Libraries and Keys), then run the Apps check.",
                     link="/apps#unreachable")
             else:
-                add("drift", None, "live", "A format or score was changed in the arr by hand",
+                add("drift", None, "live", "A format or score was changed in Radarr/Sonarr by hand",
                     summary_text(dj.get("summary") or ""),
                     "Nothing is broken: the owner decides whether to keep it. To put the config's version back, Plan "
-                    "it on Changes, then Apply. To keep the arr's edit, put it in config/overlay.json or stage a "
+                    "it on Changes, then Apply. To keep Radarr/Sonarr's edit, put it in config/overlay.json or stage a "
                     "score override instead.", cmd=self.cli_line(["plan"]), link="/changes#plan")
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
@@ -10881,14 +10881,14 @@ class Service:
             for k, what, fix in (
                     ("missing", "in {i}, not in {s}", "Scan that {s} library, or check {k}.path_map if many are "
                                                       "listed."),
-                    ("stale", "in {s} at a path no arr has",
+                    ("stale", "in {s} at a path no app has",
                      "Usually an old name after a rename: scan the library and empty its trash in {s}." if plex else
                      "Usually an old name after a rename: scan the library in {s}; the old item goes once its file "
                      "is gone (there is nothing else to empty)."),
                     ("unmatched", "unmatched in {s}", "{s} → the item → ⋯ → Fix Match." if plex else
                      "{s} → the item → ⋯ → Identify."),
-                    ("duplicates", "several versions in {s}", "Check which file the arr keeps; delete the other in "
-                                                              "the arr, not in {s}."),
+                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps; delete the other in "
+                                                              "Radarr/Sonarr, not in {s}."),
                     ("watched_lost", "watched before, unwatched now", "A rename may have made {s} create a new item: "
                                                                       "mark it watched, or check the rename pilot.")):
                 for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
@@ -10912,7 +10912,7 @@ class Service:
                     item_ = (_int(r.get("id")) if r.get("instance") and _int(r.get("id")) > 0 else
                              title_ids(lib, r.get("title"), r.get("year")) if lib else None)
                     it = add("plex", lib, hashlib.sha1(ident.encode()).hexdigest()[:16], name,
-                        what.format(i=r.get("instance") or "an arr", s=sv) +
+                        what.format(i=r.get("instance") or "an app", s=sv) +
                         (f": {r['path']}" if r.get("path") else "") + sect, fix.format(s=sv, k=src),
                         why=[f"File: {x}" for x in fl[:2]] if fl and len(fl) <= 2 else None,
                         files=fl if len(fl) > 2 else None,
@@ -11367,7 +11367,7 @@ class Service:
                 add("tags", n, "unused", f"{n}: {plural(len(tags), 'tag')} nothing uses",
                     ", ".join(str(t.get("label")) for t in tags[:40]) + (" …" if len(tags) > 40 else ""),
                     "No title, delay or release profile, indexer, download client, import list, notification or "
-                    "auto-tag uses them. Delete the ones you don't need in the arr (Settings → Tags); this page never "
+                    "auto-tag uses them. Delete the ones you don't need in Radarr/Sonarr (Settings → Tags); this page never "
                     "deletes a tag.", arr_path="/settings/tags")
             for x in v.get("seasons") or [] if isinstance(v.get("seasons"), list) else []:
                 if not isinstance(x, dict):
@@ -11427,7 +11427,7 @@ class Service:
                 add("setup", un, f"pair:{hn}:profile", f"{un} / {hn}: {plural(len(prof), 'title')} with profiles "
                     "that don't fit the library", f"{_int(c.get('both'))} titles are in both",
                     "A title in the 4K library whose profile stops at 1080p, or one in the 1080p library whose profile "
-                    "allows 2160p, ends up with the same file twice or the wrong one. Change the profile in the arr; "
+                    "allows 2160p, ends up with the same file twice or the wrong one. Change the profile in Radarr/Sonarr; "
                     "nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200])
             for side, other, k in ((un, hn, "uhd_only"), (hn, un, "hd_only")):
                 rows = [x for x in p.get(k) or [] if isinstance(x, dict)] if isinstance(p.get(k), list) else []
@@ -11522,7 +11522,7 @@ class Service:
                     it = add("dubbed", n, f"{r.get('id')}", name,
                              f"{orig}, but the audio is {audio_w}{files}; subtitles in the file: {subs_w}",
                         "Replace the file: Interactive Search, then Grab a release in the original language (avoid "
-                             "MULTI, FRENCH, RUS…). The arr swaps the old file out when the new one imports. If the "
+                             "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
                              arr_path=page_, acts=acts, why=more_s)
                     if isinstance(it, dict) and sub_files is not None:
@@ -11550,7 +11550,7 @@ class Service:
                     f"{subs_w}",
                     ("Search subtitles (Bazarr looks for this title now). If Bazarr finds nothing, use "
                      "Interactive Search for a release with subtitles built in.") if ext else
-                    ("No Bazarr covers this library: use Interactive Search in the arr for a release with subtitles "
+                    ("No Bazarr covers this library: use Interactive Search in Radarr/Sonarr for a release with subtitles "
                      "in your language, or add a Bazarr for it (one Bazarr follows one Radarr and one Sonarr)."),
                     arr_path=page_, ext=ext, acts=acts, why=more_s)
                 if isinstance(it, dict) and sub_files is not None:
@@ -11596,14 +11596,14 @@ class Service:
                 blocker + f" · requested {r.get('created') or '?'}"
                 + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
                 REQUEST_APPROVAL_FIX if approval else
-                "Act on the reason shown; the Why not page has the upgrade search's detail for a title in an arr.",
+                "Act on the reason shown; the Why not page has the upgrade search's detail for a title in an app.",
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
         for lib, names in unreleased.items():
             it = add("requests", lib or None, "unreleased",
                      f"{plural(len(names), 'request')} {'is' if len(names) == 1 else 'are'}n't released yet",
-                     "Nothing to do: the arr grabs each one by itself once it is out. "
+                     "Nothing to do: Radarr/Sonarr grabs each one by itself once it is out. "
                      + ", ".join(names[:3]) + (" …" if len(names) > 3 else ""),
                      "Nothing to do until they are released.", files=names[:200])
             if isinstance(it, dict):
@@ -11611,8 +11611,8 @@ class Service:
                 it["files_noun"] = "title"
         us = self.report("usenet") or {}
         fixes = {"paused": "Resume SABnzbd once there is room (it pauses itself when its disk is low).",
-                 "failed": "Check the server/provider in SABnzbd; the arr will try another release.",
-                 "not_imported": "Open the arr's Activity → Queue or import it by hand (Manual Import).",
+                 "failed": "Check the server/provider in SABnzbd; Radarr/Sonarr will try another release.",
+                 "not_imported": "Open Radarr/Sonarr's Activity → Queue or import it by hand (Manual Import).",
                  "arr_stuck": "Radarr/Sonarr → Activity → Queue: the item's message says what blocks the import.",
                  "setting": "SABnzbd → Config → Switches → Direct Unpack."}
         for f in us.get("findings") or [] if isinstance(us.get("findings"), list) else []:
@@ -11695,13 +11695,13 @@ class Service:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps),
-                "Keep one copy: Delete the other copy here (asks first; it is unmonitored there too), or in its arr "
+                "Keep one copy: Delete the other copy here (asks first; it is unmonitored there too), or in its app "
                 "(the title → Delete, with its files).", acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
-                ("untracked", "no arr this tool reads owns this file",
+                ("untracked", "no app this tool reads owns this file",
                  "Check first: it may belong to a library this tool doesn't read. If not, it is a leftover from a failed "
-                 "move or rename: import it with the arr's Manual Import, or delete it by hand."),
+                 "move or rename: import it with Radarr/Sonarr's Manual Import, or delete it by hand."),
                 ("not_linked", "library file and torrent copy are separate files (disk used twice)",
                  "Normal for an import made before hardlinks worked: once the torrent stops seeding, " + REMOVE_ASKS)):
             rows = [r for r in fs.get(k) or [] if isinstance(r, dict) and r.get("path")] \
@@ -11952,12 +11952,12 @@ class Service:
                  "Undo puts them back.", "qbit-skip-files", "Skip files in"),
                 ("tag_tracker", "not tagged with their tracker", "Tag each with its tracker host, to sort and filter by "
                  "tracker in the torrent client (qBittorrent, or Transmission's labels); Undo takes the tags off.", "qbit-tag-tracker", "Tag"),
-                ("obsolete", "no library file links to (upgraded or deleted in the arr)", "Tag them "
+                ("obsolete", "no library file links to (upgraded or deleted in Radarr/Sonarr)", "Tag them "
                  f"{qc['obsolete_tag']!r} to find them in the torrent client; remove them there when their seeding is done. "
                  "Undo takes the tag off.", "qbit-tag-obsolete", "Tag"),
                 ("seed_limited", "on private trackers that a ratio or time limit will stop early", "Seed them "
                  "with no ratio, seeding-time or inactive limit, so a tracker's minimum seeding (hit and run) is met. "
-                 "Undo puts the limits back only where no arr could then remove them.",
+                 "Undo puts the limits back only where no app could then remove them.",
                  "qbit-unlimit-seed", "Seed without limit:")):
             rs = rows(k)
             if rs:
@@ -12252,7 +12252,7 @@ class Service:
         if not spec:
             raise ValueError(STALE_FORM)
         if not self.auth_on():
-            raise ValueError("Set a page password on Settings first: these buttons reach your arrs")
+            raise ValueError("Set a page password on Settings first: these buttons reach Radarr and Sonarr")
         ids = list(dict.fromkeys(str(i) for i in ids if i))
         if not ids:
             raise ValueError(FIX_BULK_NONE)
@@ -13145,7 +13145,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
         rows, more = rows[:limit], n_all - min(limit, len(rows))
     head = "Recent downloads and upgrades" if any(r.get("change") == "new" for r in rows) else "Recent upgrades"
     out = [f"<section id=recent><h2>{head}</h2><table><!--nofold--><tr><th>title</th><th>when</th><th class=num>size</th><th>codec</th>"
-           "<th class=num title='The score the arr gave the new file when it was imported; its title page shows the "
+           "<th class=num title='The score Radarr/Sonarr gave the new file when it was imported; its title page shows the "
            "score now'>score at import</th></tr>"]
     for r in rows:
         sd = r.get("size_delta_gb")
