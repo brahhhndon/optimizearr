@@ -2884,7 +2884,8 @@ def wiz_map_scores(scores):
         out.append(f"{x[0]}: {val}")
         same.append(val)
     if len(same) > 1 and len(set(same)) == 1:
-        return [f"{same[0]} in all {len(same)} profiles"]
+        # review 6 (F1-9): two are "both", never "all 2"
+        return [f"{same[0]} in both profiles" if len(same) == 2 else f"{same[0]} in all {len(same)} profiles"]
     return out or ["not scored"]
 
 

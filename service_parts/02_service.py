@@ -543,6 +543,26 @@ class Service:
         same = os.path.abspath(moves) == os.path.join(os.path.dirname(os.path.abspath(config)), arrtool.RANK_MOVES_FILE)
         return f + (["--data", data] if data else []) + ([] if same else ["--rank-moves", moves])
 
+    def placed_groups(self):
+        """review 6 (F1-8): {group, lowercased: the rank's words} for the groups the config in use places itself: a
+        rank move (rank-moves.json, every library's) and the owner's own ranks. Read-only; {} when they can't be
+        read"""
+        out = {}
+        try:
+            doc = arrtool.load_rank_moves(self.moves_path)
+        except (arrtool.Abort, OSError, ValueError, TypeError, AttributeError):
+            doc = None
+        for (g, _lib), to in arrtool.rank_moves_flat(doc).items():
+            out.setdefault(str(g).lower(), tier_word(to))
+        insts = (self.cfg or {}).get("instances")
+        for ic in insts.values() if isinstance(insts, dict) else ():
+            cts = ic.get("custom_tiers") if isinstance(ic, dict) else None
+            for ct in cts if isinstance(cts, list) else ():
+                if isinstance(ct, dict) and isinstance(ct.get("groups"), list):
+                    for g in ct["groups"]:
+                        out.setdefault(str(g).lower(), str(ct.get("name") or "your own rank"))
+        return out
+
     def live_tier_data(self):
         """the tier data in use, as every arrtool command loads it (the rank moves laid on)"""
         return arrtool.load_tier_data(self.data_path, self.moves_path)[0]
@@ -10885,6 +10905,9 @@ class Service:
                 for x in (g.get("new") or [] if isinstance(g.get("new"), list) else [])]
         newg = [x for x in newg if x and not arrtool.not_a_group(x)]
         newg.sort(key=lambda x: -_int((detail.get(str(x).lower()) or {}).get("grabs")))
+        # review 6 (F1-8): a group an Apply placed after this check ran (a rank move in use now, or one of your own
+        # ranks) is filed as placed, never "to do" again until the next check leaves it out
+        placed = self.placed_groups()
         for name in newg:
             d = detail.get(str(name).lower()) or {}
             ai = new_group_ai_dub(d)
@@ -10893,13 +10916,16 @@ class Service:
                 # 1.0.7: a group whose grab is named as an AI dub starts on LQ, blocked, with the reason; staging it
                 # is still the owner's press (and nothing reaches the arrs until Apply)
                 d = dict(d, suggest="lq")
+            pl_ = placed.get(str(name).lower()) if str(name).lower() not in moves else None
             add("newgroups", None, str(name).lower(), str(name),
                 (f"its grab is named as an AI dub ({ai}): LQ, blocked is picked for you · " if ai else "") + words,
                 "Stage it in a rank, or as LQ, blocked: LQ means low quality, and a blocked group is never "
                 "grabbed. Or leave it unranked: that is fine, a group nothing ranks scores 0.",
                 link="/changes", go="Open Changes",
-                stage=(new_group_pick(name, d) or new_group_stage(name, d)) if ai else
-                new_group_stage(name, d) or new_group_pick(name, d))
+                stage=None if pl_ else (new_group_pick(name, d) or new_group_stage(name, d)) if ai else
+                new_group_stage(name, d) or new_group_pick(name, d),
+                filed=f"Placed in {pl_} by an Apply after this check ran. The next check leaves it out."
+                if pl_ else None)
             if str(name).lower() in moves:
                 items[-1]["staged"] = tier_word(moves[str(name).lower()])
                 items[-1].pop("stage", None)

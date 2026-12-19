@@ -4468,7 +4468,9 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     out = [flash_html(note, err), stale_report_html("fleet", rep.get("at")),
            # review 3 (B5): what to look at first, then the recommendations line, then the Read only note (not a
            # problem), then where disk space is
-           f"<section class='fleetsum sc' id=summary><p>{head_n}{summ}</p>"
+           # review 6 (F1-7): the things and flagged indexers it lists, for tools/numbers_table.py
+           f"<section class='fleetsum sc' id=summary><p{data_counts(look=(look_count(probs, rep.get('unreachable')) if probs else 0) + _ix)}>"
+           f"{head_n}{summ}</p>"
            f"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}{rec_summary_html(recs)}"
            f"{readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')}"
            f"{FLEET_DISK_LINK if disk else ''}</section>"]

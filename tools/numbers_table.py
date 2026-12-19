@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
-         "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule")
+         "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps")
 DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None)}
 
 
@@ -363,6 +363,13 @@ def metrics(pages):
               lambda h: data_count(h, r"class=nw data-count-done", "steps") if data_count(h, r"class=nw data-count-done", "steps")
               is not None else data_count(h, r"class='warn setup1'", "steps")),
         ], {}),
+        # review 6 (F1-7): Apps' things to look at and the flagged indexers, as Status' tile, Apps and the side
+        # menu's Apps and Indexers badges (its System group adds them up) count them
+        ("Apps and indexers to look at", [
+            R("Status: Apps tile", "/", lambda h: data_count(h, r"<a class='tile[^>]*>?", "look")),
+            R("Apps: summary line", "/apps", lambda h: data_count(h, r"<p data-count-look", "look")),
+            R("side menu: Apps + Indexers badges", "/", lambda h: nav_badge(h, "/apps#look") + nav_badge(h, "/indexers")),
+        ], {}),
         # review 6 (F1-5): the jobs on, as Status, Tasks and Settings → Schedule count them
         ("Jobs on (the upgrade search apart)", [
             R("Status: Tasks tile", "/", lambda h: data_count(h, r"<a class='tile[^>]*href='/system/tasks", "on")),
@@ -404,7 +411,7 @@ def metrics(pages):
     olib = organize_library(g("/tiers/organize") or "")
     if olib:
         names = sorted(set(organize_after(g("/tiers/organize") or "")) |
-                       set(profiles_until_after(g("/profiles") or "", olib)))
+                       {p for p in profiles_until_after(g("/profiles") or "", olib) if not p.endswith(" · Keep")})
         for pn in names:
             out.append((f"Upgrade until score after Apply, {olib} {pn}", [
                 R("Organize: after Apply line", "/tiers/organize", lambda h, pn=pn: organize_after(h).get(pn)),

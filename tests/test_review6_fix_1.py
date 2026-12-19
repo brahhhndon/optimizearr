@@ -138,5 +138,59 @@ class JobCounts(unittest.TestCase):
         self.assertIn("<span class='mut scnt' data-count-on='4' data-count-jobs='9'>4 of 9 on", sched)
 
 
+class QueueCounts(unittest.TestCase):
+    """6: a grab loop is a title, not a download: its chip says so, and the demo's queue check counts Queue's 8"""
+
+    def test_queue(self):
+        h = page("/queue")
+        self.assertIn("Grab loops: titles <b>1</b>", h)
+        self.assertIn("Titles grabbed 3 or more times in the last days without an import. These are not downloads "
+                      "in the queue now, so the count at the top leaves them out.", text(h))
+        self.assertIn("8 downloads:", text(h))
+        self.assertIn("Queue OK (8 of 25)", text(page("/search")))
+
+
+class AppsToLookAt(unittest.TestCase):
+    """7: Status' Apps tile counts what its line lists (an app's thing and a flagged indexer), as the side menu's
+    Apps and Indexers badges and Apps' summary do"""
+
+    def test_status_tile(self):
+        h = page("/")
+        self.assertIn("data-count-look='2'><span>Apps</span><b>2 to look at</b>", h)
+        self.assertIn("<p data-count-look='2'>", page("/apps"))
+
+
+class PlacedGroups(unittest.TestCase):
+    """8: a group an Apply placed after the new-groups check ran is filed as placed, never "to do" again"""
+
+    def test_applied_demo(self):
+        with big_demo(state="applied", unraid=False, big=False) as d:
+            st, h = get(d.port, "/fix?tab=suggestions")
+            t = text(h)
+            self.assertIn("New release groups to place (1)", t)
+            self.assertIn("PixelForge Placed in x264 Tier 2 by an Apply after this check ran. The next check leaves "
+                          "it out.", t)
+            self.assertEqual(d.svc.placed_groups().get("pixelforge"), "x264 Tier 2")
+            st, h = get(d.port, "/")
+            self.assertIn("17 to decide", text(h))
+
+
+class ProfilesAgree(unittest.TestCase):
+    """9: the demo's libraries have the copies their config asks for, so Ranks' columns, Profiles and the plan's
+    profiles agree; two profiles are both"""
+
+    def test_both(self):
+        self.assertEqual(S.wiz_map_scores([["a", 1, 1], ["b", 1, 1]]), ["1 in both profiles"])
+        self.assertEqual(S.wiz_map_scores([["a", 1, 1], ["b", 1, 1], ["c", 1, 1]]), ["1 in all 3 profiles"])
+
+    def test_demo(self):
+        prof = text(page("/profiles"))
+        for p in ("1080p · Keep", "1080p · Lossless", "1080p · Efficient"):
+            self.assertIn(p, prof)
+        cols = re.findall(r"<th[^>]*>(Standard|Efficient|Lossless|Keep) ", page("/tiers"))
+        self.assertEqual(cols, ["Standard", "Efficient", "Lossless", "Keep"])
+        self.assertNotIn("in all 2 profiles", text(page("/wizard?map=1")))
+
+
 if __name__ == "__main__":
     unittest.main()

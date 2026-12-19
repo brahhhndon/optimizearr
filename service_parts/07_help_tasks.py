@@ -2261,15 +2261,18 @@ def status_tiles(st):
                    and not (r0["health_errors"] or r0["danger"] or _int(r0.get("health_warnings")))
                    and r0.get("warn_checks") else "")
             # review 3 (A2): whole phrases, then "+N more", as the Tasks tile does: never two "…" in one line
+            # review 6 (F1-7): the number counts what the line under it lists: the apps' things and, when they
+            # aren't among them, the flagged indexers (the sidebar's System badge adds the same two)
+            n_look = look_count(probs, fl.get("unreachable")) + (ix if ixs else 0)
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
-                 f"{look_count(probs, fl.get('unreachable'))} to look at",
+                 f"{n_look} to look at",
                  fit_names("", [apps_tile_words(worst, one, fl)] + ([ixs] if ixs else []), sep=" · "),
                  "bad" if bad else "warn",
                  " · ".join([str(t) for _, t in probs] + [wm for wm in [next(
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
-                     "")] if wm] + ([ixs] if ixs else [])), whole=True)
+                     "")] if wm] + ([ixs] if ixs else [])), whole=True, counts={"look": n_look})
         elif ix:
-            tile("/indexers#health", "Apps", "healthy", ixs, "warn")
+            tile("/indexers#health", "Apps", "healthy", ixs, "warn", counts={"look": ix})
         else:
             tile("/apps", "Apps", "all healthy", plural(len(fl["rows"]), "library", "libraries"), "ok")
     elif (jobs.get("fleet") or {}).get("rc") not in (None, 0) and not (jobs.get("fleet") or {}).get("key_fixed"):

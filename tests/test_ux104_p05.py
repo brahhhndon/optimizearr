@@ -273,7 +273,7 @@ class LibraryConfirms(unittest.TestCase):
         c = demo_cfg()
         words = S.variants_left_words({"section": "general", "mode_radarr": "addon", "mode_sonarr": "protect"}, c)
         self.assertEqual(len(words), 2, words)
-        self.assertIn("radarr: its per-title copies (Keep, Lossless) aren't built once it isn't Managed", words[0])
+        self.assertIn("radarr: its per-title copies (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
         self.assertIn("stay in Radarr as they are", words[0])
         self.assertIn("sonarr: its per-title copies (Keep, Efficient)", words[1])
         lad = c["instances"]["radarr"]["ladder"]
