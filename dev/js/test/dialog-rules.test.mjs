@@ -1,7 +1,14 @@
 // node:test for ui/js/lib/dialog-rules.mjs (1.1.0 PR 7): routes, links, quality size checks and a slow button's words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inplaceRoute, routeOf, safeLink, sizeProblem, sizeValue, slowWords } from "../../../ui/js/lib/dialog-rules.mjs";
+import {
+  inplaceRoute,
+  routeOf,
+  safeLink,
+  sizeProblem,
+  sizeValue,
+  slowWords,
+} from "../../../ui/js/lib/dialog-rules.mjs";
 
 test("a form's route, without the url base", () => {
   assert.equal(routeOf("/fix/ignore", ""), "/fix/ignore");

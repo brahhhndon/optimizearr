@@ -356,3 +356,92 @@ export function whatIfFailWords(e) {
   }
   return `Can't show this here (${msg || "the read failed"}). What if says why.`;
 }
+
+/**
+ * The #fragment's id, decoded: a fragment that isn't valid percent-encoding ("#100%") is taken as it is, never thrown
+ * (a throw would stop the rest of the page's long lists from starting).
+ * @param {string} hash location.hash
+ */
+export function hashId(hash) {
+  const raw = String(hash || "").replace(/^#/, "");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Jump to's next picked entry for an arrow key: from nothing picked, Down picks the first and Up the last; then they
+ * wrap. -1 when the list is empty.
+ * @param {number} active the picked entry, -1 for none
+ * @param {"ArrowDown" | "ArrowUp"} key
+ * @param {number} n the entries
+ */
+export function stepPick(active, key, n) {
+  if (n <= 0) {
+    return -1;
+  }
+  if (active < 0) {
+    return key === "ArrowDown" ? 0 : n - 1;
+  }
+  return (active + (key === "ArrowDown" ? 1 : -1) + n) % n;
+}
+
+/**
+ * Each entry's aria-selected: only the picked one is "true"; with nothing picked (-1, a list just drawn) none is.
+ * @param {number} active
+ * @param {number} n
+ * @returns {("true" | "false")[]}
+ */
+export function selectedFlags(active, n) {
+  return Array.from({ length: n }, (_, k) => (k === active ? "true" : "false"));
+}
+
+/**
+ * Whether the keys (power-keys.mjs) take a key. Never while a dialog is open (the confirm dialog, the keys' own help):
+ * a key there is the dialog's, Escape included, so the dialog closes on its own Escape and the page behind it stays.
+ * @param {{ mods: boolean, composing: boolean, prevented: boolean, inField: boolean, dialogOpen: boolean }} k
+ */
+export function keyIsOurs(k) {
+  return !(k.mods || k.composing || k.prevented || k.inField || k.dialogOpen);
+}
+
+/**
+ * The To fix row the keys act on: the focused row, else the one marked kfocus while it is still on the list (an
+ * in-place Hide or the filter takes a row off; the keys then start again from the top).
+ * @template T
+ * @param {T | null} focused
+ * @param {T | null} marked
+ * @param {(r: T) => boolean} shown
+ * @returns {T | null}
+ */
+export function keyRow(focused, marked, shown) {
+  if (focused) {
+    return focused;
+  }
+  return marked && shown(marked) ? marked : null;
+}
+
+/**
+ * One timer at a time: setting it again first clears the one before (Jump to's close after leaving the box is
+ * dropped when the focus comes back).
+ * @returns {{ set(fn: () => void, ms: number): void, clear(): void }}
+ */
+export function oneTimer() {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let t;
+  return {
+    set(fn, ms) {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        t = undefined;
+        fn();
+      }, ms);
+    },
+    clear() {
+      clearTimeout(t);
+      t = undefined;
+    },
+  };
+}

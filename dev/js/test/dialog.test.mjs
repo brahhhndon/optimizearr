@@ -6,7 +6,7 @@ import { bulkHandled, formPairs } from "../../../ui/js/lib/dialog-rules.mjs";
 import { dialogOffered, onSubmit as confirmSubmit } from "../../../ui/js/lib/dialog-confirm.mjs";
 import { answerOf } from "../../../ui/js/lib/dialog-inplace.mjs";
 import { SLOW_MAX_MS } from "../../../ui/js/lib/dialog-slow.mjs";
-import { pausableTimer } from "../../../ui/js/lib/dialog-toast.mjs";
+import { giveBack, pausableTimer } from "../../../ui/js/lib/dialog-toast.mjs";
 import { HttpError, LOGIN_WORDS, loginEnded, postForm, SCRIPT_HEADER, statusWords } from "../../../ui/js/lib/net.mjs";
 
 test("a press sends every ticked row: repeats are kept, in order", () => {
@@ -189,4 +189,44 @@ test("a toast waits while it is hovered or focused, then runs out the time it ha
 test("a slow button works again after a few minutes if its page never comes", () => {
   assert.ok(SLOW_MAX_MS >= 2 * 60 * 1000); // longer than Interactive Search's usual 1–2 min
   assert.ok(SLOW_MAX_MS <= 5 * 60 * 1000);
+});
+
+/** a busy button as quick-forms.mjs leaves it */
+function busyButton(/** @type {Record<string, string>} */ data = {}) {
+  /** @type {string[]} */
+  const classes = ["qk-busy"];
+  return {
+    dataset: /** @type {DOMStringMap} */ ({ qkWords: "Hide 30 days", ...data }),
+    disabled: true,
+    tagName: "BUTTON",
+    textContent: /** @type {string | null} */ ("Working…"),
+    busy: true,
+    removeAttribute(/** @type {string} */ n) {
+      if (n === "aria-busy") {
+        this.busy = false;
+      }
+    },
+    classList: {
+      remove: (/** @type {string} */ c) => {
+        const i = classes.indexOf(c);
+        if (i >= 0) {
+          classes.splice(i, 1);
+        }
+      },
+    },
+    classes,
+  };
+}
+
+test("cr2 M2: a review card's Hide that worked stays off once the busy words are cleared", () => {
+  const done = busyButton({ oaDone: "1" });
+  giveBack(done);
+  assert.equal(done.disabled, true);
+  assert.equal(done.textContent, "Hide 30 days");
+  assert.equal(done.busy, false);
+  assert.deepEqual(done.classes, []);
+  const again = busyButton();
+  giveBack(again);
+  assert.equal(again.disabled, false); // any other in-place press works again
+  assert.equal(again.textContent, "Hide 30 days");
 });

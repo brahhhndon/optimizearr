@@ -5,7 +5,7 @@
 // The rows are the server's own, moved, never rebuilt; without script the list is the server's, paged or folded.
 
 import { setText } from "./dom.mjs";
-import { holdsAll, windowAt, words } from "./power-calc.mjs";
+import { hashId, holdsAll, windowAt, words } from "./power-calc.mjs";
 
 const FILTER_FROM = 30;
 const VIRT_FROM = 120;
@@ -146,7 +146,7 @@ function virt(table, box) {
 
   /** bring a row (the one a link's #fragment names) into the window and onto the screen */
   function reveal() {
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    const id = hashId(window.location.hash); // "#100%" is not percent-encoding: taken as it is, never thrown
     const row = id ? rows.find((r) => r.id === id) : undefined;
     if (!row) {
       return;

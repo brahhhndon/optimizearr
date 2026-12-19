@@ -1,10 +1,11 @@
 // node:test for the live-update modules' pure parts (ui/js/lib/live-*.mjs): pulse's shape check and back-off, the
 // run time words as service.py fmt_secs writes them, and the log stream's lines.
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { KEEP_LINES, lineClass, parseLines } from "../../../ui/js/lib/live-log.mjs";
+import { mock, test } from "node:test";
+import { KEEP_LINES, LIVE_WORDS, lineClass, mayReopen, parseLines, trimLines } from "../../../ui/js/lib/live-log.mjs";
 import { asPulse, EVERY_MS, MAX_BACKOFF_MS, nextDelay } from "../../../ui/js/lib/live-pulse.mjs";
-import { fmtSecs, rowTime } from "../../../ui/js/lib/live-tasks.mjs";
+import { fmtSecs, rowTime, workingPage } from "../../../ui/js/lib/live-tasks.mjs";
+import { HttpError } from "../../../ui/js/lib/net.mjs";
 
 const PULSE = {
   v: 1,
@@ -84,4 +85,74 @@ test("log lines: classes as log_view marks them, and only the server's shape", (
   assert.deepEqual(parseLines("not json"), { lines: [], skipped: false });
   assert.deepEqual(parseLines("null"), { lines: [], skipped: false });
   assert.ok(KEEP_LINES >= 400); // at least what the page shows (LOG_LINES)
+});
+
+/**
+ * A <pre> as the log box holds it: spans (1) and the line breaks between them (3).
+ * @param {number[]} kinds
+ */
+function fakePre(kinds) {
+  const nodes = kinds.map((nodeType) => ({
+    nodeType,
+    remove() {
+      nodes.splice(nodes.indexOf(this), 1);
+    },
+  }));
+  return {
+    nodes,
+    get firstChild() {
+      return nodes[0] ?? null;
+    },
+    querySelectorAll: () => ({ length: nodes.filter((n) => n.nodeType === 1).length }),
+  };
+}
+
+test("cr2 L7: a trimmed log keeps its lines and never starts with an empty line", () => {
+  const pre = fakePre([1, 3, 1, 3, 1, 3, 1]); // four lines
+  trimLines(pre, 2);
+  assert.deepEqual(
+    pre.nodes.map((n) => n.nodeType),
+    [1, 3, 1],
+  );
+  const same = fakePre([1, 3, 1]);
+  trimLines(same, 4);
+  assert.equal(same.nodes.length, 3);
+});
+
+test("cr2 M13: the log stream stays shut after the login ends, and may try again after a 503", () => {
+  assert.equal(mayReopen(new HttpError("/ui/api/pulse: HTTP 401", 401)), false);
+  assert.equal(mayReopen(null), true);
+  assert.equal(mayReopen(new HttpError("/ui/api/log-stream: HTTP 503", 503)), true);
+  assert.match(LIVE_WORDS, /New lines appear/);
+});
+
+test("cr2 L5: the Working… page's count stops when the result is in", () => {
+  const g = /** @type {any} */ (globalThis);
+  mock.timers.enable({ apis: ["setInterval", "Date"] });
+  /** @type {((p: any) => void)[]} */
+  const heard = [];
+  const note = { className: "", textContent: "" };
+  try {
+    let reloads = 0;
+    g.location = { reload: () => (reloads += 1) };
+    g.document = {
+      getElementById: () => ({
+        dataset: { age: "3" },
+        closest: () => ({ querySelector: () => ({ append() {} }) }),
+      }),
+      createElement: () => note,
+    };
+    workingPage((fn) => heard.push(fn));
+    mock.timers.tick(2000);
+    assert.match(note.textContent, /^Still working: /);
+    heard[0]({ act: { done: true } });
+    assert.equal(note.textContent, "Done: opening the result…");
+    assert.equal(reloads, 1);
+    mock.timers.tick(5000); // a reload slower than a second: the words stay
+    assert.equal(note.textContent, "Done: opening the result…");
+  } finally {
+    mock.timers.reset();
+    delete g.document;
+    delete g.location;
+  }
 });

@@ -198,9 +198,14 @@ async function send(form, route, fields, button, sent) {
     }
   }
   if (route === "/fix/ignore" && row) {
+    const had = row.contains(document.activeElement) || row.classList.contains("kfocus");
     row.hidden = true; // hidden, or shown again from the Hidden list: either way it leaves this list
+    if (had) {
+      keysToNext(row);
+    }
   }
   if (route === "/fix/ignore" && !row && button instanceof HTMLButtonElement) {
+    button.dataset.oaDone = "1"; // clearBusy (queued above) leaves it off: a second press would hide it again
     button.disabled = true;
   }
   const undo = a.undo && typeof a.undo === "object" ? a.undo : null;
@@ -223,6 +228,29 @@ async function send(form, route, fields, button, sent) {
     return;
   }
   showToast(a.message, { link: a.link ?? undefined });
+}
+
+/**
+ * The keys' row (power-keys.mjs, tr.kfocus) and the focus move on to the next To fix row still on the list, so j, o
+ * and h go on from there, never from a row the press took off.
+ * @param {HTMLTableRowElement} row
+ */
+function keysToNext(row) {
+  row.classList.remove("kfocus");
+  let next = row.nextElementSibling;
+  while (
+    next &&
+    !(next instanceof HTMLTableRowElement && next.id.startsWith("r-fix-") && next.getClientRects().length)
+  ) {
+    next = next.nextElementSibling;
+  }
+  if (next instanceof HTMLTableRowElement) {
+    next.classList.add("kfocus");
+    if (!next.hasAttribute("tabindex")) {
+      next.tabIndex = -1;
+    }
+    next.focus({ preventScroll: true });
+  }
 }
 
 /**

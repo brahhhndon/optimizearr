@@ -5,6 +5,7 @@
 // still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
 
 import { setText } from "./dom.mjs";
+import { keyIsOurs, keyRow } from "./power-calc.mjs";
 
 const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 
@@ -29,17 +30,21 @@ const TO_FIX = [
  * @returns {boolean}
  */
 function notOurs(ev) {
-  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.defaultPrevented) {
-    return true;
-  }
   const t = ev.target;
-  return (
-    t instanceof HTMLInputElement ||
-    t instanceof HTMLTextAreaElement ||
-    t instanceof HTMLSelectElement ||
-    (t instanceof HTMLElement && t.isContentEditable) ||
-    (t instanceof Element && t.closest("dialog") !== null && !(t instanceof HTMLDialogElement))
-  );
+  return !keyIsOurs({
+    mods: ev.ctrlKey || ev.metaKey || ev.altKey,
+    composing: ev.isComposing,
+    prevented: ev.defaultPrevented,
+    inField:
+      t instanceof HTMLInputElement ||
+      t instanceof HTMLTextAreaElement ||
+      t instanceof HTMLSelectElement ||
+      (t instanceof HTMLElement && t.isContentEditable) ||
+      (t instanceof Element && t.closest("dialog") !== null),
+    // a modal open (the confirm dialog, these keys' help): the key is the dialog's, even when the focus sits on no
+    // control in it (its target is then <body> or the dialog), and Escape is left for the dialog to close itself
+    dialogOpen: document.querySelector("dialog[open]") !== null,
+  });
 }
 
 /** @type {HTMLDialogElement | null} */
@@ -127,7 +132,12 @@ function goRow(tr) {
 function currentRow() {
   const a = document.activeElement;
   const tr = a instanceof Element ? a.closest("tr[id^='r-fix-']") : null;
-  return tr instanceof HTMLTableRowElement ? tr : document.querySelector("tr.kfocus");
+  const marked = document.querySelector("tr.kfocus");
+  return keyRow(
+    tr instanceof HTMLTableRowElement ? tr : null,
+    marked instanceof HTMLTableRowElement ? marked : null,
+    (r) => r.getClientRects().length > 0, // hidden in place or by the filter: off the list
+  );
 }
 
 /**
@@ -173,7 +183,7 @@ document.body.append(say);
 const rowsHere = fixRows().length > 0;
 
 document.addEventListener("keydown", (ev) => {
-  if (help?.open || notOurs(ev)) {
+  if (notOurs(ev)) {
     return;
   }
   if (ev.key === "?") {

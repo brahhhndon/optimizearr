@@ -169,8 +169,12 @@ function tick() {
   }
 }
 
-/** The Working… page: how long it has waited, and the result's page once it is in. */
-function workingPage() {
+/**
+ * The Working… page: how long it has waited, and the result's page once it is in. The count stops when the result is
+ * in, so a slow reload keeps "Done: opening the result…".
+ * @param {(fn: (p: Pulse) => void) => unknown} [listen] the pulse to follow (live-pulse.mjs; a test passes its own)
+ */
+export function workingPage(listen = onPulse) {
   const mark = document.getElementById("act-wait");
   if (!mark) {
     return;
@@ -182,12 +186,13 @@ function workingPage() {
   mark.closest("section")?.querySelector(".dlg-b")?.append(note);
   const count = () => setText(note, `Still working: ${fmtSecs(age + Date.now() / 1000 - loaded)} so far.`);
   count();
-  setInterval(count, 1000);
+  const ticker = setInterval(count, 1000);
   let opening = false;
-  onPulse((p) => {
+  listen((p) => {
     // the result is in (or gone): this same address shows it, as the page's own refresh would
     if (!opening && (p.act === null || p.act?.done)) {
       opening = true;
+      clearInterval(ticker);
       setText(note, "Done: opening the result…");
       location.reload();
     }

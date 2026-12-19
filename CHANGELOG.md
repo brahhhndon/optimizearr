@@ -165,6 +165,24 @@ searches one season or one episode in place.
 - Jump to: an entry held down a moment still opens.
 - Interactive Search's button works again after 3 minutes if its page never came.
 - Tasks: a running job's time counts from the server's own count, so a browser clock that is off can't skew it.
+- A sort in the page orders a When column by the time itself: "5 days ago" no longer comes before "12 min ago".
+  Time cells carry their exact time for this, and dates sort by the whole date.
+- A cell counts as a number only when the whole cell is one ("12 GB", "−100", "12%"). One word such as "new" in a
+  score column no longer turns the column into a text sort: the numbers sort by value and the word goes after them.
+- A sort keeps the words typed in the filter box in the address, so a reload shows the same rows.
+- The bulk bar's cap counts only the ticks a press would send, not ticks the filter hides.
+- Shift-click after a sort in the page ticks the rows between the two in the order shown.
+- A review card's Hide 30 days stays off after it worked, so a second press can't hide it again.
+- Interactive Search's button keeps its own count for the whole search. A second press of an in-place button keeps
+  its "Working…" until its own answer.
+- The keys do nothing while a dialog is open, and Escape closes the confirm dialog with a To fix row focused.
+- After an in-place Hide, the To fix keys go on from the next row, never from the row that left the list.
+- Jump to: a list just drawn has nothing picked, so Enter sends the box as typed. Leaving the box and coming back at
+  once keeps the list open.
+- The Working… page keeps "Done: opening the result…" while the result loads.
+- The live log clears its stop words when lines come again, stops trying after the login ends, and no longer starts
+  with a blank line after old lines leave.
+- A link whose #fragment isn't valid no longer stops a long list's search box from starting.
 
 **Polish**
 - Review 5, one fact a line: the facts pages joined with "; " are split into lines, lists and sentences on every
