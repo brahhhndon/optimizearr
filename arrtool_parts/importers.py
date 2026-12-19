@@ -825,7 +825,7 @@ def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
                  "puts group and codec in the file name; TRaSH's names are not copied")
     if inst.get("custom_format_groups"):
         res.miss(f"{pre}custom_format_groups", "format groups: no counterpart; the formats Optimizearr doesn't manage "
-                 "stay in the arr as they are")
+                 "stay in Radarr/Sonarr as they are")
     if inst.get("include"):
         res.miss(f"{pre}include", "templates and includes are not followed: run `recyclarr config create "
                  "--template ...` to write them out, then import that file")
@@ -860,11 +860,11 @@ def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
                              "kept: Optimizearr's cleanup would otherwise retire it")
             else:
                 res.mapped.append({"from": f"{frm} ({name})", "to": "(left alone)", "value": None,
-                                   "note": "Optimizearr doesn't manage this format: it stays in the arr as it is"})
+                                   "note": "Optimizearr doesn't manage this format: it stays in Radarr/Sonarr as it is"})
             for s in scores if isinstance(scores, list) else []:
                 if isinstance(s, dict) and s.get("score") is not None and name not in managed:
                     res.miss(f"{frm} score on {s.get('name')}", "a score for a format this tool doesn't manage: it "
-                             "stays as the arr has it (set it in the arr)", s.get("score"))
+                             "stays as Radarr/Sonarr has it (set it in Radarr/Sonarr)", s.get("score"))
     _imp_left(res, inst, used, pre, "not a profile, size or format setting")
 
 
@@ -1119,7 +1119,7 @@ def _huntarr_one(res, c, pre, acc):
         if k in c:
             used.add(k)
             if c[k]:
-                res.miss(pre + k, "it writes tags into the arr; Optimizearr's upgrade search writes none (why-not and the "
+                res.miss(pre + k, "it writes tags into Radarr/Sonarr; Optimizearr's upgrade search writes none (why-not and the "
                          "Upgrade search page say what was searched)", c[k] if not isinstance(c[k], dict) else None)
     if str(c.get("upgrade_mode") or "").lower() in ("seasons_packs", "season_packs", "seasons"):
         used.add("upgrade_mode")
@@ -1403,7 +1403,7 @@ def import_upgradinatorr(res, text, opts):
                 acc.excl.append(v)
         elif k == "TagName":
             if v:
-                res.miss(pre + k, "it tags searched titles in the arr; Optimizearr's upgrade search writes no tags", v)
+                res.miss(pre + k, "it tags searched titles in Radarr/Sonarr; Optimizearr's upgrade search writes no tags", v)
         elif k == "Monitored":
             if v.lower() != "true":
                 res.miss(pre + k, "the upgrade search searches monitored titles only", v)
@@ -1481,7 +1481,7 @@ def import_decluttarr(res, obj, opts):
             used_g.add(k)
             if str(g[k]) in ("skip", "remove_from_queue", "obsolete_tag"):
                 res.miss(f"general.{k}", "list your private trackers on Settings → Rules → Queue cleaning rules → "
-                         "Private trackers (as the arr names them): their torrents keep seeding and leave only the "
+                         "Private trackers (as Radarr/Sonarr names them): their torrents keep seeding and leave only the "
                          "queue", g[k])
             elif k.startswith("private"):
                 res.warn("Decluttarr removes private-tracker torrents from the client: Optimizearr keeps the ones in "
@@ -1519,7 +1519,7 @@ def import_decluttarr(res, obj, opts):
                 res.miss("jobs.remove_bad_files.keep_archives", "unpacking is left to Unpackerr: an archive waiting "
                          "to be unpacked gets no strikes for unpack_wait_hours", conf["keep_archives"])
         if job == "remove_failed_imports" and conf.get("message_patterns"):
-            res.miss("jobs.remove_failed_imports.message_patterns", "Queue cleaning sorts the arr's own messages "
+            res.miss("jobs.remove_failed_imports.message_patterns", "Queue cleaning sorts Radarr/Sonarr's own messages "
                      "itself (failed import, not an upgrade, malware, needs you); patterns are not copied")
     for job in ("remove_done_seeding",):
         if job in jobs:
@@ -1739,7 +1739,7 @@ def import_cleanuparr(res, db, opts):
             res.miss("queue_cleaner.failed_import.force_import", "Force Import is not offered: those downloads are "
                      "listed as needs you", True)
         if qc.get("failed_import_pattern_mode"):
-            res.miss("queue_cleaner.failed_import.patterns", "Queue cleaning sorts the arr's own messages itself; "
+            res.miss("queue_cleaner.failed_import.patterns", "Queue cleaning sorts Radarr/Sonarr's own messages itself; "
                      "patterns are not copied")
         if _imp_num(qc.get("errored_max_strikes"), 1):
             res.miss("queue_cleaner.errored.max_strikes", "errored downloads: no rule of their own here",
@@ -1917,7 +1917,7 @@ def import_qbit_manage(res, obj, opts):
                  ", ".join(str(k) for k in list(tr)[:8]))
     _qbm_nohardlinks(res, obj.get("nohardlinks"))
     _qbm_cat_change(res, obj.get("cat_change"))
-    for k, why in (("cat", "category paths: the arrs' download clients set these"),
+    for k, why in (("cat", "category paths: Radarr and Sonarr's download clients set these"),
                    ("share_limits", "share limits: never lowered here; seed goals are the page's Remove done "
                                     "seeding button"),
                    ("directory", "folders: set qbit.path_map on Settings → Integrations to map qBittorrent's "
@@ -1994,7 +1994,7 @@ def _qbm_cat_change(res, cc):
         rules.append(r)
     if rules:
         res.put("qbit_writes.category_moves", "rules", rules[:50], "cat_change",
-                "here only finished torrents no arr still queues move, never a cross-seed's shared files; delay "
+                "here only finished torrents no app still queues move, never a cross-seed's shared files; delay "
                 "minutes rounded up to hours. Turn category_moves on yourself")
 
 
@@ -2022,14 +2022,14 @@ _MAINT_ARR_RATINGS = {"rating": None, "imdbRating": "imdb", "tmdbRating": "tmdb"
 _MAINT_PLEX_RATINGS = {"rating_imdb": "imdb", "rating_tmdb": "tmdb"}
 _MAINT_RES = {"4k": "2160p", "uhd": "2160p", "2160": "2160p", "1440": "1440p", "1080": "1080p", "720": "720p",
               "576": "576p", "480": "480p", "sd": "480p", "360": "360p"}
-_MAINT_PROP_NOTE = {"genres_in": "compared with the arr's genres", "genres_not_in": "compared with the arr's genres",
+_MAINT_PROP_NOTE = {"genres_in": "compared with Radarr/Sonarr's genres", "genres_not_in": "compared with Radarr/Sonarr's genres",
                     "labels_in": "Plex labels (Jellyfin and Emby: tags)",
                     "labels_not_in": "Plex labels (Jellyfin and Emby: tags)",
                     "skip_in_playlists": "on no playlist of the media server's",
                     "skip_in_collections": "in no other collection of the media server's",
                     "resolution_in": "every file is one of these", "video_codec_in": "every file is one of these",
-                    "rating_below": "the arr's copy of the rating (rating_source), not the media server's",
-                    "rating_above": "the arr's copy of the rating (rating_source), not the media server's"}
+                    "rating_below": "Radarr/Sonarr's copy of the rating (rating_source), not the media server's",
+                    "rating_above": "Radarr/Sonarr's copy of the rating (rating_source), not the media server's"}
 
 
 def _maint_prop(res, props, srv, prop, act, kind, val, frm, app):
@@ -2104,7 +2104,7 @@ def _maint_miss_why(prop, app):
     """why a Maintainerr rule maps onto nothing, in words that point at the nearest setting"""
     if "rating" in prop.lower():
         if app == "radarr":
-            return ("the media server's rating isn't read; the arr's rating is the nearest match (rating_below or "
+            return ("the media server's rating isn't read; Radarr/Sonarr's rating is the nearest match (rating_below or "
                     "rating_above with rating_source imdb, tmdb, trakt, metacritic or rottenTomatoes)")
         return "the media server's rating isn't read; Sonarr's one rating (rating_below or rating_above) is the nearest"
     return "no Leaving Soon rule does this (studios, bitrate, languages, release dates and the like are not rules here)"

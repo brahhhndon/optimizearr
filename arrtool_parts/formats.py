@@ -317,7 +317,7 @@ def score_override_errors(d, inst, cfg):
     ov = {k: v for k, v in ov.items() if not k.startswith("_")}
     out += [f"instance {inst} score_overrides.{k} must be a whole number" for k, v in ov.items()
             if isinstance(v, bool) or not isinstance(v, int)]
-    out += [f"instance {inst} score_overrides.{k} {v} is out of range (the arr stores scores as 32-bit numbers)"
+    out += [f"instance {inst} score_overrides.{k} {v} is out of range (Radarr/Sonarr stores scores as 32-bit numbers)"
             for k, v in ov.items() if isinstance(v, int) and not isinstance(v, bool) and not _int32(v)]
     keys = score_override_keys(d, cfg)
     if keys is None:

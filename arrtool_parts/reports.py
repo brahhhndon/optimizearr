@@ -233,7 +233,7 @@ def import_as_plan(cli, app, download_id, target_id=None):
     key = "movieId" if app == "radarr" else "seriesId"
     target_id = target_id or recs[0].get(key)
     if not target_id:
-        return [], [f"the arr has no {'movie' if app == 'radarr' else 'series'} for it: pass "
+        return [], [f"Radarr/Sonarr has no {'movie' if app == 'radarr' else 'series'} for it: pass "
                     f"--{'movie' if app == 'radarr' else 'series'}-id"], None
     item = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{int(target_id)}") or {}
     label = f"{item.get('title')} ({item.get('year')})"
@@ -256,7 +256,7 @@ def import_as_plan(cli, app, download_id, target_id=None):
             refusals.append(f"{name} as {label}: {'; '.join(bad)}")
             continue
         if not it.get("quality"):
-            refusals.append(f"{name}: the arr gave no quality for it")
+            refusals.append(f"{name}: Radarr/Sonarr gave no quality for it")
             continue
         f = {"path": it.get("path"), "folderName": it.get("folderName"), "downloadId": download_id,
              "quality": it.get("quality"), "languages": it.get("languages") or [],
@@ -275,7 +275,7 @@ def import_as_plan(cli, app, download_id, target_id=None):
                                                                              or {}).get("name"),
                      "episodes": eps_txt, "entry": f})
     if not again and not refusals:
-        refusals.append("the arr lists no importable file in it")
+        refusals.append("Radarr/Sonarr lists no importable file in it")
     return rows, refusals, label
 
 
@@ -286,7 +286,7 @@ def cmd_import_as(model, args):
     if model.inst(n) is None:
         die(f"{n} is not in the config")
     if model.protected(n):
-        die(f"{n} is protected: import it in the arr (Activity → Queue → Manual Import); this tool never writes there")
+        die(f"{n} is protected: import it in Radarr/Sonarr (Activity → Queue → Manual Import); this tool never writes there")
     clients = connect(model, [n])
     if n not in clients:
         die(f"{n} is not reachable")
@@ -299,7 +299,7 @@ def cmd_import_as(model, args):
     for x in refusals:
         print(f"  REFUSED {x}")
     if refusals or not rows:
-        print("\nnothing imported: every file must have only a title problem (fix the rest in the arr)")
+        print("\nnothing imported: every file must have only a title problem (fix the rest in Radarr/Sonarr)")
         return 1
     if not args.apply:
         print(f"\n{len(rows)} file(s) would be imported as {label}. Check the title, then add --apply.")
@@ -315,7 +315,7 @@ def cmd_import_as(model, args):
         die(f"the import was not accepted: {redact(e)} (journal: {journal.path})")
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         journal.write(n, "POST", "/command", None, phase="unknown", error=redact(f"{type(e).__name__}: {e}")[:300])
-        die(f"no answer from {n} ({type(e).__name__}): the import may or may not have started; look at the arr's "
+        die(f"no answer from {n} ({type(e).__name__}): the import may or may not have started; look at Radarr/Sonarr's "
             f"Activity before trying again (journal: {journal.path})")
     journal.write(n, "POST", "/command", {"id": res.get("id"), "status": res.get("status")}, phase="ok")
     print(f"\nimport of {len(rows)} file(s) as {label} sent (command {res.get('id')}); journal: {journal.path}")
@@ -361,7 +361,7 @@ def cmd_audit(model, args):
             rep.append(f"- x264 sizes by runtime: {lo}")
             rep.append(f"- x264 sizes by runtime: {hq}")
             if sizes[0] is not None or sizes[1] is not None:
-                rep.append("  (the commands' dry runs list them: they also ask the arr how each file scores)")
+                rep.append("  (the commands' dry runs list them: they also ask Radarr/Sonarr how each file scores)")
         try:
             history_rollup(model, n, app, cli, files, mis, live["items"])
         except Exception as e:                       # trend data is a side product: never stop the audit
@@ -1461,7 +1461,7 @@ def file_only_words(app, row):
             "carry the same penalty.",
             "Searching can't fix it.",
             f"If you don't mind what that format marks, change its score or remove it in "
-            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'the arr')}. "
+            f"{ {'radarr': 'Radarr', 'sonarr': 'Sonarr'}.get(app, 'Radarr/Sonarr')}. "
             "That is your call."]
 
 
@@ -1880,7 +1880,7 @@ def _print_explain(res):
             if r["mismatch"]:
                 print(f"  DIFFERS: {', '.join(r['mismatch'])} (live formats differ from data/config: run plan)")
             if explain_unscored(r):
-                print("  NOTE: the arr scores a name only for a title in its library; this one isn't, so it says 0")
+                print("  NOTE: Radarr/Sonarr scores a name only for a title in its library; this one isn't, so it says 0")
 
 
 # ================================================================= groups-report (read-only)

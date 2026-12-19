@@ -524,7 +524,7 @@ def cmd_torrent_audit(model, args):
     for x in rep["orphan_torrents"][:60]:
         print(f"  ORPHAN TORRENT [{x['category']}] {x['name']} ({x['client']}): {x['why']}")
     for x in rep["untracked"][:60]:
-        print(f"  UNTRACKED [{x['category']}] {x['name']} ({x['client']}): in an arr category, no arr queue or "
+        print(f"  UNTRACKED [{x['category']}] {x['name']} ({x['client']}): in an app category, no app queue or "
               "history entry")
     for x in rep["share_limits"]:
         print(f"  SHARE LIMIT {x['text']}")
@@ -627,7 +627,7 @@ def torrent_audit_clients(snap, clients, links=True, history_has=None):
     if hy["note"]:
         out["client_notes"].append(hy["note"])
     if hy["not_checked"]:
-        out["client_notes"].append(f"{hy['not_checked']} torrent(s) not looked up in the arrs' history "
+        out["client_notes"].append(f"{hy['not_checked']} torrent(s) not looked up in Radarr and Sonarr's history "
                                    f"(limit {TORRENT_HYGIENE_LOOKUPS} a run)")
     if out["cross_seed"]["unknown"]:
         out["client_notes"].append(f"{out['cross_seed']['unknown']} torrent(s) not checked for cross-seeds (path "
@@ -1259,13 +1259,13 @@ def measured_full_length(f, expected, probed, ms):
     stored = f"{mins:.0f} min" if mins else "?"
     if probed:
         # the same file measured: it decides, and a media server can't overrule it
-        return (f"The integrity scan measured {clock_words(probed)}; the arr's stored runtime ({stored}) looks "
+        return (f"The integrity scan measured {clock_words(probed)}; Radarr/Sonarr's stored runtime ({stored}) looks "
                 "wrong. Rescan files on its title page updates it.") if probed / 60 >= expected * 0.5 else None
     if ms:
         secs, who, at = ms
         added = parse_utc(f.get("dateAdded"))
         if added is not None and at > added and secs / 60 >= expected * 0.5:
-            return (f"{who} reads {clock_words(secs)}; the arr's stored runtime ({stored}) looks wrong. Rescan files "
+            return (f"{who} reads {clock_words(secs)}; Radarr/Sonarr's stored runtime ({stored}) looks wrong. Rescan files "
                     "on its title page updates it.")
     return None
 
@@ -1389,7 +1389,7 @@ def group_audit_rows(model, app, items, files):
         if pm and pm.group(1).lower() in known:
             rows.append({"title": it.get("title"), "file": name, "stored": stored, "found": pm.group(1),
                          "list": known[pm.group(1).lower()], "fix": "relabel-groups (group_relabel)",
-                         "why": f"stored as {stored}: the arr kept the codec prefix"})
+                         "why": f"stored as {stored}: Radarr/Sonarr kept the codec prefix"})
         elif tail and tail.lower() in known and tail.lower() != stored.lower():
             rows.append({"title": it.get("title"), "file": name, "stored": stored, "found": tail,
                          "list": known[tail.lower()],
@@ -1465,7 +1465,7 @@ def cmd_group_audit(model, args):
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
         print(f"\n===== {n}: {len(files)} file(s), {empty} with no release group stored, {len(rows)} where the name "
-              f"shows a known group the arr didn't store")
+              f"shows a known group Radarr/Sonarr didn't store")
         for (st, fd), c in by.most_common(15):
             print(f"  {c:5} x stored {st!r}, the name ends in {fd} ({known_groups(model).get(fd.lower())})")
         if real:
@@ -1477,7 +1477,7 @@ def cmd_group_audit(model, args):
         if leg:
             print(f"  {len(leg)} LEGACY265 file(s) under 40% of the library's other LEGACY265 files' usual size")
     write_json_atomic(state_path(model, "group-audit.json"), out)
-    print(f"\nGROUP AUDIT: {total} file(s) with a known group the arr didn't store")
+    print(f"\nGROUP AUDIT: {total} file(s) with a known group Radarr/Sonarr didn't store")
     return 0
 
 

@@ -37,7 +37,7 @@ def storage_conf_errors(c):
     if not isinstance(pm, dict) or not [k for k in pm if not k.startswith("_")] or not all(
             isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
             for k, v in pm.items() if not k.startswith("_")):
-        errs.append('storage.path_map maps the arrs\' paths to the same folders here (mounted read-only), e.g. '
+        errs.append('storage.path_map maps Radarr and Sonarr\' paths to the same folders here (mounted read-only), e.g. '
                     '{"/data": "/mnt/user/data"}')
     tr = sc.get("torrent_roots")
     if tr is not None and not (isinstance(tr, list) and all(isinstance(x, str) and x.strip() for x in tr)):
@@ -425,20 +425,20 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
 HARDLINK_WHY = {
     "fs": "the library file and the torrent copy are on different file systems here (another disk, pool or share): "
           "a hardlink can't cross them. Keep downloads and the library on one share or pool.",
-    "copy_mode": "this arr copies instead of hardlinking: Settings → Media Management → Use Hardlinks instead of Copy "
+    "copy_mode": "this app copies instead of hardlinking: Settings → Media Management → Use Hardlinks instead of Copy "
                  "is off.",
-    "mounts": "the arr sees the downloads and the library as two mounts ({dropped} and {imported}): to Docker those are "
-              "separate file systems, even on one disk. Map one parent folder (such as /data) for both, in the arr and "
+    "mounts": "Radarr/Sonarr sees the downloads and the library as two mounts ({dropped} and {imported}): to Docker those are "
+              "separate file systems, even on one disk. Map one parent folder (such as /data) for both, in Radarr/Sonarr and "
               "in the download client.",
-    "usenet": "the arr imported this file from a Usenet download; the torrent is a second copy of the same release "
+    "usenet": "Radarr/Sonarr imported this file from a Usenet download; the torrent is a second copy of the same release "
               "(a cross-seed or a second grab).",
-    "other_download": "the arr imported it from another download ({dropped}), not this torrent's copy: a cross-seed "
+    "other_download": "Radarr/Sonarr imported it from another download ({dropped}), not this torrent's copy: a cross-seed "
                       "client's copy or a second grab.",
-    "rewritten": "the library file was written after the import (a remux, a tag edit or a tool such as Tdarr or Unmanic "
+    "rewritten": "the library file was changed after the import (a remux, a tag edit or a tool such as Tdarr or Unmanic "
                  "replaced it), which ends a hardlink.",
-    "torrent_rewritten": "the torrent's copy was written after the import (qBittorrent moved it across file systems, or "
+    "torrent_rewritten": "the torrent's copy was changed after the import (qBittorrent moved it across file systems, or "
                          "downloaded it again), which ends a hardlink.",
-    "no_history": "the arr's recent history has no download import for it: imported by hand, a disk scan or a script, "
+    "no_history": "Radarr/Sonarr's recent history has no download import for it: imported by hand, a disk scan or a script, "
                   "any of which may copy.",
     "unknown": "same file system, hardlinks on and an ordinary import: the reason can't be told from here.",
 }
@@ -530,7 +530,7 @@ def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
             imp = (imports or {}).get(ap) if ap else None
             code, why = hardlink_reason(r, ap, imp, copy_on, lst)
             if imports is None and code in ("no_history", "unknown"):
-                code, why = "unknown", "the arr's import history couldn't be read: " + HARDLINK_WHY["unknown"]
+                code, why = "unknown", "Radarr/Sonarr's import history couldn't be read: " + HARDLINK_WHY["unknown"]
             r["why_code"], r["why"] = code, why
     return rows
 
@@ -915,7 +915,7 @@ def quarantine_refusal(path, roots, referenced=frozenset(), forbid=()):
         return None, None, None, "already in the quarantine"
     for a in [real, np_] + list(_ancestors(real)):
         if a in referenced:
-            return None, None, None, ("still used by a torrent or an arr" if a in (real, np_) else
+            return None, None, None, ("still used by a torrent or an app" if a in (real, np_) else
                                       f"inside {a}, which a torrent still uses")
     return root, real, st, ""
 
@@ -991,7 +991,7 @@ ADD_TITLE_FIELDS = {
 ADD_TITLE_OPTIONS = {"radarr": {"searchForMovie": False},
                      "sonarr": {"searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}}
 ADD_TITLE_MATCHES = 10
-ADD_TITLE_UNDO = "remove it in the arr (the title → Delete), and don't tick Delete files"
+ADD_TITLE_UNDO = "remove it in Radarr/Sonarr (the title → Delete), and don't tick Delete files"
 
 
 def title_folder(path):
@@ -1080,7 +1080,7 @@ def act_add_title(model, args, jpath, out):
     if app not in ADD_TITLE_PATH:
         die(f"{n}: only a Radarr or Sonarr library takes a title from here")
     if cfg.get("mode") == "protect":
-        die(f"{n} is protected: add the title in the arr itself")
+        die(f"{n} is protected: add the title in Radarr/Sonarr itself")
     tgt = str(getattr(args, "target", None) or "")
     if not QUARANTINE_ID_RX.match(tgt):
         die("--target: the id of an untracked folder from the last storage-audit")
@@ -1176,7 +1176,7 @@ def act_add_title(model, args, jpath, out):
         body.update(seasonFolder=True, seriesType=st, seasons=seasons[:300],
                     addOptions=dict(ADD_TITLE_OPTIONS["sonarr"], monitor="all" if mon else "none"))
     if not add_title_body_ok(app, body):
-        die("the arr's lookup gave something this button can't send: add it in the arr")
+        die("Radarr/Sonarr's lookup gave something this button can't send: add it in Radarr/Sonarr")
     if not os.path.isdir(local):                       # checked again right before the send
         die("that folder is not there any more")
     label = f"{body['title']} ({body['year']})" if body["year"] else body["title"]
@@ -1198,7 +1198,7 @@ def quarantine_references(model, clients, snap):
     refs = set()
     conf = _storage_conf(model)
     if not conf:
-        return None, "no storage.path_map, so the arrs' files can't be checked"
+        return None, "no storage.path_map, so Radarr and Sonarr's files can't be checked"
     for n, ic in sorted((model.c.get("instances") or {}).items()):
         if ic.get("app") not in ("radarr", "sonarr"):
             continue
@@ -2002,7 +2002,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     conf["_ffmpeg"] = shutil.which("ffmpeg") if conf.get("decode_seconds") else None
     if not sc:
         write_json_atomic(rp, dict(base, skipped="no storage.path_map", failures=[]))
-        print("INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned")
+        print("INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned")
         return 2
     par_why = storage_parity_running(model)
     if par_why:
@@ -2141,11 +2141,11 @@ def act_replace_corrupt(model, args, jpath, out):
     if not cfg:
         die(f"{n}: not a library in the config")
     if cfg.get("mode") == "protect":
-        die(f"{n} is protected: its files are not replaced from here (delete the file in the arr). Nothing was deleted")
+        die(f"{n} is protected: its files are not replaced from here (delete the file in Radarr/Sonarr). Nothing was deleted")
     if cfg.get("app") not in ("radarr", "sonarr"):
         die("only a Radarr or Sonarr library's file can be replaced")
     if not _plain_int(args.item) or not _plain_int(args.file) or getattr(args, "after", None) not in (None, "search"):
-        die("--item and --file: the arr's ids for the title and its file")
+        die("--item and --file: Radarr/Sonarr's ids for the title and its file")
     if not preview and not getattr(args, "understood", False):
         die(f"tick \"{REPLACE_CORRUPT_UNDERSTOOD}\" first: nothing was deleted")
     finding, lp, st = replace_corrupt_finding(model, n, args.item, args.file)
@@ -2155,7 +2155,7 @@ def act_replace_corrupt(model, args, jpath, out):
         die("that file is inside a Usenet download folder: never deleted from here")
     sc = _storage_conf(model)
     if not sc:
-        die("needs storage.path_map (the arrs' paths as this machine sees them): nothing was deleted")
+        die("needs storage.path_map (Radarr and Sonarr's paths as this machine sees them): nothing was deleted")
     found = connect(model, only=[n])
     if n not in found:
         die(f"{n} could not be read: nothing was deleted")
@@ -2173,17 +2173,17 @@ def act_replace_corrupt(model, args, jpath, out):
     it = it if isinstance(it, dict) else {}
     ap = _arr_file_path(it, f)
     if not ap or usenet_forbidden(ap, forbid):
-        die("the arr gives no usable path for that file (or it is in a Usenet folder): nothing was deleted")
+        die("Radarr/Sonarr gives no usable path for that file (or it is in a Usenet folder): nothing was deleted")
     mapped = _map_path(ap, sc["path_map"])
     if not mapped or os.path.normpath(mapped) != lp:
-        die("the arr's file is not the one the integrity scan probed any more: run integrity-scan again. Nothing was "
+        die("Radarr/Sonarr's file is not the one the integrity scan probed any more: run integrity-scan again. Nothing was "
             "deleted")
     if _plain_int(f.get("size")) and f["size"] != st.st_size:
-        die("the arr lists another size for that file than the one on disk: refresh the title, then run "
+        die("Radarr/Sonarr lists another size for that file than the one on disk: refresh the title, then run "
             "integrity-scan again. Nothing was deleted")
     season = f.get("seasonNumber") if app == "sonarr" else None
     if app == "sonarr" and not _plain_int(season):
-        die("that file has no season number in the arr, so the search after it can't be one season: nothing was "
+        die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "
             "deleted")
     search = safe_command_body(app, "search", args.item, season)
     mm = cli.get("/config/mediamanagement") or {}
@@ -2211,7 +2211,7 @@ def act_replace_corrupt(model, args, jpath, out):
         return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search was not sent "
                                      f"({redact(str(e))[:120]}): search for it from its page")
     return out(ok=True, message=f"{n}: deleted the corrupt file of {label} ("
-                                + ("the arr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")
+                                + ("Radarr/Sonarr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")
                                 + ") and searched for a new copy"
                                 + (f" of season {season}" if season is not None else "")
                                 + ". The next integrity scan checks the new copy first.")

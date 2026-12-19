@@ -17,7 +17,7 @@ def main(argv=None):
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
         return sp
     sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
-                                     help="read every arr, Lidarr and Prowlarr: health, settings, sync, file loss")
+                                     help="read every app, Lidarr and Prowlarr: health, settings, sync, file loss")
     p("fleet")
     p("plan")
     sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
@@ -28,7 +28,7 @@ def main(argv=None):
     p("drift")
     p("audit")
     sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
-    sp = p("scorecard", help="indexer and release-group scorecard from the arrs' history (only reads)")
+    sp = p("scorecard", help="indexer and release-group scorecard from Radarr and Sonarr's history (only reads)")
     sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")
     sp = p("explain"); sp.add_argument("--title", action="append"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
@@ -121,7 +121,7 @@ def main(argv=None):
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
     sp.add_argument("--show", type=int, default=25)
-    p("arr-settings", help="only reads: snapshot each arr's settings (download clients, indexers, lists, "
+    p("arr-settings", help="only reads: snapshot each app's settings (download clients, indexers, lists, "
       "connections, root folders, path mappings, host; no secret kept) and list what changed since the last run")
     p("hygiene-audit", help="only reads: tags nothing uses, and per import list what it added and how much of it was "
                             "watched, went to Leaving Soon or is gone")
@@ -140,7 +140,7 @@ def main(argv=None):
     sp.add_argument("--no-collections", action="store_true")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
-    sp = p("discover", help="only reads: every arr the local or SSH discovery finds (app, version, address, "
+    sp = p("discover", help="only reads: every app the local or SSH discovery finds (app, version, address, "
                             "answering), one JSON line; never a key")
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
     sp = p("detect-apps", help="only reads: download clients, media servers and helpers on the connection's host "
@@ -152,12 +152,12 @@ def main(argv=None):
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
     p("now-playing", help="only reads: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
-    sp = p("posters", help="only reads: cache the arr posters of the titles the page lists (Leaving Soon first, then "
+    sp = p("posters", help="only reads: cache Radarr/Sonarr posters of the titles the page lists (Leaving Soon first, then "
                            "the audit's titles) in state/posters")
     sp.add_argument("--max", type=int, default=POSTER_RUN_MAX,
                     help=f"fetch at most this many missing posters a run (at most {POSTER_RUN_CAP}); then at most "
                          f"{POSTER_REFRESH_MAX} older than {POSTER_MAX_AGE // 86400} days, within the same total")
-    p("backup-check", help="only reads: open each arr's newest backup zip and integrity-check its database copy")
+    p("backup-check", help="only reads: open each app's newest backup zip and integrity-check its database copy")
     p("load-report")
     p("plex-check", help="only reads: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
     p("plex-snapshot", help="only reads: record every Plex movie's and episode's date added (plex.sections)")
@@ -167,7 +167,7 @@ def main(argv=None):
     sp.add_argument("--undo", metavar="JOURNAL", help="restore what a plex-addedat journal changed (with --apply)")
     undo_page_args(sp)
     sp.add_argument("--include-renames", action="store_true",
-                    help="also give back the date of titles the arr renamed (movieFileRenamed/episodeFileRenamed)")
+                    help="also give back the date of titles Radarr/Sonarr renamed (movieFileRenamed/episodeFileRenamed)")
     sp = p("leaving-soon", help="Leaving Soon: titles the leaving_soon rules pick, with reason and grace deadline "
                                 "(only reads without --apply; --apply syncs the Plex collection)")
     sp.add_argument("--apply", action="store_true"); sp.add_argument("--show", type=int, default=0)
@@ -179,11 +179,11 @@ def main(argv=None):
                              "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
-    sp.add_argument("--no-recycle-understood", action="store_true", help="an arr has no recycle bin: you ticked "
+    sp.add_argument("--no-recycle-understood", action="store_true", help="an app has no recycle bin: you ticked "
                                                                           "that it can't be undone")
     sp.add_argument("--seerr-clear", action="store_true", help="also clear each deleted title's request in Seerr")
-    sp.add_argument("--seerr-only", action="store_true", help="only clear one title's Seerr request (no arr write)")
-    sp = p("detect-deletions", help="titles that lost files since the last run: refresh them in the arr (--refresh) "
+    sp.add_argument("--seerr-only", action="store_true", help="only clear one title's Seerr request (no app write)")
+    sp = p("detect-deletions", help="titles that lost files since the last run: refresh them in Radarr/Sonarr (--refresh) "
                                     "so it notices (never deletes)")
     sp.add_argument("--refresh", action="store_true")
     sp = p("media-check", help="only reads: arr files vs Jellyfin/Emby (missing, stale paths, duplicates, unmatched, "
@@ -240,7 +240,7 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp = p("repair-imports"); sp.add_argument("--days", type=float, default=3); sp.add_argument("--apply", action="store_true")
-    sp = p("repair-quality", help="files the arr holds as Remux that are encodes: set the quality, rename them")
+    sp = p("repair-quality", help="files Radarr/Sonarr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:QUALITY",

@@ -282,7 +282,7 @@ def cmd_plex_check(model, args):
     for n, v in rep["instances"].items():
         print(f"  {n:30} {v['files']} file(s), {v['missing']} not in Plex"
               + ("" if v["in_plex_roots"] else " (no Plex library covers its root folders: check plex.path_map)"))
-    for k, what in (("missing", "in an arr, not in Plex"), ("stale", "in Plex, no longer in any arr (old path?)"),
+    for k, what in (("missing", "in an app, not in Plex"), ("stale", "in Plex, no longer in any app (old path?)"),
                     ("duplicates", "Plex movie with several versions"), ("unmatched", "unmatched in Plex"),
                     ("watched_lost", "watched before, unwatched now")):
         rows = rep[k]
@@ -852,7 +852,7 @@ def addedat_original(snap_items, keys, upgraded_at, imports, fallback, fb_label=
     return None, None
 
 
-ADDEDAT_READ_SKIP = "the arr could not be read (tried again next run)"
+ADDEDAT_READ_SKIP = "Radarr/Sonarr could not be read (tried again next run)"
 ADDEDAT_UNREACHABLE = "instance(s) not reachable (their upgrades wait for the next run)"
 ADDEDAT_NO_ROOTS = "instance(s) whose root folders could not be read"
 ADDEDAT_READ_ERRORS = (ADDEDAT_READ_SKIP, ADDEDAT_UNREACHABLE, ADDEDAT_NO_ROOTS)
@@ -929,7 +929,7 @@ def plex_addedat_plan(model, clients, pc, conf, snap, days, now_ts=None, log=pri
                 log(f"  {n}: {e}")
                 continue
             if not keys:
-                skipped["no external id in the arr"] += 1
+                skipped["no external id in Radarr/Sonarr"] += 1
                 continue
             for s in mine:
                 if s["key"] not in index:

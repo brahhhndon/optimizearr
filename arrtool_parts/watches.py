@@ -1323,7 +1323,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
     if "recycleBin" in mm:
         dl_hit = _paths_under(rb, rpm) or re.search(r"/(usenet|torrents|downloads?)(/|$)", rb, re.I)
         if rb and dl_hit:
-            F.append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder: the arr's "
+            F.append(finding("danger", "recycle-bin", f"recycle bin {rb} is inside a download folder: Radarr/Sonarr's "
                              f"daily cleanup deletes files there older than {mm.get('recycleBinCleanupDays')} days",
                              "Give it a folder of its own, e.g. "
                              f"/data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
@@ -1466,7 +1466,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
         free = r.get("freeSpace")
         if r.get("accessible") is not False and isinstance(free, (int, float)) and free < floor:
             F.append(finding("warn", "root-free", f"root folder {r.get('path')} has {free / 1e9:,.0f} GB free: below "
-                             f"{floor / 1e9:,.0f} GB the arr soon refuses imports (minimum free space when importing "
+                             f"{floor / 1e9:,.0f} GB Radarr/Sonarr soon refuses imports (minimum free space when importing "
                              f"is {mb_words(mm.get('minimumFreeSpaceWhenImporting'))})",
                              "Free space on the array, or lower Minimum Free Space: Settings → Media Management"))
     if unm:
@@ -1487,7 +1487,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
     if isinstance(bk, list):
         times = [t for t in (parse_utc(b.get("time")) for b in bk) if t]
         if not times:
-            F.append(finding("warn", "backup-age", "the arr has no backups: a bad upgrade or database fault has no "
+            F.append(finding("warn", "backup-age", "Radarr/Sonarr has no backups: a bad upgrade or database fault has no "
                              "way back", "Take one: System → Backup → Backup Now; then set Settings → General → Backups to "
                              "every 7 days"))
         elif now_ts - max(times) > BACKUP_MAX_DAYS * 86400:
@@ -1839,7 +1839,7 @@ def cmd_fleet(model, args):
             elif fl["week"].get("MissingFromDisk"):
                 r["findings"].append(finding("info", "file-loss", f"{fl['week']['MissingFromDisk']} MissingFromDisk "
                                              f"delete(s) in 7 days: {', '.join(t for t, _ in fl['missing_titles'][:5])}",
-                                             "Check those titles' files are where the arr expects them: Activity → "
+                                             "Check those titles' files are where Radarr/Sonarr expects them: Activity → "
                                              "History"))
         except Exception as e:
             r["findings"].append(finding("info", "file-loss", f"history not read: {str(e)[:100]}"))

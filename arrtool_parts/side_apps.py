@@ -27,14 +27,14 @@ def force_import_item(it, app, rec=None):
              for rj in it.get("rejections") or []]
     other = [n for n in names if n not in FORCE_IMPORT_REASONS]
     if other:
-        return None, "the arr also says: " + "; ".join(other[:3])
+        return None, "Radarr/Sonarr also says: " + "; ".join(other[:3])
     if not names:
-        return None, "nothing blocks it: the arr imports it itself"
+        return None, "nothing blocks it: Radarr/Sonarr imports it itself"
     size = it.get("size") if _qb_num(it.get("size")) else 0
     if any(n in ("Sample", "SampleIndeterminate") for n in names) and size < FORCE_IMPORT_SAMPLE_MIN_MB * 1e6:
         return None, f"{size / 1e6:.0f} MB: small enough to be a real sample (under {FORCE_IMPORT_SAMPLE_MIN_MB} MB)"
     if not it.get("quality") or not it.get("path"):
-        return None, "the arr gave no quality or path for it"
+        return None, "Radarr/Sonarr gave no quality or path for it"
     dl = str(it.get("downloadId") or (rec or {}).get("downloadId") or "")
     f = {"path": it.get("path"), "folderName": it.get("folderName") or "", "downloadId": dl,
          "quality": it.get("quality"), "languages": it.get("languages") or [],
@@ -42,13 +42,13 @@ def force_import_item(it, app, rec=None):
     if app == "radarr":
         mid = (it.get("movie") or {}).get("id") if isinstance(it.get("movie"), dict) else None
         if not _plain_int(mid) or (rec is not None and mid != rec.get("movieId")):
-            return None, "the arr matched it to no movie, or to another one than the queue's"
+            return None, "Radarr/Sonarr matched it to no movie, or to another one than the queue's"
         f["movieId"] = mid
     else:
         sid = (it.get("series") or {}).get("id") if isinstance(it.get("series"), dict) else None
         eps = [e.get("id") for e in it.get("episodes") or [] if isinstance(e, dict) and _plain_int(e.get("id"))]
         if not _plain_int(sid) or (rec is not None and sid != rec.get("seriesId")) or not eps:
-            return None, "the arr matched it to no episode, or to another series than the queue's"
+            return None, "Radarr/Sonarr matched it to no episode, or to another series than the queue's"
         f.update(seriesId=sid, episodeIds=eps, releaseType=it.get("releaseType") or "singleEpisode")
     return f, ""
 
@@ -121,14 +121,14 @@ def force_import_usenet_refusal(cli, rec):
     try:
         dcs = cli.get("/downloadclient") or []
     except Exception:                             # noqa: BLE001  unreadable: refused
-        return "the arr's download clients can't be read, so Remove Completed can't be checked"
+        return "Radarr/Sonarr's download clients can't be read, so Remove Completed can't be checked"
     dc = next((d for d in dcs if isinstance(d, dict) and str(d.get("name") or "") == name), None) \
         if isinstance(dcs, list) else None
     if dc is None:
-        return f"the arr's download client {name or '?'} isn't found, so Remove Completed can't be checked"
+        return f"Radarr/Sonarr's download client {name or '?'} isn't found, so Remove Completed can't be checked"
     if dc.get("removeCompletedDownloads") is not False:
-        return (f"a Usenet download, and {name} has Remove Completed on (or it can't be read): after the import the "
-                "arr would delete the job's files. Import it in the arr by hand, or turn Remove Completed off")
+        return (f"a Usenet download, and {name} has Remove Completed on (or it can't be read): after the import "
+                "Radarr/Sonarr would delete the job's files. Import it in Radarr/Sonarr by hand, or turn Remove Completed off")
     return ""
 
 
@@ -137,25 +137,25 @@ def act_force_import(model, args, cli, app, label, jpath, out):
     --understood and --key, the preview's fingerprint of exactly those files"""
     n = args.instance
     if model.protected(n):
-        die(f"{n} is protected: import it in the arr (Activity > Queue > Manual Import)")
+        die(f"{n} is protected: import it in Radarr/Sonarr (Activity > Queue > Manual Import)")
     if app not in ("radarr", "sonarr"):
         die("Force import is for Radarr and Sonarr")
     if not _plain_int(args.queue):
-        die("--queue: the arr's queue id")
+        die("--queue: Radarr/Sonarr's queue id")
     rec = queue_record(cli, args.queue, app, args.item) or {}
     if rec.get("id") != args.queue or rec.get("movieId" if app == "radarr" else "seriesId") != args.item:
         die("that queued download is not for this title any more; check the Queue page again")
     if not rec.get("downloadId"):
-        die("the arr gives no download id for it")
+        die("Radarr/Sonarr gives no download id for it")
     why = force_import_usenet_refusal(cli, rec)
     if why:
         die(why)
     entries, rows, left = force_import_plan(cli, app, rec)
     if not entries:
         die("nothing to force-import: " + ("; ".join(f"{x['file']}: {x['why']}" for x in left[:3]) or
-                                           "the arr lists no file in it"))
+                                           "Radarr/Sonarr lists no file in it"))
     if len(entries) > FORCE_IMPORT_MAX:
-        die(f"{len(entries)} files: more than {FORCE_IMPORT_MAX} at once; import it in the arr")
+        die(f"{len(entries)} files: more than {FORCE_IMPORT_MAX} at once; import it in Radarr/Sonarr")
     key = hashlib.sha1(json.dumps(entries, sort_keys=True).encode()).hexdigest()[:16]
     if getattr(args, "preview", False):
         return out(ok=True, preview={"files": rows, "left_out": left[:50], "key": key, "target": label,
@@ -164,7 +164,7 @@ def act_force_import(model, args, cli, app, label, jpath, out):
     if not getattr(args, "understood", False):
         die("tick the confirm page's box first: nothing was imported")
     if not FORCE_IMPORT_KEY_RX.match(str(getattr(args, "key", "") or "")) or args.key != key:
-        die("what the arr would import changed since you looked; look again")
+        die("what Radarr/Sonarr would import changed since you looked; look again")
     body = {"name": "ManualImport", "importMode": "copy", "files": entries}
     cli.force_import = body
     cli.journal = _ActJournal(jpath, f"Force import: {label}: {plural_n(len(entries), 'file')} "
@@ -326,7 +326,7 @@ def cmd_act_send(model, args):
     if not cfg:
         die(f"{n}: not a library in the config")
     if not _plain_int(args.item):
-        die("--item: the arr's id for the title")
+        die("--item: Radarr/Sonarr's id for the title")
     label = (args.title or f"#{args.item}")[:120]
     if do in ("snooze-series", "unsnooze-series"):
         if args.season is not None:
@@ -369,7 +369,7 @@ def cmd_act_send(model, args):
     if do in ("episode-search", "episode-releases"):
         ep_id = getattr(args, "episode", None)
         if not _plain_int(ep_id):
-            die("--episode: the arr's id for the episode")
+            die("--episode: Radarr/Sonarr's id for the episode")
         ep = episode_of(cli, args.item, ep_id)
         name = f"{label} S{_int0(ep.get('seasonNumber')):02d}E{_int0(ep.get('episodeNumber')):02d}"
         if do == "episode-releases":
@@ -384,7 +384,7 @@ def cmd_act_send(model, args):
         return out(ok=True, message=f"{n}: searching {name}")
     if do == "queue-grab":
         if not _plain_int(args.queue):
-            die("--queue: the arr's queue id")
+            die("--queue: Radarr/Sonarr's queue id")
         q = queue_record(cli, args.queue, app, args.item) or {}
         if q.get("id") != args.queue or q.get("movieId" if app == "radarr" else "seriesId") != args.item:
             die("that queued download is not for this title any more; check the Queue page again")
@@ -392,8 +392,8 @@ def cmd_act_send(model, args):
             die(f"it is not waiting on a delay any more ({q.get('status') or 'no status'}); check the Queue page again")
         gid = queue_grab_id(cli, app, q, args.item)
         if gid is None:
-            die("the arr lists that delayed release under another id and it could not be matched to one; check the "
-                "Queue page again, or grab it from the arr's own queue")
+            die("Radarr/Sonarr lists that delayed release under another id and it could not be matched to one; check the "
+                "Queue page again, or grab it from Radarr/Sonarr's own queue")
         cli.queue_grab = f"/queue/grab/{gid}"
         cli.journal = _ActJournal(jpath, f"Grab now: {label}: {str(q.get('title') or '?')[:160]}")
         cli.post(cli.queue_grab, None)
@@ -401,7 +401,7 @@ def cmd_act_send(model, args):
     if do == "unblock":
         blk = getattr(args, "blk", None)
         if not _plain_int(blk) or args.after not in (None, "search"):
-            die("--blk: the arr's blocklist id (and --after search, or nothing)")
+            die("--blk: Radarr/Sonarr's blocklist id (and --after search, or nothing)")
         b = blocklist_entry(cli, app, args.item, blk)
         if getattr(args, "preview", False):
             return out(ok=True, preview={"release": str(b.get("sourceTitle") or "")[:300],
@@ -452,7 +452,7 @@ def cmd_act_send(model, args):
                 len(set(want)) != len(want):
             die("--files: the file ids the rename preview listed, comma-separated")
         if sorted(want) != sorted(r["file"] for r in prev):
-            die("the arr's rename preview changed since you looked; look again")
+            die("Radarr/Sonarr's rename preview changed since you looked; look again")
         body = {"name": "RenameFiles", ("movieId" if app == "radarr" else "seriesId"): args.item, "files": want}
         cli.rename_ok = bool(model.rename_ok(n))           # the gate checks it again
         cli.rename_cmd = body
@@ -481,7 +481,7 @@ def cmd_act_send(model, args):
         return act_force_import(model, args, cli, app, label, jpath, out)
     if do == "queue-remove":
         if not _plain_int(args.queue):
-            die("--queue: the arr's queue id")
+            die("--queue: Radarr/Sonarr's queue id")
         q = queue_record(cli, args.queue, app, args.item) or {}
         if q.get("id") != args.queue or q.get(("movieId" if app == "radarr" else "seriesId")) != args.item:
             die("that queued download is not for this title any more; check the Queue page again")
@@ -496,7 +496,7 @@ def cmd_act_send(model, args):
             # blocklisting marks it failed, and the arr's Remove Failed would then delete it from the client
             rf = act_remove_failed(cli, q.get("downloadClient"))
             if rf is not False:
-                bl, not_bl = False, ("; not blocklisted (the arr's Remove Failed would delete it from the client)"
+                bl, not_bl = False, ("; not blocklisted (Radarr/Sonarr's Remove Failed would delete it from the client)"
                                      if rf else "; not blocklisted (the client's Remove Failed setting is unknown)")
         cli.journal = _ActJournal(jpath, f"Remove from queue{' + blocklist' if bl else ''}"
                                          f"{' (kept in the client: cross-seeded)' if keep else ''}: {label}: "
@@ -515,7 +515,7 @@ def cmd_act_send(model, args):
                        " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
     if do == "delete-file":
         if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
-            die("--file: the arr's file id, and --after search or unmonitor")
+            die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
         fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
         f = cli.get(fpath) or {}
         if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
@@ -538,7 +538,7 @@ def cmd_act_send(model, args):
             if not ap and f.get("relativePath"):
                 it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
                 ap = _arr_file_path(it, f)
-            pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "the arr gave no path for it"}
+            pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
             pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
             return out(ok=True, preview=pv)
         grab = None
@@ -550,12 +550,12 @@ def cmd_act_send(model, args):
             if not grab["ok"]:
                 die(f"the release can't be blocklisted: {grab['why']}. Nothing was deleted")
         if args.after == "search" and app == "sonarr" and not _plain_int(f.get("seasonNumber")):
-            die("that file has no season number in the arr, so the search after it can't be one season: nothing "
-                "was deleted (delete it, then search, from the arr)")
+            die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing "
+                "was deleted (delete it, then search, from Radarr/Sonarr)")
         mm = cli.get("/config/mediamanagement") or {}
         if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
             die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
-                "(or set a Recycle Bin in the arr's Settings → Media Management). Nothing was deleted.")
+                "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
         cli.delete_file = fpath
         cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
                                          f"{label}: "
@@ -576,7 +576,7 @@ def cmd_act_send(model, args):
             cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
             set_monitored(cli, app, args.item, False, None, n, label)
             then = "unmonitored it here"
-        return out(ok=True, message=f"{n}: deleted the file of {label} (the arr's recycle bin keeps it if one is set)"
+        return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
                                     f"{blocked}; {then}")
     body = safe_command_body(app, do, args.item, args.season)
     if not body:
@@ -603,7 +603,7 @@ def side_conf_errors(c):
                 errs.append(f"unknown bazarr key(s) {sorted(bad)}")
             ins = b.get("instances")
             if ins is not None and (not isinstance(ins, list) or not all(isinstance(x, str) for x in ins)):
-                errs.append("bazarr.instances is a list of the arr instance names that Bazarr serves")
+                errs.append("bazarr.instances is a list of Radarr/Sonarr instance names that Bazarr serves")
             elif ins:
                 unknown = sorted(set(ins) - set(c.get("instances") or {}))
                 if unknown:
@@ -1349,7 +1349,7 @@ def requests_audit(model, clients, sc, days=60, now_ts=None, title_lookup=50):
             continue
         if not hits:
             row["blocker"] = (f"approved, but no {'Radarr' if app == 'radarr' else 'Sonarr'} has it: Seerr's send "
-                              "failed or the title was removed from the arr")
+                              "failed or the title was removed from Radarr/Sonarr")
             continue
         picks = hits
         if row["is4k"]:
@@ -1497,7 +1497,7 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
                 continue                       # gone from complete/: imported by another route or cleaned by hand
             out.append({"kind": "not_imported", "key": str(h.get("nzo_id") or h.get("name") or "")[:200],
                         "text": f"completed {int((now_ts - h['completed']) / 3600)} h ago "
-                        f"and no arr imported it: {h.get('name')} [{h.get('category')}]" +
+                        f"and no app imported it: {h.get('name')} [{h.get('category')}]" +
                         (" (still in complete/)" if there else "")})
     for msg, c in fails.most_common(8):
         out.append({"kind": "failed", "key": msg, "text": f"{c} failed download(s): {msg}"})
@@ -1555,7 +1555,7 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
         if mb and miss is not None and miss / mb > USENET_DEAD_MISSING:
             out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
                         "text": f"{label}: {name} is missing {miss / mb:.0%} of its articles: "
-                        "likely a dead or taken-down post; it may fail. The arr grabs another release when it does"})
+                        "likely a dead or taken-down post; it may fail. Radarr/Sonarr grabs another release when it does"})
         elif h is not None and ch is not None and h < ch:
             out.append({"kind": "dead_post", "key": str(x.get("nzo_id") or name)[:200],
                         "text": f"{label}: {name} health {h / 10:.1f}% is under its critical "
@@ -1581,7 +1581,7 @@ def usenet_dead_posts(snap, label, prev, now_ts=None):
                                                                                                     "false"):
         out.append({"kind": "setting", "key": "fail_hopeless_jobs",
                     "text": f"{label}'s \"Abort jobs that cannot be completed\" is off (Config > "
-                    "Switches): a dead post keeps downloading until the end before it fails, and the arr waits for it"})
+                    "Switches): a dead post keeps downloading until the end before it fails, and Radarr/Sonarr waits for it"})
     return out, keep
 
 

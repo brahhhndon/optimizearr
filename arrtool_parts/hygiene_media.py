@@ -922,7 +922,7 @@ def ms_conf_errors(c):
         pm = b.get("path_map")
         if pm is not None and not (isinstance(pm, dict) and all(
                 isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
-            errs.append(f"{kind}.path_map maps {MS_LABEL[kind]}'s paths to the arrs' paths, e.g. "
+            errs.append(f"{kind}.path_map maps {MS_LABEL[kind]}'s paths to Radarr and Sonarr's paths, e.g. "
                         '{"/media": "/data/media"}')
         sc = b.get("sections")
         if sc is not None and not (
@@ -1689,8 +1689,8 @@ def cmd_media_check(model, args):
             print(f"  {n:30} {v['files']} file(s), {v['missing']} not in {mc.label}"
                   + ("" if v["in_plex_roots"] else f" (no {mc.label} library covers its root folders: check "
                                                     f"{kind}.path_map)"))
-        for k, what in (("missing", f"in an arr, not in {mc.label}"),
-                        ("stale", f"in {mc.label}, no longer in any arr (old path?)"),
+        for k, what in (("missing", f"in an app, not in {mc.label}"),
+                        ("stale", f"in {mc.label}, no longer in any app (old path?)"),
                         ("duplicates", "movie with several versions"), ("unmatched", f"unmatched in {mc.label}"),
                         ("watched_lost", "watched before, unwatched now")):
             if rep[k]:

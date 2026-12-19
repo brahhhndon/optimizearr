@@ -594,7 +594,7 @@ def blocklist_release_check(cli, app, item, f):
             if not eps:
                 return no("no episode of this series lists the file")
     except Exception as e:                       # noqa: BLE001  a read that fails: nothing is offered
-        return no(f"the arr's history couldn't be read ({redact(str(e))[:80]})")
+        return no(f"Radarr/Sonarr's history couldn't be read ({redact(str(e))[:80]})")
     hist = hist.get("records") if isinstance(hist, dict) else hist
     hist = [r for r in hist or [] if isinstance(r, dict)]
 
@@ -621,30 +621,30 @@ def blocklist_release_check(cli, app, item, f):
                     match.append(r)
     ids = {str(r.get("downloadId") or "").lower() for r in match}
     if not match:
-        return no("the import of this file isn't in the arr's history (imported by hand, or the history was cleared)")
+        return no("the import of this file isn't in Radarr/Sonarr's history (imported by hand, or the history was cleared)")
     if len(ids) != 1 or "" in ids:
-        return no("the arr's history doesn't say which download this file came from" if "" in ids else
-                  "the arr's history has more than one download for this file")
+        return no("Radarr/Sonarr's history doesn't say which download this file came from" if "" in ids else
+                  "Radarr/Sonarr's history has more than one download for this file")
     did = ids.pop()
     if did.startswith(("sabnzbd_", "nzbget")):
-        return no("it came from a Usenet download: those are never blocklisted (the arr's Remove Failed would "
+        return no("it came from a Usenet download: those are never blocklisted (Radarr/Sonarr's Remove Failed would "
                   "delete it)")
     grabs = sorted([r for r in hist if _hist_event(r, "grabbed", 1) and str(r.get("downloadId") or "").lower() == did
                     and (r.get("movieId") == item if app == "radarr" else r.get("seriesId") in (item, None))],
                    key=lambda r: str(r.get("date") or ""), reverse=True)
     if not grabs:
-        return no("the grab of this file's release isn't in the arr's history")
+        return no("the grab of this file's release isn't in Radarr/Sonarr's history")
     g = grabs[0]
     if not _plain_int(g.get("id")):
-        return no("the grab in the arr's history has no id")
+        return no("the grab in Radarr/Sonarr's history has no id")
     proto = str((g.get("data") or {}).get("protocol") or "").strip().lower()
     if proto in ("1", "usenet"):
-        return no("it came from a Usenet download: those are never blocklisted (the arr's Remove Failed would "
+        return no("it came from a Usenet download: those are never blocklisted (Radarr/Sonarr's Remove Failed would "
                   "delete it)")
     if proto not in ("2", "torrent"):
-        return no("the arr's history doesn't say the release was a torrent")
+        return no("Radarr/Sonarr's history doesn't say the release was a torrent")
     if any(_hist_event(r, "downloadFailed", 4) and str(r.get("downloadId") or "").lower() == did for r in hist):
-        return no("that release is marked failed already (it is in the arr's Blocklist)")
+        return no("that release is marked failed already (it is in Radarr/Sonarr's Blocklist)")
     return {"ok": True, "why": "", "history_id": g["id"], "release": str(g.get("sourceTitle") or "")[:300],
             "indexer": str((g.get("data") or {}).get("indexer") or "")[:80]}
 
@@ -1131,7 +1131,7 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
     if preview:
         note = "Only this setting changes; everything else stays as the app has it."
         if do == "cutoff-score":
-            note += (f" {before} is above the {value} the profile's formats can reach together, so the arr never "
+            note += (f" {before} is above the {value} the profile's formats can reach together, so Radarr/Sonarr never "
                      "stops upgrading." if undo_v is None else "")
             if (model.inst(inst) or {}).get("mode") == "protect":
                 note += (" This library is Read only: like the other Apps fix buttons, this one setting may still be "
@@ -1770,7 +1770,7 @@ def kf_files(model, sw, libs, sst, t):
             row.update(state="left", why="put back by someone else since this switch set it: left alone")
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
             row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
-                                          if r.get("original") else "the arr doesn't say its original language"))
+                                          if r.get("original") else "Radarr/Sonarr doesn't say its original language"))
         rows.append(row)
     return rows
 

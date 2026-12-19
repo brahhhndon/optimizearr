@@ -310,7 +310,7 @@ def profile_conf_errors(inst, cfg):
                 elif not ((isinstance(lg, str) and lg.lower() in QP_LANGUAGES) or
                           (isinstance(lg, dict) and _is_int(lg.get("id"), -2) and isinstance(lg.get("name"), str))):
                     errs.append(f'{where}: language is "Any", "Original" or {{"id": N, "name": "..."}} (the id '
-                                "from the arr's /api/v3/language)")
+                                "from Radarr/Sonarr's /api/v3/language)")
             tops = None
             if "qualities" in sp:
                 q = sp["qualities"]
@@ -505,7 +505,7 @@ def layout_items(profile, entries):
     gnames = {e["name"] for e in entries if isinstance(e, dict)}
     unknown = [n for n in listed_q if n not in leaves]
     if unknown:
-        die(f"profile '{pname}': quality {unknown} is not in this profile (names as the arr shows them, e.g. "
+        die(f"profile '{pname}': quality {unknown} is not in this profile (names as Radarr/Sonarr shows them, e.g. "
             f"{sorted(str(n) for n in leaves if n)[:8]})")
     groups = {it.get("name"): it for it in profile.get("items") or [] if it.get("items")}
     clash = sorted(n for n in gnames if n in leaves)
@@ -810,7 +810,7 @@ def quality_sizes_conf_errors(inst, cfg):
             continue
         where = f"instance {inst} quality_sizes '{q}'"
         if not str(q).strip() or len(str(q)) > 60 or any(ord(c) < 32 for c in str(q)):
-            errs.append(f"{where}: name a quality as the arr does (WEBDL-1080p, Bluray-2160p ...)")
+            errs.append(f"{where}: name a quality as Radarr/Sonarr does (WEBDL-1080p, Bluray-2160p ...)")
             continue
         if not isinstance(sp, dict) or not [k for k in sp if not str(k).startswith("_")]:
             errs.append(f"{where}: needs at least one of min, preferred, max")
@@ -1345,9 +1345,9 @@ def rollout_held_changes(model, name, live, R=None):
     if rec and rec == fingerprint(live):
         return None
     if not rec and R is not None and marker_update_pending(R, live.get("cfs")):
-        return (f"{name}: {UPDATE_WORDS} ('{FILE_MARKER_CF}'), and the arr doesn't have them yet: plan and Apply them "
+        return (f"{name}: {UPDATE_WORDS} ('{FILE_MARKER_CF}'), and Radarr/Sonarr doesn't have them yet: plan and Apply them "
                 "(plan checks the marker first), then verify again")
-    return (f"{name}: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles or "
+    return (f"{name}: between the rollout's rounds verify sees only round 1, and Radarr/Sonarr's formats, profiles or "
             "settings are not what the last Apply left" + ("" if rec else " (no record of round 1's Apply)")
             + ": plan and Apply round 2 (its plan shows every change), then verify again")
 
@@ -1476,7 +1476,7 @@ def file_marker_checks(model, name, cli, app, live, R, parts="abcdef"):
             hit = sorted({cf.get("name") for cf in res.get("customFormats") or [] if isinstance(cf, dict)}
                          & set(FILE_MARKER_FILE_ONLY))
             if not info:
-                out["checks"].append((f"test release '{t}': the arr's parser did not read it, so the marker "
+                out["checks"].append((f"test release '{t}': Radarr/Sonarr's parser did not read it, so the marker "
                                       "can't be proven", False))
             else:
                 out["checks"].append((f"test release '{t}' lists " + (", ".join(repr(x) for x in hit) if hit else
@@ -1754,8 +1754,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
             ops["notes"].append(f"'{q.get('name')}' has Upgrades Allowed off: its new scores never upgrade a file "
-                                "(the arr and the upgrade search skip it). The pack leaves it as it is: turn it on in "
-                                "the arr, or set quality_profiles.<name>.upgrade_allowed: true")
+                                "(Radarr/Sonarr and the upgrade search skip it). The pack leaves it as it is: turn it on in "
+                                "Radarr/Sonarr, or set quality_profiles.<name>.upgrade_allowed: true")
         have = {fi["name"] for fi in q["formatItems"]}
         new_scores = {n: s for n, s in sc.items() if n not in have and s and n in R["cfs"]}
         if ch or new_scores:
@@ -1831,7 +1831,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 # profile_size_floor: a max under the floor skips that quality; a preferred under it is raised too.
                 if isinstance(qd.get("maxSize"), (int, float)) and qd["maxSize"] < new:
                     ops["notes"].append(f"{qd['quality']['name']}: max size {qd['maxSize']} is under the floor {new}; "
-                                        "its floor is not raised (raise the max in the arr first)")
+                                        "its floor is not raised (raise the max in Radarr/Sonarr first)")
                     continue
                 row = {"id": qd["id"], "quality": qd["quality"]["name"], "old": qd.get("minSize"), "new": new}
                 if isinstance(qd.get("preferredSize"), (int, float)) and qd["preferredSize"] < new:
@@ -2072,7 +2072,7 @@ def read_live(cli, app, with_items=True):
               "releaseprofiles": list}
     bad = sorted(k for k, t in shapes.items() if k in live and not isinstance(live[k], t))
     if bad:
-        die(f"{getattr(cli, 'name', app)}: the arr's reply for {', '.join(bad)} is not the JSON it should be (empty, "
+        die(f"{getattr(cli, 'name', app)}: Radarr/Sonarr's reply for {', '.join(bad)} is not the JSON it should be (empty, "
             "or a proxy or login page?): nothing was planned")
     return live
 

@@ -120,7 +120,7 @@ def connect_error_words(err):
     if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
         # conn_words' instruction (Test says the same), with the code the arr really sent
         code = re.search(r"\b(40[13])\b", t)
-        return (f"the arr refused the key (HTTP {code.group(1) if code else 401}): copy it again from the arr "
+        return (f"Radarr/Sonarr refused the key (HTTP {code.group(1) if code else 401}): copy it again from Radarr/Sonarr "
                 f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
     if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
         m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
@@ -301,7 +301,7 @@ def unreachable_hint(model, n):
         if os.path.exists("/.dockerenv") else ""
     if err == APPDATA_GONE_WORDS:
         return f"{n}: configured but {APPDATA_GONE_WORDS}"
-    if why.startswith(("the arr refused", "answers as", "answered, but", "something else answers")):
+    if why.startswith(("Radarr/Sonarr refused", "answers as", "answered, but", "something else answers")):
         return f"{n}: configured but not read" + (f" at {url}" if url else "") + f": {why}"
     return (f"{n}: configured but not reachable" + (f" at {url}" if url else "") + (f" ({why})" if why else "") +
             f". Check the url and that the app is running, from this machine{where}")
@@ -1160,7 +1160,7 @@ def cmd_verify(model, args):
         if not it:
             what = "movie" if app == "radarr" else "series"
             inconclusive.append(
-                f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks the arr's "
+                f"{n}: no plain library title to test with ({len(lib)} {what} in the library). verify asks Radarr/Sonarr's "
                 f"own parser about release names built from one {what} you have, so it can't run on "
                 + ("an empty library" if not lib else "titles that aren't plain letters and spaces")
                 + f": add one {what} with a plain English title (e.g. from Add New, unmonitored is fine) and run "

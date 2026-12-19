@@ -132,7 +132,7 @@ def sweep_snooze_series(model, n, app, item, days, label, jpath):
     if days is not None and days not in SNOOZE_DAYS:
         die(f"--days: one of {', '.join(SNOOZE_DAYS)}")
     if not _plain_int(item):
-        die("--item: the arr's id for the series")
+        die("--item: Radarr/Sonarr's id for the series")
     key = f"{n}:{item}:{SERIES_SKIP_SEASON}"
     handle = take_sweep_lock(state_path(model, "sweep.lock"), lambda held: (
         "the upgrade search is running now (it holds its lock and would overwrite the change): try again when it has "
@@ -538,7 +538,7 @@ def cross_seed_checks(bits, roots):
         inside = [r for r in roots if str(d).rstrip("/").startswith(str(r).rstrip("/") + "/") or
                   str(d).rstrip("/") == str(r).rstrip("/")]
         if inside:
-            out.append(("warn", f"linkDir {d} is inside the arr root folder {inside[0]}: the arr would see cross-seed's "
+            out.append(("warn", f"linkDir {d} is inside Radarr/Sonarr root folder {inside[0]}: Radarr/Sonarr would see cross-seed's "
                                 "linked files as library files. Move it next to the downloads instead"))
         elif lt == "hardlink" and roots and _top_folder(d) not in {_top_folder(r) for r in roots}:
             out.append(("note", f"linkDir {d} shares no top folder with the root folders ({', '.join(sorted({_top_folder(r) for r in roots}))}): "

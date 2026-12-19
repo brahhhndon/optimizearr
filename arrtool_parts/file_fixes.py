@@ -255,7 +255,7 @@ def cmd_rename_plan(model, args):
                 print(f"  {k}:\n     now  {a}\n     new  {b2}")
         for k, (a, b2) in fold.items():
             print(f"  FOLDER {k}:\n     now  {a}\n     new  {b2}\n     (new titles only: renaming files never moves an "
-                  "existing title's folder, and this tool doesn't move folders; the arr's own editor does that)")
+                  "existing title's folder, and this tool doesn't move folders; Radarr/Sonarr's own editor does that)")
         if not diff:
             print("  naming already carries codec + group")
         if model.protected(n) or model.inst(n)["mode"] == "addon":
@@ -1105,7 +1105,7 @@ def cmd_relabel_files(model, args):
                                               if gone else "")
                        + (f"; {missing} no longer exist" if missing else ""))
         if stopped:
-            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
     jname = os.path.basename(journal.path) if journal else None
     if args.page:
         print(json.dumps({"ok": stopped is None, "rows": rows[:RELABEL_LIST], "more": more + max(0, len(rows) - RELABEL_LIST),
@@ -1291,7 +1291,7 @@ def quality_editor_refusal(app, method, path, body):
     qq = q["quality"]
     if not (isinstance(qq, dict) and isinstance(qq.get("id"), int) and not isinstance(qq.get("id"), bool)
             and isinstance(qq.get("name"), str) and qq["name"].strip() and set(qq) <= set(QUALITY_KEYS)):
-        return "quality.quality must be the arr's own quality ({id, name, source, resolution, modifier})"
+        return "quality.quality must be Radarr/Sonarr's own quality ({id, name, source, resolution, modifier})"
     rv = q.get("revision")
     if rv is not None and not (isinstance(rv, dict) and set(rv) <= QUALITY_REVISION_KEYS):
         return "quality.revision must be {version, real, isRepack}"
@@ -1518,7 +1518,7 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
     for r in rows:
         q = quals.get(r["to"])
         if not q:
-            log(f"  {n}: {r['name'][:70]}: the arr has no quality named {r['to']}; left alone")
+            log(f"  {n}: {r['name'][:70]}: Radarr/Sonarr has no quality named {r['to']}; left alone")
             continue
         try:
             f = cli.get(f"{ep}/{r['file']}") or {}
@@ -1539,7 +1539,7 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
             journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"],
                             title=str(r.get("title") or "").strip("?")[:200])
         except RuntimeError as e:
-            log(f"  {n}: {r['name'][:70]}: the arr refused the quality change ({str(e)[:100]}); stopped here")
+            log(f"  {n}: {r['name'][:70]}: Radarr/Sonarr refused the quality change ({str(e)[:100]}); stopped here")
             break
         item = f.get("movieId") if app == "radarr" else f.get("seriesId")
         todo[item if item is not None else r["item"]].add(f["id"])
@@ -1614,7 +1614,7 @@ def repair_quality_page(model, args):
             f = _reslabel_read(cli, app, fid)
             if f is None:
                 refused.append({"library": n, "file": fid, "title": "?", "name": "",
-                                "why": "no longer in the arr (deleted or replaced since the audit)"})
+                                "why": "no longer in Radarr/Sonarr (deleted or replaced since the audit)"})
                 continue
             title, item = _reslabel_title(cli, app, f, titles)
             row = remux_row(model, n, app, title, item, f, groups)
@@ -1807,7 +1807,7 @@ def reslabel_target(f, quals):
         return None, f"not labeled 2160p (it is {q.get('name') or '?'})"
     v = reslabel_video(f)
     if not v:
-        return None, "the arr has no measured resolution for it (no media info yet): left as it is"
+        return None, "Radarr/Sonarr has no measured resolution for it (no media info yet): left as it is"
     res = measured_res(f.get("mediaInfo"))
     if res >= 2160:
         return None, f"the video is {v}, a 4K frame: its 2160p label is right"
@@ -1817,9 +1817,9 @@ def reslabel_target(f, quals):
     hits = [x for x in quals if isinstance(x, dict) and x.get("source") == src and x.get("resolution") == res
             and str(x.get("modifier") or "none") == mod and isinstance(x.get("id"), int)]
     if not hits:
-        return None, f"the arr has no {q.get('name') or '?'} quality at {res}p (same source): left as it is"
+        return None, f"Radarr/Sonarr has no {q.get('name') or '?'} quality at {res}p (same source): left as it is"
     if len(hits) > 1:
-        return None, (f"the arr has more than one quality for that source at {res}p "
+        return None, (f"Radarr/Sonarr has more than one quality for that source at {res}p "
                       f"({', '.join(str(x.get('name')) for x in hits[:3])}): left as it is")
     return {k: v_ for k, v_ in hits[0].items() if k in QUALITY_KEYS}, ""
 
@@ -1974,7 +1974,7 @@ def cmd_fix_resolution_label(model, args):
         summary.append(f"{done} set" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay set")
+            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay set")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the 4K HDR check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -2270,7 +2270,7 @@ def replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, e
             return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
                                            + " monitored (its season is), so the upgrade search never looks for it")
     if not prof:
-        return "no-profile", "its quality profile wasn't found in the arr"
+        return "no-profile", "its quality profile wasn't found in Radarr/Sonarr"
     if prof.get("upgradeAllowed") is False:
         return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
                         "replaces it")
@@ -2457,7 +2457,7 @@ def cmd_relabel_replace(model, args):
         summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -2713,7 +2713,7 @@ def realow_why_not(model, app, f, it, prof, pscore, fmt_id, eps=None):
             return "episode-unmonitored", (("its episode isn't" if len(mine) == 1 else "none of its episodes is")
                                            + " monitored (its season is), so the upgrade search never looks for it")
     if not prof:
-        return "no-profile", "its quality profile wasn't found in the arr"
+        return "no-profile", "its quality profile wasn't found in Radarr/Sonarr"
     if prof.get("upgradeAllowed") is False:
         return "keep", (f"its profile '{prof.get('name')}' has upgrades turned off (a Keep title), so no search "
                         "replaces it")
@@ -2890,7 +2890,7 @@ def cmd_relabel_real(model, args):
         summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: the arr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -3077,7 +3077,7 @@ def cmd_undo_labels(model, args):
     unknown = [r for r in rows if r.get("phase") == "unknown" and (not args.only or r.get("instance") in args.only)]
     for r in unknown:
         print(f"  unknown outcome: {r.get('instance')} {r.get('method')} {r.get('path')} got no answer "
-              f"({r.get('error')}); it may or may not have been applied: re-read it in the arr")
+              f"({r.get('error')}); it may or may not have been applied: re-read it in Radarr/Sonarr")
     # a journal with phases (attempt, then ok / error / unknown) is undone from its "ok" and "unknown" rows only: an
     # "attempt" row is followed by its outcome, and an "error" was never applied. An older journal (one row per
     # write, no phase) is undone row by row as before. Either way only what is still as the run left it changes back.

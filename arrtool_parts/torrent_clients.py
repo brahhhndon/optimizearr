@@ -1287,7 +1287,7 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
             old = self._labels_now(h)                     # read again right before the send: never drop a label
             if path == "torrents/addTags":
                 if not old:
-                    raise TorrentClientError("it has no label: the first label reads as its category (the arrs add "
+                    raise TorrentClientError("it has no label: the first label reads as its category (Radarr and Sonarr add "
                                              "theirs as one), so a tag would read as its category")
                 if tag in old:
                     raise TorrentClientError(f"already labeled {tag}")
@@ -1932,7 +1932,7 @@ def torrent_hygiene(snap, tracked, history_has, max_lookups=TORRENT_HYGIENE_LOOK
     no link outside the torrent folders and no arr queue or history entry, "not_checked": n, "note"}"""
     out = {"untracked": [], "orphans": [], "not_checked": 0, "note": ""}
     if tracked is None:
-        out["note"] = "an arr's queue could not be read: untracked and orphaned torrents not checked"
+        out["note"] = "an app's queue could not be read: untracked and orphaned torrents not checked"
         return out
     st = _xseed_state(snap)
     cats = {d["category"] for d in (snap.get("arr_clients") or {}).values() if d.get("category")}
@@ -1956,7 +1956,7 @@ def torrent_hygiene(snap, tracked, history_has, max_lookups=TORRENT_HYGIENE_LOOK
         if in_cat:
             out["untracked"].append(row)
         if linked is False:
-            out["orphans"].append(dict(row, why="no link outside the torrent folders and no arr queue or history "
+            out["orphans"].append(dict(row, why="no link outside the torrent folders and no app queue or history "
                                                 "entry"))
     return out
 
@@ -2448,15 +2448,15 @@ def qbit_lint(prefs, cats, snap, arr_dcs):
     for c, ns in sorted(arr_cat.items()):
         if c not in cats:
             F.append(finding("danger", "qbit-category", f"category '{c}' ({', '.join(ns)}) does not exist in qBittorrent",
-                             "Add it: qBittorrent → Categories (the arr creates it on its first grab)"))
+                             "Add it: qBittorrent → Categories (Radarr/Sonarr creates it on its first grab)"))
         if len(ns) > 1:
-            F.append(finding("warn", "qbit-category", f"category '{c}' is shared by {', '.join(ns)}: each arr then "
-                             "sees the other's downloads", "Give each arr its own category"))
+            F.append(finding("warn", "qbit-category", f"category '{c}' is shared by {', '.join(ns)}: each app then "
+                             "sees the other's downloads", "Give each app its own category"))
     for c, v in sorted(cats.items()):
         act = str(v.get("share_limit_action") or "")
         if c in arr_cat and act in ("RemoveWithContent", "3"):
             F.append(finding("danger", "qbit-share-limit", f"category '{c}' removes torrents with their files at its "
-                             "share limit: an arr that hasn't imported yet loses the download",
+                             "share limit: an app that hasn't imported yet loses the download",
                              "Set Stop or Remove (not with content): qBittorrent → category → share limit action"))
     if prefs:
         if prefs.get("max_ratio_enabled") and prefs.get("max_ratio_act") in (3, "3"):
@@ -2490,7 +2490,7 @@ def torrent_client_lint(kind, st):
         return F
     if kind == "transmission":
         if st.get("start-added-torrents") is False:
-            F.append(finding("warn", "client-paused-add", "Transmission adds torrents paused: what an arr grabs "
+            F.append(finding("warn", "client-paused-add", "Transmission adds torrents paused: what an app grabs "
                              "doesn't download until you start it", "Tick Start added torrents: Transmission → Preferences → "
                              "Torrents"))
         if st.get("rename-partial-files") is False and not st.get("incomplete-dir-enabled"):
@@ -2505,18 +2505,18 @@ def torrent_client_lint(kind, st):
                              "it or use per-torrent limits"))
     elif kind == "deluge":
         if st.get("add_paused") is True:
-            F.append(finding("warn", "client-paused-add", "Deluge adds torrents paused: what an arr grabs doesn't "
+            F.append(finding("warn", "client-paused-add", "Deluge adds torrents paused: what an app grabs doesn't "
                              "download until you resume it", "Untick Add torrents in Paused state: Deluge → Preferences → "
                              "Downloads"))
         if st.get("stop_seed_at_ratio") and st.get("remove_seed_at_ratio"):
             F.append(finding("warn", "client-share-limit", f"Deluge removes torrents once they reach ratio "
-                             f"{st.get('stop_seed_ratio')}: one the arr hasn't imported yet drops out of its queue "
-                             "(its files stay on disk)", "Untick Remove torrent when share ratio is reached (the arr "
+                             f"{st.get('stop_seed_ratio')}: one Radarr/Sonarr hasn't imported yet drops out of its queue "
+                             "(its files stay on disk)", "Untick Remove torrent when share ratio is reached (Radarr/Sonarr "
                              "removes it after import): Preferences → Queue"))
         if st.get("move_completed") is True:
             F.append(finding("info", "client-move-completed", "Deluge moves finished downloads to another folder: "
-                             "the arrs import from the new place only if their remote path mapping covers it",
-                             "Check Settings → Download Clients → Remote Path Mappings in each arr"))
+                             "Radarr and Sonarr import from the new place only if their remote path mapping covers it",
+                             "Check Settings → Download Clients → Remote Path Mappings in each app"))
     return F
 
 

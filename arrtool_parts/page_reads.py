@@ -60,7 +60,7 @@ def cmd_search_report(model, args):
         print(f"  GIVE UP? {r['key']} [{r['lane']}] {r['streak']} empty searches"
               + (f"; rejected for: {r['near'][0][0][:70]}" if r["near"] else ""))
     if out["give_up"]:
-        print("  for each: move it to a · Keep variant, add a sweep skip, or unmonitor it in the arr")
+        print("  for each: move it to a · Keep variant, add a sweep skip, or unmonitor it in Radarr/Sonarr")
     for r, c in out["near_miss_reasons"][:8]:
         print(f"  near misses x{c}: {r[:100]}")
     if budget:
@@ -149,7 +149,7 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
     if not it.get("monitored"):
         return rows
     if "tags" in ctx:
-        why = ("sweep.include_tags / exclude_tags are set and the arr's tags couldn't be read" if ctx["tags"] is None
+        why = ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read" if ctx["tags"] is None
                else tag_skip(it.get("tags"), ctx["tags"]))
         if why:
             if why not in notes:                     # item_targets may have said it already
@@ -304,7 +304,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         out.append(res)
         if model.protected(n) and n in sweep_protected(model, sw):
             res["verdict"] = ("a protected library in sweep.protected_libraries: the sweep searches only its Missing "
-                              "and Cutoff Unmet lists, with the arr's own search and the arr's own scores (this tool's "
+                              "and Cutoff Unmet lists, with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
             continue
         if model.protected(n):
@@ -411,7 +411,7 @@ def _why_verdict(res):
             return "not a sweep target: " + res["notes"][0]
         return "not a sweep target: nothing to upgrade or fetch under the current rules"
     if any(t.get("queued") for t in ts):
-        return "downloading now (in the arr's queue)"
+        return "downloading now (in Radarr/Sonarr's queue)"
     free = [t for t in ts if not t["skip"]]
     if not free:
         return "waiting: " + ts[0]["skip"]
@@ -477,7 +477,7 @@ def cmd_why_not(model, args):
                 print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
             nm = x.get("near_miss")
             if nm:
-                print(f"            near misses ({str(nm['at'])[:10]}): releases the arr rejected")
+                print(f"            near misses ({str(nm['at'])[:10]}): releases Radarr/Sonarr rejected")
                 for rel in nm["top"]:
                     print(f"              {rel.get('score')!s:>6} {str(rel.get('title'))[:80]}")
                     for rj in rel.get("rejections") or []:
@@ -645,7 +645,7 @@ def cmd_title_info(model, args):
     if not model.inst(n):
         die(f"{n}: not a library in the config")
     if not _plain_int(args.item) or args.item <= 0:
-        die("--item: the arr's id for the title")
+        die("--item: Radarr/Sonarr's id for the title")
     found = connect(model, only=[n])
     if n not in found:
         die(f"{n}: not reachable")
@@ -1159,7 +1159,7 @@ def cmd_backup_check(model, args):
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "note": None}
     if con.get("method") != "local":
         out["note"] = ("needs the appdata folder mounted (connection method local): the backups are read from each "
-                       "arr's Backups folder there")
+                       "app's Backups folder there")
         write_json_atomic(state_path(model, BACKUP_CHECK_REPORT), out, indent=1)
         print("BACKUP CHECK: not run (" + out["note"] + ")")
         return 0

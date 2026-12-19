@@ -222,15 +222,15 @@ def wrong_client_reason(snap, t, instance, dc_name):
            and str(d.get("name") or "") == str(dc_name or "")]
     lb = snap_label(snap, tid(t))
     if len(dcs) != 1:
-        return (f"several qBittorrents, and the arr's download client {str(dc_name or '?')[:60]!r} isn't one this "
+        return (f"several qBittorrents, and Radarr/Sonarr's download client {str(dc_name or '?')[:60]!r} isn't one this "
                 f"tool can match, so which one holds it can't be told (the torrent is in {lb})")
     sv = dcs[0].get("server")
     if not sv:
-        return (f"several qBittorrents, and the arr's download client {str(dc_name)[:60]!r} "
+        return (f"several qBittorrents, and Radarr/Sonarr's download client {str(dc_name)[:60]!r} "
                 f"({dcs[0].get('host')}:{dcs[0].get('port')}) matches no qbit server's address (host and port), so "
                 f"which one holds it can't be told (the torrent is in {lb})")
     if sv != tid(t):
-        return (f"the arr's download client {str(dc_name)[:60]!r} is {snap_label(snap, sv)}, but this torrent is in "
+        return (f"Radarr/Sonarr's download client {str(dc_name)[:60]!r} is {snap_label(snap, sv)}, but this torrent is in "
                 f"{lb}: another server's torrent with the same hash")
     return ""
 
@@ -252,7 +252,7 @@ def qbit_client(model, arr_dcs=None, server=None):
     if not url:
         d = next((v for v in (arr_dcs or {}).values() if v.get("host") and v.get("kind", "qbit") == "qbit"), None)
         if not d:
-            return None, "qbit.url is not set and no arr has a qBittorrent download client"
+            return None, "qbit.url is not set and no app has a qBittorrent download client"
         url = f"{'https' if d['ssl'] else 'http'}://{url_host(d['host'])}:{d['port']}" + \
             (f"/{d['urlBase']}" if d["urlBase"] else "")
     env = lambda k: os.environ.get(qc.get(k) or "") or None   # noqa: E731
@@ -900,7 +900,7 @@ def qbit_library_guard(model, clients, snap, full=True):
             g["refs"].add(os.path.normpath(lp))
             g["refs"].add(os.path.realpath(lp))
     if not arr_roots:
-        g["why"] = "no arr root folder was read, so the library folders can't be told apart"
+        g["why"] = "no app root folder was read, so the library folders can't be told apart"
         return g
     g["arr_roots"] = sorted(arr_roots | {os.path.realpath(r) for r in arr_roots})
     dl = [os.path.normpath(x) for x in (conf.get("torrent_roots") or []) + list(snap.get("torrent_roots") or [])
@@ -957,7 +957,7 @@ def qbit_library_refusal(lp, lib, deleting=True):
         return "its files are in a Usenet folder"
     for a in lib.get("arr_roots") or []:
         if _path_under(np_, a) or _path_under(a, np_) or _path_under(real, a) or _path_under(a, real):
-            return "it is in (or holds) an arr's root folder: library files are never deleted with a torrent"
+            return "it is in (or holds) an app's root folder: library files are never deleted with a torrent"
     if deleting:
         if _payload_has_link(np_):
             return "a symlink is on its path or in it, so library files can't be ruled out"
@@ -966,15 +966,15 @@ def qbit_library_refusal(lp, lib, deleting=True):
             return "it is not inside a known torrent download folder (qBittorrent's save paths, torrent_roots)"
     refs = lib.get("refs")
     if refs is None:
-        return "" if not lib.get("full") else "the arrs' files weren't read"
+        return "" if not lib.get("full") else "Radarr and Sonarr's files weren't read"
     if np_ in refs or real in refs:
-        return "an arr lists it as a library file"
+        return "an app lists it as a library file"
     files = _payload_files(np_)
     if files is None:
         return "its files could not all be read"
     for p, _ in files:
         if p in refs or os.path.realpath(p) in refs:
-            return "an arr lists one of its files as a library file"
+            return "an app lists one of its files as a library file"
     return ""
 
 
@@ -1158,7 +1158,7 @@ def qbit_unlimit_undo_refusal(t, before, prefs, remove_completed, now_ts=None):
     torrent at its seed goal: QBittorrent.cs), or "". Refused unless every arr is known to have Remove Completed off,
     and while the old limits would put it at its goal now (unknown counts as at its goal)."""
     if remove_completed is not False:
-        return ("an arr has Remove Completed on (or it can't be read): with its old limits back, an arr could remove "
+        return ("an app has Remove Completed on (or it can't be read): with its old limits back, an app could remove "
                 "it with its files once it stops at its goal; set them in qBittorrent by hand if you want them")
     would = dict(t, ratio_limit=(before or {}).get("ratio_limit", -2),
                  seeding_time_limit=(before or {}).get("seeding_time_limit", -2))
@@ -1200,9 +1200,9 @@ def qbit_check(do, t, snap, ctx):
     glob = (ctx.get("globs") or {}).get(tid(t), ctx.get("glob") if tid(t) == "qbit" else None)
     if do.startswith("qbit-remove") or do == "qbit-tag-obsolete":
         if ctx.get("tracked") is None:
-            return False, "an arr's queue could not be read, so it may still be waiting to import", {}
+            return False, "an app's queue could not be read, so it may still be waiting to import", {}
         if h in ctx["tracked"]:
-            return False, "an arr still has it in its queue (not imported yet)", {}
+            return False, "an app still has it in its queue (not imported yet)", {}
     if do.startswith("qbit-remove") and kind == "rtorrent" and ctx.get("kinds") is not None:
         # the erase's own check, read now for the confirm page (RTorrentWriter.native reads it again before the send)
         why = rt_erase_refusal(cl, h) if cl is not None else "rTorrent can't be read"
@@ -1244,7 +1244,7 @@ def qbit_check(do, t, snap, ctx):
             return False, "no wanted file matches qbit_writes.skip_patterns", {}
         return True, "", {"files": ids}
     if do in ("qbit-tag-tracker", "qbit-tag-obsolete") and kind == "transmission" and not _qb_tags(t):
-        return False, ("it has no label: its first label reads as its category (the arrs add theirs as one), so a "
+        return False, ("it has no label: its first label reads as its category (Radarr and Sonarr add theirs as one), so a "
                        "tag would read as its category"), {}
     if do == "qbit-tag-tracker":
         host = _tracker_host(t.get("tracker"))
@@ -2464,8 +2464,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     go = [h for h in go if h not in set(risky)]
                     seed_note = (f"  {plural_n(len(seed_kept), 'torrent')} left seeding: "
                                  f"{'past its seed goal' if len(seed_kept) == 1 else 'past their seed goals'} (or "
-                                 "unreadable), and " + ("an arr has Remove Completed on" if rc_on else
-                                                         "Remove Completed can't be read on every arr") +
+                                 "unreadable), and " + ("an app has Remove Completed on" if rc_on else
+                                                         "Remove Completed can't be read on every app") +
                                  ", so a stopped one could be removed with its files")
             over = max(0, len(go) - conf["max_per_run"])
             go = go[:conf["max_per_run"]]
@@ -3219,9 +3219,9 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
         elif (t.get("progress") or 0) < 1:
             row["why"] = "not finished"
         elif tracked is None:
-            row["why"] = "an arr's queue could not be read, so it may still be waiting to import"
+            row["why"] = "an app's queue could not be read, so it may still be waiting to import"
         elif h in tracked:
-            row["why"] = "an arr still has it in its queue (not imported yet): moving it would lose it"
+            row["why"] = "an app still has it in its queue (not imported yet): moving it would lose it"
         elif have is None:
             row["why"] = f"{DL_CLIENT_LABELS[kind]}'s {'categories' if kind == 'qbit' else 'labels'} can't be read"
         elif r["to"] not in have:
@@ -3360,7 +3360,7 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
     ctx = {"glob": globs.get("qbit"), "globs": globs, "tracked": tracked, "conf": conf, "qb": qb, "lib": lib,
            "seed_fb": seed_fallback(clients), "quarantine": qbit_quarantine_mode(model) if model is not None else False}
     if tracked is None:
-        out["note"] = "an arr's queue could not be read: nothing listed for removal or the obsolete tag"
+        out["note"] = "an app's queue could not be read: nothing listed for removal or the obsolete tag"
     scan = qbit_unreg_scan(snap, qb, lookups)
     ctx.update(unreg_outage=qbit_unreg_outages(scan, conf.get("unregistered_outage_share", 0.3)),
                unreg_seen=qbit_unreg_seen(model, scan) if model is not None else {},

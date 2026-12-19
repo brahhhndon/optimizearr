@@ -507,7 +507,7 @@ def sweep_tag_sets(cli, sw):
         return None, set(), {}
     tags = cli.get("/tag")
     if not isinstance(tags, list):
-        raise RuntimeError("the arr's tags were not read")
+        raise RuntimeError("Radarr/Sonarr's tags were not read")
     by = {str(t.get("label") or "").lower(): t.get("id") for t in tags if isinstance(t, dict)}
     return (({by[x] for x in inc if x in by} if inc else None), {by[x] for x in exc if x in by},
             {L: {by[x] for x in v if x in by} for L, v in lx.items()})
@@ -598,7 +598,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         return rows, unsafe
     if "tags" in ctx:
         if ctx["tags"] is None:
-            note("sweep.include_tags / exclude_tags are set and the arr's tags couldn't be read")
+            note("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read")
             return rows, unsafe
         why = tag_skip(it.get("tags"), ctx["tags"])
         if why:
@@ -790,7 +790,7 @@ def wanted_targets(model, clients, sw, lane):
         try:
             tsets = sweep_tag_sets(cli, sw)
         except Exception as e:
-            print(f"  {n}: {lane} list skipped: sweep.include_tags / exclude_tags are set and the arr's tags were "
+            print(f"  {n}: {lane} list skipped: sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags were "
                   f"not read ({str(e)[:80]})")
             continue
         inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true"
@@ -900,7 +900,7 @@ FIX_CANT = {
                 "same. Use Replace file…",
     "language_guard_off": "a search can't replace it: its profile scores the language guards 0, so a right-language "
                           "copy scores the same. Use Replace file…",
-    "badfile": "a search can't replace it: the arr counts this file as good as its profile wants (cutoff met, top "
+    "badfile": "a search can't replace it: Radarr/Sonarr counts this file as good as its profile wants (cutoff met, top "
                "score), so it won't grab another copy. Use Replace file…",
     "hdr_profile": "its profile doesn't reach 2160p, so a search won't bring a 4K HDR copy",
     "hdr_score": "its profile scores no HDR release higher than this file, so a search can't replace it",
@@ -1041,7 +1041,7 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
     try:
         tsets = sweep_tag_sets(cli, sw)
     except Exception:                          # noqa: BLE001  set but not read: every title stays out
-        print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and the arr's tags were not read")
+        print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags were not read")
         return rows, listed
     tier_names = set(Builder(model, n).build()["tier_cf"].values())
     best = {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}
@@ -1544,7 +1544,7 @@ def prowlarr_ids_used(pcli, clients):
     URL. -> (set of ids, "") or (None, why) when it can't be told, and then every Prowlarr indexer counts (fail
     closed): an arr's indexer list not read, a Prowlarr indexer whose id isn't in its URL, or none found at all."""
     if not clients:
-        return None, "no arr to match against"
+        return None, "no app to match against"
     port, used = _url_port(getattr(pcli, "base", ""))[1], set()
     for n, (cli, app, ver) in clients.items():
         try:
@@ -1565,7 +1565,7 @@ def prowlarr_ids_used(pcli, clients):
                 return None, f"{n}: Prowlarr indexer {str(ix.get('name'))[:60]} has no id in its URL"
             used.add(int(m.group(1)))
     if not used:
-        return None, "no arr indexer found that Prowlarr synced"
+        return None, "no app indexer found that Prowlarr synced"
     return used, ""
 
 
@@ -2342,7 +2342,7 @@ def _cmd_sweep(model, args):
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
     if hist_failed and (args.apply or getattr(args, "probe", None)):     # fail closed, as the other guards do
         die(f"could not read the grab history of {', '.join(sorted(hist_failed))}: the sweep can't tell what was "
-            "grabbed recently, so it searches nothing. Try again when the arr answers.")
+            "grabbed recently, so it searches nothing. Try again when Radarr/Sonarr answers.")
     fix_listed = []
     fo = file_only_skip_list(model, sw)
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
@@ -2412,7 +2412,7 @@ def _cmd_sweep(model, args):
         if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
             die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
     if prot_sweep & {r["instance"] for rs in plan.values() for r in rs}:
-        print(f"  protected libraries searched (missing and cutoff lanes only, the arr's own search): "
+        print(f"  protected libraries searched (missing and cutoff lanes only, Radarr/Sonarr's own search): "
               f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)

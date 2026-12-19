@@ -509,7 +509,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     note("Keep", True, "not in Keep")
     tagged = ls_keep_tagged(it, extra)
     if tagged:
-        return stop("keep tags", f"tagged {tagged} in the arr")
+        return stop("keep tags", f"tagged {tagged} in Radarr/Sonarr")
     note("keep tags", True, "no keep tag")
     p = plex.get(key)
     if not p:
@@ -1096,7 +1096,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             for k, e in sorted(entries.items()):
                 if e.get("status") != "in" or k in c["cands"]:
                     continue
-                why = c["why"].get(k) or "no longer in the arr"
+                why = c["why"].get(k) or "no longer in Radarr/Sonarr"
                 rk = next((x for x in (e.get("rk"), (c["plex"].get(k) or {}).get("rk")) if x and x in members), None)
                 if rk:
                     if apply:
@@ -1245,7 +1245,7 @@ def ls_free_target_pick(lib, c, entries, new):
     notes = c.setdefault("notes", [])
     fs = (c.get("extra") or {}).get("free_space")
     if not fs:
-        notes.append("free target: the free space is unknown (the arr's /diskspace has no disk for the root folder), "
+        notes.append("free target: the free space is unknown (Radarr/Sonarr's /diskspace has no disk for the root folder), "
                      "so no new title entered")
         return [], len(new)
     free, total = fs
@@ -1923,7 +1923,7 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
     with _run_lock(state_path(model, "leaving-soon.lock"), wait=120) as mine:     # never beside a leaving-soon run
         if not mine:
             print(f"  note: Leaving Soon was running, so the unmonitor time of {len(rows)} title(s) in {name} was not "
-                  "recorded; its next run sees them as unmonitored in the arr")
+                  "recorded; its next run sees them as unmonitored in Radarr/Sonarr")
             return
         st = read_ls_state(model)
         inst = st["instances"].get(name)
@@ -2092,7 +2092,7 @@ def ls_prop_lib_errors(lib, where, app):
     ts = lib.get("tag_schedules")
     if ts is not None and not (isinstance(ts, dict) and ts and all(
             str(k).startswith("_") or (str(k).strip() and _ls_days_ok(v, 0, strict=True)) for k, v in ts.items())):
-        errs.append(f'{where}.tag_schedules maps an arr tag to days, e.g. {{"7d": 7, "30d": 30}}')
+        errs.append(f'{where}.tag_schedules maps an app tag to days, e.g. {{"7d": 7, "30d": 30}}')
     kl = lib.get("keep_latest_episodes")
     if kl is not None:
         if isinstance(kl, bool) or not isinstance(kl, int) or kl < 1:
@@ -2188,7 +2188,7 @@ def ls_disk_tier_lib(lib, pct, notes):
     never longer than the library's own rule). Unknown free space: the normal rules."""
     tiers = sorted((float(t[0]), float(t[1])) for t in lib.get("disk_tiers") or [])
     if pct is None:
-        notes.append("disk_tiers: free space unknown (the arr's /diskspace has no disk for the root folder); the "
+        notes.append("disk_tiers: free space unknown (Radarr/Sonarr's /diskspace has no disk for the root folder); the "
                      "normal rules apply")
         return lib
     hit = next(((x, y) for x, y in tiers if pct < x), None)
@@ -2599,7 +2599,7 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
         w = (comp.get("why") or {}).get(k)
         return f"no longer matches the rules ({w})" if w and w != "not monitored" else "no longer matches the rules"
     if e.get("id") is not None and d.get("id") != e.get("id"):
-        return "the arr's id for it changed"
+        return "Radarr/Sonarr's id for it changed"
     if d.get("last") and _ts(e.get("entered")) and d["last"] > e["entered"]:
         return "played since it entered Leaving Soon"
     if ls_entry_seasons(e, d) == []:
@@ -2804,7 +2804,7 @@ def space_freed_words(sf, recycle=None):
     if sf.get("partial"):
         s += f" Not counted: the {plural_n(int(sf['partial']), 'title')} losing only some seasons."
     if recycle:
-        s += " The arr moves the files into its Recycle Bin, so the space comes back only when the bin is emptied."
+        s += " Radarr/Sonarr moves the files into its Recycle Bin, so the space comes back only when the bin is emptied."
     return s
 
 
@@ -2946,7 +2946,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     msg = (f"Deleted {len(done)} title(s)" + (f" ({'; '.join(done)})" if done else "") +
            (f"; FAILED {len(failed)}: {'; '.join(failed)}" if failed else "") +
            (f"; not deleted: {'; '.join(x['title'] + ' (' + x['why'] + ')' for x in refused)}" if refused else "") +
-           f". Undo: none here; restore from the arr's Recycle Bin ({bins})." +
+           f". Undo: none here; restore from Radarr/Sonarr's Recycle Bin ({bins})." +
            (" " + " ".join(seerr_msgs) if seerr_msgs else ""))
     if not done:
         die(msg[:900])
@@ -2961,7 +2961,7 @@ def ls_delete_path_refusal(model, cli, cur):
     import posixpath
     path = str(cur.get("path") or "")
     if not path.startswith("/"):
-        return "the arr gives no folder for it"
+        return "Radarr/Sonarr gives no folder for it"
     path = posixpath.normpath(path)
     forbid = _sab_forbid(model)
     if usenet_forbidden(path, forbid):
@@ -2976,11 +2976,11 @@ def ls_delete_path_refusal(model, cli, cur):
     roots = [posixpath.normpath(str(x.get("path"))) for x in cli.get("/rootfolder") or []
              if isinstance(x, dict) and str(x.get("path") or "").startswith("/")]
     if not roots:
-        return "the arr's root folders could not be read"
+        return "Radarr/Sonarr's root folders could not be read"
     if any(_path_under(rt, path) for rt in roots):
         return "its folder is (or holds) a root folder"
     if not any(path != rt and _path_under(path, rt) for rt in roots):
-        return "its folder is not inside one of the arr's root folders"
+        return "its folder is not inside one of Radarr/Sonarr's root folders"
     if lp and sc:
         rr = [os.path.realpath(x) for x in (_map_path(rt, sc["path_map"]) for rt in roots) if x]
         if any(_path_under(x, real) for x in rr):
@@ -3066,7 +3066,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     ipath = f"/{'movie' if app == 'radarr' else 'series'}/{int(r['id'])}"
     cur = cli.get(ipath) or {}
     if cur.get("id") != r["id"] or ls_key(app, cur) != k:
-        return False, f"{r['title']}: the arr's record changed; not deleted"
+        return False, f"{r['title']}: Radarr/Sonarr's record changed; not deleted"
     extra = dict(c["extra"], ignore_monitored=True)
     if cur.get("tags"):                    # a keep tag added since the page was read counts too
         keep = {str(x).strip().lower() for x in c["lib"].get("keep_tags", list(LS_KEEP_TAGS)) or [] if str(x).strip()}
@@ -3123,7 +3123,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         except RuntimeError as err:
             still = None if "HTTP 404" in str(err) else {"?": 1}
         if still:
-            return True, f"{r['title']} ({_gb_words(r.get('size'))}; the arr still lists it: look again)"
+            return True, f"{r['title']} ({_gb_words(r.get('size'))}; Radarr/Sonarr still lists it: look again)"
         return True, f"{r['title']} ({_gb_words(r.get('size'))})"
     files = [f for f in cli.get(f"/episodefile?seriesId={int(r['id'])}") or []
              if isinstance(f, dict) and f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]

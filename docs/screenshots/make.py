@@ -2563,7 +2563,7 @@ def big_fleet_findings(sd):
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
         insts[n]["findings"].append(T.finding(
-            "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "
+            "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "
             f"imports (minimum free space when importing is {T.mb_words(10000)})",
             "Free space on the array, or lower Minimum Free Space: Settings → Media Management"))
     for a, b in (("radarr-kids", "radarr-anime"), ("radarr-anime", "radarr-kids")):
@@ -2920,7 +2920,7 @@ def big_tasks(svc, sd):
            'folders, only reads.')
     _job(svc, "usenet-audit", 7, 0, S.summary_of([sab]), 2, log_lines=[sab])
     # the scan ran before Folders (storage.path_map) was filled in on Settings: it still says to set it
-    integ = "INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned"
+    integ = "INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned"
     _job(svc, "integrity-scan", 30, 2, integ, 1)
     wj(os.path.join(sd, "integrity-scan.json"), {"at": at(0, 30), "ffprobe": True, "skipped": "no storage.path_map",
                                                  "failures": []})
@@ -3848,7 +3848,7 @@ def big_agree(svc, sd):
             "watch-audit": f"WATCH AUDIT: 0 Efficient (0 GB reclaimable), {rd('watch-audit.json')['totals']['keep']} "
                            "Keep, 0 transcoded 4K suggestion(s). Suggestions only: no file, profile or list was "
                            "changed.",
-            "group-audit": "GROUP AUDIT: 0 file(s) with a known group the arr didn't store",
+            "group-audit": "GROUP AUDIT: 0 file(s) with a known group Radarr/Sonarr didn't store",
             "storage-audit": f"STORAGE AUDIT: {len(st['duplicates'])} duplicate(s), {len(st['copies_4k'])} 4K copies, "
                              f"{len(fs_['untracked'])} untracked file(s) "
                              f"({sum(x['gb'] for x in fs_['untracked']):.1f} GB), {len(fs_['not_linked'])} not "

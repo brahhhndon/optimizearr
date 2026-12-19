@@ -170,7 +170,7 @@ def draft_lib(c, spec):
 
 
 WIZARD_HOST_HELP = ("setup wizard runs that only read, local connection only: the server's address (a host name or "
-                    "IP) to reach the arrs at, as if connection.host said so (never written)")
+                    "IP) to reach Radarr and Sonarr at, as if connection.host said so (never written)")
 WIZARD_HOST_RX = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z")
 
 
@@ -280,7 +280,7 @@ def slot_app(slot):
     if k == "arr":
         a = str(slot.get("app") or "").lower()
         lib = slot_library(slot.get("label")) or str(slot.get("label") or "")
-        return (a.capitalize() or lib or "the arr"), (a or None)        # no app in the config: the library's name
+        return (a.capitalize() or lib or "Radarr/Sonarr"), (a or None)        # no app in the config: the library's name
     return (CONN_APP_LABELS.get(k) or MS_LABEL.get(k) or DL_CLIENT_LABELS.get(k) or str(k)), k
 
 
@@ -440,7 +440,7 @@ def _test_arr_key(slot, key, allowed=None):
     except Exception as e:                                   # noqa: BLE001  said in words by conn_words
         raise RuntimeError(str(e).replace(key, "[redacted]")) from None
     want = "prowlarr" if slot["kind"] == "prowlarr" else str(slot.get("app") or "").lower()
-    name = want.capitalize() or "an arr"
+    name = want.capitalize() or "an app"
     u = _conn_url(url)
     if not isinstance(st, dict) or not st.get("appName"):
         raise ConnWords(f"Something answered at {u}, but not as {name}: a proxy or a login page may be in front. "

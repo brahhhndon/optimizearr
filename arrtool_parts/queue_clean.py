@@ -60,12 +60,12 @@ QUEUE_CATEGORIES = {
     # category: (blocklist, search for another release, needs strikes, what it means)
     "malware": (True, True, False, "executable or dangerous file in the download"),
     "fake": (True, True, True, "grabbed before the episode or film was out, or far too small to be real"),
-    "not_upgrade": (True, False, False, "finished, but the arr won't import it: not an upgrade over the file on disk"),
+    "not_upgrade": (True, False, False, "finished, but Radarr/Sonarr won't import it: not an upgrade over the file on disk"),
     "failed_import": (True, True, True, "finished, but nothing in it can be imported (sample, no video, archive)"),
     "stalled": (True, True, True, "torrent stalled: no peers, or stuck fetching metadata"),
     "slow": (False, True, True, "download would take too long"),
     "policy": (False, False, False, "queue-review: the release is worse than the file it would replace"),
-    "orphan": (False, False, False, "its movie or series was deleted from the arr (kept so old configs load: the queue "
+    "orphan": (False, False, False, "its movie or series was deleted from Radarr/Sonarr (kept so old configs load: the queue "
                                     "can't tell a deleted title from an unmatched download, so these are needs_you)"),
     "unmonitored": (False, False, False, "every movie or episode it covers is unmonitored"),
     "missing_files": (False, False, True, "the download client lost the files"),
@@ -73,8 +73,8 @@ QUEUE_CATEGORIES = {
                                          "(queue_clean.metadata_stuck_hours)"),
     "low_availability": (True, True, True, "torrent availability below 1 for hours: no peer has a full copy "
                                            "(queue_clean.low_availability_hours)"),
-    "needs_you": (False, False, False, "the arr needs a decision (manual import); never removed automatically"),
-    "will_resolve": (False, False, False, "the arr is waiting on something that sorts itself out (a TBA episode title); "
+    "needs_you": (False, False, False, "Radarr/Sonarr needs a decision (manual import); never removed automatically"),
+    "will_resolve": (False, False, False, "Radarr/Sonarr is waiting on something that sorts itself out (a TBA episode title); "
                                           "never removed"),
     "early": (False, False, False, "claims a WEB or Blu-ray source more than a week before the movie has one; "
                                    "reported only, never removed (release dates can be wrong)"),
@@ -199,7 +199,7 @@ def queue_clean_rule_settings(cfg):
     ic = cfg.get("ignore_clients")
     if not isinstance(ic, list) or len(ic) > 50 or not all(isinstance(x, str) and 0 < len(x.strip()) <= 100
                                                             for x in ic):
-        die('config: queue_clean.ignore_clients is a list of the arr\'s download-client names, e.g. ["qBittorrent '
+        die('config: queue_clean.ignore_clients is a list of Radarr/Sonarr\'s download-client names, e.g. ["qBittorrent '
             'manual"]')
     cfg["ignore_clients"] = [x.strip().lower() for x in ic]
     qh = cfg.get("quiet_hours")
@@ -625,7 +625,7 @@ def _unmatched(app, rs):
     if st != "completed" and tds not in ("importpending", "importblocked", "importfailed", "failedpending"):
         return None, ""
     what = {"radarr": "movie", "sonarr": "series", "lidarr": "artist"}.get(app, "title")
-    return "needs_you", (f"the arr matches it to no {what} (deleted from the arr, or never matched): Import as..., "
+    return "needs_you", (f"Radarr/Sonarr matches it to no {what} (deleted from Radarr/Sonarr, or never matched): Import as..., "
                          "or remove it yourself; never removed automatically")
 
 
@@ -992,7 +992,7 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
     if (t.get("progress") or 0) >= 1:
         targets = seed_targets()
         if targets is None:
-            return "the arr's indexer settings not readable, so the seed target is unknown"
+            return "Radarr/Sonarr's indexer settings not readable, so the seed target is unknown"
         sr, st = targets.get(indexer, (None, None))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"
@@ -1309,7 +1309,7 @@ def queue_delete_path(row, cfg, remove_failed=None):
         row["not_blocklisted"] = "a Usenet download is never blocklisted (it would count as failed)"
     elif blocklist and not from_client and (remove_failed or {}).get(row.get("client") or "", True) is not False:
         blocklist = False
-        row["not_blocklisted"] = "kept in the download client, so not blocklisted (the arr's Remove Failed " \
+        row["not_blocklisted"] = "kept in the download client, so not blocklisted (Radarr/Sonarr's Remove Failed " \
                                  "would delete it)"
     return (f"/queue/{row['queue_id']}?removeFromClient={str(from_client).lower()}&blocklist={str(blocklist).lower()}"
             f"&skipRedownload={str(not search).lower()}&changeCategory=false")

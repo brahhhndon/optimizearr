@@ -241,12 +241,12 @@ def own_room_warnings(name, r):
            f"{name}: room for your own formats: {r.get('room')} points together",
            f"{name}: your own formats add up to {r.get('used')} points ({-r['left']} over)"]
     for f in fs[:OWN_ROOM_LIST_MAX]:
-        where = "only in the arr" if f.get("from") == "arr" else "in the config"
+        where = "only in Radarr/Sonarr" if f.get("from") == "arr" else "in the config"
         out.append(f"{name}: '{f['name']}' adds {f.get('score')} ({where})")
     if len(fs) > OWN_ROOM_LIST_MAX:
         out.append(f"{name}: {len(fs) - OWN_ROOM_LIST_MAX} more format(s) add points too")
     out += [f"{name}: a release could rank above one from a better rank",
-            f"{name}: to fix it, lower those formats' scores in the arr's profile, or stop scoring them "
+            f"{name}: to fix it, lower those formats' scores in Radarr/Sonarr's profile, or stop scoring them "
             "(Stop scoring it on Changes)"]
     return out
 
@@ -1022,7 +1022,7 @@ def execute(model, cli, ops, R, log, readback=True):
                 _, waited, ok = read_until(lambda: cli.get("/qualitydefinition") or [], lambda g: all(
                     (next((x.get("minSize") or 0 for x in g if x.get("id") == i), -1)) >= m for i, m in mins.items()))
                 log("  size floors read back" + (f" after {waited} s" if waited else "") if ok else
-                    f"  size floors not visible yet after {waited} s (the arr may still be serving its cached sizes)")
+                    f"  size floors not visible yet after {waited} s (Radarr/Sonarr may still be serving its cached sizes)")
     if ops.get("qsize_update"):
         execute_quality_sizes(cli, dict(ops, qsize_profile_update=None), R, log, readback)
     if ops["mm_update"]:
