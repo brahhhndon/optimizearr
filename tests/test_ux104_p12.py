@@ -327,10 +327,13 @@ class SetupAndWaiting(unittest.TestCase):
         j = {"rc": 0, "summary": 'usenet-audit needs a sab block: {"url": "http://sabnzbd:8080"}', "enabled": True}
         kind, pill = S.job_pill("usenet-audit", j)
         self.assertEqual(kind, "waiting")
-        self.assertIn("waiting for SABnzbd or NZBGet", pill)
+        # review5-crowding: the pill says the short words (it never wraps), the app on hover and in the row
+        self.assertIn(">waiting for its app</span>", pill)
+        self.assertIn("title='Waiting for SABnzbd or NZBGet: set it up", pill)
         self.assertNotIn("p-ok", pill)
         h = S.render_jobs({"usenet-audit": j}, "2026-12-04T12:00:00", log_links=True, configured=[])
-        self.assertIn("waiting for SABnzbd or NZBGet", h)
+        self.assertIn(">waiting for its app</span>", h)
+        self.assertIn("needs SABnzbd or NZBGet", h)
         self.assertNotIn("{", re.sub(r"<style.*?</style>", "", h))
         self.assertIn("Waiting for SABnzbd or NZBGet: set it up", S.summary_text(j["summary"]))
 

@@ -1046,13 +1046,13 @@ def render_import_tab(v, auth):
     if mp:
         out.append(f"<details><summary>How each setting was mapped ({len(mp)})</summary><table><tr><th>From</th>"
                    "<th>To</th><th>Value</th><th>Note</th></tr>" + "".join(
-                       f"<tr><td>{_e(x.get('from'))}</td><td>{_e(import_to_words(x.get('to')))}</td><td>"
+                       f"<tr><td>{wb_text(x.get('from'))}</td><td>{_e(import_to_words(x.get('to')))}</td><td>"
                        f"{_e(import_value_words(x.get('value')))}</td><td>{_e(x.get('note'))}"
                        "</td></tr>" for x in mp) + "</table></details>")
     um = r.get("unmapped") or []
     if um:
         out.append(f"<h3>Couldn't map ({len(um)})</h3><table><tr><th>Setting</th><th>Value</th><th>Why</th></tr>"
-                   + "".join(f"<tr><td>{_e(x.get('from'))}</td><td>"
+                   + "".join(f"<tr><td>{wb_text(x.get('from'))}</td><td>"
                              f"{_e(import_value_words(x.get('value')))}"
                              f"</td><td>{_e(x.get('why'))}</td></tr>" for x in um) + "</table>")
     dr = r.get("dropped") or []
@@ -3381,16 +3381,22 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         # one button for every suggested number (after the →): the request carries only the report's time (arrtool's own gate)
         # a filter hides rows, never suggestions: the button still sets every one, and says so
         hid = q and len(ix_shown) < len(ix)
+        # review5-crowding: the table can show more suggestions (→) than the button sets: said beside it, with why
+        left = scorecard_left_out(rep)
+        left_note = ("<div class='mut ixleft' data-count-left=" + str(len(left)) + ">"
+                     + "<br>".join(f"{_e(n)} is left out: {_e(w)}." for n, w in left[:5])
+                     + (f"<br>{len(left) - 5} more are left out." if len(left) > 5 else "") + "</div>") if left else ""
         out.append("<div class=acts id=suggested>" + act_form({"do": "indexer-suggested", "target": stamp,
                                                   "label": f"Set the suggested priorities ({n_set})…"},
                                                  "/indexers", "small pri")
                    + f" <a class=kfl href='{_e(keep_fixed_href('indexer_priorities'))}'>Keep it fixed</a>"
                    + (f" <span class=mut>sets all {plural(n_set, 'suggestion')}, also the ones the filter hides"
-                      "</span>" if hid else "") + "</div>")
+                      "</span>" if hid else "") + left_note + "</div>")
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
         out.append(help_list(
             ["Only indexers with at least 5 finished grabs are ranked.",
-             ("Set the suggested priorities… sets every suggested number (after the →) in Prowlarr at once. It shows each change and "
+             ("Set the suggested priorities… sets the suggested numbers (after the →) in Prowlarr at once, except for an "
+              "indexer that is off in Prowlarr or whose definition is gone. It shows each change and "
               "asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
               "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else

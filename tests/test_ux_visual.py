@@ -139,7 +139,9 @@ class Markup(unittest.TestCase):
         self.assertNotIn("<th class=act></th>", h)
 
     def test_wbr_path(self):
-        self.assertEqual(S.wbr_path("/a/b.c-d<"), "/<wbr>a/<wbr>b.<wbr>c-<wbr>d&lt;")
+        # review5-crowding: one break helper (wrap_path): after "/" and a name's dots, the -GROUP suffix whole
+        self.assertEqual(S.wbr_path("/a/b.c-d<"), "/<wbr>a/<wbr>b.<wbr>c-d&lt;")
+        self.assertEqual(S.wbr_path("m/F.2009.x264-NTb.mkv"), "m/<wbr>F.<wbr>2009.<wbr>x264<span class=nwg>-NTb.mkv</span>")
 
 
 class Response(unittest.TestCase):

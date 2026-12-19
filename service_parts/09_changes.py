@@ -2426,7 +2426,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                 e = r.get("expected") or {}
                 live = r.get("live") if isinstance(r.get("live"), dict) else None
                 bad = bool(r.get("mismatch"))
-                out.append(f"<tr><td>{_e(one['title'])}</td><td>{_e(r['instance'])}</td>"
+                out.append(f"<tr><td>{wrap_name(one['title'])}</td><td>{_e(r['instance'])}</td>"
                            f"<td>{_e((explain_rank(e) or 'no rank') if e else '')} {_e(int_text(e.get('score', '')))}</td><td"
                            f"{' class=bad' if bad else ''}>" +
                            (_e(f"{int_text(live.get('score', ''))} {', '.join(_strs(live.get('formats'))[:4])}") if live else "<span class=mut>"

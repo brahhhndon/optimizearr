@@ -137,6 +137,12 @@ def suggest_button(html):
     return int(m.group(1)) if m else None
 
 
+def left_out(html):
+    """the suggestions Set the suggested priorities… leaves out, as the note beside it counts them"""
+    m = re.search(r"<div class='mut ixleft' data-count-left=(\d+)>", html)
+    return int(m.group(1)) if m else 0
+
+
 def staged_heading(html):
     """Changes' step 1 heading: (N), or 0 when it says Nothing staged"""
     n = section_count(html, "staged")
@@ -306,7 +312,16 @@ def metrics(pages):
             R("Indexers: Set the suggested priorities (N)", "/indexers", suggest_button),
             R("Indexers: suggestions in the table", "/indexers",
               lambda h: len(re.findall(r"<b class=sugp>", h)) if suggest_button(h) is not None else None),
-        ], {}),
+        ], {
+            # review5-crowding: the button leaves out an indexer off in Prowlarr or without a definition, and the
+            # page says so beside it ("X is left out: off in Prowlarr."): the table less those is the button's count
+            "Indexers: suggestions in the table": (
+                "the button leaves out the indexers its note names (off in Prowlarr, no definition)",
+                lambda v: v.get("Indexers: suggestions in the table") is not None
+                and v.get("Indexers: Set the suggested priorities (N)") is not None
+                and v["Indexers: suggestions in the table"] == v["Indexers: Set the suggested priorities (N)"]
+                + left_out(g("/indexers") or "")),
+        }),
     ]
     # per library: Profiles' settings against Changes' Profiles and Other columns
     for lib, n in sorted(profiles_libs(g("/profiles") or "").items()):

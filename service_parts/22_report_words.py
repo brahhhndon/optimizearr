@@ -94,7 +94,7 @@ def import_part_words(name, mapped, cap=20):
     for (label, what, frm), n in count.items():
         lines.append(f"<li>{_e(label)}{': <b>' + _e(what) + '</b>' if what else ''}"
                      + (f" <span class=mut>(× {n})</span>" if n > 1 else "")
-                     + (f" <small class=mut>from {_e(frm)}</small>" if frm else "") + "</li>")
+                     + (f" <small class=mut>from {wb_text(frm)}</small>" if frm else "") + "</li>")
     if not lines:
         return ""
     return ("<ul class=help>" + "".join(lines[:cap]) + "</ul>"
@@ -423,6 +423,36 @@ def scorecard_batch_list(rep):
     return [str(r.get("indexer")) for r in rep["indexers"] if isinstance(r, dict) and ids.get(str(r.get("indexer"))) == 1
             and str(r.get("indexer")) not in skip and num(r.get("suggest")) and num(r.get("priority")) and 1 <= r["suggest"] <= 50
             and r["suggest"] != r["priority"] and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
+
+
+def scorecard_left_out(rep):
+    """the suggestions the Grab results table shows (a → number) that Set the suggested priorities… leaves out, each
+    with why, in the report's order: [(name, why)]. Arrtool's own leave-outs (scorecard_batch_list): an indexer off in
+    Prowlarr, one whose definition is gone, one not matched to exactly one Prowlarr indexer, past the cap a press"""
+    if not isinstance(rep, dict) or not isinstance(rep.get("indexers"), list):
+        return []
+    batch = set(scorecard_batch_list(rep))
+    if not batch:
+        return []
+    ih_ = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
+    hrows = [x for x in ih_.get("rows") or [] if isinstance(x, dict)] if isinstance(ih_.get("rows"), list) else []
+    out = []
+    for r in rep["indexers"]:
+        if not isinstance(r, dict) or r.get("suggest") is None or r.get("suggest") == r.get("priority") or \
+                r.get("set_now") or str(r.get("indexer")) in batch:
+            continue
+        name = str(r.get("indexer"))
+        mine = [x for x in hrows if str(x.get("name")) == name]
+        if any(x.get("enable") is False for x in mine):
+            why = "off in Prowlarr"
+        elif any(x.get("no_definition") is True for x in mine):
+            why = "its definition is gone from Prowlarr"
+        elif len(mine) != 1:
+            why = "not matched to one Prowlarr indexer"
+        else:
+            why = f"past the {arrtool.FIX_TARGETS_MAX} a press"
+        out.append((name, why))
+    return out
 
 
 def scorecard_suggested_numbers(rep):

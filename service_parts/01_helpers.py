@@ -2404,9 +2404,10 @@ _HOST_PREFIX = re.compile(r"^/host/")
 
 
 def wbr_path(p):
-    """a path or release name escaped, with a line-break chance after each / . and - (so a phone breaks it between
-    words, not inside them)"""
-    return re.sub(r"([/.\-])", r"\1<wbr>", _e(p))
+    """a path or release name escaped, with a line-break chance after each / and between a name's parts (so a phone
+    breaks it between words, not inside them): wrap_path, the one break helper (review5-crowding: codec tokens such
+    as "x264" and "H.264" and the -GROUP suffix stay whole)"""
+    return wrap_path(p)
 
 
 def short_path(p):

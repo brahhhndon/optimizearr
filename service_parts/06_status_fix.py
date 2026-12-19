@@ -4062,7 +4062,7 @@ def filed_fold(rows, libs=None, a=""):
             continue
         # a short h3 (the fold sits under the section's h2), the reasons in the body under it (a11y: no h2 -> h4)
         blocks.append(f"<h3 class=fwhy>{_e(plural(len(ts), 'title'))}, one reason</h3>"
-                      "<p class=fwhyr>" + "<br>".join(_e(w) for w in whys) + "</p>"
+                      "<p class=fwhyr>" + "<br>".join(wb_text(w) for w in whys) + "</p>"
                       "<ul class=fcols>" + "".join(
                           f"<li>{w}" + (f" <span class=mut>{_e(tl)}</span>" if tl else "")
                           + (f" <span class='mut flib'>· {_e(lb)}</span>" if lb and many_libs else "") + "</li>"
@@ -4559,7 +4559,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
             means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") and not one_means else ""
             if i.get("why"):
-                means = "".join(f"<div class=mut>{_e(w)}</div>" for w in i["why"]) + means
+                means = "".join(f"<div class=mut>{wb_text(w)}</div>" for w in i["why"]) + means
             if isinstance(i.get("also"), str) and i["also"].startswith("/fix?"):
                 means += f"<div class=mut><a href='{_e(i['also'])}'>See it under Audio language →</a></div>"
             means += "" if one_steps else fix_steps_html(i.get("steps"))

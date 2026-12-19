@@ -18,10 +18,6 @@ import service as S  # noqa: E402
 
 # (demo, metric, where): why it is open. Delete an entry when its fix lands (the test says which)
 KNOWN_OPEN = {
-    # new (numbers table, 2026-12-18): the Grab results table shows 8 suggested priorities (→), Set the suggested
-    # priorities (7)… sets 7: it leaves out an indexer that is off in Prowlarr or lost its definition
-    # (scorecard_batch_list), while the help under the button says it sets every suggested number
-    ("big", "Suggested indexer priority changes", "Indexers: suggestions in the table"): "numbers table (new)",
 }
 
 
@@ -63,6 +59,8 @@ class TestNumbersAgree(unittest.TestCase):
             ("big", "Downloads that need you", "Queue: Needs you group"),
             ("big", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
             ("normal", "Profile settings that change, sonarr", "Changes: table, Profiles + Other"),
+            # review5-crowding: the button leaves out an indexer off in Prowlarr, and its note says so
+            ("big", "Suggested indexer priority changes", "Indexers: suggestions in the table"),
         })
 
 

@@ -2209,7 +2209,7 @@ def render_fix_lanes(fx, libs=None):
                                    sn if isinstance(sn, int) else None)
                 f = f"<br><span class=mut>{_e(str(x.get('file'))[:200])}</span>" if x.get("file") else ""
                 out.append(f"<tr><td>{title_link(name, x.get('instance'), x.get('id'), libs)}{f}</td>"
-                           f"<td>{semi_lines(str(x.get('reason') or '')[:300])}</td></tr>")
+                           f"<td>{semi_lines(lang_text_words(str(x.get('reason') or ''))[:300])}</td></tr>")
             out.append("</table></details>")
     out.append("</section>")
     return "".join(out)

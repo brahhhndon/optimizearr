@@ -635,9 +635,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertNotIn("Filed as fine (3)", t)
         # language names, repeats collapsed (1.0.4, 7.24)
         self.assertIn("the first audio track is Spanish (tracks: Spanish, English)", t)
-        # one fact a line (review 5): what the file has, then what is wanted
-        self.assertIn("audio is French, German, Italian, +9 more", t)
-        self.assertIn("+9 more wanted English", " ".join(t.split()))
+        self.assertIn("audio is French, German, Italian, +9 more: no English track", t)
         t = area("dubbed")
         # the radarr title Audio language lists too is a note here, not counted twice (1.0.4, 1.F40)
         self.assertIn("Dubbed: not in the original language (2 to do, 1 note)", t)

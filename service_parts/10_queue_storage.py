@@ -543,7 +543,8 @@ def _storage_hogs(d, q):
     top_size = max([r["size"] for r in page_rows if isinstance(r.get("size"), (int, float))] or [0])
     top_gbh = max([r["gbh"] for r in page_rows if isinstance(r.get("gbh"), (int, float))] or [0])
     for i, r in enumerate(page_rows):
-        bits = " · ".join(str(x) for x in (r.get("res"), r.get("hdr"), r.get("audio")) if x)
+        # review5-crowding: each part whole ("TrueHD Atmos 7.1"), the line breaks only between parts
+        bits = " · ".join(f"<span class=nw>{_e(x)}</span>" for x in (r.get("res"), r.get("hdr"), r.get("audio")) if x)
         hrs, gbh = (f"{r['hours']:.1f}", f"{r['gbh']:.1f}") if r["hours"] > 0 else ("-", "-")
         if r["hours"] > 0:
             gbh += value_bar(r["gbh"], top_gbh)
@@ -556,12 +557,12 @@ def _storage_hogs(d, q):
                  (f"<details class='mut hp'><summary title='{_e(short_path(r.get('path')))}'>{_e(short_path(r.get('path')))}"
                   f"</summary><div class=hpfull>{wbr_path(short_path(r.get('path')))}</div></details>" if r.get("path") else "")
                  # 1.0.6 H7: a phone card hides the path; the file's own name (its release group) stays, on its line
-                 + (f"<div class='mut hpb'>{_e(os.path.basename(str(r.get('path'))))}</div>" if r.get("path") else ""))
+                 + (f"<div class='mut hpb'>{wrap_name(os.path.basename(str(r.get('path'))))}</div>" if r.get("path") else ""))
         w_ = why_of.get(i, "")
         acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(w_)}</span>")
         out.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
                    f"{rep}{under}</td><td class='lib sc'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
-                   f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{_e(bits)}"
+                   f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
                    f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td><td class='num sc'>{hrs}</td>"
                    f"<td class='num sc'>{gbh}</td><td class='num sc'>{score_pill(r.get('score')) if r.get('score') is not None else ''}"
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
@@ -1018,7 +1019,7 @@ def _storage_copies(d, q):
                     line("resolution", lambda r: _e(r.get("res") or "-")) + line("HDR", lambda r: _e(r.get("hdr") or "-")) +
                     line("audio", lambda r: _e(r.get("audio") or "-")) + line("size", lambda r: _gb2(r.get("size"))) +
                     line("score", lambda r: score_pill(r.get("score")) or "-") +
-                    line("path", lambda r: f"<span class=mut>{_e(short_path(r.get('path')))}</span>") +
+                    line("path", lambda r: f"<span class=mut>{wrap_path(short_path(r.get('path')))}</span>") +
                     line("", act))
         else:
             def sline(label, fn):
@@ -1032,7 +1033,7 @@ def _storage_copies(d, q):
                     sline("audio", lambda rs: _e(_counted(r.get("audio") for r in rs))) +
                     sline("size", lambda rs: _gb2(sum(_int(r.get("size")) for r in rs))) +
                     sline("score", lambda rs: (f"{min(scores(rs)):+,d} … {max(scores(rs)):+,d}" if scores(rs) else "-")) +
-                    sline("folder", lambda rs: f"<span class=mut>{_e(short_path(series_folder(rs)))}</span>") +
+                    sline("folder", lambda rs: f"<span class=mut>{wrap_path(short_path(series_folder(rs)))}</span>") +
                     sline("", lambda rs: series_copy_links(rs, libs, d.get("arrs") or {})))
         # one fold per title: its heading says each library's size and what keeping the biggest copy would free;
         # the first three open

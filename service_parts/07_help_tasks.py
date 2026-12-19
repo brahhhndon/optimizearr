@@ -672,7 +672,7 @@ def _job_pill(name, j, rc, counts=None):
     mb = _NEEDS_BLOCK_RX.match(str(j.get("summary") or "")) if rc == 0 else None
     if mb:
         # it ran before its app was set up: gray, never a green OK over a config example (1.F57)
-        return "waiting", f"<span class='pill p-mut'>waiting for {_e(BLOCK_APP_WORDS[mb.group(1)])}</span>"
+        return "waiting", waiting_pill("waiting for " + BLOCK_APP_WORDS[mb.group(1)])
     if needs_setup(j):
         if j.get("setup_fixed"):
             return "fixed", ("<span class='pill p-mut' title='The setting it asked for was saved since: it runs again "
@@ -1037,6 +1037,17 @@ def old_result_html(n, j, back="/system/tasks"):
     return f"<div class='mut oldres'>{_e(why)} {btn}</div>"      # the pill above says "from before …" already
 
 
+# review5-crowding: a pill never wraps, and Tasks' Result column is about 170 px at 1280: the pill says the short
+# words, the app is named on hover and in the row (its Result line or "needs X: set it up →")
+WAITING_PILL_WORDS = "waiting for its app"
+
+
+def waiting_pill(words):
+    """the gray "waiting for its app" pill; words ("waiting for Jellyfin or Emby") on hover"""
+    return (f"<span class='pill p-mut' title='{_e(str(words)[:1].upper() + str(words)[1:])}: set it up on Settings → "
+            f"Integrations'>{_e(WAITING_PILL_WORDS)}</span>")
+
+
 def waiting_app_words(n):
     """"waiting for SABnzbd or NZBGet": a job whose app isn't set up yet (JOB_NEEDS), in the words its card uses"""
     need = JOB_NEEDS.get(n) or ()
@@ -1243,7 +1254,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         kind, pill = job_pill(n, j, fix_counts)
         miss = job_missing_app(n, configured)
         if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
-            kind, pill = "waiting", f"<span class='pill p-mut'>{_e(waiting_app_words(n))}</span>"
+            kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
             pill = VERIFY_CHANGED_PILL
         live = j.get("enabled") and not miss

@@ -278,7 +278,7 @@ class BeforeAndAfterApply(unittest.TestCase):
         h = page()
         self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is (recommended)</button>"))
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
-        self.assertNotIn("<code>keep_formats</code>", h)        # no config keys in the page's words (round 26)
+        self.assertNotIn("<code>keep_formats</code>", h.replace("<wbr>", ""))   # no config keys in the page's words (round 26)
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])
         self.assertLess(d.index("lose their points"), d.index("<table>"))
         self.assertIn("<a href='/backups'>Undo an apply</a> puts them back", d)

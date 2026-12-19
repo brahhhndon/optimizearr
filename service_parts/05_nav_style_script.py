@@ -413,6 +413,36 @@ def wrap_name(name):
     return f"{_wb(m.group(1))}<span class=nwg>{_e(m.group(2))}{_e(m.group(3))}</span>"
 
 
+def wrap_path(p):
+    """a path (or a bare file name) escaped, breaking only after a "/" and between a name's parts (wrap_name): the
+    one break helper for every path cell (review5-crowding)"""
+    return "/<wbr>".join(wrap_name(x) for x in str(p if p is not None else "").split("/"))
+
+
+# a name-like token in running text: 12+ characters with no space that hold a dot, an underscore or a slash
+_NAMEY_RX = re.compile(r"\S{12,}")
+_NAMEY_PART_RX = re.compile(r"[._/]")
+
+
+def wb_text(s):
+    """running text escaped, with each release or file name, path or config key in it ("File: The.Film.2009.1080p.
+    BluRay.x264-NTb.mkv", "exclude_played_within_days") breaking only between its parts, as wrap_path does: a phone
+    never splits "x26 / 4" (review5-crowding). Links (http…) are left as they are"""
+    s = str(s if s is not None else "")
+    out, last = [], 0
+    for m in _NAMEY_RX.finditer(s):
+        tok = m.group(0)
+        if not _NAMEY_PART_RX.search(tok) or "://" in tok:
+            continue
+        out.append(_e(s[last:m.start()]))
+        # a JSON or list run ("a","b") also breaks after its commas and colons
+        out.append(re.sub(r"([,:])(?=\S)", r"\1<wbr>", wrap_path(tok)) if re.search(r"[,:]\S", tok) else
+                   wrap_path(tok))
+        last = m.end()
+    out.append(_e(s[last:]))
+    return "".join(out)
+
+
 def release_name(name, tier=None):
     """a release or file name in mono; its -GROUP suffix in the tier's ladder color (tier: a name or a key)"""
     s = str(name or "")
@@ -1987,6 +2017,15 @@ THEME_COLOR = {"dark": "<meta name=theme-color content='#0a0e13'>",
 # a heading that starts with a codec name keeps its small x: th::first-letter would print "X265"; an inline-block
 # span has no first letter for it to reach
 _TH_CODEC_RX = re.compile(r"(<th\b[^>]*>(?:<a\b[^>]*>)?)(x26[45])(?![\w])")
+# review5-crowding: a config key in <code> ("exclude_played_within_days", "jobs.search_unmet_cutoff.min_days…") breaks
+# after its underscores and dots, never mid-word (Settings → Rules' Leaving Soon table broke "…within_day / s")
+_CODE_KEY_RX = re.compile(r"<code>([A-Za-z][A-Za-z0-9-]*(?:[._][A-Za-z0-9-]+)+)</code>")
+
+
+def code_key_wbr(body):
+    """every <code>config.key_name</code> in body with a break chance after each underscore and dot"""
+    return _CODE_KEY_RX.sub(lambda m: "<code>" + re.sub(r"([._])", r"\1<wbr>", m.group(1)) + "</code>"
+                            if len(m.group(1)) >= 12 else m.group(0), body)
 
 
 FOLD_SECTION_ROWS = 12     # a section whose tables hold more rows than this gets a heading that folds it
@@ -2049,7 +2088,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     hub = None if h1 else hub_of(title, current)
     doc_title = doc_title or PAGE_H1.get(title) or (title if hub else None)
     h1 = h1 or (hub[0] if hub else PAGE_H1.get(title))
-    body = stick_scrollers(_TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body))))
+    body = code_key_wbr(stick_scrollers(_TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body)))))
     sidx = "" if bare else auto_section_index(title, body)
     if sidx:                            # 1.0.8 (B2): the pill row goes right above the page's first card
         at_ = body.find("<section")
@@ -2821,8 +2860,25 @@ def lang_problem_words(text, wanted=("English",)):
         return "first", (f"the {which} audio track is {lang_name(m.group(2))} (tracks: {lang_words(allc)})"), who
     m = _LANG_MISSING_RX.match(t)
     if m:
-        return "missing", f"audio is {lang_words(m.group(1))}; wanted {m.group(2)}", ""
+        return "missing", f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", ""
     return "", t, ""
+
+
+# language_problem()'s sentences inside a longer text ("… Use Replace file… (audio is fre; wanted Japanese or
+# English)"): the codes as names, the "; " gone (review5-crowding)
+_LANG_IN_TEXT_RX = re.compile(r"\baudio is (?!tagged )([a-z]{2,3}(?:-[A-Za-z]{2,4})?(?:/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)*)"
+                              r"; wanted ([^()]+?)(?=\)|\Z)")
+_LANG_FIRST_IN_TEXT_RX = re.compile(r"\b(first|default) audio track is ([a-z]{2,3}) \(([a-z/-]*)\); players start with "
+                                    r"it")
+
+
+def lang_text_words(text):
+    """text with any language_problem() sentence in it in plain words: "audio is French: no Japanese or English track",
+    "the first audio track is Italian (tracks: Italian, English): players start with it" """
+    t = _LANG_IN_TEXT_RX.sub(lambda m: f"audio is {lang_words(m.group(1))}: no {m.group(2)} track", str(text or ""))
+    return _LANG_FIRST_IN_TEXT_RX.sub(
+        lambda m: (f"the {m.group(1)} audio track is {lang_name(m.group(2))} (tracks: "
+                   f"{lang_words([x for x in m.group(3).split('/') if x])}): players start with it"), t)
 
 
 def language_fix_groups(ic, wanted, libs, broken=None):
@@ -3802,7 +3858,8 @@ def error_detail_html(detail):
     if not d:
         return ""
     # A12: "· exit code 2" stays whole and on the line of the word before it (never "2" alone on a line)
-    h = re.sub(r" · (exit code -?\d+)\Z", r"<span class=nw>&nbsp;· \1</span>", str(_e(d)))
+    # review5-crowding: a name or JSON run in it breaks between its parts (wb_text), never "Syst / em.Data"
+    h = re.sub(r" · (exit code -?\d+)\Z", r"<span class=nw>&nbsp;· \1</span>", wb_text(d))
     if len(d) <= ERR_SHORT:
         return f"<small class=errd>The exact error: <code>{h}</code></small>"
     return f"<details class=errd><summary>The exact error</summary><code>{h}</code></details>"

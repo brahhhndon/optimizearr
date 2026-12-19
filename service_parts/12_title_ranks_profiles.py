@@ -1149,7 +1149,9 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         return f" data-k='{_e(v)}'" + (f" title='{_e(v + ': ' + ', '.join(names))}'" if names else "")
     # M26 (1.0.6): what the bar under each rank means, its colors named once
     legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard. A bold 0 means no points there. "
-              "No sample means no example file in your library. The bar under a rank: its Standard score against the top one. Its color: "
+              "No sample means no example file in your library.</p>"
+              # review5-crowding: the bar's legend on its own line (one 259-character block was a wall)
+              "<p class='mut ladleg ladbar'>The bar under a rank: its Standard score against the top one. Its color: "
               "<span class=nw><i class=lt-t1></i><i class=lt-t3></i><i class=lt-t6></i> x265, best to lower</span> · "
               "<span class=nw><i class=lt-x1></i><i class=lt-x3></i> x264</span> · "
               "<span class=nw><i class=lt-tbad></i> blocked (low quality)</span></p>")
