@@ -239,7 +239,7 @@ class Run(unittest.TestCase):
             rc, out = self.run_(DT(2026, 12, 9, 2, 50), fake=fake, rc_on=rc_on)
             self.assertEqual(fake.posts[0][1]["hashes"], H2, out)
             self.assertIn("1 torrent left seeding: past its seed goal", out)
-            self.assertIn("Remove Completed on" if rc_on else "can't be read on every arr", out)
+            self.assertIn("Remove Completed on" if rc_on else "can't be read on every app", out)
             fake.torrents[H2]["state"] = "stalledUP"
         shutil.rmtree(self.tmp)
         os.makedirs(self.tmp)
@@ -358,7 +358,7 @@ class Blocklist(SC.Act):
         self.refused([usenet, IMP_T], "Usenet")
         sab = [dict(GRAB_T, downloadId="SABnzbd_nzo_1"), dict(IMP_T, downloadId="SABnzbd_nzo_1")]
         self.refused(sab, "Usenet")
-        self.refused([dict(GRAB_T, data={})], "isn't in the arr's history")            # no import
+        self.refused([dict(GRAB_T, data={})], "isn't in Radarr/Sonarr's history")            # no import
         self.refused([IMP_T], "grab of this file's release isn't")                       # no grab
         self.refused([dict(GRAB_T, movieId=99), IMP_T], "grab of this file's release isn't")   # another title's
         self.refused([GRAB_T, IMP_T, {"eventType": "downloadFailed", "downloadId": "ABC123", "movieId": 12}],

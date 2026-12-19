@@ -52,9 +52,9 @@ class LsEnableConfirm(unittest.TestCase):
     def test_it_says_whether_the_job_is_on_and_never_says_it_wrote_anything_now(self):
         off = S.ls_enable_confirm_text("on", {})
         self.assertIn("it is off: turn it on on Settings → Schedule", off)
-        self.assertIn("Nothing is written by turning this on", off)
+        self.assertIn("Nothing is changed by turning this on", off)
         on = S.ls_enable_confirm_text("on", {"service": {"jobs": {"leaving-soon": {"enabled": True}}}})
-        self.assertIn("it is on, so its next run writes", on)
+        self.assertIn("it is on, so its next run changes things", on)
 
 
 class TorrentSwitchList(unittest.TestCase):

@@ -1,0 +1,185 @@
+"""Review round 5, section C (words): "the arr" and "write" are gone from page text, Setup names its skipped step
+once, "What to do:" is said once per section, the run-on headlines are one fact a line, and the cryptic lines are
+plain. Each check reads the demo's rendered pages or the page source, so a new hit fails here."""
+import ast
+import os
+import re
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _bigdemo import big_demo, get, text  # noqa: E402
+
+ROOT = os.path.dirname(HERE)
+PAGES = ["/", "/fix", "/fix?area=misscored", "/queue", "/changes", "/upgrades", "/search", "/indexers", "/apps",
+         "/setup", "/help", "/system/about", "/trends", "/media", "/profiles", "/tiers", "/tiers/organize",
+         "/settings?tab=schedule", "/settings?tab=integrations", "/settings?tab=libraries", "/system/tasks",
+         "/storage", "/mismatches", "/leaving-soon", "/wanted", "/title?lib=radarr&id=5"]
+# "the arr" and its kin: page text says Radarr/Sonarr, Radarr and Sonarr, or the app
+ARR_RX = re.compile(r"\b(the|this|each|every|any|your|its|an|no) arrs?\b|\barr's\b|\barrs'", re.I)
+# write words: the page says change(d), set, save or record. Kept, each with its reason:
+#  - "another tool is probably writing this library": arrtool's drift line, quoted as the tool prints it
+#  - "backup written to": the apply log's own line, shown on Changes as arrtool prints it
+WRITE_RX = re.compile(r"\b(writes?|written|wrote|writing)\b", re.I)
+WRITE_KEPT = ("another tool is probably writing", "backup written to")
+
+DEMO = None
+RENDERED = {}
+
+
+def setUpModule():
+    global DEMO
+    DEMO = big_demo(state=None, unraid=False, big=False)
+    for p in PAGES:
+        st, h = get(DEMO.port, p)
+        if st == 200:
+            RENDERED[p] = (h, text(h[h.find("<main"):h.rfind("</main>")] if "<main" in h else h))
+
+
+def tearDownModule():
+    DEMO.close()
+
+
+def hits(rx, kept=()):
+    out = []
+    for p, (_h, t) in RENDERED.items():
+        for m in rx.finditer(t):
+            ctx = t[max(0, m.start() - 40):m.end() + 40]
+            if not any(k in ctx for k in kept):
+                out.append((p, ctx))
+    return out
+
+
+class RenderedWords(unittest.TestCase):
+    def test_the_demo_pages_rendered(self):
+        self.assertGreaterEqual(len(RENDERED), 20, sorted(RENDERED))
+
+    def test_no_the_arr_in_visible_text(self):
+        self.assertEqual(hits(ARR_RX), [])
+
+    def test_no_write_words_in_visible_text(self):
+        self.assertEqual(hits(WRITE_RX, WRITE_KEPT), [])
+
+    def test_the_cleaned_pages_have_no_semicolon_joins(self):
+        # the pages round 5 named: every sentence stands alone
+        for p in ("/indexers", "/system/about", "/trends", "/help", "/media"):
+            t = RENDERED[p][1]
+            self.assertNotIn("; ", t, (p, t[max(0, t.find("; ") - 80):t.find("; ") + 80]))
+
+
+def string_constants(path):
+    """every string constant of a page source file that is not a docstring (a docstring is the first statement of a
+    module, class or function)"""
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    doc = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            b = n.body
+            if b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant) and isinstance(
+                    b[0].value.value, str):
+                doc.add(id(b[0].value))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc:
+            yield n.lineno, n.value
+
+
+class SourceWords(unittest.TestCase):
+    """the page text that no demo page reaches is checked in the source"""
+    def parts(self):
+        d = os.path.join(ROOT, "service_parts")
+        return [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".py")]
+
+    def test_no_the_arr_in_a_page_string(self):
+        # kept: a regex or a test of arrtool's own text (r"\bthe arr\b" in 09_changes.py reads arrtool's output)
+        rx = re.compile(r"\b(the|this|each|every|any|your|its|an|no) arrs?\b|\barr's\b|\barrs'")
+        bad = []   # '#arrs' is an anchor name, not words
+        for p in self.parts():
+            for ln, s in string_constants(p):
+                if rx.search(s) and "\\b" not in s and "(?:" not in s and "#arrs" not in s:
+                    bad.append((os.path.basename(p), ln, s[:80]))
+        self.assertEqual(bad, [])
+
+    def test_no_write_word_in_a_page_string(self):
+        rx = re.compile(r"\b(writes?|written|wrote|writing)\b")
+        # kept: arrtool lines the page quotes or parses, SQLite's write-ahead log, read/write mount modes, the
+        # writer-switch terms that AGENTS.md and docs/write-gates.md define, and the step keys of APPLY_STEPS
+        ok = re.compile(r"another tool is probably writing|backup written to|BLOCKED before any write|write-ahead|"
+                        r"[Rr]ead/[Ww]rite|read-write|\bwritable\b|[Ww]riters?\b|write-gates|\\b|\(\?:")
+        bad = []
+        for p in self.parts():
+            for ln, s in string_constants(p):
+                if rx.search(s) and not ok.search(s) and " " in s and len(s) > 14:
+                    bad.append((os.path.basename(p), ln, s[:90]))
+        self.assertLessEqual(len(bad), 12, bad)
+
+
+class SetupSkippedStep(unittest.TestCase):
+    def test_one_name_for_the_step_that_is_not_needed(self):
+        t = RENDERED["/setup"][1]
+        self.assertNotIn("not needed", t)
+        self.assertNotIn("isn't needed", t)
+        self.assertNotIn("aren't needed", t)
+        self.assertRegex(t, r"optional")
+
+    def test_the_summary_and_the_fold_say_optional(self):
+        with open(os.path.join(ROOT, "service_parts", "07_help_tasks.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("optional \"\n               f\"(not in the", src)
+        self.assertIn("Optional (", src)
+
+
+class WhatToDoOnce(unittest.TestCase):
+    def test_a_to_fix_section_says_what_to_do_once(self):
+        html = RENDERED["/fix"][0]
+        sections = re.split(r"<h2", html)
+        said = [s.count("<b>What to do:</b>") for s in sections]
+        self.assertTrue(any(said), "no What to do: on /fix at all")
+        self.assertLessEqual(max(said), 1, said)
+
+
+class RunOnHeadlines(unittest.TestCase):
+    def test_media_servers_lead_is_one_fact_a_line(self):
+        html = RENDERED["/media"][0]
+        self.assertGreaterEqual(html.count("<span class=ln>"), 3)
+
+    def test_upgrade_search_headline_is_lines(self):
+        html = RENDERED["/search"][0]
+        self.assertGreaterEqual(html.count("<span class=ln>"), 2)
+        with open(os.path.join(HERE, "test_no_semicolon_walls.py"), encoding="utf-8") as fh:
+            self.assertNotIn("search_summary_html", fh.read())
+
+    def test_indexers_opening_is_lines(self):
+        html = RENDERED["/indexers"][0]
+        self.assertRegex(html, r"<p class=ixlead><span class=ln>")
+
+
+class CrypticLines(unittest.TestCase):
+    def test_wizard_map_names_the_plan(self):
+        with open(os.path.join(ROOT, "service_parts", "08_setup_wizard.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("The plan adds {add.group(1)} to its names.", src)
+        self.assertNotIn("added to its names.\"", src)
+
+    def test_organize_says_old_score_to_new_score(self):
+        t = RENDERED["/tiers/organize"][1]
+        self.assertIn("each staged move shows as its old score → its new score", t)
+
+    def test_no_sample_legend(self):
+        t = RENDERED["/tiers"][1]
+        self.assertIn("No sample means no example file in your library.", t)
+
+    def test_schedule_waiting_jobs_line(self):
+        t = RENDERED["/settings?tab=schedule"][1]
+        self.assertRegex(t, r"\d+ of \d+ jobs are ticked but wait for an app you haven't set up")
+
+    def test_changes_apply_the_plan_is_a_list(self):
+        html = RENDERED["/changes"][0]
+        if "Apply the plan:" in html:
+            self.assertRegex(html, r"Apply the plan:</p><ul class=alist><li>Backups first")
+
+
+if __name__ == "__main__":
+    unittest.main()

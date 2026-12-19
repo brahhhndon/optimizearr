@@ -102,7 +102,7 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertNotIn("Indexers", [x.strip() for x in heads])
         self.assertIn(S.IX_RESULTS_HEAD + " ", heads)
         self.assertRegex(h, r"<h2>Prowlarr indexer health <span class=mut>\(\d+ indexers?, Prowlarr's own counts\)")
-        self.assertRegex(h, r"<h2>Grab results by indexer <span class=mut>\(\d+ indexers?, from your arrs' grab history\)")
+        self.assertRegex(h, r"<h2>Grab results by indexer <span class=mut>\(\d+ indexers?, from Radarr and Sonarr's grab history\)")
 
 
 class MismatchesLine(unittest.TestCase):

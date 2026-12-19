@@ -222,7 +222,7 @@ class SmallFixes(unittest.TestCase):
                       "{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}", S.CSS)
         src = _testenv.service_source()
         self.assertNotIn("The filled button on each row", src)
-        self.assertIn("The button marked (recommended) on each row is the choice we recommend.", src)
+        self.assertNotIn("The button marked (recommended) on each row is the choice we recommend.", src)   # review 5 (C8)
 
     def test_m10_running_and_queued_is_phone_cards(self):
         h = S.page("Tasks", S.run_queue_html([{"job": "audit", "state": "waiting", "pos": 1, "src": "Run all"}],
@@ -278,7 +278,7 @@ class SmallFixes(unittest.TestCase):
 
     def test_l9_l10_tally_says_needs_for_one(self):
         jobs = {"integrity-scan": {"enabled": True, "rc": 2, "summary": "INTEGRITY SCAN: needs storage.path_map "
-                                                                       "(the arrs' paths); nothing scanned"}}
+                                                                       "(Radarr and Sonarr's paths); nothing scanned"}}
         import datetime
         import re
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))

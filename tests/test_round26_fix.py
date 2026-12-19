@@ -180,7 +180,7 @@ class TorrentRows(C.ServiceBase):
             {"path": "/m/movies/Loose/x.mkv", "gb": 2}]}})
         rows = {i["what"]: i for i in svc.fix_items() if i["area"] == "storage"}
         self.assertIn("in radarr's root folder, but radarr doesn't list it", rows["Quiet Pines (2001)"]["detail"])
-        self.assertIn("no arr this tool reads owns this file", rows["Loose"]["detail"])
+        self.assertIn("no app this tool reads owns this file", rows["Loose"]["detail"])
 
     def test_signals_band_quotes_the_job(self):
         svc = self.service(jobs={})
@@ -256,7 +256,7 @@ class ReviewCard(unittest.TestCase):
 class Tags(unittest.TestCase):
     def test_storage_kinds_are_pills(self):
         # D13
-        self.assertEqual(S.kind_tag({"kind": "not in any arr"}), "<span class='pill p-note'>not in any arr</span>")
+        self.assertEqual(S.kind_tag({"kind": "not in any app"}), "<span class='pill p-note'>not in any app</span>")
         self.assertEqual(S.kind_tag({"kind": "rule: big"}), "<span class=kind>rule: big</span>")
 
 

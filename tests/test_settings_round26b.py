@@ -157,7 +157,7 @@ class GeneralAndLibraries(unittest.TestCase):
         self.assertIn("details.hmore+details.what>summary{padding-left:20px}", S.CSS)
         h = S.render_config_tab("libraries", {"instances": {"radarr": {"app": "radarr", "url": "http://x:1"}},
                                               "modes": {}, "ladders": []}, True)
-        self.assertIn("<p class=help>How saving works:</p><ul class=help><li>Save… writes nothing", h)
+        self.assertIn("<p class=help>How saving works:</p><ul class=help><li>Save… changes nothing", h)
 
 
 if __name__ == "__main__":

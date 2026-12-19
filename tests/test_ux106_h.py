@@ -131,7 +131,7 @@ class WhereWords(unittest.TestCase):
                                          "x264 Tier 1 doesn't")
         self.assertEqual(w["legacy264hq"], f"sits above {S.LARGE264_LEVEL_NAME}: a release ranked x265 Tier 6 (Tigole, "
                                            f"DarQ, LSt, HONE) or higher replaces it; {S.LARGE264_LEVEL_NAME} doesn't")
-        self.assertEqual(w["legacy265"], "never replaced: it is at the cutoff, where the arr stops upgrading")
+        self.assertEqual(w["legacy265"], "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading")
         self.assertIn("x264 Tier 3 or higher", w["legacy264lo"])          # 1.0.9: Tier 3 is 1700
         self.assertEqual(S.legacy_where_words(5500, L["levels"], 5600, 100), "above every rank: no ranked release "
                                                                              "replaces it")

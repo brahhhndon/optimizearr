@@ -31,7 +31,7 @@ class DeleteFileNames(unittest.TestCase):
         self.assertEqual(S.delete_file_label(cp), "Delete this copy")
         page = S.confirm_flat(S.act_confirm_text(rep, {"recycle": "/bin"}))
         self.assertIn("<h2>Replace Drive (2011)'s file?</h2>", page)
-        self.assertIn("The arr deletes this file, then searches for a new copy.", page)
+        self.assertIn("Radarr/Sonarr deletes this file, then searches for a new copy.", page)
         self.assertIn("<h2>Delete this copy of John Wick (2014)?", S.confirm_flat(S.act_confirm_text(cp, {"recycle": "/bin"})))
         self.assertNotIn('"delete-file"', repr(S.ACT_WAIT_NAMES))
         self.assertNotIn('label="Delete file…"', SRC)
@@ -111,7 +111,7 @@ class Words(unittest.TestCase):
 
     def test_summary_words(self):
         self.assertEqual(S.summary_text("VERIFY PASSED"), "Config check passed")
-        self.assertEqual(S.summary_text("DRIFT: no drift"), "No edits in the arrs")
+        self.assertEqual(S.summary_text("DRIFT: no drift"), "No edits in Radarr and Sonarr")
         self.assertIn("6 skipped in upgrade search", S.summary_text("SEARCH REPORT: 6 snoozed, 1 to give up on"))
 
     def test_codec_heading_keeps_lower_case(self):
@@ -136,7 +136,7 @@ class Words(unittest.TestCase):
                                    {"instances": {"radarr": {"mode": "tiered"}, "radarr-4k": {"mode": "protect"},
                                                   "sonarr-4k": {"mode": "addon"}}})
         self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["sonarr-4k (Language guards only)"]), out)
-        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), out)
+        self.assertIn("<b>Read only, never changed:</b></p>" + S.sc_chips(["radarr-4k"]), out)
         self.assertIn("reads them back to make sure they took, and runs the config check", out)
 
     def test_notify_types_in_words(self):
@@ -154,7 +154,7 @@ class FixRows(D.HttpBase):
         self.start()
         write_report(self.svc, "storage", {"fs": {"not_linked": [
             {"instance": "radarr", "path": "/m/movies/CleanTree (2020)/CleanTree.mkv", "why_code": "usenet",
-             "why": "the arr imported this file from a Usenet download",
+             "why": "Radarr/Sonarr imported this file from a Usenet download",
              "torrent": "/m/torrents/CleanTree.2020.1080p-Grp/CleanTree.mkv", "gb": 4.0},
             {"instance": "radarr", "path": "/m/movies/OldTree (2019)/OldTree.mkv", "why_code": "mounts",
              "why": "two mounts", "torrent": "/m/torrents/OldTree.2019-Grp/OldTree.mkv", "gb": 3.0}]}})

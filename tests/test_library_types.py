@@ -192,7 +192,7 @@ class Wizard(unittest.TestCase):
         self.assertEqual(new["instances"]["sonarr-anime"]["pack"], "anime")
         loads(new)
         words = " ".join(S.wizard_words(d, cfg))
-        self.assertIn("radarr-4k: Managed (4K) (nothing is written to it until you review a plan", words)
+        self.assertIn("radarr-4k: Managed (4K) (nothing is changed in it until you review a plan", words)
         self.assertIn("Dolby Vision without an HDR10 layer is refused", words)
         self.assertIn("set each anime series' type to Anime", words)
         g = S.wizard_groups(d, cfg)
@@ -354,7 +354,7 @@ class ScheduleWriteTicks(unittest.TestCase):
         f = {"section": "schedule", "en_qbit-tag": "on", "kind_qbit-tag": "every", "every_qbit-tag": "6",
              "apshown_qbit-tag": "1", "ap_qbit-tag": "on"}
         on = S.schedule_turning_on(f, cfg)
-        self.assertIn(("qbit_tag_apply", "Tag torrents: write the tags"), on)
+        self.assertIn(("qbit_tag_apply", "Tag torrents: set the tags"), on)
         self.assertIn("tags torrents in the torrent clients", S.schedule_danger_text(on))
         m, _w = S.config_mutation(f, cfg)
         work = copy.deepcopy(cfg)

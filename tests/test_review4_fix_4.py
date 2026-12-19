@@ -88,9 +88,9 @@ class Shorter(unittest.TestCase):
     def test_own_room_leads_with_the_verdict(self):
         h = S.own_room_html({"room": 20, "used": 3850, "left": -3830, "plan": True,
                              "formats": [{"name": "A", "score": 3850, "from": "arr"}]})
-        self.assertIn("Your own formats use 3,850 points: ", h)
-        self.assertLess(h.index("Your own formats use"), h.index("Room for your own formats"))
-        self.assertIn("3,830 points over", h)
+        self.assertIn("<b><span class='pill p-warn'>3,830 points over</span> the room for your own formats.</b>", h)
+        self.assertIn("Used: 3,850 points", h)
+        self.assertLess(h.index("points over"), h.index("Room for your own formats:"))
         self.assertIn("only in Radarr/Sonarr", h)
 
     def test_apply_steps_and_changes_words(self):

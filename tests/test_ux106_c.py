@@ -169,7 +169,9 @@ class OneRowAdvice(unittest.TestCase):
         # 1.0.8: and its group's select; review 3 (B1): at the band's right, beside its words
         self.assertIn("<b>What to do:</b> Shared advice.</div><a class=bsel-g ", html)
         self.assertIn(">Select these 3</a></div></div></td></tr>", html)
-        self.assertIn("<b>What to do:</b> Its own advice.</div></div></div></td></tr>", html)
+        # review 5 (C4): the label is said once per section, so the band after the first has the advice alone
+        self.assertIn("<div class=bgtx>Its own advice.</div></div></div></td></tr>", html)
+        self.assertEqual(html.count("<b>What to do:</b>"), 1)
         self.assertNotIn("Select these 1", html)
         self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
         # a section with no band over two rows keeps each row's own advice in the row

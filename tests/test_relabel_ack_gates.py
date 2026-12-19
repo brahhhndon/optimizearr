@@ -113,7 +113,7 @@ class RelabelFilesArrtool(RV.Base):
         res = self.last(out)                    # the page still gets its JSON line, with the journal to undo from
         self.assertFalse(res["ok"])
         self.assertTrue(res["journal"].startswith("labels-"))
-        self.assertIn("stopped: the arr refused", "; ".join(res["summary"]))
+        self.assertIn("stopped: Radarr/Sonarr refused", "; ".join(res["summary"]))
         self.assertEqual(self.groups()[12], "Silence")
         self.assertEqual(self.groups()[13], "10bit-Silence")
         with open(os.path.join(self.model.state_dir, "journals", res["journal"])) as fh:
@@ -415,7 +415,7 @@ class LsWhy(D.HttpBase):
             self.ran.append(args)
             return subprocess.CompletedProcess(args, 0, "banner\n\n## CleanTree (2020) in radarr: not picked: "
                                                "watched\n  STOP watched: 3 days ago\nLEAVING SOON TITLE: 1 title(s) "
-                                               "match 'CleanTree'. Nothing was written.\n", "")
+                                               "match 'CleanTree'. Nothing was changed.\n", "")
         self.svc.explain_runner = run
 
     def test_argv_is_fixed_and_read_only(self):

@@ -17,7 +17,7 @@ LINES = [
     ("CRASHED: see the traceback above", "a bug, not a setting"),
     ("STOP: this plan was made with a different tool/data/config/overlay. Run plan again.", "Refused"),
     ("STOP: safe mode: not run while the config is refused (bad json)", "Not run"),
-    ("BLOCKED before any write: radarr is newer than tested. Nothing was applied.", "Nothing was written"),
+    ("BLOCKED before any write: radarr is newer than tested. Nothing was applied.", "Nothing was changed"),
     ("DOCTOR OK", "Setup check passed"),
     ("DOCTOR FAILED: radarr not reachable", "Setup check failed"),
     ("APPLY OK: invariants hold and a re-plan is empty. Next: python3 arrtool.py verify", "Applied"),
@@ -31,10 +31,10 @@ LINES = [
     ("MEDIA CHECK: clean", "Nothing wrong found"),
     ("FLEET: 1 danger, 2 warning(s), 1 health error(s) on 3 instance(s)", "1 serious"),
     ("SPACE PAUSE: off (qbit_writes.space_pause.enabled); nothing held", "Settings → Rules"),
-    ("INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned",
+    ("INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned",
      "Nothing scanned"),
     ("PLEX ADDEDAT: 3 put back, 1 FAILED", "3 dates put back, 1 failed"),
-    ("no drift: live matches desired state and all invariants hold", "No edits in the arrs"),
+    ("no drift: live matches desired state and all invariants hold", "No edits in Radarr and Sonarr"),
     ("12 change(s) planned; invariants ok on the planned state.", "rank rules"),
     ("could not run audit: [Errno 2] No such file", "Library audit couldn't start"),
     ("verify failed (VERIFY FAILED - the sweep is locked. Why: radarr: Some.Movie (and 2 more))",
@@ -143,7 +143,7 @@ class LastApply(unittest.TestCase):
     def test_a_passed_apply_reads_plainly(self):
         raw = "APPLY OK: invariants hold and a re-plan is empty. Next: python3 arrtool.py verify"
         h = S.render_apply_state(dict(self.BASE, rc=0, verify_rc=None, summary=raw, log=[raw]))
-        self.assertIn("Every change was written and read back", h)
+        self.assertIn("Every change was made and read back", h)
         self.assertNotIn("python3", h.split("<details")[0])
         self.assertIn(S._e(raw), h.split("<details")[1])
 

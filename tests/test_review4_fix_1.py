@@ -73,15 +73,15 @@ class ToFixWhatToDo(unittest.TestCase):
         b = S.hdr_fix(["labeled 2160p but the video is 1920x1040: not a 4K file"],
                       blocked="this library may rename files and nothing else")
         self.assertEqual(S.band_words(a, said), a)
-        self.assertTrue(b.startswith("The arr counts this smaller video as 4K. "))
-        self.assertEqual(S.band_words(b, said), b[len("The arr counts this smaller video as 4K. "):])
+        self.assertTrue(b.startswith("Radarr/Sonarr counts this smaller video as 4K. "))
+        self.assertEqual(S.band_words(b, said), b[len("Radarr/Sonarr counts this smaller video as 4K. "):])
         # a band whose only sentence was said is kept whole (never empty)
-        self.assertEqual(S.band_words("The arr counts this smaller video as 4K.", said),
-                         "The arr counts this smaller video as 4K.")
+        self.assertEqual(S.band_words("Radarr/Sonarr counts this smaller video as 4K.", said),
+                         "Radarr/Sonarr counts this smaller video as 4K.")
         rows = [row("hdr", t, fix=a) for t in ("A", "B")] + [row("hdr", t, fix=b) for t in ("C", "D")]
         h = S.render_fix(rows, area="hdr")
-        self.assertEqual(h.count("The arr counts this smaller video as 4K."), 1)
-        self.assertIn("<b>What to do:</b> Set to 1080p… isn&#x27;t offered here", h)
+        self.assertEqual(h.count("Radarr/Sonarr counts this smaller video as 4K."), 1)
+        self.assertIn("Set to 1080p… isn&#x27;t offered here", h)
 
     def test_a_rows_own_box_has_one_right_edge(self):
         self.assertIn("table.fixt :is(div.fxone,div.fxadv){box-sizing:border-box;max-width:min(100%,36rem)}", CSS)
@@ -131,7 +131,7 @@ class RowsAndColumns(unittest.TestCase):
 
     def test_b7_profiles_set_by_is_two_lines(self):
         src = _testenv.getsource(S.tool_sets_cell)
-        self.assertIn('out += (" <span class=mut aria-hidden=true>·</span> " if out else "") + managed_cell(', src)
+        self.assertIn('f" ({cell})"', src)       # review 5 (C7): "scores and language on Apply (your settings ↓)"
         self.assertNotIn('"<br>"', src)
         self.assertIn("table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8.75rem;white-space:nowrap}", CSS)
 

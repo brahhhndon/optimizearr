@@ -74,7 +74,7 @@ class Integrity(unittest.TestCase):
         h = S._storage_integrity({"integrity": self.REP, "folders_set": False}, {})
         w = words(h)
         self.assertIn("Nothing checked yet.", w)
-        self.assertIn("didn't know where the arrs' folders are", S.html.unescape(w))
+        self.assertIn("didn't know where Radarr and Sonarr's folders are", S.html.unescape(w))
         self.assertIn("Settings → General", w)
         self.assertNotIn("0 fail", w)
         self.assertNotIn("0 files fail", w)

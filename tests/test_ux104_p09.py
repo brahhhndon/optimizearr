@@ -493,7 +493,7 @@ class BigDemo(unittest.TestCase):
         t = text(get(DEMO.port, "/fix?area=language")[1])
         self.assertIn("What to do: No track in English", t)          # no count in the band (R9)
         self.assertIn("English is in the file, just not first", t)
-        self.assertIn("What to do: Legacy-labeled files", t)                # 1.0.6 V5: each band says which rows
+        self.assertIn("Legacy-labeled files", t)                # 1.0.6 V5: each band says which rows
         # 1.0.8 B1: the tip's 3 titles are rows of its group's fold (each with its detail), no longer filed as fine
         self.assertEqual(t.count("the first audio track is"), 12)
         self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)

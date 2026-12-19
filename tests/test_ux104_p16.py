@@ -240,7 +240,7 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("Give up?", page)
 
     def test_result_words(self):
-        self.assertEqual(S.SEARCH_RESULT_WORDS, {"searched": "asked the arr to search",
+        self.assertEqual(S.SEARCH_RESULT_WORDS, {"searched": "asked Radarr/Sonarr to search",
                                                  "grabbed": "grabbed a better copy",
                                                  "nothing": "nothing good enough found"})
         h = S.render_recent_searches([{"title": "T", "instance": "radarr", "item": 1, "result": "nothing",
@@ -389,9 +389,9 @@ class ReviewFixes(unittest.TestCase):
 
     def test_held_what_to_do_follows_the_cause(self):
         cases = [
-            (VERIFY, "/changes#plan", "Open Changes", "a format or score in the arr differs"),
+            (VERIFY, "/changes#plan", "Open Changes", "a format or score in Radarr/Sonarr differs"),
             ("verify failed (VERIFY FAILED - the sweep is locked.)", "/changes#plan", "Open Changes",
-             "a format or score in the arr differs"),
+             "a format or score in Radarr/Sonarr differs"),
             ("verify failed after Apply (radarr: configured but not reachable)", "/apps", "Open Apps",
              "a library didn't answer"),
             ("verify failed (STOP: environment variable RADARR_API_KEY not set)", "/settings?tab=keys",
@@ -404,7 +404,7 @@ class ReviewFixes(unittest.TestCase):
             self.assertIn(f"<a class='btn small' href='{href}'>{S._e(S.nav_words(label))}</a>", b, reason)
             self.assertIn(words, b, reason)
             if href != "/changes#plan":
-                self.assertNotIn("a format or score in the arr differs", b, reason)
+                self.assertNotIn("a format or score in Radarr/Sonarr differs", b, reason)
                 self.assertIn("href='/changes#plan'>Changes → Run plan</a>", b, reason)   # the second link
 
     def test_held_fold_has_only_the_line(self):

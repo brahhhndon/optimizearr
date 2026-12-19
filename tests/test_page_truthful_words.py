@@ -213,7 +213,7 @@ class ArrKeyTest(unittest.TestCase):
     def test_page_words(self):
         w = S.key_test_words(["OK     radarr API key: Radarr 5.28.0 answered", "TEST KEY: OK RADARR_API_KEY"])
         self.assertEqual(w, "radarr API key works: Radarr 5.28.0 answered.")
-        self.assertNotIn("TEST KEY", S.key_test_words(["FAILED radarr API key: the arr refused this key",
+        self.assertNotIn("TEST KEY", S.key_test_words(["FAILED radarr API key: Radarr/Sonarr refused this key",
                                                        "TEST KEY: FAILED RADARR_API_KEY"]))
 
 
@@ -273,7 +273,7 @@ class Setup(unittest.TestCase):
               "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
         self.assertIn("1 of 3 steps done.</span> <span class=ln>Next: <a", h)
-        self.assertIn("1 more step isn't needed on this server (not in the 3).", h)
+        self.assertIn("1 more step is optional (not in the 3).", h)
         self.assertNotIn("to go.", h)
         self.assertNotIn("<span class=sr>4. </span>", h)
         self.assertIn("<span class=sr>3. </span>", h)

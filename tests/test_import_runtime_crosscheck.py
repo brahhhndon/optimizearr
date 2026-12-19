@@ -45,7 +45,7 @@ class Helpers(unittest.TestCase):
         f = short_file()
         note = T.measured_full_length(f, 22, 1290.0, None)
         self.assertIn("The integrity scan measured 21:30", note)
-        self.assertIn("the arr's stored runtime (10 min) looks wrong", note)
+        self.assertIn("Radarr/Sonarr's stored runtime (10 min) looks wrong", note)
         self.assertIsNone(T.measured_full_length(f, 22, 600.0, None))            # measured short too: a real problem
         at_after = T.parse_utc("2026-11-02T00:00:00Z")
         at_before = T.parse_utc("2026-10-01T00:00:00Z")
@@ -111,7 +111,7 @@ class ImportCheckCrossCheck(RV.Base):
         self.run_cmd(T.cmd_import_check, days=0)
         rep = self.report()
         self.assertEqual(rep["rows"], [])
-        self.assertIn("Plex reads 21:30; the arr's stored runtime (10 min) looks wrong", rep["filed"][0]["note"])
+        self.assertIn("Plex reads 21:30; Radarr/Sonarr's stored runtime (10 min) looks wrong", rep["filed"][0]["note"])
 
     def test_jellyfin_duration_from_media_check(self):
         os.makedirs(self.model.state_dir, exist_ok=True)
@@ -179,7 +179,7 @@ class ToFixFiledAsFine(unittest.TestCase):
         ic = {"instances": {"sonarr": {"rows": [], "filed": [
             {"title": "Example Sitcom", "season": 1, "file": "x.mkv", "item_id": 2, "file_id": 21,
              "problem": "runs 10 min, expected about 22 (cut short, or a sample)",
-             "note": "Plex reads 21:30; the arr's stored runtime (10 min) looks wrong. Rescan files on its title "
+             "note": "Plex reads 21:30; Radarr/Sonarr's stored runtime (10 min) looks wrong. Rescan files on its title "
                      "page updates it."},
             {"title": "No note", "file_id": 22, "note": ""}, "junk"]}, "bad": "x"}}
         rows = S.import_filed_rows(ic)
@@ -197,7 +197,7 @@ class ToFixPage(C.ServiceBase):
         wj(self.cfg["state_dir"], "import-check.json", {"instances": {"sonarr": {"rows": [], "filed": [
             {"title": "Made Up Toons", "year": 1995, "season": 1, "file": "t.mkv", "item_id": 40, "file_id": 101,
              "problem": "runs 10 min, expected about 22 (cut short, or a sample)",
-             "note": "Plex reads 21:30; the arr's stored runtime (10 min) looks wrong. Rescan files on its title "
+             "note": "Plex reads 21:30; Radarr/Sonarr's stored runtime (10 min) looks wrong. Rescan files on its title "
                      "page updates it."}]}}})
         rows = [i for i in svc.fix_items() if i["area"] == "import"]
         self.assertEqual(len(rows), 1)
@@ -205,7 +205,7 @@ class ToFixPage(C.ServiceBase):
         self.assertFalse(svc.fix_counts().get("import"))
         h = S.render_fix(svc.fix_items(), area="import")
         self.assertIn("Filed as fine (1)", h)
-        self.assertIn("Plex reads 21:30; the arr&#x27;s stored runtime", h)
+        self.assertIn("Plex reads 21:30; Radarr/Sonarr&#x27;s stored runtime", h)
 
 
 if __name__ == "__main__":

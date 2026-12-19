@@ -235,9 +235,9 @@ class ProfilesPage(unittest.TestCase):
         h = S.render_profiles({"libraries": [scored_lib()]})
         self.assertIn("<th>Set by Optimizearr</th>", h)
         self.assertNotIn("<th>Managed</th>", h)
-        self.assertIn("scores, upgrades and language: <span class=nw>on Apply</span>", h)
+        self.assertIn("scores, upgrades and language <span class=nw>on Apply</span>", h)
         # the Keep copy: its language is Any already (H8: said as such, not as a change)
-        self.assertIn("scores: <span class=nw>on Apply</span> (language already Any; upgrades stay off)", h)
+        self.assertIn("scores <span class=nw>on Apply</span> (language already Any; upgrades stay off)", h)
         self.assertNotIn("not managed", h)
         self.assertIn("Apply still sets the format scores in HD, HD · Keep (the scored profiles), with upgrades on "
                       "(not in a Keep copy) and the language Any", h)
@@ -322,7 +322,7 @@ class LidarrTab(unittest.TestCase):
         st, h = get(DEMO.port, "/profiles/lidarr")
         self.assertEqual(st, 200)
         self.assertIn("<details class=intro><summary><b>About this page</b></summary>", h)
-        self.assertIn("It only reads: Optimizearr never writes to Lidarr.", h)
+        self.assertIn("It only reads: Optimizearr never changes Lidarr.", h)
         self.assertIn("<div class=tb>", h)
         self.assertIn("href='/system/logs?job=lidarr-report'", h)
         self.assertEqual(S.PAGE_ACTIONS["Lidarr"], (("job", "lidarr-report", "Check again", "refresh"),))
@@ -349,7 +349,7 @@ class ReviewFixes(unittest.TestCase):
         lb = self.unlisted()
         p = lb["live"]["quality"][2]
         self.assertEqual(S.profile_tool_sets(lb, p), {"scored": True, "upgrades": False, "language": True})
-        self.assertIn("scores and language: <span class=nw>on Apply</span>", S.tool_sets_cell(lb, p))
+        self.assertIn("scores and language <span class=nw>on Apply</span>", S.tool_sets_cell(lb, p))
         self.assertNotIn("leaves this profile as it is", S.tool_sets_cell(lb, p))
         self.assertEqual(S.profile_tool_changes(lb), [("Other", "Language", "English", "Any")])
         h = S.render_profiles({"libraries": [lb]})
@@ -368,7 +368,7 @@ class ReviewFixes(unittest.TestCase):
         son = scored_lib(app="sonarr", instance="sonarr", live={"quality": [
             {"name": "HD", "upgrades": True, "language": "", "allowed": []}]})
         # H8: upgrades are on already: said so, not as something Apply changes
-        self.assertIn("scores: <span class=nw>on Apply</span> (upgrades already on)", S.tool_sets_cell(son, son["live"]["quality"][0]))
+        self.assertIn("scores <span class=nw>on Apply</span> (upgrades already on)", S.tool_sets_cell(son, son["live"]["quality"][0]))
 
     def test_held_moves_words(self):
         """1.20: no control that isn't there; deleted or renamed titles are fixed by hand or pinned"""
@@ -397,12 +397,12 @@ class ReviewFixes(unittest.TestCase):
     def test_compare_column_names_optimizearr_for_its_own_rows(self):
         lb = scored_lib(staged={"delay_profiles": [{"tags": [], "torrent_delay": 30}]})
         h = S.profile_compare(lb)
-        self.assertIn("<th>In the arr now</th><th>Your config or Optimizearr</th><th>Staged</th>", h)
+        self.assertIn("<th>In Radarr now</th><th>Your config or Optimizearr</th><th>Staged</th>", h)
         self.assertIn("<td>Upgrades</td><td>no</td><td class=chg>yes <span class='pill p-warn'>after Apply</span>"
                       "</td><td></td></tr>", h.replace("<td class=f>", "<td>"))
         plain = S.profile_compare(scored_lib(score_profiles=[], want={"delay_profiles": [{"tags": [],
                                                                                            "torrent_delay": 60}]}))
-        self.assertIn("<th>In the arr now</th><th>Your config</th>", plain)
+        self.assertIn("<th>In Radarr now</th><th>Your config</th>", plain)
 
     def test_lead_names_upgrades_and_language_only_when_set(self):
         none = scored_lib(score_profiles=[], live={"quality": [{"name": "HD", "upgrades": False, "allowed": []}]})

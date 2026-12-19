@@ -77,7 +77,7 @@ class Profiles(unittest.TestCase):
               "want": {"quality_profiles": {"HD": {"cutoff": "Bluray-1080p"}}},
               "staged": {"quality_profiles": {"HD": {"cutoff": "WEB <1080p>"}}}}
         html = S.render_profiles({"libraries": [lb]})
-        self.assertIn("<th>In the arr now</th><th>Your config</th><th>Staged</th>", html)
+        self.assertIn("<th>In Radarr now</th><th>Your config</th><th>Staged</th>", html)
         self.assertIn("<td class='chg'>WEB &lt;1080p&gt;</td>", html)
         self.assertIn("<summary title='the pending instances.json'>Raw JSON: staged on Changes</summary>", html)
         self.assertNotIn("<summary>instances.json asks for", html)

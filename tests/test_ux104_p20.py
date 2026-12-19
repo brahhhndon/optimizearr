@@ -121,7 +121,7 @@ class NoLibraryPicked(unittest.TestCase):
         self.assertIn("No Plex library is picked yet", w)
         self.assertIn("needs setup", w)
         self.assertNotIn("plex.sections", w)
-        self.assertNotIn("Plex and the arrs agree", w)                    # nothing was compared
+        self.assertNotIn("Plex and Radarr and Sonarr agree", w)                    # nothing was compared
         self.assertIn("Nothing compared yet", w)
         st, h = get(DEMO.port, "/settings?tab=integrations&open=plex")
         self.assertIn("Connected · libraries not picked", h)
@@ -158,7 +158,7 @@ class NotChecked(unittest.TestCase):
                                      "sonarr": {"files": 4, "missing": 0, "in_plex_roots": False}}}}
         h = S.render_media(d)
         self.assertIn("No Emby library covers", h)
-        self.assertNotIn("Clean: Emby and the arrs agree", h)
+        self.assertNotIn("Clean: Emby and Radarr and Sonarr agree", h)
         self.assertIn("Nothing compared yet", h)
 
 
@@ -323,7 +323,7 @@ class ReviewFixes(unittest.TestCase):
             h = S.ms_check_table(ins, sv, kind)
             self.assertIn(f"set Folders on <a href='/settings?tab=integrations&amp;open={kind}#int-{kind}'>", h)
             self.assertIn(f"{sv}&#x27;s path = this machine&#x27;s path", h)
-            self.assertIn(f"a library {sv} doesn&#x27;t hold needs nothing", h)
+            self.assertIn(f"A library {sv} doesn&#x27;t hold needs nothing", h)
             self.assertNotIn("the libraries it may change", h)
 
     def test_dry_run_where_from_the_prefix_not_the_string(self):
@@ -332,7 +332,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn(host, S.ms_dry_run_fold("podman exec optimizearr sh -c 'x'", True))
         bare = S.ms_dry_run_fold("python3 /opt/optimizearr/arrtool.py plex-addedat --days 2", False)
         self.assertIn("where Optimizearr runs", bare)
-        self.assertIn("in a container: its Console", bare)
+        self.assertIn("In a container, that is its Console", bare)
         self.assertNotIn(host, bare)
         # the pages pass the service's own answer
         page = S.render_plex({"configured": True, "exec_prefix": True, "jobs": {}}, cmd=lambda a: "podman exec x")

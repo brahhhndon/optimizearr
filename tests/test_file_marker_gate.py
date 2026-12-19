@@ -203,7 +203,7 @@ class TwoRounds(Base):
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 1, out)
         self.assertIn("VERIFY FAILED - the sweep is locked", out)
-        self.assertIn("radarr: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles "
+        self.assertIn("radarr: between the rollout's rounds verify sees only round 1, and Radarr/Sonarr's formats, profiles "
                       "or settings are not what the last Apply left: plan and Apply round 2", out)
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
         # put back: verify passes again with the ROLLOUT warning
@@ -267,7 +267,7 @@ class TwoRounds(Base):
         self.assertTrue(any(x.startswith("new formats in this update rely on the file marker: held") for x in ops["notes"]))
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 1, out)
-        self.assertIn("radarr: new formats in this update rely on the file marker ('File on disk'), and the arr doesn't "
+        self.assertIn("radarr: new formats in this update rely on the file marker ('File on disk'), and Radarr/Sonarr doesn't "
                       "have them yet: plan and Apply them (plan checks the marker first), then verify again", out)
         self.assertNotIn("no record of round 1's Apply", out)
         self.assertIn("ROLLOUT: new formats in this update rely on the file marker on radarr: plan and Apply", out)

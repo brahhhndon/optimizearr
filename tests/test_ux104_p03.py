@@ -171,7 +171,7 @@ class MediaConnectedLayout(unittest.TestCase):
         heads = re.findall(r"<h[12][^>]*>(.*?)</h[12]>", self.html, re.S)
         self.assertTrue(heads)
         self.assertFalse([x for x in heads if "Jellyfin / Emby" in x], heads)
-        self.assertIn("Jellyfin and the arrs disagree on 2 items", re.sub(r"<[^>]+>", "", self.html))
+        self.assertIn("Jellyfin and Radarr and Sonarr disagree on 2 items", re.sub(r"<[^>]+>", "", self.html))
         self.assertIn("Settings → Integrations → Jellyfin", self.html)
 
     def test_lead_count_matches_the_check(self):
@@ -266,9 +266,9 @@ class MediaConnectedLayout(unittest.TestCase):
         chk = {"at": "2026-12-13T10:00:00", "counts": {"missing": 0, "stale": 0}, "watch_read": True,
                "instances": {"radarr": {"files": 10, "missing": 0, "in_plex_roots": True}}}
         html = self.run_media(self.unit(check=chk))
-        self.assertIn("<b>Emby and the arrs agree</b> (checked ", self.lead(html))
+        self.assertIn("<b>Emby and Radarr and Sonarr agree</b> (checked ", self.lead(html))
         sec = self.check_section(html)
-        self.assertIn("Clean: Emby and the arrs agree.", sec)
+        self.assertIn("Clean: Emby and Radarr and Sonarr agree.", sec)
         self.assertIn("not in Emby</th>", sec)
         self.assertNotIn(">Check again</button>", sec)            # S18: the toolbar's Check again only
 
@@ -296,9 +296,9 @@ class MediaConnectedLayout(unittest.TestCase):
         failed = {"rc": 2, "summary": "MEDIA CHECK: Emby isn't answering", "run_now": True}
         html = self.run_media(self.unit(check=chk), failed)
         lead = self.lead(html)
-        self.assertTrue(lead.startswith("<b>The last Emby check failed</b>"), lead)
+        self.assertTrue(lead.startswith("<span class=ln><b>The last Emby check failed</b>"), lead)
         self.assertIn("The last good check (4 days ago) found they agree.", lead)
-        self.assertNotIn("and the arrs agree", lead)
+        self.assertNotIn("and Radarr and Sonarr agree", lead)
         self.assertIn("The last check failed:", self.check_section(html))
         # an older report that found problems still links them
         chk["counts"] = {"missing": 3}

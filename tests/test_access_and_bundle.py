@@ -128,7 +128,7 @@ class ForwardAuth(PageBase):
 # ---------------------------------------------------------------- 2. regex sandbox
 class Sandbox(PageBase):
     def no_arr(self, args):
-        raise AssertionError("the sandbox called an arr")
+        raise AssertionError("the sandbox called an app")
 
     def test_offline_scores_per_variant(self):
         self.start()
@@ -452,7 +452,7 @@ class OtherArrs(unittest.TestCase):
                                                     "settings": {"naming": {"renameBooks": False},
                                                                  "mediamanagement": {"recycleBin": ""}}}}}
         html = S.render_fleet(S.clean_report("fleet", rep))
-        self.assertIn("Only reads: never written", html)
+        self.assertIn("Only reads: never changed", html)
         self.assertIn("Lidarr, Readarr and Whisparr", html)
         self.assertIn("renameBooks", html)
 

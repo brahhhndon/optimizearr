@@ -105,7 +105,7 @@ class ReportLeads(unittest.TestCase):
                                           "plex-addedat": {"enabled": False}, "plex-check": {"enabled": True}},
              "plex_check": {"at": "2026-12-12T08:31:00", "counts": {}, "instances": {}}}
         html = S.render_plex(d)
-        self.assertIn("<b>Plex and the arrs agree</b>", html)
+        self.assertIn("<b>Plex and Radarr and Sonarr agree</b>", html)
         self.assertIn("Date fix: <b>off</b>", html)
         self.assertLess(html.index("class=pans"), html.index("<h2>Plex check</h2>"))
         self.assertLess(html.index("<h2>Plex check</h2>"), html.index("id=jobs><details>"))
@@ -177,7 +177,7 @@ class SettingsAndHelp(unittest.TestCase):
         self.assertNotIn("<details class=sched open>", html)
         self.assertIn("pill p-rec", html)
         self.assertIn("<details class=when><summary>daily at 03:30", html)
-        self.assertRegex(html, r"ticked: none run until the app is set up|ticked\. Each needs an app first")
+        self.assertRegex(html, r"jobs? (?:is|are) ticked but waits? for an app you haven(?:'|&#x27;)t set up|ticked\. Each needs an app first")
 
     def test_usenet_or_unknown_indexers_are_not_offered_as_private_trackers(self):
         rows = [{"name": "TL", "protocol": "torrent"}, {"name": "NZB", "protocol": "usenet"}, {"name": "Old"}]

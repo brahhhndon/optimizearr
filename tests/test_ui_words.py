@@ -72,7 +72,7 @@ class FolderGroups(C.ServiceBase):
         grp = next(i for i in st if len(i["files"]) == 2)
         self.assertEqual(grp["what"], "Pepper Ann")
         self.assertTrue(grp["detail"].startswith("2 files, 3.2 GB · "))
-        self.assertEqual((grp["kind"], grp["path"]), ("not in any arr", "/tv/Pepper Ann"))
+        self.assertEqual((grp["kind"], grp["path"]), ("not in any app", "/tv/Pepper Ann"))
         self.assertIn("untracked-dir:", grp["id"])
         self.assertEqual(grp["files"], ["Season 1/a.mkv (1.25 GB)", "Season 2/b.mkv (2.0 GB)"])
         one = next(i for i in st if len(i["files"]) == 1)
@@ -218,7 +218,8 @@ class FixAreaPaging(unittest.TestCase):
         self.assertIn("T449", html)
         self.assertNotIn(">T000<", html)
         self.assertNotIn("class=grp", html)
-        self.assertIn("<b>What to do:</b> fix 1", html)                            # each row says its own
+        self.assertIn("fix 1", html)                                               # each row says its own
+        self.assertEqual(html.count("<b>What to do:</b>"), 1)                      # review 5 (C4): said once
         self.assertIn("sort=what&amp;page=2'", html)
         self.assertNotIn("sort=<", S.render_fix(items, area="storage", sort="<x>"))
 

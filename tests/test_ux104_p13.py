@@ -419,7 +419,7 @@ class Activity(unittest.TestCase):
     def test_undo_words(self):
         self.assertIn("stays removed", S.journal_undo_words("queue-20261214-100000.jsonl"))
         self.assertIn("This was an undo", S.journal_undo_words("leaving-soon-undo-20261214-100000.jsonl"))
-        self.assertIn("only asked the arr to look", S.journal_undo_words(
+        self.assertIn("only asked Radarr/Sonarr to look", S.journal_undo_words(
             "actions-20261214.jsonl", [{"jcall": "POST /api/v3/command"}]))
         self.assertIn("title's page", S.journal_undo_words("actions-20261214.jsonl",
                                                            [{"jcall": "PUT /api/v3/movie/7"}]))
@@ -526,11 +526,11 @@ class UndoWordsByResource(unittest.TestCase):
             self.assertNotIn("monitor", w.lower(), call)
         self.assertIn("can't be put back", self.words("DELETE /api/v3/moviefile/12"))
         w = self.words("DELETE /api/v3/movie/7?deleteFiles=true")
-        self.assertIn("A title removed from the arr", w)
+        self.assertIn("A title removed from Radarr/Sonarr", w)
         self.assertIn("Exclusions", self.words("POST /api/v3/importlistexclusion"))
         self.assertIn("Exclusions", self.words("POST /api/v3/exclusions"))
         self.assertIn("blocklist", self.words("POST /api/v3/history/failed/9"))
-        self.assertIn("taken off the arr's blocklist", self.words("DELETE /api/v3/blocklist/9"))
+        self.assertIn("taken off Radarr/Sonarr's blocklist", self.words("DELETE /api/v3/blocklist/9"))
         self.assertIn("held download", self.words("POST /api/v3/queue/grab/4"))
         self.assertIn("stays removed", self.words("DELETE /api/v3/queue/4"))
         self.assertIn("change it back in Prowlarr", self.words("PUT /api/v1/indexer/4"))

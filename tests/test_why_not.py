@@ -87,7 +87,7 @@ class WhyNot(RV.Base):
         self.radarr.history = [{"eventType": "grabbed", "date": F.utc(), "movieId": 1}]
         self.assertIn("grabbed in the last 3 days", self.one("Fast Five")["verdict"])
         self.radarr.queue = [{"movieId": 1, "title": "Fast.Five.2011.1080p.x265-Group"}]
-        self.assertEqual(self.one("Fast Five")["verdict"], "downloading now (in the arr's queue)")
+        self.assertEqual(self.one("Fast Five")["verdict"], "downloading now (in Radarr/Sonarr's queue)")
 
     def test_x265_under_min_gain_says_so(self):
         R = T.Builder(self.model, "radarr").build()

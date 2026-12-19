@@ -67,7 +67,7 @@ class RenameConfirm(unittest.TestCase):
         done = [(("radarr", 1, None), "Gladiator", [{"old": "a.mkv", "new": "b.mkv"}])]
         t = S.confirm_flat(S.bulk_rename_confirm_text(done, []))
         self.assertIn("<td class='mut rnow'>a.mkv</td>", t)
-        self.assertIn("The new names come from each arr's own rename preview. Only these files change. Each title is "
+        self.assertIn("The new names come from each app's own rename preview. Only these files change. Each title is "
                       "renamed separately and logged in the Activity log.", t)
         h = S.page("Confirm", t)
         self.assertIn("data-label='Now' class='mut rnow'", h)

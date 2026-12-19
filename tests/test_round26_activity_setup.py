@@ -217,7 +217,7 @@ class Step6(unittest.TestCase):
         cfg = static_cfg()
         h = S._wiz_jobs(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn(S._e(S.WIZ_JOBS_LEAD), h)
-        self.assertIn("Doesn&#x27;t change your arrs: saves a copy", h)
+        self.assertIn("Doesn&#x27;t change Radarr and Sonarr: saves a copy", h)
         self.assertNotIn("Only reads (it only writes", h)
         self.assertIn(f"<section class=warn><p>{S._e(S.arrtool.STATIC_GUARDS_WORDS)}</p></section>", h)
         self.assertIn("<a href='/fix?area=tags'>", h)                        # To fix references are links

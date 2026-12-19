@@ -165,7 +165,7 @@ class Warnings(unittest.TestCase):
         self.assertTrue(all(x.startswith("radarr: ") for x in w), w)
         self.assertIn("radarr: room for your own formats: 20 points together", w)
         self.assertIn("radarr: your own formats add up to 2830 points (2810 over)", w)
-        self.assertIn("radarr: 'PMTP - Example' adds 2800 (only in the arr)", w)
+        self.assertIn("radarr: 'PMTP - Example' adds 2800 (only in Radarr/Sonarr)", w)
         self.assertIn("radarr: 'Mine A' adds 30 (in the config)", w)
         self.assertTrue(any("lower those formats' scores" in x and "stop scoring them" in x for x in w), w)
         self.assertFalse([x for x in w if "; " in x], w)
@@ -208,7 +208,7 @@ class DoctorAndVerify(RV.Base):
         self.assertEqual(rc, rc0, out)
         self.assertIn("VERIFY PASSED", out)
         self.assertIn("  warn  radarr: your own formats can add more points than this library leaves room for", out)
-        self.assertIn("  warn  radarr: 'PMTP - Example' adds 2800 (only in the arr)", out)
+        self.assertIn("  warn  radarr: 'PMTP - Example' adds 2800 (only in Radarr/Sonarr)", out)
         self.assertRegex(out, r"  warn  radarr: room for your own formats: \d+ points together")
         self.assertNotIn("  warn  sonarr: your own formats", out)
         self.assertEqual(self.radarr.profiles, before)                    # read-only
@@ -219,7 +219,7 @@ class DoctorAndVerify(RV.Base):
         self.add_foreign()
         rc, out = self.run_cmd(T.cmd_doctor)
         self.assertEqual(rc, rc0, out)
-        self.assertIn("  room    WARNING: radarr: 'PMTP - Example' adds 2800 (only in the arr)", out)
+        self.assertIn("  room    WARNING: radarr: 'PMTP - Example' adds 2800 (only in Radarr/Sonarr)", out)
         self.assertNotIn("PMTP", out.split("DOCTOR")[-1])                # not a reason for doctor to fail
         self.assertNotIn("room    WARNING", out0)
 

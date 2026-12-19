@@ -46,7 +46,7 @@ def held(q, video, **kw):
 
 
 class Target(unittest.TestCase):
-    """the label it becomes: the same source at measured_res's resolution, from the arr's own list"""
+    """the label it becomes: the same source at measured_res's resolution, from Radarr/Sonarr's own list"""
 
     def to(self, q, video, quals=RADARR_Q):
         tgt, why = T.reslabel_target(held(q, video), quals)
@@ -425,7 +425,7 @@ class Page(D.HttpBase):
         self.assertIn("Set to 1080p…", acts)
         self.assertIn("Set to 720p…", S.fix_actions(items["hdr:radarr:Made Up Walk|None|"], back="/fix?area=hdr"))
         # 1.0.6 V5: one advice for every such row (the band is shared): the row's own button names the size
-        self.assertTrue(items[self.ROW]["fix"].startswith("The arr counts this smaller video as 4K. The row's Set to "))
+        self.assertTrue(items[self.ROW]["fix"].startswith("Radarr/Sonarr counts this smaller video as 4K. The row's Set to "))
         for rid in ("hdr:radarr-archive:Made Up Shelf|None|", "hdr:radarr:Made Up Old|None|",
                     "hdr:radarr:Made Up Vision|None|DV", "hdr:made-up-lib:Made Up Ghost|None|"):
             self.assertNotIn(S.RESLABEL_POST, S.fix_actions(items[rid], back="/fix?area=hdr"), rid)

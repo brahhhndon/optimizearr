@@ -111,7 +111,7 @@ class Delete(F.LsBase):
         self.assertEqual(self.deletes(self.radarr), [("DELETE", "/movie/1?deleteFiles=true&addImportExclusion=false"),
                                                      ("DELETE", "/movie/2?deleteFiles=true&addImportExclusion=false")])
         self.assertEqual([x["title"] for x in self.radarr.items], ["Charlie", "Delta"])
-        self.assertIn("restore from the arr's Recycle Bin (radarr: /recycle)", res["message"])
+        self.assertIn("restore from Radarr/Sonarr's Recycle Bin (radarr: /recycle)", res["message"])
         rows = self.journal()
         self.assertEqual([r["phase"] for r in rows], ["attempt", "ok", "attempt", "ok"])
         self.assertEqual(rows[0]["ls_delete"]["title"], "Alpha")

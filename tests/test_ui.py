@@ -451,7 +451,7 @@ class PlexPage(C.ServiceBase):
         html = S.render_plex(d, self.svc.cli_line)
         self.assertIn("No snapshot yet", html)
         self.assertIn("No run recorded yet", html)
-        self.assertIn("Nothing has been written to Plex yet, so there is nothing to undo", html)
+        self.assertIn("Nothing has been changed in Plex yet, so there is nothing to undo", html)
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_REPORT), ["not", "a", "report"])
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_SNAPSHOT), {"sections": "junk"})
         self.assertIsNone(self.svc.plex_page()["last_run"])

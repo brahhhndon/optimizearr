@@ -15,7 +15,7 @@ CSS = S.CSS
 class NothingToUndo(unittest.TestCase):
     def test_words(self):
         self.assertEqual(S.nothing_to_undo_words("leaving-soon", ["Nothing to do."]),
-                         "Nothing to put back: this run wrote only the collection, and the next sync rewrites it.")
+                         "Nothing to put back: this run changed only the collection, and the next sync rewrites it.")
         self.assertEqual(S.nothing_to_undo_words("plex-addedat", []),
                          "Nothing to put back: everything this run changed has changed again since, or is gone.")
         self.assertEqual(S.nothing_to_undo_words("plex-addedat", ["0 item(s) would be restored"]),
@@ -42,7 +42,7 @@ class NothingToUndo(unittest.TestCase):
         self.assertTrue(S.ls_journal_nothing(p))
         b = S.undo_button(os.path.basename(p), path=p)
         self.assertNotIn("<form", b)
-        self.assertIn("Nothing left to undo: it wrote only the collection.", b)
+        self.assertIn("Nothing left to undo: it changed only the collection.", b)
 
     def test_a_journal_with_adds_keeps_its_button(self):
         p = self._journal([{"instance": "plex", "instance_name": "plex", "ls_op": "add", "key": "9", "phase": "ok"}])

@@ -229,7 +229,7 @@ class R2ApplyStrip(unittest.TestCase):
         self.assertEqual(top.count("<button class=pri>Apply…</button>"), 1)
         # 1.0.6 V1: the box under the table keeps its sentence, not a second Apply…; step 3's is secondary
         self.assertNotIn("<button>Apply…</button>", top)
-        self.assertIn("<p class=mut>Apply the plan: backups first", top)
+        self.assertIn("<div class=mut><p>Apply the plan:</p><ul class=alist><li>Backups first.</li>", top)
         self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)
         self.assertEqual(top.count("a confirm page comes next"), 1)
 

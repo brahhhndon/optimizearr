@@ -499,7 +499,7 @@ class PageConfirm(Page):
         page = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Replace Parasite's file?", page)
-        self.assertIn("The arr deletes this file, then searches for a new copy.", page)
+        self.assertIn("Radarr/Sonarr deletes this file, then searches for a new copy.", page)
         self.assertIn("name=confirmed value=1", page)
         self.assertIn("class='danger'", page)
         # only the read-only preview ran (the space the delete really frees), never the delete itself

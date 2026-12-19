@@ -178,7 +178,7 @@ class SmallItems(unittest.TestCase):
 
     def test_staging_line_left_off_on_suggestions(self):
         kw = dict(ov={"radarr": ["Keep"]}, stageable=["radarr"], area="hdr")
-        note = "Staging changes nothing in the arrs until you Apply on Changes."
+        note = "Staging changes nothing in Radarr and Sonarr until you Apply on Changes."
         self.assertIn(note, S.hide_form("/fix", "/fix#hdr", False, **kw))
         self.assertNotIn(note, S.hide_form("/fix", "/fix#hdr", False, stage_note=False, **kw))
         src = _testenv.service_source()

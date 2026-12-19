@@ -139,9 +139,9 @@ class Profiles(unittest.TestCase):
     def test_h8_upgrades_already_on(self):
         lb = prof_lib(lang_any=True)
         cell = S.tool_sets_cell(lb, lb["live"]["quality"][0])
-        self.assertIn("scores and language: <span class=nw>on Apply</span> (upgrades already on)", cell)
+        self.assertIn("scores and language <span class=nw>on Apply</span> (upgrades already on)", cell)
         lb["live"]["quality"][0]["upgrades"] = False
-        self.assertIn("scores, upgrades and language: <span class=nw>on Apply</span></span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
+        self.assertIn("scores, upgrades and language <span class=nw>on Apply</span></span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
 
     def test_h15_lidarr_intro_matches_its_toolbar(self):
         what, todo = S.PAGE_INTRO["Lidarr"]
@@ -170,7 +170,7 @@ class PlexCard(unittest.TestCase):
         self.assertIn("Turn on <a href='" + S.schedule_href("plex-snapshot") + "'>the dates snapshot</a> first, then "
                       "<a href='" + S.schedule_href("plex-addedat") + "'>the date fix</a>", card)
         self.assertEqual(h.count("Settings → Schedule)"), 0)                 # the Jobs fold doesn't say it again
-        self.assertIn("but saved nothing yet; its nightly runs are off.", card)
+        self.assertIn("but saved nothing yet. Its nightly runs are off.", card)
         self.assertNotIn("No saved snapshot is listed yet", h)
 
     def test_h6_check_reads_only_said_once(self):
@@ -215,7 +215,7 @@ class LeavingSoon(unittest.TestCase):
         self.assertEqual(S.ls_title_year({"title": "Example"}), "Example")
         self.assertNotIn(" <span class=mut>Tick", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x"))
         # the cap is the bar's caps line's alone (Per press, at most: 50 to stage), never said twice
-        self.assertEqual(S.bulk_hint_words(), "Tick titles to stage them together. Nothing changes in the arrs until "
+        self.assertEqual(S.bulk_hint_words(), "Tick titles to stage them together. Nothing changes in Radarr and Sonarr until "
                                               "you plan and Apply on Changes.")
         self.assertNotIn(str(S.BULK_MAX), S.bulk_hint_words())
         self.assertNotIn("Tick titles", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x", hint=False))

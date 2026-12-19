@@ -174,7 +174,7 @@ class ConfirmText(unittest.TestCase):
         self.assertIn("Grab a release with no seeders for Oak Tree?", t)
         self.assertIn("The indexer reported <b>no seeders</b> for <b>Oak.&lt;x&gt;</b>", t)
         self.assertIn("usually stalls in the download client", t)
-        self.assertIn("remove it from the arr's queue", t)
+        self.assertIn("remove it from Radarr/Sonarr's queue", t)
         self.assertEqual(S.act_button_label(f, None), "Grab it anyway")
 
     def test_only_seeds_zero_asks(self):

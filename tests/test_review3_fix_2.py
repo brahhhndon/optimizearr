@@ -34,9 +34,11 @@ class ToFixShapes(unittest.TestCase):
         h = S.render_fix(rows, area="hdr")
         bands = re.findall(r"<tr class=grp>.*?</tr>", h, re.S)
         self.assertEqual(len(bands), 2)
+        self.assertIn("<b>What to do:</b>", bands[0])       # review 5 (C4): said once per section
+        self.assertNotIn("<b>What to do:</b>", bands[1])
         for b in bands:
             # its words, then the group's Select all as the last thing in the row (the same place every time)
-            self.assertRegex(b, r"<div class=bgrp><div class=bgtx><b>What to do:</b> [^<]*</div><a class=bsel-g "
+            self.assertRegex(b, r"<div class=bgrp><div class=bgtx>(?:<b>What to do:</b> )?[^<]*</div><a class=bsel-g "
                                 r"[^>]*>Select these 2</a></div>")
         self.assertIn("table.fixt tr.grp>td{background:transparent;border-left:0;", CSS)
         self.assertIn("justify-content:space-between", CSS.split("table.fixt tr.grp div.bgrp{", 1)[1][:120])

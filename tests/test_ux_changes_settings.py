@@ -407,12 +407,12 @@ class SetupPage(unittest.TestCase):
               "jobs": {}}
         html = S.render_setup(st)
         self.assertIn("3 of 6 steps done.</span> <span class=ln>Next: ", html)
-        self.assertIn("2 more steps aren't needed on this server (not in the 6).", html)                # not needed isn't counted
-        self.assertIn("<span class='pill p-mut'>not needed</span>", html)
+        self.assertIn("2 more steps are optional (not in the 6).", html)                # not needed isn't counted
+        self.assertIn("<span class='pill p-mut'>optional</span>", html)
         self.assertIn("<span class=mut>after the next step</span>", html)
         self.assertEqual(html.count("class=cur"), 1)
         self.assertNotIn("runs at 04:00", html)                               # hints only on the next step
-        self.assertIn("<h2>Done (3) · Not needed here (2)</h2>", html)               # the same counts as the gauge
+        self.assertIn("<h2>Done (3) · Optional (2)</h2>", html)               # the same counts as the gauge
         done = html.split("st-done", 1)[1].split("</tr>", 1)[0]       # 3.F41: the title is the one link
         self.assertEqual(done.count("<a "), 1)
         self.assertNotIn("Open →", done)

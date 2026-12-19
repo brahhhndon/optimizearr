@@ -193,8 +193,8 @@ class MediaPage(unittest.TestCase):
     def test_s18_plex_empty_state_says_it_once(self):
         h = S.render_plex({"configured": True, "snapshot": None, "last_run": None, "undo": None, "jobs": {}},
                           lambda a: "arrtool " + " ".join(a))
-        self.assertIn("Nothing has been written to Plex yet, so there is nothing to undo", h)
-        self.assertNotIn("Undo: nothing has been written", h)
+        self.assertIn("Nothing has been changed in Plex yet, so there is nothing to undo", h)
+        self.assertNotIn("Undo: nothing has been changed", h)
 
 
 class SidebarBadge(unittest.TestCase):

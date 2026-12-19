@@ -381,7 +381,7 @@ class RelabelRealCommand(LR.Command):
         self.assertEqual(rc, 1)
         self.assertFalse(res["ok"])
         self.assertEqual(sorted(r.get("result") for r in res["rows"]), ["error", "set"])
-        self.assertIn("stopped: the arr refused a change", " ".join(res["summary"]))
+        self.assertIn("stopped: Radarr/Sonarr refused a change", " ".join(res["summary"]))
         phases = [(r["file"], r["phase"]) for r in self.journal_rows(res["journal"])]
         first = calls[0].rsplit("/", 1)[1]
         second = calls[1].rsplit("/", 1)[1]

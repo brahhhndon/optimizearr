@@ -332,7 +332,7 @@ class Queue(Auth):
         fold = lead[lead.index("</p>"):]
         self.assertTrue(fold.startswith("</p><details class='hmore qusnet'><summary>Why a Usenet download has no "
                                         "Import…</summary>"), fold[:120])
-        self.assertIn("its Remove Completed setting), so import those in the arr (Activity → Queue → Manual "
+        self.assertIn("its Remove Completed setting), so import those in Radarr/Sonarr (Activity → Queue → Manual "
                       "Import)", fold[:fold.index("</details>")])
         # a torrent row in a Read only library keeps the command (its Import… is withheld for another reason)
         libs = {"radarr": dict(LIBS["radarr"], mode="protect")}

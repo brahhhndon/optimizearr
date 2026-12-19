@@ -491,7 +491,7 @@ class CrossSeed(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(bits))
         checks = T.cross_seed_checks(bits, ["/media/movies", "/data/media/tv"])
         lv = {t: lvl for lvl, t in checks}
-        self.assertTrue(any(l == "warn" and "inside the arr root folder /media/movies" in t for l, t in checks))
+        self.assertTrue(any(l == "warn" and "inside Radarr/Sonarr root folder /media/movies" in t for l, t in checks))
         self.assertTrue(any(l == "ok" and t == "linkDir /data/torrents/cross-seed" for l, t in checks), lv)
         refl = T.cross_seed_checks({"linkType": "reflink", "linkDirs": ["/elsewhere/xs"]}, ["/data/media"])
         self.assertTrue(any("reflink" in t for _, t in refl))
@@ -531,7 +531,7 @@ class ProwlarrSync(unittest.TestCase):
         h = S.render_prowlarr_sync({"prowlarr": summ})
         self.assertIn("Prowlarr sync", h)
         self.assertIn("IdxB", h)
-        self.assertIn("IdxA: Prowlarr 25, arr 30", h)
+        self.assertIn("IdxA: Prowlarr 25, app 30", h)
         self.assertEqual(S.render_prowlarr_sync({}), "")
         self.assertEqual(S.render_prowlarr_sync({"prowlarr": {"sync": [{"arr": "<x>", "state": "<s>"}]}}).count("<x>"),
                          0)                                                      # escaped

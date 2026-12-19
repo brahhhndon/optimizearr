@@ -284,7 +284,7 @@ class RenameConfirm(unittest.TestCase):
         t = S.confirm_flat(S.act_confirm_text(f, {"files": self.files}, naming_todo=True))
         self.assertIn("naming format doesn't carry the codec and the release group yet", t)
         self.assertIn("href='/naming'", t)
-        self.assertIn("1 new name loses what the arr scores by", text(t))
+        self.assertIn("1 new name loses what Radarr/Sonarr scores by", text(t))
         self.assertLess(t.index("loses"), t.index("<table>"))
         t = S.confirm_flat(S.act_confirm_text(f, {"files": self.files[1:]}, naming_todo=False))
         self.assertNotIn("class=warn", t)

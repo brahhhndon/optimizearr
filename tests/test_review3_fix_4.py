@@ -42,7 +42,7 @@ class D2Setup(Base):
         h = S.render_setup(self.ST)
         self.assertIn("<span class=ln>1 of 3 steps done.</span>", h)
         self.assertIn("<span class=ln>Next: <a", h)
-        self.assertIn("<span class=ln>1 more step isn't needed on this server (not in the 3).</span>", h)
+        self.assertIn("<span class=ln>1 more step is optional (not in the 3).</span>", h)
         self.assertNotIn("Next: step", h)
         self.assertNotIn("?.", h)
 

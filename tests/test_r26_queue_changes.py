@@ -102,7 +102,7 @@ class QueueRows(unittest.TestCase):
     def test_e8_a_usenet_row_with_open_in_the_arr_has_no_second_line(self):
         h = S.render_queue(qrep([USENET]), "report only", "cmd", libs=LIBS)
         self.assertNotIn("qnoimp", h)
-        self.assertIn("so import those in the arr (Activity → Queue → Manual Import)", h)
+        self.assertIn("so import those in Radarr/Sonarr (Activity → Queue → Manual Import)", h)
         self.assertIn("title='Import it there: Activity → Queue → Manual Import (opens in a new tab)'>Open in Radarr ↗",
                       h)
         # with no address for the arr, the row still says where to import it
@@ -120,7 +120,7 @@ class FailedApply(unittest.TestCase):
     def test_f3_plain_words_for_a_write_that_failed(self):
         w = S.apply_failed_words(FAILED, "3 h ago")
         self.assertEqual(w[0], "The last Apply failed 3 h ago in radarr: Radarr returned an error (HTTP 500) while "
-                               "saving a format. What was written before the error is still in Radarr. Check Radarr "
+                               "saving a format. What was changed before the error is still in Radarr. Check Radarr "
                                "is running (System → Status), then run plan again and Apply, or put Radarr back with "
                                "Restore… on Undo an apply.")
         self.assertEqual(w[1], FAILED["summary"])
@@ -169,8 +169,8 @@ class ChangesPage(unittest.TestCase):
         self.assertIn("<form method=post action='/changes/apply' class=applyform>", h)
         self.assertIn("name=plan value='2026-12-08T03:00:00'", h)
         self.assertIn("<button>Apply…</button>", h)        # 1.0.6 V1: secondary; the top holds the filled one
-        self.assertNotIn("backups first", h)
-        self.assertIn("backups first", S.render_apply_form(cs, pl))
+        self.assertNotIn("Backups first", h)
+        self.assertIn("Backups first", S.render_apply_form(cs, pl))
         src = SRC
         self.assertNotIn("↑ Apply… is at the top, under What Apply changes", src)
 
@@ -194,9 +194,9 @@ class ChangesPage(unittest.TestCase):
                              "sonarr-4k": {"mode": "addon"}}}
         h = S.apply_confirm_text({"plan": ""}, PD, cfg)
         self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["radarr-anime", "sonarr-4k (Language guards only)"]), h)
-        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
+        self.assertIn("<b>Read only, never changed:</b></p>" + S.sc_chips(["radarr-4k"]), h)
         self.assertNotIn("Left alone", h)
-        self.assertGreater(h.index("<summary>Details</summary>"), h.index("Read only, never written"))
+        self.assertGreater(h.index("<summary>Details</summary>"), h.index("Read only, never changed"))
         pd = dict(PD, foreign=[{"instance": "radarr", "name": "MP4"}])
         self.assertIn("1 format you didn't build stays as it is (you can decide them on Changes).",
                       S.render_plan_summary(pd, words=True))

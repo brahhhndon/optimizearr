@@ -107,7 +107,7 @@ class Sources(unittest.TestCase):
         t = text(get(DEMO.port, "/indexers")[1])
         self.assertRegex(t, r"From the Apps check, \d+ h ago: Prowlarr's own counts for the last 30 days")
         self.assertIn("From the last Indexers report, counted 19 h ago:", t)
-        self.assertRegex(t, r"\d+ grabs the arrs recorded in the last 30 days")
+        self.assertRegex(t, r"\d+ grabs Radarr and Sonarr recorded in the last 30 days")
         self.assertNotIn("30.0 days", t)
         self.assertIn("grabs Prowlarr counted", t)
         self.assertIn("queries (including RSS)", t)
@@ -277,7 +277,7 @@ class ReviewFixes(unittest.TestCase):
     def test_buttons_sentence_agrees_in_number_and_a_true_share_is_not_printed(self):
         rows = [dict(ON, name="Aa", id=1, flags=["FAILING"]), dict(ON, name="Bb", id=2, flags=["FAILING"])]
         lead = S.indexers_lead({"indexers": [{"indexer": "Aa", "success": True}]}, fleet(rows))
-        self.assertIn("<b>Aa</b> fails many of its searches. <b>Bb</b> fails many of its searches.", lead)
+        self.assertIn("<b>Aa</b> fails many of its searches.</span><span class=ln><b>Bb</b> fails many of its searches.", lead)
         self.assertNotIn("True%", lead)
         # the lead names the indexers; the rows' buttons explain themselves, so no sentence about them
         self.assertNotIn("buttons", lead)

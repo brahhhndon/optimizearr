@@ -260,7 +260,7 @@ class LibraryRefusals(Served):
 
     def test_the_refusal_says_the_rule_once_with_its_link(self):
         t = S.flash_text(S.config_refusal_words("config: leaving_soon.libraries names 'radarr', a protected "
-                                                "library: it is never written, so a title could never leave it"))
+                                                "library: it is never changed, so a title could never leave it"))
         self.assertEqual(str(t), "Not saved: radarr is Read only and is in Leaving Soon's libraries (Settings → "
                                  "Rules): a library can't be both. Take it out there first. Your other changes weren't "
                                  "saved either: make them again.")
@@ -427,7 +427,7 @@ class Words(unittest.TestCase):
     def test_needs_an_app_counts_every_job(self):
         got = self.schedule({}, {})
         w = got["Needs an app first"]
-        self.assertRegex(w, r"^\d+ of \d+ ticked: none run until the app is set up|^0 of \d+ ticked. Each needs an app first")
+        self.assertRegex(w, r"^\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up|^0 of \d+ ticked. Each needs an app first")
         self.assertNotRegex(w, r"\d+ running")         # never claims a job in it runs
 
     def test_4k_rows_say_none_on_a_4k_library(self):
@@ -502,7 +502,7 @@ class BigDemo(unittest.TestCase):
         st, page = get(DEMO.port, "/settings?tab=schedule")
         summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", page))
         self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ of \d+ on · \d+ can change your apps")
-        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ ticked: none run until the app is set up")
+        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up")
 
 
 if __name__ == "__main__":

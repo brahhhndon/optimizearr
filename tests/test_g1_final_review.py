@@ -90,7 +90,7 @@ class TasksBadge(unittest.TestCase):
         off = {"service": {"jobs": {"queue-clean": {"enabled": True}}}}
         on = {"service": {"jobs": {"queue-clean": {"enabled": True, "apply": True}}}}
         self.assertEqual(S.job_write_state("audit", on), (None, ""))
-        self.assertEqual(S.job_write_state("queue-clean", off), (False, "its writing switch is off"))
+        self.assertEqual(S.job_write_state("queue-clean", off), (False, "its switch for changes is off"))
         self.assertEqual(S.job_write_state("queue-clean", on), (True, ""))
         self.assertEqual(S.job_write_state("queue-clean", dict(on, report_only={"enabled": True})),
                          (False, "Report only is on"))
@@ -100,11 +100,11 @@ class TasksBadge(unittest.TestCase):
 
     def test_badge(self):
         self.assertIn("p-warn jbadge'>Changes things<", S.job_badge_html("sweep", {"writes": True}))
-        b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its writing switch is off"})
+        b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its switch for changes is off"})
         # review 4 (B8): the pill is short; why is its hover text (and More's first line, and on a phone the pill)
         # review 5 (A2): a writer in report mode never wears "Only reads"
-        self.assertIn("p-off jbadge' title='Reports only for now: its writing switch is off.' "
-                      "data-why='its writing switch is off'>Reports only for now<", b)
+        self.assertIn("p-off jbadge' title='Reports only for now: its switch for changes is off.' "
+                      "data-why='its switch for changes is off'>Reports only for now<", b)
         self.assertIn("p-mut jbadge'>Only reads<", S.job_badge_html("audit", {}))
 
     def test_tasks_page(self):
@@ -113,7 +113,7 @@ class TasksBadge(unittest.TestCase):
         row = row[:row.index("</tr>")]
         self.assertIn(">Reports only for now</span>", row)
         self.assertNotIn(">Only reads</span>", row)
-        self.assertIn("<div class=mut>Reports only for now: its writing switch is off.</div>", row)
+        self.assertIn("<div class=mut>Reports only for now: its switch for changes is off.</div>", row)
         self.assertNotIn(">Changes things<", row)
         # a job's own "Changes things:" lead-in is gone where the badge says it
         self.assertNotRegex(h, r"jdesc'>Changes things:")

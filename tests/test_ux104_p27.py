@@ -119,7 +119,7 @@ class AppNotSetUp(unittest.TestCase):
         # the row says "Not running", so its fold's summary does too: not "waiting"
         h = sched({"media-check": {}, "sub-audit": {}, "audit": {}}, blocks={})
         self.assertNotIn("waiting for an app", h)
-        self.assertRegex(words(h), r"\d+ of \d+ ticked: none run until the app is set up|"
+        self.assertRegex(words(h), r"\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up|"
                                    r"\d+ running, \d+ not running \(app not set up\)")
 
     def test_a_torrent_writer_without_a_client_points_to_finishing_its_block(self):
@@ -442,7 +442,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
             if n == "posters":
                 continue
             # Round 26 J10: the backup writes only its own folder, so it says plainly it doesn't change the arrs
-            self.assertRegex(line, r"^(Only reads|Changes things|Doesn't change your arrs:)", n)
+            self.assertRegex(line, r"^(Only reads|Changes things|Doesn't change Radarr and Sonarr:)", n)
             self.assertNotIn("[[", line, n)
             self.assertIn(n, S.JOB_WORDS)
 

@@ -75,7 +75,7 @@ class ApplyStateNextSteps(unittest.TestCase):
         self.assertNotIn("fixline", h)
         card = h[:h.index("<details")]
         self.assertIn("<div class=sc-block><p>Read what Apply printed below, then the <a href='/system/logs?job=verify"
-                      "&amp;level=error'>config check log</a>.</p></div><p class=sc-quiet>To put an arr back as it was, "
+                      "&amp;level=error'>config check log</a>.</p></div><p class=sc-quiet>To put an app back as it was, "
                       "<a href='/backups'>Undo an apply</a> has Restore…</p></div>", card)
 
     def test_check_found_lists_each_thing_and_the_button_is_apart(self):
@@ -96,7 +96,7 @@ class ApplyStateNextSteps(unittest.TestCase):
         h = S.render_apply_state({"at": "2026-12-10T01:00:00", "rc": 0, "verify_rc": 0,
                                   "rolled_back": {"name": "instances-x.json", "at": "2026-12-10T02:00:00"}})
         self.assertRegex(h, r"</ul><div class=sc-warn><p>The config changed after this Apply \(rolled back to "
-                            r"instances-x\.json <time[^>]*>[^<]*</time>\)\.</p><p>Run plan to see where the arrs and "
+                            r"instances-x\.json <time[^>]*>[^<]*</time>\)\.</p><p>Run plan to see where Radarr and Sonarr and "
                             r"the config differ\.</p></div></div>\Z")
         self.assertNotIn("<p class=warn>", h)
 
@@ -207,7 +207,7 @@ class RemainingRunOnLines(unittest.TestCase):
         ap = {"at": "2026-12-08T03:00:00", "rc": 1, "summary": "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500"}
         h = S.apply_failed_html(ap)
         self.assertEqual(h.count("<p>"), 3)
-        self.assertIn("</p><p>What was written before the error is still in Radarr.</p><p>Check Radarr is running", h)
+        self.assertIn("</p><p>What was changed before the error is still in Radarr.</p><p>Check Radarr is running", h)
         joined = re.sub(r"<[^>]+>", "", h.replace("</p><p>", " "))
         self.assertIn(S.apply_failed_words(ap)[0].split(": ", 1)[1], joined)
 
@@ -216,7 +216,7 @@ class RemainingRunOnLines(unittest.TestCase):
                              "sonarr": {"mode": "addon"}}}
         h = S.apply_confirm_text({"plan": ""}, {"libraries": [{"instance": "radarr", "changes": 1}]}, cfg)
         self.assertIn("<p><b>Nothing to change:</b></p><ul class=sc-chips><li><span class=chip>sonarr (", h)
-        self.assertIn("<p><b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
+        self.assertIn("<p><b>Read only, never changed:</b></p>" + S.sc_chips(["radarr-4k"]), h)
 
     def test_status_apply_failed_row_two_lines_and_each_found_thing(self):
         lis = S.status_lists({"apply_failed": "POST-APPLY CHECKS FAILED: - lib-a: one; - lib-b: two", "jobs": {}})[0]

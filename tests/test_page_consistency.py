@@ -140,7 +140,7 @@ class Words(unittest.TestCase):
         for page_words in S.PAGE_GLOSS.values():
             for _, gid in page_words:
                 self.assertIn(gid, S.GLOSSARY_IDS)
-        self.assertIn("Before each Apply, a snapshot of each arr&#x27;s settings is saved", S.render_help())
+        self.assertIn("Before each Apply, a snapshot of each app&#x27;s settings is saved", S.render_help())
 
     def test_skip_in_upgrade_search_never_says_snooze_on_the_page(self):
         S.PAGE_AUTH_FN = lambda: "password"
@@ -234,7 +234,7 @@ class LaterNits(unittest.TestCase):
     def test_an_unknown_recycle_bin_says_so(self):
         t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "radarr", "title": "CleanTree", "path": "c.mkv"}, None))
         self.assertIn("Couldn't read radarr's Recycle Bin setting just now.", t)
-        self.assertNotIn("The arr deletes it: into its", t)
+        self.assertNotIn("Radarr/Sonarr deletes it: into its", t)
 
     def test_stop_says_it_comes_back_and_where_to_turn_it_off(self):
         # E33: the restart said first, then how to keep it off

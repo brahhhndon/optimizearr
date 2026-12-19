@@ -94,15 +94,15 @@ class ReadOnlyLibrariesAreSaid(Tmp):
             self.connect(m, {"http://h:7878/api/v3": HTTP401}, only=["radarr"])
         self.assertIn("refused the key", str(cm.exception))
         words = S.act_error_words({"do": "search", "instance": "radarr", "title": "CleanTree"}, cm.exception)
-        self.assertIn("radarr: the arr refused the key", words)
+        self.assertIn("radarr: Radarr/Sonarr refused the key", words)
         self.assertNotIn("couldn't reach", words)
         down = S.act_error_words({"do": "search", "instance": "radarr", "title": "CleanTree"},
                                  T.Abort("not found / not reachable: radarr (connection refused)"))
         self.assertIn("couldn't reach radarr", down)
         two = S.act_error_words({"do": "search", "instance": "radarr", "title": "CleanTree"}, T.Abort(
-            "not found / not reachable: radarr (the arr refused the key (HTTP 401): save it again on Settings → Keys); "
+            "not found / not reachable: radarr (Radarr/Sonarr refused the key (HTTP 401): save it again on Settings → Keys); "
             "sonarr (connection refused)"))
-        self.assertEqual(two, "Search now of CleanTree: radarr: the arr refused the key (HTTP 401): save it again on "
+        self.assertEqual(two, "Search now of CleanTree: radarr: Radarr/Sonarr refused the key (HTTP 401): save it again on "
                               "Settings → Keys. Couldn't reach sonarr (connection refused). Check Apps.")
 
     def run_cmd(self, fn, m, answers, **kw):
@@ -121,7 +121,7 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         rc, out = self.run_cmd(T.cmd_verify, self.read_only(), bad)
         self.assertEqual(rc, 1)
         self.assertIn("VERIFY FAILED - the sweep is locked. Why: no library answered", out)
-        self.assertIn("radarr (Read only) was not read: the arr refused the key", out)
+        self.assertIn("radarr (Read only) was not read: Radarr/Sonarr refused the key", out)
         rc, out = self.run_cmd(T.cmd_drift, self.read_only(), bad)
         self.assertNotEqual(rc, 0)
         self.assertIn("no library could be read", out)
@@ -185,10 +185,10 @@ class VerifyReason(unittest.TestCase):
     def test_no_edited_in_the_arr_line_without_a_scoring_failure(self):
         body, _ = S.problem_html("verify failed", "Config check failed: no library is Managed yet, so there is "
                                                   "nothing to check. The upgrade search waits until it passes.")
-        self.assertNotIn("edited in the arr", body)
+        self.assertNotIn("edited in Radarr/Sonarr", body)
         body, _ = S.problem_html("verify failed", "Config check failed: radarr: 1 test release didn't score as "
                                                   "expected. The upgrade search waits until it passes.")
-        self.assertIn("edited in the arr", body)
+        self.assertIn("edited in Radarr/Sonarr", body)
 
 
 class IntegrationCards(unittest.TestCase):
@@ -300,7 +300,7 @@ class CausesAndLinks(unittest.TestCase):
 
     def test_naming_preview_of_no_library_is_not_done(self):
         st = {"plan": {"made": "2026-12-11T10:00:00", "naming": {}, "order": [], "libraries": [],
-                       "unread": {"radarr": "the arr refused the key (HTTP 401): save it again on Settings → Keys"}},
+                       "unread": {"radarr": "Radarr/Sonarr refused the key (HTTP 401): save it again on Settings → Keys"}},
               "auth_on": True, "order": []}
         h = S.render_naming(st)
         self.assertNotIn("Every library already has the naming format", h)
@@ -427,12 +427,12 @@ class PageForms(SC.Base):
 
     def test_a_failed_key_test_stays_on_the_row(self):
         env = self.svc.key_rows()[0]["env"]
-        self.svc.note_key_test(env, False, "the arr refused <this> key")
+        self.svc.note_key_test(env, False, "Radarr/Sonarr refused <this> key")
         self.assertEqual(self.svc.key_test_result(env)["ok"], False)
         self.assertFalse(self.svc.key_rows()[0]["test"]["ok"])
         with mock.patch.dict(os.environ, {env: "k" * 32}):         # a key the container sets: tested, refused
             body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
-        self.assertIn("last test failed<div class=errbox><span class=errp>the arr refused &lt;this&gt; key</span>",
+        self.assertIn("last test failed<div class=errbox><span class=errp>Radarr/Sonarr refused &lt;this&gt; key</span>",
                       body)
         # conn_words' sentence: the plain words first, the exact error (its closing brackets) after, small and gray
         self.svc.note_key_test(env, False, "radarr API key failed the test: Nothing answered at http://radarr:7878. "

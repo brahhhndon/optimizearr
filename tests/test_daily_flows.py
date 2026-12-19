@@ -391,7 +391,7 @@ class SmallerFlows(unittest.TestCase):
     def test_left_alone_in_page_words(self):
         h = S.apply_confirm_text({"plan": ""}, {"libraries": []}, {"instances": {
             "sonarr-anime": {"mode": "protect"}, "radarr-4k": {"mode": "tiered", "ladder": "movie"}}})
-        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["sonarr-anime"]), h)
+        self.assertIn("<b>Read only, never changed:</b></p>" + S.sc_chips(["sonarr-anime"]), h)
         self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["radarr-4k"]), h)
         self.assertNotIn("(tiered)", h)
 

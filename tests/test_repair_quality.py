@@ -318,7 +318,7 @@ class Repair(unittest.TestCase):
         self.assertEqual(len(done), 1)
         renamed = [c for c in self.radarr.commands if c["name"] == "RenameFiles"]
         self.assertEqual([c["files"] for c in renamed], [done])               # the one set is renamed
-        self.assertIn("the arr refused the quality change", out)
+        self.assertIn("Radarr/Sonarr refused the quality change", out)
         self.assertIn("1 of 2 file(s) set to their quality and renamed", out)  # the count is the truth
 
     def test_the_total_leaves_out_report_only_libraries(self):
@@ -363,7 +363,7 @@ class Repair(unittest.TestCase):
         lines = []
         self.radarr.qdefs = [d for d in self.radarr.qdefs if d["quality"]["name"] != "Bluray-1080p"]
         self.assertEqual(T.repair_quality_write(self.model, "radarr", self.radarr, "radarr", rows, j, lines.append), 0)
-        self.assertIn("the arr has no quality named Bluray-1080p", "\n".join(lines))
+        self.assertIn("Radarr/Sonarr has no quality named Bluray-1080p", "\n".join(lines))
         self.radarr.qdefs = copy.deepcopy(QDEFS)
         self.radarr.files = [x for x in self.radarr.files if x["id"] != 12]
         self.assertEqual(T.repair_quality_write(self.model, "radarr", self.radarr, "radarr", rows, j, lines.append), 0)
@@ -641,7 +641,7 @@ class FixArea(C.ServiceBase):
         self.assertEqual(it["link"], "/title?lib=radarr&id=2")
         self.assertEqual(S.FIX_TAB_OF["mislabeled-remux"], "problems")
         html = S.render_fix([dict(it, ignored=False)], area="mislabeled-remux")
-        self.assertIn("Encodes the arr holds as Remux", html)
+        self.assertIn("Encodes Radarr/Sonarr holds as Remux", html)
 
 
 if __name__ == "__main__":

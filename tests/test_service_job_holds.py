@@ -51,7 +51,7 @@ class ApplyHold(Jobs):
                 self.svc.svc["jobs"].pop(name, None)
                 self.svc.cfg.pop("qbit_writes", None)
                 self.assertEqual(self.svc.qbit_job_apply_hold(name),
-                                 f"report only: nothing is written until you tick “{S.APPLY_TICK[name][0].split(' (')[0]}”"
+                                 f"report only: nothing is changed until you tick “{S.APPLY_TICK[name][0].split(' (')[0]}”"
                                  " on its row on Settings → Schedule")
                 self.assertFalse(self.run_(name))                      # default config
                 self.set_(name, writes=False)
@@ -62,7 +62,7 @@ class ApplyHold(Jobs):
                 self.assertFalse(self.run_(name))
                 self.set_(name)
                 self.svc.config_error = "instances.json: Expecting value"
-                self.assertEqual(self.svc.qbit_job_apply_hold(name), "writes paused: instances.json: Expecting value")
+                self.assertEqual(self.svc.qbit_job_apply_hold(name), "changes paused: instances.json: Expecting value")
                 self.assertFalse(self.run_(name))
                 self.svc.config_error = None
                 self.assertIsNone(self.svc.qbit_job_apply_hold(name))

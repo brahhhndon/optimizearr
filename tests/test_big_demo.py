@@ -343,7 +343,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
             self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
         # the fix buttons write to these libraries too: the line never says they aren't written
         note = text(re.search(r"<div class=sc-block id=readonly-count>.*?</div>", page, re.S).group(0))
-        self.assertNotIn("never written", note)
+        self.assertNotIn("never changed", note)
 
     def test_the_note_in_words(self):
         self.assertEqual(S.readonly_note_html([]), "")
@@ -660,7 +660,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("Replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
                       area("loops"))
         t = area("mislabeled-remux")
-        self.assertIn("Encodes the arr holds as Remux (2)", t)
+        self.assertIn("Encodes Radarr/Sonarr holds as Remux (2)", t)
 
     def test_suggested_ranks_eighteen_seventeen_never_grabbed(self):
         rows = APPLIED.svc.rank_suggestions()
