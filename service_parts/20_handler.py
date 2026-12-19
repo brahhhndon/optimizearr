@@ -2342,8 +2342,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             what = str(f.get('title') or 'this title')[:120]
             what = (f"{what}, one episode" if f.get("do") == "episode-search" else
                     f"{what}, season {f['season']}" if f.get("season") else what)
-            return self._js_reply(True, f"Search now of {what} was sent. Radarr/Sonarr "
-                                        "is still answering: the link shows the result once it is in.",
+            # not "was sent": arrtool may still be connecting, and it can still refuse (cr2, Fable 5)
+            return self._js_reply(True, f"Search now of {what} is on its way: the link shows the result once it "
+                                        "is in.",
                                   link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
         job = svc.act_take(tok) or {}
         if job.get("err"):
