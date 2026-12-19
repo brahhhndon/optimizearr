@@ -198,7 +198,9 @@ class Words(unittest.TestCase):
         self.assertNotIn("imported 3 times in 30 days; score went down", words)
 
     def test_captures_take_reduced_motion(self):
-        self.assertIn('"--force-prefers-reduced-motion"', inspect.getsource(M.shoot))
+        # every shot goes through shoot_driven (review 4, A5), which emulates reduced motion over DevTools
+        self.assertIn("shoot_driven(", inspect.getsource(M.shoot))
+        self.assertRegex(inspect.getsource(M.shoot_driven), r"\{\"name\": \"prefers-reduced-motion\",\s+\"value\": \"reduce\"\}")
 
     def test_jellyfin_alone_is_refused(self):
         with mock.patch.object(sys, "argv", ["make.py", "--jellyfin", "9"]), \
