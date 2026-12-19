@@ -358,6 +358,22 @@ class PageLabelsInDocs(unittest.TestCase):
                 self.assertNotIn(old, text, f)
 
 
+class ChangelogPolishFold(unittest.TestCase):
+    def test_1_1_0_polish_sits_in_a_closed_fold(self):
+        """owner, 2026-12-19: every Polish line kept, under a closed "More small fixes" fold that GitHub's release
+        page renders (blank lines around the markdown inside, no `open`)"""
+        text = _testenv.read(os.path.join(ROOT, "CHANGELOG.md"))
+        sect = text[text.index("## Version 1.1.0"):text.index("## Version 1.0.10")]
+        head = "**Polish**\n\n<details>\n<summary>More small fixes</summary>\n\n- "
+        self.assertEqual(sect.count(head), 1)
+        fold = sect[sect.index(head):sect.index("</details>")]
+        self.assertGreater(fold.count("\n- "), 20)
+        self.assertNotIn("\n**", fold[2:])                  # the fold holds the Polish list only
+        self.assertIn("\n\n</details>\n\n**", sect)
+        self.assertEqual(sect.count("<details"), 1)
+        self.assertEqual(sect.count("</details>"), 1)
+
+
 class SecurityRoutesCount(unittest.TestCase):
     def test_security_md_counts_the_script_routes(self):
         import service as S

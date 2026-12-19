@@ -121,6 +121,7 @@ searches one season or one episode in place.
 - Queue cleaning keeps its "not an upgrade" removals whenever the last Edits in Radarr or Sonarr check didn't end
   clean. Before, only a check that found edits held them. Now a check that crashed, timed out or couldn't start holds
   them too, and the queue page says why.
+  A check whose only findings were libraries it couldn't reach found no edit, so it doesn't hold them.
 - With the confirm dialog on, a press whose answer isn't a confirm page (the login has ended, Report only, safe mode,
   too many presses, a refusal) shows a short page in the box. It says what happened and "Nothing was done", with a
   link that opens in the whole tab. The login page is never shown in the box.
@@ -212,6 +213,10 @@ searches one season or one episode in place.
 - A link whose #fragment isn't valid no longer stops a long list's search box from starting.
 
 **Polish**
+
+<details>
+<summary>More small fixes</summary>
+
 - After the update, drift and the setup wizard's map say "new formats in this update rely on the file marker" for a
   library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
 - A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
@@ -444,6 +449,8 @@ searches one season or one episode in place.
 - Search's "a search can't fix these" shows language names, not codes ("audio is French: no Japanese or English
   track").
 
+</details>
+
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
   3-12 GiB, WEB-DL only, never Hulu, never a file you own). An 8 GiB unknown-group AMZN WEB-DL goes from 70 to 1070:
@@ -520,6 +527,8 @@ searches one season or one episode in place.
 - Test fixes: a reader in `numbers_table.py` that fails is reported instead of shown as "not shown", and the word
   checks list each exception with its reason. The rendered-page checks run on live pages only, and the layout
   check's browser tests run in CI (a new `layout` workflow).
+- The `layout` workflow starts Chrome without its sandbox, which GitHub's runner may refuse. That happens only there:
+  the layout check keeps the sandbox on everywhere else.
 
 ## Version 1.0.10 (2026-12-17)
 

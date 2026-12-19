@@ -351,13 +351,17 @@ class Service:
         """why queue cleaning keeps its "not an upgrade" removals this run, or None. That verdict is Radarr's and
         Sonarr's own scoring from their live formats, so it holds unless the last Edits in Radarr or Sonarr check
         (drift) ended clean (0): one that found edits (1), and one that didn't finish (a crash, a stop, a time
-        limit, couldn't start), both leave the formats unchecked. No drift run yet: verify's own check in arrtool
-        (the verified config) still holds them"""
+        limit, couldn't start), both leave the formats unchecked. The one exception (owner, 2026-12-19): a run whose
+        every finding was a library it couldn't reach, and nothing else, found no edit, so it doesn't hold. That is
+        recorded from the run's whole output (`unreachable_only`, True only); a record without it (an older one)
+        holds. No drift run yet: verify's own check in arrtool (the verified config) still holds them"""
         d = self.jobs.get("drift")
         if not isinstance(d, dict) or "rc" not in d:
             return None
         rc = d.get("rc")
         if rc == 0:
+            return None
+        if rc == 1 and d.get("unreachable_only") is True:
             return None
         if rc == 1:
             return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an "
@@ -1288,6 +1292,8 @@ class Service:
             # summary keeps a few lines only, and Apps' Recommendations need each one
             job["writers"] = list(dict.fromkeys(m.group(1) for ln in lines for m in [DRIFT_WRITER_RX.search(ln)]
                                                 if m))[:50]
+            # every flagged library only unreachable, from the whole output: "not an upgrade" isn't held for that
+            job["unreachable_only"] = drift_unreachable_only(rc, lines)
         job["fails"] = fails
         with self.lock:
             self.jobs[name] = job

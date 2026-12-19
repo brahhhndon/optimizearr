@@ -2,6 +2,7 @@
 where Chrome is installed, one real page through the whole path.
 Run from the tool folder:  python3 -m unittest tests.test_layout_check -v"""
 import base64, hashlib, json, os, socket, struct, subprocess, sys, threading, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -493,6 +494,21 @@ class ChromeFlags(unittest.TestCase):
         self.assertEqual(argv[1:4], ["--headless=new", "--use-mock-keychain", "--password-store=basic"])
         self.assertIn("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", argv)
 
+    def test_no_sandbox_in_the_ci_job_only(self):
+        """owner, 2026-12-19: --no-sandbox on GitHub's runner in the layout-browser job, never locally"""
+        cases = [({}, False), ({"CI": "true"}, False), ({"GITHUB_ACTIONS": "true"}, False),
+                 ({"OPTIMIZEARR_CHROME_NO_SANDBOX": "1"}, False),
+                 ({"GITHUB_ACTIONS": "false", "OPTIMIZEARR_CHROME_NO_SANDBOX": "1"}, False),
+                 ({"GITHUB_ACTIONS": "true", "OPTIMIZEARR_CHROME_NO_SANDBOX": "1"}, True)]
+        for env, want in cases:
+            clean = {k: v for k, v in os.environ.items()
+                     if k not in ("CI", "GITHUB_ACTIONS", "OPTIMIZEARR_CHROME_NO_SANDBOX")}
+            with mock.patch.dict(os.environ, dict(clean, **env), clear=True):
+                argv = L.chrome_argv("/bin/chrome", "/tmp/p")
+            self.assertEqual("--no-sandbox" in argv, want, env)
+            self.assertEqual(argv[1:4], ["--headless=new", "--use-mock-keychain", "--password-store=basic"])
+            self.assertEqual(argv[-1], "about:blank")
+
     def test_screenshot_and_poster_tools_too(self):
         # the screenshots start Chrome only through this tool's Chrome (review 4, A5: no plain --screenshot run)
         make = _testenv.read(os.path.join(ROOT, "docs/screenshots/make.py"))
@@ -536,6 +552,8 @@ class ChromeWhereCIPromisesIt(unittest.TestCase):
     def test_the_ci_job_runs_these_tests_with_chrome(self):
         wf = _testenv.read(os.path.join(ROOT, ".github", "workflows", "layout.yml"))
         self.assertIn("OPTIMIZEARR_NEED_CHROME: \"1\"", wf)
+        self.assertIn("OPTIMIZEARR_CHROME_NO_SANDBOX: \"1\"", wf)      # --no-sandbox in this job only
+        self.assertNotIn("--no-sandbox", wf)                          # never passed by hand: layout_check decides
         self.assertIn("python3 -m unittest tests.test_layout_check -v", wf)
         self.assertIn("node --check", wf)               # MEASURE_JS parses, as its own step with its own message
         self.assertIn("layout_check.MEASURE_JS", wf)
