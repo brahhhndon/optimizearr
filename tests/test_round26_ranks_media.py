@@ -100,7 +100,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<form (?:id='qs-[^']*' )?class='frow pstage' ", h)), 3)
         self.assertNotIn("class=frow method", h)
         self.assertIn("<label class='fl row'>Quality<select name=quality", h)
-        self.assertIn("<label class='fl row'>Language<span class=mut>", h)
+        self.assertIn("<label class='fl row'>Language<span class='mut lnls'>", h)      # r6 checks: one profile a line
         self.assertTrue(css_has_rule("form.frow.pstage>.ctl", "grid-template-columns"))
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl .ex", "display"))
         self.assertTrue(css_has_rule("form.frow.pstage>.ctl", "grid-template-columns", media=PHONE))
