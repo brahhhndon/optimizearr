@@ -593,6 +593,10 @@ class ImportResult:
         """propose where.key = value (where: "sweep", "queue_clean.categories", "leaving_soon.libraries.<lib>")"""
         if key in IMPORT_NEVER:
             raise AssertionError(f"an importer proposed the writer switch {where}.{key}")
+        if where == "sweep" and key == "lanes" and isinstance(value, dict) and set(value) & set(FIX_LANES):
+            # a fix lane from 0 to above 0 turns a writer on (AGENTS.md rule 8): the owner sets it on Schedule
+            raise AssertionError("an importer proposed a fix lane, sweep.lanes."
+                                 f"{sorted(set(value) & set(FIX_LANES))[0]}")
         to = f"{where}.{key}"
         if not self._known(where, key):
             raise AssertionError(f"an importer proposed {to}, a key this version doesn't know")

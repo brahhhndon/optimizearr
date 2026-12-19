@@ -730,6 +730,11 @@ class WriterSwitches(unittest.TestCase):
         res = T.ImportResult("decluttarr", model())
         with self.assertRaises(AssertionError):
             res.put("queue_clean", "change_category", True, "x")
+        # the upgrade search's fix lanes are writers too: an importer never proposes one (missing and cutoff it may)
+        for lane in ("language", "hdr", "badfile"):
+            with self.assertRaises(AssertionError):
+                T.ImportResult("huntarr", model()).put("sweep", "lanes", {"missing": 2, lane: 1}, "x")
+        T.ImportResult("huntarr", model()).put("sweep", "lanes", {"missing": 2, "cutoff": 1}, "x")
 
 
 class Databases(unittest.TestCase):
@@ -966,7 +971,10 @@ class Stage(P3.Base):
                {"source": "recyclarr", "instances": {"radarr-4k": {"quality_sizes": {"Q": {"min": 1}}}}},
                {"source": "recyclarr", "instances": {"nope": {"quality_sizes": {"Q": {"min": 1}}}}},
                {"source": "recyclarr", "instances": {"radarr": {"score_overrides": {"t1": 1}}}},
-               {"source": "recyclarr", "instances": {"radarr": {"keep_formats": "x"}}}]
+               {"source": "recyclarr", "instances": {"radarr": {"keep_formats": "x"}}}] + [
+            # a fix lane turns a writer on (AGENTS.md rule 8): never staged by an import
+            {"source": "huntarr", "blocks": {"sweep": {"lanes": {"missing": 2, lane: 5}}}}
+            for lane in ("language", "hdr", "badfile")]
         for e in bad:
             with self.assertRaises(ValueError, msg=e):
                 self.svc.stage(dict(e, kind="import"))
