@@ -1213,7 +1213,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner. A
   `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
   unmonitor never widens to the whole series.
-- **Delete ticked…**: only from "Past the grace period", after a danger confirm with "I understand the
+- **Delete ticked…** (`POST /leaving-soon/delete`, `op=delete`; the same route also takes `op=seerr` for **Clear in
+  Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
@@ -1673,6 +1674,14 @@ it wrongly.
     `DELETE` shape, and the bound post-import category move (`Client._move_category_ok`, below) when
     `queue_clean.change_category` is on, and reads the record's protocol before any `removeFromClient=true` or `blocklist=true`: a torrent
     only, and a record that can't be read is refused.
+  - **The scheduled job holds "not an upgrade" removals per library** (`--hold-not-upgrade`, with
+    `--not-upgrade-libs lib=result,...`; `not_upgrade_lib_hold`).
+    - A library the last Edits in Radarr or Sonarr check found edits in, couldn't reach, had its key refused or didn't
+      check keeps its own hold.
+    - A library that check found clean isn't held, even when another library is.
+    - A check that crashed, timed out, was stopped or couldn't start holds every library.
+    - Every library is held too while the live formats aren't verified for the current config (run verify).
+    - The Queue page says why, one line per library. The page's bulk Remove counts and sends the same way.
   - **Move a kept torrent to the post-import category** (`queue_clean.change_category`, off by default: a new
     category can make qBittorrent's Automatic Torrent Management move the files, breaking a cross-seed, and put the
     torrent under that category's share limits; it changes nothing unless the arr's download client has a
@@ -2262,7 +2271,7 @@ starting app said it, and the arr may have applied the write.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
-- **Support bundle**: a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
+- **Support bundle** (`POST /settings/bundle`): a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
 - **Back URLs**: `act_back` accepts only allowed pages, `/title?lib=..&id=..`, `/fix/review?area=..&i=..` and a
   `#r-<id>` fragment matching `ROW_FRAG_RX` on an allowed path. The regexes end in `\Z` (never `$`, which lets a

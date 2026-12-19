@@ -293,6 +293,8 @@ A few things work the same on every page:
   closes such a "job failed" alert quietly (no push). Jobs that failed the
   same way (one arr down) are one card, such as "radarr isn't answering · 10 jobs failed", naming the jobs, with the fix
   line and **Open Apps**; each job's own **Run again** is on Tasks.
+  The row *Queue cleaning stopped itself* is amber, not red. Its safety stop worked and nothing was removed.
+  A safety stop alone makes the verdict, To fix's pill and the phone's dot amber too.
 - **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
   library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
@@ -999,9 +1001,12 @@ no key enters the page). It starts with the way back to the page it was opened f
   are refused and a profile is never deleted (Stop managing only takes it out of the config, and shows only where the
   config, or the staged one, manages that kind). The **Set by Optimizearr** column says what Apply sets in each
   quality profile: in the profiles a Managed library scores (named in its scored profiles, a Keep, Efficient or Lossless
-  copy of a named one, or already carrying format scores, as the plan counts them), the scores; Upgrades Allowed in the named ones (not in a Keep copy, nor where the
-  config sets `upgrade_allowed`); and, with Managed's language setting on, the language Any where the profile has a
-  language (Radarr's); then **your settings ↓** (a jump to the comparison) for the config's own; a dash for a profile it leaves alone. A pending
+  copy of a named one, or already carrying format scores, as the plan counts them), the scores.
+  Upgrades Allowed is set in the named ones and their Efficient and Lossless copies, not in a Keep copy, and not where
+  the config sets `upgrade_allowed`.
+  With Managed's language setting on, the language Any is set where the profile has a language (Radarr's).
+  Then **your settings ↓** (a jump to the comparison) shows the config's own, and a dash means a profile it leaves
+  alone. A pending
   Upgrades or language change counts in the lead, the chips ("N change") and **Settings Optimizearr sets** like a
   config setting, under the column **Your config or Optimizearr**. Radarr libraries say their release profiles aren't
   read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. See
@@ -1216,6 +1221,10 @@ button at all.
   time limit points to the limit); the Service log (and the page's writes, the cookie cache) are not one job's runs
   and get neither; Plan and Apply point to Changes. **How to read this log** explains only the markers that log can
   hold. **About and support** has versions, paths, the login mode, the update check, Get help and the support bundle.
+  Its **State folder** row gives the path, its size, its free space and whether it can be written (a green "can be
+  written", or an amber "can't be written").
+  Its **State database** row says whether the database is in use and in which mode.
+  On a network share it says "Local storage is recommended".
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
@@ -1403,8 +1412,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     tries is refused, said once: a library can't be both Read only and in Leaving Soon's libraries),
   - a **score_profiles** picker with a tick box for each quality profile the last Apps check read, with how many
     formats it scores (*54 formats scored*). A per-title copy (*1080p · Keep*) sits under the profile it is a copy
-    of, marked *copy made for Keep*; it is scored with that profile, and an amber line asks to tick one the library
-    uses that has no format scores yet. On a Read only row the picker is grayed under *Used only if you make this
+    of, marked *copy made for Keep*. A copy of a ticked profile is scored with it, so it needs no tick.
+    An amber line asks you to tick a copy only when the library uses it, it has no format scores yet, and its own
+    profile isn't ticked although that profile carries scores. On a Read only row the picker is grayed under *Used only if you make this
     library Managed* (what is ticked is kept). A library the Apps check hasn't read has a text field and *Not read
     yet: see Apps*,
   - a **language guards** tick box for Managed libraries, with one line under it on what it does,
@@ -1766,10 +1776,15 @@ Everything here also works without script. The script only makes it quicker, and
   - When what a page shows has changed, a quiet **Updated: reload** link appears beside the heading. The page never
     reloads by itself. You follow the link.
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
-- **In place.** Hide, Show again, Run now, Stop upgrade search, the Changes staging buttons, the theme and page width
-  switches and Search now of one title, season or episode work without a page load, with an Undo toast where there
-  is an undo. Anything that needs a confirm stays a form you press.
-- **Long lists** (Space hogs, Upgrades' flagged titles) get a filter box from 30 rows. Past 120 rows only the rows on
+- **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
+  an undo:
+  - Hide and Show again, Hide selected and Stage selected, a review card's Hide, and Setup's Hide.
+  - Run now, Run all and Check again (jobs that only read), and Stop upgrade search.
+  - On Ranks → Organize: Up, Down and Place.
+  - The Changes staging buttons, and the theme and page width switches.
+  - Search now of one title, season or episode.
+  Anything that needs a confirm stays a form you press.
+- **Long lists** (Space hogs, Upgrades' flagged titles) get a filter box from 30 rows. From 120 rows only the rows on
   screen are drawn. **Show every row** puts them all back, for the browser's own find.
 - **Trends.** Point at a small chart, or use the arrow keys once it has focus, to read the value and day. The large
   chart above the table has a toggle for each measure and each library.

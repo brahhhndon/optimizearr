@@ -56,6 +56,8 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 **Security headers:**
 - Every answer carries the Content-Security-Policy (above), `X-Frame-Options: DENY`, `X-Content-Type-Options:
   nosniff`, `Referrer-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- One answer is different: the confirm page that the in-page confirm dialog frames (the dialog is off by default). It
+  gets `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`, so only Optimizearr's own page can frame it.
 - Browsers send Fetch Metadata headers (`Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-User`) to HTTPS and
   localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none.
 - Where they are sent, the final POST of a confirm page (`confirmed=1`, or a danger tick box's `understood=1`) must

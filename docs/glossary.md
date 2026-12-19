@@ -182,6 +182,14 @@ A library's file names must carry the codec and the release group, or this tool 
 
 A torrent the indexer reports with no seeders will likely stall, so its row is dimmed and marked no seeds (1-2 seeders: few seeds). A ? means the indexer did not say, which is not the same as none. Grab anyway… asks first.
 
+## Not needed here
+
+A Setup step this server doesn't need, such as private trackers with no torrent client, or the naming fix while no library is Managed. It isn't counted in "N of M steps done". It is listed in its own fold.
+
+## Optional
+
+A Setup step any server may skip, such as phone alerts. It has no number and isn't counted in "N of M steps done". It is listed in its own fold.
+
 ## Organize
 
 Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there. Each move is staged on Changes.
@@ -246,6 +254,10 @@ A job that lists what it would do and changes nothing. It changes things only af
 
 A web server in front of another one (Nginx Proxy Manager, Traefik, Caddy) that gives it a name and HTTPS. Optimizearr's page has no HTTPS of its own, so put it behind one if you want that, and keep it on your LAN.
 
+## Room for your own formats
+
+On Profiles: how many points your own custom formats may add together in a Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past it. Read only.
+
 ## RSS
 
 Radarr/Sonarr's regular check of each indexer's newest releases (every 15 minutes or so), as opposed to a search for one title.
@@ -273,6 +285,10 @@ Add a change to the list on Changes instead of sending it to Radarr/Sonarr. Noth
 ## Staged changes
 
 Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, rank-moves.json, overlay.json).
+
+## State database
+
+One SQLite file in the state folder (optimizearr.db). It holds the journals, the Trends history and Find's title index, so pages read them faster. Every line is still kept in its own file first, so nothing is lost if the database is missing. A copy is made each night in db-backups. Keep /config on a local disk, not a network share.
 
 ## Strike
 
@@ -309,6 +325,10 @@ Two video codecs. x265 (HEVC) files are usually about half the size of x264 (AVC
 ## x265 share
 
 How many of a library's files are x265 (HEVC), the smaller format, as a share of all its files. It rises as the upgrade search replaces x264 files.
+
+## Your formats and the ladder
+
+A read-only page, linked from Setup, that shows for each library what the next plan does with every custom format it already has: kept, replaced, renamed, held or deleted. It also shows what the ladder adds and which profiles get Upgrades Allowed. Each row links to the control that changes it.
 
 ## Your own rank
 

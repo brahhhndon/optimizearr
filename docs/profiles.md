@@ -9,9 +9,10 @@ behind its back.
 It is **opt in** per library. By default the tool manages custom formats, their scores, the score thresholds,
 naming, the size floor, the variant profiles (Standard / Efficient / Lossless / Keep) and one profile setting: it
 turns **Upgrades Allowed** on for the profiles a Managed library scores (a scored profile with upgrades off never
-upgrades; Keep copies stay off, and `upgrade_allowed: false` below keeps one off). With Managed's language setting
-(`profile_language_any`) on, it also sets the language of every profile it scores (the named ones and any that already
-carry format scores) to Any (the language formats decide); the Profiles page shows both in its **Set by Optimizearr**
+upgrades). Keep copies stay off. `upgrade_allowed: false` below keeps one off. With Managed's language setting
+(`profile_language_any`) on, it also sets the language of every profile it scores to Any, so the language formats decide.
+That covers the named profiles, their Keep, Efficient and Lossless copies, and any profile that already carries format
+scores. The Profiles page shows both in its **Set by Optimizearr**
 column. It leaves a profile's cutoff,
 qualities and language otherwise, your delay profiles and Sonarr's release profiles alone. A library without
 these blocks is planned, applied and verified exactly as before. They are your settings, not this repo's: an

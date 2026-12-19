@@ -4966,6 +4966,21 @@ GLOSSARY = (
     ("Staged changes", "Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan "
      "and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, "
      "rank-moves.json, overlay.json)."),
+    ("State database", "One SQLite file in the state folder (optimizearr.db). It holds the journals, the Trends "
+     "history and Find's title index, so pages read them faster. Every line is still kept in its own file first, "
+     "so nothing is lost if the database is missing. A copy is made each night in db-backups. Keep /config on a local "
+     "disk, not a network share."),
+    ("Optional", "A Setup step any server may skip, such as phone alerts. It has no number and isn't counted in "
+     "\"N of M steps done\". It is listed in its own fold."),
+    ("Not needed here", "A Setup step this server doesn't need, such as private trackers with no torrent client, or "
+     "the naming fix while no library is Managed. It isn't counted in \"N of M steps done\". It is listed in its own "
+     "fold."),
+    ("Your formats and the ladder", "A read-only page, linked from Setup, that shows for each library what the next "
+     "plan does with every custom format it already has: kept, replaced, renamed, held or deleted. It also shows what "
+     "the ladder adds and which profiles get Upgrades Allowed. Each row links to the control that changes it."),
+    ("Room for your own formats", "On Profiles: how many points your own custom formats may add together in a "
+     "Managed library (about 20 on Radarr and 40 on Sonarr), which formats use it, and a warning when they go past "
+     "it. Read only."),
     ("Wanted", "Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
     ("Naming fix", "A library's file names must carry the codec and the release group, or this tool can't tell what "
      "a file is and scores it wrong. The Naming fix (on Mis-scored files) sets Radarr/Sonarr's naming format, renames one "

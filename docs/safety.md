@@ -11,7 +11,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 
 **On this page:** [What is off until you turn it on](#what-is-off-until-you-turn-it-on) ·
 [How a write is gated](#how-a-write-is-gated) · [The Activity log and the journal](#the-activity-log-and-the-journal) ·
-[Every undo](#every-undo) · [Backups and restore](#backups-and-restore)
+[Every undo](#every-undo) · [Backups and restore](#backups-and-restore) ·
+[The state database](#the-state-database)
 
 ## What is off until you turn it on
 
@@ -52,7 +53,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
   every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and
   keep the page on your LAN.
-- **The upgrade search waits for proof.** It starts only after **Check config** (`verify`) passes for the exact config
+- **The upgrade search waits for proof.** It starts only after the **Config check** (`verify`) passes for the exact config
   in use, and every apply locks it again until the next pass.
 
 ## How a write is gated
@@ -65,6 +66,19 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
   The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
   says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).
+- **The big confirms carry a single-use token.** Apply, a Settings save with a danger tick box, Remove a saved key,
+  the viewer token and password, and a webhook's Rotate and Remove go through only with the token their own confirm
+  page carries.
+  - The token is kept in memory only, and is good once, for 10 minutes.
+  - It is bound to that login and to exactly what the page shows.
+  - So `confirmed=1` alone, sent by a script, writes nothing.
+  - Pressing the buttons works as before.
+- **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that a person
+  didn't press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it instead.
+  `"report"` is the default. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
+- **Search now in place.** With the page script on, Search now, Search season and an episode's Search now run without
+  a page load. They send one title, one season or one episode in one library, with the same checks, limits and
+  journal as the page.
 - **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
   item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
   remove more than `queue_clean.max_removals` (25).

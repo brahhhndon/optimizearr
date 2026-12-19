@@ -35,6 +35,7 @@ services:
       # - PLEX_TOKEN=${PLEX_TOKEN}
       # - TAUTULLI_API_KEY=${TAUTULLI_API_KEY}
     volumes:
+      # holds the settings, saved keys, backups, logs and the state database: keep it on a local disk, not a network share
       - ./optimizearr-config:/config
       # optional, for the Storage page's folder checks, the torrent checks and the file integrity scan (read-only is enough).
       # Quarantine moves files (and is off until you turn it on), so it needs this read/write: drop the :ro only if you turn it on.
