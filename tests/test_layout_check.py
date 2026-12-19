@@ -201,6 +201,43 @@ class Rules(unittest.TestCase):
         self.assertEqual([x["sel"] for x in L.rule_wall({"vw": 390, "walls": walls})], [walls[0]["sel"]])
         self.assertIn(L.rule_wall, L.RULES)
 
+    def test_a_name_broken_mid_word(self):
+        m = {"midword": [{"sel": "tr#r-q-1 > td", "at": "BluRay.x26 / 5-GRP", "text": "Alien.1979.BluRay.x265-GRP"},
+                         {"sel": "tr#r-q-1 > td", "at": "Directors.C / ut", "text": "Alien.1979.BluRay.x265-GRP"},
+                         {"sel": "tr#r-q-2 > td", "at": "WEB-DL.H26 / 4", "text": "Arrival.2016.WEB-DL.H264"}]}
+        f = L.rule_midword(m)
+        self.assertEqual([x["sel"] for x in f], ["tr#r-q-1 > td", "tr#r-q-2 > td"])   # one finding a cell
+        self.assertIn("'BluRay.x26 / 5-GRP'", f[0]["detail"])
+        self.assertIn(L.rule_midword, L.RULES)
+
+    def test_a_pill_on_two_lines(self):
+        m = {"pills": [{"sel": "td > span.pill", "lines": 2, "w": 90, "text": "waiting for Jellyfin or Emby"},
+                       {"sel": "td > span.pill:nth-of-type(2)", "lines": 1, "w": 60, "text": "done"},
+                       {"sel": "td > span.pill > span.pill", "lines": 2, "w": 40, "text": "inner"}]}
+        f = L.rule_pill(m)
+        self.assertEqual([x["sel"] for x in f], ["td > span.pill"])       # one line passes; the outermost only
+        self.assertIn("on 2 lines", f[0]["detail"])
+        self.assertIn(L.rule_pill, L.RULES)
+
+    def test_a_tall_cell_at_desktop_widths_only(self):
+        def t(sel, lines):
+            return {"sel": sel, "cell": "tr > td", "lines": lines, "w": 148, "cw": 166, "text": "Alien.1979.Cut"}
+        m = {"vw": 1280, "tall": [t("tr > td > div.rel", L.TALL_MAX_LINES + 1), t("tr > td > div.why", L.TALL_MAX_LINES)]}
+        self.assertEqual([x["sel"] for x in L.rule_tall(m)], ["tr > td > div.rel"])
+        self.assertEqual(L.rule_tall(dict(m, vw=390)), [])                 # a phone's cells are cards: not this rule
+        self.assertIn(L.rule_tall, L.RULES)
+
+    def test_tall_help_prose_is_allowlisted_and_a_name_is_not(self):
+        f = {"rule": "tall", "page": "/system/tasks", "sel": "tr#job-audit > td:nth-of-type(1) > div.v > "
+             "div.jfoot:nth-of-type(2) > details.jmore > div.mut"}
+        self.assertTrue(L.allowed(f))
+        self.assertIsNone(L.allowed(dict(f, page="/queue", sel="tr#r-q-1 > td:nth-of-type(1) > div.v > div.mut.rel")))
+
+    def test_the_crowding_thresholds_reach_the_script(self):
+        self.assertIn("{%d,}" % L.MIDWORD_MIN_TOKEN, L.MEASURE_JS)
+        for name in ("MIDWORD_MIN_TOKEN", "TALL_MAX_LINES", "TALL_MIN_VW"):
+            self.assertNotIn(name, L.MEASURE_JS)
+
     def test_the_realistic_demo_is_checked_by_default_on_its_own_pages(self):
         self.assertEqual(L.DEMOS["realistic"], ["--unraid", "--big", "--out-of-step"])
         self.assertIn("realistic", L.DEFAULT_DEMOS)
@@ -340,7 +377,7 @@ class ScriptErrors(unittest.TestCase):
                          "the page script ran in the script-off pass")
 
     def test_the_new_rules_are_in_the_docstring(self):
-        for rule in ("  console ", "  csp ", "  module ", "--no-script-off"):
+        for rule in ("  console ", "  csp ", "  module ", "  midword ", "  pill ", "  tall ", "--no-script-off"):
             self.assertIn(rule, L.__doc__)
 
 
@@ -504,6 +541,33 @@ class RealWalls(unittest.TestCase):
         finally:
             ch.close()
         self.assertEqual(sorted(x["sel"] for x in f), ["div#long", "p#card"])
+
+
+@unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
+class RealCrowding(unittest.TestCase):
+    def test_a_name_split_mid_word_a_wrapped_pill_and_a_tall_cell(self):
+        name = "Alien.1979.Directors.Cut.1080p.BluRay.x264-UnknownUploader"
+        prose = " ".join(["word"] * 60)
+        page = ("<style>body{font:14px/20px sans-serif}td{vertical-align:top}.pill{display:inline-block}"
+                "#n1{width:90px;word-break:break-all}#n2{width:90px;overflow-wrap:anywhere}"
+                "#p1{width:60px}</style><table><tr>"
+                f"<td id=n1>{name}</td><td id=n2>{name}</td>"
+                "<td id=p1><span class=pill id=pw>waiting for Jellyfin or Emby</span></td>"
+                "<td><span class=pill id=pok>done</span> beside text <span class=pill>ok</span></td>"
+                f"<td style='width:120px'><div id=tl>{prose}</div></td><td style='width:400px'>short</td>"
+                "</tr></table>")
+        ch = L.Chrome()
+        try:
+            ch.viewport(1280)
+            ch.load("data:text/html;base64," + base64.b64encode(page.encode()).decode())
+            m = json.loads(ch.evaluate(L.MEASURE_JS + "(false)"))
+        finally:
+            ch.close()
+        mid = {x["sel"] for x in L.rule_midword(m)}
+        self.assertIn("td#n1", mid)          # break-all splits anywhere: a break inside a word
+        self.assertEqual([x["sel"] for x in L.rule_pill(m)], ["span#pw"])
+        # the prose at 120px and both names at 90px run past three lines; the short cell and the pills' cells don't
+        self.assertEqual(sorted(x["sel"] for x in L.rule_tall(m)), ["div#tl", "td#n1", "td#n2"])
 
 
 @unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")

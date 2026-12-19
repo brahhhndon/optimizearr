@@ -58,6 +58,15 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              the characters count, since every sentence wraps there. Code, logs and form fields are left out. Lists
              joined into one sentence ("radarr, radarr-anime, radarr-classics ...") are what it finds; break them into
              rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
+  midword    A release or file name broken across two lines in the middle of a word: in a table cell, a token of
+             MIDWORD_MIN_TOKEN+ characters with no space that holds a dot, dash or underscore, wrapped at a place
+             where neither side of the break is a space, '.', '-', '_' or '/' ("x26 / 5"). Measured per character
+             with a DOM Range, only in tokens that do wrap.
+  pill       A pill or chip (.pill, .chip) whose words wrap onto a second line. Boxes that overlap up and down count
+             as one line, so an inline-block pill beside text is not two.
+  tall       At TALL_MIN_VW px and wider (1280 and 1400), one text block in a table cell that wraps onto more than
+             TALL_MAX_LINES lines (its line boxes, less the ones a <br> starts): a column squeezed so its text runs
+             on and on. Fixed help prose a reader opens on purpose is in ALLOWLIST.
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
   console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
@@ -128,6 +137,9 @@ CUT_MIN_PX = 4               # px of a control a hiding box may cut (a border, s
 WALL_MAX_CHARS = 220         # characters one text block in a table row or card may hold
 WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop widths only)
 WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
+MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
+TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
+TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
@@ -232,6 +244,12 @@ ALLOWLIST = [
      "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
     ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
      "the sandbox's fixed introduction"),
+    # --- tall: a table cell's text block on more than TALL_MAX_LINES lines. Only fixed help prose a reader opens or
+    # reads on purpose; a name, a message from an app or a list squeezed into a narrow column stays a finding
+    ("tall", r"^/system/tasks", r"details\.jmore > div(?:\.mut)?" + _N + r"\Z",
+     "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
+    ("tall", r"^/queue", r"div\.recnote\Z",
+     "a recommendation's fixed words under a grab loop's reason"),
 ]
 
 
@@ -507,7 +525,7 @@ SETTLE_JS = (r"""(() => ({ready: document.readyState, script: !!document.querySe
 
 # (openAll, noTimers): noTimers measures straight away, with no animation frame or timer to wait on (the script-off
 # pass: Chrome may not run either while script execution is off)
-MEASURE_JS = r"""
+MEASURE_JS_SRC = r"""
 (async (openAll, noTimers) => {
   await document.fonts.ready;
   const D = document.documentElement, VW = D.clientWidth;
@@ -566,7 +584,8 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: []};
+               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: [],
+               midword: [], pills: [], tall: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -689,6 +708,74 @@ MEASURE_JS = r"""
     out.walls.push({sel: sel(el), chars: t.length, lines: textLines(el, c), w: Math.round(el.clientWidth),
                     inrow: box.tagName === 'TR', text: t.slice(0, 80)});
   }
+  // crowding (review tools): how many lines a set of boxes sits on: boxes that overlap up and down share a line (an
+  // inline-block pill beside text sits a few px higher, on the same line)
+  const lineCount = rects => {
+    const qs = [...rects].filter(q => q.width > 0.5 && q.height > 0.5).sort((a, b) => a.top - b.top);
+    let n = 0, bottom = -Infinity;
+    for (const q of qs) { if (q.top >= bottom - 2) { n++; bottom = q.bottom; } else bottom = Math.max(bottom, q.bottom); }
+    return n;
+  };
+  const rng = document.createRange();
+  // midword: a name-like token (MIDWORD_MIN_TOKEN+ characters with no space, holding a dot, dash or underscore) in a
+  // table cell, broken onto two lines where neither side of the break is a space, '.', '-', '_' or '/'
+  const NAMEY = /[^\s]{MIDWORD_MIN_TOKEN,}/g;
+  for (const td of document.querySelectorAll('td,th')) {
+    if (!shown(td)) continue;
+    const tw = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const t = n.textContent;
+      // the name-like tokens' spans: a break is looked at only inside one
+      const spans = [...t.matchAll(NAMEY)].filter(x => /[._-]/.test(x[0])).map(x => [x.index, x.index + x[0].length]);
+      if (!spans.length || !n.parentElement || !shown(n.parentElement)) continue;
+      rng.selectNodeContents(n);
+      if (lineCount(rng.getClientRects()) < 2) continue;
+      let prev = null;
+      for (const [s0, s1] of spans) for (let i = s0; i < s1; i++) {
+        rng.setStart(n, i); rng.setEnd(n, i + 1);
+        const q = [...rng.getClientRects()].find(q => q.width > 0.5 && q.height > 0.5);
+        if (!q) continue;                       // collapsed white space has no box
+        const top = Math.round(q.top);
+        if (prev !== null && prev.i >= s0 && top > prev.top + 1) {
+          // the characters on both sides of the break (and any collapsed between): none a space or a separator
+          if (!/[\s./_-]/.test(t.slice(prev.i, i + 1)))
+            out.midword.push({sel: sel(td), at: t.slice(Math.max(0, prev.i - 12), prev.i + 1) + ' / ' +
+                              t.slice(i, i + 12), text: words(td).slice(0, 80)});
+        }
+        prev = {top, i};
+      }
+    }
+  }
+  // pill: a pill or chip whose words wrap onto a second line
+  for (const el of document.querySelectorAll('.pill,.chip')) {
+    if (!shown(el)) continue;
+    rng.selectNodeContents(el);
+    const n = Math.max(lineCount(el.getClientRects()), lineCount(rng.getClientRects()));
+    if (n > 1) out.pills.push({sel: sel(el), lines: n, w: Math.round(el.getBoundingClientRect().width),
+                               text: words(el).slice(0, 60)});
+  }
+  // tall: a table cell whose one text block wraps onto many lines (its line boxes, less the ones a <br> starts)
+  if (VW >= TALL_MIN_VW) {
+    for (const td of document.querySelectorAll('td')) {
+      if (!shown(td)) continue;
+      const r = td.getBoundingClientRect();
+      if (r.height < 60) continue;
+      let worst = null;
+      for (const el of [td, ...td.querySelectorAll('*')]) {
+        const c = cs(el);
+        if (!WALLY.has(c.display) || !ownText(el) || !shown(el)) continue;
+        if (el.closest('pre,code,textarea,select,svg')) continue;
+        if (el.getBoundingClientRect().height < (TALL_MAX_LINES + 0.5) * lh(c)) continue;
+        if (holdsBlock(el)) continue;
+        rng.selectNodeContents(el);
+        const lines = lineCount(rng.getClientRects()) - el.querySelectorAll('br').length;
+        if (!worst || lines > worst.lines) worst = {lines, w: Math.round(el.clientWidth), el};
+      }
+      if (worst && worst.lines > TALL_MAX_LINES)
+        out.tall.push({sel: sel(worst.el), cell: sel(td), lines: worst.lines, w: worst.w,
+                       cw: Math.round(r.width), text: words(worst.el).slice(0, 80)});
+    }
+  }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
     const cells = [...tr.children].filter(c => c.tagName === 'TD' || c.tagName === 'TH');
@@ -757,6 +844,11 @@ MEASURE_JS = r"""
   return JSON.stringify(out);
 })
 """
+
+
+# the crowding rules' thresholds go into the script as numbers
+MEASURE_JS = (MEASURE_JS_SRC.replace("MIDWORD_MIN_TOKEN", str(MIDWORD_MIN_TOKEN))
+              .replace("TALL_MAX_LINES", str(TALL_MAX_LINES)).replace("TALL_MIN_VW", str(TALL_MIN_VW)))
 
 
 # --- the rules (pure functions over the measurements, so the tests need no browser) -----------------------------------
@@ -1050,8 +1142,41 @@ def rule_started(st, script_on=True):
     return []
 
 
+def rule_midword(m):
+    """a name-like token broken mid-word in a table cell (one finding per cell)"""
+    out, seen = [], set()
+    for c in m.get("midword", []):
+        if c["sel"] in seen:
+            continue
+        seen.add(c["sel"])
+        out.append(dict(rule="midword", sel=c["sel"],
+                        detail=f"a name broken mid-word across two lines ({c['at']!r}): {c['text']!r}"))
+    return out
+
+
+def rule_pill(m):
+    out = []
+    for p in m.get("pills", []):
+        if p["lines"] > 1:
+            out.append(dict(rule="pill", sel=p["sel"],
+                            detail=f"a pill on {p['lines']} lines ({p['w']}px wide): {p['text']!r}"))
+    return _outermost(out)
+
+
+def rule_tall(m):
+    out = []
+    if m.get("vw", 0) < TALL_MIN_VW:
+        return out
+    for c in m.get("tall", []):
+        if c["lines"] > TALL_MAX_LINES:
+            out.append(dict(rule="tall", sel=c["sel"],
+                            detail=f"a table cell's text on {c['lines']} lines ({c['w']}px wide, the cell "
+                                   f"{c['cw']}px): {c['text']!r}"))
+    return _outermost(out)
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
-         rule_wall)
+         rule_wall, rule_midword, rule_pill, rule_tall)
 
 
 def check(m, overlap=True):
