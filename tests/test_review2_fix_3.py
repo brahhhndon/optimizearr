@@ -34,7 +34,7 @@ class TasksTile(unittest.TestCase):
     def jobs(self):
         out = {"verify": {"enabled": True, "rc": 0, "summary": "ok"}}
         for n in self.JOBS:
-            out[n] = dict(self.FOUND)
+            out[n] = dict(self.FOUND, summary=S.REPORT_HEADS[n] + " 2 libraries out of step")   # each its own headline
         return {n: j for n, j in out.items() if S.job_pill(n, j)[0] in ("ok", "findings")}
 
     def test_whole_names_and_a_count_of_the_rest(self):

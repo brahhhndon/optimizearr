@@ -347,6 +347,24 @@ class Service:
         """Settings → General → Report only: no writer sends anything while it is on"""
         return arrtool.report_only_conf_on(self.cfg or {})
 
+    def not_upgrade_hold(self):
+        """why queue cleaning keeps its "not an upgrade" removals this run, or None. That verdict is Radarr's and
+        Sonarr's own scoring from their live formats, so it holds unless the last Edits in Radarr or Sonarr check
+        (drift) ended clean (0): one that found edits (1), and one that didn't finish (a crash, a stop, a time
+        limit, couldn't start), both leave the formats unchecked. No drift run yet: verify's own check in arrtool
+        (the verified config) still holds them"""
+        d = self.jobs.get("drift")
+        if not isinstance(d, dict) or "rc" not in d:
+            return None
+        rc = d.get("rc")
+        if rc == 0:
+            return None
+        if rc == 1:
+            return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an "
+                    "upgrade' can't be trusted yet")
+        return (f"the last Edits in Radarr or Sonarr check didn't finish (exit {rc}), so the formats weren't checked "
+                "and 'not an upgrade' can't be trusted yet")
+
     def queue_apply_hold(self):
         """None when queue-clean may remove downloads this run; else why it runs report-only"""
         if self.job_spec("queue-clean").get("apply") is not True:
@@ -1232,8 +1250,9 @@ class Service:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
-            if extra and name == "queue-clean" and (self.jobs.get("drift") or {}).get("rc") == 1:
-                extra += ["--hold-not-upgrade", "the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
+            nu_hold = self.not_upgrade_hold() if extra and name == "queue-clean" else None
+            if nu_hold:
+                extra += ["--hold-not-upgrade", nu_hold]
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
                 # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
@@ -1306,7 +1325,7 @@ class Service:
                     self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
                                                 "search waits until it passes.")
             self.verify_quiet_once = False          # one check only: the next one alerts as always
-        elif name == "drift" and rc == 1:
+        elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
         elif name == "keep-fixed" and rc == 0:
             self.keep_fixed_after(lines, end)
@@ -1316,7 +1335,7 @@ class Service:
             self.alert("fleet problems", fleet_alert_words(summ))
         elif name == "fleet" and rc == 0:
             self.resolve("fleet problems", "the Apps check found nothing")
-        elif name == "groups-report" and rc == 1:
+        elif name == "groups-report" and rc == 1 and summ.startswith("GROUPS REPORT:"):
             self.alert("new release groups", summ)
         elif name == "upgrade-report" and rc == 1 and summ.startswith("UPGRADE REPORT:"):
             self.alert("upgrade loops", summ)
@@ -8646,8 +8665,9 @@ class Service:
         if f.get("n") != str(len(ids)):
             raise ValueError("the confirm page's count doesn't match its list: nothing was removed")
         args = ["--apply", "--only-ids=" + ",".join(ids), f"--max={len(ids)}", "--understood"]
-        if (self.jobs.get("drift") or {}).get("rc") == 1:      # as the job: the live formats differ from the config
-            args += ["--hold-not-upgrade", "the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an upgrade' can't be trusted yet"]
+        nu_hold = self.not_upgrade_hold()      # as the job: the live formats differ from the config, or weren't checked
+        if nu_hold:
+            args += ["--hold-not-upgrade", nu_hold]
         return args
 
     def queue_bulk(self, args):

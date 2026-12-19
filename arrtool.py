@@ -111,7 +111,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "f65a2eea6a17926cc4af81a54fe0b2404cb0e610920378086a1b3a184c71d08c"
+PARTS_SHA256 = "8b2bc019473f867c6028a76ce4bfe13ab9a5a324ddfadad8f879082f37c2462f"
 
 
 def parts_sha256():
@@ -124,8 +124,16 @@ def parts_sha256():
 
 
 PARTS_MISMATCH = ("Optimizearr can't start: the files in arrtool_parts/ don't match this arrtool.py (a part was changed "
-                  "or copied without the rest).\nInstall the whole release again (every file, the same version).\n"
+                  "or copied without the rest). Install the whole release again (every file, the same version).\n"
                   "Developers: after editing a part, set PARTS_SHA256 = \"{sha}\" in arrtool.py.")
+
+
+def cant_start_lines(msg):
+    """the lines a program that can't start prints to stderr, the owner's sentence LAST, as "STOP: …": the page's
+    job summary is the last "STOP:" line, so the owner reads "Install the whole release again", not the developer's
+    hint above it. arrtool_main.py prints the same way (it can't call this: arrtool didn't import)"""
+    lines = [x for x in str(msg).splitlines() if x.strip()] or ["Optimizearr can't start"]
+    return lines[1:] + ["STOP: " + lines[0]]
 
 
 def _load_parts():
@@ -137,7 +145,8 @@ def _load_parts():
     if sha != PARTS_SHA256:
         msg = PARTS_MISMATCH.format(sha=sha)
         if __name__ == "__main__":
-            print(msg, file=sys.stderr)
+            for line in cant_start_lines(msg):
+                print(line, file=sys.stderr)
             sys.exit(3)
         raise ImportError(msg)
     for path in PART_FILES:

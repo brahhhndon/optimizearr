@@ -440,7 +440,7 @@ def _test_arr_key(slot, key, allowed=None):
     except Exception as e:                                   # noqa: BLE001  said in words by conn_words
         raise RuntimeError(str(e).replace(key, "[redacted]")) from None
     want = "prowlarr" if slot["kind"] == "prowlarr" else str(slot.get("app") or "").lower()
-    name = want.capitalize() or "an app"
+    name = want.capitalize() or "Radarr or Sonarr"     # a slot with no app yet is a Radarr or Sonarr library
     u = _conn_url(url)
     if not isinstance(st, dict) or not st.get("appName"):
         raise ConnWords(f"Something answered at {u}, but not as {name}: a proxy or a login page may be in front. "

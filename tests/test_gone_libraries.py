@@ -165,7 +165,7 @@ class JobResult(unittest.TestCase):
         self.assertEqual(h.count("<li>"), 4)
         self.assertEqual(S.job_result_html("3 libraries read"), "<div class=mut>3 libraries read</div>")
         self.assertEqual(S.job_result_html(""), "")
-        jobs = {"drift": {"enabled": True, "summary": t, "rc": 1}}
+        jobs = {"drift": {"enabled": True, "summary": "DRIFT: " + t, "rc": 1}}     # rc 1 is findings with its headline
         self.assertIn("<details class=jres>", S.render_jobs(jobs, S.datetime.datetime.now()))
 
 

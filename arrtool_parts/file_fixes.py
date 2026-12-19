@@ -284,7 +284,7 @@ def cmd_rename_plan(model, args):
     # looked at, and each configured one it couldn't read (with why)
     report["libraries"] = sorted(report["naming"])
     errs = getattr(model, "connect_errors", None) or {}
-    report["unread"] = {n: connect_error_words(errs.get(n) or "not reachable")
+    report["unread"] = {n: connect_error_words(errs.get(n) or "not reachable", lib_app_name(model, n))
                         for n in list(getattr(model, "unreachable", None) or []) +
                         list(getattr(model, "unreachable_ro", None) or [])}
     path = state_path(model, "rename-plan.json")

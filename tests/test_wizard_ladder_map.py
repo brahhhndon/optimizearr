@@ -183,6 +183,13 @@ class MapPage(unittest.TestCase):
         self.assertIn("Round 1 is applied.", S.wiz_map_rollout({"stage": "P1", "held": True}, []))
         self.assertIn("round 2", " ".join(S.wiz_map_rollout({"stage": "P1", "held": False}, [])))
         self.assertIn("This plan adds them.", S.wiz_map_rollout(None, ["x"])[-1])
+        # code review 2 (new 2): an update's new marker formats are not "round 2" of the 1.0.9 rollout
+        held = S.wiz_map_rollout({"stage": "P1", "held": True, "update": True}, ["x"])
+        self.assertEqual(held[0], "New formats in this update rely on the file marker.")
+        self.assertFalse(any("ound 1" in x or "ound 2" in x for x in held), held)
+        checked = S.wiz_map_rollout({"stage": "P1", "held": False, "update": True}, [])
+        self.assertIn("The file marker was checked on your library. This plan adds them.", checked)
+        self.assertFalse(any("round 2" in x for x in checked), checked)
 
     def test_done_page_links_the_map(self):
         st = {"jobs": {}, "audit": {}, "checklist": []}

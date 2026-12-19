@@ -271,10 +271,21 @@ class TwoRounds(Base):
                       "have them yet: plan and Apply them (plan checks the marker first), then verify again", out)
         self.assertNotIn("no record of round 1's Apply", out)
         self.assertIn("ROLLOUT: new formats in this update rely on the file marker on radarr: plan and Apply", out)
+        # code review 2 (new 2): drift says the same, not "rollout round 2 pending"
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("radarr: new formats in this update rely on the file marker: plan and Apply", out)
+        self.assertNotIn("rollout round", out)
         # plan and Apply puts them back; verify passes again
         rc, out = self.run_cmd(T.cmd_plan)
         self.assertEqual(rc, 0, out)
         self.assertIn(new, [b["name"] for b in self.plan_ops(out)["cf_create"]])
+        # the checked plan is the update's too (the wizard's map reads it), and its note says so
+        ops = self.plan_ops(out)
+        self.assertEqual(ops["rollout"], {"stage": "P1", "held": False, "update": True})
+        self.assertTrue(any(x.startswith("new formats in this update rely on the file marker: the file marker was checked")
+                            for x in ops["notes"]))
+        self.assertFalse(any("round 2" in x for x in ops["notes"]))
         rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
         self.assertIn("APPLY OK", out)
         rc, out = self.run_cmd(T.cmd_verify)

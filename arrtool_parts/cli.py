@@ -17,7 +17,7 @@ def main(argv=None):
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
         return sp
     sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
-                                     help="read every app, Lidarr and Prowlarr: health, settings, sync, file loss")
+                                     help="read every Radarr and Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss")
     p("fleet")
     p("plan")
     sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
@@ -179,10 +179,10 @@ def main(argv=None):
                              "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
-    sp.add_argument("--no-recycle-understood", action="store_true", help="an app has no recycle bin: you ticked "
+    sp.add_argument("--no-recycle-understood", action="store_true", help="Radarr/Sonarr has no recycle bin: you ticked "
                                                                           "that it can't be undone")
     sp.add_argument("--seerr-clear", action="store_true", help="also clear each deleted title's request in Seerr")
-    sp.add_argument("--seerr-only", action="store_true", help="only clear one title's Seerr request (no app write)")
+    sp.add_argument("--seerr-only", action="store_true", help="only clear one title's Seerr request (no Radarr/Sonarr change)")
     sp = p("detect-deletions", help="titles that lost files since the last run: refresh them in Radarr/Sonarr (--refresh) "
                                     "so it notices (never deletes)")
     sp.add_argument("--refresh", action="store_true")

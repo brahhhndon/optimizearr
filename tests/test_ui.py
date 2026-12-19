@@ -190,11 +190,13 @@ class Pills(unittest.TestCase):
 
     def test_three_results(self):
         self.assertEqual(self.kind("audit", rc=0), "ok")
-        k, pill = S.job_pill("plex-check", {"rc": 1, "fails": 0})
+        k, pill = S.job_pill("plex-check", {"rc": 1, "fails": 0, "summary": "PLEX CHECK: 2 titles missing"})
         self.assertEqual(k, "findings")
         self.assertIn("href='/fix?area=plex'", pill)          # the check's rows are on To fix
         for n in ("drift", "groups-report", "trash-watch"):
-            self.assertEqual(self.kind(n, rc=1, fails=0), "findings", n)
+            self.assertEqual(self.kind(n, rc=1, fails=0, summary=S.REPORT_HEADS[n] + " 2 found"), "findings", n)
+            # code review 2 (H2): rc 1 without the job's own headline (a tool that can't start) is a failure
+            self.assertEqual(self.kind(n, rc=1, fails=0, summary="STOP: Optimizearr can't start: x"), "failed", n)
         self.assertEqual(self.kind("audit", rc=1, fails=1), "failed")        # not a report job
         self.assertEqual(self.kind("drift", rc=2, fails=1), "failed")
         k, pill = S.job_pill("fleet", {"rc": 124, "fails": 3})

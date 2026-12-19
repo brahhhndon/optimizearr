@@ -94,7 +94,9 @@ class ReadOnlyLibrariesAreSaid(Tmp):
             self.connect(m, {"http://h:7878/api/v3": HTTP401}, only=["radarr"])
         self.assertIn("refused the key", str(cm.exception))
         words = S.act_error_words({"do": "search", "instance": "radarr", "title": "CleanTree"}, cm.exception)
-        self.assertIn("radarr: Radarr/Sonarr refused the key", words)
+        # code review 2 (new 3): the library's own app, and where to copy the key from in it
+        self.assertIn("radarr: Radarr refused the key (HTTP 401): copy it again from Radarr (", words)
+        self.assertNotIn("Radarr/Sonarr", words)
         self.assertNotIn("couldn't reach", words)
         down = S.act_error_words({"do": "search", "instance": "radarr", "title": "CleanTree"},
                                  T.Abort("not found / not reachable: radarr (connection refused)"))
@@ -121,7 +123,7 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         rc, out = self.run_cmd(T.cmd_verify, self.read_only(), bad)
         self.assertEqual(rc, 1)
         self.assertIn("VERIFY FAILED - the sweep is locked. Why: no library answered", out)
-        self.assertIn("radarr (Read only) was not read: Radarr/Sonarr refused the key", out)
+        self.assertIn("radarr (Read only) was not read: Radarr refused the key", out)
         rc, out = self.run_cmd(T.cmd_drift, self.read_only(), bad)
         self.assertNotEqual(rc, 0)
         self.assertIn("no library could be read", out)
@@ -157,6 +159,32 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         self.assertEqual(next(s for s in T.secret_slots({"instances": {"radarr": {
             "app": "radarr", "url": "http://h:7878", "api_key_env": "RADARR_API_KEY"}}}) if s["kind"] == "arr")["app"],
                          "radarr")
+
+    def test_words_sweep_leftovers(self):
+        """code review 2 (new 3): a slot with no app yet names Radarr or Sonarr, never "an app"; a refused key names
+        the library's app when it is known; the path_map possessive; the help texts say what they mean"""
+        slot = {"kind": "arr", "label": "radarr API key", "url": "http://h:7878", "app": ""}
+        blank = mock.Mock()
+        blank.get.return_value = {"version": "5.0"}
+        with mock.patch.object(T, "Client", return_value=blank):
+            with self.assertRaises(RuntimeError) as cm:
+                T._test_arr_key(slot, "k" * 32)
+        self.assertIn("but not as Radarr or Sonarr", str(cm.exception))
+        self.assertIn("Use Radarr or Sonarr's own address", str(cm.exception))
+        self.assertNotIn("an app", str(cm.exception))
+        e = "HTTP 401 Unauthorized"
+        self.assertTrue(T.connect_error_words(e).startswith("Radarr/Sonarr refused the key (HTTP 401)"))
+        self.assertTrue(T.connect_error_words(e, "Sonarr").startswith(
+            "Sonarr refused the key (HTTP 401): copy it again from Sonarr ("))
+        m = SimpleNamespace(c={"instances": {"tv": {"app": "sonarr"}, "odd": {"app": "lidarr"}}})
+        self.assertEqual(T.lib_app_name(m, "tv"), "Sonarr")
+        self.assertIsNone(T.lib_app_name(m, "odd"))
+        self.assertIsNone(T.lib_app_name(m, "gone"))
+        src = "".join(_testenv.source_text(os.path.join(T.PARTS_DIR, f + ".py")) for f in ("model", "storage", "cli"))
+        self.assertNotIn("Radarr and Sonarr\\' paths", src)
+        self.assertIn("Radarr\\'s and Sonarr\\'s paths", src)
+        for old in ("read every app, Lidarr", "(no app write)", "an app has no recycle bin"):
+            self.assertNotIn(old, src)
 
     def test_model_messages_mark_optional_keys(self):
         for blk in ("bazarr", "jellyfin", "emby"):
