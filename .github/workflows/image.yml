@@ -18,8 +18,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
-    # The suite takes about 25 min on 3.12 and over 30 on 3.9's container (1.0.10): 45 leaves room
-    timeout-minutes: 45
+    # The suite took 32 min on 3.12 and 43 on 3.9's container for 1.1.0, and it grows each release: 75 leaves room
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
