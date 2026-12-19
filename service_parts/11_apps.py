@@ -1910,7 +1910,9 @@ def why_words(text):
 def why_words_html(text):
     """why_words as HTML: the words, with the config keys on hover"""
     t, keys = why_words(text)
-    return (f"<span title='Config file: {_e('; '.join(keys))}'>{_e(t)}</span>" if keys else _e(t))
+    # code review 2: arrtool's "a; b" note ("season 1: no x264 episodes; its lowest episode scores …") one fact a
+    # line (semi_lines), as the rendered-page scan now sees on Why not? too
+    return (f"<span title='Config file: {_e('; '.join(keys))}'>{semi_lines(t)}</span>" if keys else semi_lines(t))
 
 
 def why_off_list_words(t):

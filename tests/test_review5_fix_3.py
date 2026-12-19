@@ -212,8 +212,9 @@ class CrypticLines(unittest.TestCase):
 
     def test_changes_apply_the_plan_is_a_list(self):
         html = RENDERED["/changes"][0]
-        if "Apply the plan:" in html:
-            self.assertRegex(html, r"Apply the plan:</p><ul class=alist><li>Backups first")
+        # code review 2 (9): the demo has a plan to apply, so the list is checked every run
+        self.assertIn("Apply the plan:", html)
+        self.assertRegex(html, r"Apply the plan:</p><ul class=alist><li>Backups first")
 
 
 if __name__ == "__main__":

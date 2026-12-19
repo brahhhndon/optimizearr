@@ -88,9 +88,6 @@ class Source(unittest.TestCase):
         self.assertEqual(S.tasks_first_line("Only reads. Compares things."), ("Compares things.", False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class UnraidTemplate(unittest.TestCase):
     """the Unraid template an owner reads before the page: the same rule. "Read only" only for a library's mode"""
@@ -106,3 +103,7 @@ class UnraidTemplate(unittest.TestCase):
         self.assertIsNone(re.search(r"\b[Rr]eads only\b|\bread only\b|\bRead-only\b|\bRead-Only\b|\bREAD ONLY\b", t))
         self.assertIn("For the requests check (only reads).", t)
         self.assertIn("For the subtitle check (only reads).", t)
+
+
+if __name__ == "__main__":
+    unittest.main()

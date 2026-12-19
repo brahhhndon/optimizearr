@@ -258,10 +258,6 @@ class BrandName(unittest.TestCase):
         self.assertIn("nav .bname em{font-style:italic", S.CSS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------------------------------------------------------------- the Optimizearr rename keeps old installs working
 class RenameCompat(unittest.TestCase):
     def test_hash_inputs_keep_the_old_name(self):
@@ -302,3 +298,6 @@ class RenameCompat(unittest.TestCase):
         self.assertEqual(T.quarantine_dest(root, os.path.join(root, "movies", "c.mkv"), "20261208"),
                          os.path.join(root, ".optimizearr-quarantine", "20261208", "movies", "c.mkv"))
 
+
+if __name__ == "__main__":
+    unittest.main()

@@ -79,10 +79,6 @@ class SmallButtons(unittest.TestCase):          # was a second "Layout", which t
         self.assertIn("table.hogs td.q{white-space:nowrap}", S.CSS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------------------------------------------------------------------------------------------- visual pass
 import subprocess  # noqa: E402
 from unittest import mock  # noqa: E402
@@ -309,3 +305,7 @@ class Layout(unittest.TestCase):
     def test_poster_tick_box_beside_the_poster(self):
         self.assertTrue(S.with_poster("sonarr", 1, "Ted", "t", "<input class=bsel>").startswith(
             "<div class=tw><input class=bsel>"))
+
+
+if __name__ == "__main__":
+    unittest.main()

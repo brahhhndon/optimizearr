@@ -268,10 +268,6 @@ class Page(D.HttpBase):
         self.assertTrue(self.svc.check_password(PW))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SettingsEdges(D.HttpBase):
     """settings edge cases"""
 
@@ -317,3 +313,7 @@ class PlexTest(unittest.TestCase):
     def test_gitignore_has_secrets(self):
         with open(os.path.join(os.path.dirname(HERE), ".gitignore")) as fh:
             self.assertIn("secrets.json", fh.read().split())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -172,10 +172,6 @@ class RunNowBack(AB.PageBase):
             self.assertRegex(h["Location"], r"^/system/tasks\?error=[0-9a-f]{12}#msg\Z")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OldDecisionAndAreaLinks(C.ServiceBase):
     def test_an_old_decision_name_is_not_offered_on_changes(self):
         # survivor_pack_fix is an old name: a config that still has it loads, but it switches nothing, so the
@@ -305,3 +301,7 @@ class ImportCheckAccuracy(C.ServiceBase):
         sein = next(i for i in items if "Sitcom" in i["what"])
         self.assertIn("--set language=eng", S.FIX_AREA_CMD["language"][1])
         self.assertIn("only its label is wrong", sein["fix"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -62,9 +62,7 @@ def semi_lines(x):
     parsers), shown one fact a line: each part escaped, the parts joined with <br> (review 5: no "; " walls). Inside
     brackets a "; " is one fact's own words ("(audio is fre; wanted English)"): it reads ", " there, on one line.
     The split is on the raw text (split_top_semis), so an escaped character's ";" ("-&gt; 800") is never a join"""
-    if isinstance(x, (list, tuple)):
-        x = "; ".join(str(i) for i in x if i not in (None, ""))
-    return "<br>".join(_e(p) for p in split_top_semis("" if x is None else x))
+    return "<br>".join(_e(p) for p in split_top_semis(list_text(x)))
 
 
 def data_counts(**counts):

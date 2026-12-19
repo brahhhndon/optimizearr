@@ -136,10 +136,6 @@ class Stylesheet(unittest.TestCase):
         self.assertIn("@media (max-width:760px){section.needs.hero{text-align:left}", S.CSS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TasksTileKeepsTheCount(unittest.TestCase):
     """with findings only, the Tasks tile still shows how many jobs are on (the number Tasks shows), then names them"""
 
@@ -148,3 +144,7 @@ class TasksTileKeepsTheCount(unittest.TestCase):
         self.assertIn('f"{plural(n_on, word)} scheduled · with findings: "', src)
         jobs = {"verify": {"enabled": True, "rc": 0, "summary": "ok"}, "drift": TasksTile.FOUND}
         self.assertIn("2 reports scheduled · with findings: ", tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}})))
+
+
+if __name__ == "__main__":
+    unittest.main()

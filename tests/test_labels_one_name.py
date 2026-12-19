@@ -47,10 +47,6 @@ class Labels(unittest.TestCase):
         self.assertEqual(S.search_key_label("sonarr:9:2"), "a title not in the last audit (sonarr, id 9) · season 2")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AppsExtraSections(unittest.TestCase):
     def test_other_jobs_sections_survive_the_library_rows(self):
         """the library rows' "details ↓" link once had the same name as the other jobs' sections, so Apps ended in a
@@ -62,3 +58,7 @@ class AppsExtraSections(unittest.TestCase):
         h = S.render_fleet(rep, extra=("<section id=xtra><h2>Arr backups</h2><p>EXTRA-SECTION</p></section>",))
         self.assertIn("EXTRA-SECTION", h)
         self.assertEqual(h.count(">1 note ↓</a>"), 1)                 # 1.0.8 C3: the row links its fold once
+
+
+if __name__ == "__main__":
+    unittest.main()

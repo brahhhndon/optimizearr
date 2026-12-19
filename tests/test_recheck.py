@@ -438,10 +438,6 @@ class Pages(Base):
         self.assertNotIn("action='/jobs/run'", save)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class QueueView(Base):
     """1.0.9 items 6, 11, 13, 14: out of date marking, the Running and queued section, the update bar's button"""
 
@@ -517,3 +513,7 @@ class QueueView(Base):
         self.assertIn("Queued", msg)
         for n in self.svc.queue:
             self.assertTrue(S.recheck_ok_job(n), n)
+
+
+if __name__ == "__main__":
+    unittest.main()

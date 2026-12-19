@@ -414,10 +414,6 @@ class UsenetAudit(unittest.TestCase):
         self.assertIsNone(T.sab_guard(type("M", (), {"c": {}})(), {}, paused))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RedirectSafety(unittest.TestCase):
     def test_no_https_downgrade(self):
         for cls in (T._SideRedirect, T._PlexRedirect):
@@ -513,3 +509,7 @@ class SeerrPaging(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             T.ls_seerr_index(sc, max_pages=5)
         self.assertEqual(len(sc.calls), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -406,10 +406,6 @@ class Page(SC.Page):
         self.assertTrue(h["Location"].startswith(S.RECOMMEND_PATH + "?new=1"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class No4kLane(unittest.TestCase):
     """V3: no Managed 4K library: the 4K HDR fix search is never recommended (the Schedule grays it)"""
     def test_hdr_lane(self):
@@ -421,3 +417,7 @@ class No4kLane(unittest.TestCase):
         self.assertNotIn("lanes:hdr", [r["id"] for r in S.recommendations(svc)])
         svc.cfg["instances"]["uhd"] = {"app": "radarr", "mode": "tiered", "uhd": True}
         self.assertIn("lanes:hdr", [r["id"] for r in S.recommendations(svc)])
+
+
+if __name__ == "__main__":
+    unittest.main()

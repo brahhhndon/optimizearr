@@ -646,9 +646,6 @@ class DateFix(unittest.TestCase):
         self.assertEqual(got[1][2], "low")
         self.assertIn("keep fixed", S.EVERY_RUN_ALERTS)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class JobTurnedOn(unittest.TestCase):
     """the keep-fixed job off to on (Schedule, Roll back…) while a switch is on is a writer turning on: red confirm"""
@@ -741,3 +738,7 @@ class RecordedAndRechecked(unittest.TestCase):
         self.assertIn("(Keep it fixed)", S.render_decisions_log(led["log"]))
         for _sw, (do, _w) in S.KEEP_FIXED_RECHECK.items():
             self.assertIn(do, S.RECHECK_ACTS)
+
+
+if __name__ == "__main__":
+    unittest.main()

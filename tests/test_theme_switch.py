@@ -341,10 +341,6 @@ class ConfigTheme(VR.Base):
         self.assertNotIn("class=thm", page)                                 # a bare page has no header
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SkipSameLook(unittest.TestCase):
     """the owner's answer of 2026-12-18: every press changes the page, so a step showing the same theme is skipped"""
 
@@ -361,3 +357,7 @@ class SkipSameLook(unittest.TestCase):
         self.assertIn("value=light", h)
         self.assertIn("data-settings=dark", h)
         self.assertIn("Switch to light", h)
+
+
+if __name__ == "__main__":
+    unittest.main()

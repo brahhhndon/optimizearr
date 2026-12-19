@@ -77,5 +77,33 @@ class Skips(unittest.TestCase):
         self.assertEqual(sorted(ALLOWED - seen), [])
 
 
+
+class MainGuardLast(unittest.TestCase):
+    """code review 2 (9): `if __name__ == "__main__": unittest.main()` is a test file's last statement. In the
+    middle, a run of the file as a script (python3 tests/test_x.py) stops there and the classes after it never run"""
+
+    @staticmethod
+    def misplaced(src):
+        import ast
+        body = ast.parse(src).body
+        at = [i for i, n in enumerate(body) if isinstance(n, ast.If) and "'__main__'" in ast.dump(n.test)]
+        return bool(at) and at != [len(body) - 1]
+
+    def test_every_test_file(self):
+        bad = []
+        for f in sorted(os.listdir(HERE)):
+            if f.endswith(".py"):
+                with open(os.path.join(HERE, f), encoding="utf-8") as fh:
+                    if self.misplaced(fh.read()):
+                        bad.append(f)
+        self.assertEqual(bad, [])
+
+    def test_the_scan_sees_a_guard_in_the_middle(self):
+        guard = 'if __name__ == "__main__":\n    unittest.main()\n'
+        self.assertTrue(self.misplaced(guard + "class A:\n    pass\n"))
+        self.assertFalse(self.misplaced("class A:\n    pass\n" + guard))
+        self.assertFalse(self.misplaced("class A:\n    pass\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

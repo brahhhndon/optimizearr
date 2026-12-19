@@ -381,10 +381,6 @@ class BigDemo(unittest.TestCase):
         self.assertIn("next:", words(r))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WriterRequirementsEachSaid(unittest.TestCase):
     """1.0.5: "It needs (1)… (2)…" didn't say which of the two was met"""
 
@@ -512,3 +508,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
             r = row(h, n)
             href = S.SCHEDULE_RESULTS_PAGE.get(n) or S.FINDINGS_LINK[n]
             self.assertEqual(r.count(f"href='{S._e(href)}'"), 1, n)
+
+
+if __name__ == "__main__":
+    unittest.main()

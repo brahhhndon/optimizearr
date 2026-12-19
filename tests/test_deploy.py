@@ -304,10 +304,6 @@ class UnraidTemplateEntries(unittest.TestCase):
         self.assertIn("add a port mapping for 8191 yourself", doc)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Entrypoint(unittest.TestCase):
     """docker-entrypoint.sh runs as root before dropping to PUID: it re-owns only the service's own paths, each when
     its own owner differs, and never follows a link the service (which owns /config) could have planted. Run on a
@@ -371,3 +367,7 @@ class Entrypoint(unittest.TestCase):
         for p in ("state", "pending", "secrets.json"):
             self.assertIn(f'owner_differs "$C/{p}"', src)
         self.assertNotIn("chown -R", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

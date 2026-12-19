@@ -234,10 +234,6 @@ class Search(unittest.TestCase):
         self.assertNotIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}, eta=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CheckLibrary(unittest.TestCase):
     """Round 26 check (library): the items a check of new screenshots found still open"""
 
@@ -332,3 +328,7 @@ class CheckLibrary(unittest.TestCase):
         h = S._storage_hogs({"files": {"at": "x", "files": [f("radarr", 1, 9e9)]}, "libs": LIBS, "ov": {}}, {})
         self.assertIn("class='filters hogf'", h)
         self.assertNotIn("num m-hide", h)                       # Hours and GB/h show in the phone cards too
+
+
+if __name__ == "__main__":
+    unittest.main()

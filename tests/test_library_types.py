@@ -406,10 +406,6 @@ class RulesWords(unittest.TestCase):
         self.assertIn("qbit_writes.mover_pause with enabled: true", html)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SchedulePostersPerNight(unittest.TestCase):
     def test_saved_blank_and_refused(self):
         cfg = W.fixture(service={"jobs": {"posters": {"enabled": True, "at": "03:20"}}})
@@ -426,3 +422,7 @@ class SchedulePostersPerNight(unittest.TestCase):
                 S.config_mutation(dict(base, po_per_night=bad), cfg)
         with self.assertRaises(ValueError):
             S.service_config({"service": {"jobs": {"verify": {"per_night": 5}}}})
+
+
+if __name__ == "__main__":
+    unittest.main()

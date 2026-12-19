@@ -275,10 +275,6 @@ class Step3(unittest.TestCase):
                          ("LanguageSpecification", -2, True))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SeveralBazarrs(unittest.TestCase):
     def test_a_second_folder_asks_the_next_ports(self):
         seen = []
@@ -910,3 +906,7 @@ class Step5KeySlots(W.Page):
         self.assertIn("type them again", self.svc.flash[h["Location"].split("error=")[1]])
         self.assertNotIn("PLEX_TOKEN", self.svc._store().get("keys") or {})
         self.assertNotIn("plex-token-abcdefgh", self.everything_written())
+
+
+if __name__ == "__main__":
+    unittest.main()
