@@ -427,7 +427,7 @@ def _storage_hogs(d, q):
     sf = d.get("files")
     if not sf:
         return empty_state("No file list yet", "The Storage check (only reads, weekly) lists every library file with its "
-                           "size, codec and run time; this page sorts them.", "storage-audit", "/storage?view=hogs",
+                           "size, codec and run time. This page sorts them.", "storage-audit", "/storage?view=hogs",
                            d.get("setup") or "")
     libs, ov = d.get("libs") or {}, d.get("ov") or {}
     rows, lib, show, sort, dd, libs_all, by, hidden = storage_hog_rows(sf["files"], q, libs)
@@ -473,7 +473,7 @@ def _storage_hogs(d, q):
            + help_list(["GB/h is GB per hour of video: the size over the run time (MediaInfo's, else ffprobe's from "
                         "the File integrity scan, else the title's runtime). A high one is a big file for its length.",
                         "Stage: Efficient asks the upgrade search for a smaller copy (Changes → plan → Apply).",
-                        "A row marked replaced had a newer file imported after this list was made; the next "
+                        "A row marked replaced had a newer file imported after this list was made. The next "
                         "storage report drops it."]) + "</details>",
            # A4: the Stage: Efficient fold sits with About this list, above the Download line (filled in below)
            "", export_links("/storage/export", **dict(keep, sort=sort, dir=dd, view="hogs"))]
@@ -483,7 +483,7 @@ def _storage_hogs(d, q):
             # Show all clears the library too (an empty lib= also clears the one this page remembers)
             out.append(nothing_matches(fq, clear_url("/storage", {"view": "hogs"}), f" in {lib}" if lib else ""))
         elif lib or show != "largest":
-            out.append(f"<p class='mut emptyl'>Nothing matches these filters (Show: {_e(STORAGE_SHOWS[show])}; Library: "
+            out.append(f"<p class='mut emptyl'>Nothing matches these filters (Show: {_e(STORAGE_SHOWS[show])}, Library: "
                        f"{_e(lib or 'all')}). <a href='{_e(clear_url('/storage', {'view': 'hogs'}))}'>Show all</a></p>")
         else:
             out.append("<p class=mut>No files to list" + (" (the ones in Read only libraries are hidden: see above)"
@@ -729,10 +729,10 @@ def variant_unavailable(n, want, libs, ov):
     if variants_settable(n, inst):
         # a type Settings → Libraries can't tick it for (Managed, own ladder; a features block set in the file)
         return (f"{want} isn't turned on for {n}. It is set in the config file: add \"{want}\" to {n}'s features → "
-                "variants (the file's path is on About), then plan and Apply on Changes; its rows then get the "
+                "variants (the file's path is on About), then plan and Apply on Changes. Its rows then get the "
                 "button.", VARIANT_SETUP_HREF, f"How to turn on {want}", f"{want} isn't turned on")
     return (f"{want} isn't turned on for {n}. Tick {want} for it on Settings → Libraries (Per-title copies), then plan "
-            "and Apply on Changes; its rows then get the button.", href, f"Tick {want} on Settings",
+            "and Apply on Changes. Its rows then get the button.", href, f"Tick {want} on Settings",
             f"{want} isn't turned on")
 
 
@@ -929,7 +929,7 @@ def _storage_copies(d, q):
     choice = (f" <a href='{_e(t4k)}'>Hide the {pair_words}</a> (kept on purpose in both)." if show4k and n4k else
               f" <a href='{_e(t4k)}'>Show the {pair_words}</a>: usually kept on purpose." if n4k else "")
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
-            + (f"; deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
+            + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
             f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k else "")
     if not groups and not fq and not lib:
@@ -1191,7 +1191,7 @@ def _storage_quarantine(d, q):
         gb = max(sum(_int(r.get("size")) for r in expired_rows), exp_bytes)
         if conf.get("cleanup_enabled"):
             take = expired_rows[:cap]
-            more = f" This press takes the oldest {len(take)}; press again for the rest." if n > len(take) else ""
+            more = f" This press takes the oldest {len(take)}. Press again for the rest." if n > len(take) else ""
             out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
                        f"{exp} days.{_e(more)} " +
                        act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
@@ -1207,8 +1207,8 @@ def _storage_quarantine(d, q):
 def _storage_integrity(d, q):
     rep = d.get("integrity")
     if not rep:
-        return empty_state("No integrity scan yet", "Checks every video file once for damage (it only reads; it opens each "
-                           "file with ffprobe, a video checker, and remembers it). This view shows how much it has checked.",
+        return empty_state("No integrity scan yet", "Checks every video file once for damage. It only reads: it opens each "
+                           "file with ffprobe, a video checker, and remembers it. This view shows how much it has checked.",
                            "integrity-scan", "/storage?view=integrity")
     out = [f"<p class=mut>Last run {when_text(rep.get('at'))}. Each run checks a set number of files it hasn't "
            "seen (or that changed) and remembers the rest by their path, size and date. "
@@ -1304,7 +1304,7 @@ SWEEP_LANE_WHAT = {
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",
-    "badfile": "files the import check found broken, where Radarr/Sonarr would take another copy; one that comes back "
+    "badfile": "files the import check found broken, where Radarr/Sonarr would take another copy. One that comes back "
                "the same, or after 2 empty searches, rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
 SWEEP_LANE_OFF = "off until you set a daily limit"
@@ -1518,9 +1518,9 @@ LOOP_NEXT = {
              "pick one release with Interactive Search, or press Skip in upgrade search (More)."),
     "x264": ("x265 replaced by x264", "an x264 copy is usually bigger than x265 for the same picture.",
              "look for an x265 release with Interactive Search, or keep this one."),
-    "legacy": ("Probably fine", "the file it replaced had no release group; its score came only from the label "
-               "Optimizearr gave it, so this is no real downgrade.", "nothing is needed; hide it on To fix."),
-    "other": ("Other", "its imports didn't climb steadily.", "look at its imports; Interactive Search picks a release."),
+    "legacy": ("Probably fine", "the file it replaced had no release group. Its score came only from the label "
+               "Optimizearr gave it, so this is no real downgrade.", "nothing is needed. Hide it on To fix."),
+    "other": ("Other", "its imports didn't climb steadily.", "look at its imports. Interactive Search picks a release."),
 }
 LOOP_KIND_ORDER = ("down", "loop", "x264", "legacy", "other")
 
@@ -1628,15 +1628,16 @@ def lane_suggest_words(v):
     if rate < 0.02:
         return "Under 1 import in 50 searches: give this kind fewer searches a day, and the rest to one that imports."
     if rate >= 0.2:
-        return "1 import in 5 searches or better: this kind earns its searches; it can take more if your indexers allow."
+        return "1 import in 5 searches or better: this kind earns its searches. It can take more if your indexers allow."
     return ""
 
 
 LANE_SHARES_FOLD = ("<p class=mut>How many searches a day each kind gets is set in the config file (the three fix "
-                    "kinds on <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Settings → Schedule</a>); "
-                    "this page only suggests.</p><details class=hfold><summary>Config file</summary><p class=mut>"
-                    "<code>sweep.lanes</code> holds each kind's searches a day, under its key: "
-                    + "; ".join(f"<code>{_e(k)}</code>: {_e(v)}" for k, v in SWEEP_LANE_WORDS.items()) + ". See "
+                    "kinds on <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Settings → Schedule</a>). "
+                    "This page only suggests.</p><details class=hfold><summary>Config file</summary><p class=mut>"
+                    "<code>sweep.lanes</code> holds each kind's searches a day, under its key:</p><ul class=alist>"
+                    + "".join(f"<li><code>{_e(k)}</code>: {_e(v)}</li>" for k, v in SWEEP_LANE_WORDS.items())
+                    + "</ul><p class=mut>See "
                     # ext_link's shape (it is defined further down, after this constant is built)
                     f"<a href='{REPO_URL}/blob/main/docs/upgrade-search.md' target=_blank rel='noopener noreferrer'>"
                     "the upgrade search guide ↗</a>."
@@ -1806,8 +1807,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 + "<div class=fcards data-oa=virt>"
                 + fold_rows(("upgrades", "needs"), "", frows, what="titles") + "</div>"
                 + "".join(f"<p class=mut>{_e(n_)}: {more_:,} more {'title is' if more_ == 1 else 'titles are'} "
-                          f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library); "
-                          "the same list on To fix has them all.</p>" for n_, more_ in over)
+                          f"counted above but not listed here (the list shows the first {ROW_CAP:,} a library). "
+                          "The same list on To fix has them all.</p>" for n_, more_ in over)
                 + "<details class=uwhy><summary>Why does this happen?</summary><p class=mut>A title imported again "
                 "and again usually means two formats keep outscoring each other, or a release keeps arriving under a "
                 "new name. A single lower-scoring copy is often a release Radarr/Sonarr grabbed on its own (an RSS grab) or "
@@ -1935,8 +1936,8 @@ def upgrades_legend_html(yields=(), lane_tip=False, moves=False):
     yd = next(iter(yields)) if len(set(yields)) == 1 else 0
     within = f"within {count_words(yd, 'day')}" if yd > 0 else "within a few days"
     out = ["<p class='mut ukey'>Better / worse: the new file scores higher / lower than the one it replaced. Same "
-           "score: a repack or proper. First copy: the title had no file before. Scores here are Radarr/Sonarr's at import; "
-           "a title page's Files show the score now.</p>"]
+           "score: a repack or proper. First copy: the title had no file before. Scores here are Radarr/Sonarr's at import. "
+           "A title page's Files show the score now.</p>"]
     if yields:
         out.append(f"<p class='mut ukey'>Upgrades imported: an import counts for the upgrade search when it arrived "
                    f"{within} of one of its searches. <a href='/search#searches-30d'>Upgrade search</a> counts better "
@@ -2241,10 +2242,10 @@ TRASH_KIND_NEXT = {
     "conflict": "<a href='{w}'>Open What if →</a>",
     "lq_vs_ranked": "<a href='{w}'>Open What if →</a> <span class=mut>see what its files score</span>",
     "hdr_list": "<a href='/tiers'>Review on Ranks →</a>",
-    "regex_changed": "<span class=mut>reaches you with the next release of this tool; nothing to do</span>",
-    "spec_added": "<span class=mut>reaches you with the next release of this tool; nothing to do</span>",
-    "spec_removed": "<span class=mut>reaches you with the next release of this tool; nothing to do</span>",
-    "file_gone": "<span class=mut>TRaSH moved or dropped the list; the next release of this tool follows it</span>",
+    "regex_changed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
+    "spec_added": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
+    "spec_removed": "<span class=mut>reaches you with the next release of this tool. Nothing to do.</span>",
+    "file_gone": "<span class=mut>TRaSH moved or dropped the list. The next release of this tool follows it.</span>",
 }
 
 
@@ -2321,7 +2322,7 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
         out.append("<section class=ok>Your lists agree with TRaSH's.</section>")
     if ack_list:
         out.append(f"<section><h2>Acknowledged · {len(ack_list)}</h2><p class=mut>Differences you disagree with on "
-                   "purpose (trash_watch.acknowledged in the config). Un-acknowledge stages taking one out; the next "
+                   "purpose (trash_watch.acknowledged in the config). Un-acknowledge stages taking one out. The next "
                    "TRaSH check lists it again.</p><table><tr><th>entry</th><th><span class=sr>Actions</span></th></tr>" +
                    "".join(f"<tr><td>{_e(k)}</td><td>{trash_ack_form(k, False)}</td></tr>" for k in ack_list[:300])
                    + "</table></section>")

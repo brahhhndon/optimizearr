@@ -609,7 +609,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     pills = [f"<span class='pill p-mut'>{_e(lib)}</span>"]
     if res.get("protected"):
         pills.append("<a class='pill p-mut' href='/help#read-only-and-managed' title='Read only: the tool never "
-                     "changes its settings; the page still sends safe commands'>Read only</a>")
+                     "changes its settings. The page still sends safe commands.'>Read only</a>")
     if res.get("profile"):
         pills.append(f"<span class='pill p-run'>{_e(arrtool.base_of(res['profile']))}</span>" +
                      (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(VARIANT_PILL_WORDS.get(variant, variant))}</span>"
@@ -854,7 +854,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
                ["Release groups none of your ranks or lists place, that TRaSH's or Dictionarry's lists rank. Groups "
                 "you grabbed lately are listed first, with a Stage button. TRaSH is asked first, Dictionarry is the "
                 "second opinion.",
-                Html("Stage puts the move on <a href='/changes'>Changes</a>; plan, read and Apply it there. Or "
+                Html("Stage puts the move on <a href='/changes'>Changes</a>. Plan, read and Apply it there. Or "
                      "leave a group unranked: that is fine, a group nothing ranks scores 0.")],
                more=["Only x264 Tier 1 to 3 and LQ, blocked (never grabbed) are suggested: the guides' x265 lists "
                      "don't follow this ladder's order, so an x265 rank is always your call (What if shows what a "
@@ -963,7 +963,7 @@ def conversion_note_html(cv):
         out.append(f"<p class=mut>Your copy is from this version's rank data ({_e(cv.get('copy_version'))}): every "
                    "difference is one of your moves.</p>")
     else:
-        out.append(f"<p class=mut>Your copy is rank data {_e(cv.get('copy_version'))}; this version ships "
+        out.append(f"<p class=mut>Your copy is rank data {_e(cv.get('copy_version'))}. This version ships "
                    f"{_e(cv.get('shipped_version'))}. A difference can also be a rank an older version shipped, not a "
                    "move of yours: remove those lines before you Apply, and this version's rank applies.</p>")
     other = cv.get("other") or []
@@ -1036,7 +1036,7 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                            "<td class=act></td></tr>")
                 continue
             if ina:
-                note = (f"not active: {ina[1]}. Stage: every library's rank takes it out; then move the group again "
+                note = (f"not active: {ina[1]}. Stage: every library's rank takes it out. Then move the group again "
                         "for this library if you want it there")
             elif r.get("unused"):
                 # the move is left out when the moves are laid on (the group is on this version's rank): say why
@@ -1044,8 +1044,8 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                     (". The group stays on the rank every library uses" if lib else ". The group stays on this "
                      "version's rank")
             elif r.get("changed"):
-                note = (f"this version's rank changed since your move (it was {rank_pos_words(r.get('shipped_then'))}); "
-                        "your move still wins")
+                note = (f"this version's rank changed since your move (it was {rank_pos_words(r.get('shipped_then'))}). "
+                        "Your move still wins")
             else:
                 note = ""
             if lib:
@@ -1062,10 +1062,10 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                        f"{' (not used)' if r.get('unused') else ''}</td>"
                        f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
                        f"<td class=act>{act}</td></tr>")
-        out.append("</table><p class=mut>Only your moves are saved; every other group follows this tool's ranks, "
+        out.append("</table><p class=mut>Only your moves are saved. Every other group follows this tool's ranks, "
                    "so rank fixes in a new version still reach you. A move goes through Changes like any change." +
                    (" A move for one library only is laid on after the moves for every library, so it wins in that "
-                    "library; every other library keeps its ranks." if per_lib else "") + "</p>")
+                    "library. Every other library keeps its ranks." if per_lib else "") + "</p>")
     if source == "copy in /config":
         cv = conversion or {}
         out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
@@ -1100,7 +1100,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
             + (" <a href='/tiers'>Clear</a>" if q else "") + "</form>", LADDER_NOTE_HERE]
     if not d or not d.get("rows"):
         out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder is built for a Managed "
-                   "library; none is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
+                   "library. None is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
                    "Libraries</a> (or <a href='/wizard?step=3'>wizard step 3</a>).</p></section>" + ranks)
         return page("Rank ladder", "".join(out), current="/tiers")
     allv = list(d.get("variants") or [])
@@ -1250,13 +1250,15 @@ def ladder_other_variants(d, others, notes):
            "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
     for v in others:
         diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]
-        # format names hold commas ("x265 Tier 8 compact (Edge2020, Vyndros)"): "name: score", entries apart by "; "
-        lst = "; ".join(f"{r.get('cf')}: {fmt_n((r.get('scores') or {}).get(v))}" for r in diff[:6]) + \
-            (f"; and {len(diff) - 6} more" if len(diff) > 6 else "")
-        said = (f"{plural(len(diff), 'rank')} {'scores' if len(diff) == 1 else 'score'} differently: {lst}" if diff
-                else "scores every rank as Standard")
+        # format names hold commas ("x265 Tier 8 compact (Edge2020, Vyndros)"): "name: score", one a line
+        lst = [f"{r.get('cf')}: {fmt_n((r.get('scores') or {}).get(v))}" for r in diff[:6]] + \
+            ([f"and {len(diff) - 6} more"] if len(diff) > 6 else [])
+        said = (f"{plural(len(diff), 'rank')} {'scores' if len(diff) == 1 else 'score'} differently:" if diff
+                else "scores every rank as Standard.")
         bits = [x for x in (notes.get(v), said) if x]
-        out.append(f"<li><b>{_e(v)}</b>: {_e('. '.join(bits))}.</li>")
+        out.append(f"<li><b>{_e(v)}</b>: {_e('. '.join(bits))}"
+                   + ("<ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in lst) + "</ul>" if lst else "")
+                   + "</li>")
     return "".join(out) + "</ul></details>"
 
 
@@ -1409,11 +1411,11 @@ def lang_form_words(lb):
     rows = [p for p in (lb.get("live") or {}).get("quality") or [] if isinstance(p, dict)
             and profile_tool_sets(lb, p)["language"]]
     if not rows:
-        return ("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide); this library "
+        return ("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide). This library "
                 "has no scored profile with a language, so every profile is left as it is.")
     now = ". ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
                                              f"{p.get('language')} now, Apply sets Any") for p in rows)
-    return (f"{now}. Set by Optimizearr in the scored profiles (the language formats decide); other profiles are "
+    return (f"{now}. Set by Optimizearr in the scored profiles (the language formats decide). Other profiles are "
             "left as they are.")
 
 
@@ -1465,8 +1467,8 @@ def suggest_size_html(lb):
             "45-minute episode.</p>"
             "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
             "usual size range for an x264 Bluray. No score and no upgrade changes.</p>"
-            f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage; nothing is set "
-            "for you)</span></p></div>")
+            f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage. Nothing is set "
+            "for you.)</span></p></div>")
 
 
 def profile_forms(lb, prefill=False):
@@ -1509,16 +1511,16 @@ def profile_forms(lb, prefill=False):
                    _fl("Language", _fsel("language", (("", "leave as it is"), ("Any", "Any"),
                                                        ("Original", "Original"))))) if app == "radarr" else "") +
                _fl("Allowed qualities, highest first", "<textarea name=qualities rows=4 cols=40 maxlength=3000>"
-                   "</textarea>", "one per line; a group as <code>Name: q1, q2</code>. Example:<br><code>"
+                   "</textarea>", "one per line<br>a group as <code>Name: q1, q2</code>. Example:<br><code>"
                    "Bluray-1080p</code><br><code>WEB 1080p: WEBDL-1080p, WEBRip-1080p</code>", True)
                + stop("quality_profiles") + "</span><button aria-label='Stage this quality profile'>Stage</button>"
                "<span class=hint>Cutoff, upgrades, allowed qualities" + (" and language" if app == "radarr" and
                                                                           not lb.get("lang_any") else "")
-               + " of a base profile; its Keep / Efficient / Lossless variants follow it. Blank fields are left as "
+               + " of a base profile. Its Keep / Efficient / Lossless variants follow it. Blank fields are left as "
                "they are.</span></form>")
     out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Delay profile</b>" + hid +
                "<input type=hidden name=section value=delay><span class=ctl>" +
-               _fl("Tags", "<input name=tags maxlength=300>", "comma separated; blank: the default profile") +
+               _fl("Tags", "<input name=tags maxlength=300>", "comma separated<br>blank: the default profile") +
                _fl("Preferred protocol", _fsel("preferred_protocol", (("", "leave as it is"), ("usenet", "Usenet"),
                                                                       ("torrent", "Torrent")))) +
                _fl("Usenet delay (minutes)", "<input name=usenet_delay inputmode=numeric maxlength=7>") +
@@ -1535,12 +1537,12 @@ def profile_forms(lb, prefill=False):
                    "<input type=hidden name=section value=release><span class=ctl>" +
                    _fl("Name", "<input name=name required maxlength=120>") + _fl("Enabled", _fsel("enabled", ONOFF)) +
                    _fl("Must contain", "<textarea name=required rows=2 cols=30 maxlength=3000></textarea>",
-                       "one term per line; <code>/regex/</code> works") +
+                       "one term per line<br><code>/regex/</code> works") +
                    _fl("Must not contain", "<textarea name=ignored rows=2 cols=30 maxlength=3000></textarea>",
                        "one term per line") +
-                   _fl("Indexer", "<input name=indexer maxlength=100>", "an indexer's name; any: every indexer") +
+                   _fl("Indexer", "<input name=indexer maxlength=100>", "an indexer's name<br>any: every indexer") +
                    _fl("Tags", "<input name=tags maxlength=300>", "comma separated") + stop("release_profiles") +
-                   "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats; use "
+                   "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats. Use "
                    "a release profile only for a hard must or must-not term.</span></form>")
     out.append(quality_sizes_form(lb, hid, prefill))
     out.append("</details>")
@@ -1591,14 +1593,14 @@ def quality_sizes_html(live, want):
            f"<span class=mut>· {plural(n_q, 'quality', 'qualities')}, "
            f"{plural(len(qw), 'set by your config', 'set by your config') if qw else 'none managed'}</span></h3></summary>"
            "<p class=mut>Megabytes per minute of runtime, as Radarr/Sonarr's own size sliders show them (GB per hour "
-           "beside). A release outside min and max is rejected; preferred is the size Radarr/Sonarr aims for. "
+           "beside). A release outside min and max is rejected. Preferred is the size Radarr/Sonarr aims for. "
            + ("A dash under Your config: your config doesn't set that quality's sizes." if qw else
               "Your config sets none of these sizes.") + "</p>"]
     if sizes:
         out.append(_qs_rows(sizes, qw))
     for pn, rows in sorted(per.items()):
         if isinstance(rows, list):
-            out.append(f"<details><summary>Profile {_e(pn)} <span class=mut>(Sonarr 5 keeps sizes in each profile; "
+            out.append(f"<details><summary>Profile {_e(pn)} <span class=mut>(Sonarr 5 keeps sizes in each profile, so "
                        "a staged size goes into every profile)</span></summary>" + _qs_rows(rows, qw) + "</details>")
     return "".join(out) + "</details>"
 
@@ -1641,7 +1643,7 @@ def quality_sizes_form(lb, hid, prefill=False):
             ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
              if profile_manages(lb, "quality_sizes") else "") + "</span>"
             "<button>Stage</button>"
-            "<span class=hint>MB per minute (blank: leave it; none: no limit for preferred or max). Applied on "
+            "<span class=hint>MB per minute.<br>Blank: leave it.<br>none: no limit for preferred or max.<br>Applied on "
             "Changes: plan, check, Apply.</span></form>")
 
 
@@ -1972,7 +1974,7 @@ def render_profiles(d, note="", err=""):
                        "never changed, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
                        f"#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → Libraries</a>.</span></p>")
         elif lb.get("mode") == "addon":
-            out.append("<p class=mut>This library only gets the language guards; a profile setting you stage here "
+            out.append("<p class=mut>This library only gets the language guards. A profile setting you stage here "
                        "is added to it on the next Apply.</p>")
         out.append(own_room_html(lb.get("own_room")))
         if not live:
@@ -2465,7 +2467,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     # M13: one way back (the link above the card); and where a hidden row is found again
     hid_url = page_url("/fix", tab=FIX_REVIEW_TABS[area], ignored="1") if every else page_url("/fix", area=area,
                                                                                             ignored="1")
-    out.append("<p class='mut rvnote'>Next leaves the row as it is; Hide takes it off To fix (for 30 days, or for "
+    out.append("<p class='mut rvnote'>Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
                f"good). Hidden rows are listed under <a href='{_e(hid_url)}'>Hidden</a> on To fix, each with Show "
                "again.</p>")
     # each card its own tab title, so Next is heard as a new page

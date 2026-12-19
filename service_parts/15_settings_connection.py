@@ -209,7 +209,7 @@ def guard_sees_words(g, dflt):
         return ("/proc/mdstat isn't there: this server has no Unraid parity (or the container can't see it), so "
                 "pick This server has none")
     return (f"{path} isn't mounted in this container: on Unraid, Docker → optimizearr → Edit → Show more settings → "
-            f"{field} → {host}, Apply; then come back and Save with {dflt}")
+            f"{field} → {host}, Apply. Then come back and Save with {dflt}")
 
 
 def downloads_pool(svc, pools):
@@ -343,8 +343,8 @@ HELPER_WORDS = {
     "qbit_manage": ("It tags, recategorizes and removes torrents too. Keep it for share limits and orphan clean-up, "
                     "and let one tool remove torrents.", True),
     "unpackerr": ("Queue cleaning waits for it before it calls a download waiting to be unpacked stuck (Settings → "
-                  "Rules → Queue cleaning → Wait to unpack; the config's unpackerr block lets it wait while Unpackerr "
-                  "is still busy).", False),
+                  "Rules → Queue cleaning → Wait to unpack). The config's unpackerr block lets it wait while Unpackerr "
+                  "is still busy.", False),
     "cross-seed": ("Queue cleaning keeps a torrent another one shares files with. The config's cross_seed block lets "
                    "Optimizearr check its link folders, and ask it to search after an upgrade (off by default).",
                    False),

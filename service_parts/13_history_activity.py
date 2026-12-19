@@ -342,7 +342,7 @@ def render_weekly(d, ago=0):
                    + "</section>")
     elif d.get("past") and not d.get("only_read_only"):
         out.append("<section class=empty><h2>No audit history for this week yet</h2><p>The weekly numbers come from "
-                   "the nightly audit; it hadn't run in this week. Newer weeks are behind <b>›</b>.</p></section>")
+                   "the nightly audit. It hadn't run in this week. Newer weeks are behind <b>›</b>.</p></section>")
     if d.get("not_checked") and not d["libraries"]:
         out.append("<section><h2>Libraries</h2><p class=mut>Not checked: "
                    f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
@@ -377,7 +377,7 @@ def render_weekly(d, ago=0):
                    + "</ul></section>")
     fc = any(v.get("days_left") or v.get("cutoff_eta_days") for v in (d.get("libraries") or {}).values())
     out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
-               "search reports); no app was called."
+               "search reports). No app was called."
                + (" Forecasts are straight lines." if fc else " Forecasts appear after about 2 weeks of history.")
                + "</section>")
     # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week
@@ -1385,8 +1385,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
                        "Radarr/Sonarr.</p>")
         if hold_libs:
             names = sorted({n for n, _ in hold_libs})
-            out.append("<p class=mut>Hold out (this run only) takes a title out of the collection for now (the next "
-                       "run takes it out; nothing is changed in the media server or Radarr/Sonarr by the button). "
+            out.append("<p class=mut>Hold out (this run only) takes a title out of the collection for now. The next "
+                       "run takes it out. The button changes nothing in the media server or Radarr/Sonarr. "
                        + _e(" and ".join(names)) + (" has" if len(names) == 1 else " have")
                        + " no Keep profile, so the title can come back at a later run"
                        + (": the tick boxes there stage Efficient, not Keep this copy." if any(st for _, st in hold_libs)
@@ -1418,7 +1418,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     elif u:
         out.append(f"<p class=pline>Newest run: {journal_html(u['journal'])}.</p><div class=btnrow>{undo_button(u['journal'])} "
                    "<span class=mut>shows what goes back, then asks</span></div>" + undo_cmd(u["command"], "On the server: this dry run "
-                   "shows what an undo would change; add --apply to do it."))
+                   "shows what an undo would change. Add --apply to do it."))
     else:
         out.append("<p class=mut>Leaving Soon has never changed anything in a media server.</p>")
     out.append(ALL_UNDOS + "</section>" + ls_rules_section(d.get("rules")) + ls_why_section(d))
@@ -1728,7 +1728,7 @@ def render_ls_past_grace(d, libs=None, filt=None):
     if on and tick_any:
         out.append(f"<form id=lsdel class='bulk inline' method=post action='{LS_DELETE_POST}'><input type=hidden "
                    f"name=op value=delete><span class=tkn></span><button class=danger data-cap={int(cap)}>Delete ticked…</button> <span class=mut>up to {cap} per "
-                   "confirm; a confirm page comes first</span></form>")
+                   "confirm. A confirm page comes first.</span></form>")
     if on and auth:
         out.append("<div class=mut>" + post_form(CONFIG_POST, {"section": "ls_delete", "enabled": "off"},
                                                  "Turn delete off…", "small") + "</div>")
@@ -1811,15 +1811,15 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                     f"<li>{_e(x.get('title'))}: {_e(x.get('why'))}</li>" for x in refused if isinstance(x, dict))
                    + "</ul>" if refused else ""))
         does = ("Radarr or Sonarr removes each title below and its files. For a series kept by season, only those "
-                "seasons' episodes go and those seasons stop being downloaded; the rest of the series stays."
+                "seasons' episodes go and those seasons stop being downloaded. The rest of the series stays."
                 + (" Each title is also added to its library's import exclusions, so a list doesn't add it back."
                    if p.get("import_exclusion") else ""))
         keeps = ("every title you didn't tick. Each title is checked again right before its delete: one that no "
-                 "longer qualifies is skipped and kept." + (f" At most {plural(cap, 'title')} a press; press again "
+                 "longer qualifies is skipped and kept." + (f" At most {plural(cap, 'title')} a press. Press again "
                                                             "for the rest." if cap > 0 else ""))
         undo = ("none from this page. Where a library has a Recycle Bin (listed below) the files can be moved back "
-                "from it by hand; where it has none they are gone for good.")
-        detail = ("<p class=mut>Radarr's and Sonarr's own delete, with <code>deleteFiles=true</code>; a season is "
+                "from it by hand. Where it has none they are gone for good.")
+        detail = ("<p class=mut>Radarr's and Sonarr's own delete, with <code>deleteFiles=true</code>. A season is "
                   "deleted episode file by episode file, then unmonitored."
                   + (" Import exclusions: <code>leaving_soon.delete.add_import_exclusion</code>."
                      if p.get("import_exclusion") else "")
@@ -1884,7 +1884,7 @@ def quarantine_confirm_text(want, conf):
                   f"quarantine on again within {QUARANTINE_UNDO_DAYS} days of a move and its Move back… is there "
                   "again.",
             undo="Turn quarantine on again here at any time.",
-            detail="Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+            detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
                    "backups (<code>state/config-backups</code>)."))
     roots = conf.get("roots") or []
     where = ("<ul>" + "".join(f"<li><code>{_e(r)}/.optimizearr-quarantine/</code></li>" for r in roots) + "</ul>"

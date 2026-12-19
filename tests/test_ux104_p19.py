@@ -122,8 +122,9 @@ class OwnColumns(unittest.TestCase):
         fold = fold[:fold.index("</details>")]
         self.assertIn("doesn't use: Efficient, Lossless</summary>", fold)
         self.assertIn("Per-title copies on <a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
-        self.assertIn("1 rank scores differently: x265 Tier 8 compact: 2,200.", fold)   # Efficient's
-        self.assertIn("2 ranks score differently: x265 Tier 5 (TAoE): 0; x265 Tier 8 compact: 0.", fold)  # Lossless's
+        self.assertIn("1 rank scores differently:<ul class=alist><li>x265 Tier 8 compact: 2,200</li></ul>", fold)
+        self.assertIn("2 ranks score differently:<ul class=alist><li>x265 Tier 5 (TAoE): 0</li><li>x265 Tier 8 compact: "
+                      "0</li></ul>", fold)  # Lossless's (one rank a line)
         # the notes above the table are the library's own copies only
         notes = h[h.index("<ul class=mut>"):]
         notes = notes[:notes.index("</ul>")]

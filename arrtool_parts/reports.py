@@ -2310,8 +2310,8 @@ def estimate_words(est):
     if t and est.get("strong") is True:
         return f"Suggested: {ESTIMATE_WORDS[t]} (based on {basis}). An estimate: {why}"
     if t:
-        return (f"Suggested rank: not enough to suggest (based on {basis}; it leans to {ESTIMATE_WORDS[t]}, but "
-                f"{ESTIMATE_MIN_GRABS} grabs that agree on codec, source and size are needed)")
+        return (f"Suggested rank: not enough to suggest (based on {basis}). It leans to {ESTIMATE_WORDS[t]}, but "
+                f"{ESTIMATE_MIN_GRABS} grabs that agree on codec, source and size are needed.")
     return f"Suggested rank: not enough to suggest (based on {basis}" + (f": {why})" if why else ")")
 
 

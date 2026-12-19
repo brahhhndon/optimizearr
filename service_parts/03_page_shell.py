@@ -15,6 +15,31 @@ def _e(x):
     return html.escape(("" if x is None else str(x)).translate(BIDI_MARKS))
 
 
+def semi_lines(x):
+    """text a report joins with "; " (the short facts of one item, kept as one field for search, export and the
+    parsers), shown one fact a line: each part escaped, the parts joined with <br> (review 5: no "; " walls). Inside
+    brackets a "; " is one fact's own words ("(audio is fre; wanted English)"): it reads ", " there, on one line"""
+    parts, cur, depth = [], [], 0
+    s = str(_e(x))
+    i = 0
+    while i < len(s):
+        c = s[i]
+        depth += c == "("
+        depth -= c == ")" and depth > 0
+        if s.startswith("; ", i):
+            if depth:
+                cur.append(", ")
+            else:
+                parts.append("".join(cur))
+                cur = []
+            i += 2
+            continue
+        cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return "<br>".join(p for p in parts if p.strip())
+
+
 def data_counts(**counts):
     """the counts a sentence says, as data-count-* attributes on its element (" data-count-needs-you='3'"): what
     tools/numbers_table.py reads to compare the same count across pages, so it never parses the words. Underscores
@@ -37,10 +62,11 @@ def list_text(v):
 
 
 def why_sentence(v):
-    """a reason, or a list of them, as one sentence: "Why: The video was encoded with x265; TAoE is an x265 encoder."
-    ("" when there is none)"""
+    """a reason, or a list of them, each its own sentence: "Why: The video was encoded with x265. TAoE is an x265
+    encoder." ("" when there is none)"""
     if isinstance(v, (list, tuple)):
-        v = "; ".join(str(i).strip() for i in v if str(i or "").strip())
+        v = ". ".join((lambda s: s[:1].upper() + s[1:])(str(i).strip().rstrip("."))
+                      for i in v if str(i or "").strip())
     v = str(v or "").strip().rstrip(".")
     return f"Why: {v[:1].upper() + v[1:]}." if v else ""
 

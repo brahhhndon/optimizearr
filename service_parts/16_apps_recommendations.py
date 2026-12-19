@@ -321,7 +321,7 @@ def rec_card_html(c):
         body.append(f"<p class=warn>{_e(c['note'])}</p>")
     body.append("<div class=pline>" + post_form(REC_POST, {"key": k, "hide": "1"}, "This is mine, stop telling me",
                                                 "small", aria=f"Stop recommending {c['name']}")
-                + " <span class=mut>Only hides this card here; nothing changes in any app.</span></div>")
+                + " <span class=mut>Only hides this card here. Nothing changes in any app.</span></div>")
     return (f"<details class=icard id='rec-{_e(k)}'{' open' if c['seen'] else ''}><summary>"
             f"<span class=iname>{_e(c['name'])}</span>{pill}<span class=iwhat>{_e(c['what'])}</span></summary>"
             + "".join(body) + "</details>")
@@ -373,8 +373,8 @@ CF_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "cf_action", "cf_
 _CF_URL_RX = re.compile(r"^https?://(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])"
                         r"(?::\d{1,5})?/?\Z")
 CF_PROWLARR_WORDS = ("Then point Prowlarr at it: Prowlarr → Settings → Indexers → the FlareSolverr proxy → Host "
-                     "http://optimizearr:8191 (the container's name on the same Docker network; otherwise the "
-                     "server's address, with port 8191 mapped). Keep port 8191 on your LAN: it has no login.")
+                     "http://optimizearr:8191 (the container's name on the same Docker network). Otherwise use the "
+                     "server's address, with port 8191 mapped. Keep port 8191 on your LAN: it has no login.")
 
 
 def solver_found(detected):
@@ -413,14 +413,14 @@ def cloudflare_mutation(f, cfg):
         if cur.get("proxy") is True and cur.get("solver_url") == url:
             raise NothingToSave()
         want = {"proxy": True, "solver_url": url}
-        what = (f"the Cloudflare cache on, in front of {url} (it starts when the container restarts; then point "
+        what = (f"the Cloudflare cache on, in front of {url} (it starts when the container restarts, then point "
                 "Prowlarr's FlareSolverr proxy at port 8191)")
     elif act == "off":
         if not cur.get("proxy"):
             raise NothingToSave()
         want = {"proxy": False}
-        what = ("the Cloudflare cache off (it stops when the container restarts; point Prowlarr's FlareSolverr proxy "
-                "back at the solver first)")
+        what = ("the Cloudflare cache off (it stops when the container restarts. Point Prowlarr's FlareSolverr proxy "
+                "back at the solver first.)")
     else:
         raise ValueError("the Cloudflare cache form: on or off; nothing was changed")
 
@@ -460,7 +460,7 @@ def render_cloudflare_card(v):
             lines.append("<p class=help>At the last Apps check: "
                          + (f"cookies reused for {_e(format(hr * 100 if hr <= 1 else hr, '.0f'))}% of requests"
                             if isinstance(hr, (int, float)) else "no request yet")
-                         + (f"; backing off: {_e(', '.join(st.get('backoff') or []))}" if st.get("backoff") else "")
+                         + (f". Backing off: {_e(', '.join(st.get('backoff') or []))}" if st.get("backoff") else "")
                          + ". <a href='/indexers'>Indexers</a> shows which indexers use it.</p>")
         lines.append(f"<p class=help>{_e(CF_PROWLARR_WORDS)}</p>")
         return (head + "".join(lines) + "<form method=post action='/settings/config'>" + stamp
@@ -476,7 +476,7 @@ def render_cloudflare_card(v):
             f"<label>The solver's address, as this container reaches it <input name=cf_solver_url value='{_e(url)}' "
             "size=40 maxlength=300><span class=fhelp>Filled in from Look for apps. On Unraid's custom network, its "
             "container name (http://byparr:8191).</span></label>"
-            f"<p class=help>Saving turns it on in the config; it starts when the container restarts. {_e(CF_PROWLARR_WORDS)}</p>"
+            f"<p class=help>Saving turns it on in the config. It starts when the container restarts. {_e(CF_PROWLARR_WORDS)}</p>"
             + _pw_field() + f"<div class=saverow><button>Turn on the Cloudflare cache with {_e(name)}…</button></div>"
             "</form></section>")
 
@@ -681,7 +681,7 @@ def ls_libraries_html(v):
             + "".join(lists) + "<table class=lslibs><tr><th>Library</th><th>Media server"
             "</th><th>Its library there</th><th>Watched, then not played for (days)</th><th>Never played and in the library for (days)"
             "</th></tr>" + "".join(trs) + "</table>"
-            + help_line(Html("A title enters when either rule matches: watched, then not played again for that long; "
+            + help_line(Html("A title enters when either rule matches: watched, then not played again for that long, "
                              "or never played and in the library that long. Exclusions, per-user rules, sizes and the "
                              "rest are set in the config file: <a href='/help#leaving-soon'>Help → Leaving Soon</a>, "
                              f"and every rule in the <a href='{REPO_URL}/blob/main/docs/leaving-soon.md#more-rules' "
@@ -711,7 +711,7 @@ def render_integration_forms(v, rules=False):
             ["Queue removals and Leaving Soon's deleting each have their own button and danger confirm.",
              # the steps (and their #ls-steps anchor) are on Leaving Soon only while it is off
              # B31 (1.0.8): its own switch, at the foot of its card
-             Html("Leaving Soon is on; Turn off… is at the foot of its card.")
+             Html("Leaving Soon is on. Turn off… is at the foot of its card.")
              if (v.get("rules_on") or {}).get("leaving_soon") in ("on", "delete") else
              Html("Leaving Soon itself is turned on with <b>Turn Leaving Soon on…</b> at the foot of its card (a red "
                   "confirm). <a href='/leaving-soon#ls-steps'>Leaving Soon</a> lists the steps."),
@@ -1065,7 +1065,7 @@ def _integration_list_card(name, cur, keys, arr_libs, checks, switches=None, fol
             + help_line(f"Several {title} servers: each row is one, with its own address and key. Every check reads "
                         "each of them" + (" and the upgrade search waits while any one is paused." if name in
                                           ("sab", "nzbget") else
-                                          "; each one serves the libraries ticked in its row." if name == "bazarr" else
+                                          ". Each one serves the libraries ticked in its row." if name == "bazarr" else
                                           ". A torrent stays in its client unless it is in the qBittorrent Radarr/Sonarr's "
                                           "download client points at (the same host and port as its Address here), "
                                           "and each server has its own buttons switch."))

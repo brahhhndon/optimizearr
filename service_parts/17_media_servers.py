@@ -10,7 +10,7 @@ def ms_card_lead(name):
         Html(f"<b>Libraries check</b>: checks that {_e(t)} sees the same files as Radarr and Sonarr (titles "
              f"{_e(t)} is missing, old paths after a rename, lost watched marks). It only reads, once a week."),
         Html("<b>Date fix</b>: an upgrade or a re-import makes a title jump to the top of Recently Added as if it "
-             "were new; the date fix puts its original date added back. It changes nothing until you turn it on.")])
+             "were new. The date fix puts its original date added back. It changes nothing until you turn it on.")])
             + "</div>")
 
 
@@ -704,7 +704,7 @@ def kinds_help(intro="", pick=True):
             + "</dl><p class=mut>Managed (4K) is offered only for a 4K library, where plain Managed is grayed: its "
             "1080p ladder would refuse HDR and Dolby Vision. Managed (anime) is offered for any other library. Two "
             "things are set in the config file only: a ladder of the library's own, and score changes for one "
-            "library (<a href='/help#read-only-and-managed'>Help</a>; <a href='" + REPO_URL + "/blob/main/docs/"
+            "library (<a href='/help#read-only-and-managed'>Help</a>, <a href='" + REPO_URL + "/blob/main/docs/"
             "tiers.md#4k-and-anime-packs-opt-in' target=_blank rel=noopener>4K and anime packs ↗</a>).</p></details>")
 
 
@@ -712,17 +712,17 @@ KIND_DOES = {
     "protect": "nothing. Its formats and profiles are never changed. Reports still read it, and the page's Search "
                "buttons still work.",
     "addon": "adds up to seven language guard formats and scores them in the profiles you name and in every profile "
-             "that already has format scores. A dub or a release not in the original language is refused; dual "
+             "that already has format scores. A dub or a release not in the original language is refused. Dual "
              "audio is ranked lower. Its own formats and scores stay as they are.",
     "tiered": "sets this tool's custom formats and scores (x265 first) in the profiles you name, after you review a "
               "plan and press Apply on Changes. Formats with the same purpose are renamed, rewritten or deleted, each "
-              "one marked in the plan; stop Recyclarr or any tool that syncs this library's formats. Naming and the "
+              "one marked in the plan. Stop Recyclarr or any tool that syncs this library's formats. Naming and the "
               "upgrade search have their own steps.",
     "uhd": "adds TRaSH's 2160p formats and scores them: Dolby Vision and HDR ranked above SDR, then the remux, UHD "
            "Blu-ray and WEB groups, audio as a tie-breaker. SDR Blu-ray encodes and Dolby Vision without an HDR10 "
            "layer are refused. Its own formats, profiles and qualities stay.",
     "anime": "adds TRaSH's anime formats and scores them: Blu-ray and web group ranks, v2 and later fixes over v1. "
-             "Raws, low-quality groups and dub-only releases are refused; dual audio and uncensored are ranked a "
+             "Raws, low-quality groups and dub-only releases are refused. Dual audio and uncensored are ranked a "
              "little higher. Its own formats, profiles and qualities stay. In Sonarr, set each series' type to "
              "Anime.",
 }
@@ -992,7 +992,7 @@ RO_EXCEPTIONS = (
     ("quality_repair", "Quality label fix", "quality_repair.rename_only_libraries",
      "To fix's Set to 1080p… and repair-quality may change a file's quality label (needs Renames)"),
     ("sweep", "Upgrade search", "sweep.protected_libraries",
-     "the upgrade search may search its missing titles and titles below their cutoff (searches only; its formats "
+     "the upgrade search may search its missing titles and titles below their cutoff (searches only, its formats "
      "and profiles stay as they are)"),
     ("queue_clean", "Queue cleaning", "queue_clean.protected_libraries",
      "queue cleaning may remove stuck downloads from its queue, blocklist them and search again (once its removals "
@@ -1152,7 +1152,7 @@ def render_ro_exceptions(v):
     """Settings → Libraries: the protect-mode exceptions, a row per read-only library (none: a line saying so)"""
     rows_ = v.get("ro_exceptions") if isinstance(v.get("ro_exceptions"), dict) else {}
     head = ("<section id=ro-exceptions><h2>Read only libraries: what may still reach them</h2>"
-            "<p class=mut>A Read only library is only read. Tick what may still reach one; each change keeps its "
+            "<p class=mut>A Read only library is only read. Tick what may still reach one.<br>Each change keeps its "
             "own button, job switch and confirm. Adding one asks first on a red confirm page.</p>")
     if not rows_:
         return ""                              # no read-only library: nothing to let through
@@ -1624,7 +1624,7 @@ WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it ne
     "mover-pause": ("Mover pause (Settings → Rules → Torrent jobs)", "cache_map",
                     "no cache map (the folders on the cache) yet"),
     "space-pause": ("Space pause (Settings → Rules → Torrent jobs)", None, ""),
-    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs; its rules in the config file)", "rules",
+    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs, its rules in the config file)", "rules",
                       "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
@@ -2120,16 +2120,16 @@ def keep_fixed_backlog_of(state_dir, sw):
 
 
 def keep_fixed_files_words(sw, n):
-    """a file switch's work in words: "6 files now, then new ones as they arrive; at most 25 a run" (n: the files
+    """a file switch's work in words: "6 files now, then new ones as they arrive, at most 25 a run" (n: the files
     there now, None when not counted yet)"""
     cap = arrtool.KEEP_FIXED_CAPS[sw]
     if n is None:
         return (f"the files there now as well as new ones, at most {cap} a run, oldest found first, until they are "
                 "done (the dry run under the switch counts them after the job's next run)")
     if not n:
-        return f"no file now, then new ones as they arrive; at most {cap} a run"
+        return f"no file now, then new ones as they arrive, at most {cap} a run"
     runs = -(-n // cap)
-    return (f"{plural(n, 'file')} now, then new ones as they arrive; at most {cap} a run"
+    return (f"{plural(n, 'file')} now, then new ones as they arrive, at most {cap} a run"
             + (f", so the {n} there now take {runs} runs" if runs > 1 else ""))
 
 
@@ -2484,7 +2484,7 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
                       + SCHEDULE_UNDO),
             detail=(sweep_repairs_fold(repairs) + "<p class=mut><code>sweep.repair_quality</code> (off unless set) "
                     "fixes encodes held as a Remux. </p>" if sweep else "") + keys +
-                   ("" if keys else "Optimizearr's settings are saved; the old file is kept in "
+                   ("" if keys else "Optimizearr's settings are saved. The old file is kept in "
                                     "<code>state/config-backups</code>.")))
 
 
@@ -2818,9 +2818,10 @@ def lanes_recommended(search_rep, cfg):
 
 
 def lanes_recommended_words(rec):
-    """Use recommended's values in words, one lane each: "Wrong audio language: 2 a day; 4K HDR fix: off" """
-    return "; ".join(f"{sweep_lane_words(L)}: " + (f"{_int(rec.get(L)):,} a day" if _int(rec.get(L)) else "off")
-                     for L in SWEEP_FIX_LANES)
+    """Use recommended's values in words, one lane each, as a list: ["Wrong audio language: 2 a day", "4K HDR fix: off"]
+    (the page shows them one a line)"""
+    return list(f"{sweep_lane_words(L)}: " + (f"{_int(rec.get(L)):,} a day" if _int(rec.get(L)) else "off")
+                for L in SWEEP_FIX_LANES)
 
 
 def sweep_lanes_cell(sw, typed=None, lanes=None):
@@ -2841,8 +2842,8 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
         now_ = sweep_lane_now(sw, L)
         val = (str(typed.get(f"ln_{L}", "")) if typed else
                (str(rec[L]) if rec.get(L) else "") if use and now_ is not None else ("" if not now_ else str(now_)))
-        what = SWEEP_LANE_WHAT[L].split("; ")[0]
-        nolim = (" Now: no daily limit (<code>null</code> in the config file); blank keeps it."
+        what = SWEEP_LANE_WHAT[L].split(". ")[0]       # the kind itself, without the sentence after it
+        nolim = (" Now: no daily limit (<code>null</code> in the config file). Blank keeps it."
                  if now_ is None and not typed else "")
         # 1.0.7: no Managed 4K library: the 4K HDR lane would never search. Grayed while it is off (a disabled field
         # sends nothing, which is off: no change); one turned on keeps its field, with the words
@@ -2857,8 +2858,9 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
     if rec and not use:
         out.append(f"<div class='mut fhelp'><a class='btn small' href='/settings?tab=schedule&amp;lanes="
                    f"{LANES_RECOMMENDED_Q}#job-sweep-pace'>Use recommended</a> Fills in what each would search now "
-                   f"(Upgrade search → Fix searches): {_e(lanes_recommended_words(rec))}. Nothing is saved until you "
-                   "press Save schedule…</div>")
+                   "(Upgrade search → Fix searches):<ul class=alist>"
+                   + "".join(f"<li>{_e(x)}</li>" for x in lanes_recommended_words(rec))
+                   + "</ul>Nothing is saved until you press Save schedule…</div>")
     out.append(f"<div class='mut fhelp'>{_e(SCHED_LANES_WORDS)} <a href='/search#lanes'>See the kinds</a></div>")
     return "".join(out)
 
@@ -2899,7 +2901,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
             "aria-label='searches a day'> searches a day</label>"
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
-            "searches a day; set a lower number when your indexers have a daily API limit (each title searches "
+            "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed) + "</div><div class=pacecol>"
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 

@@ -233,7 +233,7 @@ def variants_left_words(f, cfg):
         app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
         out.append(f"{n}: its per-title copies ({', '.join(have)}) aren't built once it isn't Managed. The "
                    f"setting stays saved, and the copies' quality profiles (and any title on one) stay in {app} as they "
-                   "are; the copies are used again if it turns Managed.")
+                   "are. The copies are used again if it turns Managed.")
     return out
 
 
@@ -306,7 +306,7 @@ SAVE_CONFIRM_DOES = {
     "notify_add": "Optimizearr will send to {what}. Its URL is never changed anything in the settings: paste it below, "
                   "and it is kept in Optimizearr's saved keys.",
     "notify_remove": "Optimizearr stops sending to {what}. What was saved for it on Settings → Keys (its URL or "
-                     "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used; remove it there if you don't "
+                     "token) stays there: if you add the same kind of target again (with the same name, if you gave it one of your own), the saved value is used. Remove it there if you don't "
                      "want it kept. The service itself "
                      "(its channel or topic) is not touched.",
     "host_guards": "This saves which safety checks the upgrade search waits for, in Optimizearr's own settings.",
@@ -1247,7 +1247,7 @@ def render_unused_keys(rows):
         ["No setting uses these saved keys: their library or app was taken out, or the setup wizard saved them and "
          "its Save hasn't run yet. Nothing reads them.",
          Html("Remove… takes one out of <span title='secrets.json, next to the config file'>Optimizearr's saved keys</span>. A key saved in the setup wizard is "
-              "used once the wizard's Save puts its app in the config; its Save removes the ones it doesn't use.")]),
+              "used once the wizard's Save puts its app in the config. Its Save removes the ones it doesn't use.")]),
            "<table class=keyst><tr><th>Probably for</th><th>Saved</th><th title='The name the key is saved under: "
            "the container variable that would set it'>Saved as</th><th class=act><span class=sr>"
            "Actions</span></th></tr>"]
@@ -1321,9 +1321,9 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
             out.append(render_key_table(rows, auth, view or {}))
         out.append("</section>")
         out.append(render_unused_keys((view or {}).get("unused_keys")))
-        out.append("<p class=mut>The page password, Log out and the viewer login are on <a href='/settings?tab=login'>"
-                   "Login</a>; webhooks are on <a href='/settings?tab=integrations#webhooks'>Integrations</a>; the "
-                   "support bundle is on <a href='/system/about#support'>Tasks and logs → About and support</a>.</p>")
+        out.append("<p class=mut><span class=ln>The page password, Log out and the viewer login are on <a href='/settings?tab=login'>"
+                   "Login</a>.</span><span class=ln>Webhooks are on <a href='/settings?tab=integrations#webhooks'>Integrations</a>.</span><span class=ln>The "
+                   "support bundle is on <a href='/system/about#support'>Tasks and logs → About and support</a>.</span></p>")
         return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     pw = lambda n, ac: f"<input type=password name={n} autocomplete={ac} required minlength={PASSWORD_MIN}>"  # noqa: E731
     if auth is None:
@@ -1486,7 +1486,7 @@ def backup_compare_html(cmp, bs, protected=()):
         return "".join(out)
     out.append(f"<h3>Restore</h3><p>Restore… puts {_e(inst)} back as it was in "
                f"<b>{backup_title(xa) if xa else _e(cmp['a'])}</b>. Its page shows the dry run (what would change now) "
-               "and asks; nothing changes before you confirm.</p>"
+               "and asks. Nothing changes before you confirm.</p>"
                f"<p>{restore_button(cmp['a'], inst, protected)}</p>"
                "<details class=cmd><summary>Command line</summary><p class=mut>In a terminal (add "
                "<code>--apply --understood</code> after reading the dry run):</p>" + cmd_block(cmp["restore"])
@@ -1697,7 +1697,7 @@ def naming_diff_html(diff):
     out = tbl(files) if files else ""
     if folders:
         out += ("<p><b>Folder format</b> (new titles only: renaming files never moves an existing title's folder, and "
-                "this tool doesn't move folders; Radarr/Sonarr's own Movie/Series Editor does):</p>" + tbl(folders))
+                "this tool doesn't move folders. Radarr/Sonarr's own Movie/Series Editor does):</p>" + tbl(folders))
     return out
 
 
@@ -1771,7 +1771,7 @@ def render_naming(st, err="", note=""):
                 f"{' <span class=sr>(done)</span>' if done[i] else ''}</h2>{body}</section>")
     # 1. plan
     if busy and (run.get("queued_kind") or run.get("kind")) == "rename-plan":
-        b1 = "<p class=warn>Preview running… (about a minute; this page checks again by itself)</p>"
+        b1 = "<p class=warn>Preview running… (about a minute).<br>This page checks again by itself.</p>"
     else:
         b1 = "<p>" + (f"Made {when_text(rp.get('made'))}: {plural(len(order), 'title')} to rename." if rp else
                       "No preview yet: press Preview the renames.") + "</p>" + naming_scope_html(rp) + "".join(
@@ -1835,7 +1835,7 @@ def render_naming(st, err="", note=""):
         sel = "<select name=limit aria-label='Titles in this batch'>" + "".join(f"<option>{b}</option>" for b in NAMING_BATCHES) + "</select> titles "
         b4 = (f"<div class=pline>In {_e(', '.join(sorted(ok)))}: {form('batch', 'Rename the next batch…', sel, 'danger', off)}</div>"
               + (f"<p class=mut>{plural(len(order), 'title')} in the last preview.</p>" if order else "")
-              + "<p class=mut>Each batch renames the next titles that still have files to rename; press it again "
+              + "<p class=mut>Each batch renames the next titles that still have files to rename. Press it again "
               "for the next. <a href='/mismatches'>Mis-scored files</a> shows what is left after the next audit.</p>")
     else:
         b4 = "<p class=mut>After you checked a pilot: nothing is renamed in bulk before that.</p>"
@@ -2880,7 +2880,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             warn = f" <span class=bad>{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
             undo = journal_undo(f["journal"], f["path"])
             btn = undo_button(f["journal"], back="/activity", path=f["path"])
-            show = undo_cmd(cmd(undo), "a dry run; add --apply to do it", HISTORY_CMD_FOLD) if undo else ""
+            show = undo_cmd(cmd(undo), "a dry run. Add --apply to do it", HISTORY_CMD_FOLD) if undo else ""
             if btn:
                 cell = btn + (show if btn.startswith("<form") else "")
             elif undo:
@@ -3192,8 +3192,8 @@ PROWLARR_SYNC_WORDS = {"ok": ("ok", "in step with Prowlarr"), "drift": ("warn", 
 PROWLARR_SYNC_MANY = {
     "no app": lambda n: (f"Prowlarr has no app for these {n} libraries (add them in Prowlarr → Settings → Apps, or "
                          "ignore this if their indexers are set by hand)"),
-    "ambiguous": lambda n: (f"Two Prowlarr apps have the address of each of these {n} libraries (remove one in "
-                            "Prowlarr, Settings → Apps; not compared until then)"),
+    "ambiguous": lambda n: (f"Two Prowlarr apps have the address of each of these {n} libraries (not compared until "
+                            "you remove one in Prowlarr, Settings → Apps)"),
     "unread": lambda n: f"These {n} libraries couldn't be read on the last Apps check (not compared)"}
 
 
@@ -3392,7 +3392,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             ["Only indexers with at least 5 finished grabs are ranked.",
              ("Set the suggested priorities… sets every suggested number (after the →) in Prowlarr at once. It shows each change and "
               "asks first. Apps → Changed from this page undoes them." if batch
-              else "Its button sets 50, the lowest, in Prowlarr (it asks first); any other number you set yourself: "
+              else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
               "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
               "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
               "first).")],
@@ -3673,7 +3673,7 @@ def render_matrix(rep, libs=None, cfg=None):
             tl = tie_libs.get((r["role"], k)) or []
             hint = (f"most {r['role']} libraries: {_cell(ref)}" if bad else
                     (", ".join(tl[:-1]) + " and " + tl[-1] if len(tl) > 1 else f"{r['role']} libraries")
-                    + " differ on this; no value has a majority"
+                    + " differ on this, and no value has a majority"
                     + (" (a check on this page flags this one)" if flag else "") if tie else "")
             mark = ("<span aria-hidden=true>\u2260 </span><span class=sr>differs: </span>" if bad else
                     "<span aria-hidden=true>\u2248 </span><span class=sr>split: </span>" if tie else "")
@@ -3699,13 +3699,13 @@ def render_matrix(rep, libs=None, cfg=None):
     every = {k for k, _ in cols}
     if flagged and len(flagged) < len(every):
         # the settings that differ first; the full grid (every setting, the matching ones too) one click away
-        out.append(f"<p class='mut mxwide'>Only the {plural(len(flagged), 'setting')} where a library stands out; the other "
+        out.append(f"<p class='mut mxwide'>Only the {plural(len(flagged), 'setting')} where a library stands out.<br>The other "
                    f"{len(every) - len(flagged)} match within each kind.</p>" + table(flagged) +
                    f"<details class=hmore><summary>Every setting ({len(every)})</summary>{table(every)}</details>")
     else:
         out.append(table(every))
     out.append(f"<div class=mxphone>{''.join(cards)}</div><p class=mut>{plural(odd, 'cell')} {'differs' if odd == 1 else 'differ'} from their kind's majority"
-               + (f"; {split} where libraries of a kind split evenly" if split else "") + ".</p></section>")
+               + (f".<br>{split} where libraries of a kind split evenly" if split else "") + ".</p></section>")
     return "".join(out) + render_coverage(rep, libs)
 
 
@@ -3738,7 +3738,7 @@ def render_coverage(rep, libs=None):
             ["Matched by TMDb (movies) or TVDb (series) id. A title not found that way is looked up again by IMDb id, "
              "folder name, then title and year." if any("only_4k_lookup" in c for c in cov) else
              "Matched by TMDb (movies) or TVDb (series) id.",
-             Html("A 4K library is paired with its 1080p one by name (radarr-4k ↔ radarr); other names can be "
+             Html("A 4K library is paired with its 1080p one by name (radarr-4k ↔ radarr). Other names can be "
                   "paired in the <span title='Config file: fleet.pairs'>config file</span>."),
              "A 4K title with no 1080p copy plays only on 4K-capable clients, or by transcoding."]) + gone_p
                    + "</section>")
@@ -4088,7 +4088,7 @@ def prowlarr_display_rows(pr):
             if live is not None:
                 f["sev"] = "error" if live else "info"
             if live is False:
-                f["msg"] = f"{nm}: turned off, and Prowlarr no longer has its definition. Nothing searches it; it can be deleted." \
+                f["msg"] = f"{nm}: turned off, and Prowlarr no longer has its definition. Nothing searches it. It can be deleted." \
                     if nm else f.get("msg")
         elif f.get("check") == "prowlarr-failing":
             m = re.match(r"(.+?) has been failing\b", str(f.get("msg") or ""))
@@ -4637,7 +4637,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                 # an optional app that isn't set up is not an error
                 body.append("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
                             "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
-                            "on <a href='/settings?tab=keys'>Settings → Keys</a>; its indexers' health then shows "
+                            "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
                             "here.</p>")
             elif pr.get("error"):
                 body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
@@ -4954,7 +4954,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
             btns += (f"<div class='mut ixsug'>Suggested priority: {_int(sug_n)}. "
                      "<a href='#suggested'>Set the suggested priorities… below ↓</a></div>")
         if r.get("acted"):
-            btns += (f"<div class=ok>{_e(r['acted'])} (read back from Prowlarr; the next Apps check shows the rest)"
+            btns += (f"<div class=ok>{_e(r['acted'])} (read back from Prowlarr). The next Apps check shows the rest."
                      "</div>")
         # M24 (1.0.6): the row's buttons in their own last cell, not under the indexer's name
         return rid, {

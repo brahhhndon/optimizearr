@@ -64,13 +64,13 @@ CHECK_MEANS = {
     "IndexerSearchCheck": "No indexer can be searched, so nothing new is found.",
     "IndexerJackettAllCheck": "An indexer uses Jackett's \"all\" feed, which mixes sites and breaks the app's "
                               "per-site rules.",
-    "IndexerVIPCheck": "A site's VIP status runs out soon; downloads from it may stop.",
-    "IndexerVIPExpiredCheck": "A site's VIP status has run out; downloads from it may stop.",
-    "IndexerProxyStatusCheck": "An indexer proxy (such as the Cloudflare solver) can't be reached; the sites behind it "
+    "IndexerVIPCheck": "A site's VIP status runs out soon. Downloads from it may stop.",
+    "IndexerVIPExpiredCheck": "A site's VIP status has run out. Downloads from it may stop.",
+    "IndexerProxyStatusCheck": "An indexer proxy (such as the Cloudflare solver) can't be reached. The sites behind it "
                                "fail.",
     "DownloadClientCheck": "The app can't reach a download client, so grabs can't be sent and nothing imports.",
-    "DownloadClientStatusCheck": "A download client keeps failing; grabs sent to it may be lost.",
-    "DownloadClientRootFolderCheck": "A download client saves into the library folder itself; downloads and media get "
+    "DownloadClientStatusCheck": "A download client keeps failing. Grabs sent to it may be lost.",
+    "DownloadClientRootFolderCheck": "A download client saves into the library folder itself. Downloads and media get "
                                      "mixed up.",
     "DownloadClientSortingCheck": "The download client sorts finished files into its own folders, so the app can't "
                                   "find them to import.",
@@ -79,33 +79,33 @@ CHECK_MEANS = {
     "ImportMechanismCheck": "Completed Download Handling is off: finished downloads are never imported.",
     "RemotePathMappingCheck": "The download client reports a folder this app can't see, so finished downloads can't "
                               "be imported. A remote path mapping or a volume mount is wrong.",
-    "RootFolderCheck": "A library folder is missing (a disk or mount is gone); titles in it look missing.",
-    "MountCheck": "A folder the app saves to is mounted read-only; imports and renames fail.",
+    "RootFolderCheck": "A library folder is missing (a disk or mount is gone). Titles in it look missing.",
+    "MountCheck": "A folder the app saves to is mounted read-only. Imports and renames fail.",
     "RecyclingBinCheck": "Nothing can be saved to the Recycle Bin folder, so deleted files can't be kept there.",
-    "ImportListStatusCheck": "An import list keeps failing; titles on it aren't added.",
+    "ImportListStatusCheck": "An import list keeps failing. Titles on it aren't added.",
     "ImportListRootFolderCheck": "An import list points at a library folder that is missing.",
-    "NotificationStatusCheck": "A notification (Connect) keeps failing; you may miss alerts.",
+    "NotificationStatusCheck": "A notification (Connect) keeps failing. You may miss alerts.",
     "UpdateCheck": "The app can't install its own update (often normal in Docker: update the container instead).",
-    "SystemTimeCheck": "The server's clock is off; logins to sites and schedules can fail.",
+    "SystemTimeCheck": "The server's clock is off. Logins to sites and schedules can fail.",
     "AppDataLocationCheck": "The app's data folder is somewhere an update would wipe.",
     "ProxyCheck": "The app's proxy can't be reached, so everything that goes through it fails.",
     "AllowedHostsCheck": "Optional: this app answers to any host name. Setting Allowed Hosts limits that.",
-    "ApplicationStatusCheck": "Prowlarr can't reach an app it syncs indexers to; changes don't arrive there.",
-    "ApplicationLongTermStatusCheck": "Prowlarr has failed to reach an app for more than 6 hours; its indexers are not "
+    "ApplicationStatusCheck": "Prowlarr can't reach an app it syncs indexers to. Changes don't arrive there.",
+    "ApplicationLongTermStatusCheck": "Prowlarr has failed to reach an app for more than 6 hours. Its indexers are not "
                                       "kept in sync.",
     "recycle-bin": "Where deleted and replaced files go. In the wrong place they are cleaned up too soon, or "
                    "nowhere at all, so an upgrade or delete can't be undone.",
-    "recycle-shared": "Two apps share one Recycle Bin; one app's cleanup deletes the other's files.",
+    "recycle-shared": "Two apps share one Recycle Bin. One app's cleanup deletes the other's files.",
     "propers": "The app may swap a better file for a worse one just because it's labeled PROPER or REPACK: its own "
                "Propers setting and a Repack/Proper format both push it.",
     "hardlinks": "Imports copy files instead of hardlinking them: every download takes its space twice.",
-    "naming-space": "A naming format has a space at the start or end; folders that end in a space break on "
+    "naming-space": "A naming format has a space at the start or end. Folders that end in a space break on "
                     "Windows/SMB shares.",
     "episode-title": "A new episode with a TBA title waits for the next refresh (up to 12 h) before it is imported.",
-    "root-folder": "A library folder can't be reached (a disk or mount is gone); nothing imports into it.",
-    "root-free": "A library folder is almost full; below the minimum the app refuses imports and downloads pile up.",
+    "root-folder": "A library folder can't be reached (a disk or mount is gone). Nothing imports into it.",
+    "root-free": "A library folder is almost full. Below the minimum the app refuses imports and downloads pile up.",
     "unmapped-folders": "Folders in the library that no title owns: usually leftovers, or titles never imported.",
-    "cf-duplicate": "Two custom formats have one name; a sync tool updates one and the other keeps scoring.",
+    "cf-duplicate": "Two custom formats have one name. A sync tool updates one and the other keeps scoring.",
     "cf-size-zero": "A custom format has a size rule that can never match, so it never scores.",
     "completed-handling": "Completed Download Handling is off: finished downloads are never imported.",
     "redownload": "A failed or removed download is not replaced by another release.",
@@ -116,8 +116,8 @@ CHECK_MEANS = {
     "release-profile": "A release profile rejects names the tiers want, so good releases are skipped.",
     "availability": "Movies set to Announced can grab cam and telesync copies before the real release.",
     "unused-tag": "A tag nothing uses: harmless clutter.",
-    "stuck-task": "A scheduled task hasn't run for a long time; the app's scheduler may be stuck.",
-    "backup-age": "The app's own backups are old or missing; a bad upgrade or database fault has no way back.",
+    "stuck-task": "A scheduled task hasn't run for a long time. The app's scheduler may be stuck.",
+    "backup-age": "The app's own backups are old or missing. A bad upgrade or database fault has no way back.",
     "file-loss": "The app deleted files it could no longer find on disk. Many at once means a disk or mount went "
                  "missing.",
     "health": "The app's health could not be read.",
@@ -128,13 +128,13 @@ CHECK_MEANS = {
                       "search may start a new browser.",
     "prowlarr-failing": "This indexer has failed for hours and Prowlarr is backing off it, so searches miss it.",
     "indexer-failing": "Many of this indexer's searches fail (often its login or the Cloudflare solver).",
-    "indexer-slow": "This indexer answers slowly; every search waits for it.",
+    "indexer-slow": "This indexer answers slowly. Every search waits for it.",
     "indexer-zero-yield": "This indexer is searched a lot but nothing it finds gets grabbed: it costs queries for "
                           "nothing.",
     "prowlarr-sync": "Prowlarr doesn't push indexer changes to this app automatically.",
     "prowlarr-tags": "An indexer meant for some apps also reaches every app without tags.",
     "prowlarr-app": "Prowlarr's app list and this app don't line up, so its indexers can't be compared.",
-    "prowlarr-missing": "An app lacks indexers Prowlarr should have given it; searches there miss those sites.",
+    "prowlarr-missing": "An app lacks indexers Prowlarr should have given it. Searches there miss those sites.",
     "prowlarr-extra": "An app still has indexers Prowlarr no longer syncs to it.",
     "prowlarr-local": "An app has indexers added by hand; Prowlarr can't manage them.",
 }
@@ -197,7 +197,7 @@ def _names_list_html(head, items, tail=""):
     return (f"{_e(head)}:<ul class=alist>" + "".join(f"<li>{_e(i)}</li>" for i in items[:30]) + "</ul>"
             + (f"<span class=mut>and {len(items) - 30} more</span>" if len(items) > 30 else "")
             + (f"<div class=mut>{_e(sentence(tail.strip(' .()…')))}.</div>" if tail.strip(" .()…") else
-               f"<div class=mut>Showing the first {len(items)}; the rest are in the app.</div>" if tail.strip() == "…" else ""))
+               f"<div class=mut>Showing the first {len(items)}. The rest are in the app.</div>" if tail.strip() == "…" else ""))
 
 
 def finding_msg_html(msg, names=None):
@@ -420,7 +420,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False):
                              "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
-                             "doesn't manage cutoff scores here; change it in Radarr/Sonarr.")
+                             "doesn't manage cutoff scores here. Change it in Radarr/Sonarr.")
         out.append(f)
     return out
 
@@ -446,7 +446,7 @@ FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {l
 }
 FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
-                        "The indexer is not deleted; its settings stay."),
+                        "The indexer is not deleted. Its settings stay."),
     "indexer-priority": ("When two indexers have the same release, Radarr and Sonarr take it from the other one first.",
                          "The indexer stays on, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
@@ -462,7 +462,7 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
                      "The profile's formats, scores, qualities and every other setting."),
     "proxy-host": ("Prowlarr sends the searches of the indexers this proxy serves (by its tags) through this "
                    "container's Cloudflare cache, which keeps the solved cookies and asks the solver less often.",
-                   "The proxy's tags, timeout and every other setting; the indexers themselves."),
+                   "The proxy's tags, timeout and every other setting, and the indexers themselves."),
 }
 
 
@@ -529,7 +529,7 @@ def fix_confirm_text(f, p):
     danger = do in arrtool.FIX_DANGER_ACTIONS
     if danger:
         out.append("<div class='banner bad' role=alert><b>This can't be undone.</b> The indexer and its settings are "
-                   "deleted from Prowlarr; it can't be added back because Prowlarr no longer has its definition.</div>")
+                   "deleted from Prowlarr. It can't be added back because Prowlarr no longer has its definition.</div>")
     where = "Prowlarr" if do in arrtool.FIX_PROWLARR_ACTIONS else f"<b>{_e(f.get('instance'))}</b>"
     if do == "prowlarr-sync":
         # Sync tests nothing: it runs Prowlarr's own task, so no indexer list (round 26)
@@ -564,7 +564,7 @@ def fix_confirm_text(f, p):
                  + ". It is read again from the app before it is changed and after.")
         if do == "proxy-host":
             detail += (". Prowlarr's own Test of the new Host ran before this page (it saves nothing) and runs again "
-                       "right before the change; the Undo puts the old Host back without a test")
+                       "right before the change. The Undo puts the old Host back without a test")
         return confirm_text("".join(out), does=_e(does), keeps=_e(keeps), undo=undo_,
                             detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
@@ -594,7 +594,7 @@ def fix_confirm_text(f, p):
     if do == "prowlarr-sync":
         return confirm_text("".join(out), does="Prowlarr sends its indexers to Radarr and Sonarr now.",
                             keeps="Every setting in Radarr and Sonarr other than their synced indexers.",
-                            undo="none needed; run it again any time.", detail=detail)
+                            undo="none needed. Run it again any time.", detail=detail)
     return confirm_text("".join(out), does="The app tests each indexer listed below now. A passing test clears its "
                                            "failure backoff.",
                         keeps="Every setting: nothing is changed.", undo="none needed.", detail=detail)
@@ -710,7 +710,7 @@ APPS_BULK_CHECK = {"indexer-reject-blocklisted": "Reject Blocklisted Torrent Has
 APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blocklisted can come straight back under "
                                                "another name.",
                  "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
-                 "mm-propers": "A Repack can replace a better-ranked release; Optimizearr's scores decide instead.",
+                 "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
                  "mm-episode-title": "A preference: a fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
@@ -745,7 +745,7 @@ LEDGER_WORDS = {"accepted": "accepted", "declined": "declined", "custom": "your 
 DECISIONS_LOG_KEEP = 500
 DECISION_ID_RX = re.compile(r"^[a-z]{1,12}:[a-z0-9:._-]{1,100}\Z")
 DECISIONS_LOCK = threading.Lock()
-DECISIONS_BAD = ("state/decisions.json can't be read (a hand edit?): move it aside to start a new one; nothing was "
+DECISIONS_BAD = ("state/decisions.json can't be read (a hand edit?): move it aside to start a new one. Nothing was "
                  "recorded")
 
 RECOMMEND_GROUPS = (("apps", "Radarr/Sonarr settings (Apps)"), ("indexers", "Indexer priorities"), ("lanes", "Fix searches"),
@@ -951,7 +951,7 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         return ""
     return ("<section id=bulk><h2>Same fix in several libraries</h2>"
             + ("<p class=mut>One press for the same fix in each library ticked. It asks first and shows every "
-               "library's setting now and after; each library is changed through its own fix button's check, one at "
+               "library's setting now and after. Each library is changed through its own fix button's check, one at "
                "a time. The buttons in each library below still work on their own.</p>" + "".join(rows) if rows else "")
             + ("<h3>Pressed from here</h3><ul class=alist>" + "".join(undo[:5]) + "</ul>" if undo else "")
             + "</section>")
@@ -1052,8 +1052,8 @@ def apps_bulk_confirm(p):
         does = "Each ticked library tests its enabled indexers now, one library at a time."
         keeps, undo = "Every setting: nothing is changed.", "none needed."
     detail = (f"Each library is its own change, the same command its single button sends (<code>act --do={_e(do)}"
-              "</code>), read again right before it is sent; a library already set by then is skipped and said. "
-              "Recorded in the Activity log first, one library at a time; one library's error doesn't stop the "
+              "</code>), read again right before it is sent. A library already set by then is skipped and said. "
+              "Recorded in the Activity log first, one library at a time. One library's error doesn't stop the "
               f"others. At most {APPS_BULK_MAX} libraries a press, one fix a press.")
     return confirm_text(body, does=_e(does), keeps=_e(keeps), undo=undo, detail=detail), todo
 
@@ -1194,8 +1194,8 @@ def apps_undo_all_confirm(press, acts, left):
                         keeps="Any setting changed again since that press, and every other setting.",
                         undo="press the fix again (Apps).",
                         detail="Each is the single fix's act with the old value (<code>--value</code>), accepted only "
-                               "when it is the before of the newest journaled change; read again before and after; "
-                               "recorded in the Activity log first.")
+                               "when it is the before of the newest journaled change. It is read again before and after, "
+                               "and recorded in the Activity log first.")
 
 
 def fix_value_words(a):
@@ -1244,7 +1244,7 @@ def render_apps_bulk_result(res, undo_done=False):
            if press.get("undo") and not undo_done and APPS_PRESS_RX.match(str(press.get("id") or "")) else "")
     body = (f"<section id=msg class='{'warn' if bad else 'ok'}' role=status><h2>{_e(res.get('message'))}</h2>"
             + outcome_rows_html(rows)
-            + ("<p class=mut>A library not done is left as it was; its row on Apps keeps its own button.</p>"
+            + ("<p class=mut>A library not done is left as it was. Its row on Apps keeps its own button.</p>"
                if bad else "")
             + f"<div class=acts>{btn}<a class=btn href='/apps#changed'>Apps → Changed from this page</a></div>"
             # V16: the same words as each row's "Fixed just now" line
@@ -1287,7 +1287,7 @@ def detected_folder_mappings(svc):
             who += f" {sn}"
         out.append({"server": key, "block": b, "name": sn or b, "map": dict(x["map"]),
                     "title": f"Fill in Folders on {who}'s card",
-                    "reason": f"Worked out from {x.get('from') or 'what the checks read'}; blank now."})
+                    "reason": f"Worked out from {x.get('from') or 'what the checks read'}. Blank now."})
     return out
 
 
@@ -1385,7 +1385,7 @@ def recommendations(svc):
         out.append({"id": f"lanes:{L}", "group": "lanes", "kind": "lane", "lane": L, "value": val,
                     "fp": decision_fp([L, val]), "ticked": True, "writer": True,
                     "title": f"{sweep_lane_words(L)}: {val} searches a day",
-                    "reason": f"{plural(n, 'title')} wait{'s' if n == 1 else ''} for it; it's off now.",
+                    "reason": f"{plural(n, 'title')} wait{'s' if n == 1 else ''} for it. It's off now.",
                     "changes": [f"Upgrade search → {sweep_lane_words(L)}: off → {val} a day"]})
     # (d) the date fix: libraries an arr feeds that aren't ticked on the media server's card
     known = media_known_libraries(getattr(svc, "state_dir", None))
@@ -1552,7 +1552,7 @@ def recommend_confirm(tick, dec, left):
              f"<h2>Note {plural(len(dec), 'recommendation')} as declined?</h2>"]
     if writer:
         parts.append("<div class='banner bad' role=alert><b>Fix searches start searching on their own</b>, inside the "
-                     "upgrade search, a few titles a day. They only search; they never delete.</div>")
+                     "upgrade search, a few titles a day. They only search. They never delete.</div>")
     for gk, gname in RECOMMEND_GROUPS:
         rows = [r for r in tick if r["group"] == gk]
         if rows:
@@ -1571,9 +1571,9 @@ def recommend_confirm(tick, dec, left):
              "(each library read again right before it is changed), the indexer priorities through Set the "
              "suggested priorities, fix searches and date fix libraries through a Settings save.",
         keeps="Everything not listed, and any value you set yourself.",
-        undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities; a Settings save is rolled back on "
+        undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities. A Settings save is rolled back on "
              f"{CONFIG_BACKUPS_LINK}.",
-        detail="Every change is recorded in the Activity log first; each Settings save keeps the old config file. "
+        detail="Every change is recorded in the Activity log first. Each Settings save keeps the old config file. "
                "Your choices are recorded in state/decisions.json."), writer
 
 
@@ -1869,7 +1869,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
                     + (f" of {_e(pl.get('eligible'))}" if pl.get("eligible") is not None else "")
                     + f"<div class=mut>in the last plan, made {_when(pl.get('at'))}</div>"
                     if pl else "<span class=mut>not in the last plan</span>")
-            out.append(f"<tr><td>{_e(where)}<div class=mut>{_e(x.get('reason'))}</div></td>"
+            out.append(f"<tr><td>{_e(where)}<div class=mut>{semi_lines(x.get('reason'))}</div></td>"
                        f"<td><span title='{_e(x.get('lane'))}'>{_e(sweep_lane_words(x.get('lane')))}</span>"
                        f"<div class=mut>{cap}</div></td><td>{held}</td><td>{srch}</td>"
                        f"<td>{near}</td><td>{plan}</td></tr>")
@@ -2001,7 +2001,7 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
             elif "skipped by you" in sk:
                 held = "To search it again, press <b>Stop skipping</b> under Details."
             elif sk.startswith("resting until"):
-                held = ("It rests after empty searches and comes back by itself; <b>Stop skipping</b> under Details "
+                held = ("It rests after empty searches and comes back by itself. <b>Stop skipping</b> under Details "
                         "wakes it now.")
             elif "(sweep.skip_file_only)" in sk:
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
@@ -2017,7 +2017,7 @@ def why_not_sentence(t, buttons=False, state=None, lib=""):
     if close:
         bits.append(close)
     elif not unmon and not held:
-        bits.append("Nothing to do" + ("; or press <b>Search now</b> to try today." if buttons else "."))
+        bits.append("Nothing to do" + (". Or press <b>Search now</b> to try today." if buttons else "."))
     # 1.0.10 (36): each fact a line of its own (span.ln), never one paragraph
     return f"<p class=pans>{' '.join(f'<span class=ln>{b}</span>' for b in bits)}</p>"
 
@@ -2108,8 +2108,8 @@ def render_search_caps(caps):
     return ("<section id=caps><h2>Caps</h2><table><tr><th>cap</th><th class=num>used</th><th>limit</th>"
             "<th>set on</th></tr>" + "".join(rows) + "</table>"
             "<p class=mut>Where each limit is set: the total a day on <a href='"
-            f"{schedule_href('sweep')}'>Settings → Schedule</a> (the upgrade search's row); the hourly cap and each "
-            "kind's daily limit in the config file. Hover a name for its setting.</p>"
+            f"{schedule_href('sweep')}'>Settings → Schedule</a> (the upgrade search's row). The hourly cap and each "
+            "kind's daily limit are in the config file. Hover a name for its setting.</p>"
             "<table><tr><th>setting</th><th>now</th></tr>" + "".join(
                 "<tr><td>" + (f"<span title='Config file: sweep.{_e(k)}'>{_e(a)}</span>" if k else _e(a))
                 + f"</td><td>{_e(b)}</td></tr>" for a, b, k in facts) + "</table></section>")
@@ -2195,7 +2195,7 @@ def render_fix_lanes(fx, libs=None):
                 name = title_words(r.get("title"), None if isinstance(sn, int) else r.get("year"),
                                    sn if isinstance(sn, int) else None)
                 out.append(f"<tr><td>{title_link(name, r.get('instance'), r.get('id'), libs)}</td>"
-                           f"<td class=mut>{_e(str(r.get('reason') or '')[:300])}</td>"
+                           f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td>"
                            f"<td class=mut>{_e(why_words(r.get('skip'))[0] if r.get('skip') else 'next in line')}"
                            "</td></tr>")
             out.append("</table>" + (f"<p class=mut>{n - FIX_LANE_ROWS_SHOWN} more.</p>" if n > FIX_LANE_ROWS_SHOWN
@@ -2209,7 +2209,7 @@ def render_fix_lanes(fx, libs=None):
                                    sn if isinstance(sn, int) else None)
                 f = f"<br><span class=mut>{_e(str(x.get('file'))[:200])}</span>" if x.get("file") else ""
                 out.append(f"<tr><td>{title_link(name, x.get('instance'), x.get('id'), libs)}{f}</td>"
-                           f"<td>{_e(str(x.get('reason') or '')[:300])}</td></tr>")
+                           f"<td>{semi_lines(str(x.get('reason') or '')[:300])}</td></tr>")
             out.append("</table></details>")
     out.append("</section>")
     return "".join(out)

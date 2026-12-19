@@ -803,7 +803,7 @@ def empty_state(title, what, job=None, back="/", extra=""):
                            ("" if info.get("summary") else
                             f" <a href='/system/logs?job={_e(job)}'>Its log</a>") + "</div>")
             out.append(f"<p class=mut>The {_e(job_label(job)[0])} fills this page" +
-                       (f"; its next run is {when_text(nx, local_dt(info.get('now')), future=True)}" if nx else "") + ".</p>")
+                       (f". Its next run is {when_text(nx, local_dt(info.get('now')), future=True)}" if nx else "") + ".</p>")
             if info.get("run_now"):
                 wait = _int(info.get("run_now_wait"))
                 out.append(f"<p>{run_now_wait_html(wait)}</p>" if wait > 0
@@ -2800,7 +2800,7 @@ def client_confirm_text(f, p):
         undo = "Undo puts each file's old priority back."
     elif do in ("qbit-tag-tracker", "qbit-tag-obsolete"):
         head = f"<h2>Tag {tor} in {_e(where)}?</h2>"
-        does = f"{Cl} adds the tag shown below; nothing else changes."
+        does = f"{Cl} adds the tag shown below. Nothing else changes."
         keeps = "The torrents, their files and their other tags."
         undo = "Undo takes the tag off again."
     elif do == "qbit-recheck":
@@ -3470,11 +3470,11 @@ def fix_hide_row(item_id, back="", title=""):
     title: the row's name, in each button's screen-reader name ("Hide Heat for 30 days")"""
     bk = {"back": back} if back and hide_back(back) == back else {}
     t = str(title or "this row")[:120]
-    return ("<div class=mrow title='Takes this row off To fix only; nothing else changes'><span class=mut>Hide this "
+    return ("<div class=mrow title='Takes this row off To fix only. Nothing else changes.'><span class=mut>Hide this "
             "row:</span> " + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
                                        aria=f"Hide {t} for 30 days") +
             post_form("/fix/ignore", dict({"id": item_id, "days": "forever"}, **bk), "Hide for good", "small",
-                      aria=f"Hide {t} for good") + " <span class=mut>only here; nothing else changes</span></div>")
+                      aria=f"Hide {t} for good") + " <span class=mut>Only here. Nothing else changes.</span></div>")
 
 
 # the mis-scored causes a rename fixes (the name lacks the codec or the group); a group with no rank is placed instead
@@ -4250,7 +4250,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         old_t = tabs[tab] - shown_n.get(tab, tabs[tab])
         out.append(f"<p class=rvall><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_TAB_AREA[tab]}'>Review all "
                    f"{tabs[tab]} one by one</a> <span class=mut>(one card per screen"
-                   + (f"; {shown_n.get(tab, 0):,} and the {old_t:,} from before the update" if old_t > 0 else "")
+                   + (f": {shown_n.get(tab, 0):,} and the {old_t:,} from before the update" if old_t > 0 else "")
                    + ")</span></p>")
     out.append(fix_check_all_html())
     # A2: the main tab's order (Storage ideas: the biggest saving first, A6); an area's own page sorts by its headings
@@ -4505,7 +4505,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if i.get("resolved"):
                 new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
                         "after the report that found this; the next run of its check drops it'>resolved since the "
-                        "scan</span> <span class=mut>a newer file arrived; this row goes at the next check</span>")
+                        "scan</span> <span class=mut>A newer file arrived.<br>This row goes at the next check.</span>")
             if i.get("staged"):
                 new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
                         f"is applied'>Staged: move to {_e(i['staged'])}</a>")
@@ -4590,7 +4590,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                     f"{' · ' if i['library'] and i['detail'] and not lines else ''}"
-                    f"{'' if lines else _e(det_plain)}"
+                    f"{'' if lines else semi_lines(det_plain)}"
                     f"{' · ' if ttl and (i['library'] or i['detail']) else ''}{ttl}</div>{lines}{det_exact}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"

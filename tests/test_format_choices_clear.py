@@ -261,7 +261,7 @@ class Table(unittest.TestCase):
         self.assertIn("Only the name&#x27;s capital letters differ.", rows[1])
         self.assertIn("Recommended: Let the tool take it over (nothing to press).", rows[1])
         self.assertIn("Same conditions", rows[2])
-        self.assertIn("Conditions differ: only yours: release group Quietbay.", rows[3])
+        self.assertIn("Conditions differ. Only yours: release group Quietbay.", rows[3])
         self.assertIn("unless you changed yours on purpose", rows[3])
         self.assertIn("scored twice", rows[3])
         self.assertIn("Renamed to the tool&#x27;s format", rows[4])            # an old plan: today's words

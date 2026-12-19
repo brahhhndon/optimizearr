@@ -438,7 +438,7 @@ class Service:
                  + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else ""),
                 # the job's name in quotes, never read as a verb; no place inside brackets inside brackets (D8)
                 ("The \"Tag dead and unlinked torrents\" job tags these once it is on (Settings → Schedule) and %s "
-                 "buttons are on (Settings → Integrations); until then it only reports.%s A tag changes nothing else: "
+                 "buttons are on (Settings → Integrations). Until then it only reports.%s A tag changes nothing else: "
                  "filter by it in the torrent client and decide there." % (
                      "qBittorrent's" if torrent_off_words(self.cfg)[1] == QBIT_SWITCH_WHERE else "the client's",
                      "".join(f" {arrtool.DL_CLIENT_LABELS[k]} has no tags, so its torrents are only listed here."
@@ -10645,8 +10645,9 @@ class Service:
                 # the name it was grabbed as is said once, on its own line ("Grabbed as:"), not inside a reason; the
                 # file's own name is "File now:" (it may say Remux: that is the arr's label, copied into the name)
                 grabbed = next((m.group(1) for m in (_REMUX_REL_RX.match(x) for x in _strs(r.get("why"))) if m), "")
-                why = "; ".join(_REMUX_REL_RX.sub("the name it was grabbed as doesn't say Remux", x)
-                                for x in _strs(r.get("why")))
+                # each reason its own sentence (review 5: no "; " run)
+                why = ". ".join(sentence(_REMUX_REL_RX.sub("the name it was grabbed as doesn't say Remux", x))
+                                .rstrip(".") for x in _strs(r.get("why")))
                 rl = remuxl.get(f"mislabeled-remux:{n}:{r.get('file') or r.get('name')}")
                 add("mislabeled-remux", n, r.get("file") or r.get("name"), _title(r),
                     f"labeled {r.get('quality') or '?'}; it is an encode, so it should be {r.get('to') or '?'}",
@@ -11367,7 +11368,7 @@ class Service:
                 add("tags", n, "unused", f"{n}: {plural(len(tags), 'tag')} nothing uses",
                     ", ".join(str(t.get("label")) for t in tags[:40]) + (" …" if len(tags) > 40 else ""),
                     "No title, delay or release profile, indexer, download client, import list, notification or "
-                    "auto-tag uses them. Delete the ones you don't need in Radarr/Sonarr (Settings → Tags); this page never "
+                    "auto-tag uses them. Delete the ones you don't need in Radarr/Sonarr (Settings → Tags). This page never "
                     "deletes a tag.", arr_path="/settings/tags")
             for x in v.get("seasons") or [] if isinstance(v.get("seasons"), list) else []:
                 if not isinstance(x, dict):
@@ -11695,8 +11696,8 @@ class Service:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps),
-                "Keep one copy: Delete the other copy here (asks first; it is unmonitored there too), or in its app "
-                "(the title → Delete, with its files).", acts=acts)
+                "Keep one copy: Delete the other copy here (asks first), or in its app "
+                "(the title → Delete, with its files). Deleting it here also unmonitors it in its app.", acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "no app this tool reads owns this file",

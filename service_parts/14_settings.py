@@ -4,7 +4,7 @@
 # make the tool do less. One entry a line, "kind: value"
 QC_NO_TITLE_WORDS = ("A download Radarr/Sonarr can't link to a title (its movie or series was deleted, or the release never "
                      "matched one) is never removed automatically: no search for a replacement is possible. While it "
-                     "downloads it is left alone; once finished it is listed as Needs you on Queue, for Import as… or "
+                     "downloads it is left alone. Once finished it is listed as Needs you on Queue, for Import as… or "
                      "your own Remove….")
 IGNORED_LINE_RX = re.compile(r"^(hash|tag|category|tracker|client)\s*:\s*(\S.{0,199})\Z", re.I)
 IGNORED_FORM_MAX_LINES = 5 * arrtool.IGNORED_MAX
@@ -111,12 +111,12 @@ def report_only_confirm_text(want):
             keeps="Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
                   "stay stopped until report only is off again.",
             undo="Turn writers back on here (a red confirm).",
-            detail="Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+            detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
                    "backups (<code>state/config-backups</code>)."))
     return ("<h2>Turn writers back on?</h2><p>Every writer that is on starts sending again at its next run: the "
             "upgrade search, queue cleaning's removals, the torrent jobs and buttons, and the page's buttons that "
             "change things.</p>" + confirm_lines(
-                does="Report only goes off. Nothing is sent by this save itself; each job sends at its own next run.",
+                does="Report only goes off. Nothing is sent by this save itself. Each job sends at its own next run.",
                 keeps="Each job's own setting, as it was before report only.",
                 undo="Turn report only on again here at any time (a plain save).",
                 detail="The old settings are kept under Settings → General → Config backups "
@@ -215,7 +215,7 @@ KEEP_FIXED_INFO = {
     "date_fix_libraries": (
         "Date fix: add newly fed libraries",
         "adds a Plex, Jellyfin or Emby library that a Radarr or Sonarr library newly feeds to the libraries the date "
-        "fix may change (this tool's own settings; the old file is kept under Config backups)",
+        "fix may change (this tool's own settings, with the old file kept under Config backups)",
         "the media server card's Libraries the date fix may change", "untick it on that list (it then stays off)"),
     "indexer_priorities": (
         "Indexer priorities from the scorecard",
@@ -244,13 +244,13 @@ for _k in arrtool.KEEP_FIXED_SWITCHES:
 RULE_SWITCH_WORDS = {
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
-        "the collection in your media server; after the grace period the next plan on Changes lists them to be "
+        "the collection in your media server. After the grace period the next plan on Changes lists them to be "
         "unmonitored. Deleting has its own button.",
         "off: nothing is picked and nothing is changed in a media server."),
     "sub_audit.low_score_real_groups": (
         "on: on To fix → Dubbed and Foreign-language titles with no subtitle, a file with a real release group gets "
         "Let the upgrade search replace…, each press behind its own red confirm that lists every file.",
-        "off: those rows offer Interactive Search and Search subtitles only; their Let the upgrade search replace… "
+        "off: those rows offer Interactive Search and Search subtitles only. Their Let the upgrade search replace… "
         "button explains how to turn this on and changes nothing."),
     "quarantine.cleanup_enabled": (
         "on: Storage → Quarantine offers Empty expired… for dated folders past the wait, each press behind its own red "
@@ -412,7 +412,7 @@ CLIENT_SWITCH_LACKS = {
                 "and is not offered otherwise. Before removing a torrent it checks that rTorrent is set to leave the "
                 "files on disk, and refuses if it can't tell. It has no tags and no seed limit per torrent, so "
                 "tagging and Seed without limit leave its torrents alone."}
-CONFIG_SAVED_DETAIL = ("Saved in Optimizearr's own settings; the old file is kept under Settings → General → Config "
+CONFIG_SAVED_DETAIL = ("Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
                        "backups (<code>state/config-backups</code>).")
 
 
@@ -476,7 +476,7 @@ def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog
                          f"{cap} a press. Remove with files deletes a torrent's downloaded files (into the "
                          "quarantine when quarantine is on, so Move back… can bring them back). The torrent jobs "
                          "(tags, category moves, mover pause, space pause) change qBittorrent only with this on "
-                         "(another client's switch lets them change that client); each keeps its own switch on "
+                         "(another client's switch lets them change that client). Each keeps its own switch on "
                          "Settings → Schedule.",
                     keeps="Files another torrent also uses (a cross-seed) and Usenet downloads "
                           "(usenet/complete, usenet/incomplete) are never deleted.",
@@ -711,7 +711,7 @@ def mover_preview_html(preview):
         return ""
     if preview.get("error"):
         return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
-                "works; Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
+                "works.<br>Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
     # mover-pause's own lines: its state line, "would stop N …", and each torrent indented under it. Anything else a
     # run prints (a JSON line, a log marker) is left out: the page says it in words
     lines = [str(x)[:300] for x in preview.get("lines") or [] if str(x).strip()
@@ -751,7 +751,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                 if job in ("mover-pause", "space-pause") else "")
         return (f"<h2>Turn {_e(name.lower())} off?</h2>" + confirm_lines(
             does=f"{_e(name)} stops changing torrents." + held,
-            keeps="What it already changed stays changed; every other setting stays as it is.",
+            keeps="What it already changed stays changed. Every other setting stays as it is.",
             undo="turn it on again here at any time.", detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "qbit_writes.mover_pause.enabled":
         mp = arrtool.mover_pause_conf(cfg)
@@ -765,7 +765,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                 # a mover script that runs the mover on its own schedule: a warning to read first, not an undo matter
                 + f"<p class=warn>{mover_script_html()}</p>" + confirm_lines(
                     does=f"At most {mp['max_per_run']} torrents a run, from {mp['lead_minutes']} minutes before the "
-                         f"mover starts; each is started again once the mover is idle, or after "
+                         f"mover starts. Each is started again once the mover is idle, or after "
                          f"{mp['max_pause_hours']} hours, whatever the mover says. Each one is journaled.",
                     keeps="Usenet downloads, torrents still downloading, and torrents whose files aren't on the cache "
                           "pool (by the cache map). A torrent past its seed goal stays seeding unless every app has "
@@ -778,7 +778,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
         body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
                 "downloading now, and starts them again once there is room.</p>" + confirm_lines(
                     does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
-                         f"torrents a run; above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
+                         f"torrents a run. Above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
                          "journaled.",
                     keeps="Seeding and finished torrents, forced ones, Usenet downloads, and SABnzbd and NZBGet.",
                     undo="turn it off here (it then starts the ones it holds at its next run). To fix → Storage ideas "
@@ -791,7 +791,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                 "category (for example, to the one your seeding limits use).</p>"
                 + ("" if rules else "<p class=bad>No rules yet, so nothing moves until they are in the config file "
                    "(<code>qbit_writes.category_moves.rules</code>).</p>") + confirm_lines(
-                    does="Its job moves finished torrents' categories, one torrent a change, each journaled; it changes things "
+                    does="Its job moves finished torrents' categories, one torrent a change, each journaled. It changes things "
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
                           "files.",
@@ -815,7 +815,7 @@ def ls_enable_confirm_text(want, cfg):
         job_on = False
     if want != "on":
         return ("<h2>Turn Leaving Soon off?</h2>" + confirm_lines(
-            does="Its sync stops picking titles and changes nothing more in the media server; no title past its grace "
+            does="Its sync stops picking titles and changes nothing more in the media server. No title past its grace "
                  "period is offered for deleting.",
             keeps="Titles already in the collection stay there until you undo the last run (Leaving Soon → Undo), "
                   "and its rules stay as they are.",
@@ -831,7 +831,7 @@ def ls_enable_confirm_text(want, cfg):
                 does="Each sync adds titles to, and takes titles it added out of, one regular collection (never a "
                      "smart one, never an item you put in yourself). "
                      + (f"After the grace period ({grace} days), " if grace else "After the grace period, ")
-                     + "the next plan on Changes lists those titles to be unmonitored; nothing changes in Radarr or "
+                     + "the next plan on Changes lists those titles to be unmonitored. Nothing changes in Radarr or "
                        "Sonarr until you apply it.",
                 keeps="Nothing is deleted: deleting has its own button and red confirm, and stays off. Titles marked "
                       "Keep this copy, recently played or requested, and Read only libraries are left out.",
@@ -863,14 +863,14 @@ def rule_switch_confirm_text(sw, want, cfg):
                           "only when a better copy is imported.",
                     risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
                          "and forth shows that) or, for a title with no subtitle, another copy without one.",
-                    undo="turn it off here at any time; each press has Undo this run… on Activity log → Undo.",
+                    undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
             return ("<h2>Turn Empty expired… off?</h2>" + confirm_lines(
                 does="Storage → Quarantine stops offering Empty expired….",
-                keeps="Quarantined files stay where they are; files already emptied stay deleted.",
+                keeps="Quarantined files stay where they are. Files already emptied stay deleted.",
                 undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
         return ("<h2>Turn Empty expired… on?</h2><p>Storage → Quarantine then offers <b>Empty expired…</b> for "
                 f"dated quarantine folders older than {exp} days. Nothing is deleted by turning this on.</p>"
@@ -878,14 +878,14 @@ def rule_switch_confirm_text(sw, want, cfg):
                     does="Each press of Empty expired… <b>deletes those files for good</b>, after its own red confirm "
                          "that lists them. It never runs on a schedule.",
                     keeps=f"Only files in a quarantine folder past its wait ({exp} days, never under "
-                          f"{arrtool.QUARANTINE_EXPIRE_MIN}); nothing in the library, and never Usenet data.",
+                          f"{arrtool.QUARANTINE_EXPIRE_MIN}). Nothing in the library, and never Usenet data.",
                     risk="files emptied are gone: they skip any recycle bin.",
-                    undo="turn it off here at any time; files already emptied can't be brought back.",
+                    undo="turn it off here at any time. Files already emptied can't be brought back.",
                     detail="<code>quarantine.cleanup_enabled</code>. " + CONFIG_SAVED_DETAIL))
     if want != "on":
         return ("<h2>Turn Replace corrupt file… off?</h2>" + confirm_lines(
             does="To fix stops offering the integrity scan's Replace corrupt file… for files that fail to decode.",
-            keeps="Files already replaced stay replaced; the scan keeps listing what fails.",
+            keeps="Files already replaced stay replaced. The scan keeps listing what fails.",
             undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
     return ("<h2>Turn Replace corrupt file… on?</h2><p>On To fix → Files that won't play, <b>Replace file…</b> becomes "
             "one red confirm: it checks the integrity scan's finding again right before it deletes the file through "
@@ -894,7 +894,7 @@ def rule_switch_confirm_text(sw, want, cfg):
                      "search, after its own red confirm.",
                 keeps="Read only libraries and files in Usenet folders are refused, and so is every file the scan "
                       "didn't flag. It never runs on a schedule.",
-                undo="turn it off here at any time; a file deleted without a Recycle Bin can't be brought back.",
+                undo="turn it off here at any time. A file deleted without a Recycle Bin can't be brought back.",
                 detail="<code>integrity_scan.replace_corrupt</code>. " + CONFIG_SAVED_DETAIL))
 
 
@@ -1040,7 +1040,7 @@ def ls_needs_server(cfg):
 
 # whose plays count, per media server (the Tautulli note's twin for Jellyfin and Emby)
 LS_MS_PLAYS_WORDS = ("In {label}, every user's own played state counts: all the users its API key can see (an "
-                     "administrator's key sees every user; disabled users are left out). {label} keeps each user's "
+                     "administrator's key sees every user, and disabled users are left out). {label} keeps each user's "
                      "last play, not a play log: a title counts as played from that user's last play.")
 
 
@@ -1090,7 +1090,7 @@ def ls_delete_confirm_text(want, cfg=None, fleet=None):
                      f"schedule, at most {cap} titles a press, and each title is checked again right before it goes "
                      "(still past its grace period, not played since, not marked Keep this copy).",
                 keeps="Nothing is deleted or changed in any app by this.",
-                risk="a file deleted later comes back only from its app's Recycle Bin; where an app has none, it is "
+                risk="a file deleted later comes back only from its app's Recycle Bin. Where an app has none, it is "
                      "gone for good.",
                 # H13: the Recycle Bin is said once, under What can't be undone
                 undo="Turn deleting off on Leaving Soon at any time.")
@@ -1500,7 +1500,7 @@ def render_media(d, note="", err=""):
     if u and u.get("command"):
         out.append(f"<p class=pline>Newest run: {journal_html(u['journal'])}.</p><div class=btnrow>{undo_button(u['journal'])} "
                    "<span class=mut>shows what goes back, then asks</span></div>" + undo_cmd(u["command"], "On the server: this dry run "
-                   "shows what an undo would put back; add --apply to do it."))
+                   "shows what an undo would put back. Add --apply to do it."))
     else:
         out.append(f"<p class=mut>The date fix has never changed anything in {_e(sv)}.</p>")
     out.append(ALL_UNDOS + "</section>")
@@ -1671,7 +1671,7 @@ def render_plex(d, cmd=None, note="", err=""):
     if u:
         out.append(f"<p class=pline>Newest run: {journal_html(u['journal'])}.</p><div class=btnrow>{undo_button(u['journal'])} "
                    "<span class=mut>shows what goes back, then asks</span></div>" + undo_cmd(u["command"], "On the server: this dry run "
-                   "shows what an undo would put back; add --apply to do it."))
+                   "shows what an undo would put back. Add --apply to do it."))
     else:
         out.append("<p class=mut>The date fix has never changed anything in Plex.</p>")
     out.append(ALL_UNDOS + "</section>")
@@ -1777,8 +1777,8 @@ KEY_DELUGE_USER_WHERE = ("Deluge's web page asks only for a password, so this us
                          "user_env out of the deluge block.")
 KEY_PLEX_WHERE = ("Open Plex in a browser, signed in, and open any movie's ⋯ menu → Get Info → View XML: the token is "
                   "the X-Plex-Token= part at the end of the address that opens.")
-KEY_QBIT_API_WORDS = ("Only for qBittorrent 5.2 or later with an API key set (Tools → Options → Web UI → API key); "
-                      "otherwise leave it blank and the user name and password are used.")
+KEY_QBIT_API_WORDS = ("Only for qBittorrent 5.2 or later with an API key set (Tools → Options → Web UI → API key). "
+                      "Otherwise leave it blank and the user name and password are used.")
 
 
 def key_where_words(r):
@@ -1895,7 +1895,7 @@ def key_pill(r, now=None):
 VIEWER_FORM_RX = re.compile(r"<form\b[^>]*\bmethod=['\"]?post\b[^>]*>.*?</form>", re.S | re.I)
 VIEWER_INPUT_RX = re.compile(r"<input\b[^>]*\sform=[^>]*>", re.I)
 VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Viewer login.</b> You can look at every page except "
-               "Settings; buttons that change anything are hidden, and the page refuses them.</p>"
+               "Settings. Buttons that change anything are hidden, and the page refuses them.</p>"
                "<form class=inline method=post action='/logout'><button>Log out</button></form></section>")
 
 
@@ -1934,7 +1934,7 @@ def render_viewer(v, auth):
          "Either one sees the pages with every button hidden, and the page refuses any change it tries."],
         [Html("The token goes in a header: <code>Authorization: Bearer &lt;token&gt;</code> or "
               f"<code>{VIEWER_TOKEN_HEADER}: &lt;token&gt;</code>. It reads every page except Settings, <code>/api/*</code>, "
-              "<code>/metrics</code> and <code>/healthz</code>; anything that would change something is refused "
+              "<code>/metrics</code> and <code>/healthz</code>. Anything that would change something is refused "
               "(HTTP 403)."),
          Html("Both are kept in <code>secrets.json</code> as hashes. The token is shown once, when it is made."),
          Html(f"Examples for Homepage and Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank "
@@ -1991,7 +1991,7 @@ def viewer_confirm(act, v):
             risk=("the old token can't be brought back: everything that uses it stops reading until you paste the "
                   "new one. A copy of the new token someone gets keeps working until you remove or rotate it: keep "
                   "it off chats and screenshots." if rot else None),
-            undo=("none for the old token; rotate again to replace this one." if rot else
+            undo=("none for the old token. Rotate again to replace this one." if rot else
                   "Remove the token on Settings → Login at any time."),
             detail="Only the token's hash is saved, in <code>secrets.json</code>."))
         # Rotate breaks every dashboard until the new token is pasted, but a new one is there at once: an amber
@@ -2003,13 +2003,13 @@ def viewer_confirm(act, v):
                     does="Anything that uses the token (Homepage, Uptime Kuma, Prometheus) can no longer read "
                          "Optimizearr until you make a new token and paste it there.",
                     keeps="Your own login is not affected.",
-                    undo="none; make a new token. <small>Apps still using the old one get HTTP 401.</small>"),
+                    undo="none. Make a new token. <small>Apps still using the old one get HTTP 401.</small>"),
                 {"action": act}, "Remove the token", True, "")
     if act == "password-remove":
         return ("<h2>Remove the viewer password?</h2><p><b>This can't be undone.</b></p>" + confirm_lines(
             does="Every viewer session ends, and nobody can log in with the viewer password any more.",
             keeps="The owner's login is unchanged.",
-            undo="none; set a new viewer password on Settings → Login."), {"action": act},
+            undo="none. Set a new viewer password on Settings → Login."), {"action": act},
             "Remove the password", True, "")
     pw = lambda n: (f"<input type=password name={n} autocomplete=new-password required "   # noqa: E731
                     f"minlength={PASSWORD_MIN} aria-label='{'Viewer password' if n == 'new' else 'Again'}'>")
@@ -2033,7 +2033,7 @@ def render_viewer_token(tok, rotated=False):
                 "it can't change anything.</p><details class=hmore><summary>How to send it</summary><p>In a header: "
                 f"<code>Authorization: Bearer &lt;token&gt;</code> or <code>{VIEWER_TOKEN_HEADER}: &lt;token&gt;"
                 "</code>. It reads every page except Settings, <code>/api/*</code>, <code>/metrics</code> and "
-                "<code>/healthz</code>; anything that would change something is refused (HTTP 403).</p><p>Examples for Homepage and "
+                "<code>/healthz</code>. Anything that would change something is refused (HTTP 403).</p><p>Examples for Homepage and "
                 f"Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank rel=noopener>Viewer login in the docs "
                 "↗</a></p></details>"
                 "<p><a href='/settings?tab=login#viewer'>Back to Settings</a></p></section>", script=False)
@@ -2211,24 +2211,24 @@ def render_webhooks(hooks, auth):
 
 def render_webhook_created(source, url, rotated=False):
     label = WEBHOOK_LABELS.get(source, source)
-    where = {"radarr": "Radarr: Settings &gt; Connect &gt; + &gt; Webhook. Method POST; tick On Grab, On File Import, "
+    where = {"radarr": "Radarr: Settings &gt; Connect &gt; + &gt; Webhook. Method POST. Tick On Grab, On File Import, "
                        "On File Upgrade, On Rename, On Health Issue, On Health Restored, On Manual Interaction "
                        "Required.",
-             "sonarr": "Sonarr: Settings &gt; Connect &gt; + &gt; Webhook. Method POST; tick On Grab, On File Import, "
+             "sonarr": "Sonarr: Settings &gt; Connect &gt; + &gt; Webhook. Method POST. Tick On Grab, On File Import, "
                        "On File Upgrade, On Import Complete, On Rename, On Health Issue, On Health Restored, On Manual "
                        "Interaction Required.",
              "tautulli": "Tautulli: Settings &gt; Notification Agents &gt; Add a new notification agent &gt; "
-                         "Webhook. Method POST; Triggers: Recently Added; Data: <code>{\"event\": \"{action}\", "
+                         "Webhook. Method POST. Triggers: Recently Added. Data: <code>{\"event\": \"{action}\", "
                          "\"rating_key\": \"{rating_key}\"}</code>.",
              "seerr": "Seerr: Settings &gt; Notifications &gt; Webhook. Enable it, keep the default JSON payload, "
                       "tick the request and issue types you want.",
              "jellyfin": "Jellyfin: install the Webhook plugin (Dashboard &gt; Plugins &gt; Catalog), then Dashboard "
-                         "&gt; Plugins &gt; Webhook &gt; Add Generic Destination. Webhook URL: this one; Notification "
-                         "Type: Item Added and Playback Stop; Item Type: Movies, Episodes; Template: "
-                         "<code>{\"NotificationType\": \"{{NotificationType}}\"}</code>; add a header "
+                         "&gt; Plugins &gt; Webhook &gt; Add Generic Destination. Webhook URL: this one. Notification "
+                         "Type: Item Added and Playback Stop. Item Type: Movies, Episodes. Template: "
+                         "<code>{\"NotificationType\": \"{{NotificationType}}\"}</code>. Add a header "
                          "<code>Content-Type: application/json</code>.",
-             "emby": "Emby: Settings &gt; Webhooks (Emby Server 4.7+) &gt; Add Webhook. URL: this one; Request "
-                     "content type: application/json; Events: Library &gt; New Media Added and Playback &gt; Stop. "
+             "emby": "Emby: Settings &gt; Webhooks (Emby Server 4.7+) &gt; Add Webhook. URL: this one. Request "
+                     "content type: application/json. Events: Library &gt; New Media Added and Playback &gt; Stop. "
                      "Send Test shows on the Activity log as system.notificationtest."}[source]
     return page(f"{label} webhook", f"<section class=ok><h2>{_e(label)} webhook {'rotated' if rotated else 'made'}"
                 f"</h2><p>Copy this URL now: <b>it is not shown again</b> (only its hash is saved). "
@@ -2255,18 +2255,18 @@ JOB_NOTES = {"sweep": "the upgrade search: runs continuously while on, paced by 
              "media-snapshot": "reads Jellyfin/Emby's date added (nightly)",
              "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
              "queue-clean": "removes downloads only when 'remove downloads' is ticked"}
-JOB_NOTES["detect-deletions"] = "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run); never deletes"
-JOB_NOTES["qbit-tag"] = ("changes the torrent clients: adds missing tracker tags (only with service.jobs.qbit-tag.apply "
-                         "and a client's buttons on, Settings → Integrations on its card; only in that client, and "
-                         "never in Deluge or rTorrent, which have no tags; otherwise a report)")
-JOB_NOTES["qbit-signals"] = ("changes the torrent clients: tags dead, not-hardlinked and tracker-error torrents (only "
-                             "with service.jobs.qbit-signals.apply and a client's buttons on, Settings → Integrations "
-                             "on its card; only in that client, and never in Deluge or rTorrent, which have no tags; "
-                             "otherwise a report)")
+JOB_NOTES["detect-deletions"] = "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run). It never deletes"
+JOB_NOTES["qbit-tag"] = ("changes the torrent clients: adds missing tracker tags. Only with service.jobs.qbit-tag.apply "
+                         "and a client's buttons on (Settings → Integrations, on its card). Only in that client, and "
+                         "never in Deluge or rTorrent, which have no tags. Otherwise a report")
+JOB_NOTES["qbit-signals"] = ("changes the torrent clients: tags dead, not-hardlinked and tracker-error torrents. Only "
+                             "with service.jobs.qbit-signals.apply and a client's buttons on (Settings → Integrations, "
+                             "on its card). Only in that client, and never in Deluge or rTorrent, which have no tags. "
+                             "Otherwise a report")
 JOB_NOTES["qbit-category"] = ("changes the torrent clients: moves finished torrents to the category your rules name "
-                              "(only with service.jobs.qbit-category.apply, a client's buttons on (Settings → "
-                              "Integrations, on its card) and qbit_writes.category_moves.enabled; only in that client, "
-                              "and never in Transmission, which has no categories; otherwise a report)")
+                              ". Only with service.jobs.qbit-category.apply, a client's buttons on (Settings → "
+                              "Integrations, on its card) and qbit_writes.category_moves.enabled. Only in that client, "
+                              "and never in Transmission, which has no categories. Otherwise a report")
 JOB_NOTES["space-pause"] = ("changes the torrent clients whose buttons are on: stops downloading torrents while "
                             "free space is low and starts "
                             "them again when it is back (also needs Space pausing set up in the config file)")
@@ -2433,7 +2433,7 @@ def card_next_step(block, cfg, key_rows=()):
     cfg = cfg if isinstance(cfg, dict) else {}
     cur = cfg.get(block)
     if block == "queue_clean":
-        return ("the Queue page sorts by these rules now; downloads are removed only once removals are on (Settings → "
+        return ("the Queue page sorts by these rules now. Downloads are removed only once removals are on (Settings → "
                 "Schedule, Queue cleaning).")
     if block == "leaving_soon":
         return "Leaving Soon acts only once its job is on (Settings → Schedule, Leaving Soon)."
@@ -2447,7 +2447,7 @@ def card_next_step(block, cfg, key_rows=()):
     if block in CLIENT_TEST_KINDS and cur.get("url"):
         return f"press Test the connection on the {title} card."
     if cur.get("url"):
-        return "the Apps check reads it at its next run; the Apps page then says whether it answers."
+        return "the Apps check reads it at its next run. The Apps page then says whether it answers."
     return ""
 
 
@@ -3041,7 +3041,7 @@ def folder_hint_html(card, sug, blank, problems, title):
     if blank and sug and sug.get("map"):
         lines = "; ".join(f"{a} = {b}" for a, b in sug["map"].items())
         out += (f"<p class=help>These look like the same folder: use <code>{_e(lines)}</code>? <span class=mut>(from "
-                f"{_e(sug.get('from') or 'the last check')}; filled in below: press Save… to keep it)</span></p>")
+                f"{_e(sug.get('from') or 'the last check')}, filled in below: press Save… to keep it)</span></p>")
     for a, b, why in problems[:6]:
         out += f"<p class=warn>Folders: <code>{_e(a)} = {_e(b)}</code> looks wrong: {_e(why)}.</p>"
     return out
@@ -3260,8 +3260,8 @@ def what_sent_html(nt):
                         "again after 24 hours and after 72 hours while still open. After that it appears in the "
                         "daily digest only."),
         ("Low alerts", "news worth a look but nothing broken yet (a job that failed once). "
-                       "Sent quietly, at most once a day per alert" + (f"; between {qh} they wait for the daily digest instead"
-                                        if qh else "; with quiet hours set below they wait for the daily digest "
+                       "Sent quietly, at most once a day per alert" + (f". Between {qh} they wait for the daily digest instead"
+                                        if qh else ". With quiet hours set below they wait for the daily digest "
                                         "during those hours") + "."),
         ("Resolved", "one short message when a problem's check passes again: it is fixed. It goes only to the "
                      "targets that got the problem."),
@@ -3409,8 +3409,8 @@ def render_moves_backups(rows, staged=False):
         return ""
     out = ["<section id=moves-backups><h3>Rank moves copies</h3><p class=mut>Each Apply that copies in a new "
            "<code>rank-moves.json</code> keeps the old one here. Roll back… puts one back after a confirm page that "
-           "lists each group whose rank changes. Restore… on <a href='/backups'>Undo an apply</a> puts Radarr/Sonarr back; "
-           "this puts the config's rank moves back.</p><table><tr><th>copy</th><th>taken</th><th>size</th><th><span class=sr>Actions</span></th>"
+           "lists each group whose rank changes. Restore… on <a href='/backups'>Undo an apply</a> puts Radarr/Sonarr back. "
+           "This puts the config's rank moves back.</p><table><tr><th>copy</th><th>taken</th><th>size</th><th><span class=sr>Actions</span></th>"
            "</tr>"]
     for r in rows:
         out.append(f"<tr><td><code>{_e(r['name'])}</code></td><td>{_e(str(r.get('at') or '').replace('T', ' '))}"
@@ -3483,7 +3483,7 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
             out.append("<p class=mut>No difference: the live config matches this backup.</p>")
         else:
             labels = _config_labels()
-            out.append("<p class=mut>Now is the config in use; Backup is what Roll back… would put back. "
+            out.append("<p class=mut>Now is the config in use. Backup is what Roll back… would put back. "
                        "[redacted] hides a secret-looking value.</p><table><tr><th>setting</th><th>now</th>"
                        "<th>backup</th></tr>" + "".join(
                            f"<tr><td><span title='{_e(r['key'])}'>{_e(config_key_name(r['key'], labels))}</span></td>"
@@ -3816,7 +3816,7 @@ def _render_config_tab(tab, v, auth):
         # one next action: Review on Changes (Discard stays on Changes, not as the loudest button here)
         out.append("<section class=warn id=staged-save><p><b>Some saves here are off for now.</b> The forms marked "
                    "“Off” below set what an edit waiting on Changes sets, and one save would overwrite the other. "
-                   "Apply or discard that edit on Changes; those Save buttons come back on by themselves. The other "
+                   "Apply or discard that edit on Changes. Those Save buttons come back on by themselves. The other "
                    "forms save as usual.</p><p class=btnrow><a class=btn href='/changes'>Review on Changes →</a>"
                    "</p></section>")
     # how a save works (the config file, its backup, used at once) is said once, in the page's intro
@@ -3833,7 +3833,7 @@ def _render_config_tab(tab, v, auth):
     if tab == "schedule":
         # C28 (1.0.8): the words Help explains link to it (dotted, not blue)
         note = (f"<p class=mut>Turning on a job under {gloss_link('Writers', 'writers')}, or a tick marked <span "
-                "class='pill p-warn'>changes things</span>, asks first on a red confirm page; turning one off "
+                "class='pill p-warn'>changes things</span>, asks first on a red confirm page. Turning one off "
                 "doesn't. Checks that only read report " + gloss_link("findings", "findings") + ".</p>")
         jobs = v.get("jobs") or {}
         days = "".join(f"<option value={d}>{d.title()}</option>" for d in WEEKDAYS)
@@ -4084,7 +4084,7 @@ def _render_config_tab(tab, v, auth):
                    "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
                    "title='24-hour clock, for example 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
-                   "><span class=fhelp>Two times like 22:00-07:00; low alerts wait for the digest "
+                   "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest "
                    "(<a href='#what-sent'>what gets sent</a>)</span></label>" +
                    _pw_field() + "<div class=saverow><button>Save…</button></div></form>"
                    + weekly_when_html(nt.get("weekly_at")) + "</section>")
@@ -4132,9 +4132,9 @@ def _render_config_tab(tab, v, auth):
             "<label>Send <select name=min_level><option value=low>everything</option><option value=high>high alerts "
             "only</option></select><span class=fhelp>High and low alerts are explained under <a href='#what-sent'>What "
             "gets sent</a></span></label><label><input type=checkbox name=details> Include titles and details (a "
-            "private topic only; the two Leaving Soon choices below always send titles)</label><label><input "
+            "private topic only).<br>The two Leaving Soon choices below always send titles.</label><label><input "
             "type=checkbox name=household> Leaving Soon only, for the household (the titles entering the collection "
-            "and nearing their deadline, sent when the job runs; nothing else). Titles are sent even with the box "
+            "and nearing their deadline, sent when the job runs, and nothing else). Titles are sent even with the box "
             "above unticked"
             "</label><label>For one requester only <input name=requester size=16 maxlength=100>"
             "<span class=fhelp>Optional, a Seerr user name: this target gets only that person's Leaving Soon "
@@ -4237,12 +4237,12 @@ def _render_config_tab(tab, v, auth):
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
                             "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
-                            "have; one staged as Efficient gets a smaller copy from the upgrade search. Ticking one "
-                            "gives the library's title rows its Stage button; the plan makes the copy of the profile "
+                            "have. One staged as Efficient gets a smaller copy from the upgrade search. Ticking one "
+                            "gives the library's title rows its Stage button. The plan makes the copy of the profile "
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "
                             "that already carry a score in it). Tick boxes appear once the Apps check has read the "
-                            "library; before that, type the names, separated by commas."],
+                            "library. Before that, type the names, separated by commas."],
                            [("Address: blank uses the one found on this server. " if not v.get("static") else
                              "Address: where the library answers. ") +
                             "A key saved on Settings → Keys is tied to the address: after changing it, save the key "
@@ -4343,14 +4343,14 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # queue cleaning's categories on Settings → Rules: what each one removes, and when
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
-    "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up); after strikes",
-    "slow": "Still downloading far too slowly or for too long; after strikes",
-    "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open; after strikes",
-    "fake": "Grabbed before the episode or film was out, or far too small; after strikes",
-    "malware": "An executable inside the download; at once",
+    "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
+    "slow": "Still downloading far too slowly or for too long. After strikes",
+    "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
+    "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
+    "malware": "An executable inside the download. At once",
     "not_upgrade": "Radarr/Sonarr refuses to import it: not better than the file you have. At once, except while the "
                    "formats in Radarr or Sonarr were changed by hand and no longer match the settings here",
-    "missing_files": "The download client lost its files; after strikes",
+    "missing_files": "The download client lost its files. After strikes",
 }
 
 
@@ -4542,7 +4542,7 @@ INTEGRATION_FIELD_HELP = {
     ("leaving_soon", "grace_days"): "How long a title stays in the collection before anything happens to it.",
     ("leaving_soon", "warn_days"): "Notifications name a title this many days before its deadline.",
     ("leaving_soon", "unmonitor"): Html("After the grace period, the plan offers to unmonitor the title in Radarr "
-                                       "or Sonarr, so it isn't downloaded again; it changes only when you apply the "
+                                       "or Sonarr, so it isn't downloaded again. It changes only when you apply the "
                                        "plan on <a href='/changes'>Changes</a>."),
     ("leaving_soon", "efficient_first.enabled"): Html(
         "Before a title leaves, it is first offered for a smaller copy (<a href='/help#keep-this-copy-and-efficient'>"
@@ -4553,16 +4553,16 @@ INTEGRATION_FIELD_HELP = {
     ("quarantine", "max_per_confirm"): "The most files one Quarantine… confirm page may move.",
     ("quarantine", "expire_days"): f"A quarantined file waits at least this long before Empty expired… may delete it "
                                    f"(never under {arrtool.QUARANTINE_EXPIRE_MIN}).",
-    ("integrity_scan", "files_per_run"): "Files checked each run; the rest wait for the next. A file is checked once "
+    ("integrity_scan", "files_per_run"): "Files checked each run. The rest wait for the next. A file is checked once "
                                          "until it changes.",
     ("integrity_scan", "timeout"): "A file that takes longer is listed as couldn't check, not as broken.",
     ("integrity_scan", "decode_seconds"): "Also plays this many seconds at the start and end of each file, to catch a "
-                                          "copy cut short (0 = off; slower).",
+                                          "copy cut short. 0 = off. Slower when on.",
     ("integrity_scan", "max_minutes"): "A run stops on its own after this long. Blank: just before the job's time "
                                        "limit (Settings → Schedule).",
-    ("integrity_scan", "lidarr"): "Reads Lidarr's track files too (found on this server); nothing is changed there.",
-    ("detect_deletions", "max_per_run"): "Titles that lost files get Radarr/Sonarr's own refresh, at most this many a run; "
-                                         "the rest wait for the next.",
+    ("integrity_scan", "lidarr"): "Reads Lidarr's track files too (found on this server). Nothing is changed there.",
+    ("detect_deletions", "max_per_run"): "Titles that lost files get Radarr/Sonarr's own refresh, at most this many a run. "
+                                         "The rest wait for the next.",
     ("fleet", "file_loss_alarm"): "An alarm when a library has this many fewer files than at the last check.",
     ("fleet", "failing_hours"): "An indexer Prowlarr has had turned off for this long is listed as failing.",
     ("watch_audit", "unwatched_days"): "A title nobody has finished in this long counts as unwatched.",
@@ -5077,7 +5077,7 @@ def ls_keep_servers(cfg, name, mutate, what, removing=False):
                 " (its media server is saved in its settings, so this change doesn't move its collection)"
     if stop:
         what += (f"; Leaving Soon libraries on {arrtool.LS_LABEL[name]} stop: {', '.join(stop)} (pick another media "
-                 "server for them on Settings → Rules → Leaving Soon; their collection there is left as it is)")
+                 "server for them on Settings → Rules → Leaving Soon, and their collection there is left as it is)")
     return mutate, what
 
 
@@ -5131,7 +5131,7 @@ INTEGRATION_REMOVE_SWITCH = {
     "transmission": " (its buttons switch goes with it)",
     "deluge": " (its buttons switch goes with it)",
     "rtorrent": " (its buttons switch goes with it)",
-    "plex": " (the Plex jobs then stop reading it; turn them off on Settings → Schedule)",
+    "plex": " (the Plex jobs then stop reading it: turn them off on Settings → Schedule)",
 }
 
 
@@ -5148,7 +5148,7 @@ RULES_GROUPS = ("Rules", "Files and checks")
 # what a whole group of cards gives, said once above its cards (each card then says only what is its own)
 INTEGRATION_GROUP_WHAT = {
     "Download clients": "A torrent client gives queue checks, cross-seed safety and its torrent buttons (off until "
-                        "you turn them on); a Usenet client gives Usenet checks, and the upgrade search waits while "
+                        "you turn them on). A Usenet client gives Usenet checks, and the upgrade search waits while "
                         "it is busy.",
     "Media servers": "Each keeps the date added on upgrades, reads watch history and holds Leaving Soon's collection.",
     # S20: Settings → Schedule as a link (an Html line, kept as is by _igwhat)
@@ -5375,7 +5375,7 @@ def storage_folders_mutation(f, cfg):
     if cur is not None and not isinstance(cur, dict):
         raise ValueError("Folders: the config's storage block isn't the usual shape: edit it in the file")
     pm = parse_path_map(f.get("storage_path_map"), "Folders")
-    keep_too = "Folders: the storage block's other settings (torrent_roots, video_ext, max_files) need it; take " \
+    keep_too = "Folders: the storage block's other settings (torrent_roots, video_ext, max_files) need it. Take " \
                "them out of the file first, or keep a line here"
 
     def apply(st):

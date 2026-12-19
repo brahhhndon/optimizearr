@@ -122,7 +122,7 @@ def whatif_options(tiers, cur="", now="", by_lib=None):
     return "".join(out)
 
 
-ONE_LIBRARY_RANK_NOTE = ("To change one library only, override the rank's score on <a href='/changes'>Changes</a>; it moves "
+ONE_LIBRARY_RANK_NOTE = ("To change one library only, override the rank's score on <a href='/changes'>Changes</a>. It moves "
                          "every group in that rank.")
 # 1.0.8 (item 15): with two or more Managed libraries a group can be moved in one of them only
 ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the last list: every other library keeps "
@@ -133,7 +133,7 @@ ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the 
 # 1.0.9 (item 4): a "library" for a rank move is a whole Radarr or Sonarr; a studio's titles inside a shared one are not
 OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as Disney can have its own ranks only "
                 "when it is its own Radarr (its own entry in your config). Disney titles inside a Radarr you share "
-                "with other titles use that Radarr's formats, so they can't rank a group differently; give them "
+                "with other titles use that Radarr's formats, so they can't rank a group differently. Give them "
                 "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
 
 
@@ -169,7 +169,7 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
             f"<li>{ONE_LIBRARY_RANK_NOTE if not libs or len(libs) < 2 else ONE_LIBRARY_MOVE_NOTE}</li>"
             f"<li>{OWN_ARR_NOTE}</li>" + (
                 "<li>x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here: it takes its groups "
-                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule; the streaming-service, source and HONE bonuses): they don't follow group lists.</li>"
+                "from the x264 ranks. Neither can scores that aren't rows on the ladder (Large x264 files, a size rule, the streaming-service, source and HONE bonuses): they don't follow group lists.</li>"
                 if by_lib else "") + "</ul></details></section>")
 
 
@@ -244,7 +244,7 @@ def whatif_rows(rows):
 
 # the word "ladder" for a first-time owner, at its first use on a page that keeps the word (Ranks, What if,
 # Settings → Libraries, Setup): one line, linked to the Ranks page
-LADDER_NOTE = ("<p class='mut laddernote'><b>The ladder:</b> this tool's ranking of release groups, best first; each "
+LADDER_NOTE = ("<p class='mut laddernote'><b>The ladder:</b> this tool's ranking of release groups, best first. Each "
                "rank is a custom format worth more points the better the group (see <a href='/tiers'>Ranks</a>).</p>")
 # L9 (1.0.6): on Ranks itself the note doesn't point at the page it is on
 LADDER_NOTE_HERE = LADDER_NOTE.replace(" (see <a href='/tiers'>Ranks</a>)", "")
@@ -1999,7 +1999,7 @@ def needs_you_html(st, hide=False):
     if n_more:
         one = counts.get("one_check")
         items.append(f"<li class='th prob'>Problems <b>{n_more}</b> <span class=mut>wrong now"
-                     + (f"; {one[1]} of these come from one check: {_e(FIX_AREAS.get(one[0], one[0]))}" if one else "")
+                     + (f".<br>{one[1]} of these come from one check: {_e(FIX_AREAS.get(one[0], one[0]))}" if one else "")
                      + "</span></li>" + "".join(probs))
     if decide:
         items.append(f"<li class=th>To decide <b>{n_dec}</b> <span class=mut>when you have time</span></li>"
@@ -3188,18 +3188,18 @@ PRIVATE_TRACKERS_ASK = ("If you use private trackers, list them: queue cleaning 
                         "ratio is safe. (Ones qBittorrent or Prowlarr already mark private are kept anyway.)")
 SETUP_STEPS = {
     "page password": ("Set a page password", "It takes the one-time setup code from the container's log "
-                      "(docker logs optimizearr). You then log in once, as in Radarr and Sonarr; the risky buttons "
+                      "(docker logs optimizearr). You then log in once, as in Radarr and Sonarr. The risky buttons "
                       "ask you to confirm on a page that says what they do."),
     "config edited": ("Tell it about your libraries", "Which Radarr/Sonarr to manage and which to only read, and where "
                       "they are."),
     "every library reachable": ("Connect to every library", "The Apps check reads each one. A library it can't reach "
                                 "needs its address fixed on Settings → Libraries, or its key on Settings → Keys."),
-    "first audit done": ("Run the first audit", "Reads every file's name and score; most pages fill in from it."),
+    "first audit done": ("Run the first audit", "Reads every file's name and score. Most pages fill in from it."),
     "VERIFY PASSED": ("Review the plan and apply it", "The plan lists each format and score it would set. Nothing is "
-                      "changed until you press Apply; then the config check confirms it."),
+                      "changed until you press Apply. Then the config check confirms it."),
     "naming fixed": ("Fix the file names", "Files without codec or release group in their names score as unknown, "
                      "so the upgrade search would replace good files. Radarr/Sonarr renames them on disk to its naming "
-                     "format; check one title in your media server first."),
+                     "format. Check one title in your media server first."),
     "x264 text required": ("Require x264 in the name", "Once file names carry the codec, an x264 rank needs \"x264\" "
                            "in the name, so a mislabeled file can't pass as one."),
     "guards working": ("Safety checks working", "The upgrade search waits on these: the download queue everywhere, "

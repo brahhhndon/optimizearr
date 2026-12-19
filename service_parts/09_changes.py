@@ -336,7 +336,7 @@ def plan_freshness(cs, pl):
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
         return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
-                    "; the config check passed." if vrc == 0 else "; the config check failed." if vrc is not None
+                    ". The config check passed." if vrc == 0 else ". The config check failed." if vrc is not None
                     else ".") +
                 " Stage a change, then plan it.")
     if pl.get("stale"):
@@ -350,7 +350,7 @@ def plan_freshness(cs, pl):
             (["the settings changed after this plan"] if pl.get("config_moved") else [])
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
-                ". Run plan again; Apply waits for a plan that holds them.")
+                ". Run plan again. Apply waits for a plan that holds them.")
     notes = (cs.get("simulate") or {}).get("notes") if isinstance(cs.get("simulate"), dict) else None
     if any("made from another config" in str(n) for n in notes or []):
         # the estimate saw the live config change after the plan: never call that plan current
@@ -530,14 +530,14 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              + ("" if other_config else " Apply refuses if anything changed since the plan."),
         keeps="Your files: nothing is downloaded, renamed or deleted by Apply.",
         undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
-             "right before its changes; a confirm page shows what it would change). The config files it copied in "
+             "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
              "backups</a>.")]
     if libs:
         out.append(render_plan_summary(pd, words=True))
     if dels:
-        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use; the "
-                   "list is on Changes → the plan).</p>")
+        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
+                   "list is on Changes → the plan.</p>")
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
@@ -675,7 +675,7 @@ def plan_rows(ops):
         rows.append((f"Format {g(b, 'name')}", "add it (new)"))
     for u in each("cf_update"):
         old, new = g(u, "old_name"), g(g(u, "body", {}), "name")
-        rows.append((f"Format {old}", (f"rename to {new}; " if new and new != old else "") +
+        rows.append((f"Format {old}", (f"rename to {new}, then " if new and new != old else "") +
                      (str(g(u, "why")) or "update its conditions")))
     for c in each("cf_delete"):
         rows.append((f"Format {g(c, 'name')}", f"delete it ({g(c, 'why')})" if g(c, "why") else "delete it"))
@@ -719,7 +719,7 @@ def plan_rows(ops):
                 if names else "")))
     for u in each("unmonitor"):
         rows.append((f"{g(u, 'title')}" + (f" ({g(u, 'year')})" if g(u, "year") else ""),
-                     "stop monitoring it (Leaving Soon's grace ended); its files stay"))
+                     "stop monitoring it (Leaving Soon's grace ended). Its files stay."))
     return rows
 
 
@@ -944,7 +944,7 @@ def held_moves_html(pd):
             "shows where). A title that was deleted or renamed has no page here: take it out of "
             "<code>overlay.json</code> or correct it there by hand (or pin it with overlay-pin, below), then Run plan "
             "again.</p><p class=mut><b>Command line:</b> <code>python3 arrtool.py overlay-pin</code> shows each "
-            "listed title with the id it would pin, so a renamed title is still found; with <code>--apply</code> it "
+            "listed title with the id it would pin, so a renamed title is still found. With <code>--apply</code> it "
             "adds them to the lists. Then run plan again.</p></details></div>")
 
 
@@ -957,12 +957,12 @@ def render_plan_rows(lib):
     else:
         table = notes + ("<table class=chg><tr><th>What</th><th>Change</th></tr>" + "".join(
             f"<tr><td>{_e(a)}</td><td>{_e(b)}</td></tr>" for a, b in rows) + "</table>")
-    return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut>The same changes as the command line prints them. CF = custom format; SIZE FLOOR = a quality's minimum size; MOVE = titles moved to another profile; note = something the plan left alone, and why.</p><pre>{_e(lib.get('text'))}</pre></details>")
+    return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut><span class=ln>The same changes as the command line prints them.</span><span class=ln>CF = custom format.</span><span class=ln>SIZE FLOOR = a quality's minimum size.</span><span class=ln>MOVE = titles moved to another profile.</span><span class=ln>note = something the plan left alone, and why.</span></p><pre>{_e(lib.get('text'))}</pre></details>")
 
 
 # Changes counts profiles, Profiles counts settings: each page says which unit it counts (robustness review 5)
 PLAN_PROFILES_UNIT = ("“Profiles changed” counts each profile once, however many of its settings and format scores "
-                      "change; Profiles lists each setting.")
+                      "change. Profiles lists each setting.")
 PLAN_COUNT_WORDS = {"created": ("format added", "formats added"), "adopted": ("format renamed", "formats renamed"),
                     "updated": ("format updated", "formats updated"), "deleted": ("format deleted", "formats deleted"),
                     "profiles": ("profile changed", "profiles changed"), "moves": ("title moved", "titles moved"),
@@ -1138,7 +1138,7 @@ def render_simulate(sim, first=False, nothing=False):
                f"({when_text(sim.get('files_at')) if sim.get('files_at') else 'never'}), with "
                + ("the scores that are live now (this plan changes none of them)" if nothing else
                   "this plan's scores and moves") + ". Sizes come from your own "
-               "files (median per rank); real releases differ, and the upgrade search takes a few titles a day.</p>")
+               "files (median per rank). Real releases differ, and the upgrade search takes a few titles a day.</p>")
     notes = [x for x in sim.get("notes") or [] if not sim_no_snapshot(x)]
     if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
         out.append(no_estimate_html())
@@ -1201,9 +1201,12 @@ def render_simulate(sim, first=False, nothing=False):
                                      "simtab"))
         out.append("</details>")
     if no_rank:
-        out.append(f"<p class=mut><b>{NO_RANK}</b> ({_e('; '.join(f'{n}: {c:,}' for n, c in no_rank.items()))}): files "
-                   "whose name has no release group, so no rank format matches them. The "
-                   "<a href='/naming'>Naming fix</a> helps: it renames them with their group.</p>")
+        # one library a line
+        out.append(f"<p class=mut><b>{NO_RANK}</b>: files whose name has no release group, so no rank format matches "
+                   "them:</p><ul class='alist mut'>" + "".join(f"<li>{_e(n)}: {plural(c, 'file')}</li>"
+                                                            for n, c in no_rank.items())
+                   + "</ul><p class=mut>The <a href='/naming'>Naming fix</a> helps: it renames them with their "
+                   "group.</p>")
     if no_gb:
         # why a GB figure is "unknown", with each library's count of files to measure from; the README's rough
         # guide stays words here, never a number in the table
@@ -1301,8 +1304,8 @@ OWN_TAKE_OVER = "Let the tool take it over"
 OWN_KEEP = "Keep mine separate"
 
 FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to this tool's rank "
-                   "scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles; the format itself stays in "
-                   "Radarr/Sonarr. A choice is staged here and saved in this tool's config; nothing reaches Radarr or Sonarr "
+                   "scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles. The format itself stays in "
+                   "Radarr/Sonarr. A choice is staged here and saved in this tool's config. Nothing reaches Radarr or Sonarr "
                    "until you run plan again and Apply.")
 
 
@@ -1363,7 +1366,7 @@ def fmt_recommend(f):
     scores = [p[1] for p in f.get("profiles") or [] if isinstance(p, list) and len(p) == 2
               and isinstance(p[1], int) and not isinstance(p[1], bool)]
     if scores and all(s < 0 for s in scores):
-        return "keep", "it pushes these releases down; this tool's rankings don't block them"
+        return "keep", "it pushes these releases down, and this tool's rankings don't block them"
     kind = f.get("kind")
     conds = _fmt_conds(f)
     plain = [re.sub(r" \(required\)\Z", "", c) for c in conds if not c.startswith("not ")]
@@ -1502,7 +1505,11 @@ def fmtkeep_table(pd, staged=None, flash=None, plan_moved=False):
                    + (("<span class=ln>Matches:</span><ul class=fxlines>"
                        + "".join(f"<li>{_e(x)}</li>" for x in matches) + "</ul>") if matches else "")
                    # the reason is the row's own line above: here only which button
-                   + ln_html([f"Scores: {_e(full) or 'none'}", f"We recommend <b>{_e(rec_w)}</b>."]) + "</div></details>")
+                   # each profile's score on its own line when there are several (review 5: no "; " run)
+                   + (("<span class=ln>Scores:</span><ul class=fxlines>"
+                       + "".join(f"<li>{_e(x)}</li>" for x in full.split("; ")) + "</ul>") if "; " in full
+                      else ln_html([f"Scores: {_e(full) or 'none'}"]))
+                   + ln_html([f"We recommend <b>{_e(rec_w)}</b>."]) + "</div></details>")
             rows.append(f"<tr id='{_e(rid)}'><td><b>{_e(name)}</b>"
                         f"<span class=fkrec>{_e(fmt_row_sentence(why))}</span>"
                         + (f"<span class=fkstate>{_e(word)}</span>" if word else "") + det + "</td>"
@@ -1583,8 +1590,9 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
             if o.get("how") == "renamed":
                 what = f"Yours: <b>{_e(name)}</b> → becomes the tool's <b>{_e(to)}</b>"
                 how = {"case": "Only the name's capital letters differ.",
-                       "same": "Same conditions as the ladder's; only the name changes.",
-                       "differs": "Conditions differ: " + "; ".join(diff) + "." if diff else "Conditions differ."
+                       "same": "Same conditions as the ladder's. Only the name changes.",
+                       "differs": "Conditions differ. " + " ".join(x[:1].upper() + x[1:] + "." for x in diff)
+                       if diff else "Conditions differ."
                        }.get(same, "Renamed to the tool's format: its conditions and scores become the tool's.")
             else:
                 why = str(o.get("why") or "")
@@ -1603,7 +1611,7 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
             now = staged.get((n, name))
             aria = (f"{OWN_KEEP}: {name} stays; the tool's {to or 'format'} is added beside it; both score")
             if now == "keep":
-                state = ("<span class=fkstaged>Staged: keep yours separate; the tool's format is added beside it, both "
+                state = ("<span class=fkstaged>Staged: keep yours separate. The tool's format is added beside it, both "
                          "score" + (" (run plan again to see it)" if plan_moved else "") + ".</span>")
                 btn = fmtkeep_buttons(n, name, "keep", ("later",), {"later": OWN_TAKE_OVER}, first="later",
                                       arias={"later": f"{OWN_TAKE_OVER} (recommended): {name} (unstage keeping it)"})
@@ -1699,7 +1707,7 @@ def changes_ready_words(pd, pl, staged=0):
                 f"{'it' if n == 1 else 'them'}, then press Apply.{held}")
     if (pd or {}).get("deletes"):
         return "Format deletes ready: read them, then Apply."
-    return "Ready to apply: your staged settings are saved into place; Radarr and Sonarr don't change. Review, then Apply."
+    return "Ready to apply: your staged settings are saved into place. Radarr and Sonarr don't change. Review, then Apply."
 
 
 def top_answer(cs, pl, pd, fresh, card):
@@ -1776,7 +1784,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     counts = ""
     if plan_moved:
         tone, text = "warn", ("Plan is out of date: you staged format choices after it. Decide the rest, then run "
-                              "plan again; Apply waits for that plan.")
+                              "plan again. Apply waits for that plan.")
     elif ap.get("running") or ap.get("queued"):
         tone, text = "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
     elif fresh[0] == "stale":
@@ -1887,7 +1895,7 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
     # the count is the answer right above; the strip adds what it comes to and the button
     words = (f"Afterwards the upgrade search may make {'this library' if len(libs) == 1 else 'these libraries'} "
              f"<b>{_e(saved)}</b> over time, a few titles a day." if saved not in ("unknown", "about the same size")
-             else "Apply changes formats, scores and settings only; nothing is downloaded or deleted.")
+             else "Apply changes formats, scores and settings only. Nothing is downloaded or deleted.")
     form = render_apply_form(cs, pl)
     plain = ("<button class=pri>Apply…</button>" in form and not n_warn and not (pd or {}).get("deletes")
              and "name=ack" not in form)
@@ -1930,7 +1938,7 @@ def staged_edit_links(e):
               "What if →</a>")
         if e.get("tier") in ("t1", "t2", "t3"):
             # the codec caveat as its own sentence on a line under the change, the link inside it
-            return (f"<span class='mut blk'>An x264 rank scores only x264 releases; {wi} shows where its x265 files "
+            return (f"<span class='mut blk'>An x264 rank scores only x264 releases. {wi} shows where its x265 files "
                     "land.</span>")
         return " " + wi
     if e.get("kind") == "score" and e.get("instance") and e.get("key"):
@@ -2026,7 +2034,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         tone = "plain" if pnote else tone
         out.append(f"<section class='applysum tone-{tone}' id=summary>"
                    + answer_html(text, tone, fmt_optional_line(n_open)) + pnote + here("summary")
-                   + ("<p class=mut>Your format choices below are staged as you make them; run plan again once.</p>"
+                   + ("<p class=mut>Your format choices below are staged as you make them. Run plan again once.</p>"
                       + fb if fb else "") + "</section>")
     elif card:
         out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")
@@ -2072,7 +2080,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                            f"<tr><td>{_e(r['title'])}{' (' + _e(r['year']) + ')' if r.get('year') else ''}</td>"
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
                            f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" for r in od) +
-                       "</table><p class=mut>The plan moves these titles to the matching profile variant; nothing "
+                       "</table><p class=mut>The plan moves these titles to the matching profile variant. Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "
                        "above to take it back.</p>")
         out.append(post_form("/changes/discard", {}, "Discard staged changes…", ""))   # V3: neutral (amber confirm)
@@ -2098,7 +2106,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                                             + ("Other changes you can stage" if focus else "Add a change")
                                             + "</summary>" if fold else
                                             "<h3>Add a change</h3>") + here("add") +
-               "<p class=mut>Each row stages one kind of change on its own; use only the one you need.</p>" +
+               "<p class=mut>Each row stages one kind of change on its own. Use only the one you need.</p>" +
                "<form class=frow method=post action='/changes/move'><b>Move a group</b><span class=ctl>"
                "<input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' placeholder='release group' "
                f"aria-label='release group'><span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts_t}"
@@ -2143,7 +2151,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         out.append("<form class=frow id=decision method=post action='/changes/decision'><b>Decision</b><span class=ctl>"
                    f"<select name=key required aria-label=decision>{dec_opts}</select><select name=enabled required "
                    f"aria-label='on or off'>{sw}</select></span><button aria-label='Stage the decision'>Stage decision</button>"
-                   "<span class=hint>Turns one of the tool's optional decisions on or off; each says what it is "
+                   "<span class=hint>Turns one of the tool's optional decisions on or off. Each says what it is "
                    "now.</span></form>"
                    + decision_help(choices["decisions"]))
     out.append(("</details>" if fold else "") + "</div>" + ("</details>" if fold1 else "") + "</section>")
@@ -2283,7 +2291,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                            "and wait for it to stop before you run this.</p>")
             if (pl or {}).get("confirm_deletes"):
                 out.append("<p class=bad>This plan deletes formats that still carry a score. Read every <b>!!</b> line in "
-                           "the FORMAT DELETES block of the plan output above first; the command includes "
+                           "the FORMAT DELETES block of the plan output above first. The command includes "
                            "--confirm-deletes.</p>")
             out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
                        "a check of what it changed" + (", copies the staged files into place" if pl.get("promote") else "") +
@@ -2304,7 +2312,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> this one is out of date "
                    "(<a href='#summary'>why ↑</a>).</p>")    # the answer at the top says why
     else:
-        out.append("<p class=mut>Run a plan first; the Apply button and the exact command appear here when it "
+        out.append("<p class=mut>Run a plan first. The Apply button and the exact command appear here when it "
                    "succeeds.</p>")
     out.append(("</details>" if fold3 else "") + "</section>")
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
@@ -2391,7 +2399,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                f"(up to 50)<br><textarea name=titles rows=6 cols=70 maxlength=16000 placeholder='{EXAMPLE_RELEASES}'>"
                f"{_e(titles)}</textarea></label>"
                f"<label>Library <select name=instance>{opts}</select></label><label><input type=checkbox name=offline "
-               f"value=1{' checked' if offline else ''}> this tool's formats only (no Radarr/Sonarr call; quick)</label><button>Explain all</button>"
+               f"value=1{' checked' if offline else ''}> this tool's formats only (no Radarr/Sonarr call, quick)</label><button>Explain all</button>"
                "</form></section>")
     if batch and titles:
         out.insert(1, several)          # a batch's answer goes under the batch form
@@ -2406,7 +2414,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
     if err and fallback:
         out.append(f"<section class=warn><p><b>Radarr/Sonarr could not be asked</b> ({_e(err)}). Below is this "
                    "tool's own scoring of the name, from the rank data and the config: what Radarr/Sonarr should say once "
-                   "it answers. Radarr/Sonarr's own parse can differ; <a href='"
+                   "it answers. Radarr/Sonarr's own parse can differ. <a href='"
                    + _e(page_url("/explain", title=title, instance=instance)) + "'>try again</a>.</p></section>")
     elif err:
         out.append(f"<section class=bad id=msg role=alert tabindex=-1>{error_fix_html(err, lib=instance)}</section>")
@@ -2483,7 +2491,7 @@ def sandbox_form(titles="", regex="", instance=None, libs=(), arr=False):
             f"</textarea></label><label>Your own regex (optional, up to {REGEX_MAX} characters, case-insensitive)<br>"
             f"<input name=regex size=70 maxlength={REGEX_MAX} value='{_e(regex)}' placeholder='e.g. \\bSEV\\b'></label>"
             f"<label>Library <select name=instance>{opts}</select></label><label><input type=checkbox name=arr value=1"
-            f"{' checked' if arr else ''}> also check with Radarr/Sonarr (their own parser; it only reads)</label>"
+            f"{' checked' if arr else ''}> also check with Radarr/Sonarr (their own parser, it only reads)</label>"
             "<button>Test</button></form><p class=mut>Uses this tool's ranks and formats with your config, as the "
             "plan would build them; no app is asked unless you tick the box. Your regex runs in Python with a "
             f"{REGEX_TIMEOUT}-second limit; Radarr and Sonarr use .NET regexes, which agree on almost every pattern "
@@ -2727,7 +2735,7 @@ def bulk_rename_form(sel_url, select_all, fid="brename", section=None, n=None):
 # the three lines of both rename confirms (one title and Rename selected…)
 RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
 RENAME_KEEPS = "The files' contents, their folders and every other file."
-RENAME_UNDO = ("none by button; rename the files back in Radarr/Sonarr. A media server may show a renamed file as new: "
+RENAME_UNDO = ("none by button. Rename the files back in Radarr/Sonarr. A media server may show a renamed file as new: "
                "<a href='/media?server=plex'>Media servers → Plex</a> finds those.")
 
 
@@ -2874,7 +2882,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         # say "Check again runs the audit now" only when that button is there and ready (not in its wait)
         ready = bool(btn) and "disabled" not in btn
         how = ("Check again runs the audit now. The nightly run does it too." if ready else
-               "The audit can be run from here again when the button's wait ends; the nightly run does it too."
+               "The audit can be run from here again when the button's wait ends. The nightly run does it too."
                if btn else "" if busy_ else "The nightly audit will redo it.")
         # A10: the sentence first, the button on its own row under it
         stale = (f"<section class=warn><p>This list is from before the last Apply "
@@ -2927,7 +2935,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         rs = _int(r.get("reencode_suspects", 0))
         out.append(f"<section class=fold id='s-{_e(fid)}'><details{' open' if opn else ''}><summary><h2>{_e(n)} "
                    f"<span class=mut>({total:,})</span></h2></summary><p>{plural(total, 'mis-scored file')}"
-                   + (f"; {plural(rs, 're-encode suspect')}" if rs else "") + "</p>")
+                   + (f"<br>{plural(rs, 're-encode suspect')}" if rs else "") + "</p>")
         cmds = []
         # G13: each cause's table is filled in after the loop, so every table in the card gets the tick-box column
         # when any has one (the columns line up); the bulk bar follows the last cause with tick boxes
@@ -3113,7 +3121,7 @@ def render_queue_normal(rows, libs, q=None, open_=False):
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td class=num>{_e(pct)}{bar}</td>"
                    f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td></tr>")
     return fold_section("q-normal", "Downloading normally",
-                        "<p class=mut>Nothing wrong found with these at the last check; nothing here is removed.</p>"
+                        "<p class=mut>Nothing wrong found with these at the last check. Nothing here is removed.</p>"
                         "<table><tr><th>download</th><th>library</th><th class=num>done</th><th class=num>size</th>"
                         "<th class=num>time left</th></tr>" + "".join(trs) + "</table>" + more_rows(len(rows), 200),
                         count=len(rows), open_=open_)
@@ -3296,7 +3304,7 @@ def queue_empty_card(at, loops=0):
     the grab loops the report still lists below the card (a title grabbed again and again), linked from it"""
     more = (f" <a href='#q-grab-loops'>{plural(loops, 'grab loop')} {'is' if loops == 1 else 'are'} listed below."
             "</a>" if loops else "")
-    return all_clear("Nothing is downloading.", f"Checked {when_text(at) if at else 'just now'}; problems show "
+    return all_clear("Nothing is downloading.", f"Checked {when_text(at) if at else 'just now'}. Problems show "
                      f"here.{more}", attrs=" id=q-empty")
 
 
@@ -3361,7 +3369,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     # shows that client's details until the next check
     read_client = bool((rep.get("qbit") or {}).get("configured")) or any(
         isinstance(r.get("qb"), dict) and r["qb"] for r in rep["rows"])
-    no_client = ("No download client is set up here now. The rows below are from a check that still read one; the "
+    no_client = ("No download client is set up here now. The rows below are from a check that still read one. The "
                  "next check only reads Radarr/Sonarr's queues, so stalled torrents, cross-seeds and SABnzbd's own "
                  "state won't show." if read_client else
                  "No download client is set up here. The queue and each download's state come from Radarr/Sonarr, "
@@ -3417,8 +3425,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                              "href='/settings?tab=integrations&amp;open=qbit#int-qbit'>Test qBittorrent</a>"))
     elif qb.get("connection_status") in ("firewalled", "disconnected"):
         notes.append(("warn", f"qBittorrent is {_e(qb['connection_status'])}: stall strikes are frozen until it "
-                              "connects; the next queue check unfreezes them by itself. Check the VPN and the forwarded "
-                              "port; <a href='/apps#clients'>Apps → Download clients</a> shows its connection."))
+                              "connects. The next queue check unfreezes them by itself. Check the VPN and the forwarded "
+                              "port. <a href='/apps#clients'>Apps → Download clients</a> shows its connection."))
     for x in rep.get("safety_stop") or []:
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -3443,8 +3451,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     elif not apply_on and acts:
         # one sentence per thing, and the command line after the rows (it is the last resort, not the first)
         # said once, in the About fold under the page's answer (the answer counts what would go)
-        about.append("<p class=mut>" + plural(len(acts), "download") + " would be removed if removals were on; "
-                     "until then, remove one with its own Remove… below.</p>")
+        about.append("<p class=mut>" + plural(len(acts), "download") + " would be removed if removals were on.<br>"
+                     "Until then, remove one with its own Remove… below.</p>")
         why = bulk_off if isinstance(bulk_off, str) and bulk_off != "off" else ""
         if why:
             # why there is no bulk button: the place named once, as a link, no config key as words
@@ -3503,8 +3511,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # what already says "never removed" / "no strikes": how only adds what to do
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
-            "Check the release in Radarr; remove it there if it is a fake" if cat == "early" else \
-            ("Until then queue cleaning never removes it; after a wait (24 hours by default, in the queue rules) it "
+            "Check the release in Radarr. Remove it there if it is a fake" if cat == "early" else \
+            ("Until then queue cleaning never removes it. After a wait (24 hours by default, in the queue rules) it "
              "is checked like any other download. Remove… on a row is yours to press: Radarr/Sonarr then won't import it "
              "by itself") if cat == "unpacking" else \
             ("Removing this kind is off in the queue rules (Settings → Rules → Queue cleaning rules)"
@@ -3561,7 +3569,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             ia = import_cmd(r.get("instance"), r.get("downloadId")) if import_cmd and cat == "needs_you" and \
                 not any(a.get("do") == "import" for a in r_acts) and not queue_import_withheld(r) else None
             ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title Radarr/Sonarr "
-                       f"matched; only when the match is the only problem. It shows the plan first, then add --apply.</p>"
+                       f"matched, only when the match is the only problem. It shows the plan first, then add --apply.</p>"
                        f"<pre>{_e(ia)}</pre></details>") if ia else ""
             nimp = queue_noimport_note(r, libs) if no_imp else ""
             if nimp:
@@ -3596,10 +3604,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # (an empty queue is said once, by the answer's card above)
         moving = len(rep.get("normal") or [])
         out.append(all_clear("The queue is clean.", "Nothing stuck, stalled or suspicious"
-                             + (f"; {plural(moving, 'download')} moving normally." if moving else ".")))
+                             + (f". {plural(moving, 'download')} moving normally." if moving else ".")))
     if rep.get("delayed"):
         intro = ("<p class=mut>Held back so a better release can turn up first. Grab now sends one to the download "
-                 "client at once (as Radarr/Sonarr's own Grab now on the queue); queue cleaning never touches these.</p>")
+                 "client at once (as Radarr/Sonarr's own Grab now on the queue).<br>Queue cleaning never touches these.</p>")
         trs = []
         for r in rep["delayed"][:200]:
             mark = queue_mark(r, marks)
@@ -3639,7 +3647,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # the sentence names Unblock… only where a row has it
         intro = (f"<p class=mut>From the last Blocklist report ({when_text((blocked or {}).get('at'))}): upper-rank releases "
                  "queue-clean removed only because the torrent stalled. "
-                 + ("Unblock… shows the entry and asks; it can search again too.</p>" if n_btn else
+                 + ("Unblock… shows the entry and asks. It can search again too.</p>" if n_btn else
                     "Unblock them in Radarr/Sonarr (Activity → Blocklist) if you want them tried again.</p>"))
         out.append(fold_section("q-blocklisted", "Good releases blocklisted for stalling", intro + fold_rows(
             ("queue", "bl"), QUEUE_COLS + "<tr><th>release</th><th>library</th><th>why</th><th>blocklisted</th>"

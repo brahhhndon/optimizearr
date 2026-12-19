@@ -237,10 +237,10 @@ def legacy_labels_html(v, flash=None):
     out.append(help_list(
         [Html("Files imported before you had ranks carry a label in place of a release group (LEGACY264, "
               "LEGACY265 …), so they score as the kind of file they are. Here is where each label sits on <b>"
-              + _e(lib) + "</b>'s ladder; move one by picking the rank it should beat."),
-         Html("Stage puts a score override on <a href='/changes'>Changes</a>; nothing changes in Radarr or Sonarr "
+              + _e(lib) + "</b>'s ladder. Move one by picking the rank it should beat."),
+         Html("Stage puts a score override on <a href='/changes'>Changes</a>. Nothing changes in Radarr or Sonarr "
               "until you plan and Apply there. Unstage or Discard takes it back.")],
-        more=[f"A release replaces a file only when it scores at least {fmt_n(v['gap'])} more; a file at "
+        more=[f"A release replaces a file only when it scores at least {fmt_n(v['gap'])} more. A file at "
               f"{fmt_n(v['cutoff'])} (the cutoff) is never replaced.",
               "Just above a rank: that rank's releases don't replace the file, the next rank up's do. Just below: "
               "that rank's releases replace it, the rank under it doesn't. The default: this version's own score."]
@@ -297,7 +297,7 @@ def legacy_labels_html(v, flash=None):
         out.append("<div class=lgpre><h3>Prefer legacy files over low ranks</h3><p class=mut>Keeps LEGACY264, "
                    f"LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each of those labels that "
                    f"scores less is staged just above {_e(at)}, so only a release ranked higher replaces the file. A "
-                   "label already higher stays as it is; low-bitrate files (LEGACY264LO) are still replaced as "
+                   "label already higher stays as it is. Low-bitrate files (LEGACY264LO) are still replaced as "
                    "today.</p>"
                    + (f"<p>It would stage:</p><ul>{lines}</ul>{btns}" if pre else
                       "<p class='mut emptyl'>Nothing to stage: each of those labels already ranks above "
@@ -1132,7 +1132,7 @@ def x264_loss_words(losses):
 # the Decision list: each optional rule in words and one line on what turning it on does
 DECISION_WORDS = {
     "require_x264_text": ("Require x264 in the name", "x264 ranks need x264, h264 or AVC in the name. Turn on once "
-                          "your file names carry the codec (Setup says whether they do); files without a codec in the "
+                          "your file names carry the codec (Setup says whether they do). Files without a codec in the "
                           "name lose their x264 rank (the plan counts them from the last audit)."),
     "hevc_webdl_untouched": ("Rank untouched H.265 WEB-DL", "Gives untouched streaming H.265 WEB-DLs a rank of their "
                              "own, between Tier 6 and Tier 5."),

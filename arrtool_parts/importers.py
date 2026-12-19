@@ -1520,7 +1520,7 @@ def import_decluttarr(res, obj, opts):
                          "to be unpacked gets no strikes for unpack_wait_hours", conf["keep_archives"])
         if job == "remove_failed_imports" and conf.get("message_patterns"):
             res.miss("jobs.remove_failed_imports.message_patterns", "Queue cleaning sorts Radarr/Sonarr's own messages "
-                     "itself (failed import, not an upgrade, malware, needs you); patterns are not copied")
+                     "itself (failed import, not an upgrade, malware, needs you). Patterns are not copied")
     for job in ("remove_done_seeding",):
         if job in jobs:
             used_j.add(job)
@@ -1539,7 +1539,7 @@ def import_decluttarr(res, obj, opts):
                     jd_used.add("min_days_between_searches")
                 res.put("sweep", "recheck_days", int(d), f"jobs.{job}.min_days_between_searches" if own
                         else "job_defaults.min_days_between_searches",
-                        "30 is the default; a shorter value searches the same titles more often")
+                        "30 is the default. A shorter value searches the same titles more often")
     if "detect_deletions" in jobs:
         used_j.add("detect_deletions")
         res.miss("jobs.detect_deletions", "the detect-deletions job (Settings → Schedule) does this: turn it on "
@@ -1565,8 +1565,8 @@ def import_decluttarr(res, obj, opts):
                                                           else {})
                             for b in [IMPORT_DL_CARD.get(str(n).lower())] if b})
             res.mapped.append({"from": k, "to": "(not imported)", "value": None,
-                               "note": "libraries and clients are set up on Settings → Libraries / Integrations; "
-                                       "their keys and addresses were dropped"
+                               "note": "libraries and clients are set up on Settings → Libraries / Integrations. "
+                                       "Their keys and addresses were dropped"
                                        + (f" (cards: {', '.join(cards)})" if cards else "")})
     _imp_left(res, obj, {"general", "job_defaults", "jobs", "instances", "download_clients"}, "")
 

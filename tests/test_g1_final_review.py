@@ -53,7 +53,7 @@ class NoPythonListOnAConfirm(unittest.TestCase):
                                                    "why": ["the video was encoded with x265 (a Remux is never "
                                                            "re-encoded)", "TAoE is an x265 encoder (x265 Tier 5)"]}],
                                          "ids": ["mislabeled-remux:radarr:1"]})
-        self.assertIn("Why: The video was encoded with x265 (a Remux is never re-encoded); TAoE is an x265 encoder "
+        self.assertIn("Why: The video was encoded with x265 (a Remux is never re-encoded). TAoE is an x265 encoder "
                       "(x265 Tier 5).", h)
         self.assertNotIn("[&#x27;", h)
         self.assertNotIn("['", h)

@@ -430,7 +430,7 @@ HARDLINK_WHY = {
     "mounts": "Radarr/Sonarr sees the downloads and the library as two mounts ({dropped} and {imported}): to Docker those are "
               "separate file systems, even on one disk. Map one parent folder (such as /data) for both, in Radarr/Sonarr and "
               "in the download client.",
-    "usenet": "Radarr/Sonarr imported this file from a Usenet download; the torrent is a second copy of the same release "
+    "usenet": "Radarr/Sonarr imported this file from a Usenet download. The torrent is a second copy of the same release "
               "(a cross-seed or a second grab).",
     "other_download": "Radarr/Sonarr imported it from another download ({dropped}), not this torrent's copy: a cross-seed "
                       "client's copy or a second grab.",

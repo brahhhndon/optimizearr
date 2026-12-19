@@ -114,7 +114,7 @@ class UseRecommendedWords(unittest.TestCase):
     """3: "Broken files: off", never "Broken files off a day"; three dots, not four"""
     def test_words(self):
         w = S.lanes_recommended_words({"language": 2, "hdr": 0, "badfile": 0})
-        self.assertEqual(w, "Wrong audio language: 2 a day; 4K HDR fix: off; Broken files: off")
+        self.assertEqual(w, ["Wrong audio language: 2 a day", "4K HDR fix: off", "Broken files: off"])
 
     def test_cell(self):
         h = S.sweep_lanes_cell({}, lanes={"rec": {"language": 2, "hdr": 0, "badfile": 5}})

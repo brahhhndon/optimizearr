@@ -35,11 +35,11 @@ KIND_PICK_IF = {
                "hand-pick).",
     "addon": "a library whose formats you keep yourself (Recyclarr, TRaSH, hand-made) or that prefers x264: only the "
              "language guards are added.",
-    "tiered": "a 1080p library where you want the x265-first ladder for smaller files; a plan shows every change "
+    "tiered": "a 1080p library where you want the x265-first ladder for smaller files. A plan shows every change "
               "before Apply.",
-    "uhd": "a 4K library: TRaSH's 2160p formats rank Dolby Vision and HDR above SDR; its own profiles and qualities "
+    "uhd": "a 4K library: TRaSH's 2160p formats rank Dolby Vision and HDR above SDR. Its own profiles and qualities "
            "stay.",
-    "anime": "an anime library: TRaSH's anime group tiers; dual audio and 10-bit allowed.",
+    "anime": "an anime library: TRaSH's anime group tiers. Dual audio and 10-bit allowed.",
 }
 # what to know before picking a pack, said on the confirm and the wizard's Review (docs/tiers.md, "Before you turn a
 # pack on")
@@ -50,13 +50,13 @@ KIND_CAVEATS = {
                "Turn off Recyclarr, Configarr or Notifiarr for this library, or the two undo each other."],
     "addon": ["Your own formats and scores stay. If Recyclarr resets the scores of formats it doesn't manage, add the "
               "guard formats to its config or turn that reset off for these profiles, or each sync undoes them."],
-    "uhd": ["Its own formats, profiles and qualities stay; the pack's formats are added and scored in the profiles "
+    "uhd": ["Its own formats, profiles and qualities stay. The pack's formats are added and scored in the profiles "
             "it scores (Upgrades Allowed is left as it is).",
-            "Dolby Vision without an HDR10 layer is refused (wrong colors on a player without DV); if every player "
+            "Dolby Vision without an HDR10 layer is refused (wrong colors on a player without DV). If every player "
             "plays DV, set that format's score to 0 in the config. HLG ranks like SDR.",
             "Turn off any other tool that syncs this library's formats (Recyclarr, Configarr, Notifiarr), or the two "
             "undo each other."],
-    "anime": ["Its own formats, profiles and qualities stay; the pack's formats are added and scored in the profiles "
+    "anime": ["Its own formats, profiles and qualities stay. The pack's formats are added and scored in the profiles "
               "it scores. The pack doesn't touch qualities: merge them as TRaSH's anime guide says.",
               "Only the foreign-dub (Russian, Ukrainian) and wrong-language guards stay: dual audio is allowed.",
               "Turn off any other tool that syncs this library's formats (Recyclarr, Configarr, Notifiarr), or the "
@@ -1176,7 +1176,7 @@ WIZARD_OFFER = ("<div class='pline wiz-offer'><p class=mut>New here, or changing
 
 # Setup once the first steps are done: the wizard is its tab above, so a line, not a button (J18)
 SETUP_WIZARD_LINE = ("<p class='mut wiz-offer'>New here, or changing the basics? The <a href='/wizard'>Setup wizard</a> "
-                     "tab walks through libraries, profiles and apps in seven steps; nothing is saved until its last "
+                     "tab walks through libraries, profiles and apps in seven steps. Nothing is saved until its last "
                      "step.</p>")
 
 
@@ -1380,7 +1380,7 @@ def _wiz_welcome(ctx):
     out = [help_list(
         ["It reads your Radarr and Sonarr and scores releases by encoder quality, x265 first.",
          "It changes Radarr and Sonarr only when you review a plan and press Apply on Changes: this wizard never does.",
-         "It never deletes media on its own; every delete is a button you press, on a confirm page."],
+         "It never deletes media on its own. Every delete is a button you press, on a confirm page."],
         lead="This wizard sets up the basics in seven short steps, then reads your libraries once to show what "
              "it would change.")]
     if not ctx.get("auth"):

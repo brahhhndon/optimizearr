@@ -625,7 +625,7 @@ def nav_group_spec(g, urls, badges):
     worst = max((b[1] for _, b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
     k = sum(b[0] for _, b in bs)
     # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
-    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + "; ".join(
+    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + ". ".join(
         badge_words(u, (badges or {}).get(u), b) for u, b in bs)}
 
 
@@ -2603,7 +2603,7 @@ FIX_AREA_CMD = {
 }
 
 LANG_TAG_FIX = ("Play it: the audio is most likely right and only its label is wrong. Fix the label without "
-                "re-encoding (Advanced, below: mkvpropedit … --set language=eng), then Rescan files; or Hide it.")
+                "re-encoding (Advanced, below: mkvpropedit … --set language=eng), then Rescan files. Or Hide it.")
 # no audio track in a language you want: the only fix is another copy (Search now). {what}: movie, show or title
 LANG_AUDIO_FIX = ("No track in {want}: Search on the row looks for a copy that has one. If the {what} was made in "
                   "this language, it is fine as it is: Hide it for good.")
@@ -2618,24 +2618,24 @@ LANG_SERVER_HOW = {
     "plex": "in Plex, set each user's preferred audio language to {who} (Settings → Account → Languages → "
             "Automatically select audio and subtitle tracks, then Preferred audio language).",
     "jellyfin": "in Jellyfin, set each user's audio language preference to {who} (the user's Settings → Playback → "
-                "Audio language preference; leave Play default audio track regardless of language off).",
+                "Audio language preference). Leave Play default audio track regardless of language off.",
     "emby": "in Emby, set each user's preferred audio language to {who} (the user's Settings → Playback → Preferred "
-            "audio language; leave Play default audio track regardless of language off).",
+            "audio language). Leave Play default audio track regardless of language off.",
 }
-LANG_SERVER_HOW_ANY = ("set {who} as the preferred audio language in your media server, for each user (Plex: Settings "
-                       "→ Account → Languages; Jellyfin or Emby: the user's Settings → Playback).")
+LANG_SERVER_HOW_ANY = ("set {who} as the preferred audio language in your media server, for each user. Plex: Settings "
+                       "→ Account → Languages. Jellyfin or Emby: the user's Settings → Playback.")
 # the row's own button (relabel-replace): a new copy instead, for files with a legacy label
 # the same for a "No track in English" row of legacy-labeled files: Search now can't replace them (their label scores
 # them high), so the low score comes first
 REPLABEL_REASON_WORDS = arrtool.REPLABEL_REASON_WORDS   # first-track / no-language / small, in words
 LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label scores this file so high that a search "
                             "won't replace it: Let the upgrade search replace… gives it a low score, so the upgrade "
-                            "search finds a copy with {want} (it downloads new files; the plan must be applied first). "
+                            "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
                             "If the {what} was made in this language, it is fine as it is: Hide it for good.")
 # Encodes far smaller, a LEGACY265 file (relabel-replace --reason small)
 SIZE_RELABEL_FIX = (" Its legacy import label scores it so high that nothing replaces it: Let the upgrade search "
                     "replace it… gives it a low score instead, so the upgrade search finds a better copy at its "
-                    "normal pace (nothing is deleted now; the plan must be applied first).")
+                    "normal pace. Nothing is deleted now. The plan must be applied first.")
 
 
 def replabel_shown(vals):
@@ -2706,7 +2706,7 @@ def realow_more_words(more):
     if k <= 0:
         return ""
     return (f" {k:,} more {'file' if k == 1 else 'files'} in this series will show after the next subtitle check "
-            f"(the check lists {arrtool.SUB_FILES_MAX} at a time; the button covers those).")
+            f"(the check lists {arrtool.SUB_FILES_MAX} at a time, and the button covers those).")
 
 
 def realow_no_button(why):
@@ -2718,10 +2718,10 @@ def realow_no_button(why):
 SUB_CHECK_LINE = ("Found by the subtitle check (sub-audit), with your subtitle languages (Settings → Rules → Subtitle "
                   "check).")
 DUB_RELABEL_FIX = (" Or Let the upgrade search replace the dub… gives this copy a low score, so the upgrade search "
-                   "finds a new one at its normal pace (it downloads new files; nothing is deleted now). Off until "
+                   "finds a new one at its normal pace. It downloads new files. Nothing is deleted now. Off until "
                    "you turn it on (Settings → Rules → Subtitle check).")
 SUB_RELABEL_FIX = (" If Bazarr finds nothing, Let the upgrade search try another copy… gives this copy a low score so "
-                   "the upgrade search replaces it; nothing in the scoring looks for subtitles, so the new copy may "
+                   "the upgrade search replaces it. Nothing in the scoring looks for subtitles, so the new copy may "
                    "have none either. Off until you turn it on (Settings → Rules → Subtitle check).")
 
 
@@ -2745,8 +2745,8 @@ LANG_FIRST_LEGACY_LEAD = ("Legacy-labeled files: their label scores them so high
                           "(these rows have Let the upgrade search replace…). ")
 LANG_FIRST_PLAIN_LEAD = ("Files that score normally: Open the title for its files and searches. ")
 LANG_RELABEL_FIX = (" To get a new copy instead, Let the upgrade search replace… gives these files a low score, so the "
-                    "upgrade search replaces them at its normal pace (it downloads new files; the plan must be applied "
-                    "first).")
+                    "upgrade search replaces them at its normal pace. It downloads new files. The plan must be applied "
+                    "first.")
 
 
 def lang_server_how(cfg, who):
@@ -3044,7 +3044,7 @@ def _timed_out_words(m):
     # the limit is the job's Time limit field on Settings → Schedule (service.jobs.<job>.timeout_min)
     if job == "sweep" or not schedule_job_known(job):
         return (f"{label} took longer than {n} minutes and was stopped. Its log shows how far it got. The time limit "
-                "is set in the config file, not on a Settings page; a large library may need a longer one.")
+                "is set in the config file, not on a Settings page. A large library may need a longer one.")
     return f"{label} took longer than {n} minutes and was stopped. Its log shows how far it got.{TIMED_OUT_LIMIT_WORDS}"
 
 
@@ -3063,9 +3063,9 @@ def _queue_clean_page_words(m):
     picked, done, skipped, failed = (_int(m.group(i)) for i in (1, 2, 3, 4))
     out = f"Removed {done} of the {picked} you picked"
     if skipped:
-        out += f"; {skipped} skipped"
+        out += f", {skipped} skipped"
     if failed:
-        out += f"; {failed} failed"
+        out += f", {failed} failed"
     return out
 
 
@@ -3073,7 +3073,7 @@ def _queue_clean_page_words(m):
 # CLI keeps its words: this is the page's reading of them
 SUMMARY_PREFIXES = (
     (re.compile(r"CRASHED\b.*", re.S), "It stopped on an error inside Optimizearr itself: a bug, not a setting. Its "
-                                        "log has the error; the support bundle (Tasks and logs → About and support) is what to attach "
+                                        "log has the error. The support bundle (Tasks and logs → About and support) is what to attach "
                                         "to an issue."),
     (re.compile(r"TIMED OUT:\s*([A-Za-z0-9_-]+) ran past its (\d+(?:\.\d+)?)-minute limit and was stopped\.?"),
      _timed_out_words),
@@ -3167,7 +3167,27 @@ def summary_text(text):
     # the glossary's words, not arrtool's (config check, edits in the arrs, skipped)
     for rx, words in SUMMARY_WORDS:
         t = rx.sub(words, t)
-    return plural_fix(t)
+    # review 5: arrtool's "a; b" facts read as sentences here ("90 entries on 3 libraries. 2 good-tier stalls"), never
+    # inside brackets
+    return plural_fix(_semi_sentences(t))
+
+
+def _semi_sentences(t):
+    """'; ' outside brackets -> '. ' with the next word's first letter a capital (display words only)"""
+    out, depth, i = [], 0, 0
+    while i < len(t):
+        c = t[i]
+        depth += c == "("
+        depth -= c == ")" and depth > 0
+        if not depth and t.startswith("; ", i):
+            nxt = t[i + 2:i + 3]
+            out.append(". " + (nxt.upper() if re.match(r"[a-z]", nxt) and re.match(r"[a-z]{2,}\b|[a-z] ", t[i + 2:])
+                               else nxt))
+            i += 3
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def _fleet_health_words(m):
@@ -3192,7 +3212,7 @@ SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"\bNo drift\b"), "No edits in Radarr and Sonarr"),
                  (re.compile(r"\bno drift\b"), "no edits in Radarr and Sonarr"),
                  (re.compile(r"(\d+) change(?:s|\(s\))? planned; invariants ok on the planned state\.?"),
-                  r"\1 changes planned; the result was checked against the rank rules."),
+                  r"\1 changes planned. The result was checked against the rank rules."),
                  # arrtool writes "48 difference(s) from desired state" (the "(s)" too)
                  (re.compile(r"\b(\d+) difference(?:s|\(s\))? from desired(?: state)?"), _drift_count_words),
                  # "usenet-audit needs a sab block: {"url": …}": what it waits for, with no config example
@@ -3212,7 +3232,7 @@ SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Stale (\d+)\b"), r"\1 stale"),
                  (re.compile(r"^Clean\Z"), "Nothing wrong found"),
                  (re.compile(r"^Off \(qbit_writes\.space_pause\.enabled\); nothing held"),
-                  "Off (turn it on in Settings → Rules); nothing paused"),
+                  "Off (turn it on in Settings → Rules). Nothing paused."),
                  (re.compile(r"^Needs storage\.path_map \([^)]*\); nothing scanned"),
                   "Nothing scanned: tell it where Radarr and Sonarr's folders are in this container (Settings → General "
                   "→ Folders)"),
@@ -3516,7 +3536,7 @@ ERROR_WORDS = {
                  "app), then check again."),
     "refusedreq": ("refused the request", ". Its own words are in the exact error."),
     "notjson": ("sent an answer that isn't what it normally sends",
-                ": a login page or a proxy answered, or the answer was cut short. Check again; if it repeats, point "
+                ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
                 "the address at the app itself."),
     "host": ("refused this address as a host name",
              ": add it to the app's allowed hosts (its Settings → General), or use its IP."),
@@ -3723,8 +3743,8 @@ def error_words(text, app=None, lib=None):
     if kind in ERROR_WORDS:
         head, tail = ERROR_WORDS[kind]
         head = f"{who or 'It'} {head}"
-        fix = {"key": f"<a href='{_e(keys)}'>Check the key on Settings → Keys</a> (paste it again there; it is tested "
-                      "at once).",
+        fix = {"key": f"<a href='{_e(keys)}'>Check the key on Settings → Keys</a> (paste it again there. It is tested "
+                      "at once.)",
                "login": f"<a href='{_e(where)}'>Check the user and password variables on its card</a>, then "
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
@@ -3763,7 +3783,7 @@ def error_words(text, app=None, lib=None):
             head, tail = f"{path or 'A file or folder it needs'} doesn't exist", "."
     elif kind == "bug":
         head, tail = "It stopped on an error inside Optimizearr itself", ": a bug, not a setting."
-        fix = (f"Its log has the error; the <a href='{SUPPORT_HREF}'>support bundle</a> (Tasks and logs → About and support) is what to "
+        fix = (f"Its log has the error. The <a href='{SUPPORT_HREF}'>support bundle</a> (Tasks and logs → About and support) is what to "
                "attach to an issue.")
     elif kind == "unknown":
         head, tail = "Something went wrong", ". The exact error is below."
@@ -4026,16 +4046,16 @@ MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_na
 # To fix → Encodes the arr holds as Remux (mismatches.json "remux", from the audit; repair-quality on the command line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
-    (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it; if it doesn't play, "
+    (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it. If it doesn't play, "
                                  "Replace file… deletes it and searches for a new copy (asks first)."),
-    (re.compile(r"^no audio track"), "No sound: Radarr/Sonarr found no audio track. Play it; if it is silent, Replace "
+    (re.compile(r"^no audio track"), "No sound: Radarr/Sonarr found no audio track. Play it. If it is silent, Replace "
                                      "file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^runs \d+ min, expected"), "Shorter than its series and its season: play it to the end. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
                                             "first). If it really is that short, Hide for good."),
     (re.compile(r"Mbit/s overall"), "Small for its resolution, which may be fine (a compact x265 encode is): play "
                                     "a minute of it. If it is blocky or blurry, Replace file… deletes it and searches "
-                                    "for a new copy (asks first); if it looks fine, Hide it."),
+                                    "for a new copy (asks first). If it looks fine, Hide it."),
     (re.compile(r"^label(?:l)?ed \d+p but"), "Smaller video than its label: Radarr/Sonarr counts it as a higher resolution than "
                                         "it is. Replace file… gets a real copy (asks first), or Hide it if it's fine "
                                         "to keep."),
@@ -4185,17 +4205,17 @@ def import_problem_fix(probs):
 REMUX_MEANS = ("Radarr/Sonarr reads the title tag inside the MKV when it imports, and an encode made from a Remux often "
                "keeps the source's title. The file then counts as a Remux: it scores as one, and the upgrade search "
                "treats it as one, although the grab and the file name say BluRay or WEB. The Remux tag is "
-               "Radarr/Sonarr's label for the file, not what the file is; a file renamed since may carry the word in its name "
+               "Radarr/Sonarr's label for the file, not what the file is. A file renamed since may carry the word in its name "
                "too.")
 REMUX_FIX = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score as "
-             "a Remux. Fix the label… sets each file's quality to what it is and renames it; it lists the files and "
+             "a Remux. Fix the label… sets each file's quality to what it is and renames it. It lists the files and "
              "asks first.")
 REMUX_FIX_NO = ("These files are labeled Remux by mistake. Safe to leave as they are: they play fine and only score "
                 "as a Remux. No Fix the label… here: ")
 # the Command line fold under an area's advice: what the command does, its flags and config keys (never in the advice)
 FIX_CMD_FOLD = {
     "mislabeled-remux": "It lists each file first and changes nothing. With --apply it sets each file's quality alone "
-                        "(BluRay or WEB at its resolution) and renames those files; repair-quality --undo JOURNAL puts "
+                        "(BluRay or WEB at its resolution) and renames those files. repair-quality --undo JOURNAL puts "
                         "them back. On a Read only library (or a rename-only one without Quality label fix ticked on "
                         "Settings → Libraries → Read only libraries) it only reports.",
 }
@@ -4221,7 +4241,7 @@ MISMATCH_CAUSE_FIX = {
                         "Naming fix for the rest.",
     "no_release_name": "Sonarr scores these from the file name: Rename… on the row puts the group and codec in it.",
     "no_tier_match": "These names already carry the codec and the group, so renaming won't help. If you applied "
-                     "changes since the audit, run it again first (Check again on Mis-scored files); a file still "
+                     "changes since the audit, run it again first (Check again on Mis-scored files). A file still "
                      "listed after that needs its group placed in a rank (Ranks, then Changes).",
 }
 # the same causes when the row has no Rename… (the names already carry the group and codec, or the library can't be
@@ -4285,7 +4305,7 @@ RO_EXCEPTIONS_PLACE = "Settings → Libraries → Read only libraries"
 MISMATCH_NO_RANK_MIXED_FIX = (
     "Some of these names lack the codec: Rename… on their row in Mis-scored files adds it. The rest already carry the codec and the group, "
     "so renaming won't help them. If you applied changes since the audit, run it again first (Check again on "
-    "Mis-scored files); a file still listed after that needs its group placed in a rank (Ranks, then Changes).")
+    "Mis-scored files). A file still listed after that needs its group placed in a rank (Ranks, then Changes).")
 
 
 def no_rank_split(rows):

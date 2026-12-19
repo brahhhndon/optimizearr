@@ -3,7 +3,7 @@ SETTINGS_TAB_INTRO = "Settings tab"     # no PAGE_INTRO entry: a Settings tab ha
 
 
 SETTINGS_TAB_LEAD = {
-    "keys": "The keys Optimizearr uses to read your apps. Save and test stores the key here and tries it once; if "
+    "keys": "The keys Optimizearr uses to read your apps. Save and test stores the key here and tries it once. If "
             "a new key fails, the one that worked before stays. Nothing in your apps changes.",
     "login": "Who can open this page. Changes only this page's own login.",
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
@@ -276,9 +276,10 @@ def tiers_notes(d, vs):
         out.append(f"A name such as “{tiered}” is the format's name in Radarr/Sonarr, so its number doesn't always "
                    "follow #.")
     if vs:
-        each = "; ".join(f"{v} for titles on {', '.join(ladder_variant_names(v, profs)[:2]) or 'its ' + v + ' copy'}"
-                         for v in vs)
-        out.append(f"The other column{'s' if len(vs) > 1 else ''}: {each}. Bold marks a score that differs from Standard.")
+        # one column a line
+        out.extend(f"The {v} column: {v} for titles on "
+                   f"{', '.join(ladder_variant_names(v, profs)[:2]) or 'its ' + v + ' copy'}." for v in vs)
+        out.append("Bold marks a score that differs from Standard.")
     where = collections.defaultdict(set)
     shown = {}
     for k, r in enumerate(rows, 1):
@@ -640,7 +641,7 @@ def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None):
                    f"{'it scores' if k == 1 else 'they score'} from the file name only: " + (
                        "replace a file from its title page, or leave it (it still plays fine)" if rg >= rn else
                        "Rename… on the row fixes those whose name lacks the codec or group" if not rg else
-                       "Rename… on the row fixes those whose name lacks the codec or group; replace the rest from "
+                       "Rename… on the row fixes those whose name lacks the codec or group. Replace the rest from "
                        "their title page, or leave them (they still play fine)"))
     k = _int(causes.get("no_tier_match"))
     gc, nr = no_rank if no_rank else (0, 0)
@@ -648,7 +649,7 @@ def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None):
         # some of these names lack the codec (the cause only says the group is there): renaming fixes those
         # (an audit from before the last Apply: the banner above the lead says Check again, once on the page)
         out.append(f"{plural(k, 'file')} matched no rank: " + (f"{gc:,} of them already carry the codec and the "
-                   "group; the rest lack the codec in the name (Rename… adds it)" if gc else
+                   "group. The rest lack the codec in the name (Rename… adds it)" if gc else
                    "their names lack the codec (Rename… adds it)"))
     elif k:
         out.append(f"{plural(k, 'file')} already {'carries' if k == 1 else 'carry'} the codec and the group but "
@@ -831,7 +832,7 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
         if not n_tab:
             return f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days {_e(where)}.</p>"
         return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days "
-                f"{_e(where)}. Radarr/Sonarr grab each one on their own once it is out; until then there is nothing to "
+                f"{_e(where)}. Radarr/Sonarr grab each one on their own once it is out. Until then there is nothing to "
                 "search.</p>")
     if tab == "gaps":
         return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b> {_e(where)}. This page "

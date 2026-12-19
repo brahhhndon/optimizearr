@@ -2300,8 +2300,8 @@ def settings_ours_words(ours):
 # a request the arr counts as not out yet (requests-audit's blocker): folded into one line per library
 REQUEST_UNRELEASED_RX = re.compile(r"not released yet|not yet released|not available yet", re.I)
 # a request waiting for approval in Seerr: what to do about it (A29)
-REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr; "
-                        "nothing here changes it.")
+REQUEST_APPROVAL_FIX = ("Approve it or decline it in Seerr (Requests). Once it is approved, Seerr sends it to Radarr/Sonarr. "
+                        "Nothing here changes it.")
 
 
 def request_blocker_words(text, lib=None):
@@ -2463,7 +2463,7 @@ def hdr_fix(problems, blocked=None):
                 "video really is, and asks first. Or, for a real 4K copy, use Interactive "
                 "Search and grab one anyway. Radarr/Sonarr may mark them as no upgrade.")
     if "no HDR10 fallback" in p:
-        return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere; DV-only does not."
+        return "Search for a release with an HDR10 base layer (DV+HDR10). It plays everywhere. DV-only does not."
     if "generated" in p:
         return "Look for a studio HDR release to replace it."
     return "Look for an HDR release of this title."
