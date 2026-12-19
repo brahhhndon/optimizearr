@@ -18,12 +18,6 @@ import service as S  # noqa: E402
 
 # (demo, metric, where): why it is open. Delete an entry when its fix lands (the test says which)
 KNOWN_OPEN = {
-    # review 5, A1 (review5-fix-2): the health row's Set priority to 50 (lowest)… beside a suggestion of 30 / 40
-    ("normal", "Priority for indexer Orbit NZB", "Indexers: its health row's button"): "review 5 A1",
-    ("big", "Priority for indexer Orbit NZB", "Indexers: its health row's button"): "review 5 A1",
-    # review 5, A5 (review5-fix-2, "check"): Profiles counts settings (2), Changes' table profiles touched (2) plus
-    # a delay profile (1) for sonarr: say one unit, or this becomes a documented exception
-    ("normal", "Profile settings that change, sonarr", "Changes: table, Profiles + Other"): "review 5 A5",
     # new (numbers table, 2026-12-18): the Grab results table shows 8 suggested priorities (→), Set the suggested
     # priorities (7)… sets 7: it leaves out an indexer that is off in Prowlarr or lost its definition
     # (scorecard_batch_list), while the help under the button says it sets every suggested number
@@ -68,6 +62,7 @@ class TestNumbersAgree(unittest.TestCase):
             ("big", "Downloads that need you", "Queue: headline"),
             ("big", "Downloads that need you", "Queue: Needs you group"),
             ("big", "Libraries whose profile settings change", "Changes: table rows with Profiles or Other"),
+            ("normal", "Profile settings that change, sonarr", "Changes: table, Profiles + Other"),
         })
 
 

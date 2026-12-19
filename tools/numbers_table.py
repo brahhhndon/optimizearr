@@ -114,13 +114,16 @@ def lib_cell(html, lib, label):
 
 
 def indexer_priorities(html):
-    """{indexer: {"row": the priority its health row's button sets, "suggested": the scorecard's suggestion}}"""
+    """{indexer: {"row": the priority its health row's button sets or names, "suggested": the scorecard's
+    suggestion}}"""
     out = {}
     for row in re.findall(r"<tr role=row id=r-ix-\d+>(.*?)</tr>", html, re.S):
         name = re.search(r"data-label='Indexer'><div class=v>([^<]+)<", row)
         btn = re.search(r"value='indexer-priority'>.*?<button[^>]*>Set priority to (\d+)", row, re.S)
-        if name and btn:
-            out.setdefault(name.group(1), {})["row"] = int(btn.group(1))
+        # review 5 (A1): a row whose indexer the suggestions set names that number instead of a button
+        named = re.search(r"<div class='mut ixsug'>Suggested priority: (\d+)\.", row)
+        if name and (btn or named):
+            out.setdefault(name.group(1), {})["row"] = int((btn or named).group(1))
     for row in re.findall(r"<tr role=row>(.*?)</tr>", html, re.S):
         name = re.search(r"data-label='Indexer'><div class=v>([^<]+)<", row)
         sug = re.search(r"<b class=sugp>→ (\d+)</b>", row)
@@ -314,7 +317,12 @@ def metrics(pages):
             R("Changes: table, Profiles + Other", "/changes",
               lambda h, lib=lib: _sum(lib_cell(h, lib, "Profiles"), lib_cell(h, lib, "Other"))
               if lib in changes_libs(h) else None),
-        ], {}))
+        ], {
+            # review 5 (A5): Changes counts a profile whose only change is a format score; Profiles lists settings
+            "Changes: table, Profiles + Other": (
+                "Changes also counts profiles whose only change is a format score: Profiles says so for this library",
+                lambda v, lib=lib: f"On Changes, {lib} shows" in (g("/profiles") or "")),
+        }))
     # per indexer: what its health row's button sets against what the scorecard suggests
     for name, v in sorted(indexer_priorities(g("/indexers") or "").items()):
         if "row" in v and "suggested" in v:
