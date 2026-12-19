@@ -130,7 +130,8 @@ class AfterApply(unittest.TestCase):
     def test_applied_with_verify_failed_says_so(self):
         h = S.render_changes(self.cs(verify_rc=1), CHOICES)
         self.assertNotIn("Plan is out of date", h)
-        self.assertIn("the config check failed", h)
+        self.assertIn("The config check", h)
+        self.assertIn("failed", h)
         self.assertIn("<section id=apply class='step st-open'>", h)
 
     def test_a_failed_apply_another_plan_or_new_staging_is_not_applied(self):

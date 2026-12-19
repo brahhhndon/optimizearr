@@ -262,7 +262,7 @@ class ScheduleConfirms(unittest.TestCase):
     def test_turned_off_in_the_config_says_so(self):
         self.assertFalse(S.sweep_repairs_on({"sweep": {"repair_imports": False}}))
         self.assertTrue(S.sweep_repairs_on({}))
-        self.assertIn("take it out", S.sweep_repairs_fold(False))
+        self.assertIn("Take it out", S.sweep_repairs_fold(False))
 
 
 # ---------------------------------------------------------------- 4.F11 / 4.F18 Leaving Soon
@@ -375,7 +375,7 @@ class Queue(Auth):
     def test_empty_queue_is_one_card_without_filters(self):
         h = self.render([])
         self.assertIn("Nothing is downloading.", h)
-        self.assertIn("problems show here", h)
+        self.assertIn("Problems show here.", h)
         self.assertNotIn("The queue is clean", h)
         self.assertNotIn("The queue is empty", h)
         self.assertNotIn("<select", h)

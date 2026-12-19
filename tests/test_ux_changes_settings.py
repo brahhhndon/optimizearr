@@ -198,7 +198,7 @@ class LadderAndTrash(unittest.TestCase):
         self.assertNotIn("2026-12-09T03:00:00", html)
         self.assertNotIn(">LQ ", html)
         self.assertIn("Open What if →", html)                                    # a kind with no Stage still has a step
-        self.assertIn("nothing to do", html)
+        self.assertIn("Nothing to do.", html)
         self.assertIn("<section class='fold' id='t-conflict'><details open>", html)   # the first opens
         self.assertIn("<section class='fold' id='t-new_lq'><details>", html)          # the rest fold, counted
 

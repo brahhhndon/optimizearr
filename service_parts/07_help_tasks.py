@@ -846,7 +846,10 @@ def job_result_html(summary):
     """a job's Result cell: its one-line report, or when that is a long run-on list ("binhex-radarr: 48 differences
     from desired state; binhex-radarr-disney: 49 …"), one short line (the first part and how many more) with every
     part on its own line in a fold"""
-    t = summary_text(summary)
+    # review 5: the list is split on arrtool's "; " before it reads as sentences (a long list folds as "· N more")
+    t = summary_text(summary, semis=False)
+    if len(t) <= JOB_RESULT_SHORT or not re.search(r";\s", t):
+        t = _semi_sentences(t)
     if len(t) <= JOB_RESULT_SHORT:
         # the Apps check's "their rows on Apps say why": a link to those rows
         h = _APPS_ROWS_RX.sub(lambda m: f"<a href='/apps#unreachable'>{m.group(0)}</a>", _e(t), count=1)

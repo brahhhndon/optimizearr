@@ -3160,11 +3160,11 @@ VERIFY_STALE_FN = lambda: False   # noqa: E731  the running Service's verify_sta
 VERIFY_CHANGED_WORDS = "Config check passed, but the settings changed since: check again before the upgrade search runs."
 
 
-def summary_text(text):
+def summary_text(text, semis=True):
     """a job's one-line report for the page: arrtool's shouting prefix ('GROUPS REPORT: ', 'FLEET: ', 'OK LEAVING
     SOON: ') dropped, the ones that say what happened (SAFETY STOP, TIMED OUT, CRASHED, STOP, BLOCKED) in words, a
     status in it ('VERIFY PASSED') in sentence case, and proper plurals. Display only: the CLI and the saved summary
-    keep arrtool's words"""
+    keep arrtool's words. semis=False keeps arrtool's "; " (job_result_html splits a long list on it first)"""
     t = str(text or "").strip()
     # a release-group report from before tags were left out ("8 new group(s): PixelForge, x265, HEVC, ..."): the
     # names To fix lists, counted again, so Tasks and To fix agree until the next run
@@ -3226,7 +3226,7 @@ def summary_text(text):
         t = rx.sub(words, t)
     # review 5: arrtool's "a; b" facts read as sentences here ("90 entries on 3 libraries. 2 good-tier stalls"), never
     # inside brackets
-    return plural_fix(_semi_sentences(t))
+    return plural_fix(_semi_sentences(t) if semis else t)
 
 
 def _semi_sentences(t):
@@ -3801,8 +3801,8 @@ def error_words(text, app=None, lib=None):
     if kind in ERROR_WORDS:
         head, tail = ERROR_WORDS[kind]
         head = f"{who or 'It'} {head}"
-        fix = {"key": f"<a href='{_e(keys)}'>Check the key on Settings → Keys</a> (paste it again there. It is tested "
-                      "at once.)",
+        fix = {"key": f"<a href='{_e(keys)}'>Check the key on Settings → Keys</a>. Paste it again there: it is "
+                      "tested at once.",
                "login": f"<a href='{_e(where)}'>Check the user and password variables on its card</a>, then "
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause

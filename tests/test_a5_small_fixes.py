@@ -84,7 +84,7 @@ class Tables(unittest.TestCase):
 class OneLibraryNote(unittest.TestCase):
     def test_what_if_and_ranks_say_how_to_change_one_library(self):
         self.assertIn("To change one library only, override the rank's score on", S.ONE_LIBRARY_RANK_NOTE)
-        self.assertIn("it moves every group in that rank", S.ONE_LIBRARY_RANK_NOTE)
+        self.assertIn("It moves every group in that rank.", S.ONE_LIBRARY_RANK_NOTE)
         h = S.whatif_form(["t1"], "", "", "")
         self.assertIn("To change one library only", h)
 
