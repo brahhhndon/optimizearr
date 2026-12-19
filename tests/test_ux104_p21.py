@@ -235,7 +235,7 @@ class Copies(unittest.TestCase):
 
     def test_copies_folder_of_a_series_named_season_folders(self):
         h = S._storage_copies({"files": {"files": self.files(), "at": "x"}, "libs": LIBS, "arrs": {}}, {})
-        self.assertIn("/tv/sonarr/Lantern Bay (2014)</span>", h)
+        self.assertIn("/<wbr>tv/<wbr>sonarr/<wbr>Lantern Bay (2014)</span>", h)
         self.assertNotIn("Lantern Bay Season 1</span>", h)
 
     def test_sonarr_link_promised_only_when_there(self):

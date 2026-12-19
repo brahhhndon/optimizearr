@@ -22,8 +22,10 @@ ARR_RX = re.compile(r"\b(the|this|each|every|any|your|its|an|no) arrs?\b|\barr's
 # write words: the page says change(d), set, save or record. Kept, each with its reason:
 #  - "another tool is probably writing this library": arrtool's drift line, quoted as the tool prints it
 #  - "backup written to": the apply log's own line, shown on Changes as arrtool prints it
+#  - "write-ahead log": SQLite's own name for its journal mode, on About's State database line (with
+#    OPTIMIZEARR_STATE_DB=1)
 WRITE_RX = re.compile(r"\b(writes?|written|wrote|writing)\b", re.I)
-WRITE_KEPT = ("another tool is probably writing", "backup written to")
+WRITE_KEPT = ("another tool is probably writing", "backup written to", "(write-ahead log)")
 
 DEMO = None
 RENDERED = {}

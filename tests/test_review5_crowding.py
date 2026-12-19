@@ -44,6 +44,16 @@ class BreakHelpers(unittest.TestCase):
         self.assertIn("System.<wbr>Data.<wbr>SQLite.", h)
         self.assertIn(",<wbr>", h)
 
+    def test_a_sentence_stop_is_not_part_of_a_name(self):
+        # a flag before a full stop is no release name: "--confirm-deletes." kept whole, no "-deletes." group
+        h = S.wb_text("this plan deletes formats: the page never passes --confirm-deletes. Read the block")
+        self.assertIn("never passes --confirm-deletes. Read", h)
+        self.assertNotIn("nwg", h)
+        self.assertNotIn("<wbr>", S.wb_text("The video was encoded with x265 (a Remux is never re-encoded)."))
+        h = S.wb_text("File: The.Film.2009.1080p.BluRay.x264-NTb.mkv.")
+        self.assertTrue(h.endswith("<span class=nwg>-NTb.mkv</span>."), h)      # the stop stays after the name
+        self.assertEqual(text_of(h), "File: The.Film.2009.1080p.BluRay.x264-NTb.mkv.")
+
     def test_escaping_and_links(self):
         self.assertEqual(S.wb_text("<b>a_b_c_d_e_f.g</b>"), S.wb_text("<b>a_b_c_d_e_f.g</b>").replace("<b>", ""))
         self.assertNotIn("<b>", S.wb_text("<b>a_b_c_d_e_f.g</b>"))

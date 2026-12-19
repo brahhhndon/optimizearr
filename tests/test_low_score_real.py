@@ -407,7 +407,7 @@ class Renames(TC.Act):
         h = str(S.act_confirm_text({"do": "rename", "instance": "rad", "item": "12", "title": "Made Up"},
                                    res["preview"]))
         self.assertIn("keeps its name", h)
-        self.assertIn("Dub.mkv", h)
+        self.assertIn("<li>Dub.<wbr>mkv</li>", h)
 
     def test_the_other_renames_go_through_one_helper(self):
         recs = {"/moviefile?movieId=12": [{"id": 7, "releaseGroup": "GRP"}, {"id": 8, "releaseGroup": LABEL}]}

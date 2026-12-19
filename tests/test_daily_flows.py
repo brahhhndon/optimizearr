@@ -160,7 +160,7 @@ class ServiceFlows(C.ServiceBase):
             ok, words, _ = svc.wizard_key_test("radarr", "bad-key-1234567", draft)
         self.assertFalse(ok)
         self.assertIn("the typed key wasn't kept", words)
-        self.assertIn("the one saved before is unchanged", words)
+        self.assertIn("The one saved before is unchanged.", words)
         self.assertEqual(svc._store()["keys"][env]["value"], "good-key-123456")
         with mock.patch.object(type(svc), "test_key", lambda self, e, draft=None: (True, ["OK radarr API key: ok"])):
             ok, _, _ = svc.wizard_key_test("radarr", "new-key-12345678", draft)

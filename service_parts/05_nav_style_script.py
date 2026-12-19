@@ -432,12 +432,17 @@ def wb_text(s):
     out, last = [], 0
     for m in _NAMEY_RX.finditer(s):
         tok = m.group(0)
-        if not _NAMEY_PART_RX.search(tok) or "://" in tok:
+        # the sentence's own stop or comma after a name is not part of it: "… passes --confirm-deletes." is a flag
+        # and a full stop, never a name with a "-deletes." group ("re-encoded)." gets no break after its stop)
+        end = len(tok.rstrip(".,;:!?)]'\""))
+        tail, tok = tok[end:], tok[:end]
+        if len(tok) < 12 or not _NAMEY_PART_RX.search(tok) or "://" in tok:
             continue
         out.append(_e(s[last:m.start()]))
         # a JSON or list run ("a","b") also breaks after its commas and colons
         out.append(re.sub(r"([,:])(?=\S)", r"\1<wbr>", wrap_path(tok)) if re.search(r"[,:]\S", tok) else
                    wrap_path(tok))
+        out.append(_e(tail))
         last = m.end()
     out.append(_e(s[last:]))
     return "".join(out)

@@ -364,7 +364,7 @@ class LockedForms(unittest.TestCase):
         self.assertIn("pill p-ok'>Defaults, removals on<", h)
         self.assertNotIn("removals off", h)
         self.assertNotIn("stay off", h)
-        self.assertIn("the Queue cleaning job removes by these defaults now (Settings → Schedule).", h)
+        self.assertIn("The Queue cleaning job removes by these defaults now (Settings → Schedule).", h)
 
     def test_the_banner_names_add_forms_and_library_types(self):
         self.assertEqual(S.locked_form_name({"section": "notify_add"}), "Add a target")
