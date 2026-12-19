@@ -2868,13 +2868,24 @@ def wiz_map_fate(f):
         t = "Deleted."
     if fate == "ladder" and not wiz_map_no_change(f):
         # review 3 (B6): already the ladder's format, but a profile's score for it changes ("600 → 800" beside it)
-        t = "Already the ladder's. Its score changes to the ladder's."
+        # review 7 (5): labeled Kept (Changes counts the format as kept), so the line says why a score still moves
+        t = "Kept: the format is already the ladder's. Only its score in the profiles changes."
     return word, t.format(to=str((f or {}).get("to") or "the ladder's format"), why=why)
 
 
-def wiz_map_scores(scores):
+def same_score_words(val, n, total=None):
+    """one score every listed profile shares, as one line, the same on the formats map and Changes (review 7, 5):
+    "600 in all 3 profiles", "-500 in 2 of 4 profiles" (total: the profiles the library scores, when known), "1 in
+    both profiles" (review 6, F1-9: two are "both", never "all 2")"""
+    if isinstance(total, int) and total > n:
+        return f"{val} in {n} of {total} profiles"
+    return f"{val} in both profiles" if n == 2 else f"{val} in all {n} profiles"
+
+
+def wiz_map_scores(scores, total=None):
     """a format's scores as lines: "HD-1080p: 100 → 0", "not scored" when it has none. Review 2 (18): when every
-    profile has the same score (and the same change), one line says it once ("-10,000 in all 3 profiles")"""
+    profile has the same score (and the same change), one line says it once ("-10,000 in all 3 profiles"). total: the
+    profiles the library scores (the map's "profiles"), so a score in some of them says "2 of 4" """
     out, same = [], []
     for x in scores or ():
         if not (isinstance(x, list) and len(x) == 3 and isinstance(x[1], int)):
@@ -2884,8 +2895,7 @@ def wiz_map_scores(scores):
         out.append(f"{x[0]}: {val}")
         same.append(val)
     if len(same) > 1 and len(set(same)) == 1:
-        # review 6 (F1-9): two are "both", never "all 2"
-        return [f"{same[0]} in both profiles" if len(same) == 2 else f"{same[0]} in all {len(same)} profiles"]
+        return [same_score_words(same[0], len(same), total)]
     return out or ["not scored"]
 
 
@@ -2979,6 +2989,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
             continue                                    # said once, in the notice at the top
         shown += 1
         fmts = [f for f in m.get("formats") or [] if isinstance(f, dict) and f.get("name")]
+        map_total = len(m["profiles"]) if isinstance(m.get("profiles"), list) else None
         file_only = [str(x) for x in m.get("file_only") or []]
         added = [str(x) for x in m.get("added") or [] if str(x) not in file_only]
         sec = [head]
@@ -3011,7 +3022,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                         ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
                     else:
                         ch = ""
-                    sc = "<br>".join(_e(x) for x in wiz_map_scores(f.get("scores")))
+                    sc = "<br>".join(_e(x) for x in wiz_map_scores(f.get("scores"), map_total))
                     if wiz_map_no_change(f) and not ch:
                         # review 2 (18): a row the plan doesn't touch is one line: its name and its score
                         same_rows.append(f"<tr><td>{_e(name)}</td><td>{sc}</td></tr>")

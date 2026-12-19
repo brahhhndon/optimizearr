@@ -232,7 +232,7 @@ class StorageFoldNoRowHere(unittest.TestCase):
         self.assertIn("<summary>Why no row here has a Stage: Efficient button</summary>", h)
         self.assertIn("<b>radarr</b>", h)                        # each library's reason and link stay
         one = S.efficient_missing_html(["radarr"], self.LIBS, {}, none_here=True)
-        self.assertIn("<b>Why no row here has a Stage: Efficient button</b>", one)
+        self.assertIn("<b>No row here has a Stage: Efficient button.</b>", one)
 
     def test_some_rows_have_it_keeps_the_names(self):
         h = S.efficient_missing_html(["radarr", "sonarr-4k"], self.LIBS, {})

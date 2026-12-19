@@ -3567,6 +3567,10 @@ ERR_SHORT = 100              # an exact error up to this long is one small gray 
 ERR_DETAIL_MAX = 2000        # the exact error is kept whole up to this (a long arr answer, a traceback's tail)
 SUPPORT_HREF = "/system/about#support"
 
+# a tail that starts with "Or", said on its own line where the row's title already holds the head (To fix's library
+# rows: "sonarr-4k refused its key", then this): review 7 (6), never a line that opens with "Or"
+ERROR_TAIL_ALONE = {"key": "A proxy in front of it may want its own login.",
+                    "login": "It may ask for a login, and none is set."}
 # each class: (what happened, said after the name of what said it; the rest of the sentence). {kind: (head, tail)}
 ERROR_WORDS = {
     "webpage": ("answered with a web page, not its API",
@@ -4100,6 +4104,9 @@ CONN_FIX_HREF = "/settings?tab=general#connection"
 
 # To fix → Mis-scored files: each cause in a few words (the long text is the row's "What it means") and its fix
 # (the same names as Mis-scored files' cause menu and folds: one name per cause everywhere)
+# the gray line under a cause's heading on Mis-scored files where arrtool's long words start with the heading's own
+# (review 7, 8: "No stored release name" twice): the rest of the reason, as its own sentence
+MISMATCH_CAUSE_UNDER = {"no_release_name": "Typical of season-pack imports: it scores from the file name only."}
 MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_name": "no stored release name",
                         "name_lacks_group": "name lacks the release group", "no_tier_match": "x265 file matches no rank"}
 # To fix → Encodes Radarr/Sonarr holds as Remux (mismatches.json "remux", from the audit; repair-quality on the command

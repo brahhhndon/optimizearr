@@ -3,11 +3,11 @@ REPO_URL = "https://github.com/brahhhndon/optimizearr"
 HELP_PAGE_WORDS = {
     "/": "How things are right now, and the one list of what needs you. Start here each day.",
     "/fix": "Everything that needs a person: problems first, then suggestions and storage ideas.",
-    "/queue": "Downloads Radarr/Sonarr are waiting on or stuck with, and what to do about each.",
+    "/queue": "Downloads Radarr and Sonarr are waiting on or stuck with, and what to do about each.",
     # review 6 (F2 10): one way of naming the two apps in a line
     "/changes": "What this tool will change in Radarr and Sonarr: stage, plan, check, Apply. Nothing reaches Radarr and "
                 "Sonarr before Apply. Undo an apply is its second tab.",
-    "/wanted": "Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
+    "/wanted": "Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
                "time.",
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
     "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
@@ -1392,18 +1392,26 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
                                page_url("/system/tasks", show=k, sort=sort, dir=d), k)
                               for k, lbl in TASKS_SHOW_WORDS], show))
 
+    def _group(x):
+        return schedule_group(x[2], job_missing_app(x[2], configured))
+
     def body(rows, is_on, cols, short=False):
         keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on, configured)], sort, d)
         html_ = ""
         for g in SCHEDULE_GROUPS:
-            items = [x for x in keep if schedule_group(x[2], job_missing_app(x[2], configured)) == g]
+            items = [x for x in keep if _group(x) == g]
             if items:
                 # review 6 (F1-5): the upgrade search is a writer too, with its own card above: the jobs on say so
                 # where they count the writers (Settings → Schedule lists it in this group)
                 sw_ = ("<span class=nw> · the upgrade search has its own card above</span>"
                        if is_on and g == SCHEDULE_WRITERS_GROUP else "")
+                # review 7 (1): the chips count a group's jobs on and off; a heading of the jobs on says "on" and
+                # how many more of its group wait in the off fold, so the two numbers add up where you read them
+                n_off = sum(1 for x in off if _group(x) == g and tasks_filter_ok(show, x, False, configured)) \
+                    if is_on and show != "off" else 0
+                cnt = plural(len(items), "job") + (f" on · {n_off} more off below" if n_off else "")
                 html_ += (f"<tbody><tr class=grp><td colspan={cols}><b>{_e(g)}</b> <span class=mut>· "
-                          f"{_e(plural(len(items), 'job'))}{sw_}</span></td></tr>"
+                          f"{_e(cnt)}{sw_}</span></td></tr>"
                           + "".join(row(x, is_on, short) for x in items) + "</tbody>")
         return html_, len(keep)
     if show != "off":
@@ -1760,7 +1768,7 @@ def status_lists(st):
         body, btns = problem_html(lead_k, p.get("msg") or "")
         labels = [job_label(k[len("job failed: "):])[0] for k in others]
         broken.append(row("bad", f"<b>{_e(alert_fix(lead_k)[0])}</b> <span class=mut>since "
-                          f"{when_text(p.get('since'))}</span>: {body}"
+                          f"{when_text(p.get('since'))}</span>{_lead_sep(body)}{body}"
                           f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(labels)}</span>"
                           "<span class='fixline mut'>" + ("It runs again at its" if len(labels) == 1 else
                                                           "They run again at their")
@@ -1776,7 +1784,7 @@ def status_lists(st):
             used.add(f"job:{PROBLEM_OF_JOB[k]}")
         body, btns = problem_html(k, p.get("msg") or "")
         broken.append(row("bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>since "
-                          f"{when_text(p.get('since'))}</span>: {body}", btns))
+                          f"{when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
     # a job that failed once (an open problem only from its second failure) is broken now all the same
     for n in sorted(jobs):
         j = jobs[n]
@@ -1784,7 +1792,7 @@ def status_lists(st):
                 or j.get("key_fixed"):              # a key saved and tested since: probably fixed
             continue
         body, btns = problem_html("verify failed" if n == "verify" else f"job failed: {n}", j.get("summary") or "")
-        broken.append(row("bad", f"<b>{_e(job_label(n)[0])} failed</b>: {body}", btns))
+        broken.append(row("bad", f"<b>{_e(job_label(n)[0])} failed</b>{_lead_sep(body)}{body}", btns))
     if _int(tf.get("health")):
         broken.append(row("bad", f"<b>{_e(FIX_AREAS['health'])}</b> <b class=tn>{_int(tf['health'])}</b>",
                           "<a class='btn small' href='/fix?area=health'>Open →</a>"))
@@ -1855,7 +1863,8 @@ def status_lists(st):
         if tc_dec[t]:
             areas = [(a, _int(n)) for a, n in tf.items() if FIX_TAB_OF.get(a, "suggestions") == t and _int(n)
                      and a not in old_dec]
-            areas.sort(key=lambda x: -x[1])
+            # review 7 (2): To fix's own order for this tab (decisions first on Suggestions), not by count alone
+            areas.sort(key=lambda x: fix_area_rank(t, x[0], dict(areas)))
             # each area and its count on its own line under the tile's title, not one run-on sentence
             # (a hidden comma between them, so a screen reader doesn't run them together)
             # each area a row of its own, its count right-aligned, so a wrapped name reads as one row
@@ -1874,6 +1883,13 @@ def status_lists(st):
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
                                  and n >= PROBLEM_ONE_CHECK_MIN), None)}
     return broken, probs, decide, counts, _int(st.get("pending_changes"))
+
+
+def _lead_sep(body):
+    """what goes between a Broken now row's bold title and its body: ": " before a sentence, a space before lines
+    that start on a line of their own (the config check's "These libraries don't match the plan yet:"), so the
+    title never ends in a colon with nothing after it (review 7, 16)"""
+    return " " if str(body).startswith(("<span class=vhead>", "<span class=vlist>", "<span class=vrow>")) else ": "
 
 
 def todo_row_widths(rows):
@@ -2342,17 +2358,18 @@ def status_tiles(st):
     # 1.0.9 (16): every count here names its jobs, all of them on hover. Review 2 (5): the line names as many whole
     # names as fit TILE_SUB_MAX and counts the rest ("+6 more"), never a name cut mid-word
     named = [job_label(n)[0] for n in (failing or setup or found)]
-    sched = plural(n_on, word) + " scheduled" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
+    # review 7 (15): "on", Tasks' word for the same jobs ("22 jobs on"), never "scheduled"
+    sched = plural(n_on, word) + " on" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
     # (one job: its own row)
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
     if found and not (failing or setup):
         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
-        line = fit_names(f"{plural(n_on, word)} scheduled · with findings: ", named)
+        line = fit_names(f"{plural(n_on, word)} on · with findings: ", named)
     elif named:
         line = fit_names("", named)
     elif n_on:
-        line = fit_names(plural(n_on, word) + " scheduled: ", [job_label(n)[0] for n in on])
+        line = fit_names(plural(n_on, word) + " on: ", [job_label(n)[0] for n in on])
     else:
         line = sched if not jobs else "all jobs off"
     whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)

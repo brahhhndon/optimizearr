@@ -60,7 +60,7 @@ class StatusTasksTile(unittest.TestCase):
                 "verify": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
                 "fleet": {"enabled": False}}
         h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
-        want = f"2 reports scheduled: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
+        want = f"2 reports on: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
         self.assertIn(S._e(want), h)
         self.assertNotIn(S.job_label("fleet")[0] + "<", h)
 

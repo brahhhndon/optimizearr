@@ -69,6 +69,11 @@ MOVIES = [(1, "Heat", 1995, 949, 170), (2, "The Matrix", 1999, 603, 136), (3, "I
           (27, "Prisoners", 2013, 146233, 153), (28, "John Wick", 2014, 245891, 101),
           (29, "Spirited Away", 2001, 129, 125), (30, "The Grand Budapest Hotel", 2014, 120467, 99)]
 MOVIE = {m[0]: m for m in MOVIES}
+# review 7 (17): titles the libraries hold no file of, so Wanted's Missing lists them and no other page shows a file
+# for them (made-up titles, as the demo's groups are): radarr's 2 missing films, sonarr's new show (8 of its 9 missing
+# episodes; Severance S01E07 is the 9th)
+MISSING_MOVIES = {31: (31, "Northlight", 2025, 990031, 118), 32: (32, "The Quiet Harbor", 2024, 990032, 104)}
+MISSING_SHOWS = {113: (113, "The Lantern Keepers", 2025, 990113, 1, 8, 50)}
 # (arr id, title, year, tvdb id, seasons, episodes a season, runtime)
 SERIES = [(101, "Breaking Bad", 2008, 81189, 5, 13, 47), (102, "The Expanse", 2015, 280619, 6, 10, 44),
           (103, "Severance", 2022, 371980, 2, 10, 50), (104, "The Bear", 2022, 403245, 3, 9, 30),
@@ -255,6 +260,13 @@ def demo_config(tmp):
 
 
 # ------------------------------------------------------------------------------------------------ files on disk
+# review 7 (17): radarr files whose story another page tells, as that page tells it: (file name, codec, quality, the
+# score the arr gives it, GB). Gladiator is Mis-scored's x265 file whose name lacks x265 (it scores as x264); Edge of
+# Tomorrow is the back-and-forth title, its copy now the x264 CtrlHD import of 6 days ago (Upgrades)
+FILE_STORY = {12: ("Gladiator.2000.Extended.1080p.BluRay.10bit-TAoE.mkv", "x265", "Bluray-1080p", 1800, 6.9),
+              25: ("Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD.mkv", "x264", "Bluray-1080p", 1800, 13.2)}
+
+
 def movie_files():
     """radarr and radarr-4k: one file a movie, as storage-audit lists them"""
     groups = [("Prof", "x265", "Bluray-1080p", 5200, 0.045), ("SEV", "x265", "Bluray-1080p", 4700, 0.05),
@@ -268,6 +280,10 @@ def movie_files():
         size = int(rt * gbm * GB * (0.9 + 0.2 * rnd.random()))
         src = "BluRay" if q.startswith("Bluray") else "WEB-DL"
         name = f"{dotted(title)}.{year}.1080p.{src}.{'DDP5.1.' if src == 'WEB-DL' else ''}{codec}-{g}.mkv"
+        if mid in FILE_STORY:
+            # review 7 (17): the file the other pages tell of (Mis-scored's Gladiator, Upgrades' Edge of Tomorrow)
+            name, codec, q, score, size = FILE_STORY[mid]
+            size, src = int(size * GB), "BluRay" if q.startswith("Bluray") else "WEB-DL"
         rows.append({"lib": "radarr", "app": "radarr", "item": mid, "file": 1000 + mid, "title": title, "year": year,
                      "season": None, "tmdb": tmdb, "tvdb": None, "size": size, "hours": round(rt / 60, 3),
                      "codec": codec, "video": "HEVC" if codec == "x265" else "AVC", "res": "1920x800",
@@ -598,6 +614,21 @@ def old_release(rel, old_tier):
 def write_upgrades(sd):
     def up(title, rel, days, tier, old_tier, score, old_score, size, old_size, codec="x265", old_codec="x264",
            change="up", lib="radarr"):
+        # review 7 (17): a film's new copy is the file the library holds now (Storage, Organize and the title page
+        # list that one), so its release, rank, codec and size are that file's
+        # (a series' season or episode: its files, a season pack named for the season)
+        m_ = re.fullmatch(r"(.+) S(\d\d)(?:E(\d\d))?", title)
+        fs = [r for r in ALL_FILES if r["lib"] == lib == "radarr" and f"{r['title']} ({r['year']})" == title] or \
+            ([r for r in ALL_FILES if r["lib"] == lib and m_ and r["title"] == m_.group(1)
+              and r["season"] == int(m_.group(2))
+              and (not m_.group(3) or f"E{m_.group(3)}." in os.path.basename(r["path"]))] if lib != "radarr" else [])
+        if fs:
+            f = fs[0]
+            rel, size = os.path.basename(f["path"])[:-4], sum(r["size"] for r in fs) / GB
+            if m_ and not m_.group(3):
+                rel = re.sub(r"(\.S\d\d)E\d\d\.", r"\1.", rel)
+            tier, codec = tier_format(os.path.basename(f["path"])), f["codec"]
+            tier, score = re.sub(r" \(.*\)\Z", "", tier), f["score"]
         # the scores the arr's history holds for the two imports, worked out as arrtool scores a release
         score = demo_score(lib, rel, size * GB, score, release=True)
         if old_tier and old_size:
@@ -609,34 +640,35 @@ def write_upgrades(sd):
     radarr_recent = [
         up("Arrival (2016)", "Arrival.2016.1080p.BluRay.x265-Prof", 0.1, "x265 Prof", "x264 Tier 1", 5200, 1800,
            5.4, 11.8),
-        up("Interstellar (2014)", "Interstellar.2014.IMAX.1080p.BluRay.x265-SEV", 0.4, "x265 SEV", "x265 QxR", 4700,
-           3700, 8.6, 11.2, old_codec="x265"),
+        up("Mad Max: Fury Road (2015)", "Mad.Max.Fury.Road.2015.1080p.BluRay.x265-SEV", 1.3, "x265 SEV", "x265 QxR",
+           4700, 3700, 5.8, 7.4, old_codec="x265"),
         up("Whiplash (2014)", "Whiplash.2014.1080p.BluRay.x265-Prof", 1.2, "x265 Prof", "x264 Tier 1", 5200, 1800,
            4.1, 9.7),
         up("Sicario (2015)", "Sicario.2015.1080p.BluRay.x265-QxR", 2.3, "x265 QxR", "x264 Tier 1", 3700, 1800, 6.9,
            12.4),
-        up("Ex Machina (2014)", "Ex.Machina.2014.1080p.BluRay.x265-Prof", 3.6, "x265 Prof", "x265 Tier 6", 5200,
-           2700, 4.9, 5.6, old_codec="x265"),
-        up("Oppenheimer (2023)", "Oppenheimer.2023.IMAX.1080p.BluRay.x265-SEV", 5.1, "x265 SEV", "x264 Tier 1",
-           4700, 1800, 11.3, 18.9),
+        up("Dune (2021)", "Dune.2021.1080p.BluRay.x265-Prof", 3.6, "x265 Prof", "x265 Tier 6", 5200,
+           2700, 6.3, 7.0, old_codec="x265"),
+        # Heat's old x264 copy is the leftover file Storage finds in its folder
+        up("Heat (1995)", "Heat.1995.1080p.BluRay.x265-Prof", 5.1, "x265 Prof", "x264 Tier 1",
+           5200, 1800, 7.4, 18.2),
         up("Edge of Tomorrow (2014)", "Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD", 6.0, "x264 Tier 1",
            "x265 QxR", 1800, 3700, 13.2, 6.1, codec="x264", old_codec="x265", change="down"),
         up("The Grand Budapest Hotel (2014)", "The.Grand.Budapest.Hotel.2014.1080p.BluRay.x265-Prof", 8.0,
            "x265 Prof", None, 5200, None, 3.8, None, old_codec="", change="new"),
     ]
     sonarr_recent = [
-        up("Slow Horses S04E06", "Slow.Horses.S04E06.1080p.ATVP.WEB-DL.DDP5.1.H.264-FLUX", 0.2, "x264 Tier 1", None,
+        up("Ted Lasso S03E11", "Ted.Lasso.S03E11.1080p.WEB-DL.x264-NTb", 0.2, "x264 Tier 1", None,
            1800, None, 2.9, None, codec="x264", old_codec="", change="new", lib="sonarr"),
         up("The Bear S03", "The.Bear.S03.1080p.BluRay.x265-SEV", 0.9, "x265 SEV", "x264 Tier 1", 4700, 1800, 11.6,
            24.5, lib="sonarr"),
-        up("Andor S01", "Andor.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200, 1800, 19.8, 41.2,
-           lib="sonarr"),
-        up("Chernobyl S01", "Chernobyl.S01.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 7.4,
-           9.1, old_codec="x265", lib="sonarr"),
+        up("Better Call Saul S01", "Better.Call.Saul.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200,
+           1800, 5.6, 13.2, lib="sonarr"),
+        up("The Expanse S04", "The.Expanse.S04.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 5.3,
+           7.0, old_codec="x265", lib="sonarr"),
     ]
     anime_recent = [
-        up("Frieren: Beyond Journey's End S01", "Sousou.no.Frieren.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
-           "x264 Tier 1", 5200, 1800, 13.1, 31.0, lib="sonarr-anime"),
+        up("Cowboy Bebop S01", "Cowboy.Bebop.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
+           "x264 Tier 1", 5200, 1800, 6.2, 15.0, lib="sonarr-anime"),
     ]
 
     def space(s7, s30, n7, n30, grew=0):
@@ -973,9 +1005,10 @@ def write_leaving_soon(sd):
                              "phase": "ok", "what": "add The Grand Budapest Hotel to Leaving Soon"}) + "\n")
 
 
-def write_quality_run(sd, n=96):
+def write_quality_run(sd, n=12):
     """a quality repair run three hours ago: n file writes, each an attempt row then its ok row, as the Activity log
-    reads a real run (one folded line with its count; the run and its Undo at the top)"""
+    reads a real run (one folded line with its count; the run and its Undo at the top). Review 7 (17): n of radarr's
+    own Bluray files, each a different film (the library holds 30, so the run can't change more files than that)"""
     t0 = NOW - datetime.timedelta(hours=3)
     jd = os.path.join(sd, "journals")
     os.makedirs(jd, exist_ok=True)
@@ -983,14 +1016,15 @@ def write_quality_run(sd, n=96):
     old = {"quality": {"id": 3, "name": "Remux-1080p"}, "revision": {"version": 1}}
     new = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
     with open(os.path.join(jd, f"quality-{t0:%Y%m%d-%H%M%S}.jsonl"), "w") as fh:
-        for i in range(n):
-            m = MOVIES[i % len(MOVIES)]
+        mine = [r for r in ALL_FILES if r["lib"] == "radarr" and r["quality"] == "Bluray-1080p"][:n] or \
+            [{"file": 1000 + m[0], "item": m[0], "title": m[1]} for m in MOVIES[:n]]
+        for i, r in enumerate(mine):
             when = (t0 + datetime.timedelta(seconds=2 * i)).isoformat(timespec="seconds")
-            body = {key: [5000 + i], "quality": new}
+            body = {key: [r["file"]], "quality": new}
             for phase in ("attempt", "ok"):
                 fh.write(json.dumps({"at": when, "instance": "radarr", "method": "PUT", "path": path, "body": body,
-                                     "old": {"quality": old}, "phase": phase, "file": 5000 + i, "item": m[0],
-                                     "title": m[1]}) + "\n")
+                                     "old": {"quality": old}, "phase": phase, "file": r["file"], "item": r["item"],
+                                     "title": r["title"]}) + "\n")
 
 
 def write_sweep(sd, files):
@@ -1099,7 +1133,8 @@ def write_search_report(sd):
     # page's wording for a title it can't name
     snoozed = [{"key": f"sonarr:{sid}:{sn}", "lane": "cf_score", "streak": 3 + i % 3, "next": t + (2 + i) * 86400,
                 "near": [], "manual": False} for i, (sid, sn) in enumerate(SNOOZED)]
-    give = [{"key": "radarr:25:", "lane": "x264", "streak": 7, "next": t + 5 * 86400,
+    # review 7 (17): not Edge of Tomorrow (Upgrades' back-and-forth title, with a story of its own)
+    give = [{"key": "radarr:23:", "lane": "x264", "streak": 7, "next": t + 5 * 86400,
              "near": [["x264 below the lowest rank this profile takes", 9]], "manual": False}]
     wj(os.path.join(sd, "search-report.json"), {
         "at": at(0, 5), "lanes": {"x264": {"per_day": 20, "today": 14}, "cf_score": {"per_day": 10, "today": 8},
@@ -1233,7 +1268,7 @@ def _title_info(lib, item):
     if APP.get(lib) == "radarr":
         mid = item if lib == "radarr" else item - 500
         _, title, year, tmdb, rt = (0, meta["title"], meta["year"], meta["id"], meta["rt"]) if meta else \
-            MOVIE.get(mid, MOVIE[1])
+            MOVIE.get(mid) or MISSING_MOVIES.get(mid) or MOVIE[1]
         files = []
         for r in sf:
             name = os.path.basename(r["path"])
@@ -1262,7 +1297,7 @@ def _title_info(lib, item):
                 "seasons": [], "files": files, "files_total": len(files), "history": hist}
     sid = item if lib != "sonarr-4k" else item - 600
     _, title, year, tvdb, seasons, eps, rt = (0, meta["title"], meta["year"], meta["id"], meta["seasons"], meta["eps"],
-                                              meta["rt"]) if meta else SHOW.get(sid, SHOW[103])
+                                              meta["rt"]) if meta else SHOW.get(sid) or MISSING_SHOWS.get(sid) or SHOW[103]
     files, episodes = [], []
     by_ep = {}
     for r in sf:
@@ -1325,7 +1360,9 @@ def wanted(lib, page_n=1, sort="newest"):
     # the counts Trends' last point holds (write_history's cut and missing), so the two pages agree
     n_miss, n_cut = {"radarr": 2, "sonarr": 9}.get(lib, 0), {"radarr": 7, "sonarr": 46, "sonarr-anime": 3}.get(lib, 0)
     if app == "radarr":
-        miss = [{"item": 29, "title": "Spirited Away", "year": 2001, "date": "2002-09-20", "kind": "digital"}]
+        # review 7 (17): every missing title the count says (2), none of them a film the library has a file of
+        miss = [{"item": m[0], "title": m[1], "year": m[2], "monitored": True, "has_file": False,
+                 "date": f"{m[2]}-0{k + 3}-14", "kind": "digital"} for k, m in enumerate(MISSING_MOVIES.values())]
         cut = [{"item": 7, "title": "The Dark Knight", "year": 2008, "date": "2008-12-09"}]
     else:
         # a series library lists episodes (arrtool's own row): Severance S01E07, the episode its title page shows
@@ -1334,6 +1371,14 @@ def wanted(lib, page_n=1, sort="newest"):
                                          "title": SEVERANCE_EPS[6], "monitored": True, "hasFile": False,
                                          "airDateUtc": "2022-04-01T02:00:00Z",
                                          "series": {"title": "Severance", "year": 2022}})]
+        # review 7 (17): and the rest of the 9 the count says: a new show none of whose episodes is here yet
+        _, nt, ny, _tv, _sn, n_eps, _rt = MISSING_SHOWS[113]
+        miss += [T._wanted_row("sonarr", {"id": 113100 + e, "seriesId": 113, "seasonNumber": 1, "episodeNumber": e,
+                                          "title": f"Episode {e}", "monitored": True, "hasFile": False,
+                                          "airDateUtc": (datetime.date(ny, 3, 6) + datetime.timedelta(days=7 * (e - 1))
+                                                         ).isoformat() + "T02:00:00Z",
+                                          "series": {"title": nt, "year": ny}}) for e in range(1, n_eps + 1)]
+        miss = miss if lib == "sonarr" else []
         cut = []
         mine = [r for r in ALL_FILES if r["lib"] == lib]
         r = next((r for r in mine if r["codec"] == "x264"), mine[0] if mine else None)
@@ -2212,7 +2257,7 @@ def make_broken(svc):
         svc.note_delivery(target, key, level, result)
     # a flash on load, by the page's normal flash path (its id is fixed, so a shot can name it)
     svc.flash[BROKEN_FLASH_ID] = S.flash_text(
-        "Check again didn't finish: radarr-4k refused the connection, sonarr-4k refused its key, sonarr-anime "
+        "Check apps again didn't finish: radarr-4k refused the connection, sonarr-4k refused its key, sonarr-anime "
         "answered HTTP 500.", "apps")
     svc.broken_demo = True
     svc.save()
@@ -3721,6 +3766,29 @@ def big_settings(svc, sd):
         svc._save_store(d)
 
 
+def applied_before(sd):
+    """review 7 (17): the README demo's ladder was applied before (its config check passed, the formats map says "A
+    plan was applied before", the map's formats are the ladder's), so Activity lists that Apply and Backups the backup
+    taken before it: 12 days ago, the ladder into radarr and sonarr"""
+    t = NOW - datetime.timedelta(days=12, hours=3)
+    d = os.path.join(sd, f"pre-apply-{t:%Y%m%d-%H%M%S}")
+    os.makedirs(d, exist_ok=True)
+    for n in ("radarr", "sonarr"):
+        wj(os.path.join(d, f"{n}.json"), {
+            "instance": n, "app": APP[n], "version": "5.26.2.10099" if n == "radarr" else "4.0.11",
+            "customformat": [], "qualityprofile": [{"id": 1, "name": "1080p", "upgradeAllowed": False,
+                                                    "formatItems": []}],
+            "qualitydefinition": [], "config/naming": {}, "config/mediamanagement": {}, "delayprofile": [], "tag": [],
+            "profile_map": {}})
+    with open(os.path.join(d, "apply.log"), "w") as fh:
+        fh.write("--- applying radarr (64 changes)\n--- applying sonarr (61 changes)\n")
+    with open(os.path.join(d, "journal.jsonl"), "w") as fh:
+        for n in ("radarr", "sonarr"):
+            fh.write(json.dumps({"at": t.isoformat(timespec="seconds"), "instance": n, "method": "PUT",
+                                 "path": "/qualityprofile/1", "phase": "ok",
+                                 "what": "1080p: Upgrades Allowed off -> on"}) + "\n")
+
+
 def big_changes(svc, sd):
     """Changes, state "applied": nothing staged, a plan with nothing to change made after an Apply 50 minutes ago
     that passed its config check, the apply log holding two runs (an older one that failed its checks, then the good
@@ -4084,6 +4152,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         wj(svc.moves_path, {"schema": 1, "moves": {"PixelForge": {"to": "t2", "shipped": []}}})
     else:
         stage_changes(svc)
+        applied_before(sd)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})
     SCRUB[:] = ([(os.path.join(tmp, "appdata"), "/host/appdata")] if unraid else []) + [(tmp, "/config"),
                                                                                           (ROOT, "/app")]
@@ -4109,6 +4178,24 @@ def make_empty(svc):
     q = T.read_json_quiet(qp) or {}
     q.update(rows=[], delayed=[], grab_loops=[])
     wj(qp, q)
+    # review 7 (17): nothing to look at anywhere either: Apps' warnings and flagged indexers, and the jobs whose last
+    # run found something (their findings are To fix's rows, which list nothing here), so Status's Apps and Tasks
+    # tiles agree with "Nothing is broken"
+    fp = os.path.join(svc.state_dir, "fleet.json")
+    fl = T.read_json_quiet(fp)
+    if isinstance(fl, dict):
+        for r in (fl.get("instances") or {}).values():
+            if isinstance(r, dict):
+                r.update(health=[], findings=[f for f in r.get("findings") or [] if f.get("sev") == "info"])
+                if r.get("matrix", {}).get("downloadPropersAndRepacks"):
+                    r["matrix"]["downloadPropersAndRepacks"] = "doNotPrefer"
+        for r in ((fl.get("prowlarr") or {}).get("indexer_health") or {}).get("rows") or []:
+            r.update(flags=[], disabled_till=None)
+        fl["unreachable"] = []
+        wj(fp, fl)
+    for n, j in list(svc.jobs.items()):
+        if isinstance(j, dict) and j.get("rc") is not None and S.job_pill(n, j)[0] in ("findings", "old"):
+            j.update(rc=0, summary="nothing to look at", fails=0)
 
 
 def fill_job_logs(svc):

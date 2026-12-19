@@ -170,7 +170,9 @@ class Lead(unittest.TestCase):
         # command line folded; never "this page has no button for it"
         h = self.page({"lib": "sonarr"})
         t = text(h)
-        self.assertIn("No stored release name (typical of season-pack imports)", t)   # said once (review 6, F2 3)
+        # said once (review 6, F2 3): the heading names it, the gray line under it only the rest (review 7, 8)
+        self.assertIn("No stored release name Typical of season-pack imports: it scores from the file name only.", t)
+        self.assertNotIn("No stored release name (typical of season-pack imports)", t)
         self.assertNotIn("Sonarr has no release name for these", t)
         self.assertIn("open the title and use Replace file… in the season's files list (or Search season). Or leave them: they still play fine", t)
         self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)

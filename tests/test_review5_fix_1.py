@@ -121,9 +121,9 @@ class Organize(unittest.TestCase):
         c = {"arr": 4800, "apply": 2200, "read": True, "differs": True, "profiles": ["HD"], "files": 0}
         row = S._org_cut_row(c)
         self.assertIn("<span class=cutl><b>Upgrades stop at 4,800</b></span> <span class='pill p-mut'>today</span>"
-                      "<span class=cutl> · HD</span>", row)
+                      "<span class=cutl> · profile “HD”</span>", row)
         ghost = S._org_ghost_row(c)
-        self.assertIn("<b>Upgrades stop at 2,200</b></span> <span class='pill p-warn'>after Apply</span> · HD", ghost)
+        self.assertIn("<b>Upgrades stop at 2,200</b></span> <span class='pill p-warn'>after Apply</span> · profile “HD”", ghost)
         self.assertNotIn("today</span>", S._org_cut_row(dict(c, differs=False)))
 
 

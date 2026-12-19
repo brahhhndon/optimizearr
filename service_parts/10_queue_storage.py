@@ -631,9 +631,11 @@ def efficient_missing_html(ns, libs, ov, none_here=False):
         n = ns[0]
         words, href_, link_words, _w = variant_unavailable(n, "Efficient", libs, ov)
         managed = (libs.get(n) or {}).get("mode") in ("tiered", "ladder")
-        head = ("Why no row here has a Stage: Efficient button" if none_here else
-                f"Why {_e(n)} rows have no Stage: Efficient button")
-        return (f"<p class=mut><b>{head}</b>: {_e(words)}"
+        # review 7 (12): a statement, then its reason as a sentence of its own (a "Why …: " question ran into its
+        # answer, with a second colon inside the answer)
+        head = ("No row here has a Stage: Efficient button." if none_here else
+                f"{_e(n)} rows have no Stage: Efficient button.")
+        return (f"<p class=mut><b>{head}</b> {_e(words)}"
                 f"{more if managed else ''}"
                 + (f" <a href='{_e(href_)}'>{_e(link_words)} →</a>" if href_ else "") + "</p>")
     items = []

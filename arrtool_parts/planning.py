@@ -1566,6 +1566,8 @@ def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, mana
     file_only = set(FILE_MARKER_FILE_ONLY) | set(marker_formats(R))
     return {"formats": rows[:LADDER_MAP_MAX], "more": max(0, len(rows) - LADDER_MAP_MAX), "added": added,
             "file_only": [n for n in added if n in file_only],
+            # the profiles the scores are read from, so a page can say "in 2 of 4 profiles" (review 7, 5)
+            "profiles": [str(p.get("name")) for p in scored_profiles if isinstance(p, dict)],
             "upgrades_on": [str(q.get("name")) for q in ops["profile_update"] if isinstance(q, dict) and any(
                 str(x).startswith("Upgrades Allowed:") and "-> on" in str(x) for x in q.get("changes") or [])]}
 

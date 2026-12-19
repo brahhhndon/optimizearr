@@ -430,6 +430,10 @@ def problem_words(key, msg):
         # the alert adds after it: short, so one line as on every other Broken now row, not a fold (M11)
         ew = ew._replace(detail=re.sub(r"\. Free space on the disk that holds /config.*\Z", ".", str(ew.detail or ""),
                                        flags=re.S))
+        if ew.kind == "disk":
+            # review 7 (3): which disk, since the sidebar's free space is the media disk's
+            ew = ew._replace(fix="This is the disk your /config folder is on, not your media disk. Free some space "
+                                 "on it (or fix its permissions), then try again.")
     if k == "verify failed" and ("doesn't match the plan yet" in text or NOT_APPLIED_MANY in text) \
             and ew.kind == "said":
         ew = ew._replace(fix=NOT_APPLIED_FIX)
@@ -440,10 +444,11 @@ def problem_words(key, msg):
 
 
 def alert_place(key, ew, href, label):
-    """the place an alert is fixed, the same on Status and To fix (round 26, R2): a full disk under "state not
-    writable" goes to Storage, which shows how full each disk is (About only names the folder)"""
-    if key == "state not writable" and getattr(ew, "kind", None) == "disk":
-        return "/storage", "Storage"
+    """the place an alert is fixed, the same on Status and To fix (round 26, R2). Review 7 (3): a full disk under
+    "state not writable" goes to About, which names the State folder, not to Storage: Storage is about the media
+    folders and shows their free space, so it read as "plenty of space" for a disk it doesn't show"""
+    if key == "state not writable":
+        return "/system/about", "About"
     return href, label
 
 
@@ -1099,10 +1104,29 @@ def fix_checked_state():
                 j = None
             if isinstance(j, dict):
                 jobs.append((n, j))
-    lasts = [str(j.get("last")) for _n, j in jobs if j.get("last")]
-    when_ = f"Last checked {when_text(max(lasts))}." if lasts else ""
-    stale = [job_label(n)[0] for n, j in jobs if j.get("ood") or (j.get("enabled") and not j.get("last"))]
+    def is_stale(j):
+        return bool(j.get("ood") or (j.get("enabled") and not j.get("last")))
+    stale = [job_label(n)[0] for n, j in jobs if is_stale(j)]
+    # review 7 (10): with some checks out of date, the time is the others' ("The other checks last ran …"), so it
+    # never reads as the time of the ones just named
+    lasts = [str(j.get("last")) for _n, j in jobs if j.get("last") and not (stale and is_stale(j))]
+    when_ = "" if not lasts else (f"The other checks last ran {when_text(max(lasts))}." if stale else
+                                  f"Last checked {when_text(max(lasts))}.")
     return when_, stale
+
+
+def fix_update_run_html(back="/fix"):
+    """review 7 (10): the empty To fix's button for its out of date checks: Status' own Run new and out of date checks
+    (the same kind, label and set of jobs, counted as the service counts them), nothing when none can run now"""
+    n = 0
+    for job in RUN_NOW:
+        try:
+            j = JOB_INFO_FN(job) or {}
+        except Exception:                        # noqa: BLE001  an odd job view only loses the count
+            j = {}
+        n += bool((j.get("ood") or (j.get("enabled") and not j.get("last"))) and not j.get("queued")
+                  and not j.get("running"))
+    return run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, n, "small pri")
 
 
 def fix_empty_words(tab, lib=None):
@@ -2175,7 +2199,7 @@ def render_realow_confirm(p):
         if not g:
             return ""
         if x.get("grab_blocked"):
-            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which Radarr/Sonarr has blocklisted.</div>"
+            return f"<div class=mut>Came from <span class=nw>{_e(g)}</span>, which {_e(arr_word(x.get('library')))} has blocklisted.</div>"
         return (f"<div class=warn>Came from <span class=nw>{_e(g)}</span>, still allowed: the upgrade search can grab "
                 "this same release again.</div>")
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>{grab(x)}</td>"
@@ -4208,6 +4232,20 @@ def fix_tools_open(opened, tab, area, shown_n):
             "<span class=fxttw>Filter, sort and checks</span></label><div class=fxtools>")
 
 
+def fix_area_rank(tab, a, counts, old_areas=()):
+    """the place of an area in its To fix tab's order, for To fix's sections and chips and Status' tiles both.
+    Problems: most important first (problem_rank, review 6 F1-10). Suggestions (A9): the areas that wait on a decision
+    first, then the rest by how many rows each has, the lists from before the update last. Storage ideas: the tab's own
+    order. Review 7 (2): Status' To decide tiles sorted by count alone, so the two pages listed one tab two ways"""
+    if tab == "problems":
+        return (problem_rank(a),)
+    own = FIX_TABS[tab][1]
+    i = own.index(a) if a in own else len(own)
+    if tab == "suggestions":
+        return (a not in FIX_DECISION_AREAS, a in old_areas, -_int(counts.get(a, 0)), i)
+    return (i,)
+
+
 def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=None, pg=1, arrs=None, note="", err="",
                 d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
                 mis_all=None, split=None, all_n=None):
@@ -4222,14 +4260,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     elif tab not in FIX_TABS and tab != FIX_NEW_TAB:
         tab = next((t for t in FIX_TABS if tabs[t]), "problems")
     areas = tuple(FIX_AREAS) if tab == FIX_NEW_TAB else FIX_TABS[tab][1]
-    if tab == "problems" and not area:
-        # review 6 (F1-10): most important first, Status' order (problem_rank), for the sections and jump chips both
-        areas = tuple(sorted(areas, key=problem_rank))
-    if tab == "suggestions" and not area:
-        # A9: the sections that wait on a decision first, then the rest by how many rows each has, the lists from
-        # before the update last (the jump links follow the same order)
-        areas = tuple(sorted(areas, key=lambda a_: (a_ not in FIX_DECISION_AREAS, a_ in old_areas,
-                                                    -counts.get(a_, 0), FIX_TABS[tab][1].index(a_))))
+    if tab in FIX_TABS and not area:
+        # one order per tab, shared with Status' tiles (fix_area_rank): its sections and jump chips both follow it
+        areas = tuple(sorted(areas, key=lambda a_: fix_area_rank(tab, a_, counts, old_areas)))
     hidden = sum(1 for i in items if i["ignored"] and i["area"] == area) if area else \
         0 if tab == FIX_NEW_TAB else hidden_by_tab[tab]
     # an area holding only notes (rows shown, not counted) is listed too, with its notes said apart; a tab holding only
@@ -4358,8 +4391,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                            + "<span class=ln>" + _e(f"{plural(len(stale_), 'check')} behind this list "
                                                    f"{'is' if len(stale_) == 1 else 'are'} out of date or not run "
                                                    f"yet: {', '.join(stale_)}.") + "</span>"
-                           "<span class=ln>Run them on <a href='/system/tasks?show=ood'>Tasks</a>.</span>"
-                           + (f"<span class=ln>{when_}</span>" if when_ else "") + "</p></section>")
+                           + (f"<span class=ln>{when_}</span>" if when_ else "") + "</p>"
+                           # review 7 (10): Status' button for them, the same here, not a link to Tasks
+                           + ((lambda b_: f"<div class=btnrow>{b_}</div>" if b_ else
+                               "<p><span class=ln>Run them on <a href='/system/tasks?show=ood'>Tasks</a>.</span></p>")(
+                                   fix_update_run_html()))
+                           + "</section>")
             else:
                 # review 6 (F1-12): when it was looked at, as Queue's empty page says it
                 out.append(all_clear(head + ".", (f"<span class=ln>{when_}</span>" if when_ else "")
@@ -4917,7 +4954,7 @@ GLOSSARY = (
     ("Staged changes", "Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan "
      "and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, "
      "rank-moves.json, overlay.json)."),
-    ("Wanted", "Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
+    ("Wanted", "Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request."),
     ("Naming fix", "A library's file names must carry the codec and the release group, or this tool can't tell what "
      "a file is and scores it wrong. The Naming fix (on Mis-scored files) sets Radarr/Sonarr's naming format, renames one "
      "pilot title for you to check in your media server, then renames the rest in batches. Each step asks first."),

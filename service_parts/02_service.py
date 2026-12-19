@@ -10565,6 +10565,7 @@ class Service:
             named = ew.kind in ERROR_WORDS and _lib_named(lib, ew.head)
             head = ew.head if named else f"{lib} isn't answering"
             tail = re.sub(r"^\((.*)\)$", r"\1", ew.tail.strip(" :;,.")).strip() if named else ew.said
+            tail = ERROR_TAIL_ALONE.get(ew.kind, tail) if named else tail
             how = ew.fix_text.rstrip(". ")
             if not how and tail:            # the words say what to do ("look at its own log …, then check again")
                 how, tail = re.sub(r",? then check again\.?$", "", tail).rstrip(". "), ""
@@ -10608,6 +10609,11 @@ class Service:
                 what_do = "Press Run plan again on the row, read the new plan on Changes, then Apply"
             elif how:
                 what_do = how
+            elif job and TIMED_OUT_LIMIT_WORDS.strip() in str(ew.said):
+                # review 7 (11): a time-out's fix is named in the box, not "fix what it says", and said once
+                what_do = "Raise its time limit in the job's Change fold on Settings → Schedule"
+                ew = ew._replace(head=ew.head.replace(TIMED_OUT_LIMIT_WORDS, ""),
+                                 tail=ew.tail.replace(TIMED_OUT_LIMIT_WORDS, ""))
             elif "/system/logs" in str(href):
                 what_do = f"Open {label or 'Its log'} on the row and fix what it says"
             elif href and label:
@@ -13243,15 +13249,16 @@ def upgrade_flags(r):
 def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     """Status: the recent upgrades feed (read-only); each title links to its title page, a downgrade to Explain.
     limit: show only the newest that many, with a count of the rest and the link to all of them. total: how many the
-    whole report holds (the feed given may be capped), so "N more" is true. A first download ("new") is no upgrade:
-    the heading names both when the list holds one"""
+    whole report holds (the feed given may be capped), so "N more" is true. It is headed "Latest imports", as Upgrades
+    heads the same list (review 7, 15)"""
     if not rows:
         return ""
     more = 0
     n_all = max(_int(total), len(rows)) if total is not None else len(rows)
     if limit and n_all > limit:
         rows, more = rows[:limit], n_all - min(limit, len(rows))
-    head = "Recent downloads and upgrades" if any(r.get("change") == "new" for r in rows) else "Recent upgrades"
+    # review 7 (15): the name Upgrades gives the same list ("Latest imports"), first downloads and upgrades both
+    head = "Latest imports"
     out = [f"<section id=recent><h2>{head}</h2><table><!--nofold--><tr><th>title</th><th>when</th><th class=num>size</th><th>codec</th>"
            "<th class=num title='The score Radarr/Sonarr gave the new file when it was imported; its title page shows the "
            "score now'>score at import</th></tr>"]

@@ -141,9 +141,9 @@ class TasksTileKeepsTheCount(unittest.TestCase):
 
     def test_findings_line_leads_with_the_scheduled_count(self):
         src = _testenv.service_source()
-        self.assertIn('f"{plural(n_on, word)} scheduled · with findings: "', src)
+        self.assertIn('f"{plural(n_on, word)} on · with findings: "', src)
         jobs = {"verify": {"enabled": True, "rc": 0, "summary": "ok"}, "drift": TasksTile.FOUND}
-        self.assertIn("2 reports scheduled · with findings: ", tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}})))
+        self.assertIn("2 reports on · with findings: ", tasks_tile(S.status_tiles({"jobs": jobs, "strip": {}})))
 
 
 if __name__ == "__main__":

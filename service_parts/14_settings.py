@@ -3802,9 +3802,11 @@ def staged_note_html(tab, n=None):
     if tab in ("notifications",):
         return ""
     k = _int(n)
-    what = f"{plural(k, 'change')} waiting" if k else "Changes waiting"
+    # review 7 (15): "staged", the word Status and Organize use for the same changes
+    what = plural(k, "staged change") if k else "staged changes"
     return (f"<section class=note id=staged-save><p>You have {what} on <a href='/changes'>Changes</a>. Saving here is "
-            "fine.</p><p>Your changes stay waiting. If a plan was made before, Apply asks you to plan again.</p></section>")
+            "fine.</p><p>Your staged changes stay as they are. If a plan was made before, Apply asks you to plan again."
+            "</p></section>")
 
 
 def _render_config_tab(tab, v, auth):

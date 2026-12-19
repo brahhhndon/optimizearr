@@ -65,7 +65,7 @@ class Thresholds(unittest.TestCase):
 
     def test_profiles_says_what_organize_says(self):
         org, prof = page("/tiers/organize?lib=radarr"), page("/profiles")
-        self.assertIn("Radarr/Sonarr has 4,800 today. The next Apply sets 2,200.", text(org))
+        self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", text(org))
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)
@@ -125,7 +125,7 @@ class JobCounts(unittest.TestCase):
     def test_tasks(self):
         t = text(page("/system/tasks"))
         self.assertIn("Writers: they change things 8 Off", t)
-        self.assertIn("Writers: they change things · 3 jobs · the upgrade search has its own card above", t)
+        self.assertIn("Writers: they change things · 3 jobs on · 5 more off below · the upgrade search has its own card above", t)
         self.assertIn("Writers: they change things · 5 jobs", t)
         self.assertIn("The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it "
                       "with the writers.", t)
@@ -148,7 +148,7 @@ class QueueCounts(unittest.TestCase):
 
     def test_queue(self):
         h = page("/queue")
-        self.assertIn("Grab loops: titles <b>1</b>", h)
+        self.assertIn("Titles in a grab loop <b>1</b>", h)          # review 7 (16)
         self.assertIn("Titles grabbed 3 or more times in the last days without an import. These are not downloads "
                       "in the queue now, so the count at the top leaves them out.", text(h))
         self.assertIn("8 downloads:", text(h))
@@ -242,7 +242,7 @@ class OrderAndWords(unittest.TestCase):
         lead = text(S.fix_tab_lead("suggestions", {"hdr": 5, "newgroups": 1, "search": 1, "lqcand": 1},
                                    S.FIX_TABS["suggestions"][1]))
         self.assertIn("8 suggestions , none of them urgent: new release groups to place (1), 4K HDR (5), searched "
-                      "again and again, nothing found (1) and 1 more.", lead)
+                      "again and again with nothing found (1) and 1 more.", lead)
 
     def test_organize_arrows(self):
         self.assertIn("No score on this ladder changes, so no row shows an arrow. A moved group's files count on its "
@@ -264,7 +264,8 @@ class OrderAndWords(unittest.TestCase):
             when_, stale = S.fix_checked_state()
         finally:
             S.JOB_INFO_FN = old
-        self.assertTrue(when_.startswith("Last checked "))
+        # review 7 (10): the time is the other checks', said so
+        self.assertTrue(when_.startswith("The other checks last ran "))
         self.assertEqual(stale, [S.job_label("import-check")[0]])
 
     def test_upgrade_counts_named(self):

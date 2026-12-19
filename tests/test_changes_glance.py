@@ -164,7 +164,8 @@ class OptionalFormats(unittest.TestCase):
         self.assertEqual(len(cells), 4)
         self.assertIn("<b>PMTP - Islanders</b><span class=fkrec>It only applies to titles matching", cells[0])
         self.assertIn(">lib-c<", cells[1])
-        self.assertIn("+2,800", cells[2])
+        self.assertIn("2,800", cells[2])
+        self.assertNotIn("+2,800", cells[2])
         self.assertIn("<details class=fkdet><summary>Details</summary>", cells[0])
         self.assertLess(cells[0].index("<summary>Details</summary>"), cells[0].index("title matches Islanders"))
 

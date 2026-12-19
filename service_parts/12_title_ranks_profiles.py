@@ -1999,7 +1999,8 @@ def render_profiles(d, note="", err=""):
                        f"<details{' open' if see_ else ''}>"
                        f"<summary><h2>{head}"
                        # review 6: "3 settings" stays on one line (a phone broke it "3 / settings")
-                       + (f" · <span class=nw>{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the next Apply"
+                       # review 7 (16): the "·" before it stays with it, never alone at a line's end
+                       + (f" <span class=nw>· {_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the next Apply"
                           if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
                        + "</span></h2></summary>")
@@ -2054,11 +2055,17 @@ def render_profiles(d, note="", err=""):
                                           (f"score ≥ {x.get('minimum_score')}", "bypass_if_above_score")) if x.get(k)]
                     ws = "; ".join(f"{profile_field_words(k)} {want_value(k, v)}" for k, v in (w or {}).items()
                                    if k != "tags" and not str(k).startswith("_"))
+                    # review 7 (16): a delay the next Apply changes says its new value under it, as a quality
+                    # profile's threshold does ("→ 2,200 on Apply"), the same test as the Settings table's
+                    d_after = {f: f"<div class=mut>→ {_e(_pv(w[f]))} min on Apply</div>"
+                               for f in ("usenet_delay", "torrent_delay")
+                               if isinstance(w, dict) and w.get(f) is not None and _pv(w[f]) != _pv(x.get(f))}
                     out.append(f"<tr><td>{_e(', '.join(_strs(x.get('tags'))) or 'default (no tags)')}</td>"
                                f"<td>{_e(' + '.join(on) or 'none')}<div class=mut>prefers "
                                f"{_e(x.get('preferred_protocol'))}</div></td>"
-                               f"<td class=num>{_e(x.get('usenet_delay'))} min</td>"
-                               f"<td class=num>{_e(x.get('torrent_delay'))} min</td><td>{_e(', '.join(byp) or 'no')}</td>"
+                               f"<td class=num>{_e(x.get('usenet_delay'))} min{d_after.get('usenet_delay', '')}</td>"
+                               f"<td class=num>{_e(x.get('torrent_delay'))} min{d_after.get('torrent_delay', '')}</td>"
+                               f"<td>{_e(', '.join(byp) or 'no')}</td>"
                                f"<td>{managed_cell(n, ws if w is not None else '')}</td></tr>")
                 out.append("</table>")
             rps = [x for x in live.get("release") if isinstance(x, dict)] if isinstance(live.get("release"), list) \

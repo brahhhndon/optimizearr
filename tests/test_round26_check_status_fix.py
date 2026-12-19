@@ -41,13 +41,16 @@ class BrokenNowAgrees(C.ServiceBase):
                             for i in items))
         self.assertEqual(items[0]["link"], "/settings?tab=libraries#lib-radarr")
 
-    def test_full_disk_goes_to_storage_on_both_pages(self):
-        # R2: "Optimizearr can't save its own state" from a full disk: Storage on Status as on To fix
+    def test_full_disk_goes_to_about_on_both_pages(self):
+        # R2: one place on Status and To fix. Review 7 (3): About (it names the State folder), not Storage, which
+        # shows the media folders' free space
         ew = S.problem_words("state not writable", "[Errno 28] No space left on device: '/config/state/x.json'")
-        self.assertEqual(S.alert_place("state not writable", ew, "/system/about", "About"), ("/storage", "Storage"))
-        if ew.kind == "disk":
-            _, btns = S.problem_html("state not writable", "[Errno 28] No space left on device")
-            self.assertIn("href='/storage'>Storage →</a>", btns)
+        self.assertEqual(S.alert_place("state not writable", ew, "/storage", "Storage"), ("/system/about", "About"))
+        self.assertEqual(ew.kind, "disk")
+        self.assertTrue(ew.fix.startswith("This is the disk your /config folder is on, not your media disk."))
+        _, btns = S.problem_html("state not writable", "[Errno 28] No space left on device")
+        self.assertIn("href='/system/about'>About →</a>", btns)
+        self.assertNotIn("/storage", btns)
         self.assertEqual(S.alert_place("verify failed", ew, "/x", "X"), ("/x", "X"))
 
 

@@ -83,10 +83,14 @@ class Words(unittest.TestCase):
         self.assertEqual(small, ("1 updated", "", "", "", ""))
 
     def test_same_scores_say_how_many_profiles(self):
+        # review 7 (5): the formats map's form: no plus sign, "name: score", "in all 3" or "2 of 4"
         self.assertEqual(S.fmt_scores_words([["1080p", 2800], ["1080p · Keep", 2800], ["1080p · Efficient", 2800]]),
-                         ("+2,800 in 3 profiles", "1080p +2,800; 1080p · Keep +2,800; 1080p · Efficient +2,800"))
-        self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD -500; UHD +300",) * 2)
-        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p +2,150",) * 2)
+                         ("2,800 in all 3 profiles", "1080p: 2,800; 1080p · Keep: 2,800; 1080p · Efficient: 2,800"))
+        self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD: -500; UHD: 300",) * 2)
+        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p: 2,150",) * 2)
+        self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 4)[0], "-500 in 2 of 4 profiles")
+        self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 2)[0], "-500 in both profiles")
+        self.assertEqual(S.wiz_map_scores([["a", -500, -500], ["b", -500, -500]], 4), ["-500 in 2 of 4 profiles"])
 
 
 class Summary(unittest.TestCase):

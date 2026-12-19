@@ -282,12 +282,12 @@ class StatusWords(unittest.TestCase):
                 {"instance": "radarr", "title": "B", "date": "2026-12-04T09:00:00", "change": "up", "score": 100,
                  "score_delta": 100, "old_tier": "(no rank)", "tier": "x265 Tier 1", "codec": "x265"}]
         h = S.render_recent_upgrades(rows, "2026-12-04T12:00:00", limit=3, total=40)
-        self.assertIn("Recent downloads and upgrades", h)
+        self.assertIn("<h2>Latest imports</h2>", h)          # review 7 (15): Upgrades' name for the same list
         self.assertIn("38 more", h)                               # from the whole report, not the capped feed
         self.assertIn("href='/help#release-group-rank'", h)
         self.assertIn("no release-group rank and no other format matched", h)
         h = S.render_recent_upgrades(rows[1:], "2026-12-04T12:00:00", limit=3)
-        self.assertIn("<h2>Recent upgrades</h2>", h)
+        self.assertIn("<h2>Latest imports</h2>", h)
         self.assertNotIn("more ·", h)
 
     def test_big_demo_status(self):
