@@ -943,9 +943,12 @@ no key enters the page). It starts with the way back to the page it was opened f
     [What a rank move writes](#changes-to-apply)).
 - **Organize** (`/tiers/organize`): one Managed library's ladder by score, with this tool's ranks, your legacy
   labels, your own ranks and a dashed line for each cutoff read from the last Apps check. Each row counts its files
-  from the last audit, and the count once staged changes are applied. Your own rows have **Up**, **Down** and
-  **Place** (staged at once); **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing
-  reaches the arr before plan and Apply. See [tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
+  from the last audit, and the count once staged changes are applied. Your own rows and your legacy labels have
+  **Up**, **Down** and **Place** (staged at once). Up and Down move a row one place from where it sits now, staged
+  changes included: a second press moves it again, and a page another tab has changed still moves from the stored
+  place (the message says from where to where). At the top or bottom place, Up or Down stages nothing and says so.
+  **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing reaches the arr before plan
+  and Apply. See [tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
   button to stage it. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
   same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed

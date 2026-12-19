@@ -29,12 +29,16 @@ def csp_parts(csp):
 # ---------------------------------------------------------------- the shapes script may send
 class Shapes(unittest.TestCase):
     def test_every_route_is_one_the_page_takes(self):
-        for p in S.JS_POSTS - {S.SEARCH_NOW_POST}:
+        # Search now and a legacy label's Up / Down take an exact shape only (their own tests below and in
+        # test_review4_updown)
+        for p in S.JS_POSTS - {S.SEARCH_NOW_POST, S.LEGACY_STEP_POST}:
             self.assertEqual(S.script_form_refusal(p, {"days": "30", "id": "x", "job": "audit", "do": "up",
                                                        "back": "organize", "group": "g", "tier": "lq",
                                                        "name": "n", "theme": "light"}), "", p)
         self.assertEqual(S.script_form_refusal(S.SEARCH_NOW_POST, {"do": "search", "instance": "radarr",
                                                                    "item": "1"}), "")
+        self.assertEqual(S.script_form_refusal(S.LEGACY_STEP_POST, {"do": "up", "instance": "radarr",
+                                                                    "key": "legacy264"}), "")
         self.assertTrue(S.script_form_refusal("/changes/discard", {}))
         self.assertTrue(S.script_form_refusal(S.ACT_POST, {"do": "search"}))
 

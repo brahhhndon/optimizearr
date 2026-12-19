@@ -2129,7 +2129,7 @@ starting app said it, and the arr may have applied the write.
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
-    `/changes/custom-tier` and `/changes/legacy` (Ranks → Organize's Up, Down and Place), the staging buttons
+    `/changes/custom-tier`, `/changes/legacy` and `/changes/legacy-step` (Ranks → Organize's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
     `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
     `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings

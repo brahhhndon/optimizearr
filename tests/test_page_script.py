@@ -228,7 +228,7 @@ class JsPosts(unittest.TestCase):
                                                 S.CTIER_POST, S.LEGACY_POST, "/changes/move", S.FMTKEEP_POST,
                                                 "/changes/overlay", S.SEARCH_NOW_POST, S.BULK_HIDE_POST,
                                                 S.SETUP_HIDE_POST, "/changes/score", "/changes/decision",
-                                                S.BULK_POST}))
+                                                S.BULK_POST, S.LEGACY_STEP_POST}))
         # none of them deletes, applies, discards, plans or saves the config; staging never reaches an arr
         for p in ("/changes/discard", "/changes/plan", S.APPLY_POST, S.CONVERT_POST, S.TEMPLATE_POST,
                   "/changes/profile", "/changes/remove", S.ACT_POST):

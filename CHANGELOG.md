@@ -42,6 +42,8 @@ searches one season or one episode in place.
   route that takes one title, one season or one episode in one library. It runs the same checks, limits and journal
   as before. This is the one in-place button that sends something to Radarr or Sonarr.
 - **Use the recommendations** on Changes works in place too. A message says how many choices it staged.
+- On Organize, a legacy label's **Up** and **Down** move it one place from where it sits now, like your own ranks'
+  do. Pressing Up twice in place moves it twice, with no reload in between.
 - Interactive Search shows its progress in the button.
 - Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
   preferred and max are out of order; number fields show their limits under the field.

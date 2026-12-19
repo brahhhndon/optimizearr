@@ -6987,6 +6987,37 @@ class Service:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")
         return self._stage_scores(key, [(n, v, place) for n, v in todo], model)
 
+    def stage_legacy_step(self, key, instance, do):
+        """Organize's Up or Down for a legacy label (LEGACY_STEP_POST): one place up or down from where the label
+        sits now, with every change staged so far (another tab's too), on the ladder the Organize page draws (the
+        staged one). The place is worked out here, never taken from the form, so a second press moves it again.
+        Staged through stage_legacy, the same score override as Place. -> (staged-change words, score it moved from,
+        score it moved to)"""
+        if do not in ("up", "down"):
+            raise ValueError(STALE_FORM)
+        model = self.load_model()
+        labels = legacy_label_keys(model.d)
+        if key not in labels:
+            raise ValueError("Label: pick one of the legacy labels on Ranks. Nothing was staged.")
+        if key in LEGACY_FIXED_KEYS:
+            raise ValueError(f"{labels[key][1]} marks files to be replaced: its score stays below every rank, so it "
+                             "has no place to move to. Nothing was staged.")
+        if instance not in self._legacy_ladders(model):
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores. Nothing was staged.")
+        tag = labels[key][1]
+        with self.pending_lock:              # where it sits and the stage that moves it: one step, nothing between
+            edits = self.pending_edits()
+            L = legacy_ladder(self._staged_model(edits) if edits else model, instance)
+            sc = L["scores"].get(key)
+            if not isinstance(sc, int) or isinstance(sc, bool):
+                raise ValueError(f"{instance} doesn't use {tag}: nothing was staged.")
+            st = organizer_step(organizer_places(L), sc, do == "up")
+            if not st:
+                raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
+                                 "staged.")
+            return self.stage_legacy(key, instance, st[0]), sc, st[1]
+
     def stage_legacy_preset(self, instance):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
         staged the same way. -> [staged-change words]"""

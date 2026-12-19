@@ -21,14 +21,14 @@ import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
 /** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean | number,
  *   undo?: {path?: unknown, label?: unknown, fields?: unknown} | null, link?: {href?: unknown, label?: unknown}}} Answer */
 
-/** Ranks → Organize's Up, Down and Place: the staged order shows after a reload. */
-const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy"];
+/**
+ * Ranks → Organize's Up, Down and Place: the staged order shows after a reload. Up and Down (your own ranks', and a
+ * legacy label's "/changes/legacy-step") move from where the row sits when pressed, so they keep working in place.
+ */
+const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy", "/changes/legacy-step"];
 
 /** /act's Search now of one title, season or episode goes to its own route (service.py SEARCH_NOW_POST), never to /act. */
 const SEARCH_NOW = "/act/search-now";
-
-/** Organize's Up, Down and Place for a legacy label (Rank it like staging). */
-const LEGACY = "/changes/legacy";
 
 /** The bulk bars: their ticked rows ride along as tick boxes (form=), not hidden fields. */
 const BULK_HIDE = "/fix/ignore-bulk";
@@ -117,29 +117,6 @@ function fieldsOf(form, submitter) {
       ? { name: submitter.name, value: submitter.value }
       : null;
   return formPairs(new FormData(form), by);
-}
-
-/**
- * Organize's Up and Down for a legacy label carry the place they move to, worked out when the page was drawn: after
- * one has staged, the row's Up and Down wait for a reload (a second press would stage the same place again).
- * @param {HTMLFormElement} form the pressed form
- */
-function lockLegacyMoves(form) {
-  const row = form.closest("tr");
-  if (!row) {
-    return;
-  }
-  for (const f of Array.from(row.querySelectorAll("form"))) {
-    if (!(f instanceof HTMLFormElement) || f.querySelector("select") || routeFor(f, null) !== LEGACY) {
-      continue;
-    }
-    for (const b of Array.from(f.querySelectorAll("button"))) {
-      b.disabled = true;
-      b.classList.remove("qk-busy");
-      b.removeAttribute("aria-busy");
-      b.title = "Staged. Reload the page (Show the new order) to move it again.";
-    }
-  }
 }
 
 /**
@@ -240,9 +217,6 @@ async function send(form, route, fields, button, sent) {
       link: a.link ?? undefined,
     });
     return;
-  }
-  if (route === LEGACY && !form.querySelector("select")) {
-    setTimeout(() => lockLegacyMoves(form), 0); // after clearBusy above has given the pressed button back
   }
   if (RANK_ROUTES.includes(route)) {
     showToast(a.message, { action: { label: "Show the new order", run: () => location.reload() } });

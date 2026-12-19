@@ -4425,6 +4425,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if msg.startswith("Staged"):
                     fixkey = "changes_review"        # S6: Changes as a link under the message
                 f = {}
+            elif path == LEGACY_STEP_POST:
+                # Organize's Up and Down for a legacy label: one place from where it sits now (staged changes
+                # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if legacy_step_refusal(f):
+                    raise ValueError(STALE_FORM)
+                done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
+                msg = (f"Moved {'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}. "
+                       "Staged on Changes: " + "; ".join(done) + ". Next: Run plan on Changes, read it, then Apply.")
+                fixkey = "changes_review"
+                f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()
                 dest = "/templates"

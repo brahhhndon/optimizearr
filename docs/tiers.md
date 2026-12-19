@@ -265,7 +265,8 @@ both. Before the first Apps check it shows your config's cutoff and says so.
 
 Only your own rows move here. A legacy label's **Up**, **Down** and **Place** stage the same score override as
 **Rank it like** (above); your own rank's stage its new score. Each press is staged on Changes at once, with no
-confirm page, and nothing reaches the arr before you plan and Apply. This version's own ranks don't move here: move
+confirm page, and nothing reaches the arr before you plan and Apply. Up and Down move a row one place from where it
+sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page. This version's own ranks don't move here: move
 a group with What if, or override a rank's score on Changes.
 
 ### Your own ranks

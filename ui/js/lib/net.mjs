@@ -27,6 +27,7 @@ export const JS_POSTS = Object.freeze([
   "/changes/score",
   "/changes/decision",
   "/changes/overlay-bulk",
+  "/changes/legacy-step",
 ]);
 
 /** The request header that marks a request as sent by page script: service.py SCRIPT_HEADER. */

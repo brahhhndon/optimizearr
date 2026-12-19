@@ -2099,7 +2099,8 @@ CONVERT_POST = "/changes/convert-tiers"
 FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
-                "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST)
+                "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
+                LEGACY_STEP_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
@@ -2139,9 +2140,11 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # library, approved by the owner on 2026-12-18 (decision 8, widened to a season and an episode the same day). It is /act's own code (Handler._act_post): the same checks, rate limits, arrtool
 # subprocess and journal; /act itself never joins this list
 # 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
+# review4-updown (the owner's decision of 2026-12-18) adds LEGACY_STEP_POST: Organize's Up and Down for a legacy label,
+# moved from where it sits now (the place worked out by the server). Ranks Up/Down of decision 4, staging only
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
                       "/changes/move", FMTKEEP_POST, "/changes/overlay", SEARCH_NOW_POST, BULK_HIDE_POST,
-                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST})
+                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST})
 # the one JS_POSTS route that sends something to an app (an arr's search); the tests name it as the one exception
 JS_APP_WRITES = frozenset({SEARCH_NOW_POST})
 # the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused);
@@ -2217,6 +2220,8 @@ def script_form_refusal(path, f):
             "only Run now, Run all or Check again of jobs that only read"
     if path == CTIER_POST:
         return "" if f.get("do") in ("up", "down", "place") else "only Up, Down and Place"
+    if path == LEGACY_STEP_POST:
+        return legacy_step_refusal(f)
     if path == LEGACY_POST:
         return "" if "preset" not in f and f.get("back") == "organize" else "only Up, Down and Place on Organize"
     if path == "/changes/move":
@@ -3078,7 +3083,7 @@ RECHECK_POSTS = {
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
            "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
-           "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier"):
+           "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)

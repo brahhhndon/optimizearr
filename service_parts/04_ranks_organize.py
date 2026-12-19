@@ -11,6 +11,28 @@ LEGACY_FIXED_KEYS = ("legacyreplace",)
 LEGACY_FIXED_WORDS = "marked for replacement: any ranked release replaces it"
 LEGACY_PLACE_RX = re.compile(r"^(?:never|default|(?:above|below):[a-z0-9_]{1,40})\Z")
 LEGACY_POST = "/changes/legacy"
+# Organize's Up and Down for a legacy label (review4-updown, the owner's decision of 2026-12-18): one place up or down
+# from where the label sits NOW, with the changes staged so far (Service.stage_legacy_step), as your own ranks' Up and
+# Down are. Its own exact-shape gate: exactly these three fields, each checked by a pattern ending in \Z; it only
+# stages (the same score override LEGACY_POST's Place stages), never an arr
+LEGACY_STEP_POST = "/changes/legacy-step"
+LEGACY_STEP_FIELDS = frozenset({"do", "instance", "key"})
+LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
+
+
+def legacy_step_refusal(f):
+    """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, and
+    no other field"""
+    f = f if isinstance(f, dict) else {}
+    if set(f) != LEGACY_STEP_FIELDS:
+        return "only the fields Up and Down send (do, instance, key)"
+    if f.get("do") not in ("up", "down"):
+        return "only Up or Down"
+    if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
+        return "one library"
+    if not LEGACY_KEY_RX.match(str(f.get("key") or "")):
+        return "one legacy label"
+    return ""
 
 
 def legacy_label_keys(d):
@@ -481,9 +503,10 @@ def _org_actions(r, v):
         sc = r["after"] if r.get("after") is not None else r["score"]
         out = []
         for up in (True, False):
-            st = organizer_step(places, sc, up)
-            if st:
-                out.append(post_form(LEGACY_POST, {"key": r["key"], "instance": lib, "place": st[0], "back": "organize"},
+            # relative, like your own ranks' Up and Down: the server steps from where the label sits when it is
+            # pressed (LEGACY_STEP_POST), so a second press in place moves it again. Drawn only where a step exists
+            if organizer_step(places, sc, up):
+                out.append(post_form(LEGACY_STEP_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
                                      "Up" if up else "Down", "small",
                                      aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place"))
         # the hidden fields in post_form's quoted shape, so PR 7's in-place gate (script_form_refusal: Place on
