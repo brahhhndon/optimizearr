@@ -6193,6 +6193,31 @@ class Service:
         for k, m in sorted((meta or {}).items()):
             if isinstance(k, str) and k not in have and key_item(k) == (lib, item) and live_snoozed(k):
                 out["search"].append({"key": k, "lane": m.get("lane"), "next": _int(m.get("next")), "list": "snoozed"})
+        # 1.1.1: what the upgrade search's guards hold (the last plan's sweep-preview.json), and the owner's allows
+        # in the live sweep-meta.json (Let the upgrade search replace this… / Hold again show at once)
+        out["held"] = []
+        pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+        seen_ = set()
+        for r in (pv.get("rows") if isinstance(pv, dict) and isinstance(pv.get("rows"), list) else []):
+            if not (isinstance(r, dict) and r.get("instance") == lib and _int(r.get("id")) == item and item > 0
+                    and r.get("guard") not in (None, "until")):
+                continue
+            k = f"{lib}:{item}:{'' if r.get('season') in (None, '') else r.get('season')}"
+            if k in seen_:
+                continue
+            seen_.add(k)
+            m = (meta or {}).get(k)
+            al = arrtool.sweep_allow_of(m) if meta is not None else None
+            out["held"].append({"key": k, "season": r.get("season"), "guard": r.get("guard"), "why": r.get("why"),
+                                "holds": r.get("holds") if isinstance(r.get("holds"), list) else
+                                [[r.get("guard"), r.get("why")]], "lane": r.get("lane"),
+                                "allowed": list(al["guards"]) if al and al.get("fp") == r.get("files_fp") else None})
+        for k, m in sorted((meta or {}).items()):
+            al = arrtool.sweep_allow_of(m)
+            if isinstance(k, str) and k not in seen_ and al and key_item(k) == (lib, item):
+                sn = k.rsplit(":", 1)[-1]
+                out["held"].append({"key": k, "season": int(sn) if sn.isdigit() else "", "guard": None, "why": None,
+                                    "holds": [], "lane": m.get("lane"), "allowed": list(al["guards"])})
         ls = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
         try:
             lsc = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
@@ -7654,6 +7679,28 @@ class Service:
                 if kw:
                     add("at-quality", n, kw.pop("ident"), kw.pop("what"), **kw)
 
+    def held_fix_rows(self, add):
+        """To fix → Held by the upgrade search's guards (1.1.1): the targets the last upgrade-search plan held
+        (state/sweep-preview.json, written by the sweep and its preview; only read here), each with every guard's
+        reason. The until score is left out (a file at its target is done, not held). A row every guard of which the
+        owner may lift offers Let the upgrade search replace this… (its amber confirm), and the section's bar its bulk
+        form"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+        rows = d.get("rows") if isinstance(d, dict) and isinstance(d.get("rows"), list) else []
+        libs, k = self.libs(), 0
+        for r in rows:
+            if k >= HELD_FIX_MAX:
+                break
+            if not isinstance(r, dict) or r.get("guard") in (None, "until") or not self._act_ok(str(r.get("instance"))):
+                continue
+            n, item = str(r["instance"]), _int(r.get("id"))
+            if item <= 0:
+                continue
+            kw = held_fix_row(n, libs, r)
+            if kw:
+                add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
+                k += 1
+
     def report(self, kind):
         """the last result a report job saved (queue, upgrades, import-check, trash), or None"""
         try:
@@ -9019,6 +9066,17 @@ class Service:
                 if f.get("days") not in arrtool.SNOOZE_DAYS:
                     raise ValueError(f"days: one of {', '.join(arrtool.SNOOZE_DAYS)}")
                 args.append(f"--days={f['days']}")
+        if do in ("sweep-allow", "sweep-hold"):
+            # one allow in the sweep's own state, never an arr call: a Radarr or Sonarr library, a season for a
+            # series; the key (the files' fingerprint and the guards it lifts) comes from the confirm's preview
+            if app not in ("radarr", "sonarr"):
+                raise ValueError("the upgrade search works on Radarr and Sonarr libraries")
+            if (app == "sonarr") != bool(f.get("season")):
+                raise ValueError("season: a series is let through one season at a time; a movie has none")
+            if do == "sweep-allow" and f.get("key"):
+                if not arrtool.SWEEP_ALLOW_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the confirm page's fingerprint of the files and the guards it lifts")
+                args.append(f"--key={f['key']}")
         if do == "ls-keep":
             if not re.match(r"^(tmdb|tvdb):\d{1,10}\Z", f.get("key", "")):
                 raise ValueError("key: Leaving Soon's key for the title")
@@ -9346,6 +9404,12 @@ class Service:
             raise ValueError("files: confirm the rename on its preview page first")
         if do == "force-import" and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
+        if do == "sweep-allow":
+            if not f.get("key"):
+                raise ValueError("look at the files on the confirm page first: nothing was changed")
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{SWEEP_ALLOW_CHECK}\" first: nothing was changed")
+            args = args + ["--understood"]           # arrtool refuses sweep-allow without it (SWEEP_ALLOW_UNTICKED)
         if do == "add-title" and not (f.get("key") and f.get("profile") and f.get("monitored")):
             raise ValueError("pick a match, a quality profile and monitored or not on the confirm page first")
         if f.get("bulk") not in (None, ""):
@@ -10836,6 +10900,7 @@ class Service:
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
         self.file_only_fix_rows(add)
         self.monitor_review_fix_rows(add)
+        self.held_fix_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first

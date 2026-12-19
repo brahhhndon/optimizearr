@@ -352,7 +352,7 @@ class Http(D.HttpBase):
         base = {"instance": "radarr", "item": "3", "title": "Made Up 3", "back": "/fix"}
         tv = {"instance": "sonarr"}
         for do, extra in (("snooze", {"days": "30"}), ("unsnooze", {}), ("snooze-series", dict(tv, days="30")),
-                          ("unsnooze-series", tv)):
+                          ("unsnooze-series", tv), ("sweep-hold", {})):
             with self.subTest(do=do):
                 self.ran = []
                 self.svc.act_times.clear()
@@ -364,13 +364,14 @@ class Http(D.HttpBase):
                 self.assertIn(f"--do={do}", self.ran[0])
         self.ran = []
         for do in ("search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor", "delete-file", "grab",
-                   "nope", ""):
+                   "sweep-allow", "nope", ""):
             with self.subTest(do=do):
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do))
                 self.assertEqual(code, 409, do)
                 self.assertIn("Report only is on", body.decode())
         self.assertEqual(self.ran, [])
-        self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series"))
+        # 1.1.1: Hold again only puts the upgrade search's guards back; Let the upgrade search replace this… is refused
+        self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold"))
         # arrtool agrees: these write sweep-meta.json and the journal only (no connect, no client), and a bulk
         # press of them passes its Report only check
         src = inspect.getsource(T.cmd_act_send)
@@ -443,7 +444,9 @@ class Http(D.HttpBase):
         extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
                  "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
                  "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"},
-                 "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"}}
+                 "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"},
+                 "sweep-allow": {"do": "sweep-allow", "instance": "radarr", "label": "Let the upgrade search replace "
+                                 "this…", "bulk_key": "0123456789abcdef-handpicked", "bulk_files": "M.mkv"}}
 
         def rows_for(n):
             r = row(n)
@@ -456,7 +459,7 @@ class Http(D.HttpBase):
         ck = self.login()
         ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
         self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor",
-                                                "snooze"})
+                                                "snooze", "sweep-allow"})
         for kind, spec in S.FIX_BULK_ACTS.items():
             with self.subTest(kind=kind):
                 self.ran = []

@@ -223,7 +223,8 @@ def short_key_words(slot):
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
 # Report only (owner decision 1.0.9): the Skip family writes only this tool's own state (sweep-meta.json and the
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
-ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series")
+# Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Let the upgrade search replace this… is refused
+ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
@@ -2003,6 +2004,7 @@ FIX_AREAS = collections.OrderedDict([
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing found"),
+    ("held", "Held by the upgrade search's guards"),
     ("lqcand", "Groups that keep sending fakes"),
     ("plex", "Media server out of step with Radarr and Sonarr · Plex, Jellyfin, Emby"),
     ("requests", "Requests not in your media server yet"), ("dubbed", "Dubbed: not in the original language"),
@@ -2023,7 +2025,7 @@ FIX_TABS = collections.OrderedDict([
                                "language", "loops",
                                "usenet", "decode", "safety"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
-                                     "trash", "dict", "search", "lqcand", "plex",
+                                     "trash", "dict", "search", "held", "lqcand", "plex",
                                      "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup"))),
     ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
 ])
@@ -2039,7 +2041,8 @@ def tab_counts(counts):
 
 
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict"}
+# (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality"), "queue-clean": ("queue",),
                "search-report": ("search",),

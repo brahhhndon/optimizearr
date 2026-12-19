@@ -114,6 +114,15 @@ can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, 
 `respect_compact_collections`); that is yours alone to do. [commands.md](commands.md#the-upgrade-search-sweep) has the
 details.
 
+To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
+this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,
+where the bar has **Let the upgrade search replace the ticked…**, 25 a press). Its amber confirm names the file(s) a
+download could replace and the guards it lifts, for that title (or season) only: hand-picked, scored lower than when
+it was grabbed, a compact collection. Never the until score or a block-scored file. Live-action titles the arr
+grabbed in a compact group by itself (a season of Cobra Kai, say) are the usual case. The release lasts until the
+title's files change: an upgrade, a new pick or a re-import is guarded again by itself. **Hold again** ends it sooner.
+Only this tool's own `sweep-meta.json` changes; refused while the upgrade search is running.
+
 ## When it waits
 
 The search waits (and says why on **Upgrade search**) while any safety check holds:

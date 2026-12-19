@@ -829,6 +829,10 @@ These may act on any library in the config, protect mode included, unless noted.
   sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
   wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
   skipping the series.
+- **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Let the upgrade search replace this…** (below): it
+  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call, refused while a
+  sweep holds its lock, journaled like Skip in upgrade search. It works while Report only is on (it only puts the
+  guards back).
 - An unreadable `sweep-meta.json` or `leaving-soon-state.json` stops every run that would use it (the sweep, a
   Skip in upgrade search, leaving-soon, ls-keep, plan's unmonitor step); it is never taken as empty and written back, which would lose
   the owner's snoozes and Keep holds. Restore it or move it aside to start fresh.
@@ -890,6 +894,25 @@ These may act on any library in the config, protect mode included, unless noted.
   for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
   that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
   without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
+- **Let the upgrade search replace this…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
+  upgrade-search target the guards hold (a movie, or one season: `<library>:<id>:` / `<library>:<seriesId>:<season>`,
+  the snooze keys). The one write is an `allow` entry in that key of `sweep-meta.json`: `{"guards": [...], "fp":
+  <16 hex>, "at": <time>}`, never an arr call. It lifts only the guards it names, and only `drift`, `handpicked` and
+  `compact` (`SWEEP_ALLOW_GUARDS`): never the until score, a block-scored file or unread history (`unread`). The
+  confirm page is `--preview` (only reads: why-not for exactly that title): every guard that holds it, with its
+  reason, and the file names a download could replace (`files_fp` fingerprints their ids and `dateAdded`); refused
+  when nothing holds it or a guard it can't lift does. The confirm is amber with a tick box (*I understand the upgrade
+  search may download a copy that replaces the file(s) named above*), checked by the service and by arrtool
+  (`SWEEP_ALLOW_UNTICKED`), and carries the preview's key (`--key=<fp>-<guard.guard>`, `SWEEP_ALLOW_KEY_RX`, ending
+  in `\Z`); a key in the first press's form is dropped. The sweep reads the allow under its lock (`plan_skip`,
+  `sweep_allow_apply`): a guard it names is skipped for that key while the target's files have the fingerprint it was
+  made for; the first guard left still holds it. Once the files change (an upgrade, a new hand-pick, a re-import),
+  the allow is void and the apply run drops it, so the new file is guarded again. Refused while a sweep holds its
+  lock; journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
+  Any library in the config, Read only included, as Skip in upgrade search. Where: Why not's target table, the title
+  page's Diagnostics (Upgrade search) and To fix → **Held by the upgrade search's guards**. Never a schedule, Run now
+  or webhook; not in `JS_POSTS`. Undo: **Hold again**, before a download starts; a file already replaced stays
+  replaced.
 - **Put the date back…** for one Plex item (plex-addedat's plan and rules for that item, journaled in a
   `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
 
@@ -917,6 +940,7 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
+| **Let the upgrade search replace the ticked…** (1.1.1) | Let the upgrade search replace this… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
@@ -958,7 +982,13 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
   `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
 - Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
-  delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages). A monitor turned on
+  delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages).
+- **Let the upgrade search replace the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
+  whose rows come from `state/sweep-preview.json` (the last plan, read by the service). Each row's command carries
+  the preview's key (the files' fingerprint and the guards, `bulk_key`, never a form field), and the confirm's `cmd=`
+  fingerprint ends in it, so a row whose files changed since the confirm is left out. Its confirm is amber
+  (`"tone": "warn"`), and each line names the files and the guards lifted. A row a guard it can't lift holds (the
+  until score is never listed; a block-scored file, unread history) has no command. A monitor turned on
   only as **Monitor the ticked…** (approved by the owner on 2026-12-19): at most 25 a press, its red confirm and tick
   box, each title's single Monitor… sent through `Service.act` as above.
 - **Where the rows come from (1.1.1):** To fix → **Unmonitored but upgradable** offers Monitor… (and the bar's Monitor

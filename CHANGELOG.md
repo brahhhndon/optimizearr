@@ -22,6 +22,15 @@ minor, and 2.0.0 is kept for a major update.
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
 - `sweep --preview` lists what would be searched first and, for every held target, which guard holds it, with counts;
   the sweep also writes it to `state/sweep-preview.json` for the page. `why-not` names the guard.
+- **Let the upgrade search replace this…**: a per-title release from the hand-picked, score-drift and
+  compact-collection guards (never the until score or a block-scored file), for the compact files the arr grabbed by
+  itself on a live-action title, say, without turning a guard off for the whole library. On Why not, the title page's
+  Diagnostics and a new To fix section, **Held by the upgrade search's guards** (each held target with every guard's
+  reason, read from `sweep-preview.json`), whose bar has **Let the upgrade search replace the ticked…** (25 a press).
+  An amber confirm names the files and the guards; only `sweep-meta.json` changes, journaled, refused while the
+  upgrade search runs. The release ends by itself once the title's files change (an upgrade or a new hand-pick is
+  guarded again); **Hold again** ends it sooner. `sweep-preview.json`'s held rows now list every guard and the file
+  names (no folder).
 - A CLI sweep that runs past a day no longer drops a lane whose daily share was spent: its targets wait and come back
   when the 24-hour window frees a search.
 - Plan lists the files a change would demote (`FILES DEMOTED`). It scores every file the last audit saw under
