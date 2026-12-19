@@ -3230,22 +3230,11 @@ def summary_text(text, semis=True):
 
 
 def _semi_sentences(t):
-    """'; ' outside brackets -> '. ' with the next word's first letter a capital (display words only)"""
-    out, depth, i = [], 0, 0
-    while i < len(t):
-        c = t[i]
-        depth += c == "("
-        depth -= c == ")" and depth > 0
-        if not depth and t.startswith("; ", i):
-            nxt = t[i + 2:i + 3]
-            # a library's own name ("; sonarr: 1 format …") keeps its case
-            out.append(". " + (nxt.upper() if re.match(r"[a-z]", nxt) and re.match(r"[a-z]{2,}\b|[a-z] ", t[i + 2:])
-                               and not re.match(r"[A-Za-z0-9_.-]+:", t[i + 2:]) else nxt))
-            i += 3
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
+    """'; ' outside brackets -> '. ' with the next word's first letter a capital (display words only); split_top_semis
+    is the split, sentence_case_part the capital"""
+    parts = split_top_semis(t)
+    return ". ".join(parts[:1] + [sentence_case_part(p) for p in parts[1:]]) if len(parts) > 1 else \
+        (parts[0] if parts else "")
 
 
 def _fleet_health_words(m):

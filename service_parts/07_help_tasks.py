@@ -848,7 +848,8 @@ def job_result_html(summary):
     part on its own line in a fold"""
     # review 5: the list is split on arrtool's "; " before it reads as sentences (a long list folds as "· N more")
     t = summary_text(summary, semis=False)
-    if len(t) <= JOB_RESULT_SHORT or not re.search(r";\s", t):
+    # code review 2 (4): the one top-level split (split_top_semis): a "; " in brackets is one result's own words
+    if len(t) <= JOB_RESULT_SHORT or len(split_top_semis(t)) < 2:
         t = _semi_sentences(t)
     if len(t) <= JOB_RESULT_SHORT:
         # the Apps check's "their rows on Apps say why": a link to those rows
@@ -856,7 +857,7 @@ def job_result_html(summary):
         return f"<div class=mut>{h}</div>" if t else ""
     head, sep, rest = t.partition(": ") if re.match(r"[^;:]{1,40}: [^;]*;", t) and \
         not re.match(r"[\w.-]+: \d", t) else ("", "", t)
-    parts = [x.strip() for x in re.split(r";\s+", rest) if x.strip()]
+    parts = split_top_semis(rest)
     if len(parts) < 2:
         # 1.0.10 (36): "2 duplicates, 866 titles also kept in 4K (expected), 1 untracked file, …. Read-only: …": one
         # count a line, then each sentence after it on its own line, never one paragraph

@@ -15,22 +15,25 @@ def _e(x):
     return html.escape(("" if x is None else str(x)).translate(BIDI_MARKS))
 
 
-_ENTITY_END_RX = re.compile(r"&(?:[A-Za-z]+|#x?[0-9A-Fa-f]+)\Z")
-
-
-def semi_lines(x):
-    """text a report joins with "; " (the short facts of one item, kept as one field for search, export and the
-    parsers), shown one fact a line: each part escaped, the parts joined with <br> (review 5: no "; " walls). Inside
-    brackets a "; " is one fact's own words ("(audio is fre; wanted English)"): it reads ", " there, on one line"""
-    parts, cur, depth = [], [], 0
-    s = str(_e(x))
-    i = 0
-    while i < len(s):
-        c = s[i]
-        depth += c == "("
-        depth -= c == ")" and depth > 0
-        # the ";" that ends an escaped character ("-&gt; 800") is no join: the Changes table split "-&gt" from "800"
-        if s.startswith("; ", i) and not _ENTITY_END_RX.search("".join(cur[-12:])):
+def split_top_semis(text):
+    """arrtool's "a; b; c" facts as a list ["a", "b", "c"]: split on "; " outside brackets only, so one fact's own
+    words in brackets stay with it ("12 titles (audio is fre; wanted English)" is one part, its "; " read ", ").
+    A "(" with no ")" after it (a text cut at N characters) is no bracket, so the joins after it still split.
+    Empty parts (a leading or trailing "; ") are dropped. The one rule for semi_lines, _semi_sentences and
+    job_result_html (code review 2, items 4-5); display only, the saved summary keeps its "; " """
+    t = str(text or "")
+    # the brackets that close: a "(" whose ")" never comes does not count
+    inside, stack = [0] * (len(t) + 1), []
+    for i, c in enumerate(t):
+        if c == "(":
+            stack.append(i)
+        elif c == ")" and stack:
+            inside[stack.pop()] += 1
+            inside[i + 1] -= 1
+    depth, parts, cur, i = 0, [], [], 0
+    while i < len(t):
+        depth += inside[i]
+        if t.startswith("; ", i):
             if depth:
                 cur.append(", ")
             else:
@@ -38,10 +41,30 @@ def semi_lines(x):
                 cur = []
             i += 2
             continue
-        cur.append(c)
+        cur.append(t[i])
         i += 1
     parts.append("".join(cur))
-    return "<br>".join(p for p in parts if p.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+# a library's or an app's own name keeps its case at the start of a sentence: one followed by a colon
+# ("binhex-radarr: 48 …"), an app's ("sonarr kept 5") or a dashed library name ("radarr-4k")
+_KEEP_CASE_RX = re.compile(r"[A-Za-z0-9_.-]+:|(?:radarr|sonarr|lidarr|readarr|whisparr)\b|[a-z]+[-_][\w-]+\b")
+
+
+def sentence_case_part(p):
+    """a fact's first letter a capital when it starts with a word ("2 stalls" and "radarr-4k: …" stay as they are)"""
+    return p[0].upper() + p[1:] if re.match(r"[a-z]{2,}\b|[a-z] ", p) and not _KEEP_CASE_RX.match(p) else p
+
+
+def semi_lines(x):
+    """text a report joins with "; " (the short facts of one item, kept as one field for search, export and the
+    parsers), shown one fact a line: each part escaped, the parts joined with <br> (review 5: no "; " walls). Inside
+    brackets a "; " is one fact's own words ("(audio is fre; wanted English)"): it reads ", " there, on one line.
+    The split is on the raw text (split_top_semis), so an escaped character's ";" ("-&gt; 800") is never a join"""
+    if isinstance(x, (list, tuple)):
+        x = "; ".join(str(i) for i in x if i not in (None, ""))
+    return "<br>".join(_e(p) for p in split_top_semis("" if x is None else x))
 
 
 def data_counts(**counts):
@@ -50,9 +73,12 @@ def data_counts(**counts):
     in a name become dashes; a value that is not a whole number is left out"""
     out = []
     for k, v in counts.items():
-        try:
+        # code review 2 (6): an int (never a bool) or a digit string only; int() would make 2.7 a 2 and True a 1
+        if isinstance(v, str) and re.fullmatch(r"\s*\d+\s*", v):
             n = int(v)
-        except (TypeError, ValueError):
+        elif isinstance(v, int) and not isinstance(v, bool):
+            n = v
+        else:
             continue
         out.append(f" data-count-{_e(str(k).replace('_', '-'))}='{_e(n)}'")
     return "".join(out)
