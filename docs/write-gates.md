@@ -20,8 +20,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `/changes/apply`, the config save or any other page POST for the owner; never ticks a tick box; never sets a setting that
   turns a writer on (`enabled`, `apply`, `allow_protected`, `add_import_exclusion`, ...).
 - Page writes need a page password or token set, the login, and a same-origin POST (no bearer token). A bearer token
-  is accepted only for Run now, Stop upgrade search, and To fix's and setup's Hide; never for Apply, a page command,
-  Settings (password, keys, config), an import, or any Changes POST (stage, unstage, Discard, Run plan). They are
+  is accepted only for Run now, Stop upgrade search, To fix's one-row Hide and Setup's Hide. It is never accepted for
+  Log out everywhere, To fix's Hide selected, Apply, a page command, Settings (password, keys, config), an import,
+  or any Changes POST (stage, unstage, Discard, Run plan). They are
   rate-limited (`ACT_EVERY`, `ACT_BURST`, `ACT_AT_ONCE`) and run arrtool as a subprocess, so keys never enter the
   service process.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
