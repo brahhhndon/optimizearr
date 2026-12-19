@@ -46,8 +46,9 @@ class Sidebar(unittest.TestCase):
         self.assertIn("title='2 jobs failing: Library audit, Config check'", nav)
         self.assertIn("<span class=sr>1 thing to look at on Apps: radarr4k</span>", nav)
         # the closed System group's sum says which pages it adds up
-        self.assertIn("title='3 in System to look at: 1 thing to look at on Apps: radarr4k. 2 jobs failing: "
-                      "Library audit, Config check'", nav)
+        # owner, 2026-12-19: the red sum is the red pages only; the amber one follows "Also:"
+        self.assertIn("title='2 in System to look at: 2 jobs failing: Library audit, Config check. Also: 1 thing to "
+                      "look at on Apps: radarr4k'", nav)
 
     def test_plain_words_without_names(self):
         nav = S.nav_html("/", 0, {"/system/tasks": (1, "bad")})

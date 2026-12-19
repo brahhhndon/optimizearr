@@ -1281,16 +1281,17 @@ def _yesno(v):
 def profile_tool_sets(lb, p):
     """what Apply itself sets on one live quality profile of a library, besides the settings the config names (the
     same rules as arrtool's plan: scored_profiles, profile_target and plan_turns_upgrades_on) -> {"scored": bool,
-    "upgrades": bool, "language": bool}: scores in a profile the library scores (named in score_profiles or already
-    carrying a format score); Upgrades Allowed on in the score_profiles ones, never in a Keep copy nor where
+    "upgrades": bool, "language": bool}: scores in a profile the library scores (named in score_profiles, a Keep /
+    Efficient / Lossless copy of a named one, or already carrying a format score); Upgrades Allowed on in the score_profiles ones, never in a Keep copy nor where
     quality_profiles sets upgrade_allowed; the language set to Any in a scored one when Managed's language setting is
     on"""
     name = str((p or {}).get("name") or "")
     sp = lb.get("score_profiles") or []
     base = arrtool.base_of(name)
-    # scored as arrtool's plan says it: named in score_profiles, or already carrying a format score ("scored": the
-    # number of formats with a score, from the Apps check's read)
-    scored = bool(name) and lb.get("mode") == "tiered" and (name in sp or base in sp or _int(p.get("scored")) > 0)
+    # scored as arrtool's plan says it (arrtool.scored_by_name): named in score_profiles, a copy of a named one, or
+    # already carrying a format score ("scored": the number of formats with a score, from the Apps check's read)
+    scored = bool(name) and lb.get("mode") == "tiered" and (arrtool.scored_by_name(name, sp)
+                                                            or _int(p.get("scored")) > 0)
     qp = (lb.get("want") or {}).get("quality_profiles")
     own = (qp.get(base) or {}) if isinstance(qp, dict) and isinstance(qp.get(base), dict) else {}
     upgrades = scored and base in sp and arrtool.variant_of(name) != "Keep" and "upgrade_allowed" not in own
@@ -2113,7 +2114,8 @@ def render_profiles(d, note="", err=""):
             sp = [str(p.get("name")) for p in (live or {}).get("quality") or [] if isinstance(p, dict)
                   and profile_tool_sets(lb, p)["scored"]]
             if sp:
-                # true to what Apply does: the scored profiles (named in score_profiles or already carrying scores)
+                # true to what Apply does: the scored profiles (named in score_profiles, a copy of a named one, or
+                # already carrying scores)
                 # get their scores, and where profile_tool_sets says so upgrades and the language, on every Apply
                 # even when the config sets none of their other settings
                 ts = [profile_tool_sets(lb, p) for p in (live or {}).get("quality") or [] if isinstance(p, dict)

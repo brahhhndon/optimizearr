@@ -1784,8 +1784,10 @@ def status_lists(st):
         if PROBLEM_OF_JOB.get(k):                   # its job's own failed row would say the same again
             used.add(f"job:{PROBLEM_OF_JOB[k]}")
         body, btns = problem_html(k, p.get("msg") or "")
-        broken.append(row("bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>since "
-                          f"{when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
+        # owner, 2026-12-19: queue cleaning's safety stop is amber, not red: the limit did its job and nothing was
+        # removed (a red row teaches raising the limit to clear it)
+        broken.append(row("warn" if k in AMBER_ALERTS else "bad", f"<b>{_e(alert_fix(k)[0])}</b> <span class=mut>"
+                          f"since {when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
     # a job that failed once (an open problem only from its second failure) is broken now all the same
     for n in sorted(jobs):
         j = jobs[n]
@@ -3514,12 +3516,15 @@ def setup_map_line(st):
 def setup_staged_line(n):
     """Steps' quiet line about staged changes (review 4, A4): the wizard waits for them, said once in gray, with the
     link to Changes and the small Discard staged changes… that comes back here (J7). The amber note with its buttons
-    stays on the Setup wizard tab, where it stops a save"""
+    stays on the Setup wizard tab, where it stops a save. Owner, 2026-12-19: Apply is the main button, a link to
+    Changes' What Apply changes (its own Apply… and confirm page, never a write from here), so blue forward (`btn
+    nav`), not green (R1: a link is never green); Discard is the smaller one beside it"""
     k = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
     what = plural(k, "staged change") if k else "staged changes"
     return (f"<div class='mut st-staged'{data_counts(staged=k)}><span>The Setup wizard can't save until your {_e(what)} "
             f"{'is' if k == 1 else 'are'} applied or discarded on <a href='/changes'>Changes</a>.</span>"
-            + post_form("/changes/discard", {"back": "/setup"}, "Discard staged changes…", "small") + "</div>")
+            "<span class=st-btns><a class='btn nav' href='/changes#summary'>Apply on Changes →</a>"
+            + post_form("/changes/discard", {"back": "/setup"}, "Discard staged changes…", "small") + "</span></div>")
 
 
 # Setup's two names for a step it lists but never counts (the owner, 2026-12-18): a step any server may skip is

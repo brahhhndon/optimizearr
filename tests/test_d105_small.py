@@ -51,7 +51,7 @@ class Split(unittest.TestCase):
     def test_badge_is_red_then_amber_with_one_sentence(self):
         h = S.fix_split_html((9, 11))
         self.assertLess(h.index("class='n bad' title='9 broken now'>9<"),
-                        h.index("class='n warn' title='11 more problems'>+11<"))     # 1.0.6 V6: a title each; G1 S13: +11
+                        h.index("class='n warn' title='11 more problems'>+11 more<"))   # 1.0.6 V6: a title each; +11 more (2026-12-19)
         self.assertIn("title='9 broken now, 11 more problems'", h)
         self.assertIn("<span class=sr>9 broken now, 11 more problems</span>", h)
         self.assertIn("aria-hidden=true", h)                              # the pills aren't read twice

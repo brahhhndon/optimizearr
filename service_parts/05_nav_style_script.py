@@ -607,8 +607,9 @@ def named_count_words(n, one, many, names, cap=NAMED_COUNT_MAX):
 
 def fix_split_html(split):
     """the sidebar's To fix badge as Status counts it (1.0.5): a red pill for broken now, then an amber one for the more
-    problems (amber: wrong, not broken), side by side, the second written "+11" so "11 +11" reads as broken and more
-    (G1 S13); one sentence for a screen reader and the hover ("" for 0, 0)"""
+    problems (amber: wrong, not broken), side by side, the second written "+11 more" so "11 +11 more" reads as broken
+    and more (G1 S13; "more" in words since the owner's 2026-12-19 answer); one sentence for a screen reader and the
+    hover ("" for 0, 0)"""
     b, m = (_int(x) for x in split)
     words = split_words((b, m))
     if not words:
@@ -616,7 +617,7 @@ def fix_split_html(split):
     # V6/S19: with both pills, each says on hover which count it is (one alone has the badge's own title)
     both = bool(b and m)
     pills = ((f"<span class='n bad' title='{b} broken now'>{b}</span>" if both else f"<span class='n bad'>{b}</span>")
-             if b else "") + ((f"<span class='n warn' title='{_e(plural(m, 'more problem'))}'>+{m}</span>"
+             if b else "") + ((f"<span class='n warn' title='{_e(plural(m, 'more problem'))}'>+{m} more</span>"
                                if both else f"<span class='n warn'>{m}</span>") if m else "")
     return (f" <span class=nsp title='{_e(words)}'><span class=nspi aria-hidden=true>{pills}</span>"
             f"<span class=sr>{_e(words)}</span></span>")
@@ -653,15 +654,21 @@ def nav_badge_spec(u, fix_count, badges):
 
 
 def nav_group_spec(g, urls, badges):
-    """a sidebar section's badge: its pages' counts added up, in the worst color, with each page's words. None: none"""
+    """a sidebar section's badge: the counts of its pages' worst-colored badges added up, in that color, with each
+    page's words (the others' words after "Also:"). None: none. Owner, 2026-12-19: a red number counts red items only
+    (System's red 11 with an amber Indexers 1 beside it under it, never a red 12); only amber ones: an amber badge
+    with the amber count"""
     bs = [(u, b) for u, b in ((u, nav_badge(u, badges)) for u in urls) if b]
     if not bs:
         return None
     worst = max((b[1] for _, b in bs), key=lambda c: _BADGE_RANK.get(c, 0))
-    k = sum(b[0] for _, b in bs)
+    top = [(u, b) for u, b in bs if b[1] == worst]
+    rest = [(u, b) for u, b in bs if b[1] != worst]
+    k = sum(b[0] for _, b in top)
     # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
     return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + ". ".join(
-        badge_words(u, (badges or {}).get(u), b) for u, b in bs)}
+        badge_words(u, (badges or {}).get(u), b) for u, b in top) + (". Also: " + ". ".join(
+            badge_words(u, (badges or {}).get(u), b) for u, b in rest) if rest else "")}
 
 
 def nav_badge_html(spec):
@@ -863,6 +870,20 @@ def running_html(running):
             f"aria-label='{_e(sp['a'])}'>{_e(sp['t'])}</a>")
 
 
+# owner, 2026-12-19: the header says when the upgrade search is held. A phone shows no sidebar foot, so without this
+# its header lost the green dot and said nothing; it shows an amber dot and the word "held" (the foot's own word and
+# color), and the widths without the foot show "Upgrade search: held". The page script redraws it from the foot rows
+HELD_TITLE = "The upgrade search is held: Upgrade search says why"
+
+
+def held_html(foot):
+    """the header's amber "held" pill while the upgrade search is held (nav_foot_state's "held"), else """""
+    if not (isinstance(foot, dict) and foot.get("sweep") == "held"):
+        return ""
+    return (f"<a class='pill p-warn heldpill' href='/search#sweep' title='{_e(HELD_TITLE)}' "
+            "aria-label='Upgrade search: held'><span class=hpw>Upgrade search: </span>held</a>")
+
+
 def running_spec(running):
     """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar, "k": what
     runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader, the pill's own
@@ -931,6 +952,9 @@ def nav_fill(body, current, fix_count=None, badges=None, running=None):
         body = body.replace("<a href='/wanted'", f"<a href='{_e(wanted_href(wl))}'", 1)
     if running:
         body = body.replace("<div class=hl>", running_html(running) + "<div class=hl>", 1)
+    held = held_html((badges or {}).get("foot"))
+    if held:
+        body = body.replace("<div class=hl>", held + "<div class=hl>", 1)
     return body
 
 

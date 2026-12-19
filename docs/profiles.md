@@ -82,7 +82,10 @@ here) before you paste this, or the config won't load.
 - `language` (Radarr only; Sonarr 4+ profiles have none): `"Any"`, `"Original"` or `{"id": N, "name": "..."}` with
   the id from `/api/v3/language`. Not together with `features.profile_language_any`.
 
-A declared profile that carries no format scores gets these settings only, never scores.
+A declared profile that carries no format scores gets these settings only, never scores. A Keep, Efficient or
+Lossless copy of a profile named in `score_profiles` is the exception: the plan scores it with its base, even
+before it carries a score of its own (1.1.0), so it needs no name of its own in `score_profiles`. A copy of a
+profile that is scored only because it already carries scores (not named) is not scored for it.
 
 ## delay_profiles
 

@@ -45,8 +45,13 @@ class AppsCounts(unittest.TestCase):
         self.assertIn("<td class=bad>not answering</td>", h)               # connection refused did not
 
     def test_system_badge_is_the_sum_of_the_badges_under_it(self):
+        # owner, 2026-12-19: the red number adds up the red badges only; the amber one is named after "Also:"
         nav = S.nav_html("/", 0, {"/apps": (3, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
-        self.assertIn("title='9 in System to look at: ", nav)
+        self.assertIn("title='8 in System to look at: 3 things to look at on Apps. 5 jobs failing. Also: 1 indexer to "
+                      "look at'", nav)
+        self.assertIn("System <span class='n bad' title='8 in", nav)
+        amber = S.nav_html("/", 0, {"/apps": (2, "warn"), "/indexers": (1, "warn")})
+        self.assertIn("System <span class='n warn' title='3 in System to look at: ", amber)
         self.assertIn("title='1 indexer to look at'", nav)  # 1.0.6 M28: Indexers' own amber badge
         self.assertIn("title='3 things to look at on Apps'", nav)
 

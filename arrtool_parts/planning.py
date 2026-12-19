@@ -1720,7 +1720,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
     if missing_sp:
         die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
             + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
-    scored_profiles = [p for p in profiles if (any(fi["score"] for fi in p["formatItems"]) or p["name"] in want_scored)
+    # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
+    # named one (1.1.0: scored with its base even before it has a score of its own)
+    scored_profiles = [p for p in profiles if (any(fi["score"] for fi in p["formatItems"])
+                                               or scored_by_name(p["name"], want_scored))
                        and p["name"] not in R["delete_profiles"]]
     if not scored_profiles:
         ops["notes"].append("NO PROFILE CARRIES FORMAT SCORES: the formats would be created but nothing would use "
@@ -1987,12 +1990,12 @@ def is_lossless_x264(model, mf):
 def plan_moves(model, name, app, R, profiles, items, files, ops):
     byid = {p["id"]: p for p in profiles}
     moves = []
-    # a profile named in score_profiles is scored by this apply even while it carries no scores yet: its titles move
-    # now, not on the plan after (which would then not be empty)
+    # a profile named in score_profiles (or a copy of a named one) is scored by this apply even while it carries no
+    # scores yet: its titles move now, not on the plan after (which would then not be empty)
     want_scored = set((model.inst(name) or {}).get("score_profiles") or [])
 
     def scored(p):
-        return bool(p) and (any(fi["score"] for fi in p["formatItems"]) or p["name"] in want_scored)
+        return bool(p) and (any(fi["score"] for fi in p["formatItems"]) or scored_by_name(p["name"], want_scored))
     if app == "sonarr":
         want, unresolved = resolve_overlay(model, name, items)
         # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title, or no overlay

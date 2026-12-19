@@ -979,7 +979,8 @@ def execute(model, cli, ops, R, log, readback=True):
     for p in [] if held else profiles:
         if p["name"] in R["delete_profiles"]:
             continue
-        if any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or p["name"] in want_scored:
+        if any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or \
+                scored_by_name(p["name"], want_scored):
             sc, th, fl = profile_target(R, p, b)
             ch = apply_profile(p, sc, th, fl, R)
         elif base_of(p["name"]) in settings:          # declared, not scored: its settings only (as plan does)

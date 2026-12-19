@@ -836,6 +836,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/system/about":
             svc = self.service
             return self._send(200, render_about(svc.status(), {"config": svc.config_path, "state": svc.state_dir,
+                                                               "state_health": state_dir_health(svc.state_dir),
                                                                "python": sys.version.split()[0],
                                                                "update_check": svc.svc.get("update_check"),
                                                                "update": svc.update_info,

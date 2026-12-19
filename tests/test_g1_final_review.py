@@ -231,7 +231,7 @@ class SmallerFindings(unittest.TestCase):
 
     def test_badge_and_review_button(self):
         h = S.fix_split_html((11, 11))
-        self.assertIn("title='11 more problems'>+11<", h)
+        self.assertIn("title='11 more problems'>+11 more<", h)       # "more" in words (owner, 2026-12-19)
         st = {"jobs": {}, "to_fix": {}}
         self.assertNotIn("Review 0", S.needs_you_html(st))
 

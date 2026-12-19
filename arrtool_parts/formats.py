@@ -1208,6 +1208,16 @@ def base_of(name):
     return name[: -len(SEP + v)] if v else name
 
 
+def scored_by_name(pname, names):
+    """is this profile scored because the config names it? Named in score_profiles, or a Keep / Efficient / Lossless
+    copy of a named one (1.1.0): the copy is scored with its base even before it carries a format score of its own.
+    The plan, apply and the page (profile_tool_sets) read the same rule"""
+    if not isinstance(pname, str):
+        return False
+    names = {x for x in names or () if isinstance(x, str)}
+    return pname in names or (bool(variant_of(pname)) and base_of(pname) in names)
+
+
 # ================================================================= CF evaluator (offline tests, simulation, /parse)
 def _parse_ctx(title):
     t = title

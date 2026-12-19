@@ -28,7 +28,8 @@ Every step's footer says what waits: nothing in the config changes until Save on
 Apply on Changes), while a key is stored sooner (on step 2 at Save and test, on step 5 at Next). While Changes to
 apply holds staged changes, step 1 and Review (when it has something to save) say how many wait and that Save
 waits for them, with **Review on Changes** and **Discard staged changes…** beside it. The Steps tab says it in one quiet
-line with a link to Changes.
+line with a link to Changes, an **Apply on Changes →** button (it opens Changes' What Apply changes, where Apply… and
+its confirm page are) and a smaller **Discard staged changes…** beside it.
 
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
    container log) if there isn't one yet.
@@ -214,7 +215,8 @@ A few things work the same on every page:
   wide screen it stays under the toolbar while you scroll: To fix's tabs, Settings → General and Notifications,
   Ranks, Help and Apps.
 - The sidebar's foot (a wide screen) says the upgrade search's state, whether Report only is on (amber when it is)
-  and the free disk space, each a link to its page.
+  and the free disk space, each a link to its page. Where the foot isn't shown, the header says *Upgrade search:
+  held* while the search is held (a phone: an amber dot and *held*).
 
 - A page that isn't set up says so beside its name, *(not set up)* or *(off)*, and shows the config block to paste
   and where its key goes. Each page's short explanation is folded under **About this page**; opened, it pushes the
@@ -237,8 +239,9 @@ A few things work the same on every page:
   says when a title is not in the last audit, and sends a pasted release name to Explain.
 - Changes to apply, Apps, Indexers and Tasks carry a badge when changes are staged, an app reports a health error,
   an indexer needs a look (Indexers' own amber badge, never added into Apps') or a job is failing (the System group
-  sums them). To fix's badge is Status' own count, in
-  two small pills: red for broken now, amber for the more problems, written *9 +11* (hover, or a screen reader: *9
+  sums them, its worst color only: a red sum counts the red badges, an amber Indexers *1* beside them is named in
+  its words, not added). To fix's badge is Status' own count, in
+  two small pills: red for broken now, amber for the more problems, written *9 +11 more* (hover, or a screen reader: *9
   broken now, 11 more problems*); with nothing broken it is one amber count. Setup shows a badge such as *9/10* until every step is done.
 - Every badge names what it counts, on hover and for a screen reader: Tasks' the failing jobs (*2 jobs failing: Library
   audit, Config check*), Apps' the apps, Indexers' the indexers. A closed group's sum lists each page's part.
@@ -995,8 +998,8 @@ no key enters the page). It starts with the way back to the page it was opened f
   `release_profiles` or `quality_sizes`; the staged config must pass arrtool's own config check, Read only libraries
   are refused and a profile is never deleted (Stop managing only takes it out of the config, and shows only where the
   config, or the staged one, manages that kind). The **Set by Optimizearr** column says what Apply sets in each
-  quality profile: in the profiles a Managed library scores (named in its scored profiles, or already carrying format
-  scores, as the plan counts them), the scores; Upgrades Allowed in the named ones (not in a Keep copy, nor where the
+  quality profile: in the profiles a Managed library scores (named in its scored profiles, a Keep, Efficient or Lossless
+  copy of a named one, or already carrying format scores, as the plan counts them), the scores; Upgrades Allowed in the named ones (not in a Keep copy, nor where the
   config sets `upgrade_allowed`); and, with Managed's language setting on, the language Any where the profile has a
   language (Radarr's); then **your settings ↓** (a jump to the comparison) for the config's own; a dash for a profile it leaves alone. A pending
   Upgrades or language change counts in the lead, the chips ("N change") and **Settings Optimizearr sets** like a
