@@ -605,6 +605,12 @@ PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history d
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
+# 1.1.1: the owner's per-title release (Let the upgrade search replace this…, act --do=sweep-allow): an allow in
+# sweep-meta.json lifts only these guards for one target, and only while its files are the ones the owner saw
+# (files_fp). Never the until score (arithmetic: nothing to search for), never a block-scored file, never unread
+SWEEP_ALLOW_GUARDS = ("drift", "handpicked", "compact")
+SWEEP_ALLOW_KEY_RX = re.compile(r"^[0-9a-f]{16}-(?:drift|handpicked|compact)(?:\.(?:drift|handpicked|compact)){0,2}\Z")
+SWEEP_ALLOW_NAMES = 5            # file names a held row keeps for the confirm (the count covers them all)
 
 
 def sweep_guards_on(sw):
@@ -767,58 +773,87 @@ def compact_collection(files, compact_names):
     return (g, share) if share >= COMPACT_SHARE else None
 
 
-def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
-    """(guard, words) when a would-be target must be held, else None. target: the files that make it a target;
-    season_files: every file a search for it could replace (a season search replaces the whole season);
-    title_files: every file of the title (the compact-collection guard looks at the whole title first)"""
+def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
+    """[(guard, words), ...]: every guard that holds a would-be target, in SWEEP_GUARD_ORDER ([] when none does).
+    target: the files that make it a target; season_files: every file a search for it could replace (a season search
+    replaces the whole season); title_files: every file of the title (the compact-collection guard looks at the whole
+    title first). The until score is alone when it holds (plain arithmetic: nothing to lift). Every guard is listed,
+    not only the first, so the owner's Let the upgrade search replace this… (SWEEP_ALLOW_GUARDS) can lift one and the
+    next still holds"""
     on = sweep_guards_on(ctx.get("sw"))
     cut = (prof or {}).get("cutoffFormatScore")
     sc = [f.get("customFormatScore") for f in target if _cf_int(f.get("customFormatScore"))]
     if _cf_int(cut) and target and len(sc) == len(target) and min(sc) >= cut:
-        return "until", (f"its file{'s score' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above its "
-                         f"profile's until score ({cut:,}): Radarr/Sonarr won't upgrade it")
+        return [("until", (f"its file{'s score' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
+                           f"its profile's until score ({cut:,}): Radarr/Sonarr won't upgrade it"))]
+    out = []
     pscore = _profile_scores(prof)
     if on["blocked"]:
         for f in season_files:
             why = _file_blocked(f, prof, pscore)
             if why:
-                return "blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade search "
-                                   f"replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")
+                out.append(("blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade "
+                                        f"search replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")))
+                break
     if on["handpicked"] or on["drift"]:
         prov = ctx.get("prov")
         if prov is None:
-            return "unread", ("the grab history wasn't read, so the hand-picked and score-drift guards can't tell; "
-                              "held until it can be read")
-        for f in season_files:
-            p = file_provenance(prov, item_id, f)
-            if not p:
-                continue
-            if on["handpicked"] and p[2] in HANDPICKED_SOURCES:
-                how = "imported by hand" if p[2] == "manual" else "picked by hand (Interactive Search)"
-                return "handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked file "
-                                      f"(sweep.{SWEEP_GUARD_KEYS['handpicked']})")
-            fs = f.get("customFormatScore")
-            if on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] - fs > DRIFT_STEP:
-                return "drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the scores "
-                                 f"moved, not the file. Check it before the upgrade search replaces it "
-                                 f"(sweep.{SWEEP_GUARD_KEYS['drift']})")
+            out.append(("unread", ("the grab history wasn't read, so the hand-picked and score-drift guards can't "
+                                   "tell; held until it can be read")))
+        else:
+            hand = drift = None
+            for f in season_files:
+                p = file_provenance(prov, item_id, f)
+                if not p:
+                    continue
+                if hand is None and on["handpicked"] and p[2] in HANDPICKED_SOURCES:
+                    how = "imported by hand" if p[2] == "manual" else "picked by hand (Interactive Search)"
+                    hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
+                                           f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
+                fs = f.get("customFormatScore")
+                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] - fs > DRIFT_STEP:
+                    drift = ("drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the "
+                                       f"scores moved, not the file. Check it before the upgrade search replaces it "
+                                       f"(sweep.{SWEEP_GUARD_KEYS['drift']})"))
+            out += [h for h in (hand, drift) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()
         cc = compact_collection(title_files, names) or (compact_collection(season_files, names)
                                                          if season_files is not title_files else None)
         if cc:
-            return "compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that looks "
-                               f"intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")
-    return None
+            out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
+                                    f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))
+    return out
+
+
+def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
+    """(guard, words) of the first guard that holds a would-be target (hold_reasons), else None"""
+    hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
+    return hs[0] if hs else None
+
+
+def files_fp(files):
+    """a short fingerprint of the files a search for a target could replace: each file's id and dateAdded. Another
+    file (an upgrade, a new hand-pick, a re-import) gives another fingerprint, so an allow (sweep_allow) made for the
+    files the owner saw ends by itself"""
+    keys = sorted(f"{f.get('id')}@{f.get('dateAdded') or ''}" for f in files or () if isinstance(f, dict))
+    return hashlib.sha256("|".join(keys).encode()).hexdigest()[:16]
 
 
 def hold_rows(rows, note, *args):
-    """mark each row hold_reason holds: r["guard"] and r["guard_why"] (plan_skip reads them), and say it in notes"""
+    """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
+    (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
+    confirm names them); say the first in notes"""
     for r, target, season_files, title_files, prof, pname, ctx, app, item_id in args:
-        h = hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
-        if h:
-            r["guard"], r["guard_why"] = h
-            note((f"season {r['season']}: " if r.get("season") not in ("", None) else "") + f"held: {h[1]}")
+        hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
+        if hs:
+            r["guard"], r["guard_why"] = hs[0]
+            r["holds"] = [list(h) for h in hs]
+            r["files_fp"] = files_fp(season_files)
+            r["files_n"] = len(season_files)
+            r["files_names"] = [os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))
+                                [:200] for f in season_files[:SWEEP_ALLOW_NAMES] if isinstance(f, dict)]
+            note((f"season {r['season']}: " if r.get("season") not in ("", None) else "") + f"held: {hs[0][1]}")
     return rows
 
 def item_targets(model, n, cli, app, it, ctx, notes=None):
@@ -2383,11 +2418,48 @@ def rest_looping(model, meta, now_ts):
     return out
 
 
+def sweep_allow_of(m):
+    """the owner's allow in one sweep-meta.json entry: {"guards": [...], "fp": ..., "at": ...}, or None when it has
+    none or it isn't one this code wrote (a guard outside SWEEP_ALLOW_GUARDS, a malformed fingerprint: never lifts)"""
+    a = (m or {}).get("allow") if isinstance(m, dict) else None
+    if not isinstance(a, dict) or not isinstance(a.get("fp"), str) or not isinstance(a.get("guards"), list):
+        return None
+    gs = [g for g in a["guards"] if g in SWEEP_ALLOW_GUARDS]
+    if not gs or len(gs) != len(a["guards"]) or not SWEEP_ALLOW_KEY_RX.match(f"{a['fp']}-{'.'.join(gs)}"):
+        return None
+    return a
+
+
+def sweep_allow_apply(r, m):
+    """a held row (r["guard"]) after the owner's allow in its sweep-meta.json entry m: the guards the allow names are
+    lifted while the row's files are the ones it was made for (files_fp); the first guard left holds it. An allow
+    whose files changed is dropped from m (the apply run saves it; the new files are guarded again). -> True when a
+    guard still holds the row (r["guard"], r["guard_why"] name it), False when the allow released it (r["allowed"])"""
+    a = sweep_allow_of(m)
+    if a is None:
+        if isinstance(m, dict) and "allow" in m:
+            m.pop("allow", None)                     # malformed: never lifts, and never kept
+        return True
+    if a["fp"] != r.get("files_fp"):
+        m.pop("allow", None)                         # its files changed: a new hand-pick is protected again
+        r["allow_dropped"] = True
+        return True
+    holds = [h for h in r.get("holds") or [[r["guard"], r.get("guard_why")]] if isinstance(h, (list, tuple))]
+    left = [h for h in holds if h[0] not in a["guards"]]
+    if left:
+        r["guard"], r["guard_why"] = left[0][0], left[0][1]
+        return True
+    r["allowed"] = list(a["guards"])
+    r.pop("guard", None)
+    r.pop("guard_why", None)
+    return False
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
     m = meta.get(k) if isinstance(meta.get(k), dict) else {}
-    if r.get("guard"):                          # 1.1.1: a guard holds it (hold_reason): never searched
+    if r.get("guard") and sweep_allow_apply(r, m):   # 1.1.1: a guard holds it (hold_reasons): never searched
         return "held: " + (r.get("guard_why") or SWEEP_GUARD_WORDS.get(r["guard"], r["guard"]))
     if r["instance"] in blocked and r["lane"] != "missing":
         return "naming fix not applied"         # cutoff unmet and the fix lanes go by the same unknown scores
@@ -2589,6 +2661,11 @@ def _preview_row(r):
         out.update(skip=r["skip"], cls=skip_class(r))
     if r.get("guard"):
         out.update(guard=r["guard"], why=r.get("guard_why"))
+    if r.get("holds"):                  # every guard on it, and the files an allow would let a download replace
+        out.update(holds=[[str(h[0]), str(h[1])[:300]] for h in r["holds"][:len(SWEEP_GUARD_ORDER)]],
+                   files_fp=r.get("files_fp"), files_n=r.get("files_n"), files_names=r.get("files_names"))
+    if r.get("allowed"):
+        out["allowed"] = list(r["allowed"])
     return out
 
 
@@ -2613,7 +2690,8 @@ def sweep_preview(plan):
 
 def write_sweep_preview(model, plan, preview=False, now_ts=None):
     """state/sweep-preview.json: the plan's search order and what the guards hold (the page reads it). Read-only on
-    the arrs; titles and ids only, no file path"""
+    the arrs; titles and ids, and a held row's file names without their folder (the allow's confirm names them), no
+    file path"""
     pv = sweep_preview(plan)
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],

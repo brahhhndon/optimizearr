@@ -345,6 +345,11 @@ def title_state(res, ctx=None):
     lists = {str(r.get("list")) for r in ctx.get("search") or [] if isinstance(r, dict)}
     stopped = ("is skipped in the upgrade search, so it stays as it is until you stop skipping it" if "snoozed" in lists
                else "has stopped trying it for now (see Diagnostics)" if "give_up" in lists else "")
+    # 1.1.1: a guard of the upgrade search holds it (the last plan), and the owner hasn't let it through
+    guard = next((r for r in ctx.get("held") or [] if isinstance(r, dict) and r.get("guard")
+                  and not r.get("allowed")), None)
+    if guard and not stopped:
+        stopped = f"holds it: {arrtool.SWEEP_GUARD_WORDS.get(guard['guard'], guard['guard'])} (see Diagnostics)"
     unmon = res.get("monitored") is False
     movie = res.get("app") != "sonarr"
     if movie:
@@ -720,9 +725,23 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
             + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
             + queue_explain_words(r) + "</div></td></tr>" for r in qs[:20]) + "</table>")
     sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
-    if sr or up:
+    hd = [r for r in ctx.get("held") or [] if isinstance(r, dict)]
+    if sr or up or hd:
         rows = []
         fixed = any(i.get("area") == "loops" for i in fx)
+        for r in hd:
+            # held by a guard (the last plan), or let through by the owner's allow until its files change
+            sn = r.get("season")
+            tgt = f"Season {sn}" if isinstance(sn, int) and not isinstance(sn, bool) else "the movie" if movie else \
+                "the series"
+            state_ = (f"you let the upgrade search replace it ({_e(sweep_allow_words(_strs(r.get('allowed'))))} "
+                      "lifted) until its files change" if r.get("allowed") else
+                      f"held: {_e(held_words(r.get('why')))}")
+            btns = "".join(" " + act_form(a, back, "small") for a in sweep_allow_target(
+                lib, app, item, "" if sn in (None, "") else sn, name, r.get("holds") or [], bool(r.get("allowed")),
+                libs, held=bool(r.get("guard")) and not r.get("allowed")))
+            rows.append(f"<tr><td>{_e(tgt)}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                        f"<td>{state_}<div class=acts>{btns}</div></td></tr>")
         for r in sr:
             until = ("you press Stop skipping" if _int(r.get("next")) >= arrtool.SNOOZE_FOREVER else
                      _date(_int(r.get("next")))) if r.get("list") == "snoozed" else ""

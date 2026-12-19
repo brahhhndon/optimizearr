@@ -123,7 +123,7 @@ def main(argv=None):
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
-                                                              "replace-corrupt: you "
+                                                              "replace-corrupt, sweep-allow: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")

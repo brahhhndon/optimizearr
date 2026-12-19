@@ -1692,6 +1692,9 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
                              "state only)",
             "unsnooze-series": "The upgrade search may pick its seasons again (a season you skipped on its own stays "
                                "skipped)",
+            "sweep-allow": "Shows the file(s) and the guard it lifts, then asks: the upgrade search may then replace "
+                           "it (this tool's own state only)",
+            "sweep-hold": "The upgrade search's guards hold it again (this tool's own state only, nothing is searched)",
             "prowlarr-retest": "Shows what is tested, then asks", "arr-retest": "Shows what is tested, then asks",
             "prowlarr-sync": "Asks first", "indexer-disable": "Shows the setting before and after, then asks", "indexer-suggested": "Shows each indexer's priority now and after, then asks",
             "indexer-priority": "Shows the setting before and after, then asks",
@@ -2357,7 +2360,8 @@ MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching fo
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
                     "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
-                    "replace-corrupt": "Delete the file and search"}
+                    "replace-corrupt": "Delete the file and search",
+                    "sweep-allow": "Let the upgrade search replace it"}
 
 
 def act_button_label(f, preview):
@@ -2553,6 +2557,29 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             keeps="Your current file, if there is one: it is replaced only when a download finishes and imports.",
             undo="remove it from Radarr/Sonarr's queue if it stalls or you change your mind (Remove… on Queue, or "
                  "Radarr/Sonarr's Activity → Queue).")
+    if do == "sweep-allow":
+        p = preview if isinstance(preview, dict) else {}
+        holds = [h for h in p.get("holds") or [] if isinstance(h, list) and len(h) == 2]
+        names = [str(x) for x in p.get("files") or []][:arrtool.SWEEP_ALLOW_NAMES]
+        n_f = _int(p.get("files_n")) or len(names)
+        more = n_f - len(names)
+        files = ("<ul>" + "".join(f"<li><b>{_e(x)}</b></li>" for x in names)
+                 + (f"<li class=mut>and {_e(plural(more, 'more file'))} of this season</li>" if more > 0 else "")
+                 + "</ul>") if names else f"<p>{_e(plural(n_f, 'file'))}</p>"
+        guards = "".join(f"<li><b>{_e(arrtool.SWEEP_GUARD_WORDS.get(h[0], h[0]))}</b>: "
+                         f"<span class=mut>{_e(held_words(h[1]))}</span></li>" for h in holds)
+        return confirm_text(
+            f"<h2>Let the upgrade search replace {what}?</h2>"
+            f"<p class=pans>The upgrade search holds it, so it never searches it. This lets it search for a better "
+            f"release that would replace {'this file' if n_f == 1 else 'these files'}:</p>{files}"
+            f"<p>The guard{'s' if len(holds) != 1 else ''} it lifts for this title only:</p><ul>{guards}</ul>",
+            does=f"The upgrade search may search for {what} again, in its turn, and <b>{lib or 'Radarr/Sonarr'}</b> "
+                 "downloads a better release when it finds one. Nothing is searched right now.",
+            keeps="Every other guard, for this title and all others, and its until score: once its files change (an "
+                  "upgrade, a new pick or a re-import), the guards hold it again by themselves.",
+            risk="the downloads: a copy it grabs replaces the file(s) named above, which you may have chosen.",
+            undo="Hold again, on its title page or Why not, before a download starts. A file that was already "
+                 "replaced stays replaced.")
     if do in ("monitor", "unmonitor"):
         mon = do == "monitor"
         # a series with no season named: say the whole series is meant (Why not may have looked up one season)
@@ -3123,6 +3150,91 @@ def snooze_menu(t, back, inline=False):
     return row_menu(f"sn|{t['instance']}|{t['item']}|{'*' if whole else t['season']}", t["title"], [[row]], what)
 
 
+# 1.1.1: Let the upgrade search replace this… (sweep-allow) and its undo Hold again (sweep-hold): the owner's release of
+# one target the upgrade search's guards hold (hand-picked, scored lower than when grabbed, a compact collection;
+# arrtool.SWEEP_ALLOW_GUARDS). Only this tool's sweep-meta.json; the confirm (amber, a tick box) names the files and the
+# guards. The until score and a block-scored file are never lifted, so a target one of them holds gets no button
+SWEEP_ALLOW_LABEL = "Let the upgrade search replace this…"
+SWEEP_ALLOW_CHECK = "I understand the upgrade search may download a copy that replaces the file(s) named above"
+SWEEP_HOLD_LABEL = "Hold again"
+
+
+def sweep_allow_target(n, app, item, season, title, holds, allowed, libs, held=True):
+    """the buttons of one held (or released) upgrade-search target -> [act dicts]: Hold again while the owner's allow
+    is set (allowed); Let the upgrade search replace this… while a guard still holds it (held) and every guard on it
+    (holds: [[guard, words], ...]) is one the allow lifts. Nothing for a target the until score, a block-scored file
+    or unread history holds, or one no guard holds"""
+    t = snooze_target(n, app, item, season, title, libs)
+    if not t or t.get("series"):
+        return []
+    base = {"instance": t["instance"], "item": t["item"], "season": t["season"], "title": t["title"]}
+    hs = [str(h[0]) for h in holds or () if isinstance(h, (list, tuple)) and h]
+    out = [dict(base, do="sweep-hold", label=SWEEP_HOLD_LABEL)] if allowed else []
+    if held and hs and all(g in arrtool.SWEEP_ALLOW_GUARDS for g in hs):
+        out.append(dict(base, do="sweep-allow", label=SWEEP_ALLOW_LABEL))
+    return out
+
+
+HELD_FIX_MAX = 300           # To fix → Held by the upgrade search's guards: rows shown (sweep-preview.json keeps 2000)
+HELD_FIX = ("The upgrade search never searches these: it guards a file you may have chosen. If you want this one "
+            "upgraded anyway, press Let the upgrade search replace this…: it names the file first, and Hold again "
+            "undoes it. Otherwise leave it: nothing is sent.")
+HELD_FIX_UNREAD = ("Held until Radarr/Sonarr's grab history can be read (the hand-picked and score-drift guards need "
+                   "it): nothing to do here, it clears by itself once the history answers.")
+HELD_FIX_BLOCKED = ("A file scored as blocked is never let through from here: check the release (Why not, or the "
+                    "title's Diagnostics) and fix the format or replace the file yourself.")
+
+
+def held_words(w):
+    """a guard's reason without its config key ("(sweep.respect_handpicked)"): the docs and Why not's hover name it;
+    arrtool's "a; b" as two sentences"""
+    parts = re.sub(r"\s*\(sweep\.[A-Za-z_]+\)", "", str(w or "")).split("; ")
+    return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts))[:300]
+
+
+def held_fix_row(lib, libs, r):
+    """one Held by the upgrade search's guards row's add() keywords (ident, what, detail, fix, why, acts, link), or
+    None. r: a held row of sweep-preview.json"""
+    item = _int(r.get("id"))
+    sn = r.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
+    yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
+    name = f"{str(r.get('title') or '?')[:200]}{yr}"
+    holds = [h for h in (r.get("holds") if isinstance(r.get("holds"), list) else [[r.get("guard"), r.get("why")]])
+             if isinstance(h, list) and len(h) == 2 and isinstance(h[0], str)]
+    if item <= 0 or not holds:
+        return None
+    acts = sweep_allow_target(lib, (libs.get(lib) or {}).get("app"), item, "" if sn is None else sn, name, holds,
+                              False, libs)
+    why = [f"{arrtool.SWEEP_GUARD_WORDS.get(g, g)[:1].upper()}{arrtool.SWEEP_GUARD_WORDS.get(g, g)[1:]}: "
+           f"{held_words(w)}" for g, w in holds[1:]]
+    names = [str(x)[:200] for x in (r.get("files_names") if isinstance(r.get("files_names"), list) else [])
+             if isinstance(x, str)][:arrtool.SWEEP_ALLOW_NAMES]
+    more = _int(r.get("files_n")) - len(names)
+    # the first file and how many more (the confirm lists them): a season's names in a row would be a wall
+    files = (names[0] + (f" and {plural(len(names) - 1 + max(more, 0), 'more file')}"
+                         if len(names) - 1 + max(more, 0) > 0 else "")) if names else ""
+    if files:
+        why.append(f"File{'s' if len(names) + max(more, 0) > 1 else ''}: {files}.")
+    gs = [g for g, _w in holds]
+    fp = str(r.get("files_fp") or "")
+    for a in acts:          # the bulk form's fingerprint (never a form field: the single press reads it again)
+        k = f"{fp}-{'.'.join(gs)}"
+        if a.get("do") == "sweep-allow" and arrtool.SWEEP_ALLOW_KEY_RX.match(k):
+            a["bulk_key"] = k
+            a["bulk_files"] = files
+    fix = (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
+    return {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
+            "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
+            "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item)}
+
+
+def sweep_allow_words(guards):
+    """the guards an allow lifts, in words: "hand-picked and a compact collection" """
+    w = [arrtool.SWEEP_GUARD_WORDS.get(str(g), str(g)) for g in guards or ()]
+    return " and ".join([", ".join(w[:-1]), w[-1]] if len(w) > 2 else w)
+
+
 # row menus: no script, a Close inside, never a popup in a popup. Each menu is a visually hidden tick box of its own
 # (class rmr) with its label as the button, so Tab stops on every row's More and Space opens it; its Close ✕ label
 # unticks it. While focus is inside one menu, any other open menu is hidden (one at a time).
@@ -3308,7 +3420,8 @@ FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the 
 # the library part is arrtool's own instance-name pattern (INSTANCE_NAME_RX, so the two always agree); only Refresh in
 # Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
-                                 r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
+                                 r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}"
+                                 r"(?:\|[0-9a-f]{16}-[a-z.]{1,40})?\Z")
 def fix_bulk_only(kind, raw, err):
     """the confirm page's cmd= list, strict (docs/write-gates.md: a forged or oversized list refuses the whole
     press): any entry that isn't a fingerprint, any entry twice, none, or more than the kind's cap raises
@@ -3377,6 +3490,20 @@ FIX_BULK_ACTS = collections.OrderedDict([
                         "its Skip 30 days button does.",
                 "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
                 "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time. Or wait 30 days."}),
+    ("sweep-allow", {"dos": ("sweep-allow",), "button": "Let the upgrade search replace the ticked…", "tone": "warn",
+                     "verb": "Let the upgrade search replace", "cap": "let through",
+                     "head": "Let the upgrade search replace {n}?", "go": "Let it replace {n}",
+                     "check": "let the upgrade search replace {these}; each may download a new copy",
+                     "does": "The upgrade search's guards that hold each title (or season) listed are lifted for it, "
+                             "as its Let the upgrade search replace this… button does: the upgrade search may then "
+                             "search for it in its turn, and a better release it finds replaces the files named. Nothing is "
+                             "searched right now. Only this tool's own upgrade-search state changes.",
+                     "keeps": "Every other guard, and each title's until score. Once a title's files change (an "
+                              "upgrade, a new pick or a re-import), the guards hold it again by themselves.",
+                     "risk": "the downloads: each title or season listed may download a copy that replaces a file you "
+                             "may have chosen.",
+                     "undo": "Hold again on each title's page (or Why not), one at a time, before a download starts. A "
+                             "file already replaced stays replaced."}),
 ])
 for _k, _v in FIX_BULK_ACTS.items():
     # the cap per press: the lowest arrtool allows for any of the kind's commands (arrtool checks it again)
@@ -3404,15 +3531,26 @@ def fix_row_bulk_fs(i, kind):
     out = []
     for a in i.get("acts") or []:
         if isinstance(a, dict) and a.get("do") in spec["dos"]:
-            out.append({k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
-                        if a.get(k) not in (None, "")})
+            f = {k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
+                 if a.get(k) not in (None, "")}
+            if a.get("do") == "sweep-allow":
+                # the files' fingerprint and the guards, from the service's own read of sweep-preview.json; without
+                # one the row has no bulk form (the single button's confirm reads them again)
+                if not arrtool.SWEEP_ALLOW_KEY_RX.match(str(a.get("bulk_key") or "")):
+                    continue
+                f["key"] = str(a["bulk_key"])
+                f["files_words"] = str(a.get("bulk_files") or "")[:400]
+            out.append(f)
     return out
 
 
 def fix_bulk_key(f):
-    """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days"""
+    """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days, and for
+    Let the upgrade search replace the ticked… |key (the files' fingerprint and the guards: files that changed since
+    the confirm are left out)"""
     return "|".join(str(f.get(k) or "") for k in ("do", "instance", "item", "season", "episode",
-                                                                   "rk", "days"))
+                                                                   "rk", "days")) + \
+        (f"|{f['key']}" if f.get("do") == "sweep-allow" and f.get("key") else "")
 
 
 def fix_bulk_act_kinds(items):
@@ -3473,6 +3611,12 @@ def fix_bulk_what(f):
         return "Skip the whole series for 30 days"
     if do == "episode-search":
         return f"Search episode #{f.get('episode')}" if f.get("episode") else "Search the episode"
+    if do == "sweep-allow":
+        sn = str(f.get("season") or "")
+        gs = str(f.get("key") or "").partition("-")[2].split(".")
+        return (f"Let the upgrade search replace{' season ' + sn if sn else ''}"
+                + (f": {f['files_words']}" if f.get("files_words") else "")
+                + (f" (lifts: {sweep_allow_words([g for g in gs if g])})" if any(gs) else ""))
     words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
              "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
     sn = str(f.get("season") or "")
@@ -3502,8 +3646,9 @@ def render_fix_bulk_confirm(p, back, error=None):
     and why, the cap, the three fixed lines (what happens, what stays, undo) and the tick box "I checked the list: …"
     (fix_bulk_check) the go button needs. Blue: each command is one the row sends with one click or after a blue
     confirm; red for a kind marked "danger" (Monitor the ticked…: it turns searching on, so it says how many may
-    download, in a red banner). error: one line above the list (a press without the tick box comes back here with
-    FIX_BULK_UNTICKED)"""
+    download, in a red banner); amber for a kind with "tone": "warn" (Let the upgrade search replace the ticked…: the
+    files it may replace are named in each line). error: one line above the list (a press without the tick box comes
+    back here with FIX_BULK_UNTICKED)"""
     spec = FIX_BULK_ACTS[p["kind"]]
     cmds = p["cmds"]
     n = len(cmds)
@@ -3528,7 +3673,8 @@ def render_fix_bulk_confirm(p, back, error=None):
         f"<input type=hidden name=cmd value='{_e(fix_bulk_key(f))}'>" for _r, _t, _l, f in cmds)
     return render_confirm(
         "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
-        spec["go"].format(n=noun) if n else None, back, tone="bad" if danger else "info", inputs=inputs,
+        spec["go"].format(n=noun) if n else None, back, tone="bad" if danger else spec.get("tone") or "info",
+        inputs=inputs,
         check=fix_bulk_check(p["kind"], cmds) if n else None,
         does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
                                "out.",

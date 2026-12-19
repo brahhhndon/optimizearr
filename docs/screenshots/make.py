@@ -456,6 +456,41 @@ def write_monitor_review(sd):
                    "left_out": {}, "history_capped": False}}})
 
 
+def write_sweep_preview(sd):
+    """the upgrade search's last plan (1.1.1): To fix → Held by the upgrade search's guards and the title pages' held
+    rows, in the shape arrtool's write_sweep_preview writes"""
+    W = T.SWEEP_GUARD_WORDS
+
+    def held(inst, app, item, title, year, season, holds, names, n=None):
+        return {"instance": inst, "app": app, "id": item, "title": title, "year": year, "season": season,
+                "lane": "cf_score", "gain": 1200, "score": 650, "reason": "scores 650, its profile reaches 5,200",
+                "skip": "held: " + holds[0][1], "cls": holds[0][0], "guard": holds[0][0], "why": holds[0][1],
+                "holds": holds, "files_fp": f"{item:016x}"[-16:], "files_n": n or len(names), "files_names": names}
+    cpt = ("100% of its files are one compact group (megusta) on '1080p': that looks intentional "
+           "(sweep.respect_compact_collections)")
+    rows = [
+        held("sonarr", "sonarr", 104, "The Bear", 2022, 2, [["compact", cpt]],
+             [f"The Bear - S02E{e:02d} - Episode {e} WEBDL-1080p x265 MeGusta.mkv" for e in range(1, 6)],
+             n=10),
+        held("radarr", "radarr", 17, "Drive", 2011, "",
+             [["handpicked", "its file was picked by hand (Interactive Search); the upgrade search never replaces a "
+                             "hand-picked file (sweep.respect_handpicked)"], ["compact", cpt]],
+             ["Drive (2011) Bluray-1080p x265 MeGusta.mkv"]),
+        held("sonarr", "sonarr", 101, "Breaking Bad", 2008, 3,
+             [["drift", "its file scored 3,760 when it was grabbed and scores 650 now: the scores moved, not the "
+                        "file. Check it before the upgrade search replaces it (sweep.respect_score_drift)"]],
+             ["Breaking Bad - S03E01 - No Mas Bluray-1080p x265 Tigole.mkv"], n=13),
+        held("radarr", "radarr", 8, "Arrival", 2016, "",
+             [["blocked", "its file carries 'Bad Dual Groups' (-10,000): a block format, maybe a false match; check "
+                          "it before the upgrade search replaces it (sweep.respect_blocked)"]],
+             ["Arrival (2016) Bluray-1080p x265 Group.mkv"]),
+    ]
+    wj(os.path.join(sd, T.SWEEP_PREVIEW_FILE), {
+        "schema": 1, "at": at(0, 4), "preview": False, "eligible": 22,
+        "held": {"compact": 1, "handpicked": 1, "drift": 1, "blocked": 1}, "skipped": {},
+        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [], "rows": rows, "rows_cut": 0})
+
+
 def write_import_check(sd):
     wj(os.path.join(sd, "import-check.json"), {"at": at(0, 3), "days": 2, "instances": {
         "radarr": {"checked": 14, "no_mediainfo": 0, "rows": [
@@ -4158,6 +4193,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_audit_snapshot(sd, ALL_FILES)
     write_mismatches(sd)
     write_monitor_review(sd)
+    write_sweep_preview(sd)
     write_import_check(sd)
     write_hdr(sd)
     write_groups(sd)

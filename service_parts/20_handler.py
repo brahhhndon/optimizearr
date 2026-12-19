@@ -2244,7 +2244,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") == "force-import":            # the files' fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "sweep-allow"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -2275,6 +2275,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         force_import_check(preview)
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)
+                    if do == "sweep-allow":
+                        f["key"] = str(preview.get("key") or "")
+                        svc.act_args(f)                      # the preview's key passes the same check
                 elif do == "queue-remove":
                     preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")),
                                    protocol=svc.queue_protocol(f.get("instance"), f.get("queue")))
@@ -2293,12 +2296,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         if f.get(k) and k != "understood"},
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
-                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or do == "grab"
-                    else None,
+                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
+                    do in ("grab", "sweep-allow") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
-                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else None,
+                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
+                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
                     current="/queue" if do == "queue-remove" else None,
