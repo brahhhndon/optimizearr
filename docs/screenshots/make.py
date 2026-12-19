@@ -767,7 +767,9 @@ def write_storage(sd, files):
 
 def write_fleet(sd):
     def matrix(n, **kw):
-        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": 0, "until_score": 5600,
+        # review 6 (F1-1): a scored 1080p profile has the min score an earlier Apply set (-1,000); a 4K one (Read
+        # only) keeps Radarr/Sonarr's 0
+        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": -1000, "until_score": 5600,
                 "min_upgrade": 100, "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 3, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 2}
@@ -780,9 +782,11 @@ def write_fleet(sd):
     insts = {
         "radarr": inst("radarr", "5.28.0.10274", [T.finding("info", "unused-tag", "tag 'old-import' is used by nothing",
                                                              "Delete it: Settings → Tags")]),
-        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000),
+        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000,
+                          min_score=0),
         "sonarr": inst("sonarr", "4.0.16.2944", cutoff="WEB 1080p"),
-        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000),
+        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000,
+                          min_score=0),
         "sonarr-anime": inst("sonarr-anime", "4.0.16.2944", [T.finding(
             "warn", "propers", "Propers and Repacks is 'Prefer and Upgrade' while a Repack/Proper format carries a "
                                "score: a proper can replace a better-ranked encode",
@@ -820,7 +824,8 @@ def profiles(n):
               "upgrades": True, "allowed": [["Remux-2160p", None], ["Bluray-2160p", None],
                                             ["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-              "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100, "language": "Original"}]
+              "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+              "language": "Original"}]
         if not uhd:
             # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
             q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800,
@@ -833,7 +838,7 @@ def profiles(n):
     return {"quality": [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
                          "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
                          [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-                         "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                         "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
                          "language": "Original"}],
             "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                        "torrent_delay": 120, "enable_usenet": True, "enable_torrent": True,
@@ -2509,7 +2514,7 @@ def big_fleet(svc, sd):
     def matrix(n):
         uhd = n.endswith("4k")
         return {"profile": "2160p" if uhd else "1080p", "cutoff": "Remux-2160p" if uhd else "Bluray-1080p",
-                "upgrades": True, "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                "upgrades": True, "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
                 "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 7, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 1}

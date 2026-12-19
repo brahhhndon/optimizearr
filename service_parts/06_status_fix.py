@@ -4373,7 +4373,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
         # one area on its own page shows 200 rows a page, sortable; the tab a few per area, with a link to the rest
-        cap = FIX_PAGE if area else FIX_PREVIEW
+        # review 6 (F1-4): Broken now shows every row on the tab too, as Status does (it is never long, and a row
+        # it would cut, such as the failed config check that holds the upgrade search, is the one to see)
+        cap = FIX_PAGE if area or a == "problem" else FIX_PREVIEW
         # rows with the same advice are grouped under it, so it is printed once: above the table when the whole
         # area shares it, else as a heading row per group (in the order the advice first appears)
         order = list(dict.fromkeys(i["fix"] for i in rows))

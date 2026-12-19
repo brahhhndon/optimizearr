@@ -408,6 +408,26 @@ def organizer_own(R, cts):
              "score": S.get(arrtool.custom_tier_cf(str(ct.get("name"))), ct.get("score"))} for ct in cts]
 
 
+# the score thresholds Apply sets in every scored profile: (the arr's key, the Apps check's key, the page's words)
+APPLY_THRESHOLDS = (("minFormatScore", "min_score", "Min score"),
+                    ("cutoffFormatScore", "until_score", "Upgrade until score"),
+                    ("minUpgradeFormatScore", "min_upgrade", "Min upgrade step"))
+
+
+def profile_apply_thresholds(th, variants, name):
+    """review 6 (F1-1): the score thresholds the next Apply sets in the scored profile name, as arrtool's
+    profile_target works them out: the library's own (R["thresholds"]), a Keep, Efficient or Lossless copy's over
+    them (the data's variants). Organize's cutoff lines and Profiles' "Settings Optimizearr sets" both read it, so
+    the two pages say one number. -> {arr key: value}"""
+    out = dict(th) if isinstance(th, dict) else {}
+    v = arrtool.variant_of(name)
+    vd = (variants or {}).get(v) if v and isinstance(variants, dict) else None
+    vt = vd.get("thresholds") if isinstance(vd, dict) else None
+    if isinstance(vt, dict):
+        out.update(vt)
+    return out
+
+
 def organizer_cutoffs(fleet, lib, cfg, R, d):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
@@ -421,9 +441,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
     live = [p for p in live if isinstance(p, dict) and isinstance(p.get("name"), str)]
 
     def apply_of(name):
-        v = arrtool.variant_of(name)
-        vt = ((d.get("variants") or {}).get(v) or {}).get("thresholds") or {} if v else {}
-        return vt.get("cutoffFormatScore", th)
+        return profile_apply_thresholds(R.get("thresholds"), d.get("variants"), name).get("cutoffFormatScore", th)
     matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
     # a Keep copy never upgrades (Apply keeps its Upgrades Allowed off), nor does a profile with it off that Apply
     # won't turn on (the owner's own upgrade_allowed): no cutoff line, and its files are no upgrade candidates. A
@@ -561,7 +579,8 @@ def _org_cut_row(c, total_cols=5):
     below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
     # review 4 (B10): a line the next Apply moves wears a gray "today" pill, the pair of its ghost line's amber
     # "after Apply" one (in head, after the score)
-    return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)}><td colspan={total_cols}>"
+    return (f"<tr class=cutrow data-cut={_int(c['arr'])} data-below={_int(below)} "
+            f"data-profiles='{_e(' | '.join(c['profiles']))}'><td colspan={total_cols}>"
             f"{head}{sub}</td></tr>")
 
 
@@ -571,7 +590,10 @@ def _org_ghost_row(c, total_cols=5):
            ) or "every profile this library scores"
     # review 2 (2): drawn like the other cutoff lines (a dashed rule, no pattern behind the words), with an "after
     # Apply" pill as Profiles marks a setting the next Apply changes
-    return (f"<tr class='cutrow ghost'><td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
+    # review 6 (F1-1): the score Apply sets and the profiles it sets it in, for tools/numbers_table.py (Profiles'
+    # "Upgrade until score" cell says the same number)
+    return (f"<tr class='cutrow ghost'{data_counts(after=c['apply'])} data-profiles='{_e(' | '.join(c['profiles']))}'>"
+            f"<td colspan={total_cols}><span class=cutl><b>Upgrades stop at "
             f"{_e(fmt_n(c['apply']))}</b></span> <span class='pill p-warn'>after Apply</span> · {_e(who)}<br>"
             f"<span class=mut>Radarr/Sonarr has {_e(fmt_n(c['arr']))} today.</span></td></tr>")
 

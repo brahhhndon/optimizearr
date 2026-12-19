@@ -7211,7 +7211,7 @@ class Service:
         # arrows show), else the live one (a row that goes keeps its live place)
         rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
                                   r["score"] if r["score"] is not None else -10 ** 9))
-        cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, model.d)
+        cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, b.d)  # the plan's data
         files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
         now = arrtool.ladder_file_scores(model, lib, files) if files else []
         after = arrtool.ladder_file_scores(staged, lib, files) if files and staged is not None else None
@@ -7447,6 +7447,13 @@ class Service:
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
                 lb["own_room"] = rooms[lb["instance"]]
+        # review 6 (F1-1): the score thresholds Apply sets in a Managed library's scored profiles (its own, and a
+        # Keep / Efficient copy's), from the plan's Builder as Organize's cutoff lines read them
+        for n, th in self.apply_thresholds([lb["instance"] for lb in out["libraries"]
+                                            if lb.get("mode") == "tiered"]).items():
+            for lb in out["libraries"]:
+                if lb["instance"] == n:
+                    lb.update(th)
         # review 5 (A5): how many quality profiles the plan changes in each library (Changes' Profiles column), so
         # the lead can say why Changes counts more of them than this page lists settings (format scores)
         try:
@@ -7456,6 +7463,27 @@ class Service:
                                     and isinstance(x.get("summary"), dict)}
         except Exception:                    # noqa: BLE001  an odd plan file only loses the line
             out["plan_profiles"] = {}
+        return out
+
+    def apply_thresholds(self, names):
+        """review 6 (F1-1), read-only: {library: {"thresholds": R["thresholds"], "variants": the data's variants}}
+        for the Managed libraries names, from the config as it is now (profile_apply_thresholds reads them). A
+        library whose Builder can't be worked out is left out (Profiles then shows no threshold change for it)"""
+        if not names:
+            return {}
+        try:
+            m = self.load_model()             # the live config: a GET writes nothing
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+            return {}
+        out = {}
+        for n in names:
+            try:
+                b = arrtool.Builder(m, n)
+                R = b.build()
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            out[n] = {"thresholds": dict(R.get("thresholds") or {}),
+                      "variants": {k: v for k, v in (b.d.get("variants") or {}).items() if isinstance(v, dict)}}
         return out
 
     def own_format_rooms(self, names):
@@ -12688,6 +12716,15 @@ class Service:
             sw = dict(self.sweep)
         foot["sweep"] = ("off" if not sw.get("enabled") else "stopping" if os.path.exists(self.stop_file)
                          else str(sw.get("state") or ""))
+        # review 6 (F1-2): an error that is a wait for the config check is "held" (amber), the word Status and Tasks
+        # say for it (sweep_reason_words), never "error"
+        if foot["sweep"] == "error" or (foot["sweep"] not in ("off", "stopping") and sw.get("blocked")):
+            try:
+                w = sweep_reason_words("error", sw.get("blocked") or sw.get("reason"))[0]
+            except Exception:                    # noqa: BLE001  an odd stored reason keeps the stored word
+                w = None
+            if w in ("held", "error"):
+                foot["sweep"] = w
         try:
             foot["report_only"] = bool(self.report_only_on())
         except Exception:

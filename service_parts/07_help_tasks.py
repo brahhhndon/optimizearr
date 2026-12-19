@@ -1124,8 +1124,10 @@ def tasks_sort_rows(rows, sort, d):
     return [x for _, x in have] + [x for v, x in vals if v is None]
 
 
-def tasks_filter_ok(show, x, is_on):
-    """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show?"""
+def tasks_filter_ok(show, x, is_on, configured=None):
+    """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show? configured: the apps set
+    up (job_missing_app), so Writers counts the jobs its headings list (review 6, F1-5: a writer waiting for its app
+    sits under Needs an app first, as on Settings → Schedule)"""
     if not show:
         return True
     if show == "findings":
@@ -1135,7 +1137,7 @@ def tasks_filter_ok(show, x, is_on):
     if show == "ood":
         return bool(x[3].get("ood"))
     if show == "writers":
-        return schedule_group(x[2]) == SCHEDULE_WRITERS_GROUP
+        return schedule_group(x[2], job_missing_app(x[2], configured)) == SCHEDULE_WRITERS_GROUP
     return not is_on
 
 
@@ -1340,6 +1342,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     dots = log_links and any(x[3].get("runs") for x in on + off)
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
     legend = ["Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+              # review 6 (F1-5): why Settings → Schedule counts one job more
+              "The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it with "
+              "the writers.",
               "Writers: the jobs that can change something. Off: the jobs not turned on.",
               "Run all checks runs only the jobs that are on and only read, so its number is smaller.",
               "Findings: the report found something to look at. The job itself worked."]
@@ -1352,7 +1357,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "Each dot links to that run in the log. A faded dot's run is no longer in the lines the log page "
                    "shows."]
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
-    out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut>{_e(tally)}</p>"
+    out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
+           f"{_e(tally)}</p>"
            + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
@@ -1382,18 +1388,22 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     jobs that are off in their own fold. Links only: no write"""
     sort, d, show = view
     both = [(x, True) for x in on] + [(x, False) for x in off]
-    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o))}",
+    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o, configured))}",
                                page_url("/system/tasks", show=k, sort=sort, dir=d), k)
                               for k, lbl in TASKS_SHOW_WORDS], show))
 
     def body(rows, is_on, cols, short=False):
-        keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on)], sort, d)
+        keep = tasks_sort_rows([x for x in rows if tasks_filter_ok(show, x, is_on, configured)], sort, d)
         html_ = ""
         for g in SCHEDULE_GROUPS:
             items = [x for x in keep if schedule_group(x[2], job_missing_app(x[2], configured)) == g]
             if items:
+                # review 6 (F1-5): the upgrade search is a writer too, with its own card above: the jobs on say so
+                # where they count the writers (Settings → Schedule lists it in this group)
+                sw_ = ("<span class=nw> · the upgrade search has its own card above</span>"
+                       if is_on and g == SCHEDULE_WRITERS_GROUP else "")
                 html_ += (f"<tbody><tr class=grp><td colspan={cols}><b>{_e(g)}</b> <span class=mut>· "
-                          f"{_e(plural(len(items), 'job'))}</span></td></tr>"
+                          f"{_e(plural(len(items), 'job'))}{sw_}</span></td></tr>"
                           + "".join(row(x, is_on, short) for x in items) + "</tbody>")
         return html_, len(keep)
     if show != "off":
@@ -1410,7 +1420,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
               + sort_th("next", "next", sort, d, _href) + "<th><span class=sr>Actions</span></th></tr>") if short else head
         html_, n = body(off, False, 4 if short else 6, short)
         if n:
-            shown = [x for x in off if tasks_filter_ok(show, x, False)]
+            shown = [x for x in off if tasks_filter_ok(show, x, False, configured)]
             waiting = sum(1 for x in shown if x[3].get("enabled") and job_missing_app(x[2], configured))
             label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
                 f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
@@ -2168,7 +2178,7 @@ def status_tiles(st):
     tiles = []
 
     # the problems, the changes waiting and the downloads waiting are counted once, in needs_you_html's chips
-    def tile(href, label, value, sub="", cls="", hint="", whole=False):
+    def tile(href, label, value, sub="", cls="", hint="", whole=False, counts=None):
         # B11: a long line under the value is cut at a word, with "…", and said whole on hover (never "nightly confi").
         # whole: a line fit_names made, already whole names (review 2, item 5)
         sub = str(sub or "")
@@ -2176,7 +2186,9 @@ def status_tiles(st):
             hint = hint or sub
             sub = sub[:TILE_SUB_MAX].rsplit(" ", 1)[0].rstrip(":,;·") + "…"
         tt = f" title='{_e(hint)}'" if hint else ""
-        tiles.append(f"<a class='tile {cls}' href='{href}'{tt}><span>{_e(label)}</span><b>{_e(value)}</b>"
+        # counts: the numbers the tile says, as data-count-* (data_counts) for tools/numbers_table.py
+        tiles.append(f"<a class='tile {cls}' href='{href}'{tt}{data_counts(**(counts or {}))}><span>{_e(label)}</span>"
+                     f"<b>{_e(value)}</b>"
                      f"<span>{_e(sub)}</span></a>")
     vj = jobs.get("verify") or {}
     va = s.get("verify_age_h")
@@ -2308,7 +2320,7 @@ def status_tiles(st):
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
          "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
          (whole + " · " + sched if found and not (failing or setup) else whole) if named and plain_ != whole
-         else sched if on and plain_ != sched else "", whole=True)
+         else sched if on and plain_ != sched else "", whole=True, counts={"on": n_on})
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:

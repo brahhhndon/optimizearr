@@ -1305,6 +1305,26 @@ def profile_tool_changes(lb):
             out.append((str(p.get("name")), "Upgrades", "no", "yes"))
         if t["language"] and str(p.get("language")) != "Any":
             out.append((str(p.get("name")), "Language", str(p.get("language")), "Any"))
+        # review 6 (F1-1): the score thresholds Apply sets in a scored profile (an Efficient copy's cutoff is its
+        # own), the same numbers as Organize's "after Apply" cutoff line
+        for v, live_k, words in profile_threshold_changes(lb, p):
+            out.append((str(p.get("name")), words, fmt_n(p.get(live_k)), fmt_n(v)))
+    return out
+
+
+def profile_threshold_changes(lb, p):
+    """review 6 (F1-1): the score thresholds the next Apply changes in one live quality profile of a library ->
+    [(the value Apply sets, the Apps check's key, the page's words)]: only in a scored profile, only where the Apps
+    check read a whole number that differs"""
+    if not profile_tool_sets(lb, p)["scored"] or not isinstance(lb.get("thresholds"), dict):
+        return []
+    want = profile_apply_thresholds(lb.get("thresholds"), lb.get("variants"), str(p.get("name") or ""))
+    out = []
+    for arr_k, live_k, words in APPLY_THRESHOLDS:
+        v, now = want.get(arr_k), p.get(live_k)
+        if isinstance(v, int) and not isinstance(v, bool) and isinstance(now, int) and not isinstance(now, bool) \
+                and v != now:
+            out.append((v, live_k, words))
     return out
 
 
@@ -1968,7 +1988,10 @@ def render_profiles(d, note="", err=""):
             see_ = pre or bool(k_) or lb.get("staged") is not None or len(libs) == 1 or (
                 bool(live) and bool(profile_resolution_html(lb, [p for p in live.get("quality") or []
                                                                   if isinstance(p, dict)])))
-            out.append(f"<section id='lib-{_e(n)}' class=fold{data_counts(settings=k_)}><details{' open' if see_ else ''}>"
+            # review 6 (F1-1): the profiles (quality, delay, release) those settings are in: Changes counts these
+            ents = len({(x[0], x[1]) for x in profile_compare(lb, count="list") or []}) if live else 0
+            out.append(f"<section id='lib-{_e(n)}' class=fold{data_counts(settings=k_, entries=ents)}>"
+                       f"<details{' open' if see_ else ''}>"
                        f"<summary><h2>{head}"
                        # review 6: "3 settings" stays on one line (a phone broke it "3 / settings")
                        + (f" · <span class=nw>{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the next Apply"
@@ -1999,11 +2022,17 @@ def render_profiles(d, note="", err=""):
                 for p in qps:
                     allowed = allowed_cell(p.get("allowed"))
                     w = qp_want_text(want, p.get("name") or "")
+                    # review 6 (F1-1): a threshold the next Apply changes says its new value under the old one, as
+                    # the language does ("→ Any on Apply")
+                    th_after = {k: f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>"
+                                for v, k, _w in profile_threshold_changes(lb, p)}
+                    th_count = {k: data_counts(after=v) for v, k, _w in profile_threshold_changes(lb, p)}
                     out.append(f"<tr><td><span class=t>{_e(p.get('name'))}</span>"
                                f"{'<div class=mut>language ' + _e(profile_lang_words(lb, p)) + '</div>' if p.get('language') else ''}"
                                f"</td><td class=q>{_e(p.get('cutoff') or '-')}</td><td>{_yesno(p.get('upgrades'))}</td>"
                                f"<td>{allowed or '<span class=mut>none</span>'}</td>"
-                               + "".join(f"<td class=num>{_e(fmt_n(p.get(k)))}</td>"
+                               + "".join(f"<td class=num{th_count.get(k, '')}>{_e(fmt_n(p.get(k)))}"
+                                         f"{th_after.get(k, '')}</td>"
                                          for k in ("min_score", "until_score", "min_upgrade"))
                                + f"<td>{tool_sets_cell(lb, p)}</td></tr>")
                 out.append("</table>")

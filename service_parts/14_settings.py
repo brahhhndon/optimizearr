@@ -4054,7 +4054,10 @@ def _render_config_tab(tab, v, auth):
                                 f"action='/jobs/run'><input type=hidden name=job value='{RUN_ALL_FOLD}"
                                 f"{SCHEDULE_GROUPS.index(grp)}'><input type=hidden name=back "
                                 "value='/settings?tab=schedule'></form>")
-            folds.append(f"<details class=sched{opened}><summary><b>{_e(grp)}</b> <span class='mut scnt'>"
+            # review 6 (F1-5): the group's jobs on (ticked and able to run) and its jobs, for tools/numbers_table.py
+            run_n = 0 if grp == "Needs an app first" else on_n - wait_n
+            folds.append(f"<details class=sched{opened}><summary><b>{_e(grp)}</b> <span class='mut scnt'"
+                         f"{data_counts(on=run_n, jobs=k)}>"
                          f"{_e(state)}</span></summary>{ra}<table><tr><th>Job</th><th>When</th></tr>"
                          + "".join(rows[grp]) + "</table></details>")
         # M30 (1.0.6): the page run by the clock says a UTC clock as Notifications does, the amber card with its

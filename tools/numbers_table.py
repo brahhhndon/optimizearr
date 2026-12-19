@@ -15,13 +15,13 @@ Each metric has its readings, one per place a page shows it. The first reading a
 reading that differs is either explained (an EXCEPTION below: some differences are by design, each with its reason and
 a check that the difference is the designed one) or a DISAGREEMENT. It exits 1 on any disagreement.
 tests/test_numbers_table.py runs it on both demos."""
-import argparse, json, os, re, sys
+import argparse, html as _html, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
-         "/setup", "/wizard", "/indexers")
+         "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule")
 DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None)}
 
 
@@ -180,6 +180,61 @@ def profiles_libs(html):
             re.finditer(r"<section id='lib-([\w.-]+)' class=fold data-count-settings='(\d+)'", html)}
 
 
+def profiles_entries(html):
+    """{library: the profiles (quality, delay, release) whose settings the next Apply changes} from Profiles' library
+    sections (review 6, F1-1: one profile may have several settings that change; Changes counts profiles)"""
+    return {m.group(1): int(m.group(2)) for m in
+            re.finditer(r"<section id='lib-([\w.-]+)' class=fold data-count-settings='\d+' data-count-entries='(\d+)'",
+                        html)}
+
+
+def organize_library(html):
+    m = re.search(r"<select name=lib aria-label=library>.*?<option selected>([^<]+)</option>", html, re.S)
+    return m.group(1) if m else None
+
+
+def organize_after(html):
+    """{profile: the Upgrade until score once the next Apply ran} from Organize's cutoff lines: its "after Apply" line
+    where it has one, else the line it has today"""
+    out, after = {}, {}
+    for m in re.finditer(r"<tr\b[^>]*\bclass=(?:cutrow|'cutrow ghost')[^>]*>", html):
+        tag = m.group(0)
+        v = re.search(r"\bdata-count-after='(\d+)'", tag) or re.search(r"\bdata-cut=(\d+)", tag)
+        ps = re.search(r"\bdata-profiles='([^']*)'", tag)
+        if v and ps:
+            for p in ps.group(1).split(" | "):
+                if p:
+                    (after if "ghost" in tag else out)[_html.unescape(p)] = int(v.group(1))
+    out.update(after)
+    return out
+
+
+def profiles_until_after(html, lib):
+    """{profile: the Upgrade until score once the next Apply ran} from Profiles' quality profile table for library
+    lib: the score Apply sets (its data-count-after), else the one the profile has and keeps"""
+    m = re.search(r"<section id='lib-" + re.escape(lib) + r"'.*?</section>", html, re.S)
+    if not m:
+        return {}
+    out = {}
+    for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", m.group(0), re.S):
+        name = re.search(r"data-label='Profile'[^>]*><div class=v><span class=t>([^<]+)</span>", row)
+        cell = re.search(r"data-label='Upgrade until score' class=num(?: data-count-after='(\d+)')?><div class=v>"
+                         r"(-?[\d,]+)", row)
+        if name and cell:
+            out[_html.unescape(name.group(1))] = int(cell.group(1)) if cell.group(1) else _n(cell.group(2))
+    return out
+
+
+def schedule_on(html):
+    """Settings → Schedule: the jobs on, its groups' counts summed (Needs an app first counts none: they wait), less
+    the upgrade search when it is ticked (Tasks and Status show it in its own card, never among the jobs)"""
+    vals = [int(v) for v in re.findall(r"<span class='mut scnt' data-count-on='(\d+)'", html)]
+    if not vals:
+        return None
+    sweep = re.search(r"<input type=checkbox class=sw name='en_sweep' checked", html)
+    return sum(vals) - (1 if sweep else 0)
+
+
 def changes_libs(html):
     m = re.search(r"<table class='cards applytab'.*?</table>", html, re.S)
     if not m:
@@ -308,6 +363,12 @@ def metrics(pages):
               lambda h: data_count(h, r"class=nw data-count-done", "steps") if data_count(h, r"class=nw data-count-done", "steps")
               is not None else data_count(h, r"class='warn setup1'", "steps")),
         ], {}),
+        # review 6 (F1-5): the jobs on, as Status, Tasks and Settings → Schedule count them
+        ("Jobs on (the upgrade search apart)", [
+            R("Status: Tasks tile", "/", lambda h: data_count(h, r"<a class='tile[^>]*href='/system/tasks", "on")),
+            R("Tasks: N jobs on", "/system/tasks", lambda h: data_count(h, r"<p class=mut data-count-on", "on")),
+            R("Schedule: groups' on, summed, less the upgrade search", "/settings?tab=schedule", schedule_on),
+        ], {}),
         ("Suggested indexer priority changes", [
             R("Indexers: Set the suggested priorities (N)", "/indexers", suggest_button),
             R("Indexers: suggestions in the table", "/indexers",
@@ -323,12 +384,12 @@ def metrics(pages):
                 + left_out(g("/indexers") or "")),
         }),
     ]
-    # per library: Profiles' settings against Changes' Profiles and Other columns
+    # per library: the profiles Profiles lists a changing setting in against Changes' Profiles and Other columns
     for lib, n in sorted(profiles_libs(g("/profiles") or "").items()):
         if not n:
             continue
-        out.append((f"Profile settings that change, {lib}", [
-            R("Profiles: library section", "/profiles", lambda h, lib=lib: profiles_libs(h).get(lib)),
+        out.append((f"Profiles whose settings change, {lib}", [
+            R("Profiles: library section", "/profiles", lambda h, lib=lib: profiles_entries(h).get(lib)),
             R("Changes: table, Profiles + Other", "/changes",
               lambda h, lib=lib: _sum(lib_cell(h, lib, "Profiles"), lib_cell(h, lib, "Other"))
               if lib in changes_libs(h) else None),
@@ -338,6 +399,18 @@ def metrics(pages):
                 "Changes also counts profiles whose only change is a format score: Profiles says so for this library",
                 lambda v, lib=lib: f"On Changes, {lib} shows" in (g("/profiles") or "")),
         }))
+    # review 6 (F1-1): the Upgrade until score the next Apply sets, per profile of the library Organize shows:
+    # Organize's "after Apply" line against Profiles' cell (a Keep copy never upgrades: Organize draws no line)
+    olib = organize_library(g("/tiers/organize") or "")
+    if olib:
+        names = sorted(set(organize_after(g("/tiers/organize") or "")) |
+                       set(profiles_until_after(g("/profiles") or "", olib)))
+        for pn in names:
+            out.append((f"Upgrade until score after Apply, {olib} {pn}", [
+                R("Organize: after Apply line", "/tiers/organize", lambda h, pn=pn: organize_after(h).get(pn)),
+                R("Profiles: Upgrade until score", "/profiles",
+                  lambda h, pn=pn: profiles_until_after(h, olib).get(pn)),
+            ], {}))
     # per indexer: what its health row's button sets against what the scorecard suggests
     for name, v in sorted(indexer_priorities(g("/indexers") or "").items()):
         if "row" in v and "suggested" in v:
