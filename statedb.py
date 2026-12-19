@@ -226,12 +226,18 @@ class Store:
             at, phase = _row_fields(text)
             rows.append((rel, pos, pos + len(raw), at, phase, text.rstrip("\r\n")))
             pos += len(raw)
-        # one write transaction, `synced` read again inside it: another thread's catch-up of the same file between
-        # the read above and here is seen, so a shrunk file's old rows are dropped once and never a fresh copy
+        # one write transaction, `synced` and the file's size read again inside it: another thread's catch-up of the
+        # same file between the reads above and here is seen, so a shrunk file's old rows are dropped once and never a
+        # fresh copy. The size is read again because the one above may be stale: a file that grew and was mirrored
+        # meanwhile would otherwise look shorter than `now_synced` and lose every row.
         with self.tx() as c:
             row = c.execute("SELECT synced FROM files WHERE file=?", (rel,)).fetchone()
             now_synced = row[0] if row else 0
-            if size < now_synced:      # the file was replaced by a shorter one: its old rows are not this file's
+            try:
+                cur = os.path.getsize(path)
+            except OSError:
+                cur = size
+            if cur < now_synced:       # the file was replaced by a shorter one: its old rows are not this file's
                 c.execute("DELETE FROM lines WHERE file=?", (rel,))
                 c.execute("DELETE FROM files WHERE file=?", (rel,))
                 if start:              # read from the old copy's end: copied from the start next time, never a gap
