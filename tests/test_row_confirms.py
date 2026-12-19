@@ -129,7 +129,7 @@ class TheSixAppsFixes(unittest.TestCase):
         self.assertEqual(self.parts("indexer-disable", True, False), ("Turn off the indexer Slow in Prowlarr?",
                                                                        "Disable it"))
         self.assertEqual(self.parts("indexer-priority", 25, 50), (
-            "Lower Slow's priority in Prowlarr to 50, the lowest?", "Lower its priority"))
+            "Set Slow's priority in Prowlarr to 50, the lowest?", "Set priority to 50"))
         self.assertEqual(self.parts("indexer-reject-blocklisted", False, True),
                          ("Have radarr refuse torrents you already blocklisted?", "Turn it on"))
         self.assertEqual(self.parts("delay-protocol", "usenet", "torrent"),

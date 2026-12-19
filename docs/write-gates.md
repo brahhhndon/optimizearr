@@ -958,7 +958,7 @@ the old value (`--value`), accepted only when it is the before of the newest jou
 - `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
 - `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
 - `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
-  (`/indexers`), as **Set it to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher
+  (`/indexers`), as **Set priority to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher
   number) and that isn't at 50 yet, only when there is no **Set the suggested priorities…** button (the scorecard has
   no report time or no Prowlarr ids): one number per indexer. The Prowlarr id comes from the same scorecard report's
   `indexer_health` rows.
@@ -976,7 +976,7 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   each `indexer-priority` press (an Undo included), until the next scorecard.
 - Also on the Indexers page: each flagged row of **Prowlarr indexer health** (`/indexers#health`; flagged failing, slow,
   nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
-  indexer), **Lower its priority…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
+  indexer), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request.
 - Also on the Indexers page: **Prowlarr sync** (`/indexers#sync`) shows **Sync now…** (`prowlarr-sync`, the same form

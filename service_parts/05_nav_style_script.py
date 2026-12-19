@@ -1661,7 +1661,7 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Lower its priority… (sets its priority to 50, so Prowlarr uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest…, Set priority to 50 (lowest)… (Prowlarr then uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "

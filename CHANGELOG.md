@@ -308,7 +308,7 @@ searches one season or one episode in place.
   sentences. One name each: "Downloads that need you", "Edits in Radarr/Sonarr", "1 year" in Leaving Soon's rules,
   "Your formats and the ladder" on the wizard map. "the arr" says Radarr/Sonarr on Status, Queue, Wanted and
   Profiles. Profiles' own-formats block opens with its verdict and folds the long resolution advice. Changes says
-  "a check of what was written" and "3 renamed". Indexers: "Lower its priority…", "queries (including RSS)", and the
+  "a check of what was written" and "3 renamed". Indexers: one name for the priority button on Apps and Indexers, "Set priority to 50 (lowest)…", "queries (including RSS)", and the
   opening line leaves the numbers to the table. Activity's Type column says change and button, not write and command.
 - Phone: a short tab row never breaks a word ("Step / s" on Setup). A fold title that wraps lines up under its first
   word. Tasks' filter is one row that scrolls. Organize's legacy rows keep Down and Place on their files line.

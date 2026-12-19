@@ -379,7 +379,7 @@ class ReusedGates(D.HttpBase):
             h = S.render_scorecard(rep)
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertEqual(h.count("Set it to 50 (lowest)…"), 1)                  # the gate's one value, said
+        self.assertEqual(h.count("Set priority to 50 (lowest)…</button>"), 1)         # the gate's one value, said
         self.assertIn("name='target' value='7'", h)
         self.assertIn("name='do' value='indexer-priority'", h)
         self.assertEqual(S.act_back("/scorecard"), "/scorecard")

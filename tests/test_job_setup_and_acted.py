@@ -96,7 +96,7 @@ class Indexers(unittest.TestCase):
 
 
 class ScorecardAfterPresses(C.ServiceBase):
-    """Set the suggested priorities…, Set it to 50…, Lower its priority… and an Undo all land in one record by Prowlarr
+    """Set the suggested priorities…, Set priority to 50 (lowest)…, Set priority to 50 (lowest)… and an Undo all land in one record by Prowlarr
     id, laid over the scorecard and the Apps check alike"""
     AT = "2026-12-01T07:20:05"
 

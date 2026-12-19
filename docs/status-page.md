@@ -1141,7 +1141,7 @@ button at all.
   indexer** table, **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks
   first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the batch; an
   indexer Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row
-  has **Set it to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
+  has **Set priority to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
   Prowlarr's Sync App Indexers when a library differs (it asks first). A column that says the same for every row (no
   flags, none backed off, nothing removed) is left out and said once above its table; indexers turned off in Prowlarr
   come after a **Turned off in Prowlarr (N)** line; the sort headings are underlined links with an arrow. The lead
@@ -1659,7 +1659,7 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
 | **Retest indexers…** | The arr's Test All |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
-| **Lower its priority…** (Indexers: **Set it to 50 (lowest)…**) | A slow indexer's priority, to 50 |
+| **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
 | **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers |

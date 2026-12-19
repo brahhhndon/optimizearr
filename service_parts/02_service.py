@@ -157,7 +157,7 @@ class Service:
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
         self.act_at, self.act_times = {}, collections.deque()
         self._ui_extras_init()
-        # Prowlarr indexer id -> (when, do, value read back): Lower its priority…, Disable…, an Undo and Set the
+        # Prowlarr indexer id -> (when, do, value read back): Set priority to 50 (lowest)…, Disable…, an Undo and Set the
         # suggested priorities… alike; laid over the Apps check and the scorecard until each reads Prowlarr again
         self.ix_acted = {}
         self.queue_acted = {}      # "instance:queue id" / "instance:download id" -> (when, what): the Queue page's marks
@@ -3637,7 +3637,7 @@ class Service:
         return f"{n} is back in the config (from {backup})."
 
     def ix_acted_journal(self, days=7):
-        """the Prowlarr priorities set from the page (Lower its priority…, Set the suggested priorities…, their Undo),
+        """the Prowlarr priorities set from the page (Set priority to 50 (lowest)…, Set the suggested priorities…, their Undo),
         read back from the actions journals the way fix_recent reads them -> {Prowlarr id: (time, "indexer-priority",
         "N")}, the newest ok write of each id: what ix_acted held before a restart. Retention stays the journals'.
         Pages read reports many times each, so the answer is kept until a journal file's name, size or time changes;

@@ -343,7 +343,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         if key in ("prowlarr-failing", "indexer-failing"):
             out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest…"})
         if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:
-            out.append({"do": "indexer-priority", "target": str(ix), "label": "Lower its priority…"})
+            out.append({"do": "indexer-priority", "target": str(ix), "label": "Set priority to 50 (lowest)…"})
         if key in ("prowlarr-failing", "indexer-failing", "indexer-slow", "indexer-zero-yield"):
             if ref.get("enable") is not False:
                 out.append({"do": "indexer-disable", "target": str(ix), "label": "Disable…"})
@@ -437,7 +437,7 @@ def _fix_words(v):
 FIX_CHANGED_LINK = "<a href='/apps#changed'>Changed from this page</a>"
 FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {lib} the library, {after} the new value
     "indexer-disable": ("Turn off the indexer {name} in Prowlarr?", "Disable it"),
-    "indexer-priority": ("Lower {name}'s priority in Prowlarr to 50, the lowest?", "Lower its priority"),
+    "indexer-priority": ("Set {name}'s priority in Prowlarr to 50, the lowest?", "Set priority to 50"),
     "indexer-reject-blocklisted": ("Have {lib} refuse torrents you already blocklisted?", "Turn it on"),
     "delay-protocol": ("Have {lib} prefer {after} when both are found?", "Prefer {after}"),
     "mm-propers": ("Stop {lib} upgrading to Propers and Repacks on its own?", "Set Do not Prefer"),
@@ -447,7 +447,7 @@ FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {l
 FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
                         "The indexer is not deleted; its settings stay."),
-    "indexer-priority": ("When two indexers have the same release, the arrs take it from the other one first.",
+    "indexer-priority": ("When two indexers have the same release, Radarr and Sonarr take it from the other one first.",
                          "The indexer stays on, with all its other settings."),
     "indexer-reject-blocklisted": ("The arr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),

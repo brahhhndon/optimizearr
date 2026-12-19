@@ -1600,7 +1600,7 @@ def stop_understood(name=""):
 STOP_UNDERSTOOD = stop_understood()
 FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "Test the indexers now",
                      "prowlarr-sync": "Sync the indexers now",
-                     "indexer-disable": "Disable it", "indexer-priority": "Lower its priority",
+                     "indexer-disable": "Disable it", "indexer-priority": "Set priority to 50",
                      "indexer-reject-blocklisted": "Turn it on", "delay-protocol": "Prefer it",
                      "mm-propers": "Set Do not Prefer", "mm-episode-title": "Set Only for Bulk Season Releases",
                      "indexer-delete": "Delete the indexer",

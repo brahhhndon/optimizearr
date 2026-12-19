@@ -3333,7 +3333,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
                   sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
                   + sort_th("priority (lower is tried first)", "priority", sort, d, href) + "</tr>"))
-    # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set it to 50 (lowest)…" is the
+    # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set priority to 50 (lowest)…" is the
     # Apps page's indexer-priority gate (it sets the lowest priority, 50, behind its confirm page)
     ih_ = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
     pids = {str(x.get("name")): x.get("id") for x in ih_.get("rows") or [] if isinstance(x, dict)
@@ -3354,12 +3354,12 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             (" <span class='ok small'>set just now</span>" if r.get("set_now") else "")
         pid = pids.get(str(r.get("indexer")))
         # with Set the suggested priorities… below, the row has no button of its own: one number per indexer
-        # (Lower its priority… on its health row still sets 50)
+        # (Set priority to 50 (lowest)… on its health row still sets 50)
         if not batch and not r.get("set_now") and pid and isinstance(sug, int) and isinstance(pr, int) and \
                 sug > pr and pr != arrtool.INDEXER_LOW_PRIORITY:
             # the gate's one fixed value: the button says it, whatever the suggestion is
             prs += " " + act_form({"do": "indexer-priority", "target": str(pid),
-                                   "label": f"Set it to {arrtool.INDEXER_LOW_PRIORITY} (lowest)…"},
+                                   "label": f"Set priority to {arrtool.INDEXER_LOW_PRIORITY} (lowest)…"},
                                   "/indexers", "small")
         ok = r.get("success")
         # S10: under 70% is amber (needs a look, as the lead says of it), under 40% red
@@ -3947,7 +3947,7 @@ def unread_logs_link(n, err, cfg, ui=""):
 
 
 def scorecard_acted_over(rep, acted):
-    """the scorecard with the priorities set since it ran (Set the suggested priorities…, Lower its priority…, an
+    """the scorecard with the priorities set since it ran (Set the suggested priorities…, Set priority to 50 (lowest)…, an
     Undo: acted is Service.ix_acted, by Prowlarr id): each row shows its new priority, "set just now" and no arrow,
     until the next scorecard reads Prowlarr again. Ids map to names through the scorecard's own indexer_health rows"""
     made = local_dt(rep.get("at"))
@@ -4938,7 +4938,7 @@ def render_fleet_indexers(rep, total=None):
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
         labels.extend(a["label"] for a in acts if a.get("label") not in labels)
         rid = f"r-ix-{_int(r.get('id'))}"
-        # the first (recommended) button is the row's primary; Disable… and Lower its priority… stay plain, as on Apps
+        # the first (recommended) button is the row's primary; Disable… and Set priority to 50 (lowest)… stay plain, as on Apps
         btns = (f"<div class=acts>{''.join(act_form(a, '/indexers#' + rid, 'small pri rowpri' if i_ == 0 and a.get('do') not in ('indexer-disable', 'indexer-priority') else 'small') for i_, a in enumerate(acts))}</div>"
                 if acts else "")
         if r.get("acted"):

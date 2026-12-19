@@ -158,13 +158,13 @@ class Shown(unittest.TestCase):
         self.assertIn(": <a href='#suggested'>see them below ↓</a>.", lead)            # M24 (1.0.6)
         self.assertNotIn("…</a>.", lead)
         self.assertNotIn("Suggested: priority", lead)
-        # Lower its priority… is explained once, under the health table, not again under the scorecard
-        self.assertNotIn("Lower its priority… on an indexer&#x27;s health row sets 50, the lowest, instead", h)
+        # Set priority to 50 (lowest)… is explained once, under the health table, not again under the scorecard
+        self.assertNotIn("Set priority to 50 (lowest)… on an indexer&#x27;s health row sets 50, the lowest, instead", h)
         # no ids in the scorecard: no batch button, the row's own button and the old words stay
         no_stamp = dict(self.REP, at="")
         h3 = S.render_scorecard(no_stamp, fleet=fl)
         self.assertNotIn("id=suggested", h3)
-        self.assertIn("Set it to 50 (lowest)…", h3)
+        self.assertIn("Set priority to 50 (lowest)…", h3)
         self.assertNotIn("#suggested", S.indexers_lead(no_stamp, fl))
 
 
