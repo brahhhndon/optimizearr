@@ -46,7 +46,11 @@ def main(argv=None):
     sp.add_argument("--understood", action="store_true", help="with --only-ids: the confirm page's tick box")
     sp.add_argument("--hold-not-upgrade", metavar="REASON", default="",
                     help="report 'not an upgrade' downloads but remove none of them (the service passes this while "
-                         "the last drift found differences)")
+                         "the last drift didn't end clean)")
+    sp.add_argument("--not-upgrade-libs", metavar="LIB=RESULT,...", default=None,
+                    help="with --hold-not-upgrade: the last drift's result per library (clean, edits, down, key). "
+                         "A library drift checked clean isn't held; each other one listed is held with its own "
+                         "reason; every library not listed keeps the REASON hold")
     sp = p("qbit-tag", help="tag each torrent with its tracker's host in qBittorrent, at most "
                             "qbit_writes.max_per_confirm a run (prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")

@@ -1717,9 +1717,12 @@ it wrongly.
   and a tick box. The confirm carries the listed ids (`library|downloadId|category`, `QUEUE_BULK_ID_RX`) and their
   count. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
   doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
-  `--hold-not-upgrade` when the last drift didn't end clean, as the job does: a run whose only findings were
-  libraries it couldn't reach is the one exception). arrtool refuses the same shape
-  before it reads anything (`queue_bulk_ids`), then runs the usual queue-clean with every download not in the list
+  the job's own "not an upgrade" hold when the last drift didn't end clean: `--hold-not-upgrade REASON`, and when that
+  drift said each library's result, `--not-upgrade-libs LIB=RESULT,…`, so a library it checked clean isn't held; the
+  confirm's `--preview` passes the same, so it lists only what the press may remove). arrtool refuses the same shape
+  before it reads anything (`queue_bulk_ids`; `not_upgrade_libs` refuses `--not-upgrade-libs` unless it sits beside
+  `--hold-not-upgrade` and is `LIB=clean|edits|down|key` items, each library once, at most 100: it can only narrow
+  the hold to the libraries drift didn't check clean, and verify's own hold still covers every library), then runs the usual queue-clean with every download not in the list
   report only: each listed id is removed only if this run still flags it for the same category, through the usual
   `queue_delete_path` (Usenet never blocklisted, cross-seeds, private trackers and `keep_in_client_indexers` kept in
   the client, the protected-library, unhealthy-client and `max_removals` stops), journaled attempt → ok / error /

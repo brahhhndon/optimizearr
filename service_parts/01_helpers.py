@@ -2577,34 +2577,32 @@ def only_unreachable(summary):
     return bool(items) and all("not reachable" in x for x in items)
 
 
-DRIFT_UNREACHABLE_RX = re.compile(r"[^:\n]{1,200}: configured but not reachable\Z")
-DRIFT_NONE_READ_PREFIX = "no library could be read: "
-DRIFT_NOTIFY_FAILED_PREFIX = "(notify failed: "
+# drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|not reachable|key refused)\Z")
+DRIFT_LIBS_MAX = 100
 
 
-def drift_unreachable_only(rc, lines):
-    """True only when a drift run's whole output says every library it flagged was one it couldn't reach, and nothing
-    else: exit 1, a bare "DRIFT:" heading, and every line after it is "<library>: configured but not reachable" or
-    "no library could be read: …" (drift's own fixed words), or its ntfy "(notify failed: …)". Anything else after the
-    heading (an edit, a rollout, another tool writing, an invariant, a line drift didn't print), a missing heading or
-    any other exit is False: queue cleaning then keeps holding "not an upgrade" (owner, 2026-12-19). Read from the
-    whole output, not the summary: the summary keeps three items and 200 characters, so a fourth item could be an
-    edit."""
-    if rc != 1:
-        return False
-    lines = [str(x).rstrip("\r\n") for x in (lines or [])]
-    head = [i for i, ln in enumerate(lines) if ln.strip() == "DRIFT:"]
-    if not head:
-        return False
-    items = [ln.strip() for ln in lines[head[-1] + 1:] if ln.strip()]
-    found = False
-    for x in items:
-        if x.startswith(DRIFT_NOTIFY_FAILED_PREFIX):
-            continue
-        if not (DRIFT_UNREACHABLE_RX.match(x) or x.startswith(DRIFT_NONE_READ_PREFIX)):
-            return False
-        found = True
-    return found
+def drift_libraries(rc, lines):
+    """each Managed library's result in a drift run's whole output, {library: clean|edits|down|key}, or None when it
+    can't be told: drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
+    with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
+    DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
+    library; a run of 1 that calls every library clean can't be right, so it is None too (owner, 2026-12-19)"""
+    if rc not in (0, 1):
+        return None
+    found = [str(x).rstrip("\r\n") for x in (lines or []) if str(x).startswith(arrtool.DRIFT_BY_LIBRARY)]
+    if len(found) != 1:
+        return None
+    out = {}
+    for x in found[0][len(arrtool.DRIFT_BY_LIBRARY):].split(", "):
+        m = DRIFT_LIB_ITEM_RX.match(x)
+        if not m or ".." in m.group(1) or m.group(1) in out:
+            return None
+        out[m.group(1)] = DRIFT_LIB_RESULT[m.group(2)]
+    if not out or len(out) > DRIFT_LIBS_MAX or (rc == 1 and all(v == "clean" for v in out.values())):
+        return None
+    return out
 
 
 # ================================================================= running arrtool

@@ -128,13 +128,19 @@ class ReadOnlyLibrariesAreSaid(Tmp):
         self.assertNotEqual(rc, 0)
         self.assertIn("no library could be read", out)
         self.assertNotIn("no drift", out)
-        # the service reads this very output as "every library only unreachable" (owner, 2026-12-19: no hold)
-        self.assertTrue(S.drift_unreachable_only(rc, out.splitlines()), out)
+        # only Read only libraries: drift checked none, so the service holds "not an upgrade" in every library
+        self.assertIsNone(S.drift_libraries(rc, out.splitlines()), out)
         rc, out = self.run_cmd(T.cmd_drift, self.model(example()), {"http://h:7878/api/v3": "connection refused",
                                                "http://h:8989/api/v3": "connection refused"})
         self.assertEqual(rc, 1, out)
         self.assertIn("radarr: configured but not reachable", out)      # Managed libraries: drift's fixed words
-        self.assertTrue(S.drift_unreachable_only(rc, out.splitlines()), out)
+        # each one held by its own result (owner, 2026-12-19: per library)
+        self.assertEqual(S.drift_libraries(rc, out.splitlines()), {"radarr": "down", "sonarr": "down"}, out)
+        rc, out = self.run_cmd(T.cmd_drift, self.model(example()), {"http://h:7878/api/v3": HTTP401,
+                                               "http://h:8989/api/v3": "connection refused"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("radarr: configured, but its key was refused (not reachable)", out)   # a refused key, said apart
+        self.assertEqual(S.drift_libraries(rc, out.splitlines()), {"radarr": "key", "sonarr": "down"}, out)
         rc, out = self.run_cmd(T.cmd_plan, self.read_only(), bad)
         self.assertEqual(rc, 2)
         self.assertIn("plan: no library could be read", out)

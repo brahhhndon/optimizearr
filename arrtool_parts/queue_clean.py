@@ -1371,6 +1371,51 @@ def queue_bulk_ids(args):
     return set(ids)
 
 
+# the last drift's result for one library -> why its "not an upgrade" removals are held (None: checked clean, not
+# held for drift). The service passes these with --not-upgrade-libs; any library not listed keeps the general hold.
+NOT_UPGRADE_LIB_WHY = {
+    "clean": None,
+    "edits": "the last Edits in Radarr or Sonarr check found formats edited in {lib}, so 'not an upgrade' can't be "
+             "trusted there yet",
+    "down": "the last Edits in Radarr or Sonarr check couldn't reach {lib}, so its formats weren't checked",
+    "key": "the key for {lib} was refused in the last Edits in Radarr or Sonarr check, so its formats weren't checked",
+}
+NOT_UPGRADE_LIBS_MAX = 100
+NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|down|key)\Z")
+
+
+def not_upgrade_libs(args):
+    """--not-upgrade-libs as {library: result}, or None when it isn't given. Refused (nothing is read or removed)
+    unless it is that exact shape: only beside --hold-not-upgrade, LIB=RESULT items, comma separated, each library a
+    valid name once, RESULT one of NOT_UPGRADE_LIB_WHY's, at most NOT_UPGRADE_LIBS_MAX. It only ever narrows the
+    general hold to libraries drift didn't check clean: without --hold-not-upgrade nothing is held for drift."""
+    raw = getattr(args, "not_upgrade_libs", None)
+    if raw is None:
+        return None
+    if not (getattr(args, "hold_not_upgrade", "") or ""):
+        die("--not-upgrade-libs: only with --hold-not-upgrade")
+    items = str(raw).split(",")
+    out = {}
+    for x in items:
+        m = NOT_UPGRADE_LIB_RX.match(x)
+        if not m or ".." in m.group(1) or m.group(1) in out:
+            die("--not-upgrade-libs: each item is library=clean|edits|down|key, every library once")
+        out[m.group(1)] = m.group(2)
+    if not out or len(out) > NOT_UPGRADE_LIBS_MAX:
+        die(f"--not-upgrade-libs: 1 to {NOT_UPGRADE_LIBS_MAX} libraries")
+    return out
+
+
+def not_upgrade_lib_hold(n, general, per_lib, verify_hold):
+    """why library n's "not an upgrade" removals are held this run, or "": the drift hold for n (its own result when
+    the service listed it, else the general REASON), then the verified-config hold, which covers every library"""
+    drift = general or ""
+    if drift and per_lib is not None and n in per_lib:
+        w = NOT_UPGRADE_LIB_WHY[per_lib[n]]
+        drift = w.format(lib=n) if w else ""
+    return drift or verify_hold or ""
+
+
 def cmd_queue_clean(model, args):
     """one run at a time (a CLI run beside the container's): two at once would each send the same removals, each
     count their own max_removals, and the last to write queue-strikes.json would lose the other's strikes. A run
@@ -1379,11 +1424,13 @@ def cmd_queue_clean(model, args):
     if getattr(args, "preview", False):
         if args.apply or getattr(args, "only_ids", None) is not None:
             die("--preview only reads: not with --apply or --only-ids")
+        not_upgrade_libs(args)
         return _cmd_queue_clean(model, args)
     if getattr(args, "only_ids", None) is None and (getattr(args, "max", None) is not None or
                                                     getattr(args, "understood", False)):
         die("--max and --understood belong to --only-ids (the page's bulk removal)")
     queue_bulk_ids(args)                     # refused here, before the lock and before any read
+    not_upgrade_libs(args)
     with _run_lock(state_path(model, "queue-clean.lock")) as mine:
         if not mine:
             die("queue-clean is running now (another run holds its lock); try again when it has finished")
@@ -1419,24 +1466,30 @@ def _cmd_queue_clean(model, args):
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
     # Malware, fake, stalled and failed downloads don't depend on the formats and are still removed.
-    nu_hold = getattr(args, "hold_not_upgrade", "") or ""
-    if not nu_hold:
-        try:
-            with open(state_path(model, "verified.json")) as fh:
-                vh = (json.load(fh) or {}).get("desired_hash")
-        except (OSError, ValueError, AttributeError):
-            vh = None
-        if vh != desired_hash(model):
-            nu_hold = "the live formats aren't verified for the current config (run verify)"
+    # The drift hold is per library (owner, 2026-12-19): --not-upgrade-libs lets through only a library the last
+    # drift checked clean; verify's hold below still covers every library.
+    drift_hold = getattr(args, "hold_not_upgrade", "") or ""
+    per_lib = not_upgrade_libs(args)
+    try:
+        with open(state_path(model, "verified.json")) as fh:
+            vh = (json.load(fh) or {}).get("desired_hash")
+    except (OSError, ValueError, AttributeError):
+        vh = None
+    verify_hold = ("the live formats aren't verified for the current config (run verify)"
+                   if vh != desired_hash(model) else "")
+    nu_hold = drift_hold or verify_hold
+    nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
     ctx["strike_log"] = slog
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
-            if nu_hold:
+            lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold)
+            if lib_hold:
+                nu_held[n] = lib_hold
                 for r in rows:
                     if r["act"] and r["category"] == "not_upgrade":
-                        r["act"], r["held"] = False, nu_hold
+                        r["act"], r["held"] = False, lib_hold
             if only is None and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
                 for r in rows:                     # strikes still count; the owner's own Remove buttons still work
                     if r["act"]:
@@ -1522,7 +1575,7 @@ def _cmd_queue_clean(model, args):
     if preview:
         rows = [queue_preview_row(r) for r in out if r["act"]]
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
-                          "max": QUEUE_BULK_MAX}))
+                          "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX}))
         return 0
     # forget strikes for downloads that are gone or fine now
     # (a --only run keeps the other libraries' strikes: it didn't look at their queues)
@@ -1535,10 +1588,12 @@ def _cmd_queue_clean(model, args):
     extra = queue_clean_extras(model, ctx, args)
     write_json_atomic(state_path(model, "queue-clean.json"),
                       dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply), "settings": cfg,
-                            "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold}, **extra))
+                            "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
+                            "not_upgrade_held": nu_held}, **extra))
     acts = sum(1 for r in out if r["act"])
-    if nu_hold and any(r.get("held") for r in out):
-        print(f"\n  'not an upgrade' downloads kept for now: {nu_hold}")
+    for n, why in sorted(nu_held.items()):
+        if any(r.get("held") == why and r.get("category") == "not_upgrade" and r.get("instance") == n for r in out):
+            print(f"\n  'not an upgrade' downloads kept for now in {n}: {why}")
     if stopped:
         print("\nSAFETY STOP (nothing removed there): " + "; ".join(stopped))
     if only is not None:

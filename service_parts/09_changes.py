@@ -3345,6 +3345,27 @@ def queue_trackers_banner(text):
             if text else "")
 
 
+def not_upgrade_whys(rep):
+    """the Queue page's "Why" lines for held "not an upgrade" downloads: [(library, reason)], one per library with
+    a held one (its own reason from the report's not_upgrade_held), or [("", reason)] when every held library has
+    the same reason or an older report has the one reason only. [] when nothing is held for it"""
+    rows = [r for r in rep.get("rows") or [] if isinstance(r, dict)]
+    per = rep.get("not_upgrade_held")
+    if isinstance(per, dict):
+        out = []
+        for n, w in sorted(per.items(), key=lambda kv: str(kv[0])):
+            if isinstance(w, str) and w and any(r.get("instance") == n and r.get("category") == "not_upgrade" and
+                                                r.get("held") == w for r in rows):
+                out.append((str(n), w))
+        if len({w for _, w in out}) == 1:
+            return [("", out[0][1])]          # one reason for every held library (verify, a crash): said once
+        return out[:20]
+    nu = rep.get("not_upgrade_hold")
+    if isinstance(nu, str) and nu and any(r.get("held") for r in rows):
+        return [("", nu)]
+    return []
+
+
 def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", err="", q=None, marks=None,
                  blocked=None, setup="", bulk_off="off", trackers="", extra=""):
     """hold: None when the service removes downloads, else why it doesn't (queue_apply_hold). import_cmd(instance,
@@ -3410,12 +3431,13 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               f"<a class='btn small' href='{PRIVATE_TRACKERS_HREF}'>List private trackers →</a> "
                               "<a href='/setup' class=nw>or answer on Setup</a></div><details class=hfold><summary>Why</summary><p class=mut>"
                               f"{_e(trackers)}</p></details>"))
-    nu = rep.get("not_upgrade_hold")
-    if isinstance(nu, str) and nu and any(r.get("held") for r in rep["rows"]):
+    nu_why = not_upgrade_whys(rep)
+    if nu_why:
         # code review 2 (new 1): why it holds (the last check for edits found some or didn't finish, or verify
-        # hasn't passed on this config), not a rule the owner chose
-        notes.append(("warn", "\"Not an upgrade\" downloads are held, not removed.<br>"
-                              f"Why: {_e(sentence(nu).rstrip('.'))}.<br>"
+        # hasn't passed on this config), not a rule the owner chose. Per library since 2026-12-19: one Why line
+        # each, for the libraries whose "not an upgrade" downloads are held
+        whys = "".join(f"Why{f' ({_e(n)})' if n else ''}: {_e(sentence(w).rstrip('.'))}.<br>" for n, w in nu_why)
+        notes.append(("warn", "\"Not an upgrade\" downloads are held, not removed.<br>" + whys +
                               "Malware, fake, stalled and failed downloads are unaffected."))
     apply_on = hold is None
     qb = rep.get("qbit") or {}
