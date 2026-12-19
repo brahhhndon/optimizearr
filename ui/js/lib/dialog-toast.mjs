@@ -135,16 +135,25 @@ export function showToast(text, opts = {}) {
 export function clearBusy(form) {
   delete form.dataset.qkBusy;
   for (const b of Array.from(document.querySelectorAll(".qk-busy"))) {
-    if (!(b instanceof HTMLButtonElement || b instanceof HTMLInputElement) || b.form !== form) {
-      continue;
+    if ((b instanceof HTMLButtonElement || b instanceof HTMLInputElement) && b.form === form) {
+      giveBack(b);
     }
-    b.disabled = false;
-    b.removeAttribute("aria-busy");
-    b.classList.remove("qk-busy");
-    if (b instanceof HTMLButtonElement && b.dataset.qkWords !== undefined) {
-      b.textContent = b.dataset.qkWords;
-      delete b.dataset.qkWords;
-    }
+  }
+}
+
+/**
+ * One busy button as it was: its words back and a press goes again, unless its press is done for good (data-oa-done:
+ * a review card's Hide that worked, which the page leaves off).
+ * @param {{ dataset: DOMStringMap, disabled: boolean, tagName: string, textContent: string | null,
+ *   removeAttribute(n: string): void, classList: { remove(c: string): void } }} b
+ */
+export function giveBack(b) {
+  b.disabled = b.dataset.oaDone === "1";
+  b.removeAttribute("aria-busy");
+  b.classList.remove("qk-busy");
+  if (b.tagName === "BUTTON" && b.dataset.qkWords !== undefined) {
+    b.textContent = b.dataset.qkWords;
+    delete b.dataset.qkWords;
   }
 }
 

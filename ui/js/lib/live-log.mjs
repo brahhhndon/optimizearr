@@ -25,6 +25,40 @@ export function stoppedWords(e) {
   return "New lines stopped coming. Reload the page to see new lines.";
 }
 
+/** The note under a log that streams. */
+export const LIVE_WORDS = "New lines appear here as the log grows.";
+
+/**
+ * Whether the stream may open again (on the tab's next return): not once the login has ended, which only a new login
+ * mends; a stream refused for another reason (a 503, too many live logs) may work the next time.
+ * @param {unknown} e what the read of pulse threw, or null when it worked
+ */
+export function mayReopen(e) {
+  return !loginEnded(e);
+}
+
+/**
+ * Keep a log box to `keep` lines: drop the oldest lines (each a span and the line break after it), and never leave a
+ * line break at the top (a blank first line).
+ * @param {{ firstChild: { nodeType: number, remove(): void } | null, querySelectorAll(s: string): { length: number } }} pre
+ * @param {number} keep
+ */
+export function trimLines(pre, keep) {
+  let extra = pre.querySelectorAll(":scope > span").length - keep;
+  while (extra > 0 && pre.firstChild) {
+    if (pre.firstChild.nodeType === ELEMENT) {
+      extra -= 1;
+    }
+    pre.firstChild.remove();
+  }
+  while (pre.firstChild && pre.firstChild.nodeType === TEXT) {
+    pre.firstChild.remove();
+  }
+}
+
+const ELEMENT = 1; // Node.ELEMENT_NODE
+const TEXT = 3; // Node.TEXT_NODE
+
 /**
  * The class a line gets, as service.py log_view marks it: 1 an error (red), 2 a run's ===== line.
  * @param {number} flag
@@ -63,10 +97,11 @@ function start() {
   }
   const note = document.createElement("p");
   note.className = "live-note";
-  setText(note, "New lines appear here as the log grows.");
+  setText(note, LIVE_WORDS);
   pre.after(note);
   /** @type {Stream|null} */
   let es = null;
+  let stopped = false; // the login has ended: no stream opens again until the page is loaded after a new login
 
   /** @param {{lines: [string, number][], skipped: boolean}} got */
   const add = (got) => {
@@ -87,21 +122,14 @@ function start() {
       setText(s, text);
       pre.append(pre.childNodes.length ? "\n" : "", s);
     }
-    // keep the box to KEEP_LINES lines: drop the oldest (each line is a span and the line break before it)
-    let extra = pre.querySelectorAll(":scope > span").length - KEEP_LINES;
-    while (extra > 0 && pre.firstChild) {
-      if (pre.firstChild.nodeType === Node.ELEMENT_NODE) {
-        extra -= 1;
-      }
-      pre.firstChild.remove();
-    }
+    trimLines(pre, KEEP_LINES);
     if (atEnd) {
       page.scrollTop = page.scrollHeight;
     }
   };
 
   const open = () => {
-    if (es) {
+    if (es || stopped) {
       return;
     }
     const s = openStream({ job, at });
@@ -109,6 +137,9 @@ function start() {
     s.addEventListener("lines", (ev) => {
       const e = /** @type {MessageEvent} */ (ev);
       at = e.lastEventId || at;
+      if (note.textContent !== LIVE_WORDS) {
+        setText(note, LIVE_WORDS); // streaming again (after a 503 on an earlier try): the stop words no longer hold
+      }
       add(parseLines(String(e.data)));
     });
     s.addEventListener("error", () => {
@@ -117,7 +148,10 @@ function start() {
         es = null;
         getJSON(PULSE).then(
           () => setText(note, stoppedWords(null)),
-          (e) => setText(note, stoppedWords(e)),
+          (e) => {
+            stopped = !mayReopen(e);
+            setText(note, stoppedWords(e));
+          },
         );
       }
     });

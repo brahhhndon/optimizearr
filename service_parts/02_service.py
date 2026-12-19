@@ -13196,7 +13196,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
                if down and r.get("release") else "")
         out.append(f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}"
                    f"<div class=mut>{_e(r['instance'])}{why}</div></td>"
-                   f"<td class=nw>{_e(rel_time(r['date'], now) or when_plain(r['date']))}</td><td class=num>{size}</td>"
+                   f"<td class=nw{sort_at(r['date'])}>{_e(rel_time(r['date'], now) or when_plain(r['date']))}</td><td class=num>{size}</td>"
                    f"<td class=nw>{codec}</td><td class=num>{score}{tier}</td></tr>")
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table

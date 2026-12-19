@@ -146,7 +146,7 @@ function setBusy(btn) {
 
 /** @param {HTMLButtonElement | HTMLInputElement} btn */
 function unBusy(btn) {
-  btn.disabled = false;
+  btn.disabled = btn.dataset.oaDone === "1"; // a press done for good (dialog-inplace.mjs) stays off
   btn.removeAttribute("aria-busy");
   btn.classList.remove("qk-busy");
   if (btn instanceof HTMLButtonElement && btn.dataset.qkWords !== undefined) {
@@ -155,13 +155,47 @@ function unBusy(btn) {
   }
 }
 
+/**
+ * Start a form's busy timer again: an earlier press's timer is cleared first, so it never gives back the button of a
+ * later press that is still on its way.
+ * @template K
+ * @param {{ get(k: K): number | undefined, set(k: K, v: number): unknown }} timers
+ * @param {K} key
+ * @param {number} ms
+ * @param {() => void} fn
+ */
+export function restartTimer(timers, key, ms, fn) {
+  const was = timers.get(key);
+  if (was !== undefined) {
+    clearTimeout(was);
+  }
+  timers.set(key, /** @type {number} */ (/** @type {unknown} */ (setTimeout(fn, ms))));
+}
+
+/**
+ * Whether a press is left to dialog-slow.mjs: a slow button (its wait words, <span class=wt>) counts its own time
+ * for minutes and refuses a second press itself; this module's short busy time would give it back mid-search.
+ * @param {{ querySelector(s: string): unknown }} form
+ */
+export function leftToSlow(form) {
+  return Boolean(form.querySelector("button .wt"));
+}
+
 /** @type {Set<HTMLFormElement>} */
 const busy = new Set();
+/** each busy form's timer, cleared when the form is given back or pressed again */
+/** @type {WeakMap<HTMLFormElement, number>} */
+const timers = new WeakMap();
 /** @type {HTMLFormElement | null} */
 let leaving = null;
 
 /** @param {HTMLFormElement} form */
 function release(form) {
+  const t = timers.get(form);
+  if (t !== undefined) {
+    clearTimeout(t);
+    timers.delete(form);
+  }
   busy.delete(form);
   delete form.dataset.qkBusy;
   for (const b of Array.from(form.querySelectorAll(".qk-busy"))) {
@@ -195,6 +229,9 @@ function initBusy() {
       return; // another tab or frame: this page stays as it is
     }
     leaving = form;
+    if (leftToSlow(form)) {
+      return; // Interactive Search: dialog-slow.mjs shows its own count and keeps the button until its page comes
+    }
     form.dataset.qkBusy = "1";
     busy.add(form);
     // after the form's fields are read (a disabled button would leave out its own name and value)
@@ -203,7 +240,7 @@ function initBusy() {
         setBusy(sub);
       }
     }, 0);
-    window.setTimeout(() => release(form), BUSY_MS);
+    restartTimer(timers, form, BUSY_MS, () => release(form));
   });
   // back to this page from the browser's cache: every button works again
   window.addEventListener("pageshow", () => {

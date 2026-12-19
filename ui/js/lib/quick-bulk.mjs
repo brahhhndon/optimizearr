@@ -72,6 +72,36 @@ export function rangeOf(from, to) {
   return from <= to ? [from, to] : [to, from];
 }
 
+/**
+ * The ticked boxes a press would send: ticked and on show. A tick the filter hides is never sent, so it never counts
+ * toward a cap.
+ * @template {{ checked: boolean }} T
+ * @param {T[]} list
+ * @param {(b: T) => boolean} hidden
+ */
+export function shownTicked(list, hidden) {
+  return list.filter((b) => b.checked && !hidden(b));
+}
+
+/**
+ * The boxes between the last box pressed and this one, both included, in the order the page shows them now (a sort in
+ * the page moves rows, so the order is read at the press, never kept from load). Empty when either has gone.
+ * @template T
+ * @param {T[]} now the boxes in tree order at the press
+ * @param {T} last
+ * @param {T} box
+ * @returns {T[]}
+ */
+export function rangeBoxes(now, last, box) {
+  const a = now.indexOf(last);
+  const b = now.indexOf(box);
+  if (a < 0 || b < 0) {
+    return [];
+  }
+  const [lo, hi] = rangeOf(a, b);
+  return now.slice(lo, hi + 1);
+}
+
 // ------------------------------------------------------------------------------------------------ the page
 
 /** @param {HTMLFormElement} form */
@@ -144,7 +174,7 @@ function initBar(form) {
   let last = null;
 
   const update = () => {
-    const ticked = all.filter((b) => b.checked && !rowHidden(b));
+    const ticked = shownTicked(all, rowHidden);
     const off = all.filter((b) => b.checked && rowHidden(b)).length;
     const bytes = sized ? ticked.reduce((s, b) => s + (Number(b.getAttribute("data-bytes")) || 0), 0) : null;
     line.textContent = ticked.length || off ? `${countWords(ticked.length, bytes, maxCap, off)}:` : "";
@@ -177,7 +207,7 @@ function initBar(form) {
   for (const box of all) {
     box.addEventListener("click", (e) => {
       const me = /** @type {MouseEvent} */ (e);
-      const count = all.filter((b) => b.checked).length;
+      const count = shownTicked(all, rowHidden).length; // a tick the filter hides is not sent: it takes no room
       if (box.checked && maxCap !== null && count > maxCap) {
         e.preventDefault(); // the bar's cap: the server would refuse more in one press
         box.checked = false;
@@ -186,25 +216,19 @@ function initBar(form) {
         return;
       }
       if (me.shiftKey && last && last !== box) {
-        const a = all.indexOf(last);
-        const b = all.indexOf(box);
-        if (a >= 0 && b >= 0) {
-          const [lo, hi] = rangeOf(a, b);
-          let n = all.filter((x) => x.checked).length;
-          for (let i = lo; i <= hi; i += 1) {
-            const x = all[i];
-            if (x === box || rowHidden(x) || x.checked === box.checked) {
-              continue;
-            }
-            if (box.checked && maxCap !== null && n >= maxCap) {
-              update();
-              tell(`At most ${maxCap} a press.`);
-              last = box;
-              return;
-            }
-            x.checked = box.checked;
-            n += box.checked ? 1 : -1;
+        let n = shownTicked(all, rowHidden).length;
+        for (const x of rangeBoxes(boxes(form), last, box)) {
+          if (x === box || rowHidden(x) || x.checked === box.checked) {
+            continue;
           }
+          if (box.checked && maxCap !== null && n >= maxCap) {
+            update();
+            tell(`At most ${maxCap} a press.`);
+            last = box;
+            return;
+          }
+          x.checked = box.checked;
+          n += box.checked ? 1 : -1;
         }
       }
       last = box;

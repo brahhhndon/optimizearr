@@ -6,7 +6,7 @@
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
-import { matchPages } from "./power-calc.mjs";
+import { matchPages, oneTimer, selectedFlags, stepPick } from "./power-calc.mjs";
 
 /** @import { PageLink } from "./power-calc.mjs" */
 /** @typedef {{ title: string, year: number | null, lib: string, href: string }} TitleHit */
@@ -71,12 +71,13 @@ function jump(form, box) {
     return Array.from(list.querySelectorAll("a[role=option]"));
   }
 
-  /** @param {number} i */
+  /** @param {number} i the entry to pick, -1 for none */
   function pick(i) {
     const opts = options();
-    active = opts.length ? (i + opts.length) % opts.length : -1;
+    active = i >= 0 && i < opts.length ? i : -1;
+    const flags = selectedFlags(active, opts.length);
     opts.forEach((o, k) => {
-      o.setAttribute("aria-selected", k === active ? "true" : "false");
+      o.setAttribute("aria-selected", flags[k]);
     });
     if (active >= 0) {
       box.setAttribute("aria-activedescendant", opts[active].id);
@@ -146,9 +147,7 @@ function jump(form, box) {
     const any = options().length > 0;
     list.hidden = !any;
     box.setAttribute("aria-expanded", any ? "true" : "false");
-    pick(-1);
-    active = -1;
-    box.removeAttribute("aria-activedescendant");
+    pick(-1); // nothing picked: Enter sends the box as typed
   }
 
   async function ask() {
@@ -185,7 +184,7 @@ function jump(form, box) {
         return;
       }
       ev.preventDefault();
-      pick(active < 0 && ev.key === "ArrowUp" ? -1 : active + (ev.key === "ArrowDown" ? 1 : -1));
+      pick(stepPick(active, ev.key, options().length));
     } else if (ev.key === "Escape" && !list.hidden) {
       ev.preventDefault();
       close();
@@ -201,10 +200,12 @@ function jump(form, box) {
   // a press on an entry keeps the focus in the box, so the list stays open however long the button is held, and the
   // click opens the entry's link
   list.addEventListener("mousedown", (ev) => ev.preventDefault());
+  const leaving = oneTimer();
   box.addEventListener("blur", () => {
-    setTimeout(close, 150);
+    leaving.set(close, 150);
   });
   box.addEventListener("focus", () => {
+    leaving.clear(); // back in the box before the list closed: it stays open
     if (box.value.trim()) {
       ask();
     }

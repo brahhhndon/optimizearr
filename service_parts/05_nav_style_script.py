@@ -1559,7 +1559,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         trs.append(
             f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}<div class=mut>{_e(r['instance'])}"
             f"{why}</div><div>{release_name(r['release'], r.get('tier'))}</div>{fix}</td>"
-            f"<td>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
+            f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
             f"<td>{tier_move(r.get('old_tier'), r.get('tier')) or '-'}</td>"
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"

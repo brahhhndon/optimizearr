@@ -541,6 +541,16 @@ def when_rel_html(when, now, future=False):
             + (f" · {_e(r)}" if r else ""))
 
 
+def sort_at(when):
+    """a time cell's data-sort attribute (' data-sort=<epoch seconds>'), so a sort in the page (quick-table.mjs) orders
+    "12 min ago" and "5 days ago" by the time itself, not the leading number; '' when the time is unknown"""
+    d = local_dt(when) if not isinstance(when, datetime.datetime) else when
+    try:
+        return f" data-sort={int(d.timestamp())}" if d else ""
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
 def when_cell(when, now, future=False):
     """a short local time with its relative time under it. future: a next run (may be ahead of the clock)"""
     if not when:
@@ -1310,9 +1320,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                 f"<td>{pill}{result}"
                 f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
-                + "</td>" + ("" if short else f"<td>{when_cell(j.get('last'), now)}</td>"
+                + "</td>" + ("" if short else f"<td{sort_at(j.get('last'))}>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")
-                + f"<td>{nxt}</td><td>{act}</td></tr>")
+                + f"<td{sort_at(j.get('next')) if is_on else ''}>{nxt}</td><td>{act}</td></tr>")
     # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on"); then one line a
     # state, naming its jobs (to NAMED_COUNT_MAX, then "and N more"), linked to the Tasks filter that shows them
     tally_lines = tasks_tally_lines(on, counts)
@@ -2429,7 +2439,7 @@ def render_recent_searches(rows, now=None, libs=None):
             res += f" <span class=mut>{_e(r['release'])}</span>"
         out.append(f"<tr><td>{title_link(name, r['instance'], r.get('item'), libs)}<div class=mut>"
                    f"{_e(r['instance'])}</div></td><td>{res}</td>"
-                   f"<td>{_e(rel_time(r['at'], now) or when_plain(r['at']))}</td></tr>")
+                   f"<td{sort_at(r['at'])}>{_e(rel_time(r['at'], now) or when_plain(r['at']))}</td></tr>")
     out.append("</table></details>")
     return "".join(out)
 

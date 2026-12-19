@@ -1,19 +1,25 @@
 // node:test for ui/js/lib/power-calc.mjs: the arithmetic of PR 8's power features (no page needed).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import {
   andList,
   chartKey,
   chartRange,
   cutsAfter,
+  hashId,
   holdsAll,
+  keyIsOurs,
+  keyRow,
   matchPages,
   midValue,
   nearestIndex,
+  oneTimer,
   parseVals,
   placeBetween,
   polyPoints,
   sameLines,
+  selectedFlags,
+  stepPick,
   valueText,
   visibleRange,
   WHATIF_BUSY,
@@ -226,4 +232,65 @@ test("a long list's window: two draws at one scroll position pick the same rows"
   // measured from the spacer's bottom edge (the old bug), the second draw jumped back to the list's start
   const wrong = windowAt(hs, listTop + first.padTop, 800, 800);
   assert.notEqual(wrong.start, first.start);
+});
+
+test("cr2 M12: a #fragment that isn't percent-encoding is taken as it is, never thrown", () => {
+  assert.equal(hashId("#100%"), "100%");
+  assert.equal(hashId("#r-fix-a%20b"), "r-fix-a b");
+  assert.equal(hashId(""), "");
+  assert.equal(hashId("#%E0%A4%A"), "%E0%A4%A");
+});
+
+test("cr2 H7: Jump to's list is drawn with nothing picked; the arrows pick from there", () => {
+  assert.deepEqual(selectedFlags(-1, 3), ["false", "false", "false"]);
+  assert.deepEqual(selectedFlags(1, 3), ["false", "true", "false"]);
+  assert.equal(stepPick(-1, "ArrowDown", 3), 0);
+  assert.equal(stepPick(-1, "ArrowUp", 3), 2);
+  assert.equal(stepPick(2, "ArrowDown", 3), 0);
+  assert.equal(stepPick(0, "ArrowUp", 3), 2);
+  assert.equal(stepPick(-1, "ArrowDown", 0), -1);
+});
+
+test("cr2 H11: no key is the page's while a dialog is open, Escape included", () => {
+  const free = { mods: false, composing: false, prevented: false, inField: false, dialogOpen: false };
+  assert.equal(keyIsOurs(free), true);
+  assert.equal(keyIsOurs({ ...free, dialogOpen: true }), false);
+  assert.equal(keyIsOurs({ ...free, inField: true }), false);
+  assert.equal(keyIsOurs({ ...free, mods: true }), false);
+  assert.equal(keyIsOurs({ ...free, prevented: true }), false);
+});
+
+test("cr2 M11: the keys never act on a row that has left the list", () => {
+  const shown = (/** @type {{ on: boolean }} */ r) => r.on;
+  const gone = { on: false };
+  const here = { on: true };
+  assert.equal(keyRow(null, gone, shown), null);
+  assert.equal(keyRow(null, here, shown), here);
+  assert.equal(keyRow(here, gone, shown), here);
+  assert.equal(keyRow(null, null, shown), null);
+});
+
+test("cr2 L6: Jump to's close after leaving the box is dropped when the focus comes back", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let closed = 0;
+    const t = oneTimer();
+    t.set(() => {
+      closed += 1;
+    }, 150);
+    mock.timers.tick(100);
+    t.clear(); // focus back within 150 ms
+    mock.timers.tick(200);
+    assert.equal(closed, 0);
+    t.set(() => {
+      closed += 1;
+    }, 150);
+    t.set(() => {
+      closed += 10;
+    }, 150); // set again: only the latest runs
+    mock.timers.tick(150);
+    assert.equal(closed, 10);
+  } finally {
+    mock.timers.reset();
+  }
 });

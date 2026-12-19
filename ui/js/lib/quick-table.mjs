@@ -38,11 +38,15 @@ const UNITS = /** @type {Record<string, number>} */ ({
   mib: 1024 ** 2,
   gib: 1024 ** 3,
   tib: 1024 ** 4,
+  bytes: 1,
 });
-const NUM_RX = /^([+\-−]?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(kib|mib|gib|tib|kb|mb|gb|tb|b)?(?![a-z\d])/i;
+// the whole cell, never only its start: "12 min ago", "5 days ago" or "2026-01-05" is not a number (their leading
+// number would sort "5 days ago" before "12 min ago"); a time cell sorts by its data-sort or its exact time instead
+const NUM_RX = /^([+\-−]?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(kib|mib|gib|tib|kb|mb|gb|tb|bytes|b)?\s*%?$/i;
 
 /**
- * A cell's text as a number when it starts with one: "1,369", "5.09 TB", "+1,200", "−350", "12%". null otherwise.
+ * A cell's text as a number when the whole cell is one, with a known unit or "%" at most: "1,369", "5.09 TB",
+ * "+1,200", "−350", "12%". null otherwise ("12 min ago", "2026-01-05", "x265", "new").
  * @param {string} text
  * @returns {number | null}
  */
@@ -62,8 +66,9 @@ export function parseNumber(text) {
 /** @typedef {{ blank: boolean, n: number | null, s: string }} SortKey */
 
 /**
- * A cell's sort key: its data-sort value, else a <time>'s datetime or title (the exact time behind "12 min ago"),
- * else its text. Blank cells ("", "-", "—") sort last either way.
+ * A cell's sort key: its data-sort value, else a <time>'s datetime or title or a span.when's title (the exact time
+ * behind "12 min ago"), else its text. A key that is a plain number (a data-sort of epoch seconds, "−100.5") sorts as
+ * one. Blank cells ("", "-", "—") sort last either way.
  * @param {string} text
  * @param {string | null} [exact]
  * @returns {SortKey}
@@ -71,11 +76,24 @@ export function parseNumber(text) {
 export function sortKey(text, exact) {
   const s = String(exact ?? text ?? "").trim();
   const blank = s === "" || s === "-" || s === "—" || s === "–";
-  return { blank, n: exact ? null : parseNumber(s), s: s.toLowerCase() };
+  return { blank, n: parseNumber(s), s: s.toLowerCase() };
 }
 
 /**
- * Compare two keys of one column. numeric: every non-blank cell of the column is a number.
+ * Whether a column sorts as numbers: its heading says so (th.num), or at least half its non-blank cells are numbers.
+ * One word ("new") in a column of scores no longer turns it into a text sort.
+ * @param {SortKey[]} keys
+ * @param {boolean} headNum
+ */
+export function columnNumeric(keys, headNum) {
+  const filled = keys.filter((k) => !k.blank);
+  const nums = filled.filter((k) => k.n !== null).length;
+  return filled.length > 0 && (headNum || nums * 2 >= filled.length);
+}
+
+/**
+ * Compare two keys of one column. numeric (columnNumeric): two numbers compare as numbers, a cell that isn't one comes
+ * after the numbers either way (as blanks do), and two words compare as text.
  * @param {SortKey} a
  * @param {SortKey} b
  * @param {boolean} numeric
@@ -84,6 +102,9 @@ export function sortKey(text, exact) {
 export function compareKeys(a, b, numeric, desc) {
   if (a.blank || b.blank) {
     return a.blank === b.blank ? 0 : a.blank ? 1 : -1;
+  }
+  if (numeric && (a.n === null) !== (b.n === null)) {
+    return a.n === null ? 1 : -1;
   }
   const c =
     numeric && a.n !== null && b.n !== null
@@ -115,6 +136,26 @@ export function flipDir(href) {
   const p = new URLSearchParams(q || "");
   p.set("dir", p.get("dir") === "desc" ? "asc" : "desc");
   return `${path}?${p}${frag !== undefined ? `#${frag}` : ""}`;
+}
+
+/**
+ * A sort link's address with q as the filter box has it now (from the page's address, which the filter keeps), not
+ * the q the page loaded with: a reload or a shared link shows the same rows.
+ * @param {string} href
+ * @param {string} search location.search
+ */
+export function hrefWithQ(href, search) {
+  const [head, frag] = String(href || "").split("#");
+  const [path, q] = head.split("?");
+  const p = new URLSearchParams(q || "");
+  const now = new URLSearchParams(search || "").get("q") || "";
+  if (now) {
+    p.set("q", now);
+  } else {
+    p.delete("q");
+  }
+  const s = p.toString();
+  return `${path}${s ? `?${s}` : ""}${frag !== undefined ? `#${frag}` : ""}`;
 }
 
 /**
@@ -169,8 +210,14 @@ function cellKey(cell) {
     return sortKey(ds, ds);
   }
   const t = cell.querySelector("time");
-  const exact = t ? t.getAttribute("datetime") || t.getAttribute("title") : null;
-  return sortKey(cell.textContent || "", exact);
+  const w = t ? null : cell.querySelector("span.when[title]");
+  const exact = t ? t.getAttribute("datetime") || t.getAttribute("title") : w ? w.getAttribute("title") : null;
+  const k = sortKey(cell.textContent || "", exact);
+  if (k.n === null && !exact && cell.classList.contains("num") && cell.firstChild) {
+    // a number column's cell with a note or a bar after its number ("+250" then "same rank"): its first part
+    k.n = parseNumber(cell.firstChild.textContent || "");
+  }
+  return k;
 }
 
 /**
@@ -187,7 +234,10 @@ function sortBy(table, th, link) {
   const col = Array.from(head.cells).indexOf(th);
   const desc = linkDir(link.getAttribute("href") || "") === "desc";
   const keyed = rows.map((tr, i) => ({ tr, i, k: cellKey(tr.cells[col] ?? tr) }));
-  const numeric = keyed.every((x) => x.k.blank || x.k.n !== null);
+  const numeric = columnNumeric(
+    keyed.map((x) => x.k),
+    th.classList.contains("num"),
+  );
   const slots = rows.map((tr) => /** @type {Node} */ (tr.parentNode));
   keyed.sort((a, b) => compareKeys(a.k, b.k, numeric, desc) || a.i - b.i);
   keyed.forEach((x, i) => {
@@ -202,7 +252,7 @@ function sortBy(table, th, link) {
   th.setAttribute("aria-sort", desc ? "descending" : "ascending");
   link.classList.remove("asc", "desc");
   link.classList.add(desc ? "desc" : "asc");
-  const href = link.getAttribute("href") || "";
+  const href = hrefWithQ(link.getAttribute("href") || "", location.search); // the words typed since the page loaded
   try {
     history.replaceState(history.state, "", href);
   } catch {
