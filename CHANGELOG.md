@@ -50,6 +50,8 @@ searches one season or one episode in place.
 - An in-page confirm dialog is built but **off** (`service.confirm_dialog`): it is for HTTPS or localhost only and
   waits for a check in Chrome, Firefox and Safari. It needs `service.fetch_metadata_gate: "enforce"` too: the config
   check refuses it without, and Settings → General says so while it is on.
+- A Search now that is still running after two seconds says it is on its way, not that it was sent: the link shows
+  the result once it is in.
 
 **Power features (with the script)**
 - **Drag to rank** on Ranks → Organize, by mouse, finger or keyboard, with the new score and the files below each
@@ -110,6 +112,17 @@ searches one season or one episode in place.
 - A slow button's result goes only to the owner's login, never to a visitor with no login.
 - Behind a trusted reverse proxy, the live log's 2-per-address limit counts each browser, not the proxy.
 - A page answered "unchanged" always repeats the security header it was first sent with.
+- With the confirm dialog on, a press whose answer isn't a confirm page (the login has ended, Report only, safe mode,
+  too many presses, a refusal) shows a short page in the box. It says what happened and "Nothing was done", with a
+  link that opens in the whole tab. The login page is never shown in the box.
+- A button is sent in place only when its real fields, read as the browser reads them, fit the server's check.
+  Setup's Stage it card on Changes was marked in place and then refused: it posts as a page again. Settings →
+  Schedule's Run these now (read-only checks) works in place.
+- A slow button that is still running is never pushed out of the result list by newer presses. With 20 running, a
+  new press is refused and nothing is sent.
+- A copy missing one of the page script's files loads no script, so its pages keep their timed refresh.
+- A Git clone with Windows line ends starts: `.gitattributes` keeps text files LF, and the parts check reads CRLF as
+  LF.
 
 **State database**
 - A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends

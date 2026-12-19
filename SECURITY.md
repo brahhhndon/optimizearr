@@ -85,7 +85,9 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - `service.confirm_dialog` (off by default) opens an `/act` button's confirm in a box on the page, over HTTPS or
   localhost only. It needs `service.fetch_metadata_gate: "enforce"`. The config check refuses it without. The confirm is the same server page, loaded in a frame, with no script. Its button opens in the
   whole tab, so the "a person pressed this" check still applies. Only that confirm, asked for by that frame, may be
-  framed, and only by the page itself.
+  framed, and only by the page itself. When the answer isn't a confirm (the login has ended, a refusal), the frame
+  gets a small fixed page instead: no script, no form, "Nothing was done" and a link that opens in the whole tab.
+  The login page itself is never framed.
 - Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser
   says isn't a navigation (`Sec-Fetch-Mode` other than `navigate`), gets a 403 on any other route.
 - Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route.
