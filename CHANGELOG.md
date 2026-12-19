@@ -533,9 +533,10 @@ also search one season or one episode in place. Queue cleaning's "not an upgrade
 - While the upgrade search is held, the header says so: an amber dot and "held" on a phone, "Upgrade search: held"
   where the sidebar foot isn't shown.
 - To fix's sidebar badge reads "11 +4 more": the red count, then the amber count with "more".
-- "Queue cleaning stopped itself" (its safety stop worked and nothing was removed) is amber, not red. A lone safety
-  stop makes Status' verdict, To fix's pill and the phone's dot amber too.
-- About shows the State folder's free space and whether it can be written, beside its path.
+- "Queue cleaning stopped itself" (its safety stop worked and nothing was removed) is amber, not red. It leads
+  Status' Problems section instead of Broken now. A lone safety stop makes Status' verdict, To fix's pill and the
+  phone's dot amber.
+- About shows the State folder's free space and whether it can be saved to (or why the last save failed), beside its path.
 - A sidebar section's number counts its worst color only. Red counts red items only (System's red 11), and the
   amber ones, such as Indexers 1, are named in the hover text after "Also:". Amber alone shows an amber number.
 

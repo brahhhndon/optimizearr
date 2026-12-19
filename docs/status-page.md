@@ -294,7 +294,8 @@ A few things work the same on every page:
   same way (one arr down) are one card, such as "radarr isn't answering · 10 jobs failed", naming the jobs, with the fix
   line and **Open Apps**; each job's own **Run again** is on Tasks.
   The row *Queue cleaning stopped itself* is amber, not red. Its safety stop worked and nothing was removed.
-  A safety stop alone makes the verdict, To fix's pill and the phone's dot amber too.
+  It leads the Problems section, with a library restored after Apply, and counts there, not as broken now.
+  A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
 - **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
   library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
@@ -1221,8 +1222,9 @@ button at all.
   time limit points to the limit); the Service log (and the page's writes, the cookie cache) are not one job's runs
   and get neither; Plan and Apply point to Changes. **How to read this log** explains only the markers that log can
   hold. **About and support** has versions, paths, the login mode, the update check, Get help and the support bundle.
-  Its **State folder** row gives the path, its size, its free space and whether it can be written (a green "can be
-  written", or an amber "can't be written").
+  Its **State folder** row gives the path, its size, its free space and whether it can be saved to.
+  It reads "permissions allow saving" in green, or in amber "permissions don't allow saving" or "saving failed" with
+  the reason from the last failed save.
   Its **State database** row says whether the database is in use and in which mode.
   On a network share it says "Local storage is recommended".
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
