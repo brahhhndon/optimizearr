@@ -27,6 +27,8 @@ ALERT_FIX = {
     "leaving soon: due": ("Leaving Soon: leaving within days", "/leaving-soon", "Leaving Soon"),
     "leaving soon: shrink": ("Leaving Soon: could shrink instead", "/leaving-soon", "Leaving Soon"),
 }
+# the open alerts Broken now shows amber, not red (a stop that worked: look at it, nothing is broken)
+AMBER_ALERTS = frozenset({"queue clean safety stop"})
 _ALERT_JOB_RX = re.compile(r"^job failed: ([a-z0-9-]{1,40})\Z")
 _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 
@@ -1878,7 +1880,7 @@ def render_queue_bulk_confirm(p):
                        "<th>why</th><th>also</th></tr>" + "".join(rs) + "</table>")
     n = len(rows)
     body = (f"<h2>Remove these {plural(n, 'download')}?</h2>"
-            + "".join(f"<section class=bad><p><b>Queue cleaning stopped itself</b> on its last run in {_e(s)}, because "
+            + "".join(f"<section class=warn><p><b>Queue cleaning stopped itself</b> on its last run in {_e(s)}, because "
                       "too many downloads looked bad at once (its safety stop); nothing was removed. Check why "
                       "so many downloads look bad before removing them.</p></section>"
                       for s in p.get("safety_stop") or []) +

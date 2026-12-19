@@ -48,6 +48,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   their positive scores count in the bonus stack the x265 tier gap must stay above and, in a Managed library, in the
   room under the lowest listed x264 release (invariant I4: about 20 on Radarr, 40 on Sonarr). Nothing deletes one: taken out of the
   config it stays in the arr with its last score, under the normal rule for formats the tool doesn't build.
+  The scored profiles are the ones that carry a format score, the ones a library names in `score_profiles`, and
+  (1.1.0) the Keep, Efficient and Lossless copies of a named one, even before they carry a score; never a Read only
+  library's, never one in `delete_profiles`.
   A scored profile's `PUT /qualityprofile/<id>` also carries `upgradeAllowed: true` for the profiles a tiered
   library names in `score_profiles` (not Keep copies, not where `quality_profiles` sets `upgrade_allowed`), shown
   in the plan as `Upgrades Allowed: off -> on`; `verify` and `drift` count it like any other profile field.

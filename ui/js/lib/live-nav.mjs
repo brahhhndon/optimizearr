@@ -62,7 +62,7 @@ export function badgeEl(b) {
       pills.append(p);
     }
     if (more) {
-      const p = el("span", "n warn", both ? `+${more}` : more);
+      const p = el("span", "n warn", both ? `+${more} more` : more);
       if (both) {
         p.title = more === 1 ? "1 more problem" : `${more} more problems`;
       }
@@ -233,7 +233,32 @@ function drawRunning(p) {
   });
 }
 
+/**
+ * The header's amber "held" pill (service.py held_html), while the sidebar foot's upgrade search row says held.
+ * @param {Pulse} p
+ */
+function drawHeld(p) {
+  const held = Array.isArray(p.foot) && p.foot.some((r) => r.h === "/search#sweep" && r.t === "Upgrade search: held");
+  once("held", held, () => {
+    const head = document.querySelector("header.top");
+    if (!head) {
+      return;
+    }
+    head.querySelector(":scope > .heldpill")?.remove();
+    if (!held) {
+      return;
+    }
+    const a = /** @type {HTMLAnchorElement} */ (el("a", "pill p-warn heldpill"));
+    a.href = pageHref("/search#sweep");
+    a.title = "The upgrade search is held: Upgrade search says why";
+    a.setAttribute("aria-label", "Upgrade search: held");
+    a.append(el("span", "hpw", "Upgrade search: "), document.createTextNode("held"));
+    head.insertBefore(a, head.querySelector(":scope > div.hl"));
+  });
+}
+
 if (typeof document !== "undefined") {
   onPulse(drawNav);
   onPulse(drawRunning);
+  onPulse(drawHeld);
 }

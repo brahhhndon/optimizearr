@@ -3495,6 +3495,38 @@ def about_time(x):
     return f"{MONTHS[d.month - 1]} {d.day} {d:%H:%M}"
 
 
+def state_dir_health(path):
+    """About's read of the state folder (owner, 2026-12-19: "can't save its own state" links here): {"free": bytes free
+    on its file system or None, "writable": True / False, or None when it can't be told}. Read-only: it writes
+    nothing, and a failed read is "unknown", never an error"""
+    out = {"free": None, "writable": None}
+    p = str(path or "")
+    if not p:
+        return out
+    try:
+        out["free"] = int(shutil.disk_usage(p).free)
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        out["writable"] = bool(os.path.isdir(p) and os.access(p, os.W_OK | os.X_OK))
+    except (OSError, ValueError, TypeError):
+        pass
+    return out
+
+
+def state_health_html(h):
+    """About's free space and whether the state folder can be written, after its path (h: state_dir_health's)"""
+    if not isinstance(h, dict):
+        return ""
+    free = h.get("free")
+    free_w = (f"{size_text(free)} free" if isinstance(free, (int, float)) and not isinstance(free, bool)
+              else "free space unknown")
+    w = h.get("writable")
+    can = ("<span class=ok>can be written</span>" if w is True else
+           "<span class=warn>can't be written</span>" if w is False else "<span class=mut>writable: unknown</span>")
+    return f" <span class=sfh>· {_e(free_w)} · {can}</span>"
+
+
 def render_about(st, info):
     """System → About. Review 5 (A7): this page loads no script on purpose. It holds the support bundle's form
     (BUNDLE_POST), and the owner's decision 6 (1.1.0) keeps script off any page with it (NO_SCRIPT_RX). So its search
@@ -3509,8 +3541,10 @@ def render_about(st, info):
     rows = (("Optimizearr", f"{v.get('tool')}"),
             ("Release-group data", f"{v.get('data_version')}"),
             ("Config", f"{info.get('config')}{on_host(info.get('config'))}"),
-            ("State folder", f"{info.get('state')}{on_host(info.get('state'))}"
-                             + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else "")),
+            # owner, 2026-12-19: its free space and whether it can be written, beside the path
+            ("State folder", Html(_e(f"{info.get('state')}{on_host(info.get('state'))}"
+                                     + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else ""))
+                                  + state_health_html(info.get("state_health")))),
             ("State database", state_db_words(st.get("state_db"))),
             ("Connection to Radarr and Sonarr", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
                                                             str(st.get("connection") or "api"))),

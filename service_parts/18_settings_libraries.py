@@ -37,9 +37,11 @@ def libraries_profiles_cell(n, m, live):
             v = arrtool.variant_of(nm)
             warn = ""
             # a copy this library uses, with no scores of its own yet and not ticked: the next plan leaves it
-            # unscored, so its titles rank nothing (ticking it, or its first scores from a plan, fixes that)
-            if v in used and nm not in cur_sp and not p.get("scored") and not ro and \
-                    (copy_of in cur_sp or any(q.get("scored") for q in live if q["name"] == copy_of)):
+            # unscored, so its titles rank nothing (ticking it fixes that). A copy of a ticked profile needs no tick:
+            # the plan scores it with its base (1.1.0, arrtool.scored_by_name). Only a base scored without being
+            # ticked (it already carries scores) leaves its copy out
+            if v in used and nm not in cur_sp and not p.get("scored") and not ro and copy_of not in cur_sp and \
+                    any(q.get("scored") for q in live if q["name"] == copy_of):
                 warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (per-title copies: {_e(v)}) but has no "
                         "format scores yet and isn't ticked: tick it so the next plan scores it.</span>")
             return (f"<div class=vcopy title='{_e(f'a copy of {copy_of}, scored with it')}'>{lbl} "

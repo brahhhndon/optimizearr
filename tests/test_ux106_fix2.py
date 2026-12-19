@@ -201,8 +201,8 @@ class SidebarBadge(unittest.TestCase):
     def test_s19_each_pill_has_its_title(self):
         h = S.fix_split_html((11, 230))
         self.assertIn("<span class='n bad' title='11 broken now'>11</span>", h)
-        self.assertIn("<span class='n warn' title='230 more problems'>+230</span>", h)
-        self.assertIn("title='1 more problem'>+1<", S.fix_split_html((4, 1)))
+        self.assertIn("<span class='n warn' title='230 more problems'>+230 more</span>", h)
+        self.assertIn("title='1 more problem'>+1 more<", S.fix_split_html((4, 1)))
         self.assertIn("<span class='n warn'>11</span>", S.fix_split_html((0, 11)))   # alone: the badge's title
 
 

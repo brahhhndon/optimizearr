@@ -527,6 +527,13 @@ searches one season or one episode in place.
 - Smaller words: one profile's format score reads "2,150 in 1 of 4 profiles (1080p)", a one-file Mis-scored group
   is singular, the Trends tile says "below the quality cutoff", Radarr's release-profile note and the size
   suggestion have headings, and To fix's About box is one fact a line.
+- The owner's morning answers (2026-12-19): Setup's staged-changes line leads with an **Apply on Changes** button
+  (Changes' own Apply… and its confirm page do the rest), with Discard staged changes… smaller beside it. While the
+  upgrade search is held, the header says so: an amber dot and "held" on a phone, "Upgrade search: held" where the
+  sidebar foot isn't shown. To fix's sidebar badge reads "11 +4 more". "Queue cleaning stopped itself" (its safety
+  stop worked, nothing was removed) is amber, not red. About shows the state folder's free space and whether it can
+  be written, beside its path. A sidebar section's red number counts its red badges only (System's red 11, with
+  the amber Indexers 1 named in its words), and amber alone shows an amber number.
 
 </details>
 
@@ -564,6 +571,13 @@ searches one season or one episode in place.
 - **After updating, plan and Apply once.** The new formats rely on the file marker, so the first plan holds them like
   round 2 of the 1.0.9 rollout, and verify fails until you Apply. verify, doctor and audit now say "new formats in
   this update rely on the file marker", not that round 1's Apply is missing.
+
+- **Keep, Efficient and Lossless copies are scored with their profile** (the owner's call, 2026-12-19): the plan now
+  scores a copy of a profile named in `score_profiles` even before the copy carries a score of its own, as Profiles'
+  Set by Optimizearr column already said. An Efficient or Lossless copy also gets Upgrades Allowed on; a Keep copy
+  keeps it off. A copy of a profile that isn't named (scored only because it already carries scores) is left as it
+  is, as are Read only libraries and profiles in `delete_profiles`. Settings → Libraries no longer asks you to tick
+  such a copy. Your next plan may list these copies' scores: read them, then Apply.
 
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
