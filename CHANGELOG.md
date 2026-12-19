@@ -511,6 +511,13 @@ searches one season or one episode in place.
   (was "3 need Unraid").
 - Upgrades' per-library column is "scored lower" (imports that scored lower), not "replaced with worse".
 - To fix area names hold no brackets ("Files that look broken · import check (2)"), so a heading has one.
+- Activity and Undo no longer read a journal as empty when a line was added while the database caught up with it (the
+  file looked shorter than it was, and its copy was dropped).
+- Queue counts only the downloads Remove the N flagged downloads… would take: a "not an upgrade" download held while
+  the last Edits in Radarr or Sonarr check didn't check its library clean is held in report mode too. When the confirm
+  finds nothing to remove, it says that hold.
+- A long Edits in Radarr or Sonarr result (400 lines or more) is still a finding, not a failed job: the run keeps its
+  "DRIFT:" heading and its per-library line. To fix says "changed by hand" only for a result with that heading.
 
 </details>
 

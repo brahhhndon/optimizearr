@@ -602,6 +602,38 @@ class Review2(Base):
         self.assertFalse([q for q in sql if q.lstrip().upper().startswith("DELETE")], sql)
         self.assertEqual([json.loads(x)["path"] for x in s.lines(rel)], ["/movie/9"])
 
+    def test_a_file_that_grew_while_a_catch_up_waited_keeps_its_rows(self):
+        # code review 3, item 1: B takes the size after a third line, then another catch-up mirrors two more lines
+        # before B's transaction. B's size is stale (shorter than `synced`), but the file never shrank.
+        rel = "journals/actions-20261203.jsonl"
+        p = self.write_file(rel, [row(1), row(2)])
+        s = D.get(self.sd)
+        self.assertEqual(len(s.lines(rel)), 2)
+        self.write_file(rel, [row(3)])
+        paused, go, sql, got = threading.Event(), threading.Event(), [], []
+        real_open = open
+
+        def slow_open(path, *a, **kw):
+            if threading.current_thread().name == "B":
+                s.conn().set_trace_callback(sql.append)
+                paused.set()
+                go.wait(5)
+            return real_open(path, *a, **kw)
+        with mock.patch("statedb.open", slow_open, create=True):
+            b = threading.Thread(target=lambda: got.append(s.lines(rel)), name="B")
+            b.start()
+            self.assertTrue(paused.wait(5))               # B took the size of three lines
+            self.write_file(rel, [row(4), row(5)])
+            self.assertEqual(len(s.lines(rel)), 5)        # A mirrored all five
+            go.set()
+            b.join(5)
+        self.assertFalse(b.is_alive())
+        self.assertFalse([q for q in sql if q.lstrip().upper().startswith("DELETE")], sql)
+        self.assertEqual([json.loads(x)["path"] for x in got[0]], [f"/movie/{i}" for i in range(1, 6)])
+        self.assertEqual(self.db_rows(rel), self.file_rows(rel))
+        self.assertEqual(len(s.lines(rel)), 5)
+        self.assertTrue(os.path.getsize(p) > 0)
+
     def test_a_shrunk_file_is_still_copied_again(self):
         rel = "journals/actions-20261202.jsonl"
         p = self.write_file(rel, [row(1), row(2)])

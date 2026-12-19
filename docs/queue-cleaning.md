@@ -54,6 +54,7 @@ for `unpack_wait_hours` (24).
 
   A library that check found clean isn't held, even when another library is.
   A check that didn't finish (it crashed, ran out of time, was stopped or couldn't start) holds every library.
+  The hold applies in report mode too, so the Queue page counts only what **Remove the N flagged downloads…** lists.
   So does a check from an older version, which doesn't say each library's result.
   The Queue page says why, one line per library.
   Before the first check has run, the config check's own guard (verify passed on this config) still applies, to

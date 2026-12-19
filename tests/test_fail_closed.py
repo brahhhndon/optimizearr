@@ -224,7 +224,7 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
     """owner, 2026-12-19 ("Per library now"): a library the last drift found edits in, couldn't reach or had its key
     refused holds its own "not an upgrade" removals; a library it checked clean doesn't. A run that didn't finish, a
     record without the per-library result (an older one) or one that can't be read holds every library. No drift
-    record yet: no service hold. Read from drift's whole output (its "by library:" line), never its summary"""
+    record yet: no service hold. Read from drift's "by library:" line (kept however long the output is), never its summary"""
 
     def queue_svc(self):
         svc = self.service(jobs={"queue-clean": {"every_hours": 0.5, "apply": True}, "drift": {"every_hours": 6}})
@@ -347,6 +347,51 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade", "--max=1", "--understood"])
 
 
+    def test_report_mode_passes_the_same_hold(self):
+        """code review 3, item 2: the job without --apply (the owner's apply off, or Report only) marks the same
+        "not an upgrade" rows held as the bulk confirm, so the Queue page's count matches its confirm"""
+        svc = self.service(jobs={"queue-clean": {"every_hours": 0.5}, "drift": {"every_hours": 6}})
+        svc.jobs["verify"] = {"rc": 0, "passed": "2026-12-04T03:30:00"}
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        self.assertIsNotNone(svc.queue_apply_hold())
+        args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertIn("--hold-not-upgrade", args)
+        self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
+        self.assertEqual(args[args.index("--hold-not-upgrade"):], svc.not_upgrade_args())
+        svc.jobs["drift"] = {"rc": 3}                 # a run that didn't finish holds every library here too
+        args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
+        svc.jobs["drift"] = {"rc": 0}                 # a clean drift: nothing held, as with --apply
+        self.assertNotIn("--hold-not-upgrade", self.queue_args(svc))
+
+    def test_report_only_keeps_the_hold_and_drops_apply(self):
+        svc = self.queue_svc()
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        with mock.patch.object(svc, "report_only_on", return_value=True):
+            args = self.queue_args(svc)
+        self.assertNotIn("--apply", args)
+        self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
+
+    def test_an_empty_preview_names_the_hold(self):
+        svc = self.queue_svc()
+        svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}
+        why = T.NOT_UPGRADE_LIB_WHY["edits"].format(lib="sonarr")
+        svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "not_upgrade_held": {"sonarr": why}}
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None), \
+                self.assertRaises(ValueError) as cm:
+            svc.queue_bulk_preview()
+        msg = str(cm.exception)
+        self.assertTrue(msg.startswith("nothing to remove"), msg)
+        self.assertIn("Downloads flagged 'not an upgrade' are kept for now in sonarr: " + why, msg)
+        self.assertNotIn("radarr", msg)
+        svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "not_upgrade_held": {}}
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None), \
+                self.assertRaises(ValueError) as cm:
+            svc.queue_bulk_preview()
+        self.assertNotIn("not an upgrade", str(cm.exception))
+
 class DriftByLibraryOutput(RV.Base):
     """drift's own output (the real cmd_drift, offline arrs), read by the service as each library's result"""
 
@@ -437,6 +482,88 @@ class DriftRcOneWithoutItsHeadline(C.ServiceBase):
         self.assertEqual(svc.jobs["drift"]["fails"], 0)
         self.assertEqual(S.job_pill("drift", svc.jobs["drift"])[0], "findings")
 
+
+    def test_to_fix_never_calls_exit_1_without_the_heading_changed_by_hand(self):
+        """code review 3, item 4: To fix reads drift's record as Tasks, the alert and the pill do"""
+        svc = self.service(jobs={"drift": {"every_hours": 6}})
+        svc.alert = lambda *a, **k: True
+        svc.runner.run = lambda n, args, log, should_abort=None: (1, ["STOP: Optimizearr can't start: x"])
+        svc.run_job("drift")
+        rows = [x for x in svc.fix_items() if x["area"] == "drift"]
+        self.assertFalse([x for x in rows if "by hand" in str(x)], rows)
+        svc.runner.run = lambda n, args, log, should_abort=None: (1, ["DRIFT:", "  radarr: 1 difference(s) from "
+                                                                      "desired state"])
+        svc.run_job("drift")
+        rows = [x for x in svc.fix_items() if x["area"] == "drift"]
+        self.assertTrue([x for x in rows if "by hand" in str(x)], rows)
+
+
+class LongDriftOutput(C.ServiceBase):
+    """code review 3, item 3: drift prints its "by library" line and its "DRIFT:" heading before its list. A list
+    longer than the lines a run keeps (PROC_KEEP_LINES) must not lose them: the real Proc and Runner, a child that
+    prints drift's layout with 1,000 problems"""
+
+    def drift_lines(self, n, by="radarr clean, sonarr found edits"):
+        return [" ==== drift ====", T.DRIFT_BY_LIBRARY + by, "DRIFT:"] + \
+            [f"  sonarr: problem {i}" for i in range(n)]
+
+    def run_real(self, lines, rc=1):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        src = os.path.join(tmp, "out.txt")
+        with open(src, "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        code = f"import sys; sys.stdout.write(open({src!r}).read()); sys.exit({rc})"
+
+        class Log:
+            def write(self, text):
+                pass
+        return S.Runner([sys.executable, "-c", code]).run("drift", [], Log())
+
+    def test_the_heading_lines_are_kept_past_the_last_lines(self):
+        self.assertLess(S.PROC_KEEP_LINES, 1000)
+        rc, kept = self.run_real(self.drift_lines(1000))
+        self.assertEqual(rc, 1)
+        self.assertEqual(kept[:6], [T.DRIFT_BY_LIBRARY + "radarr clean, sonarr found edits", "DRIFT:",
+                                    "  sonarr: problem 0", "  sonarr: problem 1", "  sonarr: problem 2",
+                                    "  sonarr: problem 600"])
+        self.assertEqual(len(kept), S.PROC_KEEP_LINES + 5)
+        self.assertEqual(kept[-1], "  sonarr: problem 999")
+        self.assertEqual(S.drift_libraries(rc, kept), {"radarr": "clean", "sonarr": "edits"})
+        self.assertTrue(S.summary_of(kept).startswith("DRIFT: sonarr: problem 0; sonarr: problem 1"), kept[:6])
+
+    def test_a_short_output_is_unchanged(self):
+        lines = self.drift_lines(5)
+        rc, kept = self.run_real(lines)
+        self.assertEqual(kept, lines)
+
+    def test_a_line_printed_twice_is_still_seen_twice(self):
+        lines = self.drift_lines(500)
+        lines[5:5] = [T.DRIFT_BY_LIBRARY + "radarr clean, sonarr clean"]
+        rc, kept = self.run_real(lines)
+        self.assertEqual(sum(1 for x in kept if x.startswith(T.DRIFT_BY_LIBRARY)), 2)
+        self.assertIsNone(S.drift_libraries(rc, kept))                # fails closed: every library held
+
+    def test_pins_are_capped(self):
+        lines = ["DRIFT: x"] * 50 + ["  y"] * 600
+        rc, kept = self.run_real(lines)
+        self.assertEqual(len(kept), S.PROC_KEEP_LINES + S.PROC_PIN_MAX)
+
+    def test_the_job_record_is_findings_not_a_failure(self):
+        svc = self.service(jobs={"drift": {"every_hours": 6}, "queue-clean": {"every_hours": 0.5, "apply": True}})
+        alerts = []
+        svc.alert = lambda key, *a, **k: alerts.append(key) or True
+        lines = self.drift_lines(1000)
+        svc.runner.run = lambda n, args, log, should_abort=None: self.run_real(lines)
+        svc.run_job("drift")
+        j = svc.jobs["drift"]
+        self.assertEqual(j["fails"], 0)
+        self.assertTrue(S.job_found_something("drift", j))
+        self.assertEqual(S.job_pill("drift", j)[0], "findings")
+        self.assertIn("drift found", alerts)
+        self.assertNotIn("job failed: drift", alerts)
+        self.assertEqual(j["libraries"], {"radarr": "clean", "sonarr": "edits"})
+        self.assertEqual(svc.not_upgrade_libs(), {"radarr": "clean", "sonarr": "edits"})
 
 # ---------------------------------------------------------------- history reads ask only for the events they use
 class HistoryByType(RV.Base):

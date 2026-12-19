@@ -352,8 +352,8 @@ class Service:
         library not_upgrade_libs doesn't name. That verdict is Radarr's and Sonarr's own scoring from their live
         formats, so it holds unless the last Edits in Radarr or Sonarr check (drift) ended clean (0). Since
         2026-12-19 (owner) the hold is per library: a run that ended with its result (1) and said each library's
-        result (`libraries`, from its whole output) holds only the libraries it didn't check clean
-        (not_upgrade_libs). A run that didn't finish (a crash, a stop, a time limit, couldn't start), or a record
+        result (`libraries`, from its "by library" line, kept however long the output is) holds only the libraries
+        it didn't check clean (not_upgrade_libs). A run that didn't finish (a crash, a stop, a time limit, couldn't start), or a record
         without the per-library result (an older one, or one that can't be read), holds every library. No drift run
         yet: no service hold (verify's own check in arrtool, the verified config, still holds them)"""
         d = self.jobs.get("drift")
@@ -1306,7 +1306,9 @@ class Service:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
-            if extra and name == "queue-clean":
+            if name == "queue-clean":
+                # the "not an upgrade" hold, in report mode too: it only marks those rows held (nothing is sent
+                # without --apply), so the Queue page counts what the bulk confirm (which passes the same) lists
                 extra += self.not_upgrade_args()
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
@@ -1339,12 +1341,14 @@ class Service:
         if name == "drift":          # a fresh arr: Setup and To fix say which profiles to name, not just "DRIFT"
             job["score_profiles"] = [ln.strip()[:400] for ln in lines
                                      if "no quality profile carries format scores" in ln][:4]
-            # (1.0.9 review, M2) every library "another tool is probably writing", from the whole output: the
-            # summary keeps a few lines only, and Apps' Recommendations need each one
+            # (1.0.9 review, M2) every library "another tool is probably writing", from the lines the run kept (the
+            # last PROC_KEEP_LINES and the pinned ones): the summary keeps a few lines only, and Apps'
+            # Recommendations need each one
             job["writers"] = list(dict.fromkeys(m.group(1) for ln in lines for m in [DRIFT_WRITER_RX.search(ln)]
                                                 if m))[:50]
-            # each Managed library's result, from the whole output: queue cleaning holds "not an upgrade" only in
-            # the libraries this run didn't check clean (None: every library holds)
+            # each Managed library's result, from drift's "by library" line (pinned, so a long output keeps it: Proc):
+            # queue cleaning holds "not an upgrade" only in the libraries this run didn't check clean (None: every
+            # library holds)
             job["libraries"] = drift_libraries(rc, lines)
         job["fails"] = fails
         with self.lock:
@@ -6573,7 +6577,7 @@ class Service:
                 drift = str(dj.get("summary") or "")
                 ws = [w for w in dj.get("writers") or [] if isinstance(w, str)] \
                     if isinstance(dj.get("writers"), list) else []
-                if ws:                        # every library the whole output named (the summary keeps a few)
+                if ws:                        # every library the kept lines named (the summary keeps a few)
                     drift = "; ".join(f"{w}: another tool is probably writing" for w in ws)
         except Exception:                     # noqa: BLE001  no drift evidence then
             drift = ""
@@ -8729,9 +8733,14 @@ class Service:
         rows = [x for x in res.get("preview") or [] if isinstance(x, dict)
                 and arrtool.QUEUE_BULK_ID_RX.match(str(x.get("id") or ""))]
         if not rows:
+            held = res.get("not_upgrade_held")
+            held = sorted((str(k), w) for k, w in held.items() if isinstance(w, str) and w) \
+                if isinstance(held, dict) else []
             raise ValueError("nothing to remove: a fresh check of the queue flags no download for removal now" +
                              (" (safety stop: " + "; ".join(map(str, res.get("safety_stop"))) + ")"
-                              if res.get("safety_stop") else ""))
+                              if res.get("safety_stop") else "") +
+                             "".join(f". Downloads flagged 'not an upgrade' are kept for now in {k}: {w}"
+                                     for k, w in held[:20]))
         return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX),
                 "safety_stop": [str(x) for x in res.get("safety_stop") or []][:10],
                 "not_upgrade_hold": res.get("not_upgrade_hold"), "not_upgrade_held": res.get("not_upgrade_held")}
@@ -10666,7 +10675,9 @@ class Service:
                     "again, and Radarr/Sonarr searches for another copy.",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
         dj = self.jobs.get("drift") or {}
-        if dj.get("rc") == 1 and not self.drift_stale():
+        # exit 1 with drift's own "DRIFT:" heading only: exit 1 without it is a failed job (said as one), never
+        # "changed by hand" (code review 3, item 4)
+        if job_found_something("drift", dj) and not self.drift_stale():
             sp = self.score_profiles_hint()
             summ = str(dj.get("summary") or "")
             if sp:
