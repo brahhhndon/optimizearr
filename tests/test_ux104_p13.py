@@ -442,7 +442,7 @@ class Activity(unittest.TestCase):
     def test_overnight_says_it_counts_job_runs(self):
         start, end = datetime.datetime(2026, 12, 13, 20), datetime.datetime(2026, 12, 14, 8)
         h = S.render_history([], "overnight", overnight=([], start, end))
-        self.assertIn("So it can count more than All changes", h)
+        self.assertIn("So it can count more than All entries", h)
         self.assertIn("Nothing last night", h)
 
 

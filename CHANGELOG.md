@@ -169,7 +169,7 @@ searches one season or one episode in place.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
 - One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in the
-  arrs", and the Activity tab is "Changes by jobs". The loop card's next step names Stop skipping.
+  arrs", and the Activity tab is "Written by jobs". The loop card's next step names Stop skipping.
 - Profiles' Used, Left and over are in points. Storage says how many of its files are in Read only libraries, which
   Trends doesn't count.
 - Plain phrases on first use: cutoff unmet, strike, propers and repacks, writers, "takes only renames", a bold score
@@ -321,6 +321,17 @@ searches one season or one episode in place.
   by side in a card without a column that said the same on every row, "Stage: x264 Tier 3" on Suggested ranks, no
   second "Staging changes nothing" line on Suggestions, and a gray "today" pill on Organize's cutoff that Apply moves.
 - Screenshots: the phone shot is the page at 390 px, without a scroll bar strip on the right.
+- Each count names what it counts. Changes' table says "2 profiles" and "1 delay profile". Profiles counts settings
+  ("3 settings"), without the old rule about how Changes counts. Organize says how many staged changes are for its
+  ladder.
+- Activity's tabs are "All entries" and "Written by jobs": each number counts lines, and a line notes when Last night
+  holds more kinds of line than All entries.
+- Setup: the next step wears a dot, not its number. The steps not needed here are said to be outside the count, and
+  the Done fold has no ✓ while a step is open. On Steps the wizard's staged-changes note is one quiet line.
+- Trends' and Status' audit card says the library total once ("3 more libraries: …"). The Below your quality column
+  says "nothing below your quality ✓".
+- Mis-scored files' last card is "Also on To fix", and says each number once.
+- Demo: the staged plan holds the profile settings Profiles lists, so the two pages agree.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

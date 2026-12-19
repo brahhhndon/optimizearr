@@ -288,7 +288,7 @@ class TrendsWeekly(unittest.TestCase):
         self.assertIn("<th>free space</th>", S.render_trends(two, []))
 
     def test_zero_below_cutoff_is_good_news(self):
-        self.assertEqual(S.burn_text({"from": 4, "to": 0, "days": 13}), "<div class=ok>nothing below cutoff ✓</div>")
+        self.assertEqual(S.burn_text({"from": 4, "to": 0, "days": 13}), "<div class=ok>nothing below your quality ✓</div>")
 
     def test_upgrade_search_links_and_hit_rate(self):
         sw = {"days": 30, "libraries": {"radarr": {"searches": 40, "grabbed": 10, "remaining": 5}}}

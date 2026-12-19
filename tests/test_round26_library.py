@@ -188,7 +188,7 @@ class Trends(unittest.TestCase):
         t = text(S.render_status_audit(a, unchecked={"sonarr-4k": "not_audited"}))
         self.assertIn("sonarr-4k (not in the last audit)", t)
         self.assertNotIn("sonarr-4k: none mis-scored", t)
-        self.assertIn("3 mis-scored files in 2 of the 3 libraries it read", t)
+        self.assertIn("3 mis-scored files in 2 libraries", t)
 
 
 class Wanted(unittest.TestCase):

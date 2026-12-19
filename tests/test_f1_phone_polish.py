@@ -154,7 +154,7 @@ class EmptyStates(unittest.TestCase):
         top, _, fold = h.partition("<details")
         self.assertIn("radarr: <a", top)
         self.assertNotIn("none mis-scored", top)
-        self.assertIn("The other 3: 2 with none mis-scored, 1 not checked", fold)
+        self.assertIn("3 more libraries: 2 with none mis-scored, 1 not checked", fold)
         self.assertIn("radarr-4k", fold)
 
 

@@ -234,7 +234,7 @@ class R2ApplyStrip(unittest.TestCase):
         at = re.search(r"class=applystrip>.*?name=plan value='([^']+)'", page(BIG, "/changes"), re.S).group(1)
         st, h = get(BIG.port, "/changes/apply", {"plan": at})
         self.assertEqual(st, 200)
-        self.assertIn("Apply 12 changes to 8 libraries?", h)
+        self.assertIn("Apply 16 changes to 8 libraries?", h)          # with the profile settings (review 4, A1)
 
     def test_strip_reads_first_when_warned(self):
         o = S.render_apply_form

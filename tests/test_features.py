@@ -602,9 +602,11 @@ class Pages(CH.Base):
         self.write("import-check.json", {"at": "t", "instances": {"radarr": {"checked": 3, "no_mediainfo": 0, "rows": [
             {"title": "Fast Five", "season": None, "file": "f.mkv", "problems": ["no audio track"]}]}}})
         body = self.req("GET", "/mismatches")[1]
-        # fixed on To fix, which has the buttons; the line says To fix's count and the report's (P0, B1)
-        self.assertIn(b"lists 1 file that looks broken", body)
-        self.assertIn(b"on To fix: <b>1</b> to look at", body)
+        # fixed on To fix, which has the buttons; the line says To fix's count, and the report's only when it
+        # differs (P0, B1; review 4 D4: each number once)
+        self.assertIn(b"<h2>Also on To fix</h2>", body)
+        self.assertNotIn(b"lists 1 file that looks broken", body)
+        self.assertIn(b"</a>: <b>1</b> to look at", body)
         self.assertIn(b"href='/fix?area=import'", body)
 
     def test_batch_explain_page(self):

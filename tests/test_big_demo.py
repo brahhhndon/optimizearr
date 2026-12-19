@@ -748,7 +748,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         md = [f for f in os.listdir(APPLIED.svc.state_dir) if re.match(r"^audit-\d{8}-\d{6}\.md\Z", f)]
         self.assertEqual(md, [f"audit-{last:%Y%m%d-%H%M%S}.md"])
         t = text(get(APPLIED.port, "/trends")[1])
-        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 of the 8 libraries it read", t)
+        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 libraries", t)
         self.assertIn("Files 9,355 in the scored libraries", t)
 
     def test_wizard_profiles_step_answers(self):

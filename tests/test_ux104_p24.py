@@ -262,8 +262,9 @@ class Staged(unittest.TestCase):
         st = {"checklist": [["page password", True, ""], ["config edited", False, ""]], "pending_changes": 2}
         h = S.render_setup(st)
         self.assertIn("Run the setup wizard", h)
-        self.assertLess(h.index("Run the setup wizard"), h.index("You have 2 changes waiting on Changes"))
-        self.assertNotIn("waiting on Changes", S.render_setup(dict(st, pending_changes=0)))
+        # review 4 (A4): on Steps one quiet line; the amber note stays on the wizard
+        self.assertLess(h.index("Run the setup wizard"), h.index("until your 2 staged changes are applied"))
+        self.assertNotIn("staged changes are applied", S.render_setup(dict(st, pending_changes=0)))
 
 
 class Step3(unittest.TestCase):

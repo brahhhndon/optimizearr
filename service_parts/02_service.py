@@ -5839,6 +5839,7 @@ class Service:
             libs = [{"instance": n, "changes": arrtool.count_ops(inst["ops"]), "text": arrtool.describe(inst["ops"]),
                      "summary": plan_summary(inst["ops"]), "rows": plan_rows(inst["ops"]),
                      "mode": inst["ops"].get("mode"), "upgrades_on": plan_upgrades_on(inst["ops"]),
+                     "other_words": plan_other_words(inst["ops"]),
                      # 1.0.6 M16: a format of the owner's renamed in (adopted) is said apart from one updated
                      "updated_names": [str((u.get("body") or {}).get("name") or u.get("old_name"))
                                        for u in inst["ops"].get("cf_update") or [] if isinstance(u, dict)

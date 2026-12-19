@@ -192,7 +192,7 @@ class Setup(Base):
         html = S.render_setup(st)
         self.assertIn("Tell it about your libraries", html)
         self.assertIn("name='back' value='/setup'", S.setup_action("first audit done", st))  # Run now comes back here
-        self.assertIn("<span class=mut>after step ", html)            # only the next step has a button
+        self.assertIn("<span class=mut>after the next step</span>", html)            # only the next step has a button
         status = S.render(st)
         if not all(x[1] for x in st["checklist"]):
             self.assertIn("href='/setup'", status)

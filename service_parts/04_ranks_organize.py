@@ -564,6 +564,28 @@ def _org_cut_html(c):
     return _org_ghost_row(c) if c.get("ghost") else _org_cut_row(c)
 
 
+def organize_staged_html(lib, n, here):
+    """Organize's staged note (review 4, A1): how many changes are staged in all, and which of them change this
+    ladder, so "2 changes staged" never sits over a list of one. n: every staged change; here: the ones for this
+    library or every library that move a rank or a score (describe_edit's words)"""
+    here = [str(x) for x in here or []]
+    k = len(here)
+    lines = [f"<p><b>{_e(plural(n, 'change'))} staged.</b></p>"]
+    items = "<ul>" + "".join(f"<li>{_e(x)}</li>" for x in here[:12]) + "</ul>"
+    if k and k >= n:
+        lines.append(f"<p>{'It changes' if k == 1 else 'They change'} {_e(lib)}'s ladder:</p>" + items)
+    elif k:
+        lines.append(f"<p>{k} of them {'changes' if k == 1 else 'change'} {_e(lib)}'s ladder:</p>" + items)
+        lines.append("<p>The other one is for another library or another setting.</p>" if n - k == 1 else
+                     f"<p>The other {n - k} are for other libraries or other settings.</p>")
+    else:
+        lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
+    if k:
+        lines.append("<p>The arrows show this ladder once they are applied.</p>")
+    return ("<section class=note>" + "".join(lines)
+            + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
+
+
 def render_organizer(v, note="", err=""):
     """/tiers/organize: one Managed library's ladder, best first, with the owner's own rows movable (Up, Down,
     Place: each a staged change), the cutoff lines and the files on each row, now and once the staged changes are
@@ -596,12 +618,7 @@ def render_organizer(v, note="", err=""):
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     if v.get("staged"):
-        here = v.get("staged_here") or []
-        out.append("<section class=note><p><b>" + _e(plural(v.get("staged_count") or 0, "change")) + " staged.</b> "
-                   "The arrows show this ladder once they are applied.</p>"
-                   + (f"<p>For {_e(lib)} or every library:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in here[:12])
-                      + "</ul>" if here else "")
-                   + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
+        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or []))
     if not v.get("files_total"):
         out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},

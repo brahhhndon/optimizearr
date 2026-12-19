@@ -533,7 +533,7 @@ class R5ProfilesUnits(unittest.TestCase):
     def test_both_pages_say_what_they_count(self):
         lead = S.profiles_lead([P18.scored_lib()])
         self.assertIn("2 settings in 1 library will change on the next Apply", lead)
-        self.assertIn("Changes counts 1 profile here, not each setting", lead)
+        self.assertNotIn("Changes counts", lead)          # review 4 (A1): each page names its own unit instead
         self.assertIn("counts each profile once, however many of its settings", S.PLAN_PROFILES_UNIT)
         self.assertIn("Profiles lists each setting", S.PLAN_PROFILES_UNIT)
 
