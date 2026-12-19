@@ -116,7 +116,7 @@ class QbitLibraryGuardFailsClosed(TempDir):
     def test_no_root_folder_read(self):
         self.recs["/rootfolder"] = []
         g = self.guard()
-        self.assertIn("no arr root folder", g["why"])
+        self.assertIn("no app root folder", g["why"])
         self.kept(g)
 
     def test_an_arr_that_cant_be_read(self):

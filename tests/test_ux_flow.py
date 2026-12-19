@@ -226,7 +226,7 @@ class Storage(unittest.TestCase):
         self.assertIn("ro=1", h)
         self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "Read only library")
         self.assertEqual(S.hog_no_action(dict(FILES[0], lib="x"), LIBS, {}), "not in this tool's config")
-        self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no arr id for it")
+        self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no app id for it")
         self.assertEqual(S.hog_no_action(FILES[0], LIBS, {}), "Efficient isn't turned on")
         many = [dict(FILES[0], item=i) for i in range(1, 121)]
         d2 = dict(d, files={"at": "x", "files": many}, replaced={})

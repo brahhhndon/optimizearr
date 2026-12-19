@@ -142,7 +142,7 @@ class Step5Row(unittest.TestCase):
     def test_the_address_is_a_field_with_what_it_changes(self):
         r = row_of(S._wiz_apps(self.d, W.ctx(self.cfg, detected={"apps": []})), "seerr")
         self.assertIn(f"<input name='appurl~seerr' value='{OLD}' maxlength=200", r)
-        self.assertIn("Moved? Type its new address here; Save writes it.", r)
+        self.assertIn("Moved? Type its new address here. Save keeps it.", r)
         self.assertNotIn("change it on", r)
         d = dict(self.d, appaddr={"seerr": NEW})
         slots = [{"env": "SEERR_API_KEY", "kind": "seerr", "label": "Seerr API key", "url": NEW, "state": "moved"}]

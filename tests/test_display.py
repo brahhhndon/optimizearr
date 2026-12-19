@@ -287,7 +287,7 @@ class Words(unittest.TestCase):
         html = S.render_queue(S.clean_report("queue", rep), None, "cmd")
         self.assertIn("Needs you <span class=mut>(1)</span>", html)
         self.assertIn("Waiting to unpack <span class=mut>(1)</span>", html)
-        self.assertIn("<p class=mut>Radarr/Sonarr needs a decision (manual import). Never removed automatically.", html)
+        self.assertIn("<p class=mut><span class=ln>Radarr/Sonarr needs a decision (manual import). Never removed automatically.</span>", html)
         self.assertNotIn("never removed: decide", html)
         self.assertNotIn("never removed and no strikes", html)
 

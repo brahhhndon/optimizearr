@@ -2190,7 +2190,7 @@ def wiz_connected_addr(b, cur, has_keys, ctx=None, draft=None):
                        if any(r.get("kind") == b for r in ctx.get("app_slots") or []) else "") + "</span>")
             pill = ""
         else:
-            note = "<span class=fhelp>In the config now. Moved? Type its new address here; Save keeps it.</span>"
+            note = "<span class=fhelp>In the config now. Moved? Type its new address here. Save keeps it.</span>"
         return f"<label class=waddr>{WIZ_ADDR_LABEL} {field}{pill}</label>{note}"
     urls = [str(c.get("url")) for c in (cur if isinstance(cur, list) else [cur])
             if isinstance(c, dict) and c.get("url")]

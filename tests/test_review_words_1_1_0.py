@@ -25,7 +25,7 @@ class SmallerWords(unittest.TestCase):
     def test_rss_and_backed_off_explained(self):
         h = S.render_load_report(None, job={"enabled": False})
         self.assertIn("RSS is the list of new releases each indexer publishes.", h)
-        self.assertIn("switched off for a while after failures", S.IX_SAME_WORDS["till"]("-"))
+        self.assertIn("switches an indexer off for a while after failures", S.IX_SAME_WORDS["till"]("-"))
 
     def test_read_only_as_a_status_word(self):
         self.assertEqual(S.restore_button("b", "radarr4k", protected=("radarr4k",)),
