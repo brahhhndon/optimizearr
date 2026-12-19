@@ -2243,14 +2243,64 @@ _INPLACE_FORM_RX = re.compile(
     r"<form\b([^>]*?)\baction='(" +
     "|".join(re.escape(p) for p in sorted(JS_POSTS - {WIDTH_POST, THEME_POST, SEARCH_NOW_POST})) +
     r")'([^>]*)>(.*?)</form>", re.S)
-_HIDDEN_RX = re.compile(r"<input type=hidden name='([A-Za-z0-9_-]{1,40})' value='([^']*)'>")
 # an /act button that opens a confirm page (CONFIRM_ACTS; a grab only sometimes, so never): with service.confirm_dialog
 # and a secure page, script opens that confirm in a dialog (dialog-confirm.mjs)
 _ACT_FORM_RX = re.compile(r"<form\b([^>]*?)\baction='/act'([^>]*)>(.*?)</form>", re.S)
 
 
+import html.parser  # noqa: E402  what a form sends, read as the browser reads it
+
+
+class _HiddenFieldParser(html.parser.HTMLParser):
+    """a form's hidden fields as a browser's FormData reads them: any quoting, any attribute order, entities decoded,
+    the type in any case; a disabled or nameless input is not sent. A name given twice: the last value (as the
+    server's dict of the body) and `repeated` set"""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.fields, self.repeated = {}, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "input":
+            return
+        a = {}
+        for k, v in attrs:
+            a.setdefault(k, "" if v is None else v)      # the browser keeps an attribute's first copy
+        if (a.get("type") or "").strip().lower() != "hidden" or not a.get("name") or "disabled" in a:
+            return
+        self.repeated = self.repeated or a["name"] in self.fields
+        self.fields[a["name"]] = a.get("value", "")
+
+    handle_startendtag = handle_starttag
+
+
+def _form_hidden(inner):
+    """(fields, repeated) of a form's inner HTML, parsed as the browser parses it; None when it can't be read (such a
+    form is never marked: fails closed)"""
+    p = _HiddenFieldParser()
+    try:
+        p.feed(inner)
+        p.close()
+    except Exception:                   # noqa: BLE001
+        return None
+    return p.fields, p.repeated
+
+
 def _hidden_fields(inner):
-    return {k: html.unescape(v) for k, v in _HIDDEN_RX.findall(inner)}
+    """the hidden fields of a form's inner HTML (name -> value), as the browser sends them ({} when unreadable)"""
+    got = _form_hidden(inner)
+    return got[0] if got else {}
+
+
+def _inplace_refusal(path, inner):
+    """why the form with this inner HTML may not be marked for this route ("" when it may): its real hidden fields
+    (any quoting) must fit script_form_refusal, or search_now_refusal for /act, as _script_shape_gate checks the body"""
+    got = _form_hidden(inner)
+    if got is None:
+        return "the form can't be read"
+    f, repeated = got
+    if repeated and path not in SCRIPT_REPEATS_OK:
+        return "a field comes more than once"
+    return search_now_refusal(f) if path == "/act" else script_form_refusal(path, f)
 
 
 def inplace_forms(body, dialog=False):
@@ -2260,7 +2310,7 @@ def inplace_forms(body, dialog=False):
     that opens a confirm page. Inert without script: the forms post as they always did"""
     def one(m):
         tag_a, act, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or script_form_refusal(act, _hidden_fields(inner)):
+        if "data-inplace" in tag_a + tag_b or _inplace_refusal(act, inner):
             return m.group(0)
         return f"<form{tag_a}action='{act}'{tag_b} data-inplace>{inner}</form>"
     body = _INPLACE_FORM_RX.sub(one, body)
@@ -2269,7 +2319,7 @@ def inplace_forms(body, dialog=False):
         # /act's Search now of one title, season or episode: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
         # script off it is the same /act form as ever
         tag_a, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or search_now_refusal(_hidden_fields(inner)):
+        if "data-inplace" in tag_a + tag_b or _inplace_refusal("/act", inner):
             return m.group(0)
         return f"<form{tag_a}action='/act'{tag_b} data-inplace>{inner}</form>"
     body = _ACT_FORM_RX.sub(search, body)

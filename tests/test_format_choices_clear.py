@@ -609,8 +609,11 @@ class FromSetup(unittest.TestCase):
         self.assertIn("From Setup: turn on Require x264 in the name", card)
         self.assertEqual(card.count("<button"), 1)
         self.assertIn(">Stage it</button>", card)
-        self.assertIn("name=key value='require_x264_text'", card)
-        self.assertIn("name=enabled value=on", card)
+        self.assertIn("name='key' value='require_x264_text'", card)
+        self.assertIn("name='enabled' value='on'", card)
+        # cr2 H1: Setup's card goes on to Run plan (then=plan), so it stays a form a person submits, never in place
+        self.assertEqual(S._hidden_fields(card).get("then"), "plan")
+        self.assertNotIn("data-inplace", S.inplace_forms(card + "</div>"))
         self.assertIn("Then Run plan, then Apply… (steps 2 and 3).", card)
         self.assertIn("<details class=hfold><summary>Other changes you can stage</summary>", step1)
         self.assertLess(step1.index("focuscard"), step1.index("Other changes you can stage"))

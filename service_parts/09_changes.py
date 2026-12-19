@@ -2058,8 +2058,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         out.append(f"<div class=focuscard id=decision-card><h3>From Setup: turn on {_e(decision_word(focus))}</h3>"
                    f"<p>{_e(DECISION_WORDS.get(focus, ('', ''))[1])}</p>"
                    "<form method=post action='/changes/decision'>"
-                   f"<input type=hidden name=key value='{_e(focus)}'><input type=hidden name=enabled value=on>"
-                   "<input type=hidden name=then value=plan><button class=pri "
+                   f"<input type=hidden name='key' value='{_e(focus)}'><input type=hidden name='enabled' value='on'>"
+                   "<input type=hidden name='then' value='plan'><button class=pri "
                    f"aria-label='Stage it: turn on {_e(decision_word(focus))}'>Stage it</button></form>"
                    "<p class=mut>Then Run plan, then Apply… (steps 2 and 3).</p></div>")
     if cs["edits"]:
