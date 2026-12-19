@@ -136,9 +136,16 @@ writes to an arr, applies a plan or turns on a writer. After Save it runs the Ap
 and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
 scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
 
-Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. One step is
-optional (1.0.7): **Get alerts on your phone**, done once Settings → Notifications has a target, or **skipped** (gray)
-with **No thanks**. **Turn on the upgrade search** follows the search's real state: on but stopped by you (or on an
+Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. Two kinds of
+step are listed but never counted in "N of M steps done", each with its own pill and its own fold:
+
+- **Optional**: a step any server may skip. Today that is **Get alerts on your phone** (1.0.7), done once Settings →
+  Notifications has a target, or **skipped** (gray) with **No thanks**. Its fold is open while it is unanswered.
+- **Not needed here**: a step this server doesn't need. **Private trackers?** when no torrent client is set up, **Safety
+  checks working** on a static connection (the cache, mover and parity checks don't run), and **Fix the file names** and
+  **Require x264 in the name** while no library is Managed. Each row says why.
+
+**Turn on the upgrade search** follows the search's real state: on but stopped by you (or on an
 error) it shows that word in amber, as Status' Upgrade search tile does, and is not counted as done.
 
 ## Your first week

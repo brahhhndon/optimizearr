@@ -3446,32 +3446,42 @@ def setup_staged_line(n):
             + post_form("/changes/discard", {"back": "/setup"}, "Discard staged changes…", "small") + "</div>")
 
 
+# Setup's two names for a step it lists but never counts (the owner, 2026-12-18): a step any server may skip is
+# "optional" (SETUP_OPTIONAL), a step this server doesn't need (setup_na) is "not needed here". Never the other's
+SETUP_OPT_PILL = "optional"
+SETUP_NA_PILL = "not needed here"
+SETUP_NA_FOLD = "Not needed here"
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
     counted = setup_counted(cl, na)
     done = sum(1 for x in counted if x[1])
-    open_rows, done_rows, opt_rows = [], [], []
+    # the owner's two names (2026-12-18): "optional" for a step any server may skip (phone alerts), "not needed here"
+    # for one this server doesn't need (no torrent client, a static connection, no Managed library). Each has its
+    # own pill and its own fold, and the count ("N of M steps done") counts neither
+    open_rows, done_rows, opt_rows, na_rows = [], [], [], []
     cur_n = None
     cur_title = ""
     n = 0
     for key, ok, hint in cl:
         title, why = SETUP_STEPS.get(key, (key, ""))
         if key in SETUP_OPTIONAL and key not in na:
-            # an optional step has no number and is never counted: it is listed after the counted ones
+            # an optional step has no number and is never counted: it is listed in its own fold, Optional
             name = f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>"
             # answered "No thanks" is skipped (gray), never "done": only a step that was set up reads as done (B30)
             got = ok and (key != "phone alerts" or bool(st.get("notify_on")))
             pill = ("<span class='pill p-ok'>done</span>" if got else "<span class='pill p-mut'>skipped</span>" if ok
-                    else "<span class='pill p-mut'>optional</span>")
-            (done_rows if ok else opt_rows).append(f"<tr{' class=st-done' if got else ''}><td>{pill}</td><td class=stc>{name}<div class=mut>"
+                    else f"<span class='pill p-mut'>{SETUP_OPT_PILL}</span>")
+            opt_rows.append(f"<tr{' class=st-done' if got else ''}><td>{pill}</td><td class=stc>{name}<div class=mut>"
                             f"{_e(why)}</div></td><td class=act>{'' if ok else setup_action(key, st)}</td></tr>")
             continue
         if key in na:
             # a step not needed here has no number: the numbers run 1 … the count Setup says
             name = (f"<span class=stn aria-hidden=true>–</span> <b>{setup_title(key, title)}</b>")
-            done_rows.append(f"<tr><td><span class='pill p-mut'>optional</span></td><td class=stc>{name}<div class=mut>"
-                             f"{_e(na[key])}</div></td><td class=act></td></tr>")
+            na_rows.append(f"<tr><td><span class='pill p-mut'>{SETUP_NA_PILL}</span></td><td class=stc>{name}"
+                           f"<div class=mut>{_e(na[key])}</div></td><td class=act></td></tr>")
             continue
         n += 1
         # every step keeps its number, done or not: a step done out of turn (7 before 6) still reads as 7
@@ -3508,8 +3518,10 @@ def render_setup(st):
                          f"{'next' if cur else 'to do'}</span></td><td class=stc>{name}{more}</td><td class=act>{act}</td></tr>")
     th = "<tr><th>State</th><th>Step</th><th class=act><span class=sr>Action</span></th></tr>"
     all_done = bool(cl) and not open_rows
-    n_na = sum(1 for x in cl if x[0] in na)  # the folded rows are the done steps and the ones not needed
-    open_rows += opt_rows                   # after the counted steps, never keeping setup open
+    n_na = len(na_rows)
+    n_opt = len(opt_rows)
+    # the Optional fold is open while one of its steps is unanswered, so its button shows as it did in the list
+    opt_open = any(x[0] in SETUP_OPTIONAL and x[0] not in na and not x[1] for x in cl)
     # the steps that wait for a Managed library: the count grows when one is, so say so before it does
     later = [SETUP_STEPS.get(k, (k,))[0] for k in na if str(na[k]).startswith(SETUP_NOT_MANAGED)]
     head = (all_clear(f"Set up: all {len(counted)} steps done", "Everything runs on its own now. "
@@ -3522,8 +3534,10 @@ def render_setup(st):
             + (f" <span class=ln>Next: {cur_title}</span>" if cur_n else "")
             # review 4 (A4): the steps not needed here are outside the count ("1 more"), so "9 of 10" plus "1 not
             # needed" never adds up to a finished 10 while a step is next
-            + (f" <span class=ln>{n_na} more {'step is' if n_na == 1 else 'steps are'} optional "
+            + (f" <span class=ln>{n_na} more {'step is' if n_na == 1 else 'steps are'} not needed here "
                f"(not in the {len(counted)}).</span>" if n_na else "")
+            + (f" <span class=ln>{n_opt} more {'step is' if n_opt == 1 else 'steps are'} optional "
+               f"(not in the {len(counted)}).</span>" if n_opt else "")
             + (f" <span class=ln>More steps appear once a library is Managed ({_e(' and '.join(later))}).</span>" if later else "")
             + "</p></div>")
     # the upgrade search on before the naming and x264 steps: it may grab files the tiers can't tell apart yet
@@ -3541,10 +3555,14 @@ def render_setup(st):
             setup_map_line(st) +
             # a finished checklist folds away under the all-clear above it (B30)
             # review 4 (A4): no ✓ on the fold while a step is still open: it read as "all done"
-            (f"<section class=fold><details><summary><h2>Done ({done})"
-             + (f" · Optional ({n_na})" if n_na else "") + (" ✓" if all_done else "")
+            (f"<section class=fold><details><summary><h2>Done ({done})" + (" ✓" if all_done else "")
              + f"</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"
-             if done_rows else ""))
+             if done_rows else "") +
+            (f"<section class=fold><details{' open' if opt_open else ''}><summary><h2>Optional ({n_opt})</h2>"
+             f"</summary><table class=setupt>{th}" + "".join(opt_rows) + "</table></details></section>"
+             if opt_rows else "") +
+            (f"<section class=fold><details><summary><h2>{SETUP_NA_FOLD} ({n_na})</h2></summary>"
+             f"<table class=setupt>{th}" + "".join(na_rows) + "</table></details></section>" if na_rows else ""))
     return page("Setup", body,
                 refresh=30 if any((j or {}).get("running") or (j or {}).get("queued")
                                   for j in (st.get("jobs") or {}).values()) else False)

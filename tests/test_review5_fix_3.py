@@ -155,18 +155,14 @@ class SourceWords(unittest.TestCase):
 
 
 class SetupSkippedStep(unittest.TestCase):
-    def test_one_name_for_the_step_that_is_not_needed(self):
+    """the owner's two names (2026-12-18) replaced round 5's one: tests/test_setup_two_names.py checks them"""
+    def test_the_old_one_name_words_are_gone(self):
         t = RENDERED["/setup"][1]
-        self.assertNotIn("not needed", t)
         self.assertNotIn("isn't needed", t)
         self.assertNotIn("aren't needed", t)
-        self.assertRegex(t, r"optional")
-
-    def test_the_summary_and_the_fold_say_optional(self):
         with open(os.path.join(ROOT, "service_parts", "07_help_tasks.py"), encoding="utf-8") as fh:
             src = fh.read()
-        self.assertIn("optional \"\n               f\"(not in the", src)
-        self.assertIn("Optional (", src)
+        self.assertNotIn(" · Optional (", src)          # no longer one fold for both kinds
 
 
 class WhatToDoOnce(unittest.TestCase):

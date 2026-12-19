@@ -226,10 +226,13 @@ searches one season or one episode in place.
   button" (each library's reason and link stay inside), not "Why rows in radarr and sonarr-4k…".
 - Review 5, words: pages say Radarr/Sonarr or Radarr and Sonarr, never "the arr" or "the arrs" (job names and the
   glossary term "Arr" stay). "Written" and "writes" become "changed" and "changes" in page text, so the Activity tab
-  is "Done by jobs". Setup calls a step you may skip "optional" in its pill, its sentence and its fold. "What
-  to do:" is said once per To fix section. Sentences that joined facts with "; " are split on Indexers, Media
-  servers, Upgrade search, About, Help and the Trends footnote. The Media servers, Upgrade search and Indexers
+  is "Done by jobs". "What to do:" is said once per To fix section. Sentences that joined facts with "; " are split
+  on Indexers, Media servers, Upgrade search, About, Help and the Trends footnote. The Media servers, Upgrade search and Indexers
   headlines are one fact a line. Test: tests/test_review5_fix_3.py.
+- Setup gives the steps it doesn't count two names. "Optional" is a step any server may skip (phone alerts).
+  "Not needed here" is a step this server doesn't need (private trackers with no torrent client, the safety checks
+  on a static connection, the naming fix and x264 while no library is Managed). Each has its own pill, its own
+  line under the count and its own fold. "N of M steps done" counts neither. Test: tests/test_setup_two_names.py.
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
