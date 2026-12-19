@@ -2399,7 +2399,7 @@ def render_sweep_task(st):
     else:
         nxt = "continuously while on"
     return ("<section id=job-sweep><h2>Upgrade search</h2><table><tr><th>state</th><th>last search</th>"
-            "<th class=num>searches (24 h)</th><th class=num>grabs (24 h)</th><th>next</th><th><span class=sr>Actions</span></th></tr>"
+            "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, word)}'>{_e(word)}</b>"
             f"<div class=mut>{_e(plain if sw.get('reason') or ro else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" else "") + "</div></td>"
