@@ -92,6 +92,17 @@ minor, and 2.0.0 is kept for a major update.
   Undo: Unmonitor the ticked…. Report only refuses it. Unmonitor the ticked… keeps its cap of 10.
 - Both lists come from the daily audit, which only reads (it adds the arr's grab history for the first list).
 
+**Keep and Efficient on Radarr**
+- A Radarr library can use the Keep and Efficient copies Sonarr has, so a movie (a hand-picked compact encode, a kids
+  film) is settled without unmonitoring it. Add `"Keep", "Efficient"` to the library's `features.variants` (or tick
+  them on Settings → Libraries); nothing changes until you do. The copies are built and scored as Sonarr's, and
+  overlay.json's Radarr lists name movies by `tmdbId` (title and year as the fallback; `overlay-pin` fills it in).
+  The lists only add, `Standard` is the way out, and an entry that no longer resolves stops every move out of Keep and
+  Efficient, as on Sonarr. Stage: Keep this copy / Stage: Efficient, bulk staging, the watch-audit rules and Leaving
+  Soon's Keep work for these libraries.
+- With Lossless on too, the lists win: a movie named in Keep or Efficient goes there even with a lossless x264 file
+  (and out of Lossless), and the Lossless moves never take a movie out of Keep or Efficient (docs/profiles.md).
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

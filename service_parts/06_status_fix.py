@@ -5164,9 +5164,10 @@ GLOSSARY = (
      "press Apply on it (Changes to apply). A backup is taken first."),
     ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
      "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in "
-     "the profile you set in Sonarr. The list only adds: a title Sonarr already holds in Keep or Efficient stays "
-     "there when the list doesn't name it. To move one back, set its profile in Sonarr, or list it under "
-     "`Standard` in the overlay file."),
+     "the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's per-title copies list them). "
+     "The list only adds: a title Radarr or Sonarr already holds in Keep or Efficient stays there when the list "
+     "doesn't name it. To move one back, set its profile in Radarr or Sonarr, or list it under `Standard` in the "
+     "overlay file. A movie named in Keep or Efficient goes there even when its file would take it to Lossless."),
     ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
      "Radarr and Sonarr never see it directly."),
     ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "
