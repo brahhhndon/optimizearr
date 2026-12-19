@@ -3573,6 +3573,13 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
 
     def is_del(x):
         return x in del_html or " del'" in x or "class='del" in x or "class=del" in x
+    if i.get("qcat") == "needs_you" and out and is_del(out[0]):
+        # review 5 (A3): a download waiting for a person leads with the arr's own queue, as on Queue
+        # (queue_act_cell): Open in Radarr ↗ (else See it on Queue) first, Remove… under More, never the loud button
+        lead_q = next((x for x in out if x.startswith("<a ") and "target=_blank" in x), "") or \
+            next((x for x in out if x.startswith("<a ")), "")
+        if lead_q:
+            out = [lead_q] + [x for x in out if x != lead_q]
     # a row whose buttons are one per season (Interactive Search season 1, season 2, …) shows them all
     shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1))
     if i.get("area") == "problem" and link in out:
@@ -4050,6 +4057,21 @@ def filed_fold(rows, libs=None, a=""):
             "them.</p>" + "".join(blocks) + table + more + "</div></div>")
 
 
+def fix_queue_split_line(rows):
+    """To fix → Downloads that need you: how its rows split into Queue's own groups ("On Queue these are in 2
+    groups: 3 under Needs you, 1 under Fake."), with Queue's group names (queue_head), when they are more than one
+    group; "" else. The rows counted are the ones the heading counts (head_n's to do)"""
+    live = [r for r in rows if not r.get("staged") and not r.get("info") and not r.get("resolved")
+            and isinstance(r.get("qcat"), str)]
+    by = collections.Counter(r["qcat"] for r in live)
+    if len(by) < 2:
+        return ""
+    order = ["needs_you"] + sorted(c for c in by if c != "needs_you")
+    parts = [f"{by[c]} under {queue_head(c)}" for c in order if by.get(c)]
+    return (f"<p class=mut>On <a href='/queue'>Queue</a> these are in {len(parts)} groups: "
+            f"{_e(', '.join(parts))}.</p>")
+
+
 def head_n(rows):
     """an area's count in its heading: the number Status and the tab count (a staged row isn't counted: it waits on
     Changes), and the staged ones said apart"""
@@ -4404,6 +4426,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         when_, btn_, _j = fix_check_parts(a, back, "small")
         sum_chk, chk_form = fix_check_in_summary(a, when_, btn_) if when_ or btn_ else ("", "")
         review = chk_form + review
+        # review 5 (A3): Downloads that need you holds Queue's Needs you rows and the ones queue cleaning would
+        # remove; Queue counts them in groups of their own, so the head's number says how it splits there
+        if a == "queue":
+            mis_n += fix_queue_split_line(rows)
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "

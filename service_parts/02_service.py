@@ -7387,6 +7387,15 @@ class Service:
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
                 lb["own_room"] = rooms[lb["instance"]]
+        # review 5 (A5): how many quality profiles the plan changes in each library (Changes' Profiles column), so
+        # the lead can say why Changes counts more of them than this page lists settings (format scores)
+        try:
+            pd = self.plan_details() or {}
+            out["plan_profiles"] = {str(x.get("instance")): _int((x.get("summary") or {}).get("profiles"))
+                                    for x in pd.get("libraries") or [] if isinstance(x, dict)
+                                    and isinstance(x.get("summary"), dict)}
+        except Exception:                    # noqa: BLE001  an odd plan file only loses the line
+            out["plan_profiles"] = {}
         return out
 
     def own_format_rooms(self, names):
@@ -10544,7 +10553,7 @@ class Service:
                     "import and asks first. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
                     "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
-                    arr_says=raw if plain_ else None)
+                    arr_says=raw if plain_ else None)["qcat"] = "needs_you"
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
                 if r.get("category") == "needs_you" or r.get("removed") or not (r.get("act") or _strikes_out(r)):
@@ -10557,7 +10566,7 @@ class Service:
                     "Queue cleaning would remove these, but it only reports for now. Remove… on the row takes one "
                     "out (asks first). For a torrent, Remove and blocklist… under More also stops the arr grabbing it "
                     "again, and the arr searches for another copy.",
-                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))
+                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
         dj = self.jobs.get("drift") or {}
         if dj.get("rc") == 1 and not self.drift_stale():
             sp = self.score_profiles_hint()

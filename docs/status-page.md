@@ -1144,8 +1144,9 @@ button at all.
   indexer** table, **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks
   first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the batch; an
   indexer Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row
-  has **Set priority to 50 (lowest)…** only when there is no such button. **Sync now…** above the Prowlarr sync table runs
-  Prowlarr's Sync App Indexers when a library differs (it asks first). A column that says the same for every row (no
+  has **Set priority to 50 (lowest)…** only when there is no such button, and a flagged row in Prowlarr indexer
+  health whose indexer that button also sets names its suggested number instead of offering 50. **Sync now…** above
+  the Prowlarr sync table runs Prowlarr's Sync App Indexers when a library differs (it asks first). A column that says the same for every row (no
   flags, none backed off, nothing removed) is left out and said once above its table; indexers turned off in Prowlarr
   come after a **Turned off in Prowlarr (N)** line; the sort headings are underlined links with an arrow. The lead
   counts what was checked: how many enabled indexers work normally, how many are turned off in Prowlarr (and how many
@@ -1173,8 +1174,9 @@ button at all.
   its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
   audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *3 not run yet*. Each job's name carries a badge for
   what it does now: amber
-  **Changes things** for a writer that writes when it runs, gray **Only reads (its writing switch is off)** (or
-  *Report only is on*, *not set up yet*) for a writer that only reports now, gray **Only reads** for the rest. Every
+  **Changes things** for a writer that writes when it runs, outlined **Reports only for now** (why on hover and
+  under More: *its writing switch is off*, *Report only is on*, *not set up yet*) for a writer that only reports now,
+  gray **Only reads** for the rest. Every
   job with its result as a pill (**OK**, a blue **Findings** (amber is kept for what needs you: **needs setup** and **held**) linking to
   its page whenever a report's summary counts something to look at, such as "3 mis-scored files", "7 flagged", "22
   warnings" from the Apps check (to Apps) or "18 titles looping" (to To fix), with *N rows on To fix →* opening an
@@ -1761,7 +1763,7 @@ Everything here also works without script. The script only makes it quicker, and
 - **Small things.** A Copy button follows each command, and Esc closes an open menu.
 
 The formats and ladder map is a plain page, not script: **/wizard?map=1**, linked under Setup's checklist. Per library
-it shows the formats it already has, what the plan would do with each (kept, replaced, renamed, deleted, held), what
+it shows the formats it already has, what the plan would do with each (kept, updated, renamed, deleted, held), what
 the ladder adds and which profiles get Upgrades Allowed. It only reads. Nothing is sent until you press Apply on
 Changes.
 

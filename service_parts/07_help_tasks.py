@@ -1177,25 +1177,32 @@ def job_write_state(n, cfg):
 
 
 def job_badge_html(n, j=None):
-    """the Reads only / Changes things badge on Tasks, from what the job does now (j["writes"], _job_view): amber only
-    for a writer that changes things when it runs, gray with the reason for one that only reports now"""
+    """the Only reads / Changes things badge on Tasks, from what the job does now (j["writes"], _job_view): amber only
+    for a writer that changes things when it runs, outlined "Reports only for now" with the reason for one that only
+    reports now, gray "Only reads" for a job that never writes"""
     j = j if isinstance(j, dict) else {}
     w = j.get("writes", True if schedule_group(n) == SCHEDULE_WRITERS_GROUP else None)
     if w is True:
         return " <span class='pill p-warn jbadge'>Changes things</span>"
     if w is False:
-        # review 4 (B8): the pill is the short "Only reads", so it fits on the job's name line; why it only reads now
-        # is its hover text and a line in the row's More (job_off_why)
+        # review 5 (A2): a writer in report mode never wears "Only reads" (that pill is the promise of a job that can
+        # never write): it says what it does now, in the outlined p-off look, apart from both gray "Only reads" and
+        # amber "Changes things". Why is its hover text and a line in the row's More (job_off_why)
         # (a phone, where More is hidden, shows the reason in the pill again: data-why, 30-review4-desktop.css)
         why = j.get("writes_off") or "its writing switch is off"
-        return (f" <span class='pill p-mut jbadge' title='{_e(job_off_why(j))}' data-why='{_e(why)}'>Only reads</span>")
+        return (f" <span class='pill p-off jbadge' title='{_e(job_off_why(j))}' data-why='{_e(why)}'>"
+                f"{WRITER_REPORTS_PILL}</span>")
     return " <span class='pill p-mut jbadge'>Only reads</span>"
 
 
+# the pill of a writer whose writing is off now (job_badge_html): what it does now, not "Only reads"
+WRITER_REPORTS_PILL = "Reports only for now"
+
+
 def job_off_why(j):
-    """why a writer only reads now, as one line: "Only reads now: its writing switch is off." """
+    """why a writer only reports now, as one line: "Reports only for now: its writing switch is off." """
     j = j if isinstance(j, dict) else {}
-    return f"Only reads now: {j.get('writes_off') or 'its writing switch is off'}."
+    return f"{WRITER_REPORTS_PILL}: {j.get('writes_off') or 'its writing switch is off'}."
 
 
 def task_name_html(n, jlog="", j=None):
@@ -1210,7 +1217,7 @@ def task_name_html(n, jlog="", j=None):
     short, cut = tasks_first_line(line)
     full = re.sub(r"^Only reads\.\s+", "", str(line or "").strip())
     desc = ""
-    # a writer that only reads now says why first in its More (its pill is the short "Only reads", job_badge_html)
+    # a writer that only reports now says why first in its More (its pill is "Reports only for now", job_badge_html)
     why = f"<div class=mut>{_e(job_off_why(j))}</div>" if isinstance(j, dict) and j.get("writes") is False else ""
     more = (f"<details class=jmore><summary>More</summary>{why}<div class=mut>{settings_links_html(full)}</div>"
             "</details>" if short and cut and full else "")
@@ -2915,15 +2922,20 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
         return (f"<section id=audit><h2>Library audit</h2><p class=mut>No audit yet: the {_e(job_label('audit')[0])} runs "
                 f"{when}.</p>{rn}</section>")
     libs, total, n, with_ = [], 0, 0, 0
+    clean_names, skip_names = [], []
     for lib, v in sorted(a["libraries"].items(), key=lambda kv: (kv[1]["protected"], -(kv[1]["misscored"] or 0))):
         if v["protected"]:
             libs.append(f"<li>{_e(lib)} <span class=mut>(Read only: not checked)</span></li>")
+            skip_names.append(str(lib))
             continue
         if unchecked.get(lib) == "not_audited":
             # Mis-scored files says "Not checked (not in the last audit)": the same words here, not "none mis-scored"
             libs.append(f"<li>{_e(lib)} <span class=mut>({_e(UNCHECKED_WORDS['not_audited'])})</span></li>")
+            skip_names.append(str(lib))
             continue
         m = _int(v.get("misscored"))
+        if not m:
+            clean_names.append(str(lib))
         total, n, with_ = total + m, n + 1, with_ + (1 if m else 0)
         cnt = (f"<a href='{_e(page_url('/mismatches', lib=lib))}'>{plural(m, 'mis-scored file')}</a>" if m else
                "<span class=ok>none mis-scored</span>")
@@ -2949,8 +2961,10 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
         hit = [x for x in libs if "<a href=" in x]
         rest = [x for x in libs if "<a href=" not in x]
         clean, skip = n - with_, len(libs) - n
-        words = ", ".join(w for w in ((f"{clean:,} with none mis-scored" if clean else ""),
-                                      (f"{skip:,} not checked" if skip else "")) if w)
+        # review 5 (A6): a few libraries are named, so the fold title says which ones the tile's and the table's
+        # counts leave out ("sonarr-anime with none mis-scored, sonarr-4k and radarr-4k not checked")
+        words = ", ".join(w for w in ((f"{audit_names(clean_names, clean)} with none mis-scored" if clean else ""),
+                                      (f"{audit_names(skip_names, skip)} not checked" if skip else "")) if w)
         lst = ("<ul class=alist>" + "".join(hit) + "</ul>"
                + f"<details class=hfold><summary>{len(rest):,} more {'library' if len(rest) == 1 else 'libraries'}: "
                f"{_e(words)}</summary>"
@@ -2958,6 +2972,15 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
     return (f"<section id=audit><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
             f"{when_text(when) if when else _e(a.get('file') or '')}</span>: {found}"
             "</p>" + lst + "</section>")
+
+
+def audit_names(names, n):
+    """the Library audit fold's libraries of one kind: their names when there are 3 or fewer ("a", "a and b",
+    "a, b and c"), else the count"""
+    names = [str(x) for x in names or []]
+    if not names or len(names) != n or n > 3:
+        return f"{n:,}"
+    return names[0] if n == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def status_guard_gaps(st):

@@ -360,7 +360,7 @@ class TrendsReadOnly(unittest.TestCase):
              "free_now": 7.9e12, "free": [8e12, 7.9e12], "days_left": 400}
         libs = {"radarr": dict(v), "radarr-4k": dict(v, x265_now=100.0, misscored_now=0)}
         h = S.render_trends(libs, [], None, "", read_only=["radarr-4k"])
-        self.assertIn("Not checked: radarr-4k (Read only)", h)
+        self.assertIn("Not in the table: radarr-4k (Read only)", h)    # review 5 (A6)
         self.assertNotIn(">radarr-4k<", h)
         self.assertIn(">radarr<", h)
 

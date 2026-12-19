@@ -628,7 +628,10 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     # leaves the tiles, the table and the share, and is named with the others
     ro = list(read_only or ())
     libs = {n: v for n, v in (libs or {}).items() if n not in set(ro)}
-    ro_p = (f"<p class=mut>Not checked: {_e(', '.join(ro[:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>" if ro else "")
+    # review 5 (A6): what the table leaves out, in those words (the audit card's "not checked" also counts a library
+    # the last audit missed, which the table does list)
+    ro_p = (f"<p class=mut>Not in the table: {_e(', '.join(ro[:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
+            if ro else "")
     if not libs and none_managed:
         return page("Trends", audit + empty_state(
             "Not checked", "Every library is Read only, and the audit doesn't score Read only libraries, so there is "
@@ -710,7 +713,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     fc = any(v.get("days_left") or v.get("burn") for v in libs.values())
     out.append((CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts are a straight line through the history above.</p>"
-                "<p class=mut>The line under each cutoff count compares today with about 14 days ago.</p>" if fc else
+                "<p class=mut>The line under each Below your quality count compares today with about 14 days ago."
+                "</p>" if fc else
                 CUTOFF_UNMET_LINE +
                 "<p class=mut>Forecasts appear after about 2 weeks of history: one point a night is added by the "
                 "audit.</p>") + ro_p + "</section>")

@@ -150,16 +150,17 @@ class RowsAndColumns(unittest.TestCase):
     def test_b8_tasks_pill_is_short_and_says_why_in_more(self):
         j = {"writes": False, "writes_off": "Report only is on"}
         b = S.job_badge_html("queue-clean", j)
-        self.assertIn(">Only reads</span>", b)
-        self.assertIn("title='Only reads now: Report only is on.'", b)
+        self.assertIn(">Reports only for now</span>", b)            # review 5 (A2)
+        self.assertIn("title='Reports only for now: Report only is on.'", b)
         self.assertIn("data-why='Report only is on'", b)
         jlog = "<div class=jlog><a href='/system/logs?job=queue-clean'>log</a></div>"
         h = S.task_name_html("queue-clean", jlog, j)
-        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Only reads now: Report only is on."
+        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Reports only for now: Report only is "
+                      "on."
                       "</div><div class=mut>", h)
         # a writer that changes things, and a job that only ever reads, say nothing more
-        self.assertNotIn("Only reads now", S.task_name_html("queue-clean", jlog, {"writes": True}))
-        self.assertNotIn("Only reads now", S.task_name_html("audit", jlog, {}))
+        self.assertNotIn("Reports only for now", S.task_name_html("queue-clean", jlog, {"writes": True}))
+        self.assertNotIn("Reports only for now", S.task_name_html("audit", jlog, {}))
 
     def test_b9_templates(self):
         self.assertIn("table.tfmt td form.ctl>button.stg{height:auto;min-height:32px;padding:6px 14px;font-size:14px;"

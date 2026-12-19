@@ -3153,11 +3153,12 @@ def proxy_point_html(fleet, back):
             "<ul class=alist>" + "".join(out) + "</ul></div>")
 
 
-def indexer_health_parts(fleet, q=""):
+def indexer_health_parts(fleet, q="", suggested=None):
     """indexer_health_html as (the health section or "", the sync section or ""): the scorecard's All indexers fold
-    goes inside the first"""
+    goes inside the first. suggested: {indexer name: suggested priority} for the indexers Set the suggested
+    priorities… sets (scorecard_suggested_numbers): their health rows name that number instead of offering 50"""
     fleet, had = indexers_fleet_filtered(fleet, q)
-    body = render_fleet_indexers(fleet, had.get("health")) if isinstance(fleet, dict) else ""
+    body = render_fleet_indexers(fleet, had.get("health"), suggested) if isinstance(fleet, dict) else ""
     if q and had.get("health") and not fleet["prowlarr"]["indexer_health"]["rows"]:
         body += nothing_matches(q, page_url("/indexers", q="") + "#health", " among Prowlarr's indexers")
     if isinstance(fleet, dict) and not q:
@@ -3287,7 +3288,7 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
 
 
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
-    health, sync = indexer_health_parts(fleet, q)
+    health, sync = indexer_health_parts(fleet, q, scorecard_suggested_numbers(rep))
     if not isinstance(rep, dict) or not isinstance(rep.get("indexers"), list):
         # no scorecard yet: the health and sync sections still filter, so their box (and its clear link) shows too
         bar0 = filter_bar("/indexers", {"q": q}, None, placeholder="filter by indexer or library") \
@@ -4897,10 +4898,13 @@ def same_columns(keys, rows, keep=(), words=None, labels=None):
     return show, said
 
 
-def render_fleet_indexers(rep, total=None):
+def render_fleet_indexers(rep, total=None, suggested=None):
     """Indexers → Prowlarr's indexer health: Prowlarr's indexers, the ones that need a look first (enabled and disabled till a time, or
     flagged), the rest (working normally, or turned off) behind "Show N more". Read-only. total: how many rows there
-    were before a filter (the counts line then says "1 of 13 shown")"""
+    were before a filter (the counts line then says "1 of 13 shown"). suggested: {name: number} the scorecard's
+    Set the suggested priorities… sets; such a row names its number and has no Set priority to 50 (lowest)…, so
+    the page recommends one number per indexer (neither gate's value changes)"""
+    suggested = suggested if isinstance(suggested, dict) else {}
     pr = rep.get("prowlarr") if isinstance(rep.get("prowlarr"), dict) else {}
     ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
     ixs = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
@@ -4936,11 +4940,19 @@ def render_fleet_indexers(rep, total=None):
         since = (f"<div class=mut>failing since {_when(r['failing_since'])}</div>"
                  if r.get("failing_since") else "")
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
+        sug_n = suggested.get(str(r.get("name")))
+        had_pri = any(a.get("do") == "indexer-priority" for a in acts)
+        if sug_n is not None and had_pri:
+            # A1 (round 5): the batch below covers this indexer, so its number is the one recommended here
+            acts = [a for a in acts if a.get("do") != "indexer-priority"]
         labels.extend(a["label"] for a in acts if a.get("label") not in labels)
         rid = f"r-ix-{_int(r.get('id'))}"
         # the first (recommended) button is the row's primary; Disable… and Set priority to 50 (lowest)… stay plain, as on Apps
         btns = (f"<div class=acts>{''.join(act_form(a, '/indexers#' + rid, 'small pri rowpri' if i_ == 0 and a.get('do') not in ('indexer-disable', 'indexer-priority') else 'small') for i_, a in enumerate(acts))}</div>"
                 if acts else "")
+        if sug_n is not None and had_pri:
+            btns += (f"<div class='mut ixsug'>Suggested priority: {_int(sug_n)}. "
+                     "<a href='#suggested'>Set the suggested priorities… below ↓</a></div>")
         if r.get("acted"):
             btns += (f"<div class=ok>{_e(r['acted'])} (read back from Prowlarr; the next Apps check shows the rest)"
                      "</div>")

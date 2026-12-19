@@ -158,7 +158,7 @@ class A6TrendsAudit(unittest.TestCase):
             "sonarr-4k": {"misscored": 0, "protected": False}}}
         t = text(S.render_status_audit(a, unchecked={"sonarr-4k": "not_audited"}))
         self.assertIn("3 mis-scored files in 2 libraries", t)
-        self.assertIn("3 more libraries: 1 with none mis-scored, 2 not checked", t)
+        self.assertIn("3 more libraries: anime with none mis-scored, sonarr-4k and radarr-4k not checked", t)
         self.assertNotIn("libraries it read", t)
         self.assertNotIn("The other", t)
 

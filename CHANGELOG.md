@@ -348,6 +348,16 @@ searches one season or one episode in place.
 - The Upgrades back-and-forth timeline lines up. Leaving Soon's "taken out of the collection" table is full width.
   Tasks' gray pill is the short "Only reads", on the job's name line. Why it only reads is the first line of More.
 - Templates: Stage in a row is the size of Stage the group, and the TRaSH score keeps clear of the next column.
+- Indexers: one recommended priority per indexer. A flagged health row whose indexer Set the suggested priorities…
+  also sets names that number and links to it, instead of offering Set priority to 50 (lowest)…. Apps keeps its
+  button.
+- Tasks: a writer whose writing is off wears an outlined "Reports only for now", never "Only reads".
+- To fix: Downloads that need you says how its count splits into Queue's groups ("3 under Needs you, 1 under Fake").
+  A download that needs you leads with Open in Radarr ↗ as on Queue, with Remove… under More.
+- The formats map says "Updated" for a format the plan changes, as Changes does (it said "Replaced").
+- Profiles says why Changes can count more profiles than it lists settings: Changes also counts format score changes.
+- Trends: the audit card's fold names its libraries, the table's note says "Not in the table" for Read only ones, and
+  the forecast note names the Below your quality column.
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

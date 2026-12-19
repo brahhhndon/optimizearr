@@ -978,7 +978,9 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
   indexer), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
-  from a request.
+  from a request. A row whose indexer **Set the suggested priorities…** also sets has no **Set priority to 50
+  (lowest)…** there: it names its suggested number and links to that button, so the page recommends one number per
+  indexer. Neither gate's value changes (Apps keeps the button).
 - Also on the Indexers page: **Prowlarr sync** (`/indexers#sync`) shows **Sync now…** (`prowlarr-sync`, the same form
   and confirm page as Apps) once, above its table, only when the Apps check found a library that differs from what
   Prowlarr syncs. No target: Prowlarr's sync covers every app.

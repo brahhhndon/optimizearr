@@ -339,9 +339,29 @@ def changes_profiles_note(cs):
     return profiles_plan_note(_int(pp.get("n")), _int(pp.get("libs")), pp.get("at"), pp.get("plan"))
 
 
-def profiles_lead(libs, plan=None, read_at=None):
+def profiles_score_lines(diffs, plan_profiles):
+    """review 5 (A5): a library where Changes counts more quality profiles than this page lists (Changes also counts a
+    profile whose only change is a format score, and scores aren't settings): one line each, saying why. diffs:
+    profile_diffs; plan_profiles: {library: the plan's quality profiles changed} -> [text]"""
+    if not isinstance(plan_profiles, dict):
+        return []
+    here = collections.defaultdict(set)
+    for n, x in diffs:
+        if x[0] == "Quality profile":
+            here[n].add(x[1])
+    out = []
+    for n in sorted({n for n, _ in diffs}):
+        k = _int(plan_profiles.get(n))
+        if k > len(here[n]):
+            out.append(f"On Changes, {n} shows {plural(k, 'profile')}: that also counts profiles whose format "
+                       "scores change, and scores are listed there, not here.")
+    return out
+
+
+def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None):
     """Profiles: the plain answer: how many managed settings the next Apply changes, each in words (now → after),
-    and where the scored profiles are chosen. plan: {"at", "nothing"} of the last good plan (profiles_plan_note)"""
+    and where the scored profiles are chosen. plan: {"at", "nothing"} of the last good plan (profiles_plan_note).
+    plan_profiles: {library: quality profiles the plan changes} (profiles_score_lines)"""
     diffs = profile_diffs(libs)
     where = (" Which profiles get scored is chosen on <a href='/settings?tab=libraries'>Settings → Libraries</a>.")
     if not diffs:
@@ -373,7 +393,8 @@ def profiles_lead(libs, plan=None, read_at=None):
     return (f"<p class=pans><span class=ln><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
             "<span class=ln>Everything else already matches.</span> "
-            f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
+            + "".join(f"<span class=ln>{_e(x)}</span> " for x in profiles_score_lines(diffs, plan_profiles))
+            + f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
             + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
@@ -400,6 +421,16 @@ def scorecard_batch_list(rep):
     return [str(r.get("indexer")) for r in rep["indexers"] if isinstance(r, dict) and ids.get(str(r.get("indexer"))) == 1
             and str(r.get("indexer")) not in skip and num(r.get("suggest")) and num(r.get("priority")) and 1 <= r["suggest"] <= 50
             and r["suggest"] != r["priority"] and not r.get("set_now")][:arrtool.FIX_TARGETS_MAX]
+
+
+def scorecard_suggested_numbers(rep):
+    """the indexers Set the suggested priorities… would set, with each one's number: {name: suggested priority}
+    (scorecard_batch_list's names, the report's own suggestion). {} without a batch"""
+    names = set(scorecard_batch_list(rep))
+    if not names:
+        return {}
+    return {str(r.get("indexer")): r["suggest"] for r in rep["indexers"] if isinstance(r, dict)
+            and str(r.get("indexer")) in names}
 
 
 def scorecard_batch_names(rep):

@@ -1916,7 +1916,7 @@ def render_profiles(d, note="", err=""):
     if d.get("at"):
         out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
                    "reads them again.</p>")
-    out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at")))
+    out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at"), d.get("plan_profiles")))
     if not d.get("libraries"):
         out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
     libs = d.get("libraries") or []

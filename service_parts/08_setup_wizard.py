@@ -2827,7 +2827,8 @@ WIZARD_MAP_PATH = "/wizard?map=1"
 # a format's fate (arrtool.ladder_map) -> (the column's word, the sentence)
 WIZ_MAP_FATES = {
     "renamed": ("Renamed", "Becomes the ladder's {to}. The ladder's conditions and scores replace yours."),
-    "replaced": ("Replaced", "The ladder's format of this name. The plan rewrites it to the ladder's version."),
+    # review 5 (A4): Changes counts this change as "updated" (its summary's formats updated): the same word here
+    "replaced": ("Updated", "The ladder's format of this name. The plan updates it to the ladder's version."),
     "ladder": ("Kept", "Already the ladder's. No change."),
     "fixed": ("Kept", "Kept, with one fix: {why}."),
     "deleted": ("Deleted", "Deleted: {why}."),
@@ -2838,7 +2839,7 @@ WIZ_MAP_FATES = {
     "kept_scored": ("Kept", "Stays and still scores. Its points add to the ladder's."),
     "kept": ("Kept", "Stays as it is. It scores nothing."),
 }
-WIZ_MAP_ORDER = ("Renamed", "Replaced", "Deleted", "Held", "Kept")
+WIZ_MAP_ORDER = ("Renamed", "Updated", "Deleted", "Held", "Kept")
 
 
 def wizard_map_libraries(cfg):
@@ -2860,7 +2861,7 @@ def wiz_map_fate(f):
     if fate == "fixed" and not why:
         t = "Kept, with a fix to its conditions."
     if fate == "replaced" and why:
-        t = f"The ladder's format of this name. The plan changes it: {why}."
+        t = f"The ladder's format of this name. The plan updates it: {why}."
     if fate == "deleted" and not why:
         t = "Deleted."
     if fate == "ladder" and not wiz_map_no_change(f):
@@ -2915,7 +2916,7 @@ def wiz_map_rollout(ro, file_only):
 
 
 def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=False):
-    """/wizard?map=1: per library, the formats it already has and what the plan does with each (kept, replaced,
+    """/wizard?map=1: per library, the formats it already has and what the plan does with each (kept, updated,
     renamed, deleted, held), what the ladder adds (with the file-only formats of the 1.0.9 rollout's round 2), and
     which profiles get Upgrades Allowed turned on. Then where to change it: links to the existing controls only"""
     insts = (cfg or {}).get("instances") if isinstance((cfg or {}).get("instances"), dict) else {}
@@ -3451,6 +3452,11 @@ def about_time(x):
 
 
 def render_about(st, info):
+    """System → About. Review 5 (A7): this page loads no script on purpose. It holds the support bundle's form
+    (BUNDLE_POST), and the owner's decision 6 (1.1.0) keeps script off any page with it (NO_SCRIPT_RX). So its search
+    box keeps the server's words ("Find a title or release name", no "/" hint): without script the box finds titles
+    and release names only, and says just that. Not an early capture. (It has no About this page chip either, by an
+    earlier choice: test_status_labels, "About this page" on About)"""
     v = st.get("versions") or {}
     # the SHAs (for a bug report) go in the fold under the table, not after every value
     # on Unraid's local connection a /config path is also said as the host folder the template mounts there

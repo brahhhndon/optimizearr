@@ -102,16 +102,18 @@ class TasksBadge(unittest.TestCase):
         self.assertIn("p-warn jbadge'>Changes things<", S.job_badge_html("sweep", {"writes": True}))
         b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its writing switch is off"})
         # review 4 (B8): the pill is short; why is its hover text (and More's first line, and on a phone the pill)
-        self.assertIn("p-mut jbadge' title='Only reads now: its writing switch is off.' "
-                      "data-why='its writing switch is off'>Only reads<", b)
+        # review 5 (A2): a writer in report mode never wears "Only reads"
+        self.assertIn("p-off jbadge' title='Reports only for now: its writing switch is off.' "
+                      "data-why='its writing switch is off'>Reports only for now<", b)
         self.assertIn("p-mut jbadge'>Only reads<", S.job_badge_html("audit", {}))
 
     def test_tasks_page(self):
         _, h = get(DEMO.port, "/system/tasks")
         row = h[h.index("id='job-queue-clean'"):]
         row = row[:row.index("</tr>")]
-        self.assertIn(">Only reads</span>", row)
-        self.assertIn("<div class=mut>Only reads now: its writing switch is off.</div>", row)
+        self.assertIn(">Reports only for now</span>", row)
+        self.assertNotIn(">Only reads</span>", row)
+        self.assertIn("<div class=mut>Reports only for now: its writing switch is off.</div>", row)
         self.assertNotIn(">Changes things<", row)
         # a job's own "Changes things:" lead-in is gone where the badge says it
         self.assertNotRegex(h, r"jdesc'>Changes things:")
