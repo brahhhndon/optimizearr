@@ -52,7 +52,7 @@ class Matrix(unittest.TestCase):
         self.assertEqual(flagged.count("sonarr and sonarr-anime differ on this"), 2)
         self.assertEqual(phone.count("sonarr and sonarr-anime differ on this"), 2)    # the phone cards say the same
         self.assertNotIn("class='warn", flagged)
-        self.assertIn("0 cells differ from their kind's majority; 2 where libraries of a kind split evenly", html)
+        self.assertIn("0 cells differ from their kind's majority.<br>2 where libraries of a kind split evenly.", html)
         self.assertIn("<table class=matrix>", html)
 
     def test_majority_still_wins_over_a_split(self):
@@ -226,11 +226,11 @@ class Words(unittest.TestCase):
         self.assertEqual(S.summary_text("VERIFY PASSED"), "Config check passed")
         self.assertEqual(S.summary_text("OK LEAVING SOON: 4 in the collection"), "4 in the collection")
         self.assertEqual(S.summary_text("TRASH WATCH: matches"), "Matches")
-        self.assertEqual(S.summary_text("1 search(es); 1 file(s)"), "1 search; 1 file")
+        self.assertEqual(S.summary_text("1 search(es); 1 file(s)"), "1 search. 1 file")
         self.assertEqual(S.summary_text("x265 47%"), "x265 47%")
         self.assertEqual(S.summary_text("apply refuses"), "Apply refuses")
         self.assertEqual(S.summary_text("5 change(s) planned across 3 instance(s); 0 format delete(s)"),
-                         "5 changes planned across 3 libraries; 0 format deletes")
+                         "5 changes planned across 3 libraries. 0 format deletes")
         self.assertEqual(S.summary_text("VERIFY PASSED - sweep unlocked for this exact tool/data/config."),
                          "Config check passed: the upgrade search may run.")
         self.assertEqual(S.summary_text("VERIFY FAILED - the sweep is locked. Why: radarr: not reachable"),

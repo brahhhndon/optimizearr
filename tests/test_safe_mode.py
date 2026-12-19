@@ -3,7 +3,7 @@ mode: the page comes up with a red banner on every page, every scheduled job, we
 changes something is off, no arrtool write runs, and Settings → General → Roll back… still works. Once the file
 loads again the service restarts on it. Offline: a real page server on 127.0.0.1, fake runners.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -178,7 +178,9 @@ class SafeModePage(SafeBase, D.HttpBase):
             self.assertEqual(code, 500 if path == "/changes" else 200, path)
             self.assertIn("<section class=bad id=safe-mode role=alert>", page, path)
             self.assertIn("Safe mode: the settings file can't be read", page, path)
-            self.assertIn(self.cpath, page, path)
+            # the path wraps between its parts (wrap_path): read it as a person sees it
+            seen = re.sub(r"<span class=nwg>([^<]*)</span>", r"\1", page.replace("<wbr>", ""))
+            self.assertIn(self.cpath, seen, path)
             self.assertIn("sweep", page, path)                     # the error itself
             self.assertIn("/settings?tab=general#config-backups", page, path)
             self.assertIn("Roll back", page, path)

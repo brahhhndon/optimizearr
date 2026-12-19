@@ -103,17 +103,17 @@ class Keys(SCF.Base):
         self.svc.wizard_store({"step": 5, "draft": {"started": True}, "appkeys": ["QBIT_PASSWORD_WIZ"]})
         body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
         sec = body.split("<section id=unused-keys>")[1].split("</section>")[0]
-        self.assertIn("<code>LEFT_BEHIND_API_KEY</code>", sec)
-        self.assertIn("<code>QBIT_PASSWORD_WIZ</code>", sec)
+        self.assertIn("<code>LEFT_<wbr>BEHIND_<wbr>API_<wbr>KEY</code>", sec)
+        self.assertIn("<code>QBIT_<wbr>PASSWORD_<wbr>WIZ</code>", sec)
         self.assertIn("saved in the setup wizard, not saved into the config yet", sec)
         self.assertIn("name='env' value='LEFT_BEHIND_API_KEY'", sec)
-        self.assertNotIn("RADARR_API_KEY<", sec)                                 # a key the config names isn't here
+        self.assertNotIn("RADARR_API_KEY<", sec.replace("<wbr>", ""))   # a key the config names isn't here
         self.assertNotIn(SECRET, body)
         self.req("POST", "/settings/remove", self.html(self.ck), _testenv.with_ctok(
             self.req, "/settings/remove", self.html(self.ck), {"env": "LEFT_BEHIND_API_KEY", "confirmed": "1"}))
         self.assertNotIn("LEFT_BEHIND_API_KEY", self.svc._store()["keys"])
         body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()
-        self.assertNotIn("LEFT_BEHIND_API_KEY", body)
+        self.assertNotIn("LEFT_BEHIND_API_KEY", body.replace("<wbr>", ""))
 
     def test_no_list_when_every_saved_key_is_used(self):
         body = self.req("GET", "/settings?tab=keys", self.html(self.ck))[1].decode()

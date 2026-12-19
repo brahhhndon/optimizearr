@@ -113,7 +113,7 @@ class NotificationsTab(unittest.TestCase):
     def test_a17_tick_boxes_capitalized_and_field_wide(self):
         h = self.tab()
         self.assertIn("<input type=checkbox name=details> Include titles and details", h)
-        self.assertIn("><span class=fhelp>Two times like 22:00-07:00;", h)
+        self.assertIn("><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest", h)
         # C5 (1.0.8): the tab has two Save rows, so each says it saves its own card only
         self.assertIn("<div class=saverow><span class='mut cardonly'>Saves this card only</span><button>Add target…"
                       "</button></div></form>", h)

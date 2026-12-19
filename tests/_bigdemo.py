@@ -164,5 +164,7 @@ def get(port, path, data=None):
 def text(page):
     """a page's text as a person reads it: styles and tags taken out, entities read, spaces squeezed"""
     t = re.sub(r"<(style|script)\b.*?</\1>", " ", page or "", flags=re.S | re.I)
+    # a line-break chance and the span that keeps a -GROUP whole are no space to a reader
+    t = re.sub(r"<span class=nwg>([^<]*)</span>", r"\1", t.replace("<wbr>", ""))
     t = re.sub(r"<[^>]+>", " ", t)
     return re.sub(r"\s+", " ", _html.unescape(t)).strip()

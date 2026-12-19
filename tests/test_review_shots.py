@@ -1,9 +1,11 @@
 """tools/review_shots.py: the shot list and its manifest (no Chrome: the shooting itself is checked by hand)"""
 import json, os, sys, tempfile, unittest
 
-import _testenv  # noqa: F401  each test starts clean (tests/_testenv.py)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import review_shots as R  # noqa: E402
 import shot_diff  # noqa: E402

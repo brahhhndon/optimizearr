@@ -441,7 +441,7 @@ class Rows(unittest.TestCase):
                                 view={"static": True, "unused_keys": [{"env": "RADARR_4K_API_KEY"}]})
         self.assertNotIn("<th>Variable</th><th>Address", out)
         r = row_of(out, "SEERR_API_KEY")
-        self.assertIn("<details class=kmore><summary>More</summary><p>Variable: <code>SEERR_API_KEY</code>", r)
+        self.assertIn("<details class=kmore><summary>More</summary><p>Variable: <code>SEERR_<wbr>API_<wbr>KEY</code>", r)
         self.assertIn("Radarr <span class=mut>(going by its name)</span>", out)
         self.assertEqual(S.key_app_guess("QBIT_PASSWORD"), "qBittorrent")
         self.assertIsNone(S.key_app_guess("MY_THING"))

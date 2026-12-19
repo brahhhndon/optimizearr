@@ -341,7 +341,7 @@ class WhatIfLimit(D.HttpBase):
             self.assertEqual(code, 429)
             self.assertTrue(h.get("Content-Type", "").startswith("application/json"))
             self.assertEqual(json.loads(body)["busy"], True)
-            self.assertIn("try again", json.loads(body)["error"])
+            self.assertIn("Try again in a moment", json.loads(body)["error"])
             # another login session is its own
             self.assertEqual(self.req("GET", "/api/what-if?group=X&tier=t1", {"Cookie": "oa_session=other"})[0], 200)
             gate.set()

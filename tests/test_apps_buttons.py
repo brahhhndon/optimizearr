@@ -389,7 +389,7 @@ class Page(SC.Page):
         form = {"do": "indexer-delete", "target": "7", "back": "/apps#prowlarr"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("This can't be undone.", page)
-        self.assertIn("it can't be added back because Prowlarr no longer has its definition", page)
+        self.assertIn("It can't be added back because Prowlarr no longer has its definition.", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertIn("I understand the indexer is deleted from Prowlarr and can&#x27;t be added back", page)
         self.assertIn("class='danger'", page)
