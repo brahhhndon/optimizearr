@@ -121,6 +121,7 @@ searches one season or one episode in place.
 - Queue cleaning keeps its "not an upgrade" removals whenever the last Edits in Radarr or Sonarr check didn't end
   clean. Before, only a check that found edits held them. Now a check that crashed, timed out or couldn't start holds
   them too, and the queue page says why.
+  A check whose only findings were libraries it couldn't reach found no edit, so it doesn't hold them.
 - With the confirm dialog on, a press whose answer isn't a confirm page (the login has ended, Report only, safe mode,
   too many presses, a refusal) shows a short page in the box. It says what happened and "Nothing was done", with a
   link that opens in the whole tab. The login page is never shown in the box.

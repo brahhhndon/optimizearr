@@ -47,6 +47,9 @@ for `unpack_wait_hours` (24).
 - **"Not an upgrade" while your formats differ from the config.** While the last **Check for edits** (`drift`) found
   the live formats differ from your config, queue cleaning still lists "not an upgrade" downloads but removes none:
   their scores may be your hand edits, not ours.
+  A check that didn't finish (it crashed, ran out of time, was stopped or couldn't start) holds them too.
+  A check whose only findings were libraries it couldn't reach doesn't hold them: it found no edit.
+  Before the first check has run, the config check's own guard (verify passed on this config) still applies.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own

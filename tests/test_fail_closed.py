@@ -149,6 +149,95 @@ class ServicePassesDriftHold(C.ServiceBase):
         self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
 
 
+class DriftUnreachableOnlyDoesNotHold(C.ServiceBase):
+    """owner, 2026-12-19 ("Don't hold then"): a drift run whose every finding was a library it couldn't reach found no
+    edit, so queue cleaning's "not an upgrade" removals aren't held. Told from drift's whole output, never its summary
+    (three items, 200 characters). A crash, time limit, stop, can't-start or any found edit still holds; a record
+    without the flag (an older one) holds"""
+
+    UNREACH = ["== drift ==", "  note: configured but not reachable: radarr (connection refused)", "DRIFT:",
+               "  radarr: configured but not reachable"]
+
+    def queue_svc(self):
+        svc = self.service(jobs={"queue-clean": {"every_hours": 0.5, "apply": True}, "drift": {"every_hours": 6}})
+        svc.jobs["verify"] = {"rc": 0, "passed": "2026-12-04T03:30:00"}
+        svc.alert = lambda *a, **k: True
+        return svc
+
+    def run_drift(self, svc, rc, lines):
+        svc.runner.run = lambda name, args, log, should_abort=None: (rc, list(lines))
+        svc.run_job("drift")
+        return svc.jobs["drift"]
+
+    def queue_args(self, svc):
+        seen = []
+        svc.runner.run = lambda name, args, log, should_abort=None: (seen.append(args), (0, ["QUEUE CLEAN: 0"]))[1]
+        svc.run_job("queue-clean")
+        return seen[-1]
+
+    def test_the_helper(self):
+        f = S.drift_unreachable_only
+        self.assertTrue(f(1, self.UNREACH))
+        self.assertTrue(f(1, ["DRIFT:", "  radarr: configured but not reachable", "  sonarr 4k: configured but not reachable",
+                              "  (notify failed: timed out)"]))
+        self.assertTrue(f(1, ["DRIFT:", "  no library could be read: radarr: Radarr didn't answer"]))
+        self.assertFalse(f(1, ["DRIFT:", "  radarr: configured but not reachable", "  sonarr: 2 difference(s) from desired state"]))
+        # a fourth item past what the summary keeps is still read
+        self.assertFalse(f(1, ["DRIFT:"] + [f"  r{i}: configured but not reachable" for i in range(3)] +
+                          ["  sonarr: 1 difference(s) from desired state"]))
+        self.assertFalse(f(1, ["DRIFT:", "  sonarr: another tool is probably writing this library: x came back"]))
+        self.assertFalse(f(1, ["DRIFT:", "  radarr: configured but not reachable", "Traceback (most recent call last):"]))
+        self.assertFalse(f(1, ["DRIFT: radarr: configured but not reachable"]))     # not drift's own layout
+        self.assertFalse(f(1, ["DRIFT:"]))                                          # nothing listed
+        self.assertFalse(f(1, ["radarr: configured but not reachable"]))           # no heading
+        self.assertFalse(f(1, []))
+        for rc in (0, 2, 3, 99, 124, None):
+            self.assertFalse(f(rc, self.UNREACH), rc)
+
+    def test_an_unreachable_only_run_does_not_hold(self):
+        svc = self.queue_svc()
+        j = self.run_drift(svc, 1, self.UNREACH)
+        self.assertIs(j["unreachable_only"], True)
+        self.assertIsNone(svc.not_upgrade_hold())
+        args = self.queue_args(svc)
+        self.assertIn("--apply", args)
+        self.assertNotIn("--hold-not-upgrade", args)
+
+    def test_a_found_edit_still_holds(self):
+        svc = self.queue_svc()
+        j = self.run_drift(svc, 1, self.UNREACH + ["  sonarr: 3 difference(s) from desired state"])
+        self.assertIs(j["unreachable_only"], False)
+        self.assertIn("found formats edited", svc.not_upgrade_hold())
+        self.assertIn("--hold-not-upgrade", self.queue_args(svc))
+
+    def test_a_run_that_did_not_finish_still_holds(self):
+        for rc in (2, 3, 124, 99):          # stop, crash, time limit, couldn't start: same lines, still held
+            svc = self.queue_svc()
+            j = self.run_drift(svc, rc, self.UNREACH)
+            self.assertIs(j["unreachable_only"], False, rc)
+            why = svc.not_upgrade_hold()
+            self.assertIn(f"didn't finish (exit {svc.jobs['drift']['rc']})", why, rc)
+            self.assertIn("--hold-not-upgrade", self.queue_args(svc), rc)
+
+    def test_a_record_without_the_flag_holds(self):
+        svc = self.queue_svc()
+        svc.jobs["drift"] = {"rc": 1, "summary": "DRIFT: radarr: configured but not reachable"}
+        self.assertIn("found formats edited", svc.not_upgrade_hold())
+        svc.jobs["drift"] = {"rc": 1, "summary": "DRIFT: radarr: configured but not reachable", "unreachable_only": "1"}
+        self.assertIsNotNone(svc.not_upgrade_hold())          # True only, never a truthy stand-in
+        svc.jobs["drift"] = {"rc": 3, "unreachable_only": True}
+        self.assertIn("didn't finish (exit 3)", svc.not_upgrade_hold())
+
+    def test_first_run_no_drift_record_no_service_hold(self):
+        """owner, 2026-12-19: no drift run yet adds no service hold (arrtool's verified-config check still guards)"""
+        svc = self.queue_svc()
+        svc.jobs.pop("drift", None)
+        self.assertIsNone(svc.not_upgrade_hold())
+        args = self.queue_args(svc)
+        self.assertIn("--apply", args)
+        self.assertNotIn("--hold-not-upgrade", args)
+
+
 class DriftRcOneWithoutItsHeadline(C.ServiceBase):
     """code review 2 (H2): rc 1 is "found something" for drift and groups-report only with their own headline; a tool
     that can't start (an older launcher exited 1) is a failed job, said as one"""

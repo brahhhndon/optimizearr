@@ -2577,6 +2577,36 @@ def only_unreachable(summary):
     return bool(items) and all("not reachable" in x for x in items)
 
 
+DRIFT_UNREACHABLE_RX = re.compile(r"[^:\n]{1,200}: configured but not reachable\Z")
+DRIFT_NONE_READ_PREFIX = "no library could be read: "
+DRIFT_NOTIFY_FAILED_PREFIX = "(notify failed: "
+
+
+def drift_unreachable_only(rc, lines):
+    """True only when a drift run's whole output says every library it flagged was one it couldn't reach, and nothing
+    else: exit 1, a bare "DRIFT:" heading, and every line after it is "<library>: configured but not reachable" or
+    "no library could be read: …" (drift's own fixed words), or its ntfy "(notify failed: …)". Anything else after the
+    heading (an edit, a rollout, another tool writing, an invariant, a line drift didn't print), a missing heading or
+    any other exit is False: queue cleaning then keeps holding "not an upgrade" (owner, 2026-12-19). Read from the
+    whole output, not the summary: the summary keeps three items and 200 characters, so a fourth item could be an
+    edit."""
+    if rc != 1:
+        return False
+    lines = [str(x).rstrip("\r\n") for x in (lines or [])]
+    head = [i for i, ln in enumerate(lines) if ln.strip() == "DRIFT:"]
+    if not head:
+        return False
+    items = [ln.strip() for ln in lines[head[-1] + 1:] if ln.strip()]
+    found = False
+    for x in items:
+        if x.startswith(DRIFT_NOTIFY_FAILED_PREFIX):
+            continue
+        if not (DRIFT_UNREACHABLE_RX.match(x) or x.startswith(DRIFT_NONE_READ_PREFIX)):
+            return False
+        found = True
+    return found
+
+
 # ================================================================= running arrtool
 def launch_argv(args):
     """the argument list a child process really gets: `python3 arrtool.py ...` becomes `python3 arrtool_main.py ...`,
