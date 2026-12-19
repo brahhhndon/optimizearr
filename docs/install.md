@@ -85,7 +85,7 @@ on) waits on it. Pick one:
 - **Skip the mover check:** on **Settings → General → Safety checks**, pick **This server has none
   (the search won't wait for it)** on the mover row and save (a red confirm names what stops being checked). The search then runs
   while the mover does; the cache, parity and disk checks still hold it back.
-- **Mount it:** on the template's **Host /var/run (read-only)** entry (Unraid → Docker → Optimizearr → Edit → Show
+- **Mount it:** on the template's **Host /var/run (only reads)** entry (Unraid → Docker → Optimizearr → Edit → Show
   more settings) set the host path to `/var/run` and apply. If you add it after the first start, then pick **Check it,
   reading:** `/host/run/mover.pid` on the same Safety checks row (filled in before the first start, the first start sets it).
   `doctor` then prints which sockets it can see and whether the service's own user can open any of them.

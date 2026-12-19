@@ -394,7 +394,7 @@ Rather than hand your own token or password to a dashboard, make a **viewer toke
 Viewer login (**Make a token…**, after a confirm page; the page needs a password or `OPTIMIZEARR_TOKEN` first).
 It is shown once, when it is made; `secrets.json` keeps only its hash. Send it the same way (`Authorization: Bearer
 <viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
-and `/metrics`; every POST it sends gets 403. **Rotate…** makes a new one and the old one
+and `/metrics`; every POST it sends gets 403, except `/ui/width` and `/ui/theme`, which change only that browser's own cookie. **Rotate…** makes a new one and the old one
 stops at once (an amber confirm: the new one is there at once); **Remove…** ends it (the red confirm). Both stop
 every dashboard using the old token.
 

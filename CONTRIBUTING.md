@@ -42,7 +42,7 @@ service.py is still the one module (`import service`, `service.X`, `mock.patch("
 python3 -m unittest discover -s tests
 ```
 
-The suite is offline: fake arrs, no network. It takes about two minutes. Every test module imports
+The suite is offline: fake arrs, no network. It takes about 25 minutes (CI's container runs it in 25 to 30). Every test module imports
 `tests/_testenv.py`, which starts each test clean (known secrets, environment, page hooks) and stops the run with a
 traceback if one test hangs; build clients that must never send with its `offline_client()`, and start test servers
 with its `serve()`. Run one class or test while you work:
@@ -54,8 +54,10 @@ python3 -m unittest tests.test_display -v
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
-CI runs the suite on Python 3.9 and 3.12, checks the page script (below), lints and renders the Helm chart, and builds
-the image for amd64 and arm64.
+CI runs the suite on Python 3.9 and 3.12, and once more on 3.12 with `OPTIMIZEARR_STATE_DB=1` (the state database on,
+as an owner's container runs it). It also checks the page script (below), lints and renders the Helm chart, and builds
+the image for amd64 and arm64 on every run, then starts it with no network (every module imports, a page renders,
+both entry points answer `--help`). Main publishes the image only after all of that passes.
 
 ### Regression corpus
 
@@ -267,8 +269,8 @@ image, and none sends anything anywhere: the demo, Chrome and the files all stay
 
 ```bash
 # the review shots: every review page, plus named states (folds open, script off, empty, broken, applied),
-# into private/planning-1.1.0/review-shots/ with a shots.json manifest; ones already there are skipped
-python3 tools/review_shots.py                         # --out DIR elsewhere, --force to shoot again
+# into the folder --out names, with a shots.json manifest; ones already there are skipped
+python3 tools/review_shots.py --out state/review-shots   # state/ is gitignored; --force shoots again
 python3 tools/review_shots.py --only 'desk-status*'   # just these; --list prints the shot list
 
 # what changed between two rounds of shots: most changed first, changed boxes in CSS px, content that only moved
@@ -280,7 +282,9 @@ python3 tools/numbers_table.py                        # --demo big, --json FILE
 
 - **review_shots.py** names a shot by its page, width and state: `desk-mismatches--folds-open.png`,
   `phone-fix--script-off.png`, `desk-status--broken.png` (no state, no suffix). The list is `SHOTS` in the script;
-  keep it under about 80. One demo server and one Chrome at a time. `--empty` is a make.py demo with nothing to fix.
+  keep it under about 80. One demo server and one Chrome at a time. Always give `--out` in a clone: without it the
+  shots go to the maintainer's own `private/planning-1.1.0/review-shots/` (a gitignored folder only the maintainer
+  has). `--empty` is a demo of `docs/screenshots/make.py` with nothing to fix.
 - **shot_diff.py** decodes PNGs with the standard library. Per picture: same, changed (the share of pixels that
   differ past `--tol`, the boxes they sit in, and content that only moved up or down), size changed, added or
   removed. With `--list` (file names or globs, one a line), changes nobody expected come first and the exit code is

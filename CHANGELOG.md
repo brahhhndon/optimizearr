@@ -184,8 +184,8 @@ searches one season or one episode in place.
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
-- One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in the
-  arrs", and the Activity tab is "Written by jobs". The loop card's next step names Stop skipping.
+- One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in
+  Radarr or Sonarr", and the Activity tab is "Done by jobs". The loop card's next step names Stop skipping.
 - Profiles' Used, Left and over are in points. Storage says how many of its files are in Read only libraries, which
   Trends doesn't count.
 - Plain phrases on first use: cutoff unmet, strike, propers and repacks, writers, "takes only renames", a bold score
@@ -212,8 +212,8 @@ searches one season or one episode in place.
 - Phone: the running pill is a dot beside Find, and a page's head buttons stay on one row that scrolls. Settings'
   tabs scroll in one row too.
 - A path's Copy button sits on the path's line.
-- Queue: a row's state and buttons line up at the top, the release name wraps instead of being cut, and the ⓘ
-  button says Explain.
+- Queue: a row's state and buttons line up at the top, the release name wraps instead of being cut, the Fake row's
+  buttons stay on one line, and the ⓘ button says Explain.
 - Short label columns (Upgrade search's kinds, rank names, Profiles' Set by Optimizearr, episode titles) no longer
   wrap a word or two a line.
 - Every fold heading has one look: plain text with its arrow, never blue or underlined like a link. Folds have one
@@ -234,7 +234,7 @@ searches one season or one episode in place.
 - Settings: Static, Local and the appdata folder each get a short line; the safety checks are one fact a line;
   Folder paths is a short label; Rules says what the mover and mover.py are.
 - Smaller fixes: To fix's Queue link says See it on Queue; Wanted says "No missing titles in …" and heads its date
-  column "release or air date"; Activity log's All changes and Job writes, with empty kinds in one line; LQ said in
+  column "release or air date"; Activity log's All changes and Done by jobs, with empty kinds in one line; LQ said in
   full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
   "Read only" capitalized as a status word.
 - Organize: the line where upgrades stop after the next Apply is a dashed line with an "after Apply" pill, not text
@@ -246,11 +246,10 @@ searches one season or one episode in place.
   Profiles' library chips give their change pill room, and Trends' chart toggles are one scrolling row each.
 - Sortable column headings have one look everywhere (gray, the sorted one with its arrow), and Profiles' column heads
   no longer look like links. A phone's Sort row marks "Default" when no column is sorted.
-- Queue: the Fake row's buttons stay on one line. Changes' format
-  rows put their buttons at the top too.
-- "Keep this fixed" is the
-  size of the row's other actions. Activity shows a run's result in the Result column. Jump to's list is as wide as
-  its box. Settings → General's update check has its help right under the switch.
+- "Keep this fixed" is the size of the row's other actions, and Changes' format rows put their buttons at the top
+  like Queue's.
+- Activity shows a run's result in the Result column. Jump to's list is as wide as its box. Settings → General's
+  update check has its help right under the switch.
 - Trends' chart: its key names only lines it draws, and a library with no data for that chart is said under the key
   ("No data yet"), never drawn as 0. The middle grid
   line has its value, and each line has its own dash pattern, so lines don't rely on color alone.
@@ -340,7 +339,7 @@ searches one season or one episode in place.
 - Each count names what it counts. Changes' table says "2 profiles" and "1 delay profile". Profiles counts settings
   ("3 settings"), without the old rule about how Changes counts. Organize says how many staged changes are for its
   ladder.
-- Activity's tabs are "All entries" and "Written by jobs": each number counts lines, and a line notes when Last night
+- Activity's tabs are "All entries" and "Done by jobs": each number counts lines, and a line notes when Last night
   holds more kinds of line than All entries.
 - Setup: the next step wears a dot, not its number. The steps not needed here are said to be outside the count, and
   the Done fold has no ✓ while a step is open. On Steps the wizard's staged-changes note is one quiet line.

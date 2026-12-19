@@ -147,7 +147,7 @@ class DeployTests(unittest.TestCase):
     def test_publish_runs_one_at_a_time_after_every_check(self):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
-        self.assertIn("needs: [test, js, helm]", image)                 # 1.1.0: the page script's checks too
+        self.assertIn("needs: [test, js, helm, image-check]", image)                 # 1.1.0: the page script's checks too
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
@@ -168,7 +168,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
 
     def test_image_check_starts_the_built_image(self):
-        # a module the Dockerfile doesn't copy passes every test (they run from the tree): the PR check runs the image
+        # a module the Dockerfile doesn't copy passes every test (they run from the tree): every run starts the image
         wf = read(ROOT, ".github", "workflows", "image.yml")
         job = wf.split("\n  image-check:\n")[1].split("\n  helm:\n")[0]
         self.assertIn("load: true", job)
@@ -190,6 +190,15 @@ class DeployTests(unittest.TestCase):
         self.assertTrue(mods)
         imported = set(runs[0].split("import ", 1)[1].split(";", 1)[0].replace(" ", "").split(","))
         self.assertEqual(mods - imported, set(), "a module the image ships that the smoke step doesn't import")
+
+    def test_publish_always_waits_for_the_image_check(self):
+        # a skipped needed job skips the dependent one, and a run without the check would push :latest unstarted:
+        # image-check has no `if:`, so it runs on pull requests, pushes and manual runs, and the publish job needs it
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        check = wf.split("\n  image-check:\n")[1].split("\n  helm:\n")[0]
+        self.assertNotRegex(check, r"(?m)^    if:")
+        publish = wf.split("\n  image:\n")[1]
+        self.assertRegex(publish, r"(?m)^    needs: \[[^\]]*\bimage-check\b[^\]]*\]")
 
     def test_old_chart_names_can_be_kept(self):
         helpers = read(CHART, "templates", "_helpers.tpl")
