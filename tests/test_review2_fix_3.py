@@ -148,7 +148,7 @@ class FormatsMap(unittest.TestCase):
         h = S.render_wizard_map(PD, CFG, plan_rc=0)
         self.assertIn("<details class=wsame><summary>1 format kept, no change", h)
         self.assertLess(h.index("x265 Sev"), h.index("<details class=wsame>"))
-        self.assertIn("<tr><td>LQ</td><td>HD-1080p: -10,000</td></tr>", h)
+        self.assertIn("<tr><td>LQ</td><td><span class=wsl>HD-1080p: -10,000</span></td></tr>", h)
 
     def test_one_score_said_once(self):
         self.assertEqual(S.wiz_map_scores([["1080p", -10000, -10000], ["1080p · Keep", -10000, -10000],
