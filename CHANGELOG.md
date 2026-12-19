@@ -3,14 +3,14 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Version 1.1.0 (2026-12-18)
+## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every
 page still works fully with script off, and every write still goes through its gate on the server. Also a state
 database, faster pages, a stricter check on confirmed writes, new scoring (data version 2026.12.18), and the two big
 files split into parts. No new kind of write to an arr or a client, and nothing turns itself on. Two existing
-writes reach further, by the owner's approval: `relabel-hq` and `relabel-lo` (under Scoring), and Search now now also
-searches one season or one episode in place.
+writes reach further, by the owner's approval: `relabel-hq` and `relabel-lo` (under Scoring), and **Search now** can
+also search one season or one episode in place. Queue cleaning's "not an upgrade" hold is now per library.
 
 **The page script (works without it)**
 - The page now loads one small script of its own, served from the container (Preact 11.3.0 and htm 3.1.1, vendored
@@ -115,6 +115,8 @@ searches one season or one episode in place.
   a proxy. Live logs have their own limits: 2 per browser, 4 through one proxy, 8 in all.
 - With a settings file that isn't valid JSON, a second copy of the service now checks for the first one before
   anything else. It no longer removes the first one's sweep stop file or its unfinished saves.
+- A bearer token can no longer reach Apps' Recommendations Hide. It takes a same-origin press only, like the other
+  page writes.
 - Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
 - Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
 - A page answered "unchanged" always repeats the security header it was first sent with.
@@ -230,23 +232,22 @@ searches one season or one episode in place.
   library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
 - A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
   app yet says "Radarr or Sonarr", not "an app". A few help texts and the path_map message read right again.
-- Review 5, one fact a line: the facts pages joined with "; " are split into lines, lists and sentences on every
+- Pages that joined facts with "; " now show one fact a line, as lines, lists or sentences, on every
   page (To fix areas, Profiles, Changes, Upgrades, Settings tabs, Tasks, Apps, Queue, Setup and the rest). On the
   demos that is 334 joins to none on the normal demo and 883 to none on the big one. Machine text shown as it is
   (in code, and the plan's own text) keeps its own words. A fix row's detail, a search reason and a plan change of
-  several parts show one part a line, while the reports keep their own text. tests/test_no_semicolon_walls.py now
-  also reads every main page of both demos and fails on a new "; ".
+  several parts show one part a line, while the reports keep their own text.
 - Storage: when no row on the view has a Stage: Efficient button, the fold says "Why no row here has a Stage: Efficient
   button" (each library's reason and link stay inside), not "Why rows in radarr and sonarr-4k…".
-- Review 5, words: pages say Radarr/Sonarr or Radarr and Sonarr, never "the arr" or "the arrs" (job names and the
+- Pages say Radarr/Sonarr or Radarr and Sonarr, never "the arr" or "the arrs" (job names and the
   glossary term "Arr" stay). "Written" and "writes" become "changed" and "changes" in page text, so the Activity tab
   is "Done by jobs". "What to do:" is said once per To fix section. Sentences that joined facts with "; " are split
   on Indexers, Media servers, Upgrade search, About, Help and the Trends footnote. The Media servers, Upgrade search and Indexers
-  headlines are one fact a line. Test: tests/test_review5_fix_3.py.
+  headlines are one fact a line.
 - Setup gives the steps it doesn't count two names. "Optional" is a step any server may skip (phone alerts).
   "Not needed here" is a step this server doesn't need (private trackers with no torrent client, the safety checks
   on a static connection, the naming fix and x264 while no library is Managed). Each has its own pill, its own
-  line under the count and its own fold. "N of M steps done" counts neither. Test: tests/test_setup_two_names.py.
+  line under the count and its own fold. "N of M steps done" counts neither.
 - The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
 - Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
   Keep mine separate. The buttons, the prose and the formats map use the same words.
@@ -358,7 +359,7 @@ searches one season or one episode in place.
   the list.
 - Phone: Sort rows scroll on one row with "Default" in the keys' size. Short head rows and Trends' toggles wrap
   instead of cutting a word. Queue's Needs you folds why a Usenet download has no Import….
-- Words, round 3: Profiles' top block is two plain sentences. Setup's summary is three lines with no step number
+- Profiles' top block is two plain sentences. Setup's summary is three lines with no step number
   ("9 of 10 steps done", "Next: Private trackers?", "1 step isn't needed on this server"), and the alerts step says
   optional once.
 - One name each: **Keep it fixed** (the link on To fix and Apps matches the Settings switch), "Checked 3 min ago" on
@@ -384,7 +385,7 @@ searches one season or one episode in place.
 - Light theme: an amber pill's words ("after Apply", "needs setup") are darker, for contrast on their tint.
 - Screenshots: a light shot's Settings shows the theme its header says. fix.png, organize-drag.png and
   trends-chart.png are framed to show whole rows and card edges.
-- Words, round 4 (same rules: plain, one fact a line): the "; " joins on Queue's Needs you, To fix's What to do,
+- The "; " joins on Queue's Needs you, To fix's What to do,
   Organize's cutoff row, Storage's count line, the Plex/Jellyfin date fix notes and Settings' intros are lines or
   sentences. One name each: "Downloads that need you", "Edits in Radarr/Sonarr", "1 year" in Leaving Soon's rules,
   "Your formats and the ladder" on the wizard map. "the arr" says Radarr/Sonarr on Status, Queue, Wanted and
@@ -527,13 +528,16 @@ searches one season or one episode in place.
 - Smaller words: one profile's format score reads "2,150 in 1 of 4 profiles (1080p)", a one-file Mis-scored group
   is singular, the Trends tile says "below the quality cutoff", Radarr's release-profile note and the size
   suggestion have headings, and To fix's About box is one fact a line.
-- The owner's morning answers (2026-12-19): Setup's staged-changes line leads with an **Apply on Changes** button
-  (Changes' own Apply… and its confirm page do the rest), with Discard staged changes… smaller beside it. While the
-  upgrade search is held, the header says so: an amber dot and "held" on a phone, "Upgrade search: held" where the
-  sidebar foot isn't shown. To fix's sidebar badge reads "11 +4 more". "Queue cleaning stopped itself" (its safety
-  stop worked, nothing was removed) is amber, not red. About shows the state folder's free space and whether it can
-  be written, beside its path. A sidebar section's red number counts its red badges only (System's red 11, with
-  the amber Indexers 1 named in its words), and amber alone shows an amber number.
+- Setup's staged-changes line leads with an **Apply on Changes** button. Changes' own Apply… and its confirm page do
+  the rest. Discard staged changes… sits smaller beside it.
+- While the upgrade search is held, the header says so: an amber dot and "held" on a phone, "Upgrade search: held"
+  where the sidebar foot isn't shown.
+- To fix's sidebar badge reads "11 +4 more": the red count, then the amber count with "more".
+- "Queue cleaning stopped itself" (its safety stop worked and nothing was removed) is amber, not red. A lone safety
+  stop makes Status' verdict, To fix's pill and the phone's dot amber too.
+- About shows the State folder's free space and whether it can be written, beside its path.
+- A sidebar section's number counts its worst color only. Red counts red items only (System's red 11), and the
+  amber ones, such as Indexers 1, are named in the hover text after "Also:". Amber alone shows an amber number.
 
 </details>
 
@@ -557,7 +561,7 @@ searches one season or one episode in place.
   for 2 hours) beside the quality sizes, with a link that fills in the quality size form. The setup wizard proposes
   it too. You press Stage; it is never set for you, and never offered where your config sets one. It only breaks
   ties between releases that score the same.
-- **relabel-hq and relabel-lo reach further** (approved write-gate change): `relabel-hq` labels x264 files at or above
+- **relabel-hq and relabel-lo reach further**: `relabel-hq` labels x264 files at or above
   3.5 GB/h at any size, not only under the Large x264 size, so plain Tier 7 no longer replaces a big high-bitrate
   listed file (a 15.8 GiB CtrlHD goes from about 1965 to 2450; Tier 6 still does). `relabel-lo` also labels an x264
   file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced:
@@ -568,16 +572,14 @@ searches one season or one episode in place.
 - `relabel-lo` leaves an unknown-group Bluray file inside the Bluray lift (movies over 7 GiB, episodes 3-12 GiB)
   alone. Labeled, it would score 1125 under its own release's 1305, and the arr would grab that release again.
 - `relabel-lo` past its cap counts the files that wait without reading each one from the arr ("up to N more wait").
+- **Keep, Efficient and Lossless copies are scored with their profile**: the plan now scores a copy of a profile
+  named in `score_profiles` even before the copy carries a score of its own, as Profiles' Set by Optimizearr column
+  already said. An Efficient or Lossless copy also gets Upgrades Allowed on. A Keep copy keeps it off. A copy of a profile that isn't named (scored only because it already carries scores) is left as it
+  is, as are Read only libraries and profiles in `delete_profiles`. Settings → Libraries no longer asks you to tick
+  such a copy. Your next plan may list these copies' scores: read them, then Apply.
 - **After updating, plan and Apply once.** The new formats rely on the file marker, so the first plan holds them like
   round 2 of the 1.0.9 rollout, and verify fails until you Apply. verify, doctor and audit now say "new formats in
   this update rely on the file marker", not that round 1's Apply is missing.
-
-- **Keep, Efficient and Lossless copies are scored with their profile** (the owner's call, 2026-12-19): the plan now
-  scores a copy of a profile named in `score_profiles` even before the copy carries a score of its own, as Profiles'
-  Set by Optimizearr column already said. An Efficient or Lossless copy also gets Upgrades Allowed on; a Keep copy
-  keeps it off. A copy of a profile that isn't named (scored only because it already carries scores) is left as it
-  is, as are Read only libraries and profiles in `delete_profiles`. Settings → Libraries no longer asks you to tick
-  such a copy. Your next plan may list these copies' scores: read them, then Apply.
 
 **Under the hood**
 - service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
@@ -604,6 +606,7 @@ searches one season or one episode in place.
 - CI runs the tests a third time with the state database on, as an owner's container has it.
 - The pull request check starts the built image with no network or keys: every module imports and a page renders.
 - The image no longer carries `tools/` (contributor scripts nothing reads at run time).
+- Tests: `test_no_semicolon_walls.py` also reads every main page of both demos and fails on a new "; ".
 - Tests: every real confirm, login, password, setup code and secret page is checked to load no script at all.
 - Tests: the private-words scan reads the page script, the stylesheet, `ruff.toml`, icons and HTML too.
 - Tests: `ruff.toml` is pinned key by key, and the JS tests may not skip.

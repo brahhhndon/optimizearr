@@ -173,7 +173,9 @@ Save goes through a confirm page. The wizard never writes to an arr.
 
 ### 3. Read what it found
 
-How many files score wrong today and why, the plan and its **Estimate**. All of it only reads.
+How many files score wrong today and why, the plan and its **Estimate**.
+**Your formats and the ladder** (linked from the setup wizard's last page) shows what the plan will do with each format you already have.
+All of it only reads.
 
 ### 4. Turn things on one at a time
 
@@ -255,7 +257,7 @@ Made-up sample data; the posters are original artwork made for the demo.
 </table>
 
 <details>
-<summary><b>19 more screenshots</b></summary>
+<summary><b>21 more screenshots</b></summary>
 
 <table>
   <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/organize-drag.png" alt="Organize, a row mid-drag"><br><sub><b>Organize</b>: drag a rank, its new score shown live</sub></td></tr>
