@@ -237,6 +237,29 @@ class Rules(unittest.TestCase):
         self.assertEqual(L.allowed({"rule": "tall", "page": "/x", "sel": "td > div.prose"}, own), "prose")
         self.assertIsNone(L.allowed({"rule": "wall", "page": "/x", "sel": "td > div.name"}, own))
 
+    def test_the_anchored_wall_entries_still_match_their_cases(self):
+        # code review 2 (11): the five entries that gained \Z still allow the element they name, never a child of it
+        def ok(page, sel, rule="wall"):
+            return bool(L.allowed({"rule": rule, "page": page, "sel": sel}))
+        cases = (
+            ("/system/tasks", "tr#job-audit > td:nth-of-type(1) > div.v > div.jfoot:nth-of-type(2) > details.jmore > "
+             "div.mut", "details.jmore > div.mut > a"),
+            ("/system/tasks", "td > details.jmore > div.mut:nth-of-type(2)", "td > details.jmore > div.mut > code"),
+            ("/changes", "section#plan > details#estimate > p.mut:nth-of-type(2)", "details#estimate > p.mut > b"),
+            ("/changes", "details#estimate > details.planlib:nth-of-type(3) > p.mut",
+             "details#estimate > details.planlib > p.mut > span"),
+            ("/changes", "main > section#apply > details > p.mut:nth-of-type(2)", "section#apply > details > p > code"),
+            ("/system/about", "section > details#lost-password > ol.help > li:nth-of-type(2)",
+             "details#lost-password > ol.help > li > code"),
+            ("/tiers", "main > section#legacy > ul.help > li:nth-of-type(3)", "section#legacy > ul.help > li > b"),
+            ("/tiers", "section#legacy > div.lgpre > p.mut", "section#legacy > div.lgpre > p.mut > a"),
+        )
+        for page, good, child in cases:
+            with self.subTest(sel=good):
+                self.assertTrue(ok(page, good))
+                self.assertTrue(ok(page, good, "tall"))
+                self.assertFalse(ok(page, child), child)
+
     def test_the_crowding_thresholds_reach_the_script(self):
         self.assertIn("{%d,}" % L.MIDWORD_MIN_TOKEN, L.MEASURE_JS)
         for name in ("MIDWORD_MIN_TOKEN", "TALL_MAX_LINES", "TALL_MIN_VW"):
@@ -291,7 +314,8 @@ class Rules(unittest.TestCase):
         self.assertFalse(ok("details.mmcause > p", "/mismatches"))                  # built: counts, library words
         self.assertFalse(ok("details.mmcause > p.mut > a", "/mismatches"))
         for rule, page, sel, _ in L.ALLOWLIST:
-            if rule == "wall" and page == r".":
+            # code review 2 (11): every wall entry, not only the page-"." ones (tall inherits them all)
+            if rule == "wall":
                 self.assertTrue(sel.endswith(r"\Z"), sel)
             self.assertNotIn("mmcause|", sel)
             self.assertNotIn("|mmcause", sel)

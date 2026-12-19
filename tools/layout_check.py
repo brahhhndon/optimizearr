@@ -170,7 +170,7 @@ _C = r"(?:\.[\w-]+)*"
 # A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
 # from a list of libraries, titles, items or errors: that is broken into lines in service.py instead (1.0.10, 36)
 ALLOWLIST = [
-    ("wall", r"^/system/tasks", r"details\.jmore > div",
+    ("wall", r"^/system/tasks", r"details\.jmore > div" + _C + _N + r"\Z",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
     ("wall", r".", r"details\.hcmd" + _N + r" > p" + _C + _N + r"\Z",
      "the paragraph under a Command line fold that says what the command does: help prose, opened on purpose"),
@@ -184,9 +184,9 @@ ALLOWLIST = [
     # fixed p.mut lines are allowed, the cause's meaning and the scene-name repair or Renaming fixes these too
     ("wall", r"^/mismatches", r"details\.mmcause" + _N + r" > p\.mut" + _N + r"\Z",
      "a mismatch cause's fixed meaning and its fixed note on what fixes it"),
-    ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut",
+    ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut" + _N + r"\Z",
      "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
-    ("wall", r"^/changes", r"section#apply > details > p",
+    ("wall", r"^/changes", r"section#apply > details > p" + _C + _N + r"\Z",
      "the Command line fold's fixed words on where to run the apply command"),
     # --- field help under a setting, shown with it
     ("wall", r".", r"\.fhelp" + _N + r"\Z",
@@ -201,9 +201,9 @@ ALLOWLIST = [
      "queue cleaning's fixed note on downloads the arr can't link to a title"),
     ("wall", r"^/settings", r"span\.mut\.kwhere\Z",
      "where to find a key in its app: fixed steps, one short sentence in a narrow cell"),
-    ("wall", r"^/system/about", r"details#lost-password > ol\.help > li",
+    ("wall", r"^/system/about", r"details#lost-password > ol\.help > li" + _N + r"\Z",
      "the lost-password fold's fixed steps"),
-    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)",
+    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)" + _N + r"\Z",
      "Ranks' fixed explanation of legacy labels and the low-ranks preset"),
     # --- a job's description where jobs are set
     ("wall", r"^/(?:settings|media|plex)", r"tr(?:#job-[\w-]+)?" + _N + r" > td" + _N + r" > div\.v > div\.mut" + _N +
