@@ -436,6 +436,12 @@ class Builder:
                          self.d["regex"]["ext"] + r"[\])\s.]*$"] if risky else [])
         return "(?:" + "|".join(alts) + ")"
 
+    def utr_repost_regex(self, names):
+        """a UTR re-post naming one of `names` as its encoder, QxR's way: the name closes the quality brackets and the
+        [UTR] tag follows ("21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]")"""
+        alts = ["(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names]
+        return r"\b(?:" + "|".join(alts) + r")\)[ ._]?\[UTR\]"
+
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
         return "^(?:10bit-|8bit-)?(" + self.d["group_aliases"].get(g, re.escape(g)) + ")$"
@@ -460,6 +466,12 @@ class Builder:
             out.append(spec("Group", "ReleaseTitleSpecification",
                             self.names_regex(names, compact), required=True))
         for x in exclude:
+            if x == "UTR" and names:
+                # a UTR re-post that names its encoder the way QxR does, "(... Tigole) [UTR]", is that encoder's
+                # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback
+                out.append(spec("Not UTR", "ReleaseTitleSpecification",
+                                r"^(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b", negate=True, required=True))
+                continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
         if season_pack:
@@ -579,7 +591,8 @@ class Builder:
         also names another tier's encoder scores as that encoder's tier. Between any other two tiers the higher one
         wins. The trusted-HEVC tier is matched by release group, so it takes part through trusted_group_excluders():
         here it only excludes the names above it ("... Tigole)-NTb" is Tier 6). The fallback tier (UTR) keeps its own
-        rule: the tiers above exclude UTR, so a UTR re-upload is fallback."""
+        rule: the tiers above exclude UTR, so a UTR re-upload is fallback, unless it names its encoder QxR's way,
+        "(... Tigole) [UTR]" (utr_repost_regex): then it scores as that encoder's tier."""
         lad = [t for t in self.ladder() if t != "fallback"]
         names = {t: [] if t == "trusted265" else self.tier_names_of(t) for t in lad}
         out = {}
@@ -620,6 +633,16 @@ class Builder:
                 continue
             if fb and not fb <= {x.lower() for x in self.tier_def(t).get("exclude", ())}:
                 out += [n for n in self.tier_names_of(t) if n.lower() not in fb]
+        return list(dict.fromkeys(out))
+
+    def utr_encoder_names(self):
+        """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (every named tier that
+        excludes UTR): the fallback format yields to them"""
+        out = []
+        for t in self.ladder():
+            if t in ("fallback", "trusted265") or "UTR" not in self.tier_def(t).get("exclude", ()):
+                continue
+            out += self.tier_names_of(t)
         return list(dict.fromkeys(out))
 
     def x265br_names(self):
@@ -926,6 +949,9 @@ class Builder:
             if t == "fallback" and fb_ex:
                 specs.append(spec("Not a tier that keeps UTR re-uploads", "ReleaseTitleSpecification",
                                   self.names_regex(fb_ex), negate=True, required=True))
+            if t == "fallback" and self.utr_encoder_names():
+                specs.append(spec("Not an encoder's UTR re-post", "ReleaseTitleSpecification",
+                                  self.utr_repost_regex(self.utr_encoder_names()), negate=True, required=True))
             if t == "trusted265":
                 specs += self.group_tier_specs("trusted", self.trusted265_groups())
             add(td["cf"], specs, S[t], cfg.get("adopt", {}).get(t, []) + tier_adopt.get(t, []))
@@ -1012,10 +1038,11 @@ class Builder:
                                                 required=True)], S["suspicious_block"])
         guards = language_guards_on(cfg)
         if guards:
+            # a legacy label keeps its own score: a guard's -10000 on top would make the sweep search it first
             add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification", m.rx("foreign"),
-                                             required=True)], S["foreign_block"])
+                                             required=True)] + self.not_legacy(), S["foreign_block"])
         add("Audio description", [spec("Audio description", "ReleaseTitleSpecification", m.rx("audio_description"),
-                                       required=True)], S["audio_description"])
+                                       required=True)] + self.not_legacy(), S["audio_description"])
         eng = {"name": "English", "implementation": "LanguageSpecification", "negate": False, "required": True,
                "fields": [{"name": "value", "value": 1}, {"name": "exceptLanguage", "value": False}]}
         only_eng = {"name": "No other language", "implementation": "LanguageSpecification", "negate": True,
@@ -1187,7 +1214,9 @@ class Builder:
     def variant_scores(self, R, variant):
         """score overrides + thresholds + fields for one variant profile"""
         vd = self.d["variants"][variant]
-        sc = dict(vd.get("scores", {}))
+        # a variant's penalty (Efficient refuses AI upscales and extra-language dual audio in full) only where this
+        # library builds the format: with language guards off a copy left in the arr stays at 0
+        sc = {k: v for k, v in (vd.get("scores") or {}).items() if not (v < 0 and k not in R["cfs"])}
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:
                 sc[R["tier_cf"][t]] = 0

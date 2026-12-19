@@ -11,6 +11,28 @@ minor, and 2.0.0 is kept for a major update.
   turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
   Sonarr or list it under `Standard` in overlay.json.
 
+**Scoring fixes (data version 2026.12.19)**
+- A UTR re-post that names its encoder the way QxR does, "(1080p Bluray x265 … Tigole) [UTR]", scores as that
+  encoder's rank again, not as x265 fallback (650). Before, a Tigole encode grabbed at 3,760 later scored 650, so any
+  bigger x264 release replaced it. Any other UTR title ("… Tigole-UTR", a REUP) stays fallback.
+- Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
+  ("… AAC 5.1 Extras QxR") or right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]").
+  An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block. A bare "Bonus" no longer blocks;
+  Bonus Disc, Features, Material or Content does.
+- Foreign dub (RU/UA) needs a Cyrillic word (two letters together), not one stylized letter: "HOMЯ" in an episode
+  title no longer scores -10000. It and Audio description no longer match a legacy-labelled file, as the dual-audio
+  guards already didn't (a -10000 on top of a legacy label made the upgrade search pick it first).
+- Audio description reads "DVS" only after the year or the episode tag, so a title such as "DVS Skate More" isn't
+  refused.
+- Efficient refuses AI upscales and extra-language dual audio in full (-10000 on Efficient copies). Efficient stops at
+  2200, so their usual -2000 and -3000 left a release at +200 or -800, above the -1000 minimum, and the arr took one
+  when nothing better was on offer. Standard keeps -2000 and -3000. The next plan lists the two score changes on each
+  Efficient profile.
+- Smaller: HLG counts as HDR in the 1080p HDR block; "SBS" counts as 3D only as a 3D tag (H-SBS, Half SBS, Full SBS)
+  or on a Bluray release, not as a broadcaster's name; "Hybrid" and "Extended" earn the edition bonus only after the
+  year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
+  character, now "-ZigZag".
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

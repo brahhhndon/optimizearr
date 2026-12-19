@@ -1,20 +1,20 @@
 {
  "schema": 1,
- "version": "2026.12.18",
+ "version": "2026.12.19",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
   "x264": "[xh][ ._-]?264|\\bAVC\\b",
   "x265_encode_text": "\\bx[ ._-]?265\\b",
   "h265_text": "\\bh[ ._-]?265\\b|\\bHEVC\\b",
-  "hdr": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b",
+  "hdr": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b",
   "season_pack_title": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b",
-  "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?<!-)\\bhybrid(?:\\b|\\d)",
-  "foreign": "[Ѐ-ӿ]|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
+  "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*(?<!-)\\bhybrid(?:\\b|\\d)",
+  "foreign": "[Ѐ-ӿ]{2}|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
   "lang3": "ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE",
   "lang_tag": "\\b(?:GERMAN|FRENCH|TRUEFRENCH|VFF|VFQ|VF2|VFI|ITALIAN|SPANISH|LATINO|CASTELLANO|DUBLADO|PORTUGUESE|HINDI|TAMIL|TELUGU|RUSSIAN|UKRAINIAN|POLISH|CZECH|HUNGARIAN|TURKISH|DUTCH|FLEMISH|NORDIC|SWEDISH|DANISH|NORWEGIAN|FINNISH|JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE|HEBREW|ARABIC|THAI|DEUTSCH|ESPA[NÑ]OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS|ROMANIAN|VIETNAMESE|INDONESIAN|PERSIAN)(?=[ ._-]+(?:DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD)?|TrueHD|AAC|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|DUAL|MULTi)(?![A-Za-z]))",
   "dual_tag": "\\b\\d{3,4}p\\b.*?\\bDUAL\\b|\\bDUAL[ ._-]+(?:AUDIO|\\d{3,4}p|WEB|Blu-?Ray)\\b",
-  "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|\\bDVS\\b|\\bAD\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)",
+  "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|\\bAD\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)",
   "suspicious": "\\.(?:exe|lnk|scr|bat|cmd|msi|vbs|ps1|jar|apk|hta)$|\\b(?:password(?:ed)?[ ._-]?protected|codec[ ._-]?(?:pack[ ._-]?)?required|install[ ._-]?codec|wmv[ ._-]?codec)\\b",
   "ai_upscale": "\\b(?:Blu-?ray|BDRip|WEB(?:[ ._-]?(?:DL|Rip))?|DVD(?:Rip)?|HDTV)[ ._-]+AI\\b|\\bAI[ ._-]?(?:upscaled?|enhanced?|remaster(?:ed)?)\\b|\\bUpscaled\\b|\\bUpscale[ ._-]?(?:UHD|\\d{3,4}p)\\b|-RW(?:\\.[a-z0-9]{2,4})?$|\\b(?:UpRez|AIUS|GuyZo|BR-GuyZo|The[ ._-]?Upscaler)\\b|\\b(?:Upscale)?Re-?graded?\\b|\\b(?:\\d{3,4}p|UHD)[ ._-]+UPS(?:UHD)?\\b|\\b[12]\\d{3}[ ._-]+UPS(?:UHD)?[ ._-]+(?:\\d{3,4}p|UHD)\\b|(?<=\\b[12]\\d{3}\\b).*\\bUPSUHD\\b|\\bUpscaled?[ ._-]?UHD\\b|(?<=\\b[12]\\d{3}\\b).*\\bUpscaled?\\b",
   "polish_voiceover": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b|\\bPL[ ._-]AI\\b",
@@ -28,7 +28,7 @@
   "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
   "multi_episode": "\\bS\\d+E\\d+(?:-?E\\d+|-\\d+)",
   "tracker_suffix": "(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?",
-  "extras": "\\b[12]\\d{3}\\b.*\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b"
+  "extras": "^(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)"
  },
  "ai_dub_template": "(?:\\b(?:{codes}|ENG)[ ._-]+AI\\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\\b|\\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\\b|\\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\\b|\\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\\b)",
  "lang_code_tag_template": "(?:(?<!\\bENG[ ._-])\\b(?:{codes})\\b(?=[ ._-]+(?:(?:AI|DUB(?:BED)?|LEKTOR)[ ._-]+)?(?:\\d{{3,4}}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG))|\\b\\d{{3,4}}p\\b.*[ ._](?:{codes})-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{{2,4}})?$|\\b(?:DLMux|BDMux|WEBMux)\\b)",
@@ -1315,7 +1315,11 @@
  "three_d": [
   [
    "3D",
-   "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh]?sbs|half[ ._-]ou)(\\b|_)"
+   "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh][ ._-]?sbs|(?:half|full)[ ._-]?sbs|half[ ._-]ou)(\\b|_)"
+  ],
+  [
+   "SBS (Bluray)",
+   "^(?=.*\\b(?:Blu-?Ray|BDRip|BRRip|BD)\\b)(?=.*\\b[12]\\d{3}\\b.*(?:\\b|_)sbs(?:\\b|_))"
   ],
   [
    "BluRay3D",
@@ -1432,7 +1436,9 @@
    "scores": {
     "x265 Tier 8 compact (Edge2020, Vyndros)": 2200,
     "x265 Tier 8 compact (NeoNoir, HODL, EmHD)": 2200,
-    "x265 MeGusta": 2200
+    "x265 MeGusta": 2200,
+    "AI upscale": -10000,
+    "Dual audio (extra language)": -10000
    },
    "thresholds": {
     "cutoffFormatScore": 2200
@@ -1556,7 +1562,7 @@
  ],
  "_edition_traps_note": "blocked only where an instance sets features.edition_traps (kids, cartoon, Disney libraries). Each pattern must follow the year (movies) or the SxxEyy tag (TV), so a title word never matches. Noir counts only as 'Noir Edition': a group called Noir (-Noir.mkv) and NeoNoir never match.",
  "_repack_note": "REPACK/PROPER +100, a second repack (REPACK2, REAL.REPACK, REAL.PROPER) +102, a third (REPACK3, REAL.REAL) +104. Each version is its own format, so a later fix of the same release ranks above an earlier one when both are offered; the 2-point steps stay under minUpgradeFormatScore, so they never trigger an upgrade on their own, and the whole bonus stack stays under every tier gap (tests/test_regex.py). A listed x264 group's repack or proper release also scores 'x264 kept (listed group)' (x264_size_sweet), like that group's file on disk, so a repack still replaces its own file.",
- "_extras_note": "an extras or bonus disc after the year blocks the release (Radarr; TV episode titles like 'Bonus' are too common for a Sonarr version). TRaSH lists Extras in its default unwanted formats.",
+ "_extras_note": "an extras or bonus disc after the year blocks the release (Radarr; TV episode titles like 'Bonus' are too common for a Sonarr version). TRaSH lists Extras in its default unwanted formats. The movie with its extras passes: '+ Extras', 'with Extras', the word after the resolution ('... AAC 5.1 Extras QxR') or right before QxR's quality brackets ('Remastered Extras (1080p BluRay x265 ...) [QxR]'). A bare 'Bonus' does not block; Bonus Disc, Features, Material or Content does.",
  "generated_hdr_groups": [
   "BiTOR",
   "DepraveD",
@@ -3035,7 +3041,7 @@
        ["title", "Some-Stuffs", "\\b(Some-Stuffs)\\b", false, false],
        ["title", "SubsPlease", "\\b(SubsPlease)\\b", false, false],
        ["title", "URANIME", "\\b(URANIME)\\b", false, false],
-       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZab\b", false, false]
+       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZag\\b", false, false]
       ],
       "sonarr": [
        ["source", "WEBDL", "webdl", false, false],
@@ -3054,7 +3060,7 @@
        ["title", "Some-Stuffs", "\\b(Some-Stuffs)\\b", false, false],
        ["title", "SubsPlease", "\\b(SubsPlease)\\b", false, false],
        ["title", "URANIME", "\\b(URANIME)\\b", false, false],
-       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZab\b", false, false]
+       ["title", "ZigZag", "\\[ZigZag\\]|-ZigZag\\b", false, false]
       ]
      }
     },

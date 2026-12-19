@@ -306,6 +306,62 @@ class EfficientCompact(unittest.TestCase):
             self.assertEqual(eff["scores"].get(d["x265_tiers"][t]["cf"]), eff["thresholds"]["cutoffFormatScore"], t)
 
 
+class EfficientRefusesPenalties(unittest.TestCase):
+    """1.1.1: Efficient stops at 2200, so -2000 (AI upscale) and -3000 (extra-language dual audio) left a 2200 group's
+    release at +200 and -800, both above the -1000 floor: with nothing better on offer the arr took them. On Efficient
+    they are refused in full: the best tier with every bonus stays under the floor, while ordinary Efficient releases
+    (600 to 2200, Hulu's -200 included) still pass"""
+    @classmethod
+    def setUpClass(cls):
+        cls.model = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+
+    def efficient(self, app):
+        b = T.Builder(self.model, INST[app])
+        R = b.build()
+        sc, th, _ = b.variant_scores(R, "Efficient")
+        scores, thr = dict(R["scores"], **sc), dict(R["thresholds"], **th)
+        return R, scores, thr["minFormatScore"]
+
+    def total(self, R, scores, title, app, **ctx):
+        got = T.evaluate(list(R["cfs"].values()), title, app, **ctx)
+        return sum(scores.get(n, 0) for n in got), got
+
+    def test_the_best_release_with_a_penalty_stays_under_the_floor(self):
+        for app in ("radarr", "sonarr"):
+            R, scores, floor = self.efficient(app)
+            top = max(scores[c] for c in R["tier_cf"].values() if c in scores)
+            stack = T.bonus_stack(dict(R, scores=scores))
+            for n in ("AI upscale", "Dual audio (extra language)"):
+                self.assertIn(n, R["cfs"], n)
+                self.assertLess(top + stack + scores[n], floor, f"{app} {n}")
+
+    def test_real_titles(self):
+        R, scores, floor = self.efficient("radarr")
+        refused = [("Movie.1999.Regraded.1080p.BluRay.x265-edge2020", {}, "AI upscale"),
+                   ("Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 Upscale MeGusta)", {}, "AI upscale"),
+                   ("Movie.2024.FR.EN.1080p.BluRay.x265-edge2020", {"languages": ["French", "English"],
+                                                                     "original": "English"},
+                    "Dual audio (extra language)")]
+        for t, ctx, n in refused:
+            s, got = self.total(R, scores, t, "radarr", **ctx)
+            self.assertIn(n, got, t)
+            self.assertLess(s, floor, f"{t}: {s} {sorted(got)}")
+        for t in ("Movie.2019.1080p.BluRay.x265-edge2020", "Movie.2019.1080p.HULU.WEB-DL.DDP5.1.x265-edge2020",
+                  "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 UTR)"):
+            s, got = self.total(R, scores, t, "radarr")
+            self.assertGreaterEqual(s, floor, f"{t}: {s} {sorted(got)}")
+            self.assertGreater(s, 0, f"{t}: {s} {sorted(got)}")
+
+    def test_guards_off_leaves_a_left_over_copy_at_zero(self):
+        cfg = dict(self.model.inst(INST["radarr"]))
+        cfg["features"] = dict(cfg.get("features") or {}, language_guards=False)
+        b = T.Builder(self.model, INST["radarr"], cfg=cfg)
+        R = b.build()
+        sc = b.variant_scores(R, "Efficient")[0]
+        self.assertNotIn("Dual audio (extra language)", sc)
+        self.assertEqual(sc["AI upscale"], -10000)
+
+
 
 class LosslessZeroesEveryLowerTier(unittest.TestCase):
     """Lossless keeps the top x265 tiers and zeroes the rest; a tier left out of zero_tiers (MeGusta was) would keep

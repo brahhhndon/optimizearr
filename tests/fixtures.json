@@ -246,6 +246,7 @@
   {"t": "Movie 2013 Extras BluRay x264-GRP", "must": ["Extras (block)"]},
   {"t": "Movie.2019.HOMЯ.1080p.BluRay.x265-Prof", "must": ["x265 Prof"], "not": ["Foreign dub (RU/UA)"]},
   {"t": "Movie.2019.1080p.WEB-DL.Дубляж.x264-GRP", "must": ["Foreign dub (RU/UA)"]},
+  {"t": "Movie (2019) [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"]},
   {"t": "Movie 2019 MVO [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"], "not": ["Foreign dub (RU/UA)"]},
   {"t": "Movie 2019 Audio Description [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"], "not": ["Audio description"]},
   {"t": "DVS Skate More 2012 1080p BluRay x265", "not": ["Audio description"]},

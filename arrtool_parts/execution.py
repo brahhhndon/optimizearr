@@ -60,7 +60,7 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
                 if cf and pscore(p, cf) not in (0, None):
                     fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (must be 0)")
         if v == "Efficient":
-            for cf, want in model.d["variants"]["Efficient"]["scores"].items():
+            for cf, want in Builder(model, name).variant_scores(R, "Efficient")[0].items():
                 if cf in by and pscore(p, cf) != want:
                     fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (must be {want})")
             if p.get("cutoffFormatScore") != model.d["variants"]["Efficient"]["thresholds"]["cutoffFormatScore"]:

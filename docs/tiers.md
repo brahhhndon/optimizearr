@@ -13,7 +13,7 @@ This page lists every rank and every score, and why each sits where it does. The
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
 
-Data version 2026.12.18. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+Data version 2026.12.19. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
 ([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
 
 **Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
@@ -47,7 +47,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 | `megusta` | x265 MeGusta | 650 | MeGusta | any | - |
 | `fallback` | x265 fallback | 650 | UTR | any | - |
 
-`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient variant raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200).
+`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient variant raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200). It refuses AI upscales and extra-language dual audio in full (-10000): at 2200 their usual -2000 and -3000 left a release above the -1000 minimum, so the arr took one when nothing better was on offer. A UTR re-post that names its encoder QxR's way ("(1080p Bluray x265 ... Tigole) [UTR]") scores as that encoder's tier; any other UTR title ("... Tigole-UTR", a REUP) is `fallback`.
 
 ## x264 tiers
 
