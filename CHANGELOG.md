@@ -518,6 +518,8 @@ searches one season or one episode in place.
 - Test fixes: a reader in `numbers_table.py` that fails is reported instead of shown as "not shown", and the word
   checks list each exception with its reason. The rendered-page checks run on live pages only, and the layout
   check's browser tests run in CI (a new `layout` workflow).
+- The `layout` workflow starts Chrome without its sandbox, which GitHub's runner may refuse. That happens only there:
+  the layout check keeps the sandbox on everywhere else.
 
 ## Version 1.0.10 (2026-12-17)
 

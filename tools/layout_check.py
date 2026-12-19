@@ -374,16 +374,24 @@ def chrome_path():
                 or shutil.which("chromium-browser") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
+def ci_no_sandbox():
+    """True only on GitHub's runner in the layout-browser job (.github/workflows/layout.yml sets
+    OPTIMIZEARR_CHROME_NO_SANDBOX=1, GitHub sets GITHUB_ACTIONS=true): its Chrome may refuse to start in its sandbox
+    there (owner, 2026-12-19). Never on a machine of yours: both must be set"""
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("OPTIMIZEARR_CHROME_NO_SANDBOX") == "1"
+
+
 def chrome_argv(chrome, profile):
     """headless Chrome on a private profile: no macOS keychain prompt (a mock keychain, passwords in the profile),
-    no background networking, every host name but 127.0.0.1 resolving to nothing, DevTools on a free port"""
+    no background networking, every host name but 127.0.0.1 resolving to nothing, DevTools on a free port.
+    --no-sandbox in the CI job only (ci_no_sandbox)"""
     return [chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu",
             "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
             "--disable-component-update", "--disable-sync", "--disable-extensions", "--disable-default-apps",
             "--no-pings", "--disable-domain-reliability", "--disable-client-side-phishing-detection",
             "--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication",
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-port=0",
-            f"--user-data-dir={profile}", "about:blank"]
+            f"--user-data-dir={profile}"] + (["--no-sandbox"] if ci_no_sandbox() else []) + ["about:blank"]
 
 
 class Chrome:

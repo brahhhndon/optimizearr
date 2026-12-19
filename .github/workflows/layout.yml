@@ -20,6 +20,9 @@ jobs:
     env:
       # tests/test_layout_check.py fails, never skips, when this is set and no Chrome is found
       OPTIMIZEARR_NEED_CHROME: "1"
+      # the runner's Chrome may refuse to start in its sandbox: tools/layout_check.py turns the sandbox off only when this
+      # and GitHub's own GITHUB_ACTIONS=true are both set, so never on your machine
+      OPTIMIZEARR_CHROME_NO_SANDBOX: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
