@@ -510,11 +510,11 @@ def reslabel_check_words(n):
     return one_file_words(RESLABEL_UNDERSTOOD, n)
 
 
-# To fix → Encodes the arr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
+# To fix → Encodes Radarr/Sonarr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
 # owner-pressed only; the rows are named by their To fix ids, mapped back to (library, file, quality to set) from the
-# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`)
-# builds the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a
-# press; journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
+# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`) builds
+# the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a press;
+# journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
 REMUX_POST = "/fix/remux-label"
 REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
 REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
@@ -2049,10 +2049,10 @@ FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": 
                      "General": "/settings/general", "version": "/system/status"}
 
 
-# ---- 1.0.8: an arr settings change in plain words (To fix → Arr settings changed, Apps → Settings changed). Built
-# from the structured change arr-settings keeps (section, what, name, fields, and since 1.0.8 the record's protocol
-# and kind); the row's id still hashes arrtool._settings_change_words, the exact text, which stays in a fold under
-# the plain words (round 18: plain first, the exact kept), so a row hidden before keeps its id.
+# ---- 1.0.8: an arr settings change in plain words (To fix → Settings changed in Radarr/Sonarr, Apps → Settings
+# changed). Built from the structured change arr-settings keeps (section, what, name, fields, and since 1.0.8 the
+# record's protocol and kind); the row's id still hashes arrtool._settings_change_words, the exact text, which stays in
+# a fold under the plain words (round 18: plain first, the exact kept), so a row hidden before keeps its id.
 SETTINGS_FIELD_WORDS = {
     "enable": "Enabled", "enabled": "Enabled", "enableRss": "RSS", "enableAutomaticSearch": "Automatic Search",
     "enableInteractiveSearch": "Interactive Search", "enableAuto": "Automatic Add",
@@ -2906,6 +2906,37 @@ def backup_run_detail(path):
     if c is None or (not c[0] and not c[2]):
         return None
     return {"changes": c[0], "libraries": sorted(c[1]), "failed": c[2], "unknown": c[3]}
+
+
+def backup_cached(svc, cache_name, bs, field, build):
+    """x[field] = build(x) for each backup in bs, kept per folder while its apply.log and journal.jsonl are
+    unchanged (size and mtime). Request threads share the cache: its own lock (never the Service's lock, so a draw
+    never waits on the scheduler for this) guards each look-up, insert and eviction; the disk reads run outside it"""
+    lock = svc.__dict__.setdefault("_backup_cache_lock", threading.Lock())
+    cache = svc.__dict__.setdefault(cache_name, {})
+    seen = set()
+    for x in bs:
+        key = [x["name"]]
+        for f in ("apply.log", "journal.jsonl"):
+            try:
+                st_ = os.stat(os.path.join(x["path"], f))
+                key.append((st_.st_size, st_.st_mtime_ns))
+            except OSError:
+                key.append(None)
+        key = tuple(key)
+        seen.add(key)
+        with lock:
+            hit = key in cache
+            got = cache.get(key)
+        if not hit:
+            got = build(x)
+            with lock:
+                cache[key] = got
+        x[field] = got                                      # this call's own value, never a second look-up
+    with lock:
+        for k in [k for k in list(cache) if k not in seen]:   # a folder pruned or written since
+            cache.pop(k, None)
+    return bs
 
 
 def case_renames(old_names, new_names):

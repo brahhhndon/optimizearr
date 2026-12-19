@@ -340,15 +340,15 @@ find anything.
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and titles replaced with worse or going back and forth that the upgrade search is resting.
-- **Arr settings changed** (Suggestions): each change arr-settings found, in plain words: what changed in the arr's
-  own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters, who
-  likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
+- **Settings changed in Radarr/Sonarr** (Suggestions): each change arr-settings found, in plain words: what changed in
+  the arr's own labels (*Indexer Tracker (Prowlarr): switched off for all searching*, *RSS on → off*), why it matters,
+  who likely did it (Prowlarr for an indexer named "(Prowlarr)": it turns an indexer off after repeated failures) and
   how to set it back, with **Open in Radarr ↗** (or Sonarr, or Prowlarr) at the right page. The exact text the check
   wrote is in *The exact change* fold. A change Optimizearr made itself (an Apps fix button, Set the suggested
-  priorities…, a Keep it fixed switch, matched against its own journal) is under Filed as fine: *Made by Optimizearr
-  at …*. A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet download client, a root
-  folder, a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the
-  safety rules**, with why it matters for the Usenet, quarantine and login rules.
+  priorities…, a Keep it fixed switch, matched against its own journal) is under Filed as fine: *Made by Optimizearr at
+  …*. A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet download client, a root folder,
+  a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the safety rules**,
+  with why it matters for the Usenet, quarantine and login rules.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
   every file.
 - **The section pills** under the tabs name each section with its count (Problems' counts amber, an empty one
@@ -421,8 +421,8 @@ find anything.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
-  (New release groups, Arr settings changed, Differences from TRaSH and Dictionarry), the rest by size, and its
-  summary names the biggest lists. A note row (nothing to do yet) has no tick box; its Hide is under More.
+  (New release groups, Settings changed in Radarr/Sonarr, Differences from TRaSH and Dictionarry), the rest by size, and
+  its summary names the biggest lists. A note row (nothing to do yet) has no tick box; its Hide is under More.
 - **Files that look broken (import check)** and **Files that won't play (integrity scan)** carry
   **Replace file…**: it deletes the one file through the arr (into its Recycle Bin when it has one), then searches
   for the title again; undo is the Recycle Bin, and the search can't be taken back. With
@@ -477,9 +477,9 @@ find anything.
   the new copy may have no subtitles either. It is off until **Subtitle check → Turn the low score for these files
   on…** on Settings → Rules; a Read only or add-on library's row says why it has none. **Mis-scored files** rows
   name their titles (up to three, else the first two and *+N more*); a row with no Rename… (its names already carry
-  the group and codec) says what helps instead. **Encodes the arr holds as Remux** says in plain words that they are
-  safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back
-  and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
+  the group and codec) says what helps instead. **Encodes Radarr/Sonarr holds as Remux** says in plain words that they
+  are safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Replaced with worse,
+  or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
   Review one by one and the title page. Each row is laid out as the card on Upgrades (below): a one-line verdict, a
   *Was* / *Now* pair and one **Explain**, with Interactive Search filled. A title whose "worse" copy only beat a
   legacy import label says *Probably fine*, with no filled button. The title page's *Open on To fix →* lands on the

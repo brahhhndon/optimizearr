@@ -58,7 +58,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `rename-plan` / `rename-apply` | The naming fix: preview, set the format, pilot, batch | Writes naming, renames files | Mis-scored files → Naming fix |
 | `repair-names` | Scene names for files a rename can't fix | Writes scene names | Command line only |
 | `repair-imports` | Recent imports that lost their release group | Writes groups, renames | Tasks and logs: Repair imports |
-| `repair-quality` | Encodes the arr holds as Remux | Writes quality, renames | To fix → Fix the label… (asks first), or the command line |
+| `repair-quality` | Encodes Radarr/Sonarr holds as Remux | Writes quality, renames | To fix → Fix the label… (asks first), or the command line |
 | `fix-resolution-label` | Files labeled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
 | `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Encodes far smaller: Let the upgrade search replace… |
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
@@ -335,8 +335,9 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   `--undo JOURNAL` (a dry run first, then `--apply`) puts back only files still at the quality the run set. Read only
   libraries only report, and so do rename-only ones not listed in `quality_repair.rename_only_libraries`. The sweep
   checks recent imports after each batch and fixes them only with `sweep.repair_quality: true` (off by default).
-  To fix shows them as **Encodes the arr holds as Remux**, with **Fix the label…** (`--page --file=LIB:FILE:QUALITY`,
-  at most `--max` 200 files, `--apply` only with `--understood`; the last line is JSON for the page).
+  To fix shows them as **Encodes Radarr/Sonarr holds as Remux**, with **Fix the label…**
+  (`--page --file=LIB:FILE:QUALITY`, at most `--max` 200 files, `--apply` only with `--understood`; the last line is
+  JSON for the page).
 - `relabel-replace [--reason first-track|no-language|small] [--file LIB:FILE:LABEL:REASON ...] [--only NAME]
   [--apply --understood] [--undo JOURNAL]` finds files labeled `LEGACY264`, `LEGACY265`, `LEGACY264HQ` or
   `LEGACY264LO` that a new copy would fix: `first-track`, the first (or default) audio track is a language you don't

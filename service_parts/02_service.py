@@ -167,9 +167,12 @@ class Service:
         self.regex_runner = run_regex_child
         self.bundle_lock = threading.Lock()
         stop = self.stop_file
-        if os.path.exists(stop):       # left over from a run that ended before reading it: it would stop the next one
-            os.remove(stop)            # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
-        remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
+        # safe mode runs no sweep: it leaves both alone (main locks the folder first, and a
+        # second service must never take a running one's Stop or its in-flight .tmp files)
+        if not self.safe_mode:
+            if os.path.exists(stop):   # left over from a run that ended before reading it: it would stop the next one
+                os.remove(stop)        # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
+            remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
         self._recheck_init()
         if updated:
             self.settle_after_update(prev_ver)
@@ -7982,10 +7985,10 @@ class Service:
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
     def remuxlabel_rows(self):
-        """To fix → Encodes the arr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to set)],
-        "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
-        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where
-        it isn't. The request names a row, never a library, a file or a quality."""
+        """To fix → Encodes Radarr/Sonarr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to
+        set)], "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
+        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where it
+        isn't. The request names a row, never a library, a file or a quality."""
         out = {}
         cfg = self.cfg or {}
         insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
@@ -9432,47 +9435,14 @@ class Service:
         """bs (from backups()) with each backup's "summary" (backup_run_summary), for the Undo an apply list and
         /api/backups only. Kept per folder while its apply.log and journal.jsonl are unchanged (size and mtime), so
         a page that refreshes reads them once, not on every draw"""
-        cache = self.__dict__.setdefault("_backup_summary_cache", {})
-        seen = set()
-        for x in bs:
-            key = [x["name"]]
-            for f in ("apply.log", "journal.jsonl"):
-                try:
-                    st_ = os.stat(os.path.join(x["path"], f))
-                    key.append((st_.st_size, st_.st_mtime_ns))
-                except OSError:
-                    key.append(None)
-            key = tuple(key)
-            seen.add(key)
-            if key not in cache:
-                cache[key] = backup_run_summary(x["path"])
-            x["summary"] = cache[key]
-        for k in [k for k in cache if k not in seen]:                  # a folder pruned or written since
-            del cache[k]
-        return bs
+        return backup_cached(self, "_backup_summary_cache", bs, "summary", lambda x: backup_run_summary(x["path"]))
 
     def activity_backups(self, limit=60):
         """the newest backups for the Activity log, each with "detail" (backup_run_detail: the Apply or Restore it was
         taken before), kept per folder while its journal.jsonl and apply.log are unchanged. Read only"""
-        bs = self.backups()[:limit]
-        cache = self.__dict__.setdefault("_backup_detail_cache", {})
-        seen = set()
-        for x in bs:
-            key = [x["name"]]
-            for f in ("apply.log", "journal.jsonl"):
-                try:
-                    st_ = os.stat(os.path.join(x["path"], f))
-                    key.append((st_.st_size, st_.st_mtime_ns))
-                except OSError:
-                    key.append(None)
-            key = tuple(key)
-            seen.add(key)
-            if key not in cache:
-                cache[key] = backup_run_detail(x["path"]) if x["label"] in ("pre-apply", "pre-restore") else None
-            x["detail"] = cache[key]
-        for k in [k for k in cache if k not in seen]:
-            del cache[k]
-        return bs
+        return backup_cached(
+            self, "_backup_detail_cache", self.backups()[:limit], "detail",
+            lambda x: backup_run_detail(x["path"]) if x["label"] in ("pre-apply", "pre-restore") else None)
 
     def apply_backup_name(self):
         """the backup the last Apply took first: the name its run printed, else (an Apply from before that was kept)
@@ -9495,9 +9465,11 @@ class Service:
             if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
                 found = x["name"]
                 break
-        if self.apply_result is ap:
-            # kept with the result, so Changes and Status don't list the state folder on every draw
-            ap["backup"] = found
+        with self.lock:
+            if self.apply_result is ap:
+                # kept with the result, so Changes and Status don't list the state folder on every draw. A new dict,
+                # never a key added to the one save() may be walking on another thread
+                self.apply_result = dict(ap, backup=found)
         return found
 
     def backup_snapshot(self, name, instance):
@@ -11311,9 +11283,9 @@ class Service:
                 if n else "")
 
     def _settings_fix_items(self, add):
-        """arr-settings' changes of the last recent_days, read-only findings in plain words (1.0.8): a Suggestion
-        each (Arr settings changed); one that touches a safety rule (a Usenet client's Remove Completed/Failed, a
-        root folder, a remote path mapping, who can log in) a Problems row of its own (Arr settings that touch the
+        """arr-settings' changes of the last recent_days, read-only findings in plain words (1.0.8): a Suggestion each
+        (Settings changed in Radarr/Sonarr); one that touches a safety rule (a Usenet client's Remove Completed/Failed,
+        a root folder, a remote path mapping, who can log in) a Problems row of its own (Arr settings that touch the
         safety rules); one the tool made itself (an Apps fix, Keep it fixed) filed as fine. The row's id hashes the
         exact text, as before 1.0.8, in every area: a row hidden before stays hidden"""
         rep = self.report("arr-settings") or {}

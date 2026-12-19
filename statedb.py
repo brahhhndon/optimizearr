@@ -112,17 +112,22 @@ class Store:
         conn = sqlite3.connect(self.path, timeout=BUSY_MS / 1000, isolation_level=None)
         try:
             conn.execute(f"PRAGMA busy_timeout={BUSY_MS}")
-            try:
-                wal = _set_wal(conn)
-            except sqlite3.OperationalError as e:
-                if _locked(e):
-                    raise
-                wal = False
+            wal = False
+            # the store's first connection found this folder can't do WAL: a later thread's connect doesn't try
+            # again (each try needs a lock and can wait out the busy timeout behind another process)
+            if self.wal is not False:
+                try:
+                    wal = _set_wal(conn)
+                except sqlite3.OperationalError as e:
+                    if _locked(e):
+                        raise
+                    wal = False
             if not wal:
                 mode = conn.execute("PRAGMA journal_mode").fetchone()
-                if mode and str(mode[0]).lower() == "wal":
+                got = str(mode[0]).lower() if mode else ""
+                if got == "wal":
                     wal = True               # already WAL (another process set it): leave it so
-                else:
+                elif got != "delete":
                     conn.execute("PRAGMA journal_mode=DELETE")
             # FULL: a commit is on disk when it returns, so an "attempt" row is there before the write is sent
             conn.execute("PRAGMA synchronous=FULL")
@@ -146,11 +151,17 @@ class Store:
 
     def _open(self):
         c = self.conn()
+        try:
+            self._open_schema(c)
+        except BaseException:
+            self.close()                     # never leave a half-built store's connection to the garbage collector
+            raise
+
+    def _open_schema(self, c):
         # what status() says: this store's first connection only (a later thread's connect never changes it)
         self.wal = bool(getattr(self._local, "wal", False))
         ver = c.execute("PRAGMA user_version").fetchone()[0]
         if ver > SCHEMA_VERSION:
-            self.close()
             raise sqlite3.DatabaseError(f"{DB_NAME} was made by a newer version (schema {ver}); reading the files")
         if ver < SCHEMA_VERSION:
             c.execute("BEGIN IMMEDIATE")
@@ -162,7 +173,8 @@ class Store:
                     c.execute(f"PRAGMA user_version={i + 1}")
                 c.execute("COMMIT")
             except BaseException:
-                c.execute("ROLLBACK")
+                if c.in_transaction:         # a failed COMMIT may have ended it: keep the first error, not ROLLBACK's
+                    c.execute("ROLLBACK")
                 raise
         self.fts = _fts_trigram(c)
         if self.fts:
@@ -202,15 +214,11 @@ class Store:
         synced = row[0] if row else 0
         if size == synced:
             return size
-        if size < synced:          # the file was replaced by a shorter one: its old rows are not this file's
-            with self.tx() as c:
-                c.execute("DELETE FROM lines WHERE file=?", (rel,))
-                c.execute("DELETE FROM files WHERE file=?", (rel,))
-            synced = 0
+        start = 0 if size < synced else synced
         with open(path, "rb") as fh:
-            fh.seek(synced)
-            data = fh.read(size - synced)
-        rows, pos = [], synced
+            fh.seek(start)
+            data = fh.read(size - start)
+        rows, pos = [], start
         for raw in data.splitlines(True):
             if not raw.endswith(b"\n"):
                 break                  # a line still being written: copied next time
@@ -218,7 +226,16 @@ class Store:
             at, phase = _row_fields(text)
             rows.append((rel, pos, pos + len(raw), at, phase, text.rstrip("\r\n")))
             pos += len(raw)
+        # one write transaction, `synced` read again inside it: another thread's catch-up of the same file between
+        # the read above and here is seen, so a shrunk file's old rows are dropped once and never a fresh copy
         with self.tx() as c:
+            row = c.execute("SELECT synced FROM files WHERE file=?", (rel,)).fetchone()
+            now_synced = row[0] if row else 0
+            if size < now_synced:      # the file was replaced by a shorter one: its old rows are not this file's
+                c.execute("DELETE FROM lines WHERE file=?", (rel,))
+                c.execute("DELETE FROM files WHERE file=?", (rel,))
+                if start:              # read from the old copy's end: copied from the start next time, never a gap
+                    rows, pos = [], 0
             c.executemany("INSERT OR IGNORE INTO lines(file, off, end, at, phase, row) VALUES(?,?,?,?,?,?)", rows)
             c.execute("INSERT OR IGNORE INTO files(file, synced) VALUES(?, 0)", (rel,))
             c.execute("UPDATE files SET synced=? WHERE file=? AND synced<?", (pos, rel, pos))
@@ -306,17 +323,19 @@ class Store:
     _TITLE_COLS = "t.lib, t.item, t.title, t.year, t.app, t.files, t.size, t.codec, t.tvdb, t.tmdb"
 
     def titles(self, key):
-        """every title of the index when it was built from the snapshot with this key, else None"""
-        if self.titles_key() != key:
-            return None
-        return [_title_row(r) for r in self.conn().execute(f"SELECT {self._TITLE_COLS} FROM titles t ORDER BY t.id")]
+        """every title of the index when it was built from the snapshot with this key, else None. The key check and
+        the rows are one read transaction: a put_titles committed between them can't hand back another snapshot's
+        rows under this key"""
+        with _Read(self.conn()) as c:
+            row = c.execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
+            if (row[0] if row else None) != key:
+                return None
+            return [_title_row(r) for r in c.execute(f"SELECT {self._TITLE_COLS} FROM titles t ORDER BY t.id")]
 
     def search_titles(self, key, words):
         """titles whose flat text holds every word (folded, no punctuation) as a substring: the candidates Find then
         checks word by word (a superset of find_match's hits). FTS5 trigram for words of 3+ characters, instr()
         for the rest and when there is no FTS5. None when the index isn't this snapshot's."""
-        if self.titles_key() != key:
-            return None
         words = [str(w).casefold() for w in words if w]
         long_ = [w for w in words if len(w) >= 3]
         where = " AND ".join(["instr(t.flat, ?) > 0"] * len(words)) or "1"
@@ -328,7 +347,11 @@ class Store:
             args = [q] + args
         else:
             sql = f"SELECT {self._TITLE_COLS} FROM titles t WHERE {where} ORDER BY t.id"
-        return [_title_row(r) for r in self.conn().execute(sql, args)]
+        with _Read(self.conn()) as c:        # the key check and the search in one read, as titles()
+            row = c.execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
+            if (row[0] if row else None) != key:
+                return None
+            return [_title_row(r) for r in c.execute(sql, args)]
 
     # -- backups
     def backup_to(self, dest):
@@ -380,6 +403,22 @@ class _Tx:
         return False
 
 
+class _Read:
+    """BEGIN ... COMMIT around reads: one consistent view of the database (WAL: one snapshot; otherwise the shared
+    lock is held from the first read to the last)"""
+    def __init__(self, conn):
+        self.c = conn
+
+    def __enter__(self):
+        self.c.execute("BEGIN")
+        return self.c
+
+    def __exit__(self, et, ev, tb):
+        if self.c.in_transaction:
+            self.c.execute("COMMIT" if et is None else "ROLLBACK")
+        return False
+
+
 def _id_or_none(v):
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
@@ -411,34 +450,51 @@ def _row_fields(text):
 # ---------------------------------------------------------------- one store per state folder per process
 _stores = {}
 _failed = {}
-_lock = threading.Lock()
+_lock = threading.Lock()               # guards the three dicts only: never held through an open
+_opening = {}                          # one lock per state folder, held while that folder's store is first opened
+
+
+def _lookup(k):
+    """under _lock: (the open store, or None; whether a recent failure says don't try yet)"""
+    s = _stores.get(k)
+    if s is not None:
+        return s, False
+    f = _failed.get(k)
+    return None, bool(f and time.monotonic() - f[0] < RETRY_SECS)
 
 
 def get(state_dir):
     """the Store for this state folder, or None (turned off, or it can't be opened: then tried again after
-    RETRY_SECS; the caller reads and writes the files only, as 1.0.10)"""
+    RETRY_SECS; the caller reads and writes the files only, as 1.0.10). A first open can wait on another process
+    (the busy timeout, twice): it holds only its own folder's lock, so a store that is already open is handed out
+    meanwhile"""
     if not state_dir or not enabled() or not os.path.isdir(state_dir):
         return None
     k = os.path.realpath(state_dir)
     with _lock:
-        s = _stores.get(k)
-        if s is not None:
+        s, wait = _lookup(k)
+        if s is not None or wait:
             return s
-        f = _failed.get(k)
-        if f and time.monotonic() - f[0] < RETRY_SECS:
-            return None
+        opening = _opening.setdefault(k, threading.Lock())
+    with opening:
+        with _lock:                    # another thread may have opened it (or failed) while this one waited
+            s, wait = _lookup(k)
+            if s is not None or wait:
+                return s
         try:
             s = Store(state_dir)
         except (sqlite3.Error, OSError) as e:
-            _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300])
+            with _lock:
+                _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300])
             return None
-        _failed.pop(k, None)
-        _stores[k] = s
+        with _lock:
+            _failed.pop(k, None)
+            _stores[k] = s
         return s
 
 
 def reset():
-    """forget every open store (tests; a restore of the state folder)"""
+    """forget every open store (the tests)"""
     with _lock:
         for s in _stores.values():
             try:
@@ -539,6 +595,14 @@ def titles(state_dir, key):
 def search_titles(state_dir, key, words):
     s = get(state_dir)
     return _quiet(lambda: s.search_titles(key, words)) if s else None
+
+
+def drop_old_snapshots(state_dir):
+    """the service's start, before the page and the scheduler: empty the snapshots table an earlier 1.1.0 build filled,
+    with its one VACUUM (Store.drop_snapshots; a database without old rows returns at once) -> the rows dropped, or
+    None (no store, or an error: then migrate tries again)"""
+    s = get(state_dir)
+    return _quiet(s.drop_snapshots) if s else None
 
 
 def migrate(state_dir):
