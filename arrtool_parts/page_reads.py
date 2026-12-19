@@ -175,6 +175,8 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
                 rows.append(dict(base, lane="missing", reason=LANE_WHY["missing"]))
         elif mf.get("qualityCutoffNotMet") and not noup:
             rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"]))
+            f = dict(mf, **((ctx.get("mfile") or {}).get(it["id"]) or {}))
+            _cutoff_hold(rows, notes, [f], [f], it, ctx, app)
         return rows
     files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
     now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -208,7 +210,18 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
                              "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
                              "episodes": sorted(d[lane]), "path": None,
                              "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
+                if lane == "cutoff":
+                    _cutoff_hold(rows[-1:], notes, [f for f in files.values() if f.get("seasonNumber") == sn],
+                                 list(files.values()), it, ctx, app)
     return rows
+
+
+def _cutoff_hold(rows, notes, season_files, title_files, it, ctx, app):
+    """the sweep's cutoff guards (cutoff_guards) on why-not's cutoff rows: the until score aside"""
+    prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
+    for r in rows:
+        hold_rows([r], notes.append, (r, [], season_files, title_files, prof, ctx["profs"].get(
+            it.get("qualityProfileId"), ""), ctx, app, it["id"]))
 
 
 def _file_line(app, it, files, R):
@@ -297,6 +310,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
             + "; ".join(names[:15]) + ("; ..." if len(names) > 15 else ""))
     blocked, recent, queued = None, {}, {}
+    prov_cache = None
     out = []
     for n, cli, app, cfg, it in found:
         res = {"instance": n, "app": app, "id": it["id"], "title": it.get("title"), "year": it.get("year"),
@@ -313,11 +327,17 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         if cfg["mode"] not in ("tiered", "addon"):
             res["verdict"] = f"the sweep only searches tiered and add-on libraries; this one is in {cfg['mode']} mode"
             continue
-        ctx = sweep_context(model, n, cli, app, sw, score_ids=[])
+        if prov_cache is None:                       # the guards' grab history: as the last sweep read it
+            prov_cache = {k: provenance_index(v) for k, v in load_provenance(model).items() if isinstance(v, dict)}
+        if n not in prov_cache and any(sweep_guards_on(sw).values()):
+            prov_cache.update(read_provenance(model, {n: clients[n]}, sw, now_ts))   # never read yet: read now
+        ctx = sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache)
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
         if app == "radarr":
             files = cli.get(f"/moviefile?movieId={it['id']}") or []
+            if files and isinstance(files[0], dict):
+                ctx["mfile"][it["id"]] = files[0]
             if files and isinstance(files[0].get("customFormatScore"), int):
                 ctx["mscore"][it["id"]] = files[0]["customFormatScore"]
         else:

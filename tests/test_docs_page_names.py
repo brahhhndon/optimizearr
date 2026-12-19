@@ -105,7 +105,11 @@ class WriteGatesComplete(unittest.TestCase):
         # the upgrade search's fix lanes (sweep.lanes.<lane>, searches a day) are writers like sweep.repair_quality, with
         # their own checks: a number, not a switch, so the Schedule's danger confirm (sweep_lanes_turning_on) and Roll
         # back's (writers_turned_on) read them apart from WRITER_SWITCH_KEYS, and an import never proposes one
+        # the upgrade search's guards (1.1.1) are on unless set to false: turning one off is the owner's (rule 8 says
+        # never set one false), and no page field writes them
         own_checks = {"sweep.repair_quality", "sweep.skip_file_only", "service.fetch_metadata_gate",
+                      "sweep.respect_handpicked", "sweep.respect_score_drift", "sweep.respect_compact_collections",
+                      "sweep.respect_blocked",
                       "service.confirm_dialog", "sweep.lanes.language", "sweep.lanes.hdr", "sweep.lanes.badfile"}
         for n in sorted(named):
             if "." not in n or n.startswith("service.jobs.") or n in own_checks:

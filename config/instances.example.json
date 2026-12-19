@@ -177,6 +177,7 @@
   "cf_score_min_gain": 500,
   "skip_file_only": false,
   "_skip_file_only_why": "Off by default. true: the x264 and cf_score lanes skip a title the last audit found scored down by a format only a stored file can carry (often your own, such as an MP4 format): a new copy would carry the same penalty and the search would loop. It reads audit's list (file-only-penalty.json) as it is, says how old it is, and skips nothing when there is none. Lowering or removing that format's score ends the loop for good. The page's Settings -> Schedule -> Upgrade search tick sets it.",
+  "_guards_why": "1.1.1: the upgrade search holds (never searches) a target whose file is at its profile's until score, carries a block format (respect_blocked), came from a release you picked by hand or a manual import (respect_handpicked), scores more than one tier step lower than when it was grabbed (respect_score_drift), or is in a title that is mostly one compact group on a Standard profile (respect_compact_collections). Each is on unless set to false; sweep --preview lists what each holds.",
   "quiet_hours": "",
   "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",
   "skip_recent_grab_days": 3,

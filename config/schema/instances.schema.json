@@ -624,6 +624,18 @@
     "release_grace_days": {},
     "repair_imports": {},
     "repair_quality": {},
+    "respect_blocked": {
+     "type": "boolean"
+    },
+    "respect_compact_collections": {
+     "type": "boolean"
+    },
+    "respect_handpicked": {
+     "type": "boolean"
+    },
+    "respect_score_drift": {
+     "type": "boolean"
+    },
     "root_free_guard": {},
     "root_free_margin_gb": {},
     "sab_guard": {},

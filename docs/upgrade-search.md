@@ -104,6 +104,16 @@ couldn't replace its file). The plan turns it on for the profiles a Managed libr
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
 Keep copies stay off on purpose.
 
+**What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
+held, listed but never searched, when its file is already at the profile's until score, carries a block format
+(-10000), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
+step lower than when it was grabbed (the scores moved, not the file), or belongs to a title that is mostly one compact
+group on a Standard profile. `sweep --preview` lists what would go first and every held target with its guard and the
+counts (also in `state/sweep-preview.json`); `why-not` names the guard for one title. Each guard but the until score
+can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
+`respect_compact_collections`); that is yours alone to do. [commands.md](commands.md#the-upgrade-search-sweep) has the
+details.
+
 ## When it waits
 
 The search waits (and says why on **Upgrade search**) while any safety check holds:
