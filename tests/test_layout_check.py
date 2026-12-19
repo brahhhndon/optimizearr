@@ -525,6 +525,24 @@ class Crawl(unittest.TestCase):
 CHROME = L.chrome_path()
 
 
+class ChromeWhereCIPromisesIt(unittest.TestCase):
+    """code review 2 (3): the layout-browser CI job (.github/workflows/layout.yml) sets OPTIMIZEARR_NEED_CHROME=1. There
+    the Chrome classes below must run: a missing Chrome fails here instead of quietly skipping them"""
+
+    def test_chrome_is_there_when_the_job_needs_it(self):
+        if os.environ.get("OPTIMIZEARR_NEED_CHROME") == "1":
+            self.assertTrue(os.path.exists(CHROME), f"no Chrome at {CHROME!r}: set $CHROME")
+
+    def test_the_ci_job_runs_these_tests_with_chrome(self):
+        wf = _testenv.read(os.path.join(ROOT, ".github", "workflows", "layout.yml"))
+        self.assertIn("OPTIMIZEARR_NEED_CHROME: \"1\"", wf)
+        self.assertIn("python3 -m unittest tests.test_layout_check -v", wf)
+        self.assertIn("node --check", wf)               # MEASURE_JS parses, as its own step with its own message
+        self.assertIn("layout_check.MEASURE_JS", wf)
+        self.assertNotIn("container:", wf)              # the runner's own Chrome, not a container without one
+        self.assertEqual(wf.count("actions/checkout@"), wf.count("persist-credentials: false"))
+
+
 @unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
 class RealPage(unittest.TestCase):
     def test_setup_passes_at_both_widths(self):
@@ -580,6 +598,10 @@ class RealCrowding(unittest.TestCase):
                 "#n1{width:90px;word-break:break-all}#n2{width:90px;overflow-wrap:anywhere}"
                 "#p1{width:60px}</style><table><tr>"
                 f"<td id=n1>{name}</td><td id=n2>{name}</td>"
+                # code review 2 (3): the negatives, the same width: a name that wraps after its dashes, and one that
+                # breaks at its dots (<wbr>), is no midword finding
+                f"<td id=n3 style='width:90px'>{name.replace('.', '-')}</td>"
+                f"<td id=n4 style='width:90px'>{name.replace('.', '.<wbr>')}</td>"
                 "<td id=p1><span class=pill id=pw>waiting for Jellyfin or Emby</span></td>"
                 "<td><span class=pill id=pok>done</span> beside text <span class=pill>ok</span></td>"
                 f"<td style='width:120px'><div id=tl>{prose}</div></td><td style='width:400px'>short</td>"
@@ -593,9 +615,12 @@ class RealCrowding(unittest.TestCase):
             ch.close()
         mid = {x["sel"] for x in L.rule_midword(m)}
         self.assertIn("td#n1", mid)          # break-all splits anywhere: a break inside a word
+        self.assertNotIn("td#n3", mid)       # a break after "-" is between the name's parts
+        self.assertNotIn("td#n4", mid)       # and one at a <wbr> after a "."
         self.assertEqual([x["sel"] for x in L.rule_pill(m)], ["span#pw"])
-        # the prose at 120px and both names at 90px run past three lines; the short cell and the pills' cells don't
-        self.assertEqual(sorted(x["sel"] for x in L.rule_tall(m)), ["div#tl", "td#n1", "td#n2"])
+        # the prose at 120px and the names at 90px run past three lines; the short cell and the pills' cells don't.
+        # (n3 and n4 tall too: they did wrap, so their breaks were looked at and found clean)
+        self.assertEqual(sorted(x["sel"] for x in L.rule_tall(m)), ["div#tl", "td#n1", "td#n2", "td#n3", "td#n4"])
 
 
 @unittest.skipUnless(os.path.exists(CHROME), "no Chrome here")
