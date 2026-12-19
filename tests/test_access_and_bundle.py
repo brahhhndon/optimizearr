@@ -337,6 +337,19 @@ class Bundle(PageBase):
                 self.assertEqual(self.req("POST", path, hdr, {"env": "RADARR_API_KEY", "key": "x"})[0], 403,
                                  (path, hdr))
 
+    def test_bearer_token_alone_never_reaches_a_recommendation(self):
+        """Apps' recommendation Hide / Show again is the owner's browser's, not an API (docs/write-gates.md: a bearer
+        token is for Run now, Stop upgrade search, and To fix's and Setup's Hide only)"""
+        self.start(D.TOKEN)
+        bearer = {"Authorization": f"Bearer {D.TOKEN}"}
+        for hdr in (bearer, dict(bearer, Origin="http://evil.example"), {"X-Optimizearr-Token": D.TOKEN}):
+            self.assertEqual(self.req("POST", S.REC_POST, hdr, {"key": "cleanuparr", "hide": "1"})[0], 403, hdr)
+        self.assertNotIn("rec:cleanuparr", self.svc.ignored)
+        # the owner's own page still hides it: same origin plus the login
+        self.assertEqual(self.req("POST", S.REC_POST, dict(self.origin, **bearer), {"key": "cleanuparr", "hide": "1"})[0],
+                         303)
+        self.assertEqual(self.svc.ignored.get("rec:cleanuparr"), "forever")
+
     def test_bearer_token_alone_never_reaches_changes_posts(self):
         """every Changes POST (stage, unstage, Discard, Run plan) is same-origin only too"""
         self.start(D.TOKEN)

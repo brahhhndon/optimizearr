@@ -1992,13 +1992,23 @@ def setup_next_inline(st):
             f"{_e(SETUP_STEPS.get(left[0], (left[0],))[0])} →</a>")
 
 
+def broken_red_amber(broken):
+    """status_lists' broken rows as (red, amber): owner, 2026-12-19, a red number counts red items only. The amber
+    rows (AMBER_ALERTS, a library restored after Apply: a stop that worked, nothing is broken) are said with the
+    Problems on Status and counted with them, never in a red count"""
+    amber = [r for r in broken if str(r).startswith("<li class='warn")]
+    return [r for r in broken if not str(r).startswith("<li class='warn")], amber
+
+
 def problem_split(broken, counts):
     """(broken now, more problems): the one count Status' verdict, the sidebar's To fix badge and To fix's headline
     say (1.0.5). Each item counted once: the open alerts and arr health errors among To fix's Problems are rows of
-    Broken now, so "more problems" counts only the rest, the cards under it. broken, counts: status_lists'"""
+    Broken now, so "more problems" counts only the rest, the cards under it. Broken now counts its red rows only; its
+    amber ones (broken_red_amber) count with the more problems, amber. broken, counts: status_lists'"""
     n_prob = _int(counts.get("problems"))
     above = min(_int(counts.get("said_above")), n_prob) if broken else 0
-    return len(broken), max(0, n_prob - above)
+    red, amber = broken_red_amber(broken)
+    return len(red), max(0, n_prob - above) + len(amber)
 
 
 def status_split(st):
@@ -2023,22 +2033,26 @@ def needs_you_html(st, hide=False):
     hide: the Setup banner below is left out (R6), so the hero's Next step line carries its Hide button"""
     broken, probs, decide, counts, staged = status_lists(st)
     n_prob, n_dec = counts["problems"], counts["decide"]
+    # owner, 2026-12-19: Broken now holds and counts the red rows; an amber one (queue cleaning's safety stop) leads
+    # the Problems and counts there, so it never makes the verdict, the header or a badge red
+    red, amber = broken_red_amber(broken)
     n_more = problem_split(broken, counts)[1]
     waiting = _int(st.get("plan_waiting"))
     strip = st.get("strip") or {}
     gauge = ""                 # 1.0.8 (F4): the x265 share is a tile like the others now (status_tiles)
     jobs = st.get("jobs") or {}
     ran = library_checked(jobs)
-    parts = ([f"{len(broken)} broken now"] if broken else []) + (
-        [plural(n_more, "more problem") if broken else plural(n_prob, "problem")] if n_more else []) + ([f"{n_dec} to decide"] if n_dec else []) + (
+    parts = ([f"{len(red)} broken now"] if red else []) + (
+        [plural(n_more, "more problem") if red else plural(n_more, "problem")] if n_more else []) + ([f"{n_dec} to decide"] if n_dec else []) + (
         [f"{plural(staged, 'change')} staged"] if staged else [])
-    if broken:
+    if red:
         cls = "bad"
-        verdict = (f"<b><span class=nw><em>{len(broken)}</em> broken now</span></b>" +
+        verdict = (f"<b><span class=nw><em>{len(red)}</em> broken now</span></b>" +
                    (f" <span class=vsub>{_nw_join(parts[1:])}</span>" if parts[1:] else ""))
-    elif n_prob:
+    elif n_more:
+        # (with no Broken now row n_more is n_prob: problem_split leaves nothing out)
         cls = "warn"
-        verdict = (f"<b><span class=nw><em>{n_prob}</em> {'problem' if n_prob == 1 else 'problems'}</span></b>" +
+        verdict = (f"<b><span class=nw><em>{n_more}</em> {'problem' if n_more == 1 else 'problems'}</span></b>" +
                    (f" <span class=vsub>{_nw_join(parts[1:])}</span>" if parts[1:] else ""))
     elif n_dec:
         cls = "warn"
@@ -2084,13 +2098,13 @@ def needs_you_html(st, hide=False):
         verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
                                                            "Nothing is waiting for you.") + "</span>"
     items = []
-    if broken:
-        items.append(f"<li class='th bad'>Broken now <b>{len(broken)}</b></li>" + "".join(broken))
+    if red:
+        items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
     if n_more:
         one = counts.get("one_check")
         items.append(f"<li class='th prob'>Problems <b>{n_more}</b> <span class=mut>wrong now"
                      + (f".<br>{one[1]} of these come from one check: {_e(FIX_AREAS.get(one[0], one[0]))}" if one else "")
-                     + "</span></li>" + "".join(probs))
+                     + "</span></li>" + "".join(amber) + "".join(probs))
     if decide:
         items.append(f"<li class=th>To decide <b>{n_dec}</b> <span class=mut>when you have time</span></li>"
                      + "".join(decide))
@@ -2123,7 +2137,7 @@ def needs_you_html(st, hide=False):
         # G1 S14: with Broken now listed above (each with its own button), the button names what it adds: the more
         # problems
         more = ("<p class=hgo>" + (f"<a class='btn go' href='/fix?tab=problems'>Review "
-                                    f"{plural(n_fix, 'more problem') if broken else plural(n_fix, 'problem')} →</a>"
+                                    f"{plural(n_fix, 'more problem') if red else plural(n_fix, 'problem')} →</a>"
                                     if n_fix else "")
                  + (f" <a href='/fix?tab=suggestions'>See the {n_dec} to decide →</a>" if n_dec else "")
                  + "</p>") + more

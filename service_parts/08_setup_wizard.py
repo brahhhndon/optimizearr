@@ -3497,9 +3497,12 @@ def about_time(x):
 
 def state_dir_health(path):
     """About's read of the state folder (owner, 2026-12-19: "can't save its own state" links here): {"free": bytes free
-    on its file system or None, "writable": True / False, or None when it can't be told}. Read-only: it writes
-    nothing, and a failed read is "unknown", never an error"""
-    out = {"free": None, "writable": None}
+    on its file system or None, "writable": True / False, or None when it can't be told, "failed": why the service's
+    own last save failed, or None}. "failed" is the very check the "state not writable" alert makes
+    (STATE_WRITE_ERRORS: a save that failed, a full or read-only disk); "writable" is the folder's permissions only
+    (os.access: root passes it, and it can't see a full disk, so the page says "permissions allow saving", never
+    "can be written"). Read-only: it writes nothing, and a failed read is "unknown", never an error"""
+    out = {"free": None, "writable": None, "failed": None}
     p = str(path or "")
     if not p:
         return out
@@ -3511,19 +3514,28 @@ def state_dir_health(path):
         out["writable"] = bool(os.path.isdir(p) and os.access(p, os.W_OK | os.X_OK))
     except (OSError, ValueError, TypeError):
         pass
+    with STATE_WRITE_LOCK:
+        bad = sorted(STATE_WRITE_ERRORS.items())
+    if bad:
+        out["failed"] = str(bad[0][1])[:120]
     return out
 
 
 def state_health_html(h):
-    """About's free space and whether the state folder can be written, after its path (h: state_dir_health's)"""
+    """About's free space and the state folder's write check, after its path (h: state_dir_health's): a save that
+    failed first (the alert's own check), else what the permissions allow"""
     if not isinstance(h, dict):
         return ""
     free = h.get("free")
     free_w = (f"{size_text(free)} free" if isinstance(free, (int, float)) and not isinstance(free, bool)
               else "free space unknown")
     w = h.get("writable")
-    can = ("<span class=ok>can be written</span>" if w is True else
-           "<span class=warn>can't be written</span>" if w is False else "<span class=mut>writable: unknown</span>")
+    if h.get("failed"):
+        can = f"<span class=warn>saving failed: {_e(h['failed'])}</span>"
+    else:
+        can = ("<span class=ok>permissions allow saving</span>" if w is True else
+               "<span class=warn>permissions don't allow saving</span>" if w is False else
+               "<span class=mut>writable: unknown</span>")
     return f" <span class=sfh>· {_e(free_w)} · {can}</span>"
 
 
@@ -3541,7 +3553,7 @@ def render_about(st, info):
     rows = (("Optimizearr", f"{v.get('tool')}"),
             ("Release-group data", f"{v.get('data_version')}"),
             ("Config", f"{info.get('config')}{on_host(info.get('config'))}"),
-            # owner, 2026-12-19: its free space and whether it can be written, beside the path
+            # owner, 2026-12-19: its free space and its write check (state_dir_health), beside the path
             ("State folder", Html(_e(f"{info.get('state')}{on_host(info.get('state'))}"
                                      + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else ""))
                                   + state_health_html(info.get("state_health")))),

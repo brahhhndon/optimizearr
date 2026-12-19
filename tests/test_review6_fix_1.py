@@ -100,8 +100,9 @@ class PhoneFixCount(unittest.TestCase):
 
     def test_broken_demo(self):
         h = page("/", True)
-        self.assertIn("<a class='mfix bad' href='/fix' title='10 broken now, 11 more problems'><span aria-hidden=true>"
-                      "10</span>", h)
+        # owner, 2026-12-19: the demo's amber Broken now row counts with the more problems, never in the red count
+        self.assertIn("<a class='mfix bad' href='/fix' title='9 broken now, 12 more problems'><span aria-hidden=true>"
+                      "9</span>", h)
 
 
 class BrokenNowWhole(unittest.TestCase):

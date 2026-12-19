@@ -148,13 +148,19 @@ class Rows(unittest.TestCase):
         # the field names keep the order the Apps check listed them in (the save reads them by index)
         self.assertIn("name='spk~films~2' value='HD · Keep'", r)
         self.assertIn("name='spk~films~1' value='Any'", r)
-        # Keep is in use, unscored and unticked: warned; Lossless has scores: no warning
-        self.assertIn("HD · Keep is in use (per-title copies: Keep) but has no format scores yet", r)
+        # Keep is in use, unscored and unticked, but its base HD is ticked: the plan scores it with HD (1.1.0, the
+        # owner's 2026-12-19 answer), so no warning; Lossless has scores: no warning
+        self.assertNotIn("HD · Keep is in use", r)
         self.assertNotIn("HD · Lossless is in use", r)
-        # ticked: no warning
+        # the copy ticked too: no warning
         v = view()
         v["modes"]["films"]["score_profiles"] = ["HD", "HD · Keep"]
         self.assertNotIn("is in use", S.render_config_tab("libraries", v, True))
+        # the base carries scores but isn't ticked: its unscored copy is left out of the plan, and the row says so
+        v = view()
+        v["modes"]["films"]["score_profiles"] = ["Any"]
+        self.assertIn("HD · Keep is in use (per-title copies: Keep) but has no format scores yet",
+                      row(S.render_config_tab("libraries", v, True), "films"))
         # the Lossless copy is named on the row (it has no tick box here)
         self.assertIn("Lossless copy: on (set in the setup wizard", r)
 
