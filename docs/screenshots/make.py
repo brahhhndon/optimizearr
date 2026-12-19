@@ -491,6 +491,15 @@ def write_sweep_preview(sd):
         "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [], "rows": rows, "rows_cut": 0})
 
 
+def write_config_review(sd):
+    """the config review's live facts (1.1.1): To fix → Your config against this version, in the shape doctor and the
+    Config check write (arrtool review_live_facts); the page works the findings out from the demo's own config"""
+    wj(os.path.join(sd, T.CONFIG_REVIEW_FILE), {"at": at(0, 2), "version": T.VERSION, "findings": [], "live": {
+        "instances": {"radarr": {"app": "radarr", "profiles": [
+            {"name": "1080p", "titles": 180, "scored": True}, {"name": "HD-720p", "titles": 40, "scored": False}]}},
+        "found": {"prowlarr": ["Radarr's indexers (synced from Prowlarr)"]}}})
+
+
 def write_import_check(sd):
     wj(os.path.join(sd, "import-check.json"), {"at": at(0, 3), "days": 2, "instances": {
         "radarr": {"checked": 14, "no_mediainfo": 0, "rows": [
@@ -4181,6 +4190,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_audit_snapshot(sd, ALL_FILES)
     write_mismatches(sd)
     write_monitor_review(sd)
+    write_config_review(sd)
     write_sweep_preview(sd)
     write_import_check(sd)
     write_hdr(sd)

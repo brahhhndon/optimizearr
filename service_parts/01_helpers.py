@@ -1992,6 +1992,15 @@ def tree_size(path):
 # E29: the one name for titles replaced with worse or swapped back and forth (To fix, Status, Upgrades, Help). Queue's
 # Grab loops are another thing: a download grabbed again and again that never imports
 LOOPS_NAME = "Replaced with worse, or back and forth"
+# 1.1.1: To fix → Suggestions' config review (the owner's config, against what this version expects)
+CONFIG_REVIEW_NAME = "Your config against this version"
+
+
+def review_sentences(text):
+    """a config review finding's why, a sentence each (the row shows the first, then one a line): split after a full
+    stop that ends a sentence (". " before a capital), never inside "e.g. x" or a number"""
+    parts = re.split(r"(?<!e\.g\.)(?<=[.!?])\s+(?=[A-Z])", str(text or "").strip())
+    return [p for p in parts if p]
 # review 6 (F1, the words fixer's pattern): a name holds no brackets, so a heading's count "(2)" is the only one
 FIX_AREAS = collections.OrderedDict([
     ("problem", "Broken now"), ("queue", "Downloads that need you"), ("drift", "Edits in Radarr or Sonarr"),
@@ -2017,6 +2026,8 @@ FIX_AREAS = collections.OrderedDict([
     ("seasons", "New seasons that won't be grabbed"), ("settings", "Settings changed in Radarr/Sonarr"),
     ("safety", "Radarr/Sonarr settings that touch the safety rules"),
     ("setup", "Library setup: anime series type, 4K and 1080p pairs"),
+    # 1.1.1: the config review (arrtool config_review): the owner's config against this version
+    ("config", CONFIG_REVIEW_NAME),
 ])
 # the To fix tabs: Problems is what's wrong now (it alone counts on the sidebar badge), Suggestions are things worth a
 # look, Storage is disk-space ideas (untracked files, duplicates, watch history)
@@ -2026,7 +2037,8 @@ FIX_TABS = collections.OrderedDict([
                                "usenet", "decode", "safety"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
-                                     "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup"))),
+                                     "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
+                                     "config"))),
     ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
@@ -2042,7 +2054,8 @@ def tab_counts(counts):
 
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
 # (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held"}
+# (config: the config review only says what the owner's own config could change; never an alert)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality"), "queue-clean": ("queue",),
                "search-report": ("search",),

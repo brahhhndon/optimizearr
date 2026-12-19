@@ -77,6 +77,21 @@ minor, and 2.0.0 is kept for a major update.
 - Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
   with script on or off.
 
+**Your config, against this version (a review every install gets)**
+- `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
+  version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to
+  change it. To fix → Suggestions has the same list, **Your config against this version**, each row with a pill
+  (problem, worth a look, new option), the Settings field or config key to change, and Hide. It only reads, never
+  changes the config and never alerts.
+- What it finds: overlay.json choices for a variant the library doesn't list (the plan skips them), Keep, Efficient or
+  Lossless copies named or held in the arr whose variant isn't listed, a guard of the upgrade search set to false,
+  template blocks left from the example config (`_sab_example`), keys this version doesn't read, apps the arrs'
+  connections or the appdata folders name but the config doesn't connect (SABnzbd, Prowlarr, Bazarr, Plex, ...),
+  alerts that go nowhere but the page, a lane with no cap and no daily ceiling (with how many searches a day that
+  allows), profiles holding many titles that nothing scores, variants on a Read only library, and options that are
+  off until you set them. Names and keys only: never an address, a key or a password. `doctor` and the Config check
+  write `state/config-review.json`.
+
 **Titles turned off by mistake, and titles already done (To fix → Suggestions)**
 - **Unmonitored but upgradable:** unmonitored titles and seasons whose files score 500 or more under their profile's
   until score, on a profile that upgrades. Each row says the score, the release group and how it was grabbed, and

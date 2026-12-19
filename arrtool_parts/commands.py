@@ -488,11 +488,13 @@ def cmd_doctor(model, args):
             print(f"  live    {n:30} {r['app']:7} v{str(r.get('version') or '?'):12} ONLY READ (health: {errs} "
                   f"error(s); {len(r['findings'])} finding(s), see fleet)")
     # invariants of the desired state on top of each live instance
+    lives = {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n):
             continue
         try:
             live = read_live(cli, app)
+            lives[n] = live
             ops, R = plan_instance(model, n, app, live)
             cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
             f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
@@ -509,6 +511,16 @@ def cmd_doctor(model, args):
                 print(f"  drift   {n:30} live state breaks {len(live_f)} invariant(s) (run plan/apply): {live_f[0]}")
         except Abort as e:
             bad.append(f"{n}: {e}")
+    # 1.1.1: the config review (your config against this version): said, never a reason for doctor to fail
+    try:
+        found = config_review_save(model, clients, lives)
+    except Exception as e:                     # noqa: BLE001  the review only reads; doctor's own verdict stands
+        found = None
+        print(f"  review  not worked out: {redact(str(e))[:160]}")
+    if found is not None:
+        print("")
+        for ln in config_review_lines(found, full=bool(getattr(args, "config_review", False))):
+            print(ln)
     if bad:
         print("\nDOCTOR FAILED:")
         for b in bad:
@@ -1383,7 +1395,7 @@ def cmd_verify(model, args):
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
     fails, inconclusive, checks, untested, warns = [], [], 0, [], []
-    rollout_pending = []
+    rollout_pending, lives = [], {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1394,6 +1406,7 @@ def cmd_verify(model, args):
             fails.append(f"{n}: your rank move of {g} to {t} for this library can't be used: {why}. Take it out on "
                          "Ranks (or move the group elsewhere for this library), then plan and Apply")
         live = read_live(cli, app)
+        lives[n] = live
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         ops, _ = plan_instance(model, n, app, live)
@@ -1511,6 +1524,13 @@ def cmd_verify(model, args):
                      "no library is Managed yet, so there is nothing to check: make one Managed on Settings → "
                      "Libraries (plan and Apply), then check again" if not has_managed else
                      "no Managed library was read, so nothing was checked")
+    if not args.only:
+        # 1.1.1: the config review for the page's To fix (config-review.json); it only reads, says nothing here and
+        # never changes verify's verdict
+        try:
+            config_review_save(model, clients, lives)
+        except Exception:                      # noqa: BLE001
+            pass
     print(f"\n{checks} parser checks, {len(fails)} failures, {len(inconclusive)} inconclusive")
     for f in fails:
         print("  FAIL  " + f)

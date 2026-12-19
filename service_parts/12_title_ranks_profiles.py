@@ -2557,6 +2557,10 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                 doc_title=f"{lbl} {i + 1} of {len(rows)} · Review")
 
 
+# the config review's severity words -> their pill (kind_tag)
+CONFIG_REVIEW_PILLS = {"problem": "p-warn", "worth a look": "p-note", "new option": "p-rec"}
+
+
 def kind_tag(it):
     """a To fix row's kind: Storage ideas' finding ("stored twice", "not in any arr") as the blue state pill, never
     boxed like code (round 26, D13); another kind (a rule's name) as its tag"""
@@ -2564,6 +2568,9 @@ def kind_tag(it):
         return ""
     if it["kind"] in STORAGE_KINDS.values():
         return f"<span class='pill p-note'>{_e(it['kind'])}</span>"
+    if it.get("area") == "config" and it["kind"] in CONFIG_REVIEW_PILLS:
+        # 1.1.1: the config review's severity, as a pill (amber problem, blue worth a look, new option)
+        return f"<span class='pill {CONFIG_REVIEW_PILLS[it['kind']]}'>{_e(it['kind'])}</span>"
     return f"<span class=kind>{_e(it['kind'])}</span>"
 
 
