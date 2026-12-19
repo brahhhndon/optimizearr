@@ -224,7 +224,8 @@ green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --b
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
 text, controls a box cuts off, sticky bulk bars that a scrolling card holds, walls of text (one block in a table row
-or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), and
+or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), a
+table wider than the card that scrolls it sideways at desktop widths (its last columns past the card's edge), and
 5xx answers. Each page is looked at
 twice: as it loads, then with every fold open, every row ticked and the light theme on. Run it before
 every release, and after any page or CSS change; it must pass:

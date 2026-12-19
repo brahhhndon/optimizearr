@@ -1828,7 +1828,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     out.append(f"<section id={tab}><h2>{WANTED_ALL_TABS[tab]}, every library <span class=mut>"
                f"({shown_n}{', without ' + _e(', '.join(failed)) if failed else ''})"
                # review 6 (F2 14): "up to": a library's stored list can hold fewer than its total
-               f"</span></h2><p class=mut>{_help_h(what)}<br>Shows up to the first "
+               # r6 checks: what the list is and how much of it shows, each its own line (one block was 222 chars)
+               f"</span></h2><p class=mut>{_help_h(what)}</p><p class=mut>Shows up to the first "
                f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p>"
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(

@@ -1143,8 +1143,10 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         if not names:
             return f"<th class=num>{_e(v)}</th>"
         more = f" +{len(names) - 1}" if len(names) > 1 else ""
-        return (f"<th class=num title='{_e(', '.join(names))}'>{_e(v)} <br><span class='mut nw'>{_e(names[0])}"
-                f"{more}</span></th>")
+        # r6 checks: the profile's name may break after its " · " (never inside "1080p" or before the dot), so four
+        # copies' columns leave the groups their room at 1280 (whole names squeezed them to 115px)
+        return (f"<th class=num title='{_e(', '.join(names))}'>{_e(v)} <br><span class=mut>"
+                f"{_e(names[0]).replace(' · ', chr(0xa0) + '· ')}{more}</span></th>")
     names_of = {v: ladder_variant_names(v, profs) for v in vs}
 
     def score_key(v, names):
@@ -1434,16 +1436,18 @@ LEAVE = (("", "leave as it is"), ("on", "on"), ("off", "off"))
 
 def lang_form_words(lb):
     """the stage form's Language, for a Managed library whose language setting is on: what each scored profile has now
-    and what Apply sets; every other profile is left as it is"""
+    and what Apply sets, one profile a line; every other profile is left as it is. HTML, every value escaped"""
     rows = [p for p in (lb.get("live") or {}).get("quality") or [] if isinstance(p, dict)
             and profile_tool_sets(lb, p)["language"]]
     if not rows:
-        return ("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide). This library "
-                "has no scored profile with a language, so every profile is left as it is.")
-    now = ". ".join(f"{p.get('name')}: " + ("Any already" if str(p.get("language")) == "Any" else
-                                             f"{p.get('language')} now, Apply sets Any") for p in rows)
-    return (f"{now}. Set by Optimizearr in the scored profiles (the language formats decide). Other profiles are "
-            "left as they are.")
+        return _e("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide). This "
+                  "library has no scored profile with a language, so every profile is left as it is.")
+    # r6 checks: one profile a line (joined into one sentence they ran to five lines on a phone)
+    now = "".join(f"<span class=lnl>{_e(p.get('name'))}: " + ("Any already" if str(p.get("language")) == "Any" else
+                                                              f"{_e(p.get('language'))} now, Apply sets Any") + "</span>"
+                  for p in rows)
+    return Html(f"{now}<span class=lnl>Set by Optimizearr in the scored profiles (the language formats decide). Other "
+                "profiles are left as they are.</span>")
 
 
 SUGGEST_SIZE_QUALITY = "Bluray-1080p"
@@ -1533,7 +1537,7 @@ def profile_forms(lb, prefill=False):
                    "a quality or group name, e.g. Bluray-1080p")
                + _fl("Upgrades", _fsel("upgrade_allowed", (("", "leave as it is"), ("on", "upgrades on"),
                                                              ("off", "upgrades off"))))
-               + ((_fl("Language", f"<span class=mut>{_e(lang_form_words(lb))}</span>", row=True)
+               + ((_fl("Language", f"<span class='mut lnls'>{lang_form_words(lb)}</span>", row=True)
                    if lb.get("lang_any") else
                    _fl("Language", _fsel("language", (("", "leave as it is"), ("Any", "Any"),
                                                        ("Original", "Original"))))) if app == "radarr" else "") +

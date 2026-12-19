@@ -36,9 +36,8 @@ col.wm-f{width:24%}
 col.wm-s{width:22%}
 col.wm-c{width:16%}
 table.wmap:has(>colgroup.wmcols) td:first-child{overflow-wrap:anywhere}}
-/** B8: Storage: what Stage: Efficient does is said once above the table; on a phone the Quality value starts at the
-    same edge as the card's other values (the size and score cells' columns) */
-p.effdoes{margin:4px 0 8px}
+/** B8: Storage: on a phone the Quality value starts at the same edge as the card's other values (the size and score
+    cells' columns). What Stage: Efficient does is in About this list (r7) */
 @media (max-width:760px){table.hogs.cards td.q{display:grid;grid-template-columns:34% 1fr;column-gap:3%;white-space:normal}}
 /** B11: Wanted: the list switch and Sort share one row under the headline; the empty libraries' line is a footnote
     under the list */

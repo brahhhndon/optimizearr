@@ -20,7 +20,7 @@ Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download
 
 ## Below your quality
 
-What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still under the quality (and score) the profile wants. Radarr/Sonarr keeps looking for an upgrade to them.
+What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. Organize counts something else: files below a score cutoff.
 
 ## Blocklist
 

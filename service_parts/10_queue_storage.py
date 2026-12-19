@@ -472,7 +472,10 @@ def _storage_hogs(d, q):
            + "<details class=hfold><summary>About this list</summary>"
            + help_list(["GB/h is GB per hour of video: the size over the run time (MediaInfo's, else ffprobe's from "
                         "the File integrity scan, else the title's runtime). A high one is a big file for its length.",
-                        "Stage: Efficient asks the upgrade search for a smaller copy (Changes → plan → Apply).",
+                        # r7 review: what Efficient does is said here, in the note (it was a stray line of its own
+                        # above the table)
+                        "Stage: Efficient makes a title prefer smaller files: the upgrade search asks for a smaller "
+                        "copy (Changes → plan → Apply).",
                         "A row marked replaced had a newer file imported after this list was made. The next "
                         "storage report drops it."]) + "</details>",
            # A4: the Stage: Efficient fold sits with About this list, above the Download line (filled in below)
@@ -528,9 +531,6 @@ def _storage_hogs(d, q):
                    + "".join(f"<li>{_e(n)}</li>" for n in ns) + "</ul></details>")
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
-    if any("value='Efficient'" in a for a in acts_of.values()):
-        # the rows' buttons say only "Stage: Efficient": what it does is said once, here
-        out.append(f"<p class='mut effdoes'>{_e(VARIANT_DOES['Efficient'])}</p>")
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + "<table class=hogs data-oa=virt><tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
                # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)

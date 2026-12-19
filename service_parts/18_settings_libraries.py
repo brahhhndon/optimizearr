@@ -3620,7 +3620,8 @@ def render_matrix(rep, libs=None, cfg=None):
     if not insts:
         return ""
     conf = ((cfg or {}).get("instances") if isinstance(cfg, dict) else None) or {}
-    rows = {n: {"role": matrix_role(n, v["app"], conf.get(n)), "m": v["matrix"], "ui": v.get("ui") or "", "app": v["app"]}
+    rows = {n: {"role": matrix_role(n, v["app"], conf.get(n)), "m": v["matrix"],
+                "ui": v["ui"] if isinstance(v.get("ui"), str) else "", "app": v["app"]}
             for n, v in insts.items()}
     maj, ties = matrix_majority(rows), matrix_ties(rows)
     cols = [(k, lab) for k, lab in MATRIX_COLS if any(k in r["m"] for r in rows.values())]

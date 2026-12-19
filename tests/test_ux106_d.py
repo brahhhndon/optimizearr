@@ -61,9 +61,16 @@ class H6DiskNote(unittest.TestCase):
     def test_efficient_fold_names_its_libraries(self):
         h = page(DEMO, "/storage?view=hogs")
         # 1.0.6 H6, then review 5: the title is true for the view (no row here has the button), the libraries named inside
-        self.assertRegex(h, r"Why no row here has a Stage: Efficient button<|Why rows in <span class=nw>[\w-]+</span> and "
-                            r"<span class=nw>[\w-]+</span> have no Stage: Efficient button<")
-        self.assertRegex(h, r"<details class='hfold effmiss'><summary>[^<]*</summary><ul class=alist><li><b>[\w-]+</b>: ")
+        # review 6 (F1-9): the demo's radarr has an Efficient copy, so only sonarr-4k's rows lack the button: the one
+        # library's line names it (several libraries: their names, each one's reason folded under them)
+        self.assertIn("<p class=mut><b>Why sonarr-4k rows have no Stage: Efficient button</b>: sonarr-4k is a 4K "
+                      "library", h)
+        self.assertNotIn("Why no row here has a Stage: Efficient button", h)
+        libs = {"radarr-4k": {"app": "radarr", "mode": "tiered"}, "sonarr-4k": {"app": "sonarr", "mode": "tiered"}}
+        f = S.efficient_missing_html(["radarr-4k", "sonarr-4k"], libs, {})
+        self.assertRegex(f, r"Why rows in <span class=nw>[\w-]+</span> and <span class=nw>[\w-]+</span> have no "
+                            r"Stage: Efficient button<")
+        self.assertRegex(f, r"<details class='hfold effmiss'><summary>.*?</summary><ul class=alist><li><b>[\w-]+</b>: ")
         self.assertIn("are counted once.", h)
 
 
@@ -238,7 +245,7 @@ class R2ApplyStrip(unittest.TestCase):
         at = re.search(r"class=applystrip>.*?name=plan value='([^']+)'", page(BIG, "/changes"), re.S).group(1)
         st, h = get(BIG.port, "/changes/apply", {"plan": at})
         self.assertEqual(st, 200)
-        self.assertIn("Apply 16 changes to 8 libraries?", h)          # with the profile settings (review 4, A1)
+        self.assertIn("Apply 17 changes to 8 libraries?", h)          # with the profile settings (review 4, A1); review 6: sonarr's Keep copy
 
     def test_strip_reads_first_when_warned(self):
         o = S.render_apply_form

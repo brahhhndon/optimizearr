@@ -322,7 +322,7 @@ class RiskLine(unittest.TestCase):
         self.assertIn("radarr: Recycle Bin set: deleted files go there first", t)
         self.assertIn("sonarr: no Recycle Bin: deleted files are gone for good", t)
         t = text(S.ls_delete_confirm_text("on", cfg, None))
-        self.assertIn("radarr: not known: press Check again on Apps", t)
+        self.assertIn("radarr: not known: press Check apps again on Apps", t)
         self.assertIn("href='/apps'", S.ls_delete_confirm_text("on", cfg, None))
 
     def test_viewer_token_risk_and_rotate_is_red(self):
