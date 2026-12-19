@@ -1142,7 +1142,8 @@ button at all.
   **Prowlarr sync**: for each arr, the indexers Prowlarr should sync that it lacks, the ones Prowlarr no longer syncs,
   its own non-Prowlarr indexers, and priorities that differ, as of the last Apps check. Under the **Grab results by
   indexer** table, **Set the suggested priorities (N)…** sets every suggested number in Prowlarr at once (it asks
-  first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the batch; an
+  first; an indexer that is off in Prowlarr or has lost its definition is left out of the count and the batch, and a
+  line under the button names each one left out and why; an
   indexer Prowlarr no longer has is skipped and named; each one has its Undo on Apps → Changed from this page); a row
   has **Set priority to 50 (lowest)…** only when there is no such button, and a flagged row in Prowlarr indexer
   health whose indexer that button also sets names its suggested number instead of offering 50. **Sync now…** above

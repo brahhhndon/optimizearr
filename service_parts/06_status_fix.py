@@ -2455,7 +2455,7 @@ def rename_warn_html(files, naming_todo=None):
         if isinstance(x, dict):
             ls = rename_losses(x.get("old"), x.get("new"))
             if ls:
-                lost.append(f"<li><code>{_e(os.path.basename(str(x.get('new') or '')))}</code> loses "
+                lost.append(f"<li><code>{wrap_name(os.path.basename(str(x.get('new') or '')))}</code> loses "
                             f"{_e(' and '.join(ls))}</li>")
     if lost:
         out.append(f"<div class=warn><p>{plural(len(lost), 'new name')} {'loses' if len(lost) == 1 else 'lose'} what "
@@ -2648,7 +2648,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         # building block 8 / N15: a file with the low score set on purpose keeps its name, said with the reason
         kept = (f"<p class=mut>{plural(len(held), 'file')} {'keeps its name' if len(held) == 1 else 'keep their names'}"
                 f": {_e(arrtool.RENAME_HELD_WHY)}.</p><ul class=mut>"
-                + "".join(f"<li>{_e(os.path.basename(str(x.get('old') or '')))}</li>" for x in held[:20])
+                + "".join(f"<li>{wrap_name(os.path.basename(str(x.get('old') or '')))}</li>" for x in held[:20])
                 + "</ul>") if held else ""
         if not files:
             return (f"<h2>Nothing to rename for {what}</h2><p>In <b>{lib}</b>, "
@@ -2708,7 +2708,7 @@ def client_confirm_text(f, p):
                  "file)</small>; each is checked again right before. A folder left empty "
                  "is removed too.</div>")
         tab = "<table><tr><th>file</th><th>quarantined</th><th>size</th><th>result</th></tr>" + "".join(
-            f"<tr><td>{_e(short_path(r.get('path')))}</td><td>{_e(r.get('day'))} ({_int(r.get('age_days'))} days)</td>"
+            f"<tr><td>{wrap_path(short_path(r.get('path')))}</td><td>{_e(r.get('day'))} ({_int(r.get('age_days'))} days)</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>"
             + ("<b>deleted</b>" + (" (another link to it stays, so no space comes back)" if _int(r.get("links")) > 1
                                    else "") if r.get("ok") else "left alone: " + _e(r.get("why")))
@@ -2728,7 +2728,7 @@ def client_confirm_text(f, p):
                  "rename on the same disk, never copied) into the quarantine folder at the top of its media folder, "
                  "keeping its path below that.</div>")
         tab = "<table><tr><th>file</th><th>to</th><th>size</th><th>result</th></tr>" + "".join(
-            f"<tr><td>{_e(short_path(r.get('src')))}</td><td class=mut>{_e(short_path(r.get('dst') or ''))}</td>"
+            f"<tr><td>{wrap_path(short_path(r.get('src')))}</td><td class=mut>{wrap_path(short_path(r.get('dst') or ''))}</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{'moved' if r.get('ok') else 'left alone: ' + _e(r.get('why'))}"
             + (" <span class=mut>(its subtitle: goes with it)</span>" if r.get("sidecar_of") else "")
             + "</td></tr>" for r in rows) + "</table>"

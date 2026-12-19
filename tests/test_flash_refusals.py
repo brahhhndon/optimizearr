@@ -85,7 +85,7 @@ class FlashWords(unittest.TestCase):
     def test_the_exact_error_is_not_cut_at_300(self):
         h = S.flash_html("", S.flash_text(LONG_500))
         self.assertIn("The exact error", h)
-        self.assertIn("TrackedDownloadService.cs:line 77", h)
+        self.assertIn("TrackedDownloadService.cs:line 77", h.replace("<wbr>", ""))   # wb_text: break chances only
         self.assertIn("<details class=errd>", h)               # a long one folds
 
     def test_flash_error_keeps_the_whole_message(self):
@@ -289,7 +289,7 @@ class Leftovers(unittest.TestCase):
         row = next(b for b in S.status_lists(st)[0] if "Apply failed" in b)
         outside = visible_outside_detail(row)
         self.assertNotIn("PUT /customformat", outside)
-        self.assertIn("PUT /customformat/12", row)
+        self.assertIn("PUT /customformat/12", row.replace("<wbr>", ""))
         # the row's button is Run plan again: the words say the same, not "check again"
         self.assertIn("then run plan again.", row)
         self.assertNotIn("then check again", row)

@@ -383,6 +383,15 @@ searches one season or one episode in place.
 - Organize: the "today" pill sits right after the score, as "after Apply" does.
 - Changes' short counts stay on one line. Storage keeps a 4K file's video and audio on one line. Help's page names
   keep clear of their descriptions. A Templates group of one format has one Stage button.
+- File and release names, paths, config keys and exact errors break only between their parts on every page (never
+  "x26" on one line and "4" on the next). Tasks' "waiting for its app" pill stays on one line (the app is named in
+  the row and on hover).
+- Tasks, Queue and Apps give their text columns more room at 1280 px, so a result or reason runs to three lines at
+  most. Queue's widest button row puts Explain on a second line there. Storage no longer scrolls sideways at 1400 px.
+- Indexers names each indexer Set the suggested priorities… leaves out (off in Prowlarr, or its definition gone),
+  beside the button. Its help no longer says it sets every number.
+- Search's "a search can't fix these" shows language names, not codes ("audio is French: no Japanese or English
+  track").
 
 **Scoring (data version 2026.12.18)**
 - **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes

@@ -521,7 +521,7 @@ class PageConfirm(Page):
                 "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=blocklist", page)                              # the preview found the torrent grab
-        self.assertIn("CleanTree.2020.1080p", page)
+        self.assertIn("CleanTree.2020.1080p", page.replace("<wbr>", ""))
         self.assertIn("gone for good", page)                               # no Recycle Bin: said in red
         self.assertIn("Frees 1.0 GB.", page)
         self.assertNotIn("name=blocklist value=1 checked", page)           # the request's own blocklist=1 is dropped

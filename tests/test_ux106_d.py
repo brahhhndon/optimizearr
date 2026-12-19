@@ -70,7 +70,8 @@ class H6DiskNote(unittest.TestCase):
 class H7Hogs(unittest.TestCase):
     def test_phone_card_keeps_the_file_name(self):
         h = page(DEMO, "/storage?view=hogs")
-        self.assertIn("<div class='mut hpb'>Interstellar.2014.1080p.BluRay.x264-CtrlHD.mkv</div>", h)
+        self.assertIn("<div class='mut hpb'>Interstellar.<wbr>2014.<wbr>1080p.<wbr>BluRay.<wbr>x264<span class=nwg>-CtrlHD.mkv"
+                      "</span></div>", h)      # review5-crowding: wrap_name, breaks between parts only
         self.assertIn("div.hpb{display:none}", S.CSS)
         self.assertIn("table.hogs.cards div.hpb{display:block", S.CSS)
 

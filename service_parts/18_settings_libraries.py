@@ -3395,9 +3395,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     if any(r.get("suggest") is not None and r.get("suggest") != r.get("priority") for r in ix):
         out.append(help_list(
             ["Only indexers with at least 5 finished grabs are ranked.",
-             ("Set the suggested priorities… sets the suggested numbers (after the →) in Prowlarr at once, except for an "
-              "indexer that is off in Prowlarr or whose definition is gone. It shows each change and "
-              "asks first. Apps → Changed from this page undoes them." if batch
+             ("Set the suggested priorities… sets the suggested numbers (after the →) in Prowlarr at once. It leaves out "
+              "an indexer that is off in Prowlarr or whose definition is gone." if batch else None),
+             ("It shows each change and asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
               "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
               "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
