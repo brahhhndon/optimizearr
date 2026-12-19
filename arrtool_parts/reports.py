@@ -327,7 +327,7 @@ def cmd_audit(model, args):
     banner(model, "audit")
     clients = connect(model, args.only)
     rep = [f"# arrtool audit {now():%Y-%m-%d %H:%M}\n"]
-    snap, mism, fonly, monrev = {}, {}, {}, {}
+    snap, mism, fonly, monrev, effref = {}, {}, {}, {}, {}
     n_mis, mis_titles = 0, set()
     for n, (cli, app, ver) in clients.items():
         rep.append(f"\n## {n} ({app} {ver}){' PROTECTED' if model.protected(n) else ''}")
@@ -353,6 +353,7 @@ def cmd_audit(model, args):
         mism[n] = mismatch_report(n, app, mis, files, remux)
         rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"], all_eps)
         rep += audit_monitor_review(model, n, cli, app, monrev, live["items"], live["profiles"], all_eps)
+        rep += audit_efficient_refusals(model, n, cli, app, R, effref, live["items"], live["profiles"], all_eps)
         if remux:
             rep.append(f"- held as Remux but encoded: {len(remux)} file(s) (repair-quality shows them, --apply fixes)")
         sizes = relabel_size_counts(model, n, app, files, live["items"])
@@ -418,6 +419,8 @@ def cmd_audit(model, args):
                       {"at": now().isoformat(timespec="seconds"), "instances": fonly}, indent=1)
     write_json_atomic(state_path(model, MONITOR_REVIEW_FILE),
                       {"at": now().isoformat(timespec="seconds"), "instances": monrev}, indent=1)
+    write_json_atomic(state_path(model, EFFICIENT_REFUSE_FILE),
+                      {"at": now().isoformat(timespec="seconds"), "instances": effref}, indent=1)
     path = state_path(model, f"audit-{now():%Y%m%d-%H%M%S}.md")
     write_text_atomic(path, "\n".join(rep) + "\n")
     print("\n".join(rep))

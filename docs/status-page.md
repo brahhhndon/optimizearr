@@ -521,6 +521,19 @@ find anything.
   ended and every season is done. Each offers **Unmonitor…**. Specials are left out of both, and each library lists
   at most 300 rows a list. The section bars have **Monitor the ticked…** (a red confirm, at most 25 a press: each
   title may download a new copy) and **Unmonitor the ticked…** (10 a press).
+- **Efficient would refuse its own file** (Problems, 1.1.1, from the daily audit, which only reads): titles in
+  Efficient (their profile, your Efficient list, or staged for it on Changes) whose file carries a format the
+  Efficient copy scores -10,000 or lower (from data 2026.12.19: AI upscale and extra-language dual audio; read from the
+  library's planned scores, not a fixed list). On Efficient such a file scores far under the -1,000 minimum (an
+  Edge2020 upscale about -7,800), so while the title is monitored the arr's own RSS replaces it with almost any
+  release; the upgrade search's guards don't cover RSS. Each row names the file and the format, its score on
+  Efficient and on Standard, and offers the usual **Stage: Keep this copy** (Keep turns upgrades off); the bar has
+  **Stage selected: Keep this copy** only. Titles watch history suggests for Efficient are shown too, as a heads-up,
+  not counted. Titles in Keep (profile, list or staged) are left out, and each library lists at most 300. The same
+  warning is an amber line on the title page (beside its Stage buttons, with **Stage Keep instead**), under a staged
+  Efficient row of Changes' Keep / Efficient lists (with **Stage Keep instead**, which replaces the staged Efficient),
+  and in the result of **Stage: Efficient**. Staging is never refused, and nothing is staged by itself. The plan
+  names such titles it moves into Efficient in a note (EFFICIENT WOULD REFUSE ITS OWN FILE).
 - **Held by the upgrade search's guards** (Suggestions, 1.1.1): the targets the last upgrade-search plan held
   (`state/sweep-preview.json`, written by the upgrade search and `sweep --preview`; only read here), at most 300.
   Each row says what holds it and why (hand-picked, scored lower than when it was grabbed, a compact collection, a

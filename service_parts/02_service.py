@@ -1837,6 +1837,11 @@ class Service:
                 t = b.get(k) or a.get(k)
                 rows.append({"instance": k[0], "title": t[1], "year": t[2], "from": a.get(k, (None,))[0],
                              "to": b.get(k, (None,))[0]})
+                if rows[-1]["to"] == "Efficient" and not isinstance(k[1], str):
+                    # 1.1.1: the last audit says Efficient would refuse this title's file: Changes says so
+                    r_ = self.efficient_refusal(k[0], idv=k[1])
+                    if r_:
+                        rows[-1]["effrefuse"] = r_
         return rows
 
     @staticmethod
@@ -6142,7 +6147,9 @@ class Service:
         item = _int(item)
         low = str(title or "").lower()
         out = {"fix": [], "queue": [], "commands": [], "upgrades": [], "search": [], "leaving": [], "plex": [],
-               "mismatch": [], "overlay": self.title_overlay(lib, app, ids)}
+               "mismatch": [], "overlay": self.title_overlay(lib, app, ids),
+               # 1.1.1: the last audit says Efficient would refuse its file (efficient-refuse.json)
+               "effrefuse": self.efficient_refusal(lib, item)}
         mm = self.mismatches() if hasattr(self, "mismatches") else None
         r_ = ((mm or {}).get("instances") or {}).get(lib) if isinstance(mm, dict) else None
         if isinstance(r_, dict):
@@ -7678,6 +7685,75 @@ class Service:
                 kw = monitor_done_row(n, app, r)
                 if kw:
                     add("at-quality", n, kw.pop("ident"), kw.pop("what"), **kw)
+
+    def efficient_refuse_report(self):
+        """{library: its part of the last audit's efficient-refuse.json} (a Radarr or Sonarr library in the config,
+        read without an error), {} when there is none"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.EFFICIENT_REFUSE_FILE))
+        insts = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+        return {str(n): v for n, v in insts.items() if isinstance(v, dict) and not v.get("error")
+                and v.get("app") in OVERLAY_ID and self._act_ok(str(n))}
+
+    def efficient_refusal(self, lib, item=None, idv=None):
+        """the last audit's efficient-refuse row of one title, by the arr's id or its TMDB/TVDB id, or None"""
+        v = self.efficient_refuse_report().get(str(lib)) or {}
+        idk = OVERLAY_ID.get(v.get("app"))
+        for r in v.get("rows") or []:
+            if isinstance(r, dict) and ((item is not None and _int(item) > 0 and _int(r.get("item")) == _int(item))
+                                        or (idv is not None and idk and r.get(idk) == idv)):
+                return r
+        return None
+
+    def _staged_overlay_variants(self):
+        """{(library, TMDB/TVDB id): variant} staged on Changes (pending overlay edits)"""
+        out = {}
+        try:
+            for e in self.pending_edits():
+                if isinstance(e, dict) and e.get("kind") == "overlay" and e.get("id") is not None:
+                    out[(e.get("instance"), e.get("id"))] = e.get("variant")
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def efficient_refuse_fix_rows(self, add):
+        """To fix → Efficient would refuse its own file (1.1.1): titles in Efficient (their profile, overlay.json's
+        list, or staged on Changes) whose file carries a format the Efficient copy scores -10000 or lower (the last
+        audit's efficient-refuse.json); titles watch history suggests for Efficient are shown too, not counted. Each
+        offers Stage: Keep this copy (pending overlay.json only); nothing here writes"""
+        rep = self.efficient_refuse_report()
+        if not rep:
+            return
+        staged = self._staged_overlay_variants()
+        sugg = set()
+        wa = self.report("watch") or {}
+        for r in wa.get("rows") or [] if isinstance(wa.get("rows"), list) else []:
+            if isinstance(r, dict) and (r.get("kind") == "efficient" or
+                                        (r.get("kind") == "rule" and r.get("variant") == "Efficient")):
+                sugg.add((str(r.get("instance")), _int(r.get("id"))))
+        choices = self.safe_overlay_choices()
+        libs_cfg = (self.cfg or {}).get("instances") or {}
+        for n, v in sorted(rep.items()):
+            idk = OVERLAY_ID[v["app"]]
+            for r in [x for x in v.get("rows") or [] if isinstance(x, dict)][:arrtool.EFFICIENT_REFUSE_ROWS_MAX]:
+                st = staged.get((n, r.get(idk))) if r.get(idk) else None
+                if st == "Keep" or r.get("listed") in ("Keep", "Standard"):
+                    continue
+                how = ("staged" if st == "Efficient" else "listed" if r.get("listed") == "Efficient" else
+                       "profile" if r.get("variant") == "Efficient" else
+                       "suggested" if (n, _int(r.get("item"))) in sugg else None)
+                kw = effrefuse_row(n, arr_words(v["app"]), r, how) if how else None
+                if not kw:
+                    continue
+                adv = variant_unavailable(n, "Keep", libs_cfg, choices)
+                sv = None
+                if adv:
+                    kw["fix"] += " " + adv[0]
+                    sv = {"variant": "Keep", "href": adv[1], "words": adv[2]} if adv[1] else None
+                    if not adv[1]:
+                        kw["overlay"] = None
+                it = add("effrefuse", n, kw.pop("ident"), kw.pop("what"), setup_variant=sv, **kw)
+                if how == "suggested" and isinstance(it, dict):
+                    it["info"] = True                # a heads-up before a move: shown, not counted
 
     def held_fix_rows(self, add):
         """To fix → Held by the upgrade search's guards (1.1.1): the targets the last upgrade-search plan held
@@ -10900,6 +10976,7 @@ class Service:
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
         self.file_only_fix_rows(add)
         self.monitor_review_fix_rows(add)
+        self.efficient_refuse_fix_rows(add)
         self.held_fix_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()

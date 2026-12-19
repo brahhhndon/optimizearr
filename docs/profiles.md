@@ -43,6 +43,32 @@ set of titles inside one.
 - For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
 - What if, Ranks and the staging row say this in the same words.
 
+## Keep, Efficient and Lossless (per-title copies)
+
+A Managed library's `features.variants` lists the copies of each scored profile it may use. A copy (`1080p · Keep`)
+is made the first time a title moves into it, scored as its base with the variant's changes from `data/tiers.json`:
+
+- **Keep**: Upgrades Allowed off. The file you have stays; neither the arr nor the upgrade search replaces it.
+- **Efficient**: the compact x265 ranks (and MeGusta where the library builds it) score 2200 and the until score is
+  2200, so a compact file settles the title. AI upscales and extra-language dual audio score -10000 there.
+- **Lossless** (Radarr): the x265 ranks that would replace a lossless track score 0.
+
+Keep and Efficient move only the titles you name, in `overlay.json` (one `Keep`, `Efficient` and optional `Standard`
+list per library; Sonarr entries by `tvdbId`, Radarr entries by `tmdbId`, title and year as the fallback) or with the
+page's **Stage: Keep this copy** / **Stage: Efficient**. Radarr has them from 1.1.1, when its `features.variants`
+list them (the example config lists only Lossless for Radarr; add `"Keep", "Efficient"` or tick them on Settings →
+Libraries). The lists only add: a title the arr already holds in Keep or Efficient stays there unless a list names it
+elsewhere, and the `Standard` list is the way back out. An entry that no longer resolves (renamed, deleted, two titles
+of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVES SUPPRESSED`), as does a missing or
+empty list while its copy holds titles.
+
+**Radarr with Lossless as well.** Lossless goes by the file; Keep and Efficient go by your lists, and the lists win:
+
+1. A movie named in Keep or Efficient goes there even when its file is lossless x264, and out of `· Lossless` too.
+2. The Lossless moves never take a movie out of Keep or Efficient.
+3. A movie named under `Standard` leaves Keep or Efficient for its Lossless copy when its file is lossless x264, else
+   for the base profile. A movie whose file isn't analyzed yet stays where it is (or, leaving a list, goes to the base).
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow

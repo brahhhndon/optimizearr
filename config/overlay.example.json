@@ -4,7 +4,12 @@
  "_example": {"sonarr": {"variants": {
   "Keep": [{"title": "A Show You Never Want Upgraded", "year": 2005, "tvdbId": null}],
   "Efficient": [{"title": "A Sitcom Where Small Files Are Fine", "year": 1999, "tvdbId": null}]
- }}},
+ }},
+  "radarr": {"variants": {
+   "Keep": [{"title": "A Hand-Picked Film Whose File Stays", "year": 1998, "tmdbId": null}],
+   "Efficient": [{"title": "A Film Where a Compact x265 Is Enough", "year": 2001, "tmdbId": null}]
+  }}},
+ "_radarr_note": "Radarr reads these lists only when its features.variants list Keep and/or Efficient (instances.json). A title Radarr or Sonarr already holds in Keep or Efficient stays there: the lists only add. A \"Standard\" list moves a title back out.",
  "instances": {
   "sonarr": {"variants": {
    "Keep": [],

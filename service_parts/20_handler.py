@@ -4576,6 +4576,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = (f"{VARIANT_WORDS.get(f.get('variant'), f.get('variant'))} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
+                er = svc.efficient_refusal(f.get("instance"), f.get("item")) \
+                    if f.get("variant") == "Efficient" and _int(f.get("item")) > 0 else None
+                if er:
+                    # 1.1.1: staged anyway (never blocked); the result says what Efficient would do to its file
+                    msg = ((msg + "\n") if msg else "") + (
+                        f"Careful: {effrefuse_words(er)} In Efficient and monitored, the arr's own RSS would replace "
+                        "it. Keep (upgrades off) is the safer home: Stage Keep instead, on its title page or on "
+                        "Changes.")
+                    fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
                 svc.unstage(int(f.get("index", -1)))
             elif path == "/changes/discard":
