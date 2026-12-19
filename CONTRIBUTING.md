@@ -255,10 +255,10 @@ Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` wit
 purpose (a job's More fold) is allowlisted.
 
 The crowding rules: `midword` (a release or file name in a table cell broken in the middle of a word, where neither
-side of the break is a space, `.`, `-`, `_` or `/`), `pill` (a pill or chip whose words wrap onto a second line) and
-`tall` (a table cell's text block on more than three lines at 1280 and 1400 px: a column squeezed too narrow). As with
-`wall`, only help prose a reader opens on purpose is allowlisted; a name or an app's message in a narrow column is
-fixed in the layout.
+side of the break is a space, a separator such as `.` `-` `_` `/`, a bracket, a comma, a colon or a quote), `pill` (a
+pill or chip whose words wrap onto a second line) and `tall` (a table cell's text block on more than three lines at
+1280 and 1400 px: a column squeezed too narrow). A `tall` block that a `wall` entry allows (fixed help prose) is
+allowed too; a name or an app's message in a narrow column is fixed in the layout.
 
 ## Review tools
 

@@ -232,6 +232,10 @@ class Rules(unittest.TestCase):
              "div.jfoot:nth-of-type(2) > details.jmore > div.mut"}
         self.assertTrue(L.allowed(f))
         self.assertIsNone(L.allowed(dict(f, page="/queue", sel="tr#r-q-1 > td:nth-of-type(1) > div.v > div.mut.rel")))
+        # through wall's entries: a tall block uses them, a wall never uses tall's
+        own = [("wall", r"^/x", r"div\.prose\Z", "prose"), ("tall", r"^/x", r"div\.name\Z", "a name")]
+        self.assertEqual(L.allowed({"rule": "tall", "page": "/x", "sel": "td > div.prose"}, own), "prose")
+        self.assertIsNone(L.allowed({"rule": "wall", "page": "/x", "sel": "td > div.name"}, own))
 
     def test_the_crowding_thresholds_reach_the_script(self):
         self.assertIn("{%d,}" % L.MIDWORD_MIN_TOKEN, L.MEASURE_JS)

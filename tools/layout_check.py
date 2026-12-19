@@ -60,13 +60,13 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
   midword    A release or file name broken across two lines in the middle of a word: in a table cell, a token of
              MIDWORD_MIN_TOKEN+ characters with no space that holds a dot, dash or underscore, wrapped at a place
-             where neither side of the break is a space, '.', '-', '_' or '/' ("x26 / 5"). Measured per character
-             with a DOM Range, only in tokens that do wrap.
+             where neither side of the break is a space, a separator (. - _ /), a bracket, a comma, a colon or a
+             quote ("x26 / 5"). Measured per character with a DOM Range, only in tokens that do wrap.
   pill       A pill or chip (.pill, .chip) whose words wrap onto a second line. Boxes that overlap up and down count
              as one line, so an inline-block pill beside text is not two.
   tall       At TALL_MIN_VW px and wider (1280 and 1400), one text block in a table cell that wraps onto more than
              TALL_MAX_LINES lines (its line boxes, less the ones a <br> starts): a column squeezed so its text runs
-             on and on. Fixed help prose a reader opens on purpose is in ALLOWLIST.
+             on and on. A block a `wall` entry allows (fixed help prose) is allowed here too.
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
   console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
@@ -244,12 +244,6 @@ ALLOWLIST = [
      "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
     ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
      "the sandbox's fixed introduction"),
-    # --- tall: a table cell's text block on more than TALL_MAX_LINES lines. Only fixed help prose a reader opens or
-    # reads on purpose; a name, a message from an app or a list squeezed into a narrow column stays a finding
-    ("tall", r"^/system/tasks", r"details\.jmore > div(?:\.mut)?" + _N + r"\Z",
-     "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
-    ("tall", r"^/queue", r"div\.recnote\Z",
-     "a recommendation's fixed words under a grab loop's reason"),
 ]
 
 
@@ -738,7 +732,7 @@ MEASURE_JS_SRC = r"""
         const top = Math.round(q.top);
         if (prev !== null && prev.i >= s0 && top > prev.top + 1) {
           // the characters on both sides of the break (and any collapsed between): none a space or a separator
-          if (!/[\s./_-]/.test(t.slice(prev.i, i + 1)))
+          if (!/[\s./_\-\[\](){},:;"']/.test(t.slice(prev.i, i + 1)))
             out.midword.push({sel: sel(td), at: t.slice(Math.max(0, prev.i - 12), prev.i + 1) + ' / ' +
                               t.slice(i, i + 12), text: words(td).slice(0, 80)});
         }
@@ -1193,9 +1187,13 @@ def allowed(f, allowlist=None):
     """the allowlist entry's reason when f is intentional, else None"""
     # the selector is matched as it is and without its :nth-of-type() places, so an entry names the structure only
     bare = re.sub(r":nth-of-type\(\d+\)", "", f["sel"])
-    for rule, page, sel, reason in (ALLOWLIST if allowlist is None else allowlist):
-        if rule == f["rule"] and re.search(page, f["page"]) and (re.search(sel, f["sel"]) or re.search(sel, bare)):
-            return reason
+    entries = ALLOWLIST if allowlist is None else allowlist
+    # a tall block is first matched to its own entries, then to wall's: prose already allowed as a wall (fixed help,
+    # a job's description) is the same text, and runs long in either measure
+    for rules in ((f["rule"],), ("wall",) if f["rule"] == "tall" else ()):
+        for rule, page, sel, reason in entries:
+            if rule in rules and re.search(page, f["page"]) and (re.search(sel, f["sel"]) or re.search(sel, bare)):
+                return reason
     return None
 
 
