@@ -524,7 +524,7 @@ class BazarrServes(unittest.TestCase):
         self.assertEqual(html.count("<details class=wserve open><summary>serves: no library yet "
                                     "<span class=mut>· pick</span></summary>"), 2)
         self.assertNotIn("bzlib~t~", html)
-        self.assertIn("Each one ticked or typed is its own server, with its own key; none: not now.", html)
+        self.assertIn("Each one ticked or typed is its own server, with its own key. None: not now.", html)
         d = S.wizard_update(5, {"appk~bazarr~0": "on", "bzlib~0~radarr": "on", "bzlib~0~sonarr": "on",
                                 "appk~bazarr~1": "on", "bzlib~1~sonarr-4k": "on"}, d, self.c)
         new, _f, err = S.wizard_preview(d, self.cfg)

@@ -892,7 +892,7 @@ def _counted(vals):
 def _storage_copies(d, q):
     sf = d.get("files")
     if not sf:
-        return empty_state("No file list yet", "The Storage check (only reads, weekly) lists every library file; this view "
+        return empty_state("No file list yet", "The Storage check (only reads, weekly) lists every library file. This view "
                            "puts the copies of a title kept in more than one library side by side.", "storage-audit",
                            "/storage?view=copies")
     libs = d.get("libs") or {}

@@ -791,7 +791,7 @@ CONFIRM_TOKEN_KEEP = 512             # the most kept at once (the oldest goes fi
 CONFIRM_TOKEN_RX = re.compile(r"[A-Za-z0-9_-]{32}\Z")
 VIEWER_TYPED = ("new", "again")     # Viewer password's boxes, typed on its confirm page (never in the token's fields)
 CONFIRM_PAGE_FIRST = ("open its confirm page first: send this form without confirmed=1 and with Accept: text/html, "
-                      "then send that page's form back; nothing was changed")
+                      "then send that page's form back. Nothing was changed")
 CONFIRM_TOKEN_REFUSAL = ("refused: this needs its confirm page first (its form is good once, for 10 minutes). "
                          "Nothing was changed.\n")
 
@@ -841,7 +841,7 @@ class ConfirmTokens:
 # a 429 with a small JSON body. The Ranks page's live preview sends one at a time, at most every 2.5 s, so it never
 # meets the limit (ui/js/lib/power-whatif.mjs)
 WHATIF_PER_MINUTE = 30
-WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute; try again in a moment"
+WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute. Try again in a moment"
 
 
 class SessionLimit:
@@ -2230,7 +2230,7 @@ def settings_change_plain(c, app="radarr"):
                       ("enable" in chg and chg["enable"][1] is False) or what == "removed" else
                       "A change to the indexer or its sync profile in Prowlarr shows up here after its next sync."))
             fix = ("Change Prowlarr's indexers in Prowlarr, not in Radarr/Sonarr: Prowlarr puts its own values back over "
-                   "a change made in Radarr/Sonarr. If it is failing, test it in Prowlarr; to turn it back on, enable it "
+                   "a change made in Radarr/Sonarr. If it is failing, test it in Prowlarr. To turn it back on, enable it "
                    "there, then Sync now on Indexers → Prowlarr sync.")
         else:
             who = (f"Someone in {appn}'s settings, an update, or another tool that changes them (Recyclarr, "
@@ -2800,7 +2800,7 @@ def safe_mode_html():
                  "page in a few seconds.</p>")
     else:
         state = ("<p>Or fix the file by hand. As soon as it loads, the service restarts itself on it within a minute "
-                 "and leaves safe mode; restarting the container does the same.</p>")
+                 "and leaves safe mode. Restarting the container does the same.</p>")
     words = safe_mode_why_words(why)
     exact = f"{info.get('path')}: {why}" if info.get("path") else why
     return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the settings file can't be read</h2>"

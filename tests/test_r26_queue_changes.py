@@ -309,7 +309,7 @@ class Round26Check(unittest.TestCase):
     def test_qc8_staged_rows_and_plan_folds(self):
         e = {"kind": "move", "group": "PixelForge", "tier": "t2"}
         link = S.staged_edit_links(e)
-        self.assertTrue(link.startswith("<span class='mut blk'>An x264 rank scores only x264 releases; <a "))
+        self.assertTrue(link.startswith("<span class='mut blk'>An x264 rank scores only x264 releases. <a "))
         self.assertIn("What if →</a> shows where its x265 files land.</span>", link)
         sim = {"files_at": AT, "instances": {n: {"lanes": {"cf_score": {"files": 18, "size_gb": 40,
                                                                          "est_saved_gb": None, "target_files": 0}}}

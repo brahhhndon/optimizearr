@@ -41,13 +41,13 @@ ALERT_DO = {
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
-    "arr settings changed": "Nothing to do if you made these changes; if not, see To fix.",
+    "arr settings changed": "Nothing to do if you made these changes. If not, see To fix.",
     "keep fixed": "Each change has its Undo on the Activity log (Apps → Changed from this page for app settings).",
     "keep fixed stood down": "Something keeps changing its fixes back: check which app does, then turn the switch off "
                              "and on again on Settings → Rules → Keep it fixed.",
     "new release groups": "Place them on Changes.",
-    "TRaSH lists changed": "Look at the differences on To fix; nothing changes on its own.",
-    "Dictionarry lists changed": "Look at the differences on To fix; nothing changes on its own.",
+    "TRaSH lists changed": "Look at the differences on To fix. Nothing changes on its own.",
+    "Dictionarry lists changed": "Look at the differences on To fix. Nothing changes on its own.",
     "disk running out": "Free some space, or let the upgrade search shrink files (Storage).",
     "service error": "If this repeats, it is a bug: the container log has the details.",
     "apply from the page failed": "Run plan again on Changes, then Apply.",
@@ -168,7 +168,7 @@ def queue_stop_page_words(text):
     return t[:1].upper() + t[1:]
 
 
-_QSTOP_NEXT = " Look at Queue; raise the limit on Settings → Rules only if that many are really stuck."
+_QSTOP_NEXT = " Look at Queue. Raise the limit on Settings → Rules only if that many are really stuck."
 
 
 def queue_stop_ew(text, detail=""):
@@ -178,7 +178,7 @@ def queue_stop_ew(text, detail=""):
     head, sep, rest = t.partition(_QSTOP_NEXT)
     if not sep:
         return error_words(t)._replace(detail=detail) if detail else error_words(t)
-    fix = ("<a href='/queue'>Look at Queue</a>; raise the limit on <a href='/settings?tab=rules&amp;open=queue_clean"
+    fix = ("<a href='/queue'>Look at Queue</a>. Raise the limit on <a href='/settings?tab=rules&amp;open=queue_clean"
            "#int-queue_clean'>Settings → Rules → Queue cleaning rules</a> only if that many are really stuck."
            + (f" {_e(rest.strip())}" if rest.strip() else ""))
     return ErrorWords("said", head, "", fix, detail)
@@ -208,7 +208,7 @@ def alert_do(key):
     if k in ALERT_DO:
         return ALERT_DO[k]
     if _ALERT_JOB_RX.match(k):
-        return "Its log says what stopped it; the next good run clears this."
+        return "Its log says what stopped it. The next good run clears this."
     if _NEW_TO_FIX_RX.match(k):
         return "Open To fix."
     if k.startswith("leaving soon: "):
@@ -1472,7 +1472,7 @@ def replace_corrupt_confirm_text(f, p):
     if rb:
         gone = ("<div class='banner bad' role=alert><b>The file is deleted</b> into Radarr/Sonarr's Recycle Bin (<code>"
                 f"{_e(rb)}</code>" + (f"; Radarr/Sonarr empties it after {days} days" if days else "") + ").</div>")
-        undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr; the search can't be taken back."
+        undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr. The search can't be taken back."
     else:
         gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
                 "(Settings → Media Management).</div>")
@@ -1520,7 +1520,7 @@ def force_import_confirm_text(f, p):
         + f"<th>Blocked as</th></tr>{rows}</table>"
         + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
         does="Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
-        keeps="The download itself, in the download client; a torrent keeps seeding.",
+        keeps="The download itself, in the download client. A torrent keeps seeding.",
         undo=import_undo_words(f.get("instance")),
         detail="Copy mode: the download itself is never moved or deleted. A Usenet download is refused unless its "
                "download client has Remove Completed off in Radarr/Sonarr. The last column is the reason Radarr/Sonarr gave "
@@ -1639,9 +1639,9 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "mm-propers": "Shows the setting before and after, then asks",
             "mm-episode-title": "Shows the setting before and after, then asks",
             "indexer-delete": "Can't be undone: shows the indexer, then asks",
-            "qbit-remove-done": "Shows each torrent, then asks; the files stay",
+            "qbit-remove-done": "Shows each torrent, then asks. The files stay",
             "qbit-remove-done-files": "Shows which files would be deleted, then asks (a tick box)",
-            "qbit-remove-unreg": "Shows each torrent, then asks; the files stay",
+            "qbit-remove-unreg": "Shows each torrent, then asks. The files stay",
             "qbit-remove-unreg-files": "Shows which files would be deleted, then asks (a tick box)",
             "qbit-skip-files": "Shows the files the torrent client stops downloading, then asks",
             "qbit-tag-tracker": "Shows the tags, then asks", "qbit-tag-obsolete": "Shows the tag, then asks",
@@ -1652,7 +1652,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "qbit-unlimit-seed": "Shows each torrent's limits now, then asks; Undo only where no app could remove it",
             "quarantine": "Shows where each file goes, then asks (a tick box); Undo moves them back",
             "quarantine-undo": "Shows what goes back, then asks",
-            "quarantine-expire": "Shows each expired file and its age, then asks (a tick box); can't be undone"}
+            "quarantine-expire": "Shows each expired file and its age, then asks (a tick box). Can't be undone"}
 
 
 # a confirm body's own first heading: the card shows it once, as its own <h2>
@@ -1835,12 +1835,12 @@ def render_queue_bulk_confirm(p):
         "Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}", "/queue",
         danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs,
         does="Each download listed below leaves Radarr/Sonarr's queue now. A torrent also leaves the download client with "
-             "its files, unless it is still seeding or another torrent shares them; a Usenet download only leaves "
+             "its files, unless it is still seeding or another torrent shares them. A Usenet download only leaves "
              "the queue.",
         keeps="Usenet downloads' files in the download client, and torrents on private trackers (they stay "
               "seeding).",
         undo="none from here. A blocklisted release can be taken off Radarr/Sonarr's blocklist (Activity → Blocklist) and "
-             "the title searched again; deleted torrent files are gone.",
+             "the title searched again. Deleted torrent files are gone.",
         detail="Each removal is recorded in the Activity log (Queue cleaning) first.")
 
 
@@ -2089,7 +2089,7 @@ def render_replabel_confirm(p):
                f"changed, or whose problem is gone, is left alone. At most {REPLABEL_MAX} files a press.</p>"
                if n else "")
             + ("<p class=mut>Where a language you want is in the file, setting the preferred audio language in your "
-               "media server fixes playback without downloading anything; this is for when you want new copies "
+               "media server fixes playback without downloading anything. This is for when you want new copies "
                "anyway.</p>" if any(x.get("reason") == "first-track" for x in rows) else "")
             + ("<table><tr><th>title and file</th><th>library</th><th>why</th><th>label now → after</th></tr>"
                + trs + "</table>" if rows else "")
@@ -2185,7 +2185,7 @@ def render_realow_confirm(p):
         alerts += ("<div class='banner warn' role=alert><b>The new copy may have no subtitles either.</b> Nothing in "
                    "the scoring looks for subtitles, and release names rarely say which they have: the upgrade search "
                    "picks the best-ranked copy, which may be as bare as this one (or a lower rank than this file). "
-                   "Search subtitles (Bazarr) is the fix that downloads nothing; use this only when that found "
+                   "Search subtitles (Bazarr) is the fix that downloads nothing. Use this only when that found "
                    "nothing.</div>")
     head = (f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
             "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
@@ -2534,7 +2534,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                 "blocklist": "the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist), or with Unblock… "
                              f"on {QUEUE_BLOCKLIST_LINK}; the deleted files can't be brought back.",
                 "unknown": "none for files the client deletes" + (
-                    "; the blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist)." if bl else
+                    ". The blocklist entry can be removed in Radarr/Sonarr (Activity → Blocklist)." if bl else
                     ". Radarr/Sonarr can search for the title again.")}[kind]
         pv = preview if isinstance(preview, dict) else {}
         unpack = ""
@@ -2552,7 +2552,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                                  f"Unblock… on {QUEUE_BLOCKLIST_LINK}; the deleted files, including what was being "
                                  "unpacked, can't be brought back.",
                     "unknown": "if the client keeps it, wait until it finishes unpacking, then use Radarr/Sonarr's Wanted → "
-                               "Manual Import; files the client deletes can't be brought back."}[kind]
+                               "Manual Import. Files the client deletes can't be brought back."}[kind]
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
                 "ratio.</p>" if pv.get("private") else "")
         # the item first: the release and its library, and why it is listed; then What happens, What stays, Undo
@@ -2594,7 +2594,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                     "If it has one, the file goes there and you can restore it; if it has none, the file is gone for "
                     "good. Tick the box below only if that's OK (Settings → Media Management in Radarr/Sonarr shows "
                     "it).</div>")
-            undo = ("if Radarr/Sonarr has a Recycle Bin, move the file back from it and Refresh the title; if it has none, "
+            undo = ("if Radarr/Sonarr has a Recycle Bin, move the file back from it and Refresh the title. If it has none, "
                     "there is no undo.")
         ep = episode_of(f.get("path")) if search else None
         # an episode's file names the episode: "Replace S03E01 of Dark?", not "Dark's file"
@@ -2768,7 +2768,7 @@ def client_confirm_text(f, p):
                      "quarantine folder on the same disk.</div>")
             does = f"{Cl} removes each torrent, and its files move to the quarantine folder."
             keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
-                     "that can't all be moved loses only the torrent; its files stay.")
+                     "that can't all be moved loses only the torrent. Its files stay.")
             undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
                     f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
         else:
@@ -2777,7 +2777,7 @@ def client_confirm_text(f, p):
                      f"{Cl} removes them from the disk, with no Recycle Bin.</div>")
             does = f"{Cl} removes each torrent and deletes its downloaded files from the disk."
             keeps = ("A torrent whose files another torrent shares (cross-seed) or the library links to (hardlinks) "
-                     "loses only the torrent; its files stay.")
+                     "loses only the torrent. Its files stay.")
             undo = ("none: the files are gone for good and the torrent can't come back by button (add it to "
                     f"{cl_by_hand} again by hand).")
     elif do == "qbit-remove-done":
@@ -2796,7 +2796,7 @@ def client_confirm_text(f, p):
     elif do == "qbit-skip-files":
         head = f"<h2>Stop downloading unwanted files of {tor} in {_e(where)}?</h2>"
         does = f"{Cl} stops downloading the files listed below (priority “do not download”)."
-        keeps = "Everything already downloaded; the torrents keep running."
+        keeps = "Everything already downloaded. The torrents keep running."
         undo = "Undo puts each file's old priority back."
     elif do in ("qbit-tag-tracker", "qbit-tag-obsolete"):
         head = f"<h2>Tag {tor} in {_e(where)}?</h2>"
@@ -2823,7 +2823,7 @@ def client_confirm_text(f, p):
         does = ("Tags this page added come off, files it told the client to skip download again, and seeding limits "
                 "go back to what they were.")
         keeps = "Nothing is removed."
-        undo = "this is itself the undo; to redo a change, press its button again."
+        undo = "this is itself the undo. To redo a change, press its button again."
         detail = f"Change id <code>{_e(p.get('batch'))}</code>"
     elif do == "qbit-mover-resume":
         head = f"<h2>Start {tor} that were stopped for the Unraid mover?</h2>"
@@ -3273,7 +3273,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
               "does": "Bazarr searches its providers for the missing subtitles of each title listed, as its Search "
                       "subtitles button does, one after another.",
               "keeps": "The video files and Radarr and Sonarr. Nothing is deleted.",
-              "undo": "none here: a subtitle Bazarr saves stays; delete one in Bazarr."}),
+              "undo": "none here: a subtitle Bazarr saves stays. Delete one in Bazarr."}),
     ("refresh", {"dos": ("refresh",), "button": "Rescan the ticked…", "verb": "Rescan", "cap": "rescan",
                  "head": "Rescan {n}?", "go": "Rescan {n}", "check": "rescan {these}",
                  "does": "Radarr/Sonarr reads each title's files again from disk (Refresh and Scan), as its Rescan button "
@@ -3301,7 +3301,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
                 "does": "The upgrade search skips each title (or season, or whole series) listed for 30 days, as "
                         "its Skip 30 days button does.",
                 "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
-                "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time; or wait 30 days."}),
+                "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time. Or wait 30 days."}),
 ])
 for _k, _v in FIX_BULK_ACTS.items():
     # the cap per press: the lowest arrtool allows for any of the kind's commands (arrtool checks it again)

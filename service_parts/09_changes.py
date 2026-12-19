@@ -956,7 +956,8 @@ def render_plan_rows(lib):
         table = notes + "<p class=mut>No changes for this library.</p>"
     else:
         table = notes + ("<table class=chg><tr><th>What</th><th>Change</th></tr>" + "".join(
-            f"<tr><td>{_e(a)}</td><td>{_e(b)}</td></tr>" for a, b in rows) + "</table>")
+            # a change of several parts ("score …: 600 -> 800; Qualities: …"): one part a line
+            f"<tr><td>{_e(a)}</td><td>{semi_lines(b)}</td></tr>" for a, b in rows) + "</table>")
     return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut><span class=ln>The same changes as the command line prints them.</span><span class=ln>CF = custom format.</span><span class=ln>SIZE FLOOR = a quality's minimum size.</span><span class=ln>MOVE = titles moved to another profile.</span><span class=ln>note = something the plan left alone, and why.</span></p><pre>{_e(lib.get('text'))}</pre></details>")
 
 

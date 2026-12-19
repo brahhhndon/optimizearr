@@ -619,7 +619,7 @@ def render_organizer(v, note="", err=""):
     lib = (v or {}).get("library")
     if not lib:
         out.append("<section class=empty><h2>No Managed library yet</h2><p>Organize shows one Managed library's "
-                   "ladder; none is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
+                   "ladder. None is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
                    "Libraries</a>.</p></section>")
         return page("Organize ranks", "".join(out))
     libs = v.get("libraries") or []
@@ -1140,7 +1140,7 @@ DECISION_WORDS = {
                                 "whose encodes run small."),
     "delete_unmanaged_formats": ("Delete formats this tool didn't build (Managed libraries only)",
                                  "In Managed libraries, the plan deletes formats scored 0 everywhere and old copies "
-                                 "of ones it replaces; each delete is listed for you to read before Apply. A Language "
+                                 "of ones it replaces. Each delete is listed for you to read before Apply. A Language "
                                  "guards only or Read only library's formats are never touched."),
     "size_floor_exact": ("Set the 1080p size floor exactly", "Lowers a stricter minimum to the floor, so small x265 "
                          "Bluray encodes are allowed."),

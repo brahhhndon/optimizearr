@@ -1771,7 +1771,7 @@ KEY_USED_BY = {"tautulli": ("the upgrade search (it skips titles played lately)"
                "unpackerr": ("queue cleaning's wait while Unpackerr is still unpacking",
                              "the config check's Unpackerr line")}
 # a key test refused because another is running (Save and test refuses it before saving anything)
-KEY_TEST_BUSY = "a test is running; nothing was saved or tested. Try again in a moment"
+KEY_TEST_BUSY = "a test is running. Nothing was saved or tested. Try again in a moment"
 # Deluge's web page asks for a password only: a user name row (user_env in its block) is never sent
 KEY_DELUGE_USER_WHERE = ("Deluge's web page asks only for a password, so this user name isn't sent: you can take "
                          "user_env out of the deluge block.")

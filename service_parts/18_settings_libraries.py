@@ -2531,7 +2531,7 @@ def release_peers_cell(r):
     if kind == "unknown":
         return "<span class=mut title='The indexer did not report seeders'>?</span>"
     n, lee = r["seeders"], _peer_n(r.get("leechers"))
-    words = plural(n, "seeder") + (f", {plural(lee, 'leecher')}" if lee is not None else "; leechers not reported")
+    words = plural(n, "seeder") + (f", {plural(lee, 'leecher')}" if lee is not None else ". Leechers not reported")
     cell = f"<span title='{_e(words)}'>{n}" + (f" / {lee}" if lee is not None else "") + "</span>"
     if kind == "none":
         cell += f" <span class='pill p-warn nseed' title='{_e(release_no_seeds_words(r))}'>no seeds</span>"

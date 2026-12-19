@@ -330,7 +330,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
         tot = whatif_totals(r)
         loud = "" if (tot["down"] and not tot["up"]) or stacked else "pri"
         out.append("<section>" + post_form("/changes/move", stage_f, "Stage this move", loud) +
-                   " <span class=mut>adds it to the staged changes on the Changes page; nothing is applied</span>"
+                   " <span class=mut>adds it to the staged changes on the Changes page. Nothing is applied</span>"
                    + (f"<p class=mut>This move is for {_e(lib)} only, so {_e(lib)} must be its own Radarr or Sonarr "
                       "in your config. A studio's titles inside a Radarr shared with other titles can't have their "
                       "own ranks.</p>" if lib else "") + "</section>")
@@ -1447,10 +1447,10 @@ def _also_failing(tied):
 TEMPLATE_EDIT_WORDS = "Unraid → Docker → Optimizearr → Edit → Show more settings"
 GUARD_SETUP_WORDS = {
     "cache": "Either fill in the template's Download cache pool path (" + TEMPLATE_EDIT_WORDS + ") and restart, "
-             "then pick Check it, reading: /host/cache under Settings → General → Safety checks; or pick This "
+             "then pick Check it, reading: /host/cache under Settings → General → Safety checks. Or pick This "
              "server has none there. Until one is done the upgrade search waits.",
     "mover": "Either fill in the template's Host /var/run path (" + TEMPLATE_EDIT_WORDS + ") and restart, then "
-             "pick Check it, reading: /host/run/mover.pid under Settings → General → Safety checks; or pick "
+             "pick Check it, reading: /host/run/mover.pid under Settings → General → Safety checks. Or pick "
              "This server has none there. Until one is done the upgrade search waits.",
     "parity": "Pick Check it, reading: /proc/mdstat under Settings → General → Safety checks, or, if this "
               "server has no Unraid parity, This server has none. Until one is done the upgrade search waits.",
@@ -1840,7 +1840,7 @@ def restore_config_note(kept=None, after_apply=True, lines=False):
                 "instances.json).", f"Roll the config back too on {link}, or stage the moves back on Changes.",
                 "Until one of those is done, the nightly config check fails and the upgrade search waits."]
     else:
-        said = ["Restore puts Radarr/Sonarr back as the backup has it; your config (rank-moves.json, instances.json) "
+        said = ["Restore puts Radarr/Sonarr back as the backup has it. Your config (rank-moves.json, instances.json) "
                 "doesn't change.", f"If it asks for something the backup lacks, roll the config back too on {link}, "
                 "or stage the moves back on Changes.",
                 "Until the two match, the nightly config check fails and the upgrade search waits."]
@@ -2022,7 +2022,7 @@ def needs_you_html(st, hide=False):
                      "class='btn small' href='/changes#plan'>Plan and apply →</a></span></li>")
     if broken and st.get("problems"):
         items.append("<li class='foot mut'>" + (
-            "Each open problem was pushed once (reminders after 24 h and 72 h); a resolved message follows when its "
+            "Each open problem was pushed once (reminders after 24 h and 72 h). A resolved message follows when its "
             "check passes again." if st.get("notify_on") else
             "No notifications are set up: <a href='/settings?tab=notifications'>Settings → Notifications</a> sends these "
             "to your phone.") + "</li>")
@@ -2520,7 +2520,7 @@ def sweep_reason_words(state, reason):
         return "waiting on a safety check", said + ".", ("" if raw.lower() in said.lower() else raw)
     if st == "stopped":
         if raw == "ended cleanly":
-            return "between runs", "Finished its round; it starts again by itself.", ""
+            return "between runs", "Finished its round. It starts again by itself.", ""
         if raw.startswith("stopped from the status page"):
             return ("stopped by you", "Stopped by you: it starts again after the next nightly config check "
                     "passes.", "")

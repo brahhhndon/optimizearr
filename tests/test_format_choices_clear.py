@@ -624,7 +624,7 @@ class FromSetup(unittest.TestCase):
 
     def test_rows_say_they_stand_alone_and_name_themselves(self):
         h = S.render_changes(changes_cs(), CHOICES)
-        self.assertIn("Each row stages one kind of change on its own; use only the one you need.", h)
+        self.assertIn("Each row stages one kind of change on its own. Use only the one you need.", h)
         for lab in ("Stage the group move", "Stage the score override", "Stage the decision"):
             self.assertIn(f"aria-label='{lab}'", h)
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {"jobs": {}}))
@@ -766,7 +766,7 @@ class SafetyCheckValues(unittest.TestCase):
         self.assertNotIn("placeholder=", mv)                 # a gray placeholder never stands in for a value
         self.assertIn("Usual value: <code>/host/run/mover.pid</code>", mv)
         self.assertIn("/host/run isn&#x27;t mounted in this container: on Unraid, Docker → optimizearr → Edit → Show "
-                      "more settings → Host /var/run → /var/run, Apply; then come back and Save with "
+                      "more settings → Host /var/run → /var/run, Apply. Then come back and Save with "
                       "/host/run/mover.pid", mv.replace("isn't", "isn&#x27;t"))
         self.assertIn("/proc/mdstat isn", self.fieldset(h, "parity"))
         self.assertIn("/host/cache is mounted ✓", self.fieldset(h, "cache"))

@@ -66,7 +66,7 @@ class OneAnswer(unittest.TestCase):
                              f"{S.REFRESH_EVERY} s."),
             "out of date": (render(plan=dict(PL, stale=True, config_moved=True), plan_details=CS.PD,
                                    apply_command="a"), "Plan is out of date: the settings changed after this plan. "
-                                                       "Run plan again; Apply waits for a plan that holds them."),
+                                                       "Run plan again. Apply waits for a plan that holds them."),
             "apply running": (FC.page(apply={"running": True, "started": PL["at"]}),
                               f"Apply is running: this page refreshes every {S.REFRESH_EVERY} s.")}
         for name, (h, want) in states.items():

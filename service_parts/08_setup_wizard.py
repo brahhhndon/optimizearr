@@ -616,7 +616,7 @@ def wizard_word_items(draft, cfg, noted=False):
                         wm, "Optimizearr's formats and scores (x265 first) go in")
                     add("lib", f"{n}: {what} the quality profile{'s' if len(names) != 1 else ''} "
                                + (", ".join(names) if names else "(none)")
-                               + ("; its own formats and scores stay." if wm in ("addon", "uhd", "anime") else "."))
+                               + (". Its own formats and scores stay." if wm in ("addon", "uhd", "anime") else "."))
                 elif k == "conn_host":
                     add("lib", f"The server's address: {v} (the libraries and apps are read there; the keys come "
                                "from each app's appdata folder).")
@@ -873,19 +873,19 @@ def wizard_groups_summary(g):
         asked = [a["app"] for a in g["apps"] if a.get("login") == "asked"]
         out.append(f"Connects {plural(len(g['apps']), 'app')}: " + ", ".join(a["app"] for a in g["apps"])
                    + "".join(f"; {x} asked for a login: add its user name and password on step 5" for x in asked)
-                   + ("; the keys not saved yet go on Settings → Keys" if any(a["env"] and not a["saved"]
+                   + (". The keys not saved yet go on Settings → Keys" if any(a["env"] and not a["saved"]
                                                                             for a in g["apps"]) else ""))
     for a in g.get("addrs") or ():
         out.append(f"{a['app']} address: {a['old']} → {a['new']} (the next checks use the new address; nothing else "
                    "changes" + ("" if a["saved"] or not a["envs"] else
-                               "; its key isn't sent there until it is saved for it") + ")")
+                               ". Its key isn't sent there until it is saved for it") + ")")
     out += g["trackers"]
     if g["reports"]:
         out.append(f"Turns on {plural(len(g['reports']), 'report')} that only {'reads' if len(g['reports']) == 1 else 'read'}: " + ", ".join(g["reports"]))
     return out
 
 
-WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is created once; the old one is kept (<a "
+WIZ_SAVE_STEPS = ("<ol class=help><li>Optimizearr's own config file is created once. The old one is kept (<a "
                   "href='/settings?tab=general#config-backups'>Settings → General → Config backups</a> rolls it "
                   "back).</li><li>Then it reads your libraries (the Apps check, the library audit and Upgrades) and "
                   "makes a plan. Nothing is sent to an app until you press Apply on Changes.</li></ol>")
@@ -1466,7 +1466,7 @@ def _wiz_libraries(draft, ctx):
                           "key is tested at the address you typed, at once. Next saves and tests a key you typed too.",
                           # 1.0.6 L2: the key store by what it is; its file name on hover, not in the sentence
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
-                               "store</span> for that address and never shown again; the address itself is saved "
+                               "store</span> for that address and never shown again. The address itself is saved "
                                "with the rest on the last step."),
                           Html("To take a library out, use Remove… on <a href='/settings?tab=libraries'>Settings → "
                                "Libraries</a> (it asks first).")]))
@@ -1553,7 +1553,7 @@ def _wiz_libraries(draft, ctx):
                 note = f"<div class=mut>{_e(why)}</div>"
             body.append(f"<tr><td>{tick}</td><td>{_e(n)}{note}</td><td>{_e(r.get('app') or '?')}</td>"
                         f"<td>{_e(r.get('version') or '')}</td><td>{key}</td></tr>")
-        body.append("</table><p class=help>Added libraries start Read only; the next step says which ones to "
+        body.append("</table><p class=help>Added libraries start Read only. The next step says which ones to "
                     "manage.</p>")
     elif not found:
         body.append("<p class=mut>Press Find libraries to see what this server has.</p>")
@@ -1678,14 +1678,14 @@ def wiz_example_url(u):
 
 # step 3's Files: the one way, and the Lossless copy (arrtool plan_moves / is_lossless_x264: Radarr, an x264 file
 # with a lossless track anywhere in it; the copy scores data/tiers.json variants.Lossless.zero_tiers at 0)
-WIZ_FILES_LEAD = ("Smallest good files.", "The best encoders' x265 files win; a big x264 file stays until something "
+WIZ_FILES_LEAD = ("Smallest good files.", "The best encoders' x265 files win. A big x264 file stays until something "
                                           "better comes.")
 WIZ_LOSSLESS = ("Keep lossless audio where you have it",
                 "Movies whose file is x264 with a lossless audio track (TrueHD, DTS-HD MA, DTS:X, FLAC or PCM: "
                 "usually from a Blu-ray) move to a copy of their quality profile, e.g. '1080p · Lossless', where most "
                 "x265 groups score nothing, so the upgrade search won't swap them for a smaller file with "
                 "lossy audio. A title moves back when its file no longer has such a track. Unticked, they're upgraded "
-                "like everything else. Managed Radarr libraries only, not 4K; the plan lists every title it moves.")
+                "like everything else. Managed Radarr libraries only, not 4K. The plan lists every title it moves.")
 # step 3's Languages choice: (label, what it means). What the language guards refuse is a dub (a release tagged with a
 # language that isn't the title's original, or a Russian / Ukrainian / MULTi one) and a dual-audio release; a film
 # in its own language (Korean audio on a Korean film) is never one of them (arrtool's "Not original language")
@@ -1843,7 +1843,7 @@ def wiz_suggest(n, app, inst, cfg):
     if "uhd" in dict(kinds_offered(n, inst)):
         return ("uhd", WIZ_4K_NO_MANAGED[len("4K: "):])
     if _wiz_anime(n):
-        return ("anime", "TRaSH's anime group tiers; the 1080p ladder and its language guards would refuse dual "
+        return ("anime", "TRaSH's anime group tiers. The 1080p ladder and its language guards would refuse dual "
                          "audio and 10-bit releases")
     if inst.get("primary") or WIZ_MAIN_RX.match(str(n)):
         return ("tiered", "")
@@ -1852,7 +1852,7 @@ def wiz_suggest(n, app, inst, cfg):
 
 WIZ_TYPICAL = "Managed for your main Radarr and Sonarr, Managed (4K) or (anime) where the name says so"
 # right on a first run and on a re-run: a library already Managed keeps its type; switching it to Read only is a change
-WIZ_NOT_SURE = ("Not sure about a library? Keep the type it has; for a new one pick Read only: it changes nothing, and "
+WIZ_NOT_SURE = ("Not sure about a library? Keep the type it has. For a new one pick Read only: it changes nothing, and "
                 "Settings → Libraries changes it later.")
 
 
@@ -2109,14 +2109,14 @@ def _wiz_apps(draft, ctx):
                 "picks and keys and stays here (a Bazarr server's key field shows once its address is picked).</p>"
                 "<p class=help>Each row that takes a key has its field from the start: pick or type the app's address, "
                 "type its key, and press Next, Back or Update. The key is saved for that address (a blank field changes "
-                "nothing) and is never shown again; after Save, <a href='/settings?tab=keys'>Settings → "
+                "nothing) and is never shown again. After Save, <a href='/settings?tab=keys'>Settings → "
                 "Keys</a> tests and changes them.</p>")
     hidden = [INTEGRATION_EDITORS[b][0] for b in DL_CARD_KINDS
               if not (cfg.get(b) or b in found or b in chosen or b in arr_kinds)]
     if hidden:
         body.append("<p class=mut>Use " + _e(" or ".join([", ".join(hidden[:-1]), hidden[-1]] if len(hidden) > 1
                                                    else hidden)) +
-                    "? Add it on <a href='/settings?tab=integrations'>Settings → Integrations</a>; it shows here once "
+                    "? Add it on <a href='/settings?tab=integrations'>Settings → Integrations</a>. It shows here once "
                     "Radarr or Sonarr lists it as a download client.</p>")
     torrent = any(cfg.get(k) for k in TORRENT_BLOCKS) or any(k in chosen or k in found for k in TORRENT_BLOCKS) or \
         _wiz_static(cfg)
@@ -2165,7 +2165,7 @@ WIZ_CUSTOM_PORT = "On a custom port? Type its address, e.g. http://192.168.1.10:
 # J3: every step-5 row has one shape: "Address", then its key field(s)
 WIZ_ADDR_LABEL = "<span class=kl>Address</span>"
 # 1.0.5 (J3): what a new address for a library or app already in the config changes, said on its step and on Review
-WIZ_ADDR_AFFECTS = ("The next checks use the new address; nothing else changes (its other settings and its key's name "
+WIZ_ADDR_AFFECTS = ("The next checks use the new address. Nothing else changes (its other settings and its key's name "
                     "stay). A key saved for the old address isn't sent to the new one until it is saved for it.")
 
 
@@ -2267,7 +2267,7 @@ def wiz_app_cell(b, row, chosen, cfg, ctx, nohost, det):
                         + serves(k, x["address"] if x["address"] in picked else "") for k, x in enumerate(xs))
                 + f"<label class=wchoice>Another address: {field}{eg}</label>"
                 + serves("t", other if other in picked else "")
-                + "<span class=mut>Each one ticked or typed is its own server, with its own key; none: not now.</span>")
+                + "<span class=mut>Each one ticked or typed is its own server, with its own key. None: not now.</span>")
     if xs:
         cur = _wt(ctx, f"app~{b}", next((str(k) for k, x in enumerate(xs) if x["address"] in picked),
                                         "other" if other else ""))
@@ -2311,7 +2311,7 @@ def wiz_prowlarr_cell(found, nohost, read=False):
     if nohost:
         return "<span class=mut>No server address yet: set it on step 2.</span>" + why
     if read:
-        return ("<span class='pill p-ok'>Connected</span> <span class=mut>The Apps check reads it already; its key "
+        return ("<span class='pill p-ok'>Connected</span> <span class=mut>The Apps check reads it already. Its key "
                 "comes from its appdata folder, so there is nothing to type.</span>")
     if not isinstance(found, dict) or found.get("error"):
         return "<span class=mut>Not looked for yet: Find libraries on step 2 reads it.</span>" + why
@@ -3248,7 +3248,7 @@ def log_what_to_do(job, lines):
     elif job == "verify" and ew.kind in ("said", "unknown"):
         what = ("A test release didn't score as expected: usually a format or score was edited in Radarr/Sonarr. Press "
                 "<a href='/system/tasks#job-drift'>Check for edits</a>, then <a href='/changes#plan'>Run plan and "
-                "Apply</a> on Changes puts it back; the "
+                "Apply</a> on Changes puts it back. The "
                 "config check runs again after Apply.")
     elif ew.kind not in ("said", "unknown"):
         # the class's own words and links (a refused key, no answer, a web page, a full disk …)
@@ -3306,7 +3306,7 @@ LOG_LEGEND_CHECK = ("<li><b>[ok]</b> a test release scored as expected. <b>[FAIL
 LOG_LEGEND_PLAN = ("<li><b>CF</b> = custom format. <b>CREATE CF</b> / <b>UPDATE CF</b> / <b>DELETE CF</b> = a "
                    "custom format the plan would add, change or delete. <b>!!</b> = a "
                    "format that would be deleted while a profile still scores it.</li>"
-                   "<li>\"dry run (add --apply)\" and \"apply with: …\" are the command line's hints; on the page "
+                   "<li>\"dry run (add --apply)\" and \"apply with: …\" are the command line's hints. On the page "
                    "the button does that.</li>")
 LOG_CHECK_MARKS = ("verify", "plan", "apply")
 

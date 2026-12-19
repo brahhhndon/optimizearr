@@ -387,7 +387,7 @@ class RulesWords(unittest.TestCase):
         self.assertIn("for each library its media server (Plex, Jellyfin or Emby), its library there and the rules "
                       "that put a title in. Exclusions and the other rules are set in the config file", html)
         self.assertNotIn("which titles go in", html)
-        self.assertIn("An executable inside the download; at once", html)              # each category says what (K16: capital)
+        self.assertIn("An executable inside the download. At once", html)              # each category says what (K16: capital)
         self.assertIs(S.INTEGRATION_DEFAULTS["leaving_soon"]["efficient_first"]["enabled"], False)
 
     def test_internal_names_left_the_page_words(self):

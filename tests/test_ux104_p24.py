@@ -274,7 +274,7 @@ class Step3(unittest.TestCase):
         for n_sg, any_sg in ((2, True), (0, False)):
             lead = S.wiz_taste_lead(n_sg, any_sg)
             self.assertEqual(lead.count("Not sure"), 1, lead)
-            self.assertIn("Not sure about a library? Keep the type it has; for a new one pick Read only" if any_sg
+            self.assertIn("Not sure about a library? Keep the type it has. For a new one pick Read only" if any_sg
                           else "Not sure? Read only changes nothing.", lead)  # Round 26 J9: the plain lead
             self.assertNotIn("Leave it Read only", lead)        # wrong for a library already Managed (a re-run)
             self.assertNotIn("Take the Suggested picks", lead)

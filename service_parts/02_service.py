@@ -1159,7 +1159,7 @@ class Service:
         if sw["proc"] is not None or self.shutdown_at is not None:
             return
         if sw["user_stopped"]:
-            sw["state"], sw["reason"] = "stopped", "stopped from the status page; resumes after the next nightly " \
+            sw["state"], sw["reason"] = "stopped", "stopped from the status page. Resumes after the next nightly " \
                                                    "config check passes"
             return
         if getattr(self, "config_error", None):
@@ -1399,7 +1399,7 @@ class Service:
             self.alert("state not writable", f"The service can't save to {path} ({why})" +
                        (f" and {len(bad) - 1} more file(s)" if len(bad) > 1 else "") + ". Free space on the disk that "
                        "holds /config, or fix its permissions (PUID/PGID). Jobs keep running, but their logs and "
-                       "results may be lost; changing jobs stop on their own when the journal can't be saved.")
+                       "results may be lost. Changing jobs stop on their own when the journal can't be saved.")
         elif "state not writable" in self.problems:
             self.resolve("state not writable", "the state folder can be saved to again")
 
@@ -5369,7 +5369,7 @@ class Service:
             return "this is not the plan the page showed (a newer plan ran): reload Changes and read it first"
         if pr.get("confirm_deletes"):
             return said_with("This plan would delete formats that still have a score, so Apply is not offered here. "
-                             "Read the list under FORMAT DELETES in the plan; if you agree, run the command shown "
+                             "Read the list under FORMAT DELETES in the plan. If you agree, run the command shown "
                              "there on the server",
                              "this plan deletes formats that still carry a score: the page never passes "
                              "--confirm-deletes. Read the FORMAT DELETES block and run the command on the server")
@@ -6724,7 +6724,7 @@ class Service:
             # the library's name, what happened to the typed key, then the test's own sentence (its label left out:
             # the name already says which)
             said = _KEY_FAILED_LEAD_RX.sub("", words or "", count=1) or "Its test failed."
-            words = (f"{name}: the typed key wasn't kept" + ("; the one saved before is unchanged. " if prev else
+            words = (f"{name}: the typed key wasn't kept" + (". The one saved before is unchanged. " if prev else
                                                              ", and no key is saved for it yet. ") + said)
         if ok and name not in urls and not man:
             self.after_key_ok()            # the config's own address: the jobs can use it now
@@ -8356,7 +8356,7 @@ class Service:
         summ = [str(x) for x in res.get("summary") or []]
         msg = "Let the upgrade search replace: " + "; ".join(summ[1:] or summ or ["done"]) + "."
         if done:
-            msg += (" The upgrade search looks for new copies of these at its normal pace; each new copy replaces the "
+            msg += (" The upgrade search looks for new copies of these at its normal pace. Each new copy replaces the "
                     "file when it is imported.")
         if REPLABEL_JOURNAL_RX.match(j):
             msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old labels back on the "
@@ -8538,7 +8538,7 @@ class Service:
         summ = [str(x) for x in res.get("summary") or []]
         msg = "Let the upgrade search replace: " + "; ".join(summ[1:] or summ or ["done"]) + "."
         if done:
-            msg += (" The upgrade search looks for new copies of these at its normal pace; each new copy replaces the "
+            msg += (" The upgrade search looks for new copies of these at its normal pace. Each new copy replaces the "
                     "file when it is imported. To fix → Replaced with worse, or back and forth shows a title that gets the "
                     "same release again.")
         if REALLOW_JOURNAL_RX.match(j):
@@ -9115,7 +9115,7 @@ class Service:
                 res, err = None, act_error_words(f, e)
             except Exception as e:                         # noqa: BLE001  logged; the page says it failed
                 res, err = None, act_error_words(f, said_with(
-                    "it stopped on an error inside Optimizearr. Nothing more was sent; the service log has the details.",
+                    "it stopped on an error inside Optimizearr. Nothing more was sent. The service log has the details.",
                     f"{type(e).__name__} · service log {self.clock():%m-%d %H:%M}"))
                 self.log("service").write(f"button {f.get('do')} failed: {arrtool.redact(repr(e))}\n")
             if fn:
@@ -9939,7 +9939,7 @@ class Service:
             ["first audit done", st.get("audit") is not None,
              f"runs on its own {self.job_when('audit')}, or press Run now"],
             ["VERIFY PASSED", bool(st.get("verify_passed")), sp or "on Changes: read What Apply changes, then press "
-             "Apply…; the config check runs right after and marks this done"],
+             "Apply…. The config check runs right after and marks this done"],
             ["naming fixed", edited and not unnamed, ("after the first Apps check reads each library's naming "
              "format") if unread else ("file names without codec or group: " + ", ".join(unnamed) +
              ". Preview, set the format, check one title, then rename the rest, step by step on Naming fix")
@@ -10723,7 +10723,7 @@ class Service:
                 add("group", n, f"{st}>{fd}", f"{plural(len(rs), 'file')} named …-{fd}, stored as {st or '(nothing)'}",
                     ", ".join(_title(r) for r in rs[:5]) + (" …" if len(rs) > 5 else ""),
                     "Formats score the stored group, so these score as the wrong group. Relabel… lists each file "
-                    "and asks first; or run the command: dry run first, add --apply when the list looks right.",
+                    "and asks first. Or run the command: dry run first, add --apply when the list looks right.",
                     cmd=self.cli_line([cmd_name, "--only", n]),
                     gate={"action": RELABEL_POST, "fields": {"row": f"group:{n}:{st}>{fd}"}, "label": "Relabel…"}
                     if f"group:{n}:{st}>{fd}" in relabel else None)
@@ -10884,11 +10884,11 @@ class Service:
                                                       "listed."),
                     ("stale", "in {s} at a path no app has",
                      "Usually an old name after a rename: scan the library and empty its trash in {s}." if plex else
-                     "Usually an old name after a rename: scan the library in {s}; the old item goes once its file "
+                     "Usually an old name after a rename: scan the library in {s}. The old item goes once its file "
                      "is gone (there is nothing else to empty)."),
                     ("unmatched", "unmatched in {s}", "{s} → the item → ⋯ → Fix Match." if plex else
                      "{s} → the item → ⋯ → Identify."),
-                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps; delete the other in "
+                    ("duplicates", "several versions in {s}", "Check which file Radarr/Sonarr keeps. Delete the other in "
                                                               "Radarr/Sonarr, not in {s}."),
                     ("watched_lost", "watched before, unwatched now", "A rename may have made {s} create a new item: "
                                                                       "mark it watched, or check the rename pilot.")):
@@ -10933,7 +10933,7 @@ class Service:
             add("plex", None, f"datefix-unticked:{srv}:{hashlib.sha1(title.lower().encode()).hexdigest()[:12]}",
                 f"{title} is fed by {', '.join(feeds)} but not ticked for {sv_}'s date fix",
                 f"The date fix puts back the original added dates only in the {sv_} libraries ticked on its card, "
-                "and this one isn't.", "Add it? Tick it on the card and press Save libraries…; or leave it out on "
+                "and this one isn't.", "Add it? Tick it on the card and press Save libraries…. Or leave it out on "
                 "purpose and hide this row.",
                 link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
         tr = self.report("trash") or {}
@@ -11384,7 +11384,7 @@ class Service:
                     continue
                 if x.get("note"):
                     add("lists", n, f"list:{_int(x.get('id'))}:tag", f"{n}: import list {x.get('name')} can't be "
-                        "measured", str(x["note"]), "Give the list a tag only it applies; the next run counts what "
+                        "measured", str(x["note"]), "Give the list a tag only it applies. The next run counts what "
                         "it adds from then on.", arr_path="/settings/importlists")
                     continue
                 pres, w = _int(x.get("present")), x.get("watched")
@@ -11428,15 +11428,15 @@ class Service:
                 add("setup", un, f"pair:{hn}:profile", f"{un} / {hn}: {plural(len(prof), 'title')} with profiles "
                     "that don't fit the library", f"{_int(c.get('both'))} titles are in both",
                     "A title in the 4K library whose profile stops at 1080p, or one in the 1080p library whose profile "
-                    "allows 2160p, ends up with the same file twice or the wrong one. Change the profile in Radarr/Sonarr; "
-                    "nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200])
+                    "allows 2160p, ends up with the same file twice or the wrong one. Change the profile in Radarr/Sonarr. "
+                    "Nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200])
             for side, other, k in ((un, hn, "uhd_only"), (hn, un, "hd_only")):
                 rows = [x for x in p.get(k) or [] if isinstance(x, dict)] if isinstance(p.get(k), list) else []
                 if rows:
                     add("setup", side, f"pair:{hn}:{k}", f"{side}: {plural(_int(c.get(k)) or len(rows), 'title')} "
                         f"not in {other}", "A report: in one library of the pair only",
                         "Often on purpose (no 4K release, or 4K only for some titles). Add the ones you want in the "
-                        "other library from there; nothing is changed from here.",
+                        "other library from there. Nothing is changed from here.",
                         files=[_title(x) for x in rows][:200])
 
     def _subscore_fix_items(self, add, sa, bz_url):
@@ -11452,7 +11452,7 @@ class Service:
             web = base if base.startswith(("http://", "https://")) else ""
             if v.get("bazarr_note"):
                 add("subscore", n, "note", f"{n}: Bazarr scores not read", str(v["bazarr_note"]),
-                    "Check that Bazarr answers; the next Subtitle check reads it again.")
+                    "Check that Bazarr answers. The next Subtitle check reads it again.")
             for r in v.get("low_scores") or [] if isinstance(v.get("low_scores"), list) else []:
                 if not isinstance(r, dict) or _int(r.get("id")) <= 0:
                     continue
@@ -11576,7 +11576,7 @@ class Service:
                 if isinstance(pv, dict):
                     add("subs", name, f"p:{pv.get('name')}", f"Bazarr provider {pv.get('name')}",
                         f"{pv.get('status')}" + (f" (retry {pv.get('retry')})" if pv.get("retry") else ""),
-                        "Usually clears itself; if it stays, check the provider's account in Bazarr.")
+                        "Usually clears itself. If it stays, check the provider's account in Bazarr.")
         rq = self.report("requests") or {}
         unreleased = collections.OrderedDict()     # library -> the requests not out yet: one line, nothing to do
         for r in rq.get("requests") or [] if isinstance(rq.get("requests"), list) else []:
@@ -11597,7 +11597,7 @@ class Service:
                 blocker + f" · requested {r.get('created') or '?'}"
                 + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
                 REQUEST_APPROVAL_FIX if approval else
-                "Act on the reason shown; the Why not page has the upgrade search's detail for a title in an app.",
+                "Act on the reason shown. The Why not page has the upgrade search's detail for a title in an app.",
                 link="/why-not?title=" + urllib.parse.quote(title) if ins and not approval else None,
                 ext=[("Open in Seerr", seerr_url.rstrip("/") + "/requests")]
                 if approval and seerr_url.startswith(("http://", "https://")) else None)
@@ -12044,7 +12044,7 @@ class Service:
                     f"{hashlib.sha1(str(r.get('path')).encode()).hexdigest()[:8]}", _title(r),
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
                     "ffprobe could not finish reading it, which says nothing certain about the file. The next run tries "
-                    "again; play it to check.", path=short_path(str(r.get("path") or "")),
+                    "again. Play it to check.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
                     else None)

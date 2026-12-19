@@ -124,7 +124,7 @@ def ms_libraries_html(name, cur, known, typed, ls_used):
     libs = (known or {}).get("libs") if isinstance(known, dict) else None
     if isinstance(val, dict):
         named = [str(k) for k in val if not str(k).startswith("_")]
-        return (head + help_line("Set per library in the config file (each name → the libraries it serves); change "
+        return (head + help_line("Set per library in the config file (each name → the libraries it serves). Change "
                                  "it there. Chosen now: " + (", ".join(named) or "none") + ".") + "</div>")
     vals = ([str(x) for x in val] if isinstance(val, list) else [])
     if "sections" in (typed or {}):
@@ -484,7 +484,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
         rows.insert(0, help_line("No rules are saved yet, so the defaults shown here are used: they already sort the "
                                  "Queue page. Saving any one rule here (Save…) turns the Queue page's bulk Remove on"
                                  # §9.3 (1.0.6): "removals stay off" is the card's lead already, not said twice
-                                 + ("; the Queue cleaning job removes by these defaults now (Settings → Schedule)."
+                                 + (". The Queue cleaning job removes by these defaults now (Settings → Schedule)."
                                     if rule_on else ".")))
     else:
         pill = "<span class='pill p-mut'>" + ("Off" if rule else "Not set up") + "</span>"
@@ -812,11 +812,11 @@ def ladders_for(app, ladders):
     return sorted(ladders, key=lambda l: l != first) if first in ladders else list(ladders)
 
 
-FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps); it is never "
+FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps). It is never "
                          "a library here and is only read",
-               "readarr": "only read, for the cross-seed and Remove Completed checks; never changed",
+               "readarr": "only read, for the cross-seed and Remove Completed checks. Never changed",
                "whisparr": "shown on Apps, only read",
-               "prowlarr": "never a library here; its indexers show on Indexers, and its own card is on Settings → "
+               "prowlarr": "never a library here. Its indexers show on Indexers, and its own card is on Settings → "
                            "Integrations"}
 # 3.F30: where each app Find libraries lists apart is set up or shown
 FOUND_OTHER_LINKS = {"lidarr": (("/apps", "Apps"),),
@@ -1532,10 +1532,10 @@ SCHEDULE_WRITER_DOES = {
     "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
-    "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run; a "
+    "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run. A "
                 "torrent's downloaded files are deleted with it unless it is still seeding or shared",
     # an APPLY_JOBS job turned on while its "apply" is already true starts writing at once
-    "queue-clean": "removes downloads from the queue (and the download client) when its rules allow, every run; a "
+    "queue-clean": "removes downloads from the queue (and the download client) when its rules allow, every run. A "
                    "torrent's downloaded files are deleted with it unless it is still seeding or shared",
     "qbit-tag": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit-signals": "tags torrents in the torrent clients whose buttons are on, every run",
@@ -2082,9 +2082,9 @@ def keep_fixed_apply_hold(cfg, config_error=None):
 
 
 # the switches that act less often than each run, in the confirm's words
-KEEP_FIXED_PACE_WORDS = {"fake_4k_labels": "; it reads every file at most once a day",
-                         "audio_language": "; it reads every file at most once a day",
-                         "indexer_priorities": "; it moves priorities at most once a week"}
+KEEP_FIXED_PACE_WORDS = {"fake_4k_labels": ". It reads every file at most once a day",
+                         "audio_language": ". It reads every file at most once a day",
+                         "indexer_priorities": ". It moves priorities at most once a week"}
 
 
 def keep_fixed_when_words(cfg):
@@ -2451,7 +2451,7 @@ def sweep_repairs_fold(on):
     """the config key that stops (or allows) the upgrade search's import repairs, folded"""
     return ("<details class=hfold><summary>Config file</summary><p class=mut>"
             + ("To stop it, set <code>sweep.repair_imports</code> to <code>false</code> in the config file."
-               if on else "<code>sweep.repair_imports</code> is <code>false</code> in the config file; take it out "
+               if on else "<code>sweep.repair_imports</code> is <code>false</code> in the config file. Take it out "
                           "to let the upgrade search repair imports again.")
             + "</p></details>")
 
@@ -2991,7 +2991,7 @@ def variants_settable(n, i):
     if i.get("mode") == "protect":
         return "Per-title copies (Keep, Efficient): for a Managed library only."
     if i.get("mode") == "addon":
-        return "Per-title copies (Keep, Efficient): none here; this type builds no copy of a profile."
+        return "Per-title copies (Keep, Efficient): none here. This type builds no copy of a profile."
     if i.get("mode") != "tiered":
         return "Per-title copies (Keep, Efficient): set in the config file for this type."
     if not i.get("features_ok", isinstance(i.get("features", {}), dict)):

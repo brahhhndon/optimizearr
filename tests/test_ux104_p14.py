@@ -516,7 +516,7 @@ class NameLists(unittest.TestCase):
     def test_cut_list_says_so(self):
         names = [f"F{i}" for i in range(8)]
         h = S.finding_msg_html("9 folders in the root folders that no title owns: " + ", ".join(names) + " …", names)
-        self.assertIn("Showing the first 8; the rest are in the app.", h)
+        self.assertIn("Showing the first 8. The rest are in the app.", h)
 
     def test_names_then_reason(self):
         names = ["A", "B", "C", "Uindex"]

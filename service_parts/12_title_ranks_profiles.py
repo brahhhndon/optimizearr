@@ -369,7 +369,7 @@ def title_state(res, ctx=None):
         else:
             words.append("Not out yet: Radarr doesn't count it as available, and it has no release date still to "
                          "come (Radarr waits for your minimum availability).")
-        words.append("Radarr grabs it once it comes out; nothing to upgrade before then.")
+        words.append("Radarr grabs it once it comes out. Nothing to upgrade before then.")
     elif movie and not has:
         key = "missing"
         words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
@@ -767,7 +767,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         d.append(f"<h3>{_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} history</h3>" + fold_rows(
             ("hist", lib, res.get("id")), "<tr><th>when</th><th>event</th>"
                  "<th>release</th><th>quality</th><th class=num title='The score Radarr/Sonarr gave it then (at the grab or "
-                 "import); the score now is under Files'>score then</th><th class=act></th></tr>",
+                 "import). The score now is under Files'>score then</th><th class=act></th></tr>",
             [title_history_row(h, lib) for h in hist if isinstance(h, dict)]))
     elif hist is None:
         d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")

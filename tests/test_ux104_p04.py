@@ -174,7 +174,7 @@ class Page(D.HttpBase):
             _, _, h = self.post("/settings/key", {"env": "SEERR_API_KEY", "value": NEW})
         finally:
             self.svc.key_test_lock.release()
-        self.assertIn("a test is running; nothing was saved or tested", self.words(h))
+        self.assertIn("a test is running. Nothing was saved or tested", self.words(h))
         self.assertEqual(self.stored("SEERR_API_KEY"), before)
         # the lock taken between the check and the test (or the runner failing): the save is undone
         real = self.svc.test_key
