@@ -23,7 +23,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b"
       }
     },
     {
@@ -50,7 +50,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\bUTR\\b"
+        "value": "^(?!.*\\b(?:TAoE|NAN0|SQS|Vialle|Ainz|AJJMIN|ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|Goki|HxD|jb2049|JBENT|r0b0t|Species180|TheSickle|xtrem3x|Erie|Frys|Nostradamus|WEM)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
       }
     },
     {

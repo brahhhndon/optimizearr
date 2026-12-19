@@ -18,6 +18,7 @@
   "LQ (Release Title)": "Movie.2019.1080p.WEB-DL.H.264-HHWEB",
   "LQ groups (last resort)": "Movie.2018.1080p.BluRay.x264-YIFY",
   "LQ titles (last resort)": "Movie.2002.1080p.BluRay.x264-PiRaTeS",
+  "Legacy import x264": "Movie (2019) [Bluray-1080p][x264]-LEGACY264.mkv",
   "Obfuscated re-post (last resort)": "Movie.2020.1080p.WEB-DL.DDP5.1.H.264-postbot",
   "Preferred edition": "Movie.2019.Extended.Edition.1080p.BluRay.x265-SARTRE",
   "Repack v2": "Movie.2019.REAL.REPACK.1080p.BluRay.x264-DON",
@@ -50,6 +51,7 @@
   "LQ (Release Title)": "Show.S01E01.1080p.WEB-DL.H.264-TURG [ UIndex.org ] (1).mkv",
   "Obfuscated re-post (last resort)": "Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-xpost",
   "Polish voice-over (block)": "Show.S18.PLSUB.1080p.WEB-DL.DDP5.1.H.264-Ralf",
+  "Preferred edition": "Show.S01E01.Extended.1080p.WEB.H264-GRP",
   "Repack v2": "Show.S01E01.REAL.REPACK.1080p.WEB.h264-EDITH",
   "Season pack (prefer)": "Show.S01.1080p.WEB.H264-NTb",
   "Streaming service (top)": "Show.S01E01.1080p.MA.WEB-DL.DDP5.1.H.264-NTb",
@@ -60,6 +62,7 @@
   "x265 Prof": "Show.S01E01.1080p.WEB.x265-Prof",
   "x265 QxR": "Show (2026) - S01E05 - Lights Out (1080p AMZN WEB-DL x265 Silence).mkv",
   "x265 SEV": "Show S01E04 Pilot 1080p AMZN WebRip x265 DDP 5.1 Kira [SEV]",
+  "x265 Tier 6 (Tigole, DarQ, LSt, HONE)": "Show (2015) S02 (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [UTR]",
   "x265 Tier 8 compact (NeoNoir, HODL, EmHD)": "Cobra.Kai.S06E14.1080p.x265-ELiTE",
   "x265 fallback": "Show.S01.1080p.WEB.x265-UTR"
  }

@@ -890,7 +890,8 @@ def regression_cases(model, name, app, base):
         c += [(f"{base} 1080p BluRay x265 HEVC 10bit AAC 7 1 Tigole-QxR", *only(T["tigole"]))]
         c += [(f"{base}.1080p.BluRay.x265-QxR", *only(T["qxr"]))]
         c += [(f"REUP {base} PROPER 1080p Bluray x265 HEVC 10bit AAC 6 1 Tigole-UTR", *only(T["fallback"]))]
-        c += [(f"{base} (1080p Bluray x265 HEVC 10bit AAC 2 0 Tigole) [UTR]", *only(T["fallback"]))]
+        # 1.1.1: a UTR re-post that names its encoder QxR's way scores as that encoder (the REUP above stays fallback)
+        c += [(f"{base} (1080p Bluray x265 HEVC 10bit AAC 2 0 Tigole) [UTR]", *only(T["tigole"]))]
         c += [("Arcade.1993.1080p.BluRay.x265-QxR", *only(T["qxr"]))]
         c += [(f"{base} (1080p Bluray AI x265 HEVC 10bit AAC 7 1 Joy) [UTR]", {"AI upscale", T["fallback"]},
                allx - {T["fallback"]})]

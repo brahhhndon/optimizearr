@@ -13,7 +13,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?<!-)\\bhybrid(?:\\b|\\d)"
+        "value": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*(?<!-)\\bhybrid(?:\\b|\\d)"
       }
     }
   ]

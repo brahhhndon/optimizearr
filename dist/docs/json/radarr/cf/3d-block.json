@@ -13,7 +13,16 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh]?sbs|half[ ._-]ou)(\\b|_)"
+        "value": "(?<=\\b[12]\\d{3}\\b).*(\\b|_)(3d|[fh][ ._-]?sbs|(?:half|full)[ ._-]?sbs|half[ ._-]ou)(\\b|_)"
+      }
+    },
+    {
+      "name": "SBS (Bluray)",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "^(?=.*\\b(?:Blu-?Ray|BDRip|BRRip|BD)\\b)(?=.*\\b[12]\\d{3}\\b.*(?:\\b|_)sbs(?:\\b|_))"
       }
     },
     {

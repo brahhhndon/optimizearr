@@ -235,7 +235,33 @@
   {"t": "Movie (2019) [WEBDL-1080p][EAC3 5.1][x264]-RANDOW.mkv", "file": true, "must": ["File on disk", "Large x264 (other group)"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 8}},
   {"t": "Movie.2019.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 7}, "score": 70},
   {"t": "Movie.2019.1080p.BluRay.x264-RANDOLONG", "must": ["x264 Bluray (other group, release)"], "ctx": {"size_gib": 7.5}, "score": 1305},
-  {"t": "Movie (2019) [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 7.5}, "score": 1125}
+  {"t": "Movie (2019) [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 7.5}, "score": 1125},
+  {"t": "Hellraiser (1987) Remastered Extras (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]", "must": ["x265 QxR"], "not": ["Extras (block)"]},
+  {"t": "Hellraiser 1987 1080p BluRay x265 HEVC 10bit AAC 5.1 Extras QxR", "not": ["Extras (block)"]},
+  {"t": "Enemy Mine (1985) Extras (1080p BluRay x265 HEVC 10bit AAC 5.1 SAMPA) [QxR]", "must": ["x265 QxR"], "not": ["Extras (block)"]},
+  {"t": "Movie.2013.Bonus.1080p.BluRay.x264-GRP", "not": ["Extras (block)"]},
+  {"t": "Movie 2013 Bonus Features 1080p BluRay x264-GRP", "must": ["Extras (block)"]},
+  {"t": "Movie.2013.Bonus.Content.1080p.BluRay.x264-GRP", "must": ["Extras (block)"]},
+  {"t": "Movie.2013.Special.Features.1080p.BluRay.x264-GRP", "must": ["Extras (block)"]},
+  {"t": "Movie 2013 Extras BluRay x264-GRP", "must": ["Extras (block)"]},
+  {"t": "Movie.2019.HOMЯ.1080p.BluRay.x265-Prof", "must": ["x265 Prof"], "not": ["Foreign dub (RU/UA)"]},
+  {"t": "Movie.2019.1080p.WEB-DL.Дубляж.x264-GRP", "must": ["Foreign dub (RU/UA)"]},
+  {"t": "Movie (2019) [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"]},
+  {"t": "Movie 2019 MVO [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"], "not": ["Foreign dub (RU/UA)"]},
+  {"t": "Movie 2019 Audio Description [Bluray-1080p][x264]-LEGACY264.mkv", "file": true, "must": ["Legacy import x264"], "not": ["Audio description"]},
+  {"t": "DVS Skate More 2012 1080p BluRay x265", "not": ["Audio description"]},
+  {"t": "Movie.2019.DVS.1080p.WEB-DL.DDP5.1.H.264-GRP", "must": ["Audio description"]},
+  {"t": "21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]", "must": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)", "x265 Bluray source"], "not": ["x265 fallback", "x265 QxR"]},
+  {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [UTR]", "must": ["x265 QxR"], "not": ["x265 fallback", "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1) [UTR]", "must": ["x265 fallback"], "not": ["x265 QxR", "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "Tigole Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1) [UTR]", "must": ["x265 fallback"], "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "Movie.2019.1080p.BluRay.HLG.x265-Prof", "must": ["HDR/DV (block)"], "not": ["x265 Prof"]},
+  {"t": "Running Man 2019 SBS 1080p WEB-DL H264-GRP", "not": ["3D (block)"]},
+  {"t": "Movie.2012.1080p.BluRay.SBS.x264-GRP", "must": ["3D (block)"]},
+  {"t": "Movie.2012.1080p.BluRay.HSBS.x264-GRP", "must": ["3D (block)"]},
+  {"t": "Hybrid 2021 1080p WEB-DL H264-GRP", "not": ["Preferred edition"]},
+  {"t": "The Extended Family 2019 1080p BluRay x264-GRP", "not": ["Preferred edition"]},
+  {"t": "Movie.2019.Extended.1080p.BluRay.x264-GRP", "must": ["Preferred edition"]}
  ],
  "sonarr": [
   {"t": "Show.S01E01.1080p.WEB.x265-Prof", "must": ["x265 Prof"]},
@@ -325,7 +351,13 @@
   {"t": "Show - S01E01 - Pilot [WEBDL-1080p][EAC3 5.1][h264]-RANDOW.mkv", "file": true, "must": ["File on disk", "Large x264 (other group)"], "not": ["x264 WEB-DL (other group, release)"], "ctx": {"size_gib": 5}, "score": 2460},
   {"t": "Show.S01E01-02.1080p.BluRay.DD5.1.x264-KNiVES", "not": ["x264 Bluray size: too big", "x264 Bluray size: a bit big"], "ctx": {"size_gib": 11}, "score": 1835},
   {"t": "Show.S01E01.1080p.BluRay.x264-RANDOLONG", "must": ["x264 Bluray (other group, release)"], "ctx": {"size_gib": 4}, "score": 1365},
-  {"t": "Show - S01E01 - Pilot [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 4}, "score": 1125}
+  {"t": "Show - S01E01 - Pilot [Bluray-1080p][x264]-LEGACY264LO.mkv", "file": true, "must": ["File on disk", "Legacy import x264 (low bitrate)"], "not": ["Large x264 (other group)"], "ctx": {"group": "LEGACY264LO", "size_gib": 4}, "score": 1125},
+  {"t": "The Simpsons S12E09 HOMЯ 1080p BluRay x265-edge2020", "not": ["Foreign dub (RU/UA)"]},
+  {"t": "Show.S01E01.DVS.1080p.WEB.H264-GRP", "must": ["Audio description"]},
+  {"t": "DVS.Skate.S01E01.1080p.WEB.H264-GRP", "not": ["Audio description"]},
+  {"t": "Show (2015) S02 (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [UTR]", "must": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"], "not": ["x265 fallback"]},
+  {"t": "Show.S01E01.Extended.1080p.WEB.H264-GRP", "must": ["Preferred edition"]},
+  {"t": "Extended.Family.S01E01.1080p.WEB.H264-GRP", "not": ["Preferred edition"]}
  ]
 ,
  "packs": {
@@ -459,7 +491,9 @@
     {"t": "Movie.Title.2019.1080p.BluRay.x264-FLE", "must": [], "not": ["Uncensored", "10bit"]},
     {"t": "[Group] Movie Title (2019) (1080p WEB x264 Hi10P AAC)", "must": ["10bit"], "not": []},
     {"t": "Movie.Title.2019.GERMAN.1080p.WEB.H264-GRP", "must": ["Not original language"], "not": [], "ctx": {"languages": ["German"], "original": "Japanese"}},
-    {"t": "Movie.Title.2019.JPN.ENG.1080p.BluRay.x265-GRP", "must": [], "not": ["Not original language", "Foreign dub (RU/UA)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}}
+    {"t": "Movie.Title.2019.JPN.ENG.1080p.BluRay.x265-GRP", "must": [], "not": ["Not original language", "Foreign dub (RU/UA)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
+    {"t": "[ZigZag] Movie Title (2019) (WEB 1080p HEVC AAC)", "must": ["Anime Web Tier 05"]},
+    {"t": "Movie.Title.2019.1080p.WEB.H264-ZigZag", "must": ["Anime Web Tier 05"]}
    ],
    "sonarr": [
     {"t": "[FLE] Show Title - 01 (BD 1080p HEVC FLAC)", "must": ["Anime BD Tier 01"], "not": ["Anime BD Tier 02", "Anime BD Tier 03", "Anime BD Tier 04", "Anime BD Tier 05", "Anime BD Tier 06", "Anime BD Tier 07", "Anime BD Tier 08"]},
@@ -517,7 +551,9 @@
     {"t": "Show.Title.S01E01.1080p.BluRay.x264-FLE", "must": [], "not": ["Uncensored", "10bit"]},
     {"t": "[Group] Show Title - 01 (1080p WEB x264 Hi10P AAC)", "must": ["10bit"], "not": []},
     {"t": "Show.Title.S01E01.GERMAN.1080p.WEB.H264-GRP", "must": ["Not original language"], "not": [], "ctx": {"languages": ["German"], "original": "Japanese"}},
-    {"t": "Show.Title.S01E01.JPN.ENG.1080p.BluRay.x265-GRP", "must": [], "not": ["Not original language", "Foreign dub (RU/UA)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}}
+    {"t": "Show.Title.S01E01.JPN.ENG.1080p.BluRay.x265-GRP", "must": [], "not": ["Not original language", "Foreign dub (RU/UA)"], "ctx": {"languages": ["Japanese", "English"], "original": "Japanese"}},
+    {"t": "[ZigZag] Show Title - 01 (WEB 1080p HEVC AAC)", "must": ["Anime Web Tier 05"]},
+    {"t": "Show.Title.S01E01.1080p.WEB.H264-ZigZag", "must": ["Anime Web Tier 05"]}
    ]
   }
  }

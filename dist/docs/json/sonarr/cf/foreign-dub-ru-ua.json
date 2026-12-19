@@ -14,7 +14,43 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "[\u0400-\u04ff]|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[A\u00c1]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|\u5439\u66ff|\u56fd\u914d|\u570b\u914d|\u53f0\u914d|\u4e2d\u914d|\u914d\u97f3|\u0645\u062f\u0628\u0644\u062c|\u05d3\u05d5\u05d1\u05d1|\u05de\u05d3\u05d5\u05d1\u05d1"
+        "value": "[\u0400-\u04ff]{2}|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[A\u00c1]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|\u5439\u66ff|\u56fd\u914d|\u570b\u914d|\u53f0\u914d|\u4e2d\u914d|\u914d\u97f3|\u0645\u062f\u0628\u0644\u062c|\u05d3\u05d5\u05d1\u05d1|\u05de\u05d3\u05d5\u05d1\u05d1"
+      }
+    },
+    {
+      "name": "Not legacy x264",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264)$"
+      }
+    },
+    {
+      "name": "Not legacy x264 HQ",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY264HQ)$"
+      }
+    },
+    {
+      "name": "Not legacy x265",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACY265)$"
+      }
+    },
+    {
+      "name": "Not legacy (replace)",
+      "implementation": "ReleaseGroupSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "^(LEGACYREPLACE)$"
       }
     }
   ]
