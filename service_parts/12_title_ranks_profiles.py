@@ -1924,7 +1924,7 @@ def render_profiles(d, note="", err=""):
         for lb in libs:
             k = profile_differs(lb) if lb.get("live") else 0
             chips.append(f"<a class=chip href='#lib-{_e(lb['instance'])}'>{_e(lb['instance'])}"
-                         + (f" <span class='pill p-warn'>{_e(plural(k, 'change'))}</span>" if k else "") + "</a>")
+                         + (f" <span class='pill p-warn'>{_e(plural(k, 'setting'))}</span>" if k else "") + "</a>")
         out.append("<div class=chips role=navigation aria-label='Libraries'>" + "".join(chips) + "</div>")
     for lb in libs:
         n = lb["instance"]
@@ -1957,7 +1957,8 @@ def render_profiles(d, note="", err=""):
                 bool(live) and bool(profile_resolution_html(lb, [p for p in live.get("quality") or []
                                                                   if isinstance(p, dict)])))
             out.append(f"<section id='lib-{_e(n)}' class=fold><details{' open' if see_ else ''}><summary><h2>{head}"
-                       + (f" · {_e(plural(k_, 'change'))} on the next Apply" if k_ else
+                       + (f" · {_e(plural(k_, 'setting', 'settings'))} {'changes' if k_ == 1 else 'change'} on the next Apply"
+                          if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
                        + "</span></h2></summary>")
         if lb.get("protected"):

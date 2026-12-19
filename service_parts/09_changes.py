@@ -625,6 +625,32 @@ def plan_summary(ops):
             "other": max(0, total - main)}
 
 
+def plan_other_words(ops):
+    """review 4 (A1): what a plan's "other" count is, in words, so What Apply changes names it ("1 delay profile")
+    instead of a bare number; [] when the plan has none or a kind this doesn't know (the caller then says it as
+    before)"""
+    if not isinstance(ops, dict):
+        return []
+
+    def n(k):
+        v = ops.get(k)
+        return len(v) if isinstance(v, list) else 0
+    out = []
+    for k, one, many in (("delay_profiles", "delay profile", "delay profiles"),
+                         ("release_profiles", "release profile", "release profiles"),
+                         ("size_update", "profile's sizes", "profiles' sizes"),
+                         ("qsize_update", "quality size", "quality sizes"),
+                         ("qsize_profile_update", "profile's sizes", "profiles' sizes"),
+                         ("unmonitor", "title unmonitored", "titles unmonitored")):
+        if n(k):
+            out.append(f"{n(k)} {one if n(k) == 1 else many}")
+    if ops.get("qdef_update"):
+        out.append("quality sizes")
+    if ops.get("mm_update"):
+        out.append("media management")
+    return out
+
+
 def plan_upgrades_on(ops):
     """the profiles whose Upgrades Allowed this plan turns on (arrtool's own words in a profile's changes)"""
     return [str(q.get("name")) for q in (ops.get("profile_update") or []) if isinstance(q, dict)
@@ -1228,7 +1254,8 @@ def apply_lib_cells(lib, est):
     if gone:
         fm.append(f"{gone} deleted (see below)")
     on = [str(x) for x in lib.get("upgrades_on") or []]
-    pr = str(_int(sm.get("profiles"))) if _int(sm.get("profiles")) else ""
+    # review 4 (A1): each cell names what it counts ("2 profiles"), so it reads apart from Profiles' settings
+    pr = plural(_int(sm.get("profiles")), "profile") if _int(sm.get("profiles")) else ""
     if on:
         pr = "Upgrades Allowed turns on for " + ", ".join(on[:3]) + (
             f" and {len(on) - 3} more" if len(on) > 3 else "")
@@ -1236,7 +1263,8 @@ def apply_lib_cells(lib, est):
     if _int(sm.get("moves")):
         ot.append(f"{plural(_int(sm['moves']), 'title')} moved to another profile")
     if _int(sm.get("other")):
-        ot.append(f"{_int(sm['other'])} (sizes, naming or settings)")
+        said = [str(x) for x in lib.get("other_words") or []]
+        ot.append(", ".join(said) if said else f"{_int(sm['other'])} (sizes, naming or settings)")
     lanes = (est or {}).get("lanes") if isinstance((est or {}).get("lanes"), dict) else {}
     x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
     c = lanes.get("cf_score") if isinstance(lanes.get("cf_score"), dict) else {}
@@ -2560,19 +2588,28 @@ def render_import_check(ic, lib=None, tally=None):
             if not files and not _int(t.get("rows")):
                 return ""
             rest = import_tally_words(t)
+            todo, rows = _int(t.get("todo")), _int(t.get("rows"))
+            # review 4 (D4): the number To fix shows, once, on the link's line; the report's file count and To fix's
+            # rows only when they differ from it (each says where the other files went)
+            out = (f"<li><a href='{_e(page_url('/fix', area=area, lib=lib))}'>{_e(label)}</a>: "
+                   f"<b>{todo:,}</b> to look at")
+            if _int(files) == todo == rows and not rest:
+                return out + f" <span class=mut>({_e(noun)})</span></li>"
             # 1.0.10 (36): the count, what the report lists and how To fix counts it: a line each
-            return (f"<li><a href='{_e(page_url('/fix', area=area, lib=lib))}'>{_e(label)}</a> on To fix: "
-                    f"<b>{_int(t.get('todo')):,}</b> to look at.<span class='ln mut'>The import check's last report "
-                    f"lists {plural(files, 'file')} {noun}.</span><span class='ln mut'>To fix has them as "
-                    f"{plural(t.get('rows'), 'row')}"
-                    # G1 S3: the parts add up to the rows: the ones to look at first, then where the rest went
-                    + f": {_int(t.get('todo')):,} to look at" + (f", {_e(rest)}" if rest else "") + ".</span>"
+            what = (f"that {'looks' if _int(files) == 1 else 'look'} broken ({noun})" if area == "import" else
+                    f"with {noun}")
+            return (out + f".<span class='ln mut'>The import check's last report lists {plural(files, 'file')} "
+                    f"{_e(what)}.</span>"
+                    + (f"<span class='ln mut'>To fix has them as {plural(rows, 'row')}"
+                       # G1 S3: the parts add up to the rows: the ones to look at first, then where the rest went
+                       + f": {todo:,} to look at" + (f", {_e(rest)}" if rest else "") + ".</span>"
+                       if rows != todo or rest else "")
                     + ("<span class='ln mut'>A season whose episodes are all short is one group row.</span>"
                        if area == "import" and _int(t.get("grouped")) else "") + "</li>")
-        body = (line("import", FIX_AREAS["import"], total, f"that {'looks' if total == 1 else 'look'} broken (runtime, "
-                     "audio, bitrate or resolution)")
-                + line("language", FIX_AREAS["language"], lang_n, "with only an audio-language note"))
-        return f"<section id=broken><ul class=alist>{body}</ul></section>" if body else ""
+        body = (line("import", FIX_AREAS["import"], total, "runtime, audio, bitrate or resolution")
+                + line("language", FIX_AREAS["language"], lang_n, "only an audio-language note"))
+        # review 4 (D4): the card says what it is: these files are To fix's, not mis-scored ones
+        return (f"<section id=broken><h2>Also on To fix</h2><ul class=alist>{body}</ul></section>" if body else "")
     # not a naming problem: one line, and To fix has every file with its buttons
     return ("<section id=broken class=mut><p>"
             + (f"{plural(total, 'file')} {'looks' if total == 1 else 'look'} broken (runtime, audio, bitrate or resolution): <a "

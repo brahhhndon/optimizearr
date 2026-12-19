@@ -225,7 +225,7 @@ class SetupPage(unittest.TestCase):
     def test_connect_every_library_leads_with_fixing_addresses(self):
         cl = [["every library reachable", False, ""], ["sweep enabled", False, ""]]
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {"fleet": {"enabled": True}}})
-        act = h.split("<span class=sr>1. </span>", 1)[1].split("</tr>", 1)[0]   # the step's row (the headline names it too)
+        act = h.split("class=cur", 1)[1].split("</tr>", 1)[0]   # the step's row (the next step wears no number, review 4)
         self.assertIn(">Fix addresses →</a>", act)                           # Round 26 J6: the place is in the link
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", act)
         self.assertIn("href='/settings?tab=libraries'", act)

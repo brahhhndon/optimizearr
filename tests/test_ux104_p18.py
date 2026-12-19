@@ -391,7 +391,7 @@ class ReviewFixes(unittest.TestCase):
 
     def test_one_wording_for_the_count(self):
         h = S.render_profiles({"libraries": [scored_lib(), scored_lib(instance="radarr4k")]})
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>2 changes</span></a>", h)
+        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>2 settings</span></a>", h)
         self.assertNotIn(" differ</span></a>", h)
 
     def test_compare_column_names_optimizearr_for_its_own_rows(self):

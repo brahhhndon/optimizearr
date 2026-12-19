@@ -146,9 +146,9 @@ class SetupPage(unittest.TestCase):
 
     def test_one_staged_note_and_no_second_wizard_button(self):
         h = S.render_setup(self.ST)
-        self.assertIn("You have 3 changes waiting on Changes. The wizard can&#x27;t save until you apply or discard "
-                      "them.", h)
-        self.assertIn("Review on Changes", h)
+        # review 4 (A4): one quiet line on Steps; the amber note with Review on Changes stays on the wizard
+        self.assertIn("The Setup wizard can't save until your 3 staged changes are applied or discarded", h)
+        self.assertNotIn("Review on Changes", h)
         self.assertIn("Discard staged changes…", h)
         self.assertNotIn("Run the setup wizard", h)                          # 4 steps done: the tab is the way in
         self.assertIn(S.SETUP_WIZARD_LINE, h)

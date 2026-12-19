@@ -2918,8 +2918,9 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
     when = at if at and local_dt(at) else audit_when(a)
     # with every library Read only nothing was scored: say so, never "0 mis-scored files in 0 libraries"
     found = (f"<a href='/mismatches'>{plural(total, 'mis-scored file')}</a> in "
-             # V9: the libraries the audit read, said as such (Trends' tile counts every scored library)
-             f"{plural(n, 'library', 'libraries') if with_ == n else f'{with_} of the {n} libraries it read'}" if n else
+             # review 4 (A6): the libraries that have them; the rest are the fold's "N more libraries" below, so no
+             # second total ("2 of the 3 it read", then "the other 3") sits beside the first
+             f"{plural(with_ if with_ else n, 'library', 'libraries')}" if n else
              f"mis-scored files not checked. {RO_NOT_SCORED_HTML}")
     lst = "<ul class=alist>" + "".join(libs) + "</ul>"
     if n and not total:
@@ -2938,7 +2939,8 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
         words = ", ".join(w for w in ((f"{clean:,} with none mis-scored" if clean else ""),
                                       (f"{skip:,} not checked" if skip else "")) if w)
         lst = ("<ul class=alist>" + "".join(hit) + "</ul>"
-               + f"<details class=hfold><summary>The other {len(rest):,}: {_e(words)}</summary>"
+               + f"<details class=hfold><summary>{len(rest):,} more {'library' if len(rest) == 1 else 'libraries'}: "
+               f"{_e(words)}</summary>"
                + "<ul class=alist>" + "".join(rest) + "</ul></details>")
     return (f"<section id=audit><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
             f"{when_text(when) if when else _e(a.get('file') or '')}</span>: {found}"
@@ -3365,6 +3367,17 @@ def setup_map_line(st):
     return f"<p class=st-map><a href='{WIZARD_MAP_PATH}'>{SETUP_MAP_WORDS} →</a></p>"
 
 
+def setup_staged_line(n):
+    """Steps' quiet line about staged changes (review 4, A4): the wizard waits for them, said once in gray, with the
+    link to Changes and the small Discard staged changes… that comes back here (J7). The amber note with its buttons
+    stays on the Setup wizard tab, where it stops a save"""
+    k = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+    what = plural(k, "staged change") if k else "staged changes"
+    return (f"<div class='mut st-staged'><span>The Setup wizard can't save until your {_e(what)} "
+            f"{'is' if k == 1 else 'are'} applied or discarded on <a href='/changes'>Changes</a>.</span>"
+            + post_form("/changes/discard", {"back": "/setup"}, "Discard staged changes…", "small") + "</div>")
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
@@ -3412,13 +3425,16 @@ def render_setup(st):
         if cur:
             cur_n = n
             cur_title = setup_title(key, title)
+            # review 4 (A4): the step to do next wears the "next" dot, not its number: a later step done out of turn
+            # made it "9" beside "9 of 10 steps done", which read as the count, not its place in the list
+            name = f"<span class='stn stnext' aria-hidden=true>•</span> <b>{cur_title}</b>"
             act = setup_action(key, st)
             more = f"<div class=mut>{_e(why)}</div>" + (setup_hint_html(hint) if hint else "")
         elif key in SETUP_ANY_TIME:
             act = setup_action(key, st)             # its answer waits on no other step
             more = f"<div class=mut>{_e(why)}</div>"
         else:
-            act = f"<span class=mut>after step {cur_n}</span>"
+            act = "<span class=mut>after the next step</span>"
             more = f"<div class=mut>{_e(why)}</div>"
         open_rows.append(f"<tr{' class=cur' if cur else ''}><td><span class='pill {'p-warn' if cur else 'p-mut'}'>"
                          f"{'next' if cur else 'to do'}</span></td><td class=stc>{name}{more}</td><td class=act>{act}</td></tr>")
@@ -3436,8 +3452,10 @@ def render_setup(st):
             # in a sentence of their own, and no "to go" (it is the sum the reader already has)
             f"<p class=mut><span class=ln>{done} of {len(counted)} steps done.</span>"
             + (f" <span class=ln>Next: {cur_title}</span>" if cur_n else "")
-            + (f" <span class=ln>{plural(n_na, 'step')} {'isn' if n_na == 1 else 'aren'}'t "
-               "needed on this server.</span>" if n_na else "")
+            # review 4 (A4): the steps not needed here are outside the count ("1 more"), so "9 of 10" plus "1 not
+            # needed" never adds up to a finished 10 while a step is next
+            + (f" <span class=ln>{n_na} more {'step isn' if n_na == 1 else 'steps aren'}'t needed on this server "
+               f"(not in the {len(counted)}).</span>" if n_na else "")
             + (f" <span class=ln>More steps appear once a library is Managed ({_e(' and '.join(later))}).</span>" if later else "")
             + "</p></div>")
     # the upgrade search on before the naming and x264 steps: it may grab files the tiers can't tell apart yet
@@ -3447,13 +3465,17 @@ def render_setup(st):
     # J18: later, a line that names the Setup wizard tab above (no second button to the same place)
     offer = (WIZARD_OFFER_LEAD if done <= 2 and not all_done else SETUP_WIZARD_LINE)
     if st.get("pending_changes"):
-        offer += wiz_staged_note(st.get("pending_changes"), back="/setup")   # said before the wizard's seven steps, not only on its last
+        # review 4 (A4): on Steps one quiet line; the amber note with its buttons stays on the Setup wizard tab,
+        # where it stops a save
+        offer += setup_staged_line(st.get("pending_changes"))
     body = (head + warn + zone_note("Job times and dates") + offer +
             (f"<section><table class=setupt>{th}" + "".join(open_rows) + "</table></section>" if open_rows else "") +
             setup_map_line(st) +
             # a finished checklist folds away under the all-clear above it (B30)
-            (f"<section class=fold><details><summary><h2>{done} done"
-             + (f", {n_na} not needed" if n_na else "") + f" ✓</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"
+            # review 4 (A4): no ✓ on the fold while a step is still open: it read as "all done"
+            (f"<section class=fold><details><summary><h2>Done ({done})"
+             + (f" · Not needed here ({n_na})" if n_na else "") + (" ✓" if all_done else "")
+             + f"</h2></summary><table class=setupt>{th}" + "".join(done_rows) + "</table></details></section>"
              if done_rows else ""))
     return page("Setup", body,
                 refresh=30 if any((j or {}).get("running") or (j or {}).get("queued")

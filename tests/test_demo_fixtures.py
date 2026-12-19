@@ -41,7 +41,8 @@ class LadderMap(unittest.TestCase):
         self.assertEqual((by["x265 Sev"]["fate"], by["x265 Sev"]["to"]), ("renamed", "x265 SEV"))
         self.assertEqual(by["x264 Tier 2"]["fate"], "replaced")
         self.assertEqual(by["HD Bluray Tier 01"]["fate"], "kept_scored")
-        self.assertEqual(M.T.count_ops(plan["instances"]["radarr"]["ops"]), 3)     # a record, never a change
+        # 3 formats, 2 quality profiles and 1 delay profile (review 4, A1); the ladder map is a record, never a change
+        self.assertEqual(M.T.count_ops(plan["instances"]["radarr"]["ops"]), 6)
         son = {f["name"]: f for f in plan["instances"]["sonarr"]["ops"]["ladder_map"]["formats"]}
         compact = son["x265 Tier 8 compact (Edge2020, Vyndros)"]["scores"]
         self.assertIn(["1080p", 600, 800], compact)
@@ -108,7 +109,7 @@ class StagedPlan(unittest.TestCase):
         pr, plan = self.plan()
         counts = {n: M.T.count_ops(v["ops"]) for n, v in plan["instances"].items()}
         total, libs = sum(counts.values()), sum(1 for k in counts.values() if k)
-        self.assertEqual((total, libs), (7, 3))
+        self.assertEqual((total, libs), (11, 3))         # with the profile settings Profiles lists (review 4, A1)
         self.assertTrue(pr["changes"].startswith(f"{total} change(s) planned across {libs} instance(s)"))
         with open(os.path.join(DEMO.svc.state_dir, "logs", "plan.log")) as fh:
             log = fh.read()
@@ -121,8 +122,9 @@ class StagedPlan(unittest.TestCase):
 
     def test_changes_page_says_one_number(self):
         words = text(get(DEMO.port, "/changes")[1])
-        self.assertIn("Apply will make 7 changes in 3 libraries", words)
-        self.assertIn("7 changes planned in 3 libraries.", words)       # step 2 (round 26 E/F: plan_total_words)
+        # review 4 (A1): the plan holds the profile settings Profiles lists too (3 in radarr, 2 in sonarr)
+        self.assertIn("Apply will make 11 changes in 3 libraries", words)
+        self.assertIn("11 changes planned in 3 libraries.", words)      # step 2 (round 26 E/F: plan_total_words)
         self.assertNotIn("5 change", words)
 
 

@@ -26,8 +26,9 @@ again at any time (while Setup has two steps or fewer done, Setup also leads wit
 starts on step 1, Welcome); Settings → Keys and Libraries offer it too while the config is still the first start's.
 Every step's footer says what waits: nothing in the config changes until Save on the last step (and the apps only at
 Apply on Changes), while a key is stored sooner (on step 2 at Save and test, on step 5 at Next). While Changes to
-apply holds staged changes, Setup, step 1 and Review (when it has something to save) say how many wait and that Save
-waits for them, with **Review on Changes** and **Discard staged changes…** beside it.
+apply holds staged changes, step 1 and Review (when it has something to save) say how many wait and that Save
+waits for them, with **Review on Changes** and **Discard staged changes…** beside it. The Steps tab says it in one quiet
+line with a link to Changes.
 
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
    container log) if there isn't one yet.
@@ -1199,10 +1200,10 @@ button at all.
   and get neither; Plan and Apply point to Changes. **How to read this log** explains only the markers that log can
   hold. **About and support** has versions, paths, the login mode, the update check, Get help and the support bundle.
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
-  and config save in one list, in words with title links, with a type filter (**All changes**, **Changes by jobs** for
+  and config save in one list, in words with title links, with a type filter (**All entries**, **Written by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
-  (20:00–08:00, with job runs and imports, so it can count more than All changes). Each **Apply** (and
+  (20:00–08:00, with job runs and imports, so it can count more than All entries). Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
@@ -1215,7 +1216,7 @@ button at all.
   only" in amber when nothing closed it), named by its title (the one the writer journaled, else the last audit's for
   its id) with what changed under it ("quality: Remux-1080p → Bluray-1080p"); a run's writes next to each other are
   one line with their count and result ("96 changes in radarr · OK"), the rows in its fold, and **Its undo ↑** to its
-  run. At the top, on All changes and Changes by jobs, **Runs and how to undo them** (the newest five, the rest under
+  run. At the top, on All entries and Written by jobs, **Runs and how to undo them** (the newest five, the rest under
   **Older runs**) folds each journal with its undo: **Undo this run…** for a plex-addedat, media-addedat, leaving-soon
   or Set to 1080p… run (a Leaving Soon run that wrote only the collection says there is nothing left to undo), the
   command folded under **Command for the server (advanced)** for the rest, and for the others what undo means for what

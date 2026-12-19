@@ -585,7 +585,7 @@ def burn_text(b):
     if not b:
         return ""
     if not b["to"]:
-        return "<div class=ok>nothing below cutoff ✓</div>"
+        return "<div class=ok>nothing below your quality ✓</div>"     # the column's name (review 4, A6)
     if b["to"] < b["from"]:
         eta = f", {weeks_text(b['eta_days'])} at this pace" if b.get("eta_days") else ""
         return f"<div class=mut>{_e(b['from'])} → {_e(b['to'])} in {_e(b['days'])} days{_e(eta)}</div>"

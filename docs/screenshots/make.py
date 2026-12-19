@@ -1392,6 +1392,33 @@ def demo_ladder_map(model, ops):
                         set(R["cfs"]) | set(R.get("managed_extra") or ()), set())
 
 
+def demo_settings_ops(svc, plan):
+    """review 4 (A1): the profile settings Profiles lists as differing (the Apps check's read against the config) go
+    into the staged plan too, as `arrtool plan` puts them there: a quality profile's in its profile_update, a delay or
+    release profile's as its own op. So Changes' Profiles and Other columns and the Profiles page count one set of
+    changes, each in its own unit"""
+    libs = svc.profiles_page().get("libraries") or []
+    for n, (what, label, field, now, after) in S.profile_diffs(libs):
+        v = plan["instances"].get(n)
+        if not v:
+            continue
+        ops, line = v["ops"], f"{field}: {now} -> {after}"
+        if what == "Quality profile":
+            pu = next((u for u in ops["profile_update"] if u.get("name") == label), None)
+            if pu is None:
+                pu = {"name": label, "changes": []}
+                ops["profile_update"].append(pu)
+            pu["changes"].append(line)
+            continue
+        key = "delay_profiles" if what == "Delay profile" else "release_profiles"
+        ent = next((d for d in ops.setdefault(key, []) if d.get("label", d.get("name")) == label), None)
+        if ent is None:
+            ent = ({"id": 1, "label": label, "body": {}, "changes": []} if key == "delay_profiles" else
+                   {"id": 1, "name": label, "body": {}, "changes": []})
+            ops[key].append(ent)
+        ent["changes"].append(line)
+
+
 def stage_changes(svc):
     """two staged edits and a plan for them, as the Changes page shows mid-review"""
     svc.stage({"kind": "move", "group": "PixelForge", "tier": "t2"})
@@ -1457,6 +1484,7 @@ def stage_changes(svc):
         if c.get("mode") == "tiered" and n not in plan["instances"]:
             plan["instances"][n] = {"ops": ops(n, c.get("app") or APP.get(n, "radarr"), "tiered",
                                                cf_update=[dict(u) for u in upd])}
+    demo_settings_ops(svc, plan)
     for v in plan["instances"].values():
         v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     plan["desired_hash"] = T.desired_hash(model)

@@ -107,7 +107,7 @@ class ProfilesMarkDifferences(unittest.TestCase):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
         self.assertIn("<td class=chg>60 min <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 change</span></a>", html)
+        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 setting</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
         self.assertEqual(S.profile_differs(PROF_LIB), 1)
 
@@ -399,7 +399,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("No private trackers", row)
         self.assertNotIn("after step", row)
         sweep = html.split("Turn on the upgrade search", 1)[1].split("</tr>", 1)[0]
-        self.assertIn("after step 3", sweep)                                  # the others still wait
+        self.assertIn("after the next step", sweep)                                  # the others still wait
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {}))
 
     def test_only_the_next_step_acts_and_done_rows_fold(self):
@@ -407,12 +407,12 @@ class SetupPage(unittest.TestCase):
               "jobs": {}}
         html = S.render_setup(st)
         self.assertIn("3 of 6 steps done.</span> <span class=ln>Next: ", html)
-        self.assertIn("2 steps aren't needed on this server.", html)                # not needed isn't counted
+        self.assertIn("2 more steps aren't needed on this server (not in the 6).", html)                # not needed isn't counted
         self.assertIn("<span class='pill p-mut'>not needed</span>", html)
-        self.assertIn("<span class=mut>after step 4</span>", html)
+        self.assertIn("<span class=mut>after the next step</span>", html)
         self.assertEqual(html.count("class=cur"), 1)
         self.assertNotIn("runs at 04:00", html)                               # hints only on the next step
-        self.assertIn("<h2>3 done, 2 not needed ✓</h2>", html)               # the same counts as the gauge
+        self.assertIn("<h2>Done (3) · Not needed here (2)</h2>", html)               # the same counts as the gauge
         done = html.split("st-done", 1)[1].split("</tr>", 1)[0]       # 3.F41: the title is the one link
         self.assertEqual(done.count("<a "), 1)
         self.assertNotIn("Open →", done)

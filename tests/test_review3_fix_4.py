@@ -29,7 +29,8 @@ class D1Profiles(Base):
         s = src("service")
         self.assertNotIn("The button names it.", s)
         self.assertNotIn("They are in {plural(profs_n", s)
-        self.assertIn("Everything else already matches. Changes counts", s)
+        self.assertIn("Everything else already matches.</span>", s)
+        self.assertNotIn("Changes counts {plural(", s)          # review 4 (A1): the counting rule is gone
 
 
 class D2Setup(Base):
@@ -41,7 +42,7 @@ class D2Setup(Base):
         h = S.render_setup(self.ST)
         self.assertIn("<span class=ln>1 of 3 steps done.</span>", h)
         self.assertIn("<span class=ln>Next: <a", h)
-        self.assertIn("<span class=ln>1 step isn't needed on this server.</span>", h)
+        self.assertIn("<span class=ln>1 more step isn't needed on this server (not in the 3).</span>", h)
         self.assertNotIn("Next: step", h)
         self.assertNotIn("?.", h)
 

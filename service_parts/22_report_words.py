@@ -355,7 +355,6 @@ def profiles_lead(libs, plan=None, read_at=None):
                 + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
                 + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
     libs_n = len({n for n, _ in diffs})
-    profs_n = len({(n, x[0], x[1]) for n, x in diffs})
 
     def one(n, x):
         what, label, field, now, after = x
@@ -373,8 +372,7 @@ def profiles_lead(libs, plan=None, read_at=None):
     # round 2: one fact a line, not one chained sentence
     return (f"<p class=pans><span class=ln><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
-            f"<span class=ln>Everything else already matches. Changes counts {plural(profs_n, 'profile')} here, "
-            "not each setting: a profile counts once, however many of its settings change.</span> "
+            "<span class=ln>Everything else already matches.</span> "
             f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
             + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
