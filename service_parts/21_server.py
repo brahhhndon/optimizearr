@@ -30,12 +30,16 @@ def start_cfcache(cfg, state_dir, host="0.0.0.0"):
 # and neither writes anything.
 PULSE_PATH = "/ui/api/pulse"          # Service.pulse_view as JSON, with an ETag (a poll that finds nothing new: 304)
 LOG_STREAM_PATH = "/ui/api/log-stream"    # a log's new lines as Server-Sent Events (Handler._log_stream)
-# The log stream holds its connection open, so it has caps of its own, well inside the page server's (MAX_CONNECTIONS,
-# PER_ADDRESS): at most SSE_MAX streams at once, SSE_PER_ADDRESS from one address (the TCP peer, as PER_ADDRESS
-# counts), each SSE_LIFETIME seconds long; the browser then opens it again where it left off (Last-Event-ID). Past a
-# cap the answer is 503, and the page says to reload for new lines.
+# The log stream holds its connection open, so it is counted in a pool of its own: once admitted it no longer takes
+# one of the page server's MAX_CONNECTIONS slots or one of its PER_ADDRESS places (PageServer.sse_detach), so open
+# streams never crowd out pages, pulse polls and in-place POSTs. Its own caps: at most SSE_MAX streams at once,
+# SSE_PER_ADDRESS from one browser (Handler._peer: the X-Forwarded-For address behind a listed
+# service.trusted_proxy, else the TCP peer), SSE_PER_PEER through one TCP peer (so one reverse proxy can't take them
+# all), each SSE_LIFETIME seconds long; the browser then opens it again where it left off (Last-Event-ID). Past a cap
+# the answer is 503, and the page says to reload for new lines.
 SSE_MAX = 8
 SSE_PER_ADDRESS = 2
+SSE_PER_PEER = 4
 SSE_LIFETIME = 60           # seconds a stream stays open
 SSE_HEARTBEAT = 15          # seconds of no new line before a comment line keeps the connection (and proxies) awake
 SSE_POLL = 1.0              # seconds between looks at the log file
@@ -47,25 +51,36 @@ SSE_LINES_MAX = 400         # lines sent at most per look (the log page shows LO
 SSE_AT_RX = re.compile(r"^(\d{1,20})\.(\d{1,15})\Z")
 LOG_JOB_RX = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
 _SSE_LOCK = threading.Lock()
-_SSE_OPEN = {}              # address -> log streams open from it
+_SSE_OPEN = {}              # browser address -> log streams open from it
+_SSE_PEER = {}              # TCP peer (a reverse proxy, or the browser itself) -> log streams open through it
 
 
-def sse_enter(addr):
-    """take a log stream's place for addr -> True, or False when SSE_MAX are open or SSE_PER_ADDRESS from addr"""
+def _sse_drop(counts, k):
+    left = counts.get(k, 0) - 1
+    if left > 0:
+        counts[k] = left
+    else:
+        counts.pop(k, None)
+
+
+def sse_enter(addr, peer=None):
+    """take a log stream's place for the browser addr, through the TCP peer (addr when None) -> True, or False when
+    SSE_MAX are open, SSE_PER_ADDRESS from addr or SSE_PER_PEER through peer"""
+    peer = addr if peer is None else peer
     with _SSE_LOCK:
-        if sum(_SSE_OPEN.values()) >= SSE_MAX or _SSE_OPEN.get(addr, 0) >= SSE_PER_ADDRESS:
+        if (sum(_SSE_OPEN.values()) >= SSE_MAX or _SSE_OPEN.get(addr, 0) >= SSE_PER_ADDRESS
+                or _SSE_PEER.get(peer, 0) >= SSE_PER_PEER):
             return False
         _SSE_OPEN[addr] = _SSE_OPEN.get(addr, 0) + 1
+        _SSE_PEER[peer] = _SSE_PEER.get(peer, 0) + 1
         return True
 
 
-def sse_leave(addr):
+def sse_leave(addr, peer=None):
+    peer = addr if peer is None else peer
     with _SSE_LOCK:
-        left = _SSE_OPEN.get(addr, 0) - 1
-        if left > 0:
-            _SSE_OPEN[addr] = left
-        else:
-            _SSE_OPEN.pop(addr, None)
+        _sse_drop(_SSE_OPEN, addr)
+        _sse_drop(_SSE_PEER, peer)
 
 
 def log_stream_at(path):
@@ -147,6 +162,7 @@ class PageServer(http.server.ThreadingHTTPServer):
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.reserve = threading.BoundedSemaphore(HEALTH_RESERVE)
         self.per_addr, self.reserved, self.addr_lock = {}, set(), threading.Lock()
+        self.detached = set()          # ids of admitted log streams: counted in the SSE pool, not here (sse_detach)
         super().__init__(*a, **kw)
 
     def _busy(self, request):
@@ -176,8 +192,23 @@ class PageServer(http.server.ThreadingHTTPServer):
             self._release(request, addr, kind)
             raise
 
+    def sse_detach(self, request, addr):
+        """a log stream sse_enter admitted: give back its MAX_CONNECTIONS slot and its PER_ADDRESS place now, so the
+        rest of its life counts only in the SSE pool (SSE_MAX bounds those threads). Never for a reserve connection
+        (it may ask only for /healthz). -> True when detached"""
+        with self.addr_lock:
+            if id(request) in self.reserved or id(request) in self.detached:
+                return False
+            self.detached.add(id(request))
+            _sse_drop(self.per_addr, addr)
+        self.slots.release()
+        return True
+
     def _release(self, request, addr, kind):
         with self.addr_lock:
+            if id(request) in self.detached:          # its slot and place went back at sse_detach
+                self.detached.discard(id(request))
+                return
             left = self.per_addr.get(addr, 0) - 1
             if left > 0:
                 self.per_addr[addr] = left

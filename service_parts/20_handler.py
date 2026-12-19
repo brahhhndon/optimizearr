@@ -2393,8 +2393,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _log_stream(self, q):
         """GET /ui/api/log-stream?job=&at=: a log's new lines as they are written (Server-Sent Events), for the Logs
         page's live tail. Read only; the lines redacted as the log page's are (log_stream_read). SSE_MAX streams at
-        once, SSE_PER_ADDRESS from one address (else 503), each open SSE_LIFETIME seconds with a heartbeat; the browser
-        opens it again from the last event's id"""
+        once, SSE_PER_ADDRESS from one browser and SSE_PER_PEER through one TCP peer (else 503), each open
+        SSE_LIFETIME seconds with a heartbeat; once admitted it leaves the page server's caps (PageServer.sse_detach).
+        The browser opens it again from the last event's id"""
         job = (q.get("job") or [""])[0]
         if self.command != "GET":
             return self._send(405, "use GET\n", extra={"Allow": "GET"})
@@ -2405,9 +2406,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         at = given if SSE_AT_RX.match(given) else log_stream_at(path)
         # per browser, not per reverse proxy: _peer reads X-Forwarded-For only from a listed service.trusted_proxy
         addr = str(self._peer() or "")
-        if not sse_enter(addr):
+        ca = self.client_address
+        peer = str(ca[0] if isinstance(ca, tuple) else ca)
+        if not sse_enter(addr, peer):
             return self._send(503, "too many live logs are open; reload the page to see new lines\n",
                               extra={"Retry-After": "30"})
+        detach = getattr(self.server, "sse_detach", None)
+        if callable(detach):
+            detach(self.request, peer)
         try:
             self.close_connection = True
             self.send_response(200)
@@ -2437,7 +2443,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):            # the browser went away (a closed tab, a reload)
             pass
         finally:
-            sse_leave(addr)
+            sse_leave(addr, peer)
         return None
 
     def _act_wait_page(self, q):

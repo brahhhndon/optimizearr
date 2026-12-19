@@ -2,7 +2,7 @@
 secret), the log stream (Server-Sent Events: its caps, redaction, lifetime and heartbeat), and the meta refresh a page
 keeps with script off. Offline: a real page server on 127.0.0.1.
 Run: python3 -m unittest tests.test_live_updates -v"""
-import http.client, json, os, re, sys, threading, time, unittest
+import http.client, json, os, re, sys, threading, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -328,6 +328,7 @@ class Stream(OX.Base):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(S._SSE_OPEN.clear)
+        self.addCleanup(S._SSE_PEER.clear)
 
     def log_path(self):
         return os.path.join(self.svc.state_dir, "logs", "audit.log")
@@ -422,6 +423,62 @@ class Stream(OX.Base):
         S.sse_leave("x")
         S.sse_leave("x")
         self.assertEqual(S._SSE_OPEN, {})
+
+    def test_an_admitted_stream_leaves_the_page_servers_caps(self):
+        # code review round 2, item 2: a stream counts in its own pool, so behind one proxy (one TCP peer) open
+        # streams never take the per-address places pages, pulse polls and in-place POSTs need
+        self.go()
+        seen = {}
+
+        def during():
+            with self.srv.addr_lock:
+                seen["per_addr"] = dict(self.srv.per_addr)
+                seen["detached"] = len(self.srv.detached)
+                seen["slots"] = self.srv.slots._value
+            seen["page"] = self.req("GET", "/healthz", {})[0]
+        code = self.stream(during=during)[0]
+        self.assertEqual(code, 200)
+        self.assertEqual(seen["detached"], 1)
+        self.assertEqual(seen["per_addr"], {})                       # the stream holds no per-address place
+        self.assertEqual(seen["slots"], S.MAX_CONNECTIONS)           # nor a slot
+        self.assertEqual(seen["page"], 200)
+        with self.srv.addr_lock:
+            self.assertEqual(self.srv.per_addr, {})
+            self.assertEqual(self.srv.detached, set())                # forgotten when it ended
+        time.sleep(0.2)                                              # the last request's thread gives its slot back
+        self.assertEqual(self.srv.slots._value, S.MAX_CONNECTIONS)   # never released twice (BoundedSemaphore)
+        self.assertEqual(S._SSE_OPEN, {})
+        self.assertEqual(S._SSE_PEER, {})
+
+    def test_one_proxy_can_take_only_sse_per_peer_streams(self):
+        self.go(trusted_proxy=S.trusted_proxy_config({"cidrs": ["127.0.0.1/32"], "header": None}))
+        S._SSE_PEER["127.0.0.1"] = S.SSE_PER_PEER                  # four browsers behind the proxy already stream
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.30"})[0], 503)
+        S._SSE_PEER["127.0.0.1"] = S.SSE_PER_PEER - 1
+        self.assertEqual(self.stream(headers={"X-Forwarded-For": "192.168.1.30"})[0], 200)
+
+    def test_sse_pool_counts(self):
+        self.assertLess(S.SSE_PER_ADDRESS, S.SSE_PER_PEER)
+        self.assertLess(S.SSE_PER_PEER, S.SSE_MAX)
+        for i in range(S.SSE_PER_PEER):                              # four browsers through one proxy
+            self.assertTrue(S.sse_enter(f"b{i}", "proxy"))
+        self.assertFalse(S.sse_enter("b9", "proxy"))                 # the proxy's cap
+        self.assertTrue(S.sse_enter("b9", "other"))
+        for i in range(S.SSE_PER_PEER):
+            S.sse_leave(f"b{i}", "proxy")
+        S.sse_leave("b9", "other")
+        self.assertEqual((S._SSE_OPEN, S._SSE_PEER), ({}, {}))
+        for i in range(S.SSE_MAX):                                   # SSE_MAX still bounds them all
+            self.assertTrue(S.sse_enter(f"c{i}", f"p{i}"))
+        self.assertFalse(S.sse_enter("c99", "p99"))
+
+    def test_a_reserve_connection_is_never_detached(self):
+        req = object()
+        srv = types.SimpleNamespace(reserved={id(req)}, detached=set(), per_addr={"a": 1},
+                                    addr_lock=threading.Lock(), slots=mock.Mock())
+        self.assertFalse(S.PageServer.sse_detach(srv, req, "a"))
+        srv.slots.release.assert_not_called()
+        self.assertEqual(srv.per_addr, {"a": 1})
 
     def test_only_a_known_log(self):
         self.go()
