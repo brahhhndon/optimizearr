@@ -216,6 +216,7 @@ class SmallerFindings(unittest.TestCase):
     def test_one_band_kind_per_section(self):
         _, h = get(DEMO.port, "/fix?tab=storage")
         self.assertNotRegex(h, r"Select these 1<")
+        self.assertNotRegex(h, r"Select all 1 in this group")      # code review 2 (10): the old shape stays guarded
         sec = h[h.index("id='storage'"):]
         sec = sec[:sec.index("</section>")]
         self.assertNotIn("class=fxone", sec)               # a row alone gets the band too, not its own box

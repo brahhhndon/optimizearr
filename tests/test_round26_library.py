@@ -189,6 +189,9 @@ class Trends(unittest.TestCase):
         self.assertIn("sonarr-4k (not in the last audit)", t)
         self.assertNotIn("sonarr-4k: none mis-scored", t)
         self.assertIn("3 mis-scored files in 2 libraries", t)
+        # code review 2 (10): the libraries read with none, and the one not read, are said apart (was "of the 3
+        # libraries it read")
+        self.assertIn("2 more libraries: radarr-b with none mis-scored, sonarr-4k not checked", t)
 
 
 class Wanted(unittest.TestCase):

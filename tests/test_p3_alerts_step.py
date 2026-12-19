@@ -63,6 +63,7 @@ class Page(VR.Base):
         ck = self.set_password()
         st = self.req("GET", "/setup", self.html(ck))[1].decode()
         self.assertIn("Get alerts on your phone", st)
+        self.assertIn("p-mut'>optional</span>", st)     # code review 2 (10): "(optional)" is its pill now
         _, _, h = self.req("POST", "/fix/ignore", self.html(ck), {"id": S.PHONE_ALERTS_ID, "days": "forever"})
         self.assertIn("/setup", h["Location"])
         st = self.svc.status() if hasattr(self.svc, "status") else None
