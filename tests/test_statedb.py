@@ -2,7 +2,7 @@
 history and Find's title index (the big audit snapshots stay in their files only). The files stay the record (dual write); readers prefer the
 database and fall back to the files; any database failure behaves as 1.0.10. Offline.
 Run: python3 -m unittest tests.test_statedb -v"""
-import datetime, gzip, json, os, sqlite3, subprocess, sys, tempfile, threading, types, unittest
+import datetime, gzip, json, os, sqlite3, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -516,6 +516,194 @@ class Find(Base):
         st = self.stub()
         self.assertEqual([t["title"] for t in S.Service.find_index(st)], ["Ronin"])
         self.assertEqual(S.Service.find_titles(st, "heat")[1], 0)
+
+
+class Review2(Base):
+    """code review round 2 (statedb items 4, 5, 6, 9 and the H6 clean-ups)"""
+
+    def test_after_a_wal_fallback_a_later_thread_never_tries_wal_again(self):
+        how = mock.Mock(return_value=False)
+        with mock.patch.object(D, "_set_wal", how):
+            s = D.get(self.sd)
+            self.assertFalse(s.wal)
+            self.assertEqual(how.call_count, 1)
+            got = {}
+
+            def other():
+                got["mode"] = s.conn().execute("PRAGMA journal_mode").fetchone()[0].lower()
+                s.close()
+            t = threading.Thread(target=other)
+            t.start()
+            t.join()
+        self.assertEqual(how.call_count, 1)                  # the second thread's connect skipped it
+        self.assertEqual(got["mode"], "delete")
+        self.assertFalse(D.status(self.sd)["wal"])
+
+    def test_a_wal_store_still_sets_wal_on_each_connect(self):
+        s = D.get(self.sd)
+        self.assertTrue(s.wal)
+        how = mock.Mock(return_value=True)
+        with mock.patch.object(D, "_set_wal", how):
+            t = threading.Thread(target=lambda: (s.conn(), s.close()))
+            t.start()
+            t.join()
+        self.assertEqual(how.call_count, 1)
+
+    def test_a_failed_open_closes_its_connection(self):
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        c.execute(f"PRAGMA user_version={D.SCHEMA_VERSION + 1}")
+        c.close()
+        closed = []
+        real = D.Store.close
+        with mock.patch.object(D.Store, "close", autospec=True,
+                               side_effect=lambda self_: (closed.append(1), real(self_))):
+            self.assertIsNone(D.get(self.sd))
+        self.assertEqual(closed, [1])
+        self.assertIn("newer version", D.status(self.sd)["why"])
+
+    def test_a_failed_migration_commit_keeps_its_own_error(self):
+        class Conn:
+            in_transaction = False            # a failed COMMIT ended the transaction
+
+            def execute(self, sql, *a):
+                if sql == "COMMIT":
+                    raise sqlite3.OperationalError("disk full")
+                if sql == "ROLLBACK":
+                    raise AssertionError("ROLLBACK outside a transaction")
+                return types.SimpleNamespace(fetchone=lambda: (0,))
+        st = D.Store.__new__(D.Store)
+        st._local = threading.local()
+        with self.assertRaisesRegex(sqlite3.OperationalError, "disk full"):
+            st._open_schema(Conn())
+
+    def test_sync_file_after_another_thread_caught_up_never_drops_its_rows(self):
+        rel = "journals/actions-20261201.jsonl"
+        p = self.write_file(rel, [row(1), row(2), row(3)])
+        s = D.get(self.sd)
+        self.assertEqual(len(s.lines(rel)), 3)
+        with open(p, "w") as fh:                          # restored from a backup: a shorter file
+            fh.write(json.dumps(row(9)) + "\n")
+        paused, go, sql = threading.Event(), threading.Event(), []
+        real_open = open
+
+        def slow_open(path, *a, **kw):
+            if threading.current_thread().name == "B":
+                s.conn().set_trace_callback(sql.append)
+                paused.set()
+                go.wait(5)
+            return real_open(path, *a, **kw)
+        with mock.patch("statedb.open", slow_open, create=True):
+            b = threading.Thread(target=lambda: s.sync_file(rel), name="B")
+            b.start()
+            self.assertTrue(paused.wait(5))               # B read the old `synced` and the shorter size
+            self.assertEqual([json.loads(x)["path"] for x in s.lines(rel)], ["/movie/9"])     # A caught up
+            go.set()
+            b.join(5)
+        self.assertFalse([q for q in sql if q.lstrip().upper().startswith("DELETE")], sql)
+        self.assertEqual([json.loads(x)["path"] for x in s.lines(rel)], ["/movie/9"])
+
+    def test_a_shrunk_file_is_still_copied_again(self):
+        rel = "journals/actions-20261202.jsonl"
+        p = self.write_file(rel, [row(1), row(2)])
+        s = D.get(self.sd)
+        self.assertEqual(len(s.lines(rel)), 2)
+        with open(p, "w") as fh:
+            fh.write(json.dumps(row(7)) + "\n")
+        self.assertEqual([json.loads(x)["path"] for x in s.lines(rel)], ["/movie/7"])
+        self.assertEqual(self.db_rows(rel), [row(7)])
+
+    def rows(self, *titles):
+        return [{"lib": "radarr", "item": i, "title": t, "flat": t.lower()} for i, t in enumerate(titles, 1)]
+
+    def test_titles_never_hands_back_another_snapshots_rows_under_its_key(self):
+        s = D.get(self.sd)
+        s.put_titles("S2", self.rows("Heat", "Ronin"))
+        fired = []
+
+        def trace(q):
+            if "FROM titles t" in q and not fired:      # between the key check and the rows: a late S1 put commits
+                fired.append(1)
+                t = threading.Thread(target=lambda: D.put_titles(self.sd, "S1", self.rows("Old")))
+                t.start()
+                t.join(10)
+        c = s.conn()
+        c.set_trace_callback(trace)
+        try:
+            got = s.titles("S2")
+        finally:
+            c.set_trace_callback(None)
+        self.assertEqual(fired, [1])
+        self.assertEqual([t["title"] for t in got], ["Heat", "Ronin"])
+        self.assertEqual(s.titles_key(), "S1")
+        self.assertIsNone(s.titles("S2"))                 # and the next read sees the new key
+        self.assertFalse(c.in_transaction)
+
+    def test_search_titles_checks_its_key_in_the_same_read(self):
+        s = D.get(self.sd)
+        s.put_titles("S2", self.rows("Heat"))
+        self.assertEqual([t["title"] for t in s.search_titles("S2", ["heat"])], ["Heat"])
+        self.assertIsNone(s.search_titles("S1", ["heat"]))
+        self.assertFalse(s.conn().in_transaction)
+
+    def test_a_slow_first_open_never_blocks_another_folders_store(self):
+        other = tempfile.mkdtemp()
+        ready = D.get(other)
+        self.assertIsNotNone(ready)
+        entered, release = threading.Event(), threading.Event()
+        real = D.Store
+
+        def slow(state_dir):
+            entered.set()
+            release.wait(10)
+            return real(state_dir)
+        got = {}
+        with mock.patch.object(D, "Store", slow):
+            t = threading.Thread(target=lambda: got.setdefault("s", D.get(self.sd)))
+            t.start()
+            self.assertTrue(entered.wait(5))
+            start = time.monotonic()
+            self.assertIs(D.get(other), ready)            # not held up by the open in progress
+            self.assertLess(time.monotonic() - start, 1)
+            release.set()
+            t.join(10)
+        self.assertIsNotNone(got["s"])
+        self.assertIs(D.get(self.sd), got["s"])
+
+    def test_two_first_opens_of_one_folder_make_one_store(self):
+        made = []
+        real = D.Store
+
+        def counted(state_dir):
+            made.append(1)
+            time.sleep(0.05)
+            return real(state_dir)
+        out = []
+        with mock.patch.object(D, "Store", counted):
+            ts = [threading.Thread(target=lambda: out.append(D.get(self.sd))) for _ in range(4)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+        self.assertEqual(len(made), 1)
+        self.assertEqual(len({id(x) for x in out}), 1)
+
+    def test_drop_old_snapshots(self):
+        self.assertEqual(D.drop_old_snapshots(self.sd), 0)
+        c = sqlite3.connect(os.path.join(self.sd, D.DB_NAME))
+        c.execute("INSERT INTO snapshots(name, file_key, at, data) VALUES('a', '1:2', NULL, x'00')")
+        c.commit()
+        c.close()
+        self.assertEqual(D.drop_old_snapshots(self.sd), 1)
+        self.assertEqual(D.migrate(self.sd)["snapshots_dropped"], 0)
+        os.environ[D.ENV] = "0"
+        self.assertIsNone(D.drop_old_snapshots(self.sd))
+
+    def test_main_drops_old_snapshots_before_the_page_and_the_scheduler(self):
+        src = _testenv.getsource(S.main)
+        at = src.index("statedb.drop_old_snapshots(svc.state_dir)")
+        self.assertLess(at, src.index("make_server("))
+        self.assertLess(at, src.index("srv.serve_forever"))
+        self.assertLess(at, src.index("svc.tick()"))
 
 
 class Image(unittest.TestCase):
