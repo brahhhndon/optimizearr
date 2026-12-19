@@ -2891,6 +2891,16 @@ def one_score_words(val, name, total=None):
     return f"{name}: {val}"
 
 
+def wiz_map_line_html(line):
+    """one formats-map score line as HTML. The score stays whole on its line (white-space nowrap), and a profile
+    named after it ("2,150 in 1 of 4 profiles (1080p)", review 8) may go to the next line instead of spilling into
+    the next column (final check, 2026-12-19)"""
+    head, sep, tail = line.rpartition(" (")
+    if sep and line.endswith(")") and re.search(r" in 1 of \d+ profiles\Z", head):
+        return f"<span class=wsl>{_e(head)}</span> ({_e(tail)}"
+    return f"<span class=wsl>{_e(line)}</span>"
+
+
 def wiz_map_scores(scores, total=None):
     """a format's scores as lines: "HD-1080p: 100 → 0", "not scored" when it has none. Review 2 (18): when every
     profile has the same score (and the same change), one line says it once ("-10,000 in all 3 profiles"). total: the
@@ -3033,7 +3043,7 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                         ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
                     else:
                         ch = ""
-                    sc = "<br>".join(_e(x) for x in wiz_map_scores(f.get("scores"), map_total))
+                    sc = "<br>".join(wiz_map_line_html(x) for x in wiz_map_scores(f.get("scores"), map_total))
                     if wiz_map_no_change(f) and not ch:
                         # review 2 (18): a row the plan doesn't touch is one line: its name and its score
                         same_rows.append(f"<tr><td>{_e(name)}</td><td>{sc}</td></tr>")

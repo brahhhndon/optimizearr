@@ -1,3 +1,7 @@
 /** review 8 (7). Profiles: a library's heading on a phone puts "N settings change on the next Apply" on a line of
 its own, its "·" left off, so no line starts or ends with a lone "·" (wider screens keep it on the one line) */
 @media (max-width:760px){section.fold summary h2 .lchg{display:block}section.fold summary h2 .ldot{display:none}}
+/** final check (2026-12-19): the formats map's score column wraps only between lines' parts: each score line stays
+    whole, and a profile named after a score may go to the next line instead of spilling into the next column */
+table.wmap td:nth-child(2){white-space:normal}
+table.wmap span.wsl{white-space:nowrap}

@@ -513,7 +513,7 @@ class LongDriftOutput(C.ServiceBase):
         src = os.path.join(tmp, "out.txt")
         with open(src, "w") as fh:
             fh.write("\n".join(lines) + "\n")
-        code = f"import sys; sys.stdout.write(open({src!r}).read()); sys.exit({rc})"
+        code = f"import sys\nwith open({src!r}) as fh:\n    sys.stdout.write(fh.read())\nsys.exit({rc})"
 
         class Log:
             def write(self, text):
