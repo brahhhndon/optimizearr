@@ -233,8 +233,21 @@ def monitor_review(model, name, cli, app, items=None, profiles=None, file_lists=
     # how each low title was grabbed: the arr's history, compact groups first (they decide what is left out)
     low.sort(key=lambda r: (r.get("tier") not in MONITOR_REVIEW_COMPACT, r["score"] - r["until"]))
     reads, kept = 0, []
+    # Radarr: the upgrade search's grab history cache (sweep-provenance.json) answers without a read when it holds the
+    # movie: one import per movie file, with its grab's releaseSource ("manual" for a manual import)
+    try:
+        cache = load_provenance(model).get(name) if app == "radarr" else None
+    except Exception:                          # noqa: BLE001  no cache: the reads below answer
+        cache = None
+    pidx = provenance_index(cache) if isinstance(cache, dict) and cache.get("app") == app else {}
     for r in low:
-        if reads < MONITOR_REVIEW_HISTORY_MAX:
+        hit = pidx.get(str(r["item"])) if pidx else None
+        if hit:
+            srcs = [e[2] for e in hit]
+            r["hand"] = sum(1 for x in srcs if x in HANDPICKED_SOURCES or x == "manual")
+            r["auto"] = sum(1 for x in srcs if x and x not in HANDPICKED_SOURCES and x != "manual")
+            r["unknown"] = sum(1 for x in srcs if not x)
+        elif reads < MONITOR_REVIEW_HISTORY_MAX:
             reads += 1
             try:
                 r["hand"], r["auto"], r["unknown"] = _mr_grabs(cli, app, r["item"], r.get("season"))

@@ -5,6 +5,7 @@ The review only reads; the rows offer the single Monitor… / Unmonitor…; the 
 arrtool (BULK_ACT_MAX). Offline; made-up titles only.
 Run: python3 -m unittest tests.test_monitor_review -v"""
 import inspect, json, os, re, sys, tempfile, shutil, unittest, urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -155,6 +156,18 @@ class Radarr(unittest.TestCase):
         self.assertEqual(sum(1 for c in cli.calls if c.startswith("/history")), 2)
         self.assertEqual(sum(1 for r in res["low"] if r.get("history") is False), 3)
         self.assertTrue(res["history_capped"])
+
+    def test_the_upgrade_search_cache_answers_first(self):
+        items = [movie(i, f"T{i}", False) for i in range(1, 4)]
+        files = [mfile(i, 100) for i in range(1, 4)]
+        cache = {"radarr": {"app": "radarr", "imports": {"10": [1, 1.0, 3760, "InteractiveSearch"],
+                                                          "11": [2, 1.0, 3760, "Rss"], "12": [2, 2.0, 650, "manual"]}}}
+        with mock.patch.object(T, "load_provenance", return_value=cache):
+            res, cli = self.run_it(items, files)
+        low = {r["title"]: r for r in res["low"]}
+        self.assertEqual((low["T1"]["hand"], low["T1"]["auto"]), (1, 0))
+        self.assertEqual((low["T2"]["hand"], low["T2"]["auto"]), (1, 1))
+        self.assertEqual([c for c in cli.calls if c.startswith("/history")], ["/history/movie?movieId=3&eventType=1"])
 
 
 def series(i, title, monitored, seasons, status="ended", profile=1):
