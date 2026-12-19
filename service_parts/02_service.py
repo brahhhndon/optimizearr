@@ -348,26 +348,58 @@ class Service:
         return arrtool.report_only_conf_on(self.cfg or {})
 
     def not_upgrade_hold(self):
-        """why queue cleaning keeps its "not an upgrade" removals this run, or None. That verdict is Radarr's and
-        Sonarr's own scoring from their live formats, so it holds unless the last Edits in Radarr or Sonarr check
-        (drift) ended clean (0): one that found edits (1), and one that didn't finish (a crash, a stop, a time
-        limit, couldn't start), both leave the formats unchecked. The one exception (owner, 2026-12-19): a run whose
-        every finding was a library it couldn't reach, and nothing else, found no edit, so it doesn't hold. That is
-        recorded from the run's whole output (`unreachable_only`, True only); a record without it (an older one)
-        holds. No drift run yet: verify's own check in arrtool (the verified config) still holds them"""
+        """why queue cleaning keeps its "not an upgrade" removals this run, or None: the general reason, for every
+        library not_upgrade_libs doesn't name. That verdict is Radarr's and Sonarr's own scoring from their live
+        formats, so it holds unless the last Edits in Radarr or Sonarr check (drift) ended clean (0). Since
+        2026-12-19 (owner) the hold is per library: a run that ended with its result (1) and said each library's
+        result (`libraries`, from its whole output) holds only the libraries it didn't check clean
+        (not_upgrade_libs). A run that didn't finish (a crash, a stop, a time limit, couldn't start), or a record
+        without the per-library result (an older one, or one that can't be read), holds every library. No drift run
+        yet: no service hold (verify's own check in arrtool, the verified config, still holds them)"""
         d = self.jobs.get("drift")
         if not isinstance(d, dict) or "rc" not in d:
             return None
         rc = d.get("rc")
         if rc == 0:
             return None
-        if rc == 1 and d.get("unreachable_only") is True:
-            return None
+        if rc == 1 and self.not_upgrade_libs() is not None:
+            return ("the last Edits in Radarr or Sonarr check didn't check this library, so 'not an upgrade' can't "
+                    "be trusted there yet")
         if rc == 1:
-            return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr, so 'not an "
-                    "upgrade' can't be trusted yet")
+            return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr (or couldn't read "
+                    "a library) and didn't say which libraries, so 'not an upgrade' can't be trusted yet")
         return (f"the last Edits in Radarr or Sonarr check didn't finish (exit {rc}), so the formats weren't checked "
                 "and 'not an upgrade' can't be trusted yet")
+
+    def not_upgrade_libs(self):
+        """the last drift's result per library, {library: clean|edits|down|key}, for queue-clean's
+        --not-upgrade-libs, or None (every library holds then): only from a run that ended with its result (1) and
+        a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
+        d = self.jobs.get("drift")
+        if not isinstance(d, dict) or d.get("rc") != 1:
+            return None
+        libs = d.get("libraries")
+        if not isinstance(libs, dict) or not libs or len(libs) > DRIFT_LIBS_MAX:
+            return None
+        if not all(isinstance(k, str) and arrtool.INSTANCE_NAME_RX.match(k) and ".." not in k and
+                   v in DRIFT_LIB_RESULT.values() for k, v in libs.items()):
+            return None
+        if all(v == "clean" for v in libs.values()):
+            return None
+        return dict(sorted(libs.items()))
+
+    def not_upgrade_args(self):
+        """the queue-clean arguments for the "not an upgrade" hold: [] (none), ["--hold-not-upgrade", REASON] (every
+        library), or that plus ["--not-upgrade-libs", "lib=result,..."] (only the libraries drift didn't check
+        clean, each with its own reason). The job and the page's bulk Remove (confirm and press) pass the same"""
+        why = self.not_upgrade_hold()
+        if not why:
+            return []
+        libs = self.not_upgrade_libs()
+        args = ["--hold-not-upgrade", why]
+        if libs is not None:
+            args += ["--not-upgrade-libs", ",".join(f"{k}={v}" for k, v in libs.items())]
+        return args
 
     def queue_apply_hold(self):
         """None when queue-clean may remove downloads this run; else why it runs report-only"""
@@ -1254,9 +1286,8 @@ class Service:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
                 extra = ["--max", str(self.job_spec("posters")["per_night"])]
-            nu_hold = self.not_upgrade_hold() if extra and name == "queue-clean" else None
-            if nu_hold:
-                extra += ["--hold-not-upgrade", nu_hold]
+            if extra and name == "queue-clean":
+                extra += self.not_upgrade_args()
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
                 # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
@@ -1292,8 +1323,9 @@ class Service:
             # summary keeps a few lines only, and Apps' Recommendations need each one
             job["writers"] = list(dict.fromkeys(m.group(1) for ln in lines for m in [DRIFT_WRITER_RX.search(ln)]
                                                 if m))[:50]
-            # every flagged library only unreachable, from the whole output: "not an upgrade" isn't held for that
-            job["unreachable_only"] = drift_unreachable_only(rc, lines)
+            # each Managed library's result, from the whole output: queue cleaning holds "not an upgrade" only in
+            # the libraries this run didn't check clean (None: every library holds)
+            job["libraries"] = drift_libraries(rc, lines)
         job["fails"] = fails
         with self.lock:
             self.jobs[name] = job
@@ -8645,7 +8677,7 @@ class Service:
         off = self.queue_bulk_off()
         if off:
             raise ValueError(f"Remove the flagged downloads is off: {off}")
-        res = self._queue_bulk_exec(["--preview"])
+        res = self._queue_bulk_exec(["--preview"] + self.not_upgrade_args())   # lists only what the press may remove
         rows = [x for x in res.get("preview") or [] if isinstance(x, dict)
                 and arrtool.QUEUE_BULK_ID_RX.match(str(x.get("id") or ""))]
         if not rows:
@@ -8654,7 +8686,7 @@ class Service:
                               if res.get("safety_stop") else ""))
         return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX),
                 "safety_stop": [str(x) for x in res.get("safety_stop") or []][:10],
-                "not_upgrade_hold": res.get("not_upgrade_hold")}
+                "not_upgrade_hold": res.get("not_upgrade_hold"), "not_upgrade_held": res.get("not_upgrade_held")}
 
     def queue_bulk_ids(self, ids, f):
         """the confirmed form -> the arrtool arguments. Refused unless the tick box is ticked, the ids are well
@@ -8671,9 +8703,7 @@ class Service:
         if f.get("n") != str(len(ids)):
             raise ValueError("the confirm page's count doesn't match its list: nothing was removed")
         args = ["--apply", "--only-ids=" + ",".join(ids), f"--max={len(ids)}", "--understood"]
-        nu_hold = self.not_upgrade_hold()      # as the job: the live formats differ from the config, or weren't checked
-        if nu_hold:
-            args += ["--hold-not-upgrade", nu_hold]
+        args += self.not_upgrade_args()        # as the job: per library, the live formats differ or weren't checked
         return args
 
     def queue_bulk(self, args):

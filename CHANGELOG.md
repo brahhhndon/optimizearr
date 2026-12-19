@@ -118,10 +118,14 @@ searches one season or one episode in place.
 - Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
 - Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
 - A page answered "unchanged" always repeats the security header it was first sent with.
-- Queue cleaning keeps its "not an upgrade" removals whenever the last Edits in Radarr or Sonarr check didn't end
-  clean. Before, only a check that found edits held them. Now a check that crashed, timed out or couldn't start holds
-  them too, and the queue page says why.
-  A check whose only findings were libraries it couldn't reach found no edit, so it doesn't hold them.
+- Queue cleaning holds its "not an upgrade" removals per library. A library the last Edits in Radarr or Sonarr check
+  found edits in, couldn't reach, had its key refused or didn't check keeps its own. A library that check found clean
+  isn't held, even when another library is.
+  A check that crashed, timed out, was stopped or couldn't start holds every library. Before, only a check that found
+  edits held them, and it held every library.
+  The Queue page says why, one line per library.
+- The Edits in Radarr or Sonarr check says a refused key apart from an app that's down: "configured, but its key was
+  refused (not reachable)".
 - With the confirm dialog on, a press whose answer isn't a confirm page (the login has ended, Report only, safe mode,
   too many presses, a refusal) shows a short page in the box. It says what happened and "Nothing was done", with a
   link that opens in the whole tab. The login page is never shown in the box.

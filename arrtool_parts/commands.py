@@ -118,6 +118,14 @@ def lib_app_name(model, n):
     return {"radarr": "Radarr", "sonarr": "Sonarr"}.get(str(ic.get("app") or "").lower()) if isinstance(ic, dict) else None
 
 
+def connect_key_refused(err):
+    """connect's error for a library is a refused key (HTTP 401/403), not an app that's down or the wrong app on
+    that port: the same reading connect_error_words says "refused the key" for"""
+    t = str(err or "")
+    return not re.search(r"answers as |answered, but not as", t) and \
+        bool(re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I))
+
+
 def connect_error_words(err, app=None):
     """why a library didn't answer, in words: a refused key (HTTP 401/403), the wrong app on that port (a 404 or an
     HTML page), or the transport error itself. The key is never in err (Client errors carry no key). app: "Radarr" or
@@ -125,7 +133,7 @@ def connect_error_words(err, app=None):
     t = str(err or "")
     if re.search(r"answers as |answered, but not as", t):
         return redact(t)[:160]
-    if re.search(r"\b(401|403)\b|unauthori[sz]ed|forbidden", t, re.I):
+    if connect_key_refused(t):
         # conn_words' instruction (Test says the same), with the code the arr really sent
         code = re.search(r"\b(40[13])\b", t)
         who = app if app in ("Radarr", "Sonarr") else "Radarr/Sonarr"
@@ -1327,6 +1335,14 @@ def writer_suspects(hist, n, keys, now_ts=None):
     return sorted(k for k in keys if h[k]["episodes"] >= 2)
 
 
+# drift's fixed words for a Managed library whose key was refused (HTTP 401/403), apart from "configured but not
+# reachable" (down, timed out, the wrong app on that port)
+DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
+# drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
+DRIFT_BY_LIBRARY = "  by library: "
+DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
+
+
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
@@ -1338,9 +1354,11 @@ def cmd_drift(model, args):
         hist = hist if isinstance(hist, dict) else {}
     except (OSError, ValueError):
         hist = {}
+    by_lib = {}                  # each Managed library's own result: queue cleaning holds "not an upgrade" per library
     for n, (cli, app, ver) in clients.items():
         if model.protected(n):
             continue
+        before = len(problems)
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
@@ -1362,10 +1380,18 @@ def cmd_drift(model, args):
                             f"{' …' if len(back) > 4 else ''} came back after being fixed "
                             f"({max(hist[n][k]['episodes'] for k in back)} times). Stop its schedule for this library.")
         problems += f
+        by_lib[n] = "clean" if len(problems) == before else "found edits"
     write_json_atomic(hp, hist)
-    problems += [f"{n}: configured but not reachable" for n in getattr(model, "unreachable", [])]
-    ro_down = list(getattr(model, "unreachable_ro", None) or [])
     errs = getattr(model, "connect_errors", None) or {}
+    for n in getattr(model, "unreachable", None) or []:
+        # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
+        if connect_key_refused(errs.get(n)):
+            problems.append(f"{n}: {DRIFT_KEY_REFUSED}")
+            by_lib[n] = "key refused"
+        else:
+            problems.append(f"{n}: configured but not reachable")
+            by_lib[n] = "not reachable"
+    ro_down = list(getattr(model, "unreachable_ro", None) or [])
     for n in ro_down:
         print(f"  note: {n} (Read only) not read: {connect_error_words(errs.get(n) or 'not reachable', lib_app_name(model, n))}")
     if ro_down and not clients and not problems:
@@ -1374,6 +1400,9 @@ def cmd_drift(model, args):
             f"{n}: {connect_error_words(errs.get(n) or 'not reachable', lib_app_name(model, n))}" for n in ro_down))
     # service.py alerts on drift itself (once a day at most); without this, every 6-hourly run would alert too
     url = None if os.environ.get("ARRTOOL_NO_NOTIFY") else (model.c.get("notify") or {}).get("ntfy_url")
+    if by_lib:
+        # one line, before the result: the service reads it for queue cleaning's per-library "not an upgrade" hold
+        print(DRIFT_BY_LIBRARY + ", ".join(f"{n} {v}" for n, v in sorted(by_lib.items())))
     if problems:
         print("DRIFT:\n  " + "\n  ".join(problems))
         if url:

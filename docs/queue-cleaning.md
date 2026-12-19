@@ -44,12 +44,20 @@ for `unpack_wait_hours` (24).
   libraries, behind a red confirm; then only its queued downloads may go).
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert).
-- **"Not an upgrade" while your formats differ from the config.** While the last **Check for edits** (`drift`) found
-  the live formats differ from your config, queue cleaning still lists "not an upgrade" downloads but removes none:
-  their scores may be your hand edits, not ours.
-  A check that didn't finish (it crashed, ran out of time, was stopped or couldn't start) holds them too.
-  A check whose only findings were libraries it couldn't reach doesn't hold them: it found no edit.
-  Before the first check has run, the config check's own guard (verify passed on this config) still applies.
+- **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue
+  cleaning still lists that library's "not an upgrade" downloads but removes none of them while the last **Check for
+  edits** (`drift`):
+  - found its formats differ from your config (their scores may be your hand edits, not ours),
+  - couldn't reach it,
+  - had its key refused,
+  - or didn't check it (a Read only library, Lidarr, or one added since).
+
+  A library that check found clean isn't held, even when another library is.
+  A check that didn't finish (it crashed, ran out of time, was stopped or couldn't start) holds every library.
+  So does a check from an older version, which doesn't say each library's result.
+  The Queue page says why, one line per library.
+  Before the first check has run, the config check's own guard (verify passed on this config) still applies, to
+  every library.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
