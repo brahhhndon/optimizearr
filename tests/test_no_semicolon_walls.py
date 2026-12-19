@@ -31,7 +31,7 @@ WORDS = "a short phrase of one setting or item (a few values), inside its own li
 ALLOWED = {
     "<module>": (1, WORDS + " (SWEEP_LANE_WORDS in the help text: four fixed lanes)"),
     "Handler._bulk_rename_post": (1, REFUSAL),
-    "Handler._change_post": (3, FLASH),
+    "Handler._change_post": (4, FLASH),        # 4: the legacy Up/Down flash says what it staged, as Place does
     "Handler._fix_bulk_act_post": (1, REFUSAL),
     "Handler._settings_post": (6, FLASH),
     "Service._ctier_edit": (1, REFUSAL),
