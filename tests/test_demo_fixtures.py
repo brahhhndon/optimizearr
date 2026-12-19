@@ -144,15 +144,23 @@ class TitlesMatch(unittest.TestCase):
         for row in w["missing"]["rows"] + w["cutoff"]["rows"]:
             self.assertIsNotNone(row["season"], row)
             self.assertIsNotNone(row["episode"], row)
-            self.assertIn(row["item"], M.SHOW)
-            self.assertEqual(M.SHOW[row["item"]][1], row["title"])
+            # review 7 (17): or the made-up new show none of whose episodes is here yet (MISSING_SHOWS)
+            shows = {**M.SHOW, **M.MISSING_SHOWS}
+            self.assertIn(row["item"], shows)
+            self.assertEqual(shows[row["item"]][1], row["title"])
         miss = w["missing"]["rows"][0]
         ep = next(e for e in M._title_info("sonarr", miss["item"])["episodes"]
                   if (e["season"], e["episode"]) == (miss["season"], miss["episode"]))
         self.assertFalse(ep["has_file"])                     # the title page shows that episode missing too
         self.assertTrue(M.wanted("sonarr-anime")["cutoff"]["rows"])      # its count has a row to show
         self.assertNotIn("Spirited Away", json.dumps(w))
-        self.assertIn("Spirited Away", json.dumps(M.wanted("radarr")))
+        # review 7 (17): radarr's missing films are films it holds no file of (Spirited Away has one, on To fix)
+        rw = M.wanted("radarr")
+        self.assertNotIn("Spirited Away", json.dumps(rw))
+        self.assertEqual(len(rw["missing"]["rows"]), rw["missing"]["total"])
+        held = {r["item"] for r in M.ALL_FILES if r["lib"] == "radarr"} if M.ALL_FILES else set(M.MOVIE)
+        self.assertFalse({r["item"] for r in rw["missing"]["rows"]} & held)
+        self.assertEqual(len(w["missing"]["rows"]), w["missing"]["total"])
 
     def test_why_not_follows_the_files(self):
         sev = M.why_not_for(M._title_info("sonarr", 103), 1)["titles"][0]

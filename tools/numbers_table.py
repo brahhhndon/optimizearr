@@ -143,6 +143,12 @@ def left_out(html):
     return int(m.group(1)) if m else 0
 
 
+def wanted_missing_rows(html):
+    """Wanted's every-library Missing list: its rows, a season's heading row (class=grp) apart"""
+    m = re.search(r"<section class='fold' id=missing>.*?</section>", html, re.S)
+    return len(re.findall(r"<tr role=row id='r-w-[^']*'(?! class=grp)", m.group(0))) if m else None
+
+
 def staged_heading(html):
     """Changes' step 1 heading: (N), or 0 when it says Nothing staged"""
     n = section_count(html, "staged")
@@ -391,6 +397,18 @@ def metrics(pages):
                 + left_out(g("/indexers") or "")),
         }),
     ]
+    # review 7 (17): the missing titles and episodes Wanted counts, as its every-library list lists them (each row
+    # its own, a season's heading row apart). Only while the list lists them all (its heading then says "(N)", not
+    # "newest N of M": the big demo's lists are capped)
+    if section_count(g("/wanted") or "", "missing") is not None:
+        out.append(("Missing (every library)", [
+            R("Wanted: headline", "/wanted", lambda h: data_count(h, r"class=pans", "missing")),
+            R("Wanted: Missing tab", "/wanted",
+              lambda h: (lambda m: _n(m.group(1)) if m else None)(
+                  re.search(r"aria-current=page>Missing<span class=sr> </span><span class=c>([\d,]+)", h))),
+            R("Wanted: Missing heading", "/wanted", lambda h: section_count(h, "missing")),
+            R("Wanted: Missing rows listed", "/wanted", wanted_missing_rows),
+        ], {}))
     # per library: the profiles Profiles lists a changing setting in against Changes' Profiles and Other columns
     for lib, n in sorted(profiles_libs(g("/profiles") or "").items()):
         if not n:
