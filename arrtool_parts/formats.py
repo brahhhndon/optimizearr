@@ -439,15 +439,27 @@ class Builder:
     def utr_repost_regex(self, names):
         """a UTR re-post naming one of `names` as its encoder, QxR's way: the name closes the quality brackets and the
         [UTR] tag follows ("21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]")"""
-        alts = ["(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names]
-        return r"\b(?:" + "|".join(alts) + r")\)[ ._]?\[UTR\]"
+        return r"\b" + self._utr_names(names) + r"\)[ ._]?\[UTR\]"
+
+    @staticmethod
+    def _utr_names(names):
+        return "(?:" + "|".join("(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names) + ")"
+
+    def utr_exclusion_regex(self, names):
+        """what a tier that keeps encoder re-posts refuses: a title naming one of its encoders with UTR anywhere but in
+        the encoder's own "(... Name) [UTR]" form ("REUP ... Tigole-UTR"). The arr tests a title condition against the
+        file's scene name and its file name separately, and a renamed file ("21 Jump Street (2012)
+        [Bluray-1080p][x265]-UTR.mkv") names no encoder: so the encoder's name must be in the same string as UTR, or
+        that file name would refuse the scene name's tier and leave the file with no rank at all"""
+        nm = self._utr_names(names)
+        return r"^(?=.*\b" + nm + r"\b)(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
 
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
         return "^(?:10bit-|8bit-)?(" + self.d["group_aliases"].get(g, re.escape(g)) + ")$"
 
     def tier_specs(self, names, season_pack=False, exclude=(), source=None, require_text=None, not_source=None,
-                   compact=False):
+                   compact=False, utr_form=True, utr_names=None):
         app = self.app
         out = [spec("x265/HEVC", "ReleaseTitleSpecification", self.m.rx("x265"), required=True),
                spec("Not HDR/DV", "ReleaseTitleSpecification", self.m.rx("hdr"), negate=True, required=True),
@@ -466,11 +478,22 @@ class Builder:
             out.append(spec("Group", "ReleaseTitleSpecification",
                             self.names_regex(names, compact), required=True))
         for x in exclude:
-            if x == "UTR" and names:
+            un = names if utr_names is None else utr_names
+            if x == "UTR" and un and utr_form:
                 # a UTR re-post that names its encoder the way QxR does, "(... Tigole) [UTR]", is that encoder's
-                # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback
-                out.append(spec("Not UTR", "ReleaseTitleSpecification",
-                                r"^(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b", negate=True, required=True))
+                # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback.
+                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit: each
+                # part refuses only a title naming one of its own encoders, so the parts together refuse the same
+                chunks, cur = [], []
+                for nm in un:
+                    if cur and len(self.utr_exclusion_regex(cur + [nm])) > 600:
+                        chunks.append(cur)
+                        cur = []
+                    cur.append(nm)
+                chunks.append(cur)
+                for i, ch in enumerate(chunks):
+                    out.append(spec("Not UTR" + (f" ({i + 1})" if len(chunks) > 1 else ""), "ReleaseTitleSpecification",
+                                    self.utr_exclusion_regex(ch), negate=True, required=True))
                 continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
@@ -635,15 +658,26 @@ class Builder:
                 out += [n for n in self.tier_names_of(t) if n.lower() not in fb]
         return list(dict.fromkeys(out))
 
+    def keeps_utr_reposts(self, t):
+        """does tier t score its encoders' "(... Name) [UTR]" re-posts? A named tier that excludes UTR and takes any
+        source: one bound to a source (Sartre Bluray, PiRaTeS/Sartre WEB, HONE not WEB-DL) would leave a re-post from
+        another source with no rank, so its re-posts stay fallback"""
+        td = self.tier_def(t)
+        return t not in ("fallback", "trusted265") and "UTR" in td.get("exclude", ()) and \
+            not td.get("source") and not td.get("not_source")
+
     def utr_encoder_names(self):
-        """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (every named tier that
-        excludes UTR): the fallback format yields to them"""
-        out = []
+        """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (keeps_utr_reposts):
+        the fallback format yields to them. A name also in a tier that doesn't (Sartre) is left out"""
+        keep, drop = [], set()
         for t in self.ladder():
-            if t in ("fallback", "trusted265") or "UTR" not in self.tier_def(t).get("exclude", ()):
+            if t == "fallback":
                 continue
-            out += self.tier_names_of(t)
-        return list(dict.fromkeys(out))
+            if self.keeps_utr_reposts(t):
+                keep += self.tier_names_of(t)
+            else:
+                drop |= {n.lower() for n in self.tier_names_of(t)} if t != "trusted265" else set()
+        return [n for n in dict.fromkeys(keep) if n.lower() not in drop]
 
     def x265br_names(self):
         """the x265 tier names whose Bluray encode earns the "x265 Bluray source" bonus, matched in the title as the
@@ -933,7 +967,7 @@ class Builder:
             names = cfg.get("tier_names", {}).get(t, td["names"]) + cfg.get("extra_names", {}).get(t, [])
             sp = (t == "fallback" and cfg.get("fallback_season_pack", False))
             specs = self.tier_specs(names, season_pack=sp, exclude=td.get("exclude", ()), source=td.get("source"),
-                                    not_source=td.get("not_source"))
+                                    not_source=td.get("not_source"), utr_form=self.keeps_utr_reposts(t))
             if t == "trusted265" and self.hevc_untouched():
                 # a trusted group's WEB-DL titled H.265/HEVC scores as untouched instead; one titled x265 (an encode)
                 # stays Tier 7 (the untouched format needs the H.265/HEVC text)
@@ -988,7 +1022,9 @@ class Builder:
         br_names = self.x265br_names()
         if br_names:
             # with no names the format would have no Group condition and give every x265 Bluray the bonus
-            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True) +
+            ue = {n.lower() for n in self.utr_encoder_names()}
+            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True,
+                                                      utr_names=[n for n in br_names if n.lower() in ue]) +
                 [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)], S["x265br"])
         if "trusted265" in self.ladder() and self.trusted265_groups():
             # the same bonus for a trusted group's Bluray x265, by release group; never with a tier name in the
