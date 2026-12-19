@@ -3098,6 +3098,8 @@ RECHECK_ACTS = {
     "ls-keep": ((), "Leaving Soon shows the Keep at once. Its own job is a writer"),
     "snooze": ((), _NO_ARR_CALL), "unsnooze": ((), _NO_ARR_CALL), "snooze-series": ((), _NO_ARR_CALL),
     "unsnooze-series": ((), _NO_ARR_CALL),
+    # 1.1.1: Allow an upgrade… / Hold again write only sweep-meta.json, as Skip does
+    "sweep-allow": ((), _NO_ARR_CALL), "sweep-hold": ((), _NO_ARR_CALL),
     "add-title": ((), "a new title: there is no finding to clear"),
     # the Apps fix buttons: the Apps check (and the indexer scorecard for Prowlarr's indexers)
     "indexer-disable": (_INDEXER_BUTTONS, ""), "indexer-priority": (_INDEXER_BUTTONS, ""),
