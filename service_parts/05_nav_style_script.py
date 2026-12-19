@@ -1674,9 +1674,10 @@ PAGE_INTRO = {
                "only minding the server for someone, Setup and Plan and apply are theirs to do."),
     "To fix": ("Everything the jobs found that needs a person, sorted into problems, suggestions and storage ideas. "
                "Use it when the sidebar shows a number.",
-               # review 8 (13): one fact a line ("\0" splits them, intro_html), the row buttons' list left to Help
-               "Work down Problems first.\0A row's first button fixes it here or, for some areas, opens the place "
-               "it's fixed.\0Hide this row puts away one you've decided to leave.\0Buttons that change something ask "
+               # review 8 (13): one fact a line ("\0" splits them, intro_html); the row buttons stay named (R8)
+               "Work down Problems first.\0A row's first button fixes it here (Search now, Interactive Search, Search "
+               "subtitles, Import…, Rename…, Replace file…, Unmonitor…, Stage this rank or Stage: block this group) or, "
+               "for some areas, opens the place it's fixed.\0Hide this row puts away one you've decided to leave.\0Buttons that change something ask "
                "first.\0Tick rows to use the section's bar: Hide, Stage, Search the ticked…, Unmonitor the ticked…, "
                "Skip the ticked for 30 days… and others.\0Each lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",

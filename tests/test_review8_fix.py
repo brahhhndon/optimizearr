@@ -126,7 +126,9 @@ class Normal(Demo):
         self.assertIn("<h3>Quality sizes</h3><div><p><b>Suggested:</b> Bluray-1080p preferred size", h)
         f = self.page("/fix")
         self.assertIn("<b>What to do here:</b> <span class=ln>Work down Problems first.</span><span class=ln>A row&#x27;s "
-                      "first button fixes it here or, for some areas, opens the place it&#x27;s fixed.</span>", f)
+                      "first button fixes it here (Search now, Interactive Search, Search subtitles, Import…, Rename…, Replace "
+                      "file…, Unmonitor…, Stage this rank or Stage: block this group) or, for some areas, opens the "
+                      "place it&#x27;s fixed.</span>", f)
 
 
 class Broken(Demo):
