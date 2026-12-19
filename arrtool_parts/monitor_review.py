@@ -6,8 +6,9 @@
 #   low:  unmonitored titles (a Radarr movie; a Sonarr season of an unmonitored series or an unmonitored season) whose
 #         files score MONITOR_REVIEW_GAP or more under the profile's until score (cutoffFormatScore), on a profile with
 #         Upgrades Allowed on. Left out as settled on purpose: Keep profiles (or Upgrades Allowed off), titles in
-#         overlay.json's Keep or Efficient list, and titles whose files are mostly one compact group (ranks compact,
-#         compact2, megusta) that were picked by hand (the arr's history: data.releaseSource InteractiveSearch).
+#         overlay.json's Keep or Efficient list, and titles whose files are mostly (COMPACT_SHARE) one compact group
+#         (COMPACT_TIERS) that were picked by hand (the arr's history: data.releaseSource InteractiveSearch, as the
+#         upgrade search's hand-picked guard reads it, HANDPICKED_SOURCES).
 #   done: monitored titles whose every file scores at least the until score AND meets the profile's quality cutoff,
 #         so neither the arr nor the upgrade search would replace them. Radarr: the movie. Sonarr: a complete season
 #         (every episode has a file), never a continuing series' last season or a season with an episode still to
@@ -19,8 +20,9 @@ MONITOR_REVIEW_FILE = "monitor-review.json"
 MONITOR_REVIEW_GAP = 500          # "well under": at least this many points under the until score
 MONITOR_REVIEW_ROWS_MAX = 300     # rows a library keeps in each list (the counts say how many there are)
 MONITOR_REVIEW_HISTORY_MAX = 600  # grab-history reads a library a run (one a title or season of the low list)
-MONITOR_REVIEW_COMPACT = ("compact", "compact2", "megusta")
-MONITOR_REVIEW_MOSTLY = 0.5       # "mostly one group": more than half the files
+# the upgrade search's own words for these (sweep.py): its compact ranks, "mostly" share and hand-picked sources
+MONITOR_REVIEW_COMPACT = COMPACT_TIERS
+MONITOR_REVIEW_MOSTLY = COMPACT_SHARE
 
 
 def _mr_int(v):
@@ -89,7 +91,7 @@ def _mr_grabs(cli, app, item, season=None):
         if not isinstance(r, dict) or r.get("eventType") not in ("grabbed", 1):
             continue
         src = str((r.get("data") or {}).get("releaseSource") or "")
-        if src == "InteractiveSearch":
+        if src in HANDPICKED_SOURCES:
             hand += 1
         elif src:
             auto += 1
@@ -240,7 +242,7 @@ def monitor_review(model, name, cli, app, items=None, profiles=None, file_lists=
                 r["history"] = False
         else:
             r["history"] = False
-        if r.get("tier") in MONITOR_REVIEW_COMPACT and r.get("share", 0) > MONITOR_REVIEW_MOSTLY and \
+        if r.get("tier") in MONITOR_REVIEW_COMPACT and r.get("share", 0) >= MONITOR_REVIEW_MOSTLY and \
                 r.get("hand", 0) > 0 and r.get("hand", 0) >= r.get("auto", 0):
             counts["low_handpicked_compact"] += 1
             continue

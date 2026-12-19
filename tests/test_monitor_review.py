@@ -313,6 +313,10 @@ class Rows(unittest.TestCase):
         self.assertEqual([(a["do"], a.get("season"), a["label"]) for a in e["acts"]],
                          [("unmonitor", None, "Unmonitor the series…")])
         self.assertIn("has ended", e["detail"])
+        self.assertIn("Score: the lowest of 2 files 5,600, at least the until score 5,600.", e["why"])
+        self.assertIn("Quality: Bluray-1080p, at least the cutoff Bluray-1080p.", by["at-quality:radarr:5:0"]["why"])
+        for x in rows:
+            self.assertLess(len(x["detail"]), 200, x["detail"])            # no wall of text (layout check)
         self.assertEqual(by["at-quality:sonarr:9:1"]["acts"][0]["season"], "1")
         self.assertIn("still running", " ".join(by["at-quality:sonarr:9:1"]["why"]))
         # the bulk forms read the rows' own commands

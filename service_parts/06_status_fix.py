@@ -3541,9 +3541,8 @@ def render_fix_bulk_confirm(p, back, error=None):
 # 1.1.1 (plan item A9): To fix → Unmonitored but upgradable and At your quality and still monitored, from the audit's
 # monitor-review.json (arrtool_parts/monitor_review.py). Each row offers the single Monitor… / Unmonitor… (its blue
 # confirm page); the section's bar has Monitor the ticked… (red) and Unmonitor the ticked…
-MONITOR_LOW_FIX = ("If it was turned off by mistake, press Monitor…: Radarr/Sonarr then grabs a better release when "
-                   "one shows up, and the upgrade search looks for one (it may download a new copy). If you meant it, Hide "
-                   "the row, or stage the title as Keep or Efficient.")
+MONITOR_LOW_FIX = ("Turned off by mistake? Monitor… lets Radarr/Sonarr and the upgrade search find a better copy (it "
+                   "may download one). Meant it? Hide the row, or stage the title as Keep or Efficient.")
 MONITOR_DONE_FIX = ("Nothing would replace it, so watching it only costs searches. Unmonitor… stops Radarr/Sonarr "
                     "searching for it; the files stay, and Monitor… on its page turns it back on.")
 
@@ -3610,20 +3609,22 @@ def monitor_done_row(lib, app, r):
     q, cq = str(r.get("quality") or "?"), str(r.get("cutoff_quality") or "?")
     files = _int(r.get("files"))
     if app == "Sonarr" and r.get("whole"):
-        detail = (f"The series has ended and all {plural(_int(r.get('seasons')), 'season')} are complete: each of its "
-                  f"{plural(files, 'file')} scores at least {until:,} (the lowest {score:,}) and is {cq} or better "
-                  f"(the lowest {q}).")
+        detail = (f"The series has ended and all {plural(_int(r.get('seasons')), 'season')} are complete, every file "
+                  "at your quality.")
         what, label, extra = name + " (the whole series)", "Unmonitor the series…", {}
     elif app == "Sonarr":
-        detail = (f"Season {sn} is complete: each of its {plural(files, 'file')} scores at least {until:,} (the lowest "
-                  f"{score:,}) and is {cq} or better (the lowest {q}).")
+        detail = f"Season {sn} is complete, every file at your quality."
         what, label, extra = name + f" season {sn}", f"Unmonitor season {sn}…", {"season": str(sn)}
     else:
-        detail = (f"Its file scores {score:,}, at least the until score {until:,}, and is {q} (the cutoff is {cq}).")
+        detail = "Its file is at your quality."
         what, label, extra = name, "Unmonitor…", {}
     detail += f" Neither {app} nor the upgrade search would replace it."
     act = dict({"instance": lib, "item": str(item), "title": name[:200], "do": "unmonitor", "label": label}, **extra)
-    why = [f"Profile: {str(r.get('profile') or '?')[:100]}."]
+    many = files > 1
+    why = [f"Score: {'the lowest of ' + plural(files, 'file') + ' ' if many else ''}{score:,}, at least the until "
+           f"score {until:,}.",
+           f"Quality: {'the lowest ' if many else ''}{q}, at least the cutoff {cq}.",
+           f"Profile: {str(r.get('profile') or '?')[:100]}."]
     if r.get("status") == "continuing":
         why.append("The series is still running: only this finished season would stop; its last season stays "
                    "monitored for new episodes.")
