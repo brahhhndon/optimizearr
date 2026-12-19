@@ -22,9 +22,8 @@ box-shadow:none;opacity:1}
 html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=false]:hover{background:var(--wash);color:var(--hi)}
 html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=true]{background:var(--surf);color:var(--hi);
 box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
-/** on a phone the track stays one row, as Queue's does (it scrolls if a longer name ever needs it) */
-@media (max-width:760px){html.js .tchart .tcbar:not(.tclegs){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-html.js .tchart .tcbar:not(.tclegs)>button:is([aria-pressed]){flex:none;min-height:40px;padding-inline:9px}}
+/** on a phone the track is the card's width: part 31 shares its one row among the three (review4-fix-2, C4) */
+@media (max-width:760px){html.js .tchart .tcbar:not(.tclegs){display:flex}}
 /** B4: a page head's bordered buttons hold their icon and label in the middle of the box (the label sat 2 px over
     the bottom border, the icon 8 px under the top) */
 @media (min-width:761px){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),.toolbar .tb a.tbact{
