@@ -351,20 +351,26 @@ def metrics(pages):
 
 
 def table(pages):
-    """[{metric, where, page, value, status: ref|same|explained|DISAGREES|not shown, reason}] for one demo"""
+    """[{metric, where, page, value, status: ref|same|explained|DISAGREES|BROKEN READER|not shown|context,
+    reason}] for one demo"""
     rows = []
     for metric, readings, exceptions in metrics(pages):
-        vals = {}
+        vals, broken = {}, {}
         for r in readings:
             h = pages.get(r.page)
+            # code review 2 (8): a reader that raises is a broken reader (a changed marker, a typo), never "not
+            # shown": it is its own status, counted with the disagreements, so the tool and its test fail on it
             try:
                 vals[r.where] = r.fn(h) if h else None
-            except (AttributeError, TypeError, ValueError):
+            except Exception as e:      # noqa: BLE001  any error of a reader is reported, with its type
                 vals[r.where] = None
+                broken[r.where] = f"{type(e).__name__}: {e}"
         ref = next((r.where for r in readings if vals[r.where] is not None and not r.aux), None)
         for r in readings:
             v, row = vals[r.where], {"metric": metric, "where": r.where, "page": r.page, "value": vals[r.where]}
-            if r.aux:
+            if r.where in broken:
+                row.update(status="BROKEN READER", reason=broken[r.where])
+            elif r.aux:
                 row.update(status="context")
             elif v is None:
                 row.update(status="not shown")
@@ -383,7 +389,8 @@ def table(pages):
 
 
 def disagreements(rows):
-    return [r for r in rows if r["status"] == "DISAGREES"]
+    """the rows that fail the tool: a count two pages say differently, or a reader that raised"""
+    return [r for r in rows if r["status"] in ("DISAGREES", "BROKEN READER")]
 
 
 def render(demo, rows):
@@ -394,7 +401,7 @@ def render(demo, rows):
             out.append(f"\n{r['metric']}")
             last = r["metric"]
         v = "-" if r["value"] is None else f"{r['value']:,}"
-        mark = {"DISAGREES": "!! ", "explained": " ~ "}.get(r["status"], "   ")
+        mark = {"DISAGREES": "!! ", "BROKEN READER": "!! ", "explained": " ~ "}.get(r["status"], "   ")
         out.append(f"{mark}{v:>7}  {r['where']:<48} {r['page']:<16} {r['status']}"
                    + (f": {r['reason']}" if r.get("reason") else ""))
     bad = disagreements(rows)

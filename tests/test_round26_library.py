@@ -189,6 +189,9 @@ class Trends(unittest.TestCase):
         self.assertIn("sonarr-4k (not in the last audit)", t)
         self.assertNotIn("sonarr-4k: none mis-scored", t)
         self.assertIn("3 mis-scored files in 2 libraries", t)
+        # code review 2 (10): the libraries read with none, and the one not read, are said apart (was "of the 3
+        # libraries it read")
+        self.assertIn("2 more libraries: radarr-b with none mis-scored, sonarr-4k not checked", t)
 
 
 class Wanted(unittest.TestCase):
@@ -232,10 +235,6 @@ class Search(unittest.TestCase):
         sw = {"targets": 147, "done": 101, "remaining": 46}
         self.assertIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}))
         self.assertNotIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}, eta=False))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CheckLibrary(unittest.TestCase):
@@ -332,3 +331,7 @@ class CheckLibrary(unittest.TestCase):
         h = S._storage_hogs({"files": {"at": "x", "files": [f("radarr", 1, 9e9)]}, "libs": LIBS, "ov": {}}, {})
         self.assertIn("class='filters hogf'", h)
         self.assertNotIn("num m-hide", h)                       # Hours and GB/h show in the phone cards too
+
+
+if __name__ == "__main__":
+    unittest.main()

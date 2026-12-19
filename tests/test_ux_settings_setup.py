@@ -269,10 +269,6 @@ class LoginNext(PA.Base):
             self.assertIn(b"too many login attempts", body)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SettingsTabOrder(unittest.TestCase):
     """1.0.5: the tabs in setting-up order; Settings opens on Libraries"""
 
@@ -281,3 +277,7 @@ class SettingsTabOrder(unittest.TestCase):
                                                          "notifications", "login", "general", "import"])
         self.assertEqual(S.settings_form_back({}, None), "/settings?tab=libraries")
         self.assertEqual(S.settings_form_back({}, "keys"), "/settings?tab=keys")
+
+
+if __name__ == "__main__":
+    unittest.main()

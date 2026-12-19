@@ -727,10 +727,6 @@ class Http(D.HttpBase):
             self.assertNotIn("X-Api-Key", body, path)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PostersFillFast(unittest.TestCase):
     """1.0.5: a big library had to wait weeks at 300 a night, and weekly refreshes ate the nightly share"""
 
@@ -748,3 +744,7 @@ class PostersFillFast(unittest.TestCase):
         self.assertTrue(S._poster_night_ok(800))
         for bad in (0, 5001, "800", True, 1.5):
             self.assertFalse(S._poster_night_ok(bad), bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

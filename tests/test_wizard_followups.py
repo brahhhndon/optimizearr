@@ -218,10 +218,6 @@ class PackUpgradesNote(unittest.TestCase):
         self.assertIn("has Upgrades Allowed off: its new scores never upgrade a file", src)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TypedAndNotNow(W.Page):
     def test_wizard_clean_keeps_typed_fields_never_a_key(self):
         c = S.wizard_clean({"typed": {"step": 2, "fields": {"url~radarr": "http://x", "key~radarr": "SECRET123",
@@ -371,3 +367,7 @@ class AnimeSettingsAndFinds(unittest.TestCase):
         self.assertEqual(S.find_new_count(found, {}), 1)
         rows = S._wiz_found_libs({"found": [{"name": "prowlarr", "app": "prowlarr", "answering": True}]}, {})
         self.assertTrue(rows and rows[0][1] is False and "not a library" in rows[0][2], rows)
+
+
+if __name__ == "__main__":
+    unittest.main()

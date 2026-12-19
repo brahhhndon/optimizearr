@@ -149,9 +149,6 @@ class NoSemicolonWalls(unittest.TestCase):
                          {"A.g": 1})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 # ---- review 5: the rendered text of every main demo page (normal and big demo) ------------------------------------
 # The source check above only sees `"; ".join`; a sentence written with "; " in a string, an arrtool line shown as it
@@ -171,7 +168,9 @@ def demo_pages():
     ps += ["/fix?area=" + a for a in S.FIX_AREAS] + ["/fix?tab=suggestions", "/fix?tab=problems"]
     ps += ["/settings?tab=" + t for t, _ in S.SETTINGS_TABS]
     ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/tiers/organize?lib=radarr",
-           "/wizard", "/why-not", "/system/about", "/system/tasks", "/system/logs", "/system/activity"]
+           "/wizard", "/why-not?title=Severance&season=1", "/system/about", "/system/tasks", "/system/logs",
+           # code review 2 (9): live pages only (bare /why-not moved to Upgrade search, /system/activity is /activity)
+           "/activity?kind=overnight"]
     return list(dict.fromkeys(ps))
 
 
@@ -190,13 +189,14 @@ class RenderedPagesHaveNoSemicolonJoins(unittest.TestCase):
     """review 5: one fact a line on every page: no "; " in what a person reads"""
     @classmethod
     def setUpClass(cls):
-        cls.hits, cls.pages = [], {}
+        cls.hits, cls.pages, cls.missing = [], {}, []
         for name, kw in DEMOS.items():
             d = big_demo(**kw)
             try:
                 for p in demo_pages():
                     st, h = get(d.port, p)
                     if st != 200:
+                        cls.missing.append((name, p, st))
                         continue
                     t = visible_text(h)
                     cls.pages[(name, p)] = t
@@ -207,8 +207,11 @@ class RenderedPagesHaveNoSemicolonJoins(unittest.TestCase):
                 d.close()
 
     def test_the_demos_rendered_their_pages(self):
+        # code review 2 (9): every listed page, not 70 of them: a page that stops rendering is seen
+        self.assertEqual(self.missing, [])
+        self.assertGreaterEqual(len(demo_pages()), 80)
         for name in DEMOS:
-            self.assertGreaterEqual(sum(1 for (n, _p) in self.pages if n == name), 70, name)
+            self.assertEqual(sum(1 for (n, _p) in self.pages if n == name), len(demo_pages()), name)
 
     def test_no_semicolon_in_page_text(self):
         bad = [h for h in self.hits if not any(a in h[2] for a, _ in RENDERED_ALLOWED)]
@@ -218,3 +221,7 @@ class RenderedPagesHaveNoSemicolonJoins(unittest.TestCase):
     def test_rendered_allowlist_has_no_stale_entries(self):
         stale = [a for a, _ in RENDERED_ALLOWED if not any(a in h[2] for h in self.hits)]
         self.assertEqual(stale, [], "take these off RENDERED_ALLOWED: the text is gone")
+
+
+if __name__ == "__main__":
+    unittest.main()

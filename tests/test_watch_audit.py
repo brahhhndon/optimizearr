@@ -330,10 +330,6 @@ class Stats(unittest.TestCase):
         self.assertTrue(all(re.match(r"^[0-9a-f]{16}$", k) for k in st))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ShowYear(unittest.TestCase):
     def test_sonarr_year_in_title_still_matches(self):
         # live: Sonarr "Show (2018)", Plex/Tautulli "Show": the show read as never watched
@@ -345,3 +341,7 @@ class ShowYear(unittest.TestCase):
         rows = T.watch_order([{"app": "sonarr", "title": "Show (2018)"}, {"app": "sonarr", "title": "Other"}],
                              {T._watch_key("show", "Show"): time.time()})
         self.assertEqual(rows[0]["title"], "Show (2018)")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -329,10 +329,6 @@ class LidarrTab(unittest.TestCase):
         self.assertIn("lidarr-report", S.RUN_NOW)                   # a read-only job, as every toolbar action
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ReviewFixes(unittest.TestCase):
     """the review of P18: a profile scored by its format scores, a Sonarr profile's empty language, the held-moves
     words, the earlier-Apply fold, one wording for the count, the compare column, the lead, Stop managing when only
@@ -427,3 +423,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("config check after it included", S.apply_log_runs.__doc__)
         with open(os.path.join(os.path.dirname(HERE), "docs", "status-page.md"), encoding="utf-8") as fh:
             self.assertNotIn("holds only\n   the last Apply (and its config check)", fh.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -458,10 +458,6 @@ class DemoActivity(unittest.TestCase):
         self.assertIn("Restore… on Undo an apply", text(h))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ReviewFixes(C.ServiceBase):
     """the P13 review's findings: past weeks to their Sunday, undo words by resource, one count per Apply, Apply
     config notes, a mistyped TZ, no free-space reading, one day count in the arr backup table"""
@@ -632,3 +628,7 @@ class ArrBackupOneDayCount(unittest.TestCase):
         self.assertIn("The newest backup is 14 days old", h)
         self.assertNotIn("15 days", h)
         self.assertIn("<time title='2026-11-29 12:00 UTC'>", h)
+
+
+if __name__ == "__main__":
+    unittest.main()

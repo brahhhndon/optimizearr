@@ -327,10 +327,6 @@ class Render(unittest.TestCase):
         self.assertIsNone(S.journal_undo("actions-20261207.jsonl", "/x"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Confirmed(unittest.TestCase):
     """the commands the page asks about first: monitor, queue removal, one file's delete"""
     def arr(self, app="radarr", records=None):
@@ -599,3 +595,7 @@ class PlexWriteGate(unittest.TestCase):
                      ("POST", "/library/collections/3/items"), ("DELETE", "/library/collections/3")):
             with self.assertRaises(RuntimeError):
                 pc.write(m, p)
+
+
+if __name__ == "__main__":
+    unittest.main()

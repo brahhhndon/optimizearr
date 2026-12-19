@@ -349,10 +349,6 @@ class Dec6Service(HttpBase):
         self.assertEqual(rc, 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FakeArr:
     """just enough of Radarr/Sonarr for import-as: a queue, /manualimport with and without the hint, /command"""
 
@@ -751,3 +747,7 @@ class Watch(unittest.TestCase):
                 T.Model(config_path=p, need_overlay=False)
         I.wjson(p, dict(base, plex=dict(PlexCheck.CONF), tautulli={"url": "http://t:8181", "api_key_env": "K"}))
         T.Model(config_path=p, need_overlay=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

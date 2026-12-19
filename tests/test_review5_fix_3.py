@@ -108,12 +108,48 @@ class SourceWords(unittest.TestCase):
         # writer-switch terms that AGENTS.md and docs/write-gates.md define, and the step keys of APPLY_STEPS
         ok = re.compile(r"another tool is probably writing|backup written to|BLOCKED before any write|write-ahead|"
                         r"[Rr]ead/[Ww]rite|read-write|\bwritable\b|[Ww]riters?\b|write-gates|\\b|\(\?:")
-        bad = []
+        # code review 2 (7): the exact list, each with its reason (keyed by file and the string's start, not its line)
+        kept = {
+            # a file system error (errno 13) in the words the OS uses: read or write is what failed
+            ("05_nav_style_script.py", "no permission to read or write "),
+            ("05_nav_style_script.py", "Optimizearr can't read or write "),
+            # APPLY_STEPS / PLAN_STEPS: step keys the Changes page and the apply log match on
+            ("09_changes.py", "check what was written"),
+            ("09_changes.py", "write the plan file"),
+            # an element id (the qBittorrent writer switch, a writes key), not words
+            ("14_settings.py", "<div class=wswitch id='sw-qbit-writes-"),
+            # the container log at first start (a file was written to disk), never page text
+            ("21_server.py", "): writing the generic example instead."),
+            ("21_server.py", "No config found: wrote "),
+            ("23_main.py", "setup code not written: "),
+        }
+        bad, seen = [], set()
         for p in self.parts():
             for ln, s in string_constants(p):
                 if rx.search(s) and not ok.search(s) and " " in s and len(s) > 14:
-                    bad.append((os.path.basename(p), ln, s[:90]))
-        self.assertLessEqual(len(bad), 12, bad)
+                    key = next((k for k in kept if k[0] == os.path.basename(p) and s.startswith(k[1])), None)
+                    if key:
+                        seen.add(key)
+                    else:
+                        bad.append((os.path.basename(p), ln, s[:90]))
+        self.assertEqual(bad, [])
+        self.assertEqual(kept - seen, set(), "a kept entry no longer matches: take it out")
+
+    def test_no_the_arr_in_an_arrtool_string(self):
+        # code review 2 (7): arrtool's output strings (shown on the page as job results, plans and errors) say
+        # Radarr/Sonarr too. Docstrings and comments are not scanned (string_constants); a regex is kept
+        rx = re.compile(r"\b(the|this|each|every|any|your|its|an|no) arrs?\b|\barr's\b|\barrs'")
+        d = os.path.join(ROOT, "arrtool_parts")
+        files = [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith(".py")]
+        self.assertGreater(len(files), 5)
+        kept = set()     # (file, the string's start) with a reason, none today
+        bad = []
+        for p in files:
+            for ln, s in string_constants(p):
+                if rx.search(s) and "\\b" not in s and "(?:" not in s and \
+                        not any(k[0] == os.path.basename(p) and s.startswith(k[1]) for k in kept):
+                    bad.append((os.path.basename(p), ln, s[:80]))
+        self.assertEqual(bad, [])
 
 
 class SetupSkippedStep(unittest.TestCase):
@@ -176,8 +212,9 @@ class CrypticLines(unittest.TestCase):
 
     def test_changes_apply_the_plan_is_a_list(self):
         html = RENDERED["/changes"][0]
-        if "Apply the plan:" in html:
-            self.assertRegex(html, r"Apply the plan:</p><ul class=alist><li>Backups first")
+        # code review 2 (9): the demo has a plan to apply, so the list is checked every run
+        self.assertIn("Apply the plan:", html)
+        self.assertRegex(html, r"Apply the plan:</p><ul class=alist><li>Backups first")
 
 
 if __name__ == "__main__":

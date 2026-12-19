@@ -224,10 +224,6 @@ class FixPage(unittest.TestCase):
         self.assertNotIn("Check again", html)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Review(unittest.TestCase):
     def test_card_has_progress_means_and_every_button(self):
         # TF25: a progress bar, what it means, Hide for 30 days and for good, buttons flat (no More menu)
@@ -404,3 +400,7 @@ class NewGroups(unittest.TestCase):
         self.assertEqual(st["fields"], {"group": "Kxz", "tier": "lq"})
         self.assertIsNone(S.new_group_stage("bad name", d))
         self.assertIsNone(S.new_group_stage("Kxz", {"suggest": None}))
+
+
+if __name__ == "__main__":
+    unittest.main()

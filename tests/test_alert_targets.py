@@ -200,10 +200,6 @@ class SummaryNotChecked(C.ServiceBase):
         self.assertNotIn("radarr-4k", [x["name"] for x in s["libraries"]])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class StatusTidyTest(unittest.TestCase):
     """Status' Broken now and tiles read as one row each"""
 
@@ -231,3 +227,7 @@ class StatusTidyTest(unittest.TestCase):
         html = "".join(probs + decide)
         self.assertIn("<span class=dhd><a href='/fix?area=import'>", html)
         self.assertIn("<span class=dn>", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

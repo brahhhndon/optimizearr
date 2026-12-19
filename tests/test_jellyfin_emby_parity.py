@@ -521,10 +521,6 @@ class Suggest(unittest.TestCase):
         self.assertIn("detect=fresh", bar)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MediaServerChangesNeverMoveLibraries(unittest.TestCase):
     """adding or removing Plex, Jellyfin or Emby on Integrations: a Leaving Soon library with no "server" of its own
     gets the server it uses now written by the same save, and the confirm words name it"""
@@ -587,3 +583,7 @@ class MediaServerChangesNeverMoveLibraries(unittest.TestCase):
         self.assertNotEqual(T.leaving_soon_rules_hash(jf, "radarr"), old)   # moved to another server: afresh
         self.assertEqual(T.leaving_soon_rules_hash(dict(jf, libraries={"radarr": dict(lib, server="jellyfin")}),
                                                    "radarr"), T.leaving_soon_rules_hash(jf, "radarr"))
+
+
+if __name__ == "__main__":
+    unittest.main()

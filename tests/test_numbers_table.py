@@ -46,8 +46,34 @@ class TestNumbersAgree(unittest.TestCase):
                 if m.startswith(("Staged changes", "Libraries Apply changes", "Profile settings that change")) and \
                         v == "big":
                     continue        # the big demo is just applied: nothing staged, nothing to apply
-                shown = [r for r in rs if r["status"] not in ("not shown", "context")]
+                # code review 2 (8): every reading, not two of them: one dropped marker among six is seen too
+                read = [r for r in rs if r["status"] != "context"]
+                shown = [r for r in read if r["status"] != "not shown"]
                 self.assertGreaterEqual(len(shown), 2, f"{v}: {m} is read in fewer than two places: {rs}")
+                self.assertEqual(len(shown), len(read), f"{v}: {m} is not shown in every place it is read: {rs}")
+
+    def test_the_normal_demo_shows_every_reading(self):
+        self.assertEqual([r for r in ROWS["normal"] if r["status"] == "not shown"], [])
+
+    def test_no_reader_is_broken(self):
+        self.assertEqual([r for v in ROWS for r in ROWS[v] if r["status"] == "BROKEN READER"], [])
+
+    def test_a_broken_reader_fails_loudly(self):
+        # a reader that raises (a changed marker, a typo) is its own status and counts as a disagreement, never
+        # "not shown"
+        def boom(_h):
+            raise AttributeError("'NoneType' object has no attribute 'group'")
+        fake = [("A count", [NT.R("Page one", "/one", lambda h: 3), NT.R("Page two", "/two", boom)], {})]
+        real = NT.metrics
+        NT.metrics = lambda pages: fake
+        try:
+            rows = NT.table({"/one": "<p>", "/two": "<p>"})
+        finally:
+            NT.metrics = real
+        self.assertEqual([r["status"] for r in rows], ["ref", "BROKEN READER"])
+        self.assertIn("AttributeError", rows[1]["reason"])
+        self.assertEqual(NT.disagreements(rows), [rows[1]])
+        self.assertIn("!! ", NT.render("x", rows))
 
     def test_the_explained_differences_are_the_designed_ones(self):
         explained = {(v, r["metric"], r["where"]) for v, rows in ROWS.items() for r in rows
@@ -68,6 +94,7 @@ class TestReaders(unittest.TestCase):
     def test_data_counts_attributes(self):
         self.assertEqual(S.data_counts(needs_you=3, files="1"), " data-count-needs-you='3' data-count-files='1'")
         self.assertEqual(S.data_counts(staged=None, x="many"), "")
+        self.assertEqual(S.data_counts(a=2.7, b=True, c="3 "), " data-count-c='3'")
 
     def test_data_count(self):
         h = "<p class=mut>x</p><p class=pans data-count-needs-you='3' data-count-fake='1'><b>4</b></p>"

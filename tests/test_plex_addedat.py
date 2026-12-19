@@ -1105,10 +1105,6 @@ class Service(unittest.TestCase):
         self.assertNotIn(secret, T.redact(f"x {secret} y"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OriginalDate(unittest.TestCase):
     """a file renamed right after its first import is a new title, not one to backdate"""
 
@@ -1124,3 +1120,7 @@ class OriginalDate(unittest.TestCase):
         # the live dry run: Radarr has only the upgrade's own import for a library added in bulk
         at = 1_800_000_000
         self.assertEqual(T.addedat_original({}, [], at, [at - 30], 1_790_000_000, "added")[0], 1_790_000_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

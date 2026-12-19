@@ -618,10 +618,6 @@ class WhyNot(C.ServiceBase):
             srv.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AuditFindingsAreNotFailures(C.ServiceBase):
     def test_rc1_with_headline_is_findings(self):
         jobs = {j: {"enabled": True, "at": "05:00"} for j in S.AUDIT_HEADLINES}
@@ -637,3 +633,7 @@ class AuditFindingsAreNotFailures(C.ServiceBase):
         svc.runner.rcs = {"usenet-audit": 1}
         svc.run_job("usenet-audit")
         self.assertEqual(svc.jobs["usenet-audit"]["fails"], 1)       # rc 1 without the headline is still a failure
+
+
+if __name__ == "__main__":
+    unittest.main()

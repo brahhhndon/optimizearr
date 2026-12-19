@@ -91,10 +91,6 @@ class ServicePages(C.ServiceBase):
         self.assertIn("backup-20261205-010000", S.backup_dirs(self.state))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Alerts(C.ServiceBase):
     """alert levels, reminders, resolved pushes, quiet hours, digest; alert targets."""
 
@@ -381,3 +377,7 @@ class Routes(C.ServiceBase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -277,10 +277,6 @@ class FixLeadAndGear(unittest.TestCase):
         self.assertRegex(served, r"Settings</summary><div class=sub><a href='/settings\?tab=libraries'")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SetupTableWidths(unittest.TestCase):
     """1.0.4: the step cell (class stc) kept 1.0.3's 44px width, so the Step column was squeezed to a sliver"""
 
@@ -331,3 +327,7 @@ class QueueCleanTickWords(unittest.TestCase):
                      "Queue cleaning rules</a>"):
             self.assertIn(part, w)
         self.assertNotIn("remove downloads its rules allow", _testenv.service_source())
+
+
+if __name__ == "__main__":
+    unittest.main()
