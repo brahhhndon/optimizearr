@@ -1655,11 +1655,11 @@ NOTHING_TO_APPLY = "Everything is applied: Radarr and Sonarr match your settings
 NOTHING_ELSE_TO_APPLY = "Everything else is applied. Some changes are held back until you fix them (below)."
 
 
-def answer_html(text, tone="", extra=""):
+def answer_html(text, tone="", extra="", counts=""):
     """the one answer at the top of Changes: a sentence for the page's state (tone ok, warn, run or plain), and under
-    it at most one line (extra)"""
+    it at most one line (extra). counts: data_counts() of the numbers the sentence says"""
     tick = "<span class=anstick aria-hidden=true>✓</span>" if tone == "ok" else ""
-    return f"<h2 class='answer{' ' + tone if tone else ''}'>{tick}{_e(text)}</h2>{extra}"
+    return f"<h2 class='answer{' ' + tone if tone else ''}'{counts}>{tick}{_e(text)}</h2>{extra}"
 
 
 def fmt_optional_line(n):
@@ -1770,6 +1770,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     n_warn = n_note + (1 if dels else 0) + len(notes)
     nothing = plan_has_nothing(pd, pl) and not plan_moved
     ap = cs.get("apply") or {}
+    counts = ""
     if plan_moved:
         tone, text = "warn", ("Plan is out of date: you staged format choices after it. Decide the rest, then run "
                               "plan again; Apply waits for that plan.")
@@ -1782,13 +1783,16 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
         flash = pnote + flash
     else:
-        tone, text = "", changes_ready_words(pd, pl, 0 if plan_out_of_date(cs, pl) else
-                                             len([e for e in cs.get("edits") or [] if isinstance(e, dict)]))
+        n_staged = 0 if plan_out_of_date(cs, pl) else len([e for e in cs.get("edits") or [] if isinstance(e, dict)])
+        tone, text = "", changes_ready_words(pd, pl, n_staged)
+        ready = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
+        counts = data_counts(changes=sum(_int(x.get("changes")) for x in ready), libraries=len(ready),
+                             staged=n_staged)
     # a last Apply that failed part way is said first, in red: Apply again would meet the same error
     failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
     edge = "bad" if failed and tone in ("", "warn") else tone or "go"
     out = [f"<section class='applysum tone-{edge}' id=summary>"
-           + answer_html(text, tone, failed + (fmt_optional_line(f_open) if not plan_moved else "")) + flash]
+           + answer_html(text, tone, failed + (fmt_optional_line(f_open) if not plan_moved else ""), counts) + flash]
     if held:
         out.append(held)
     if plan_moved and fblock:
@@ -3279,7 +3283,9 @@ def queue_summary_html(rep, by, hold, paused, acts, filt=None):
             "Queue cleaning is paused (why is below)." if paused else
             "Queue cleaning only reports: it removes nothing.")
     nxt = " Start with <a href='#q-needs_you'>Needs you</a>." if by.get("needs_you") else ""
-    return f"<p class=pans><b>{_e(lead)}</b> {mode}{nxt}</p>"
+    counts = data_counts(downloads=total, delayed=delayed, normal=normal,
+                         **{c: len(rs) for c, rs in by.items() if rs or c == "needs_you"})
+    return f"<p class=pans><b{counts}>{_e(lead)}</b> {mode}{nxt}</p>"
 
 
 def queue_empty_card(at, loops=0):

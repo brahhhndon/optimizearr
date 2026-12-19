@@ -70,7 +70,7 @@ class CheckedLine(unittest.TestCase):
         rows = [row("misscored", "1 file: x", nfiles=1, fix="A."), row("misscored", "1 file: y", nfiles=1, fix="B.")]
         with JobInfo():
             html = S.render_fix(rows, area="misscored")
-        self.assertIn("<p class=mut>2 files in 2 groups", html)
+        self.assertIn("<p class=mut data-count-files='2' data-count-groups='2'>2 files in 2 groups", html)
         self.assertRegex(html, r"</h2> <span class='fxsum mut fxsumb'><span class=mut>checked [^\n]*?>Check again"
                                r"</button></span></summary>")
         self.assertNotIn("fxchkl", html)

@@ -4441,7 +4441,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # a filter, Hide or Stage that leaves rows out says so: the count then differs from Status's
         part_ = (f" shown ({mismatch_count_words(mis_all)} in all)" if mis_all and mis_all.get("files") and
                  (mis_all["files"], mis_all["groups"]) != (shown_["files"], shown_["groups"]) else "")
-        mis_n = (f"<p class=mut>{_e(mismatch_count_words(shown_) + part_)}"
+        mis_n = (f"<p class=mut{data_counts(files=shown_['files'], groups=shown_['groups'])}>"
+                 f"{_e(mismatch_count_words(shown_) + part_)}"
                  ". <a href='/mismatches'>Mis-scored files</a> lists every file.</p>"
                  if a == "misscored" and any(r.get("nfiles") for r in rows) else "")
         # review 2 (13): one place for "checked … Check again" in every section: the right of its heading row (G1 S8).

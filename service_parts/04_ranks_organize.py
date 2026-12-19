@@ -607,7 +607,7 @@ def organize_staged_html(lib, n, here):
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
     if k:
         lines.append("<p>The arrows show this ladder once they are applied.</p>")
-    return ("<section class=note>" + "".join(lines)
+    return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
             + "<p><a href='/changes'>Plan and Apply on Changes →</a></p></section>")
 
 

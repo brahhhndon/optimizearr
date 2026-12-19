@@ -673,7 +673,9 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     _span_txt, span_head = trends_span(libs)
     # Libraries: the ones scored, and the Read only ones beside them (Wanted and Settings count every library)
     lib_small = f"scored · {len(ro):,} Read only" if ro else "scored"
-    top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + "<div class=wtiles>"
+    tiles = data_counts(libraries=len(libs), read_only=len(ro), files=tot("files"), misscored=tot("misscored_now"),
+                        cutoff=tot("cutoff_now"))
+    top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + f"<div class=wtiles{tiles}>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
            f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"

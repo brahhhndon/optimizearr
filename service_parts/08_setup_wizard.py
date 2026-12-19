@@ -1279,7 +1279,7 @@ def wiz_staged_note(n=None, back=None):
     Changes / Discard staged changes… beside it"""
     k = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
     words = WIZ_STAGED_NOTE.format(n=plural(k, "change") if k else "changes")
-    return ("<section class=warn><p>" + _e(words) + "</p><div class=btnrow><a class='btn small' href='/changes'>"
+    return (f"<section class=warn><p{data_counts(staged=k)}>" + _e(words) + "</p><div class=btnrow><a class='btn small' href='/changes'>"
             "Review on Changes →</a> "
             + post_form("/changes/discard", {"back": back} if back else {}, "Discard staged changes…", "small")   # V3: amber confirm, neutral trigger
             + "</div></section>")

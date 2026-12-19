@@ -1751,7 +1751,8 @@ def status_lists(st):
                     if FIX_TAB_OF.get(a) == "problems" and a not in OLD_NEVER and _int(n) and a not in old),
                    key=lambda x: problem_rank(x[0]))
     probs = [row("dec prob", head(f"/fix?area={_e(a)}", FIX_AREAS.get(a, a), n)
-                 + (f" <span class='mut dsub'>{_e(mismatch_count_words(mc))}</span>"
+                 + (f" <span class='mut dsub'{data_counts(files=mc.get('files'), groups=mc.get('groups'))}>"
+                    f"{_e(mismatch_count_words(mc))}</span>"
                     if a == "misscored" and _int(mc.get("files")) else ""))
              for a, n in shown]
     probs = todo_row_widths(probs)
@@ -1886,7 +1887,8 @@ def setup_next_line(st):
            f"{plural(len(left), 'step')} left")
     why = f"<span class=nw>{_e(why)}</span>" if len(why) < 16 else _e(why)    # "3 steps left" never splits (R7)
     return (f"<p class=nextstep><b>Next step:</b> <a href='{_e('/search' if nxt == 'sweep enabled' and stopped else SETUP_STEP_PAGE.get(nxt, '/setup'))}'>"
-            f"{_e(SETUP_STEPS.get(nxt, (nxt,))[0])} →</a> <span class=mut>{why} <span class=nw>(Setup: {done} of {len(cl)} "
+            f"{_e(SETUP_STEPS.get(nxt, (nxt,))[0])} →</a> <span class=mut>{why} "
+            f"<span class=nw{data_counts(done=done, steps=len(cl), left=len(left))}>(Setup: {done} of {len(cl)} "
             "done)</span> <span class=nw>· <a href='/setup'>all steps</a></span></span></p>")
 
 
@@ -2969,7 +2971,10 @@ def render_status_audit(a, job=None, at=None, unchecked=None):
                + f"<details class=hfold><summary>{len(rest):,} more {'library' if len(rest) == 1 else 'libraries'}: "
                f"{_e(words)}</summary>"
                + "<ul class=alist>" + "".join(rest) + "</ul></details>")
-    return (f"<section id=audit><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
+    # the counts it says, for tools/numbers_table.py: every library, the ones checked, the ones with mis-scored files
+    counts = data_counts(misscored=total, libraries=len(libs), checked=n, with_misscored=with_,
+                         unchecked=len(libs) - n)
+    return (f"<section id=audit{counts}><h2>Library audit</h2><p><span title='{_e(a.get('file') or '')}'>"
             f"{when_text(when) if when else _e(a.get('file') or '')}</span>: {found}"
             "</p>" + lst + "</section>")
 
@@ -3098,7 +3103,8 @@ def render(st, libs=None):
                 out.append(f"<section class='warn setup1 s1extra'>{gone_line}{warn_}</section>")
         # the line and Hide on one row (Hide at its right end), Setup's warning on a line of its own
         else:
-            out.append(f"<section class='warn setup1'><div class=s1top><span><b>Setup {done} of {len(counted)} done:</b> {step}"
+            out.append(f"<section class='warn setup1'{data_counts(done=done, steps=len(counted))}><div class=s1top><span>"
+                       f"<b>Setup {done} of {len(counted)} done:</b> {step}"
                        "<a class='mut nw' href='/setup'>all steps</a></span>" + setup_hide_form() +
                        "</div>" + warn_ + "</section>")
     out.append(status_recommend_html(st.get("recommended_open")))
@@ -3409,7 +3415,7 @@ def setup_staged_line(n):
     stays on the Setup wizard tab, where it stops a save"""
     k = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
     what = plural(k, "staged change") if k else "staged changes"
-    return (f"<div class='mut st-staged'><span>The Setup wizard can't save until your {_e(what)} "
+    return (f"<div class='mut st-staged'{data_counts(staged=k)}><span>The Setup wizard can't save until your {_e(what)} "
             f"{'is' if k == 1 else 'are'} applied or discarded on <a href='/changes'>Changes</a>.</span>"
             + post_form("/changes/discard", {"back": "/setup"}, "Discard staged changes…", "small") + "</div>")
 
@@ -3482,7 +3488,7 @@ def render_setup(st):
     later = [SETUP_STEPS.get(k, (k,))[0] for k in na if str(na[k]).startswith(SETUP_NOT_MANAGED)]
     head = (all_clear(f"Set up: all {len(counted)} steps done", "Everything runs on its own now. "
                       "<a href='/'>Status</a> shows how it is going.") if all_done else
-            f"<div class=setg>{arc_gauge(done / len(counted) * 100 if counted else None, 'steps done', f'{done}/{len(counted)}', 110, 'sm')}"
+            f"<div class=setg{data_counts(done=done, steps=len(counted))}>{arc_gauge(done / len(counted) * 100 if counted else None, 'steps done', f'{done}/{len(counted)}', 110, 'sm')}"
             # 1.0.6 L5: the steps not needed here are a sentence of their own, never read as part of the sum
             # one way of counting (round 2): "9 of 10 steps done", the next step by its own number, not-needed steps
             # in a sentence of their own, and no "to go" (it is the sum the reader already has)

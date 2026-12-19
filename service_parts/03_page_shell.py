@@ -15,6 +15,20 @@ def _e(x):
     return html.escape(("" if x is None else str(x)).translate(BIDI_MARKS))
 
 
+def data_counts(**counts):
+    """the counts a sentence says, as data-count-* attributes on its element (" data-count-needs-you='3'"): what
+    tools/numbers_table.py reads to compare the same count across pages, so it never parses the words. Underscores
+    in a name become dashes; a value that is not a whole number is left out"""
+    out = []
+    for k, v in counts.items():
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        out.append(f" data-count-{_e(str(k).replace('_', '-'))}='{_e(n)}'")
+    return "".join(out)
+
+
 def list_text(v):
     """a value as plain text, a list of them joined with "; " (never a Python list's brackets and quotes)"""
     if isinstance(v, (list, tuple)):

@@ -390,7 +390,8 @@ def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None):
     items = "".join(f"<li>{_e(one(n, x))}</li>" for n, x in diffs[:cap]) + (
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
     # round 2: one fact a line, not one chained sentence
-    return (f"<p class=pans><span class=ln><b>{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
+    return (f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>"
+            f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
             "<span class=ln>Everything else already matches.</span> "
             + "".join(f"<span class=ln>{_e(x)}</span> " for x in profiles_score_lines(diffs, plan_profiles))
@@ -696,7 +697,8 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
             f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says.</p>") + src
     tail = mismatches_source_line(at, allc["unchecked"])
     if not total:
-        return f"<p class=pans><b>No mis-scored files</b>: every file scores as its name says.</p>{tail}"
+        return (f"<p class=pans{data_counts(files=0, groups=0)}><b>No mis-scored files</b>: every file scores as its "
+                f"name says.</p>{tail}")
     if lib or filt.get("q") or filt.get("kind"):
         # one line names the filter: "Showing 1 of the 3 mis-scored files (radarr only) · show all"
         head = (f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>"
@@ -710,7 +712,8 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
         return [x for r in (mm.get("instances") or {}).values() if isinstance(r, dict) and
                 isinstance(r.get("rows"), list) for x in r["rows"] if isinstance(x, dict) and x.get("cause") == cause]
     nrows, mrows = rows_of("no_tier_match"), rows_of("no_release_name")
-    return showing + f"<p class=pans>{head}</p>" + mismatch_causes_words(
+    counts = data_counts(files=allc["files"], groups=allc["groups"], shown=total)
+    return showing + f"<p class=pans{counts}>{head}</p>" + mismatch_causes_words(
         here["causes"], before, no_rank_split(nrows) if nrows else None,
         no_rank_split(mrows) if mrows else None) + tail
 
@@ -828,7 +831,8 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
                 f"<p class=pans><b>No collection gaps</b> {_e(where)}.</p>")
     if not missing and not cutoff:
         return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
-    return (f"<p class=pans><span class=ln><b>{missing:,} missing</b> and <b>{cutoff:,} below the quality you set</b> "
+    return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
+            f"<b>{cutoff:,} below the quality you set</b> "
             f"(Cutoff unmet in Radarr and Sonarr) {_e(where)}.</span> "
             "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")

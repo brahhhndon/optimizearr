@@ -1958,7 +1958,8 @@ def render_profiles(d, note="", err=""):
             see_ = pre or bool(k_) or lb.get("staged") is not None or len(libs) == 1 or (
                 bool(live) and bool(profile_resolution_html(lb, [p for p in live.get("quality") or []
                                                                   if isinstance(p, dict)])))
-            out.append(f"<section id='lib-{_e(n)}' class=fold><details{' open' if see_ else ''}><summary><h2>{head}"
+            out.append(f"<section id='lib-{_e(n)}' class=fold{data_counts(settings=k_)}><details{' open' if see_ else ''}>"
+                       f"<summary><h2>{head}"
                        + (f" · {_e(plural(k_, 'setting', 'settings'))} {'changes' if k_ == 1 else 'change'} on the next Apply"
                           if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")

@@ -35,7 +35,7 @@ def top(h):
 
 
 def answers(h):
-    return re.findall(r"<h2 class='answer[^']*'>(?:<span class=anstick aria-hidden=true>✓</span>)?(.*?)</h2>", top(h))
+    return re.findall(r"<h2 class='answer[^']*'[^>]*>(?:<span class=anstick aria-hidden=true>✓</span>)?(.*?)</h2>", top(h))
 
 
 def nothing_page(notes=(), **kw):

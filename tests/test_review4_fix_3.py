@@ -130,7 +130,7 @@ class A4Setup(unittest.TestCase):
 
     def test_staged_note_is_quiet_on_steps_and_amber_on_the_wizard(self):
         h = S.render_setup({"checklist": self.CL, "setup_na": {}, "jobs": {}, "pending_changes": 2})
-        self.assertIn("<div class='mut st-staged'><span>The Setup wizard can't save until your 2 staged "
+        self.assertIn("<div class='mut st-staged' data-count-staged='2'><span>The Setup wizard can't save until your 2 staged "
                       "changes are applied or discarded on <a href='/changes'>Changes</a>.</span>", h)
         self.assertNotIn("<section class=warn>", h)
         self.assertNotIn("Review on Changes", h)
