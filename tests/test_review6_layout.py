@@ -100,7 +100,9 @@ class Header(unittest.TestCase):
 class Profiles(unittest.TestCase):
     def test_setting_count_stays_whole(self):
         h = RENDERED["/profiles"]
-        self.assertRegex(h, r"· <span class=nw>\d+ settings?</span> changes? on the next Apply")
+        # review 7 (16): the "·" stays with the count too, never alone at a line's end
+        self.assertRegex(h, r" <span class=nw>· \d+ settings?</span> changes? on the next Apply")
+        self.assertNotRegex(h, r"· <span class=nw>\d+ settings?</span>")
 
 
 class FixRows(unittest.TestCase):

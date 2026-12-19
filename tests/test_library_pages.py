@@ -326,6 +326,19 @@ class Explain(unittest.TestCase):
         self.assertIn("<p class=verdict>Scores <b class=vscore>+70</b> · no rank matched", h)
         self.assertIn("<span class='pill lab'>x264 Tier 1</span>", h)
 
+    def test_a_format_named_with_its_groups_keeps_the_list_out_of_the_pill(self):
+        # r7-checks-fix: "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)" was a 2-line pill at 390px; the list is plain text
+        long_ = "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)"
+        r = explain_res()
+        r["instances"][0]["live"]["formats"] = [long_]
+        r["instances"][0]["expected"]["scores"] = {long_: 70}
+        h = S.render_explain(r, "Arrival.2016.1080p.BluRay.x265-TAoE", "radarr", ["radarr"])
+        self.assertEqual(h.count("<span class='pill lab'>x265 Tier 5</span> <span class=mut>(TAoE, NAN0, SQS, "
+                                 "Vialle)</span>"), 2)
+        self.assertNotRegex(h, r"class='pill lab'>[^<]*\(")
+        self.assertEqual(S.format_pill("x264 Tier 1"), "<span class='pill lab'>x264 Tier 1</span>")
+        self.assertEqual(S.format_pill("<b> (x)"), "<span class='pill lab'>&lt;b&gt;</span> <span class=mut>(x)</span>")
+
     def test_new_group_links_to_what_if(self):
         h = S.render_explain(explain_res(), "Glass.Harbor.2019.x264-PixelForge", "radarr", ["radarr"])
         self.assertIn("href='/what-if?group=PixelForge'", h)

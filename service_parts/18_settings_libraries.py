@@ -2473,6 +2473,14 @@ def score_pill(n):
         "<span class='pill p-mut'>0</span>"
 
 
+def format_pill(name):
+    """a custom format's name as a label. r7-checks-fix: a name that ends in its group list ("x265 Tier 5 (TAoE, NAN0,
+    SQS, Vialle)") keeps only the name before it in the pill; the list follows as plain text, which wraps on a phone
+    where a pill can't (the same split as Queue's state pill)"""
+    head, br, paren = str(name).partition(" (")
+    return f"<span class='pill lab'>{_e(head)}</span>" + (f" <span class=mut>({_e(paren)}</span>" if br and head else "")
+
+
 # Interactive Search's view links (GET /act/wait?t=…&sort=seeders&hide=noseeds): each a fixed allow-list, nothing
 # else from the query is used
 RELEASE_SORTS = ("seeders",)

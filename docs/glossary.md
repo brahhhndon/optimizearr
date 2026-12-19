@@ -296,7 +296,7 @@ Copies of each quality profile with different taste: Efficient prefers smaller f
 
 ## Wanted
 
-Radarr/Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request.
+Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, read on request.
 
 ## Writers
 

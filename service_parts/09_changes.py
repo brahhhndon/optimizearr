@@ -2475,7 +2475,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
     for r in (res or {}).get("instances", []):
         # a row without "live" is this tool's own scoring only (the offline shape): say the arr wasn't asked
         live = r.get("live") if isinstance(r.get("live"), dict) else None
-        pills = " ".join(f"<span class='pill lab'>{_e(f)}</span>" for f in _strs((live or {}).get("formats"))) or \
+        pills = " ".join(format_pill(f) for f in _strs((live or {}).get("formats"))) or \
             "<span class=mut>(none)</span>"
         said = (f"<td class=num>{_e(int_text((live or {}).get('score', '')))}</td><td>{pills}</td>" if live else
                 "<td class=num></td><td><span class=mut>not asked</span></td>")
@@ -2490,7 +2490,7 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
             rk_html = "" if rk and rk in sc else _e(rk or "no rank")
             out.append(f"<tr><td>Optimizearr expects</td><td class=num>{_e(int_text(e.get('score', '')))}</td>"
                        f"<td>{rk_html}<div>" + (" ".join(
-                           f"<span class='pill lab'>{_e(k)}</span>{(' ' + score_pill(v)) if isinstance(v, int) else ''}"
+                           f"{format_pill(k)}{(' ' + score_pill(v)) if isinstance(v, int) else ''}"
                            for k, v in sc.items()) or "<span class=mut>(none)</span>") + "</div></td></tr>")
         out.append("</table>")
         g = str(r.get("parsed_group") or "")
