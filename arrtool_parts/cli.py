@@ -24,6 +24,9 @@ def main(argv=None):
     sp.add_argument("planfile", help="the plan file that plan printed")
     sp.add_argument("--confirm-deletes", action="store_true",
                     help="needed when the plan deletes a format that still has a non-zero score somewhere")
+    sp.add_argument("--confirm-demotions", action="store_true",
+                    help="needed when the plan demotes files on disk into upgrade targets (its FILES DEMOTED block), "
+                         "or when that check couldn't run (no audit yet)")
     p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
     p("drift")
     p("audit")

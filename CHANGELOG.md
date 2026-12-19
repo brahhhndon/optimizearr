@@ -24,6 +24,13 @@ minor, and 2.0.0 is kept for a major update.
   the sweep also writes it to `state/sweep-preview.json` for the page. `why-not` names the guard.
 - A CLI sweep that runs past a day no longer drops a lane whose daily share was spent: its targets wait and come back
   when the 24-hour window frees a search.
+- Plan lists the files a change would demote (`FILES DEMOTED`). It scores every file the last audit saw under
+  today's formats and scores and under the planned ones; a file that would drop into an upgrade target (under its
+  profile's until score, or under a rank it was at or over) is counted by cause: a format that matches it
+  differently, a group moved rank, a score override, a title moving profile, a rank's score. `apply` refuses such a
+  plan without `--confirm-demotions`, and so it does when the check couldn't run (no audit yet). On the page the
+  list sits on Changes and Apply's confirm turns red with its own tick box. A Tigole encode at 3,760 that a data
+  change would score 650 is now said before the apply, not found after the upgrade search replaced it.
 
 **Scoring fixes (data version 2026.12.19)**
 - A UTR re-post that names its encoder the way QxR does, "(1080p Bluray x265 … Tigole) [UTR]", scores as that

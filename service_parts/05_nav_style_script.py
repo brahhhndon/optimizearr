@@ -2598,6 +2598,9 @@ def short_cmd(cmd):
             if st[k] in _CMD_FLAGS:
                 k += 2
                 continue
+            if st[k] in ("--confirm-deletes", "--confirm-demotions"):
+                k += 1                  # said in a red line above the command, and in the exact line one click away
+                continue
             rest.append(os.path.basename(st[k]) if st[k].startswith("/") else st[k])
             k += 1
         out.append(" ".join(["arrtool"] + rest))

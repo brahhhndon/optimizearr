@@ -1,0 +1,187 @@
+"""1.1.1 A1, the demotion gate: plan scores every file the last audit saw under today's live formats and scores and
+under the planned ones, lists the files that would drop into upgrade targets under FILES DEMOTED, and apply refuses
+such a plan (or one whose check couldn't run: no audit yet) without --confirm-demotions. Run from the tool folder:
+    python3 -m unittest discover -s tests -v"""
+import json, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import test_integration as I  # noqa: E402
+import test_adversarial as RV  # noqa: E402
+
+RADARR = "radarr"
+# the real case: a UTR re-post of a Tigole encode, scored as Tigole (3760 in that profile) until a data change made
+# it match only the UTR fallback rank (650), on a profile whose until score is 5600
+TIGOLE_UTR = "Heat (1995) (1080p BluRay x265 10bit Tigole) - UTR"
+TIGOLE_CF = "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"
+FALLBACK_CF = "x265 fallback"
+
+
+class Demotions(RV.Base):
+    def setUp(self):
+        super().setUp()
+        # Radarr as plan wants it first (no snapshot yet: the harness passes --confirm-demotions)
+        path, _, _ = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.hacksaw = next(m for m in self.radarr.items if m["title"] == "Hacksaw Ridge")
+        self.prof = next(p for p in self.radarr.profiles if p["id"] == self.hacksaw["qualityProfileId"])
+        self.assertEqual(self.prof["name"], "1080p")
+        self.assertEqual(self.prof["cutoffFormatScore"], 5600)
+
+    def snapshot(self, name=TIGOLE_UTR, group="UTR", **row):
+        r = dict({"item": self.hacksaw["id"], "title": "Hacksaw Ridge", "year": 2016, "season": None, "name": name,
+                  "file": name + ".mkv", "scene": False, "group": group, "size": 8 * 1024 ** 3, "res": 1080,
+                  "codec": "x265", "profile": "1080p", "monitored": True, "src": "bluray"}, **row)
+        T.write_snapshot(self.model, "snapshot-files.json.gz",
+                         {RADARR: {"app": "radarr", "files": [r]}, "sonarr": {"app": "sonarr", "files": []}})
+
+    def cf(self, name):
+        return next(c for c in self.radarr.cfs if c["name"] == name)
+
+    def live_score(self, name, profile=None):
+        """the file's score in Radarr now (the live formats and the 1080p profile)"""
+        p = profile or self.prof
+        sc = {fi["format"]: fi["score"] for fi in p["formatItems"]}
+        ids = {c["id"] for c in self.radarr.cfs if T.cf_matches(c, T._demotion_ctx(
+            {"name": name, "file": name + ".mkv", "group": "UTR", "size": 8 * 1024 ** 3, "res": 1080}), "radarr")}
+        return sum(sc.get(i, 0) for i in ids)
+
+    def before_the_data_change(self):
+        """Radarr as it was before the data change: Tigole's format matched the UTR re-post, the fallback didn't,
+        and Tigole scored so the file sat at 3760"""
+        self.cf(TIGOLE_CF)["specifications"] = [T.spec("Tigole", "ReleaseTitleSpecification", r"\bTigole\b")]
+        self.cf(FALLBACK_CF)["specifications"] = [T.spec("UTR", "ReleaseTitleSpecification", r"\bzzzneverzzz\b")]
+        tid = self.cf(TIGOLE_CF)["id"]
+        fi = next(fi for fi in self.prof["formatItems"] if fi["format"] == tid)
+        fi["score"] = 0
+        fi["score"] = 3760 - self.live_score(TIGOLE_UTR)
+        self.assertEqual(self.live_score(TIGOLE_UTR), 3760)
+
+    def test_tigole_to_fallback_is_listed_and_apply_needs_the_flag(self):
+        self.before_the_data_change()
+        self.snapshot()
+        path, plan, out = self.plan()
+        dem = plan["demotions"]
+        self.assertEqual((dem["total"], dem["checked"], dem["needed"]), (1, True, True), out)
+        r = dem["instances"][RADARR]
+        self.assertEqual(r["demoted"], 1)
+        ex = r["causes"]["format changed"]["examples"][0]
+        self.assertEqual((ex["score_from"], ex["score_to"], ex["until"]), (3760, 650, 5600))
+        self.assertEqual((ex["from"], ex["to"]), (TIGOLE_CF, FALLBACK_CF))
+        self.assertIn("FILES DEMOTED: read every line before applying", out)
+        self.assertIn("format changed: 1 file(s)", out)
+        self.assertIn("3760 -> 650", out)
+        self.assertIn("Hacksaw Ridge (2016)", out)
+        self.assertIn("--confirm-demotions", out.split("apply with:")[1])
+        before = len(self.radarr.writes)
+        with self.assertRaises(T.Abort) as cm:
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertIn("--confirm-demotions", str(cm.exception))
+        self.assertIn("1 file(s)", str(cm.exception))
+        self.assertEqual(len(self.radarr.writes), before)                 # refused before any write
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+        self.assertEqual(self.live_score(TIGOLE_UTR), 650)
+
+    def test_no_snapshot_fails_closed(self):
+        self.before_the_data_change()
+        path, plan, out = self.plan()
+        dem = plan["demotions"]
+        self.assertEqual((dem["checked"], dem["needed"], dem["total"]), (False, True, 0))
+        self.assertIn(RADARR, [u["instance"] for u in dem["unchecked"]])
+        self.assertIn("NOT CHECKED", out)
+        self.assertIn("run audit", out)
+        self.assertIn("--confirm-demotions", out.split("apply with:")[1])
+        with self.assertRaises(T.Abort) as cm:
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertIn("couldn't run", str(cm.exception))
+
+    def test_a_library_missing_from_the_audit_is_not_checked(self):
+        self.before_the_data_change()
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {"sonarr": {"app": "sonarr", "files": []}})
+        _, plan, out = self.plan()
+        self.assertEqual([u["instance"] for u in plan["demotions"]["unchecked"]], [RADARR])
+        self.assertIn("not in the last audit", out)
+
+    def test_nothing_demoted_needs_no_flag(self):
+        self.snapshot()
+        path, plan, out = self.plan()
+        self.assertFalse(plan["demotions"]["needed"], out)
+        self.assertNotIn("--confirm-demotions", out.split("apply with:")[1])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_score_override_is_named_as_the_cause(self):
+        self.snapshot(name="Heat (1995) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole)", group="Tigole")
+        self.model.c["instances"][RADARR]["score_overrides"] = {"tigole": 1900, "large264": 1850}
+        _, plan, out = self.plan()
+        r = plan["demotions"]["instances"][RADARR]
+        self.assertEqual(list(r["causes"]), ["score override"], out)
+        self.assertIn("score override: 1 file(s)", out)
+
+    def test_upgrades_off_is_not_a_target(self):
+        self.before_the_data_change()
+        self.prof["upgradeAllowed"] = False
+        self.model.c["instances"][RADARR].setdefault("quality_profiles", {})["1080p"] = {"upgrade_allowed": False}
+        self.snapshot()
+        _, plan, out = self.plan()
+        r = plan["demotions"]["instances"][RADARR]
+        self.assertEqual((r["demoted"], r["no_upgrade"]), (0, 1), out)
+        self.assertFalse(plan["demotions"]["needed"])
+
+    def test_a_plan_edited_by_hand_or_a_newer_audit_is_refused(self):
+        self.before_the_data_change()
+        self.snapshot()
+        path, plan, _ = self.plan()
+        plan["demotions"] = {"needed": False, "total": 0, "unchecked": [], "instances": {}, "digest": "x"}
+        I.wjson(path, plan)
+        with self.assertRaises(T.Abort) as cm:
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
+        self.assertIn("Run plan again", str(cm.exception))
+        # an audit since the plan that sees other files: the list the owner read is not the one apply would apply
+        path, plan, _ = self.plan()
+        self.snapshot(name="Heat.1995.1080p.BluRay.x265-UTR")
+        with self.assertRaises(T.Abort) as cm:
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
+        self.assertIn("not what plan finds now", str(cm.exception))
+
+
+class DemotionMath(unittest.TestCase):
+    """file_demotions on hand-made states: which drops count"""
+
+    def setUp(self):
+        self.model = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.R = {"tier_cf": {"a": "A", "b": "B"}, "custom_cf": [], "cfs": {}, "scores": {}}
+
+    def run_(self, s0, s1, until=5600, ranks=(4000, 2000), until0=None, upgrade=True):
+        cfs0 = [{"id": 1, "name": "A", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bAAA\b")]},
+                {"id": 2, "name": "B", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bBBB\b")]},
+                {"id": 3, "name": "M", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bMMM\b")]}]
+        p0 = {"id": 1, "name": "P", "cutoffFormatScore": until if until0 is None else until0, "upgradeAllowed": True,
+              "formatItems": [{"format": 1, "score": ranks[0]}, {"format": 2, "score": ranks[1]},
+                              {"format": 3, "score": s0}]}
+        p1 = dict(p0, cutoffFormatScore=until, upgradeAllowed=upgrade,
+                  formatItems=p0["formatItems"][:2] + [{"format": 3, "score": s1}])
+        live = {"cfs": cfs0, "profiles": [p0], "items": [{"id": 7, "qualityProfileId": 1}]}
+        f = {"item": 7, "title": "T", "name": "T.2000.MMM", "file": "T.2000.MMM.mkv", "group": "", "size": 1,
+             "res": 1080}
+        return T.file_demotions(self.model, "radarr", "radarr", live, cfs0, [p1], {"moves": []}, self.R, [f])
+
+    def test_which_drops_count(self):
+        self.assertEqual(self.run_(3760, 650)["demoted"], 1)          # under a rank it was over (2000)
+        self.assertEqual(self.run_(3760, 3700)["demoted"], 0)         # a smaller drop that passes no rank
+        self.assertEqual(self.run_(5600, 5000)["demoted"], 1)         # at the until score, now under it
+        self.assertEqual(self.run_(6000, 5700)["demoted"], 0)         # still at or over the until score
+        self.assertEqual(self.run_(650, 3760)["demoted"], 0)          # a rise
+        r = self.run_(3760, 650, upgrade=False)
+        self.assertEqual((r["demoted"], r["no_upgrade"]), (0, 1))     # never replaced
+        self.assertEqual(list(self.run_(3760, 650)["causes"]), ["score changed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

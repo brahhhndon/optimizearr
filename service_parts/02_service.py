@@ -5332,6 +5332,8 @@ class Service:
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
                             "confirm_deletes": any("--confirm-deletes" in x for x in lines if x.startswith("apply with")),
+                            "confirm_demotions": any("--confirm-demotions" in x for x in lines
+                                                     if x.startswith("apply with")),
                             "summary": summary_of(lines),
                             "changes": next((x.strip() for x in lines if re.search(r"change\(s\) planned", x)), "")}
         self.save()
@@ -5402,7 +5404,9 @@ class Service:
             return None                                   # its copy of the staged files is gone
         py = "python3"
         steps = [[py, ARRTOOL] + self.flags(pr["config"], pr["data"], pr.get("overlay"), pr.get("moves")) +
-                 ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else [])]
+                 ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else []) +
+                 (["--confirm-demotions"] if pr.get("confirm_demotions") or plan_demotions(self.plan_details())
+                  else [])]
         src = self.plan_sources(pr)
         for n, dst in self.live_files().items():
             if n in promote:
@@ -5494,14 +5498,29 @@ class Service:
                              f"{stale} changed since the plan")
         return None
 
-    def queue_apply(self, plan_id, who):
+    def demotions_refusal(self, ticked):
+        """why Apply may not go ahead with the FILES DEMOTED tick it carries (1.1.1 A1), or None: a plan that demotes
+        files (or whose check couldn't run) needs the tick for that very list, by its digest"""
+        dm = plan_demotions(self.plan_details())
+        if not dm:
+            return None
+        if not ticked:
+            return said_with("this plan demotes files on disk into upgrade targets: tick that you read the FILES "
+                             "DEMOTED list on Apply's confirm page", "apply needs --confirm-demotions")
+        if ticked != (dm.get("digest") or "none"):
+            return ("the files demoted are not the ones you confirmed (a newer plan ran): reload Changes and read "
+                    "them first")
+        return None
+
+    def queue_apply(self, plan_id, who, demotions=None):
+        """demotions: the FILES DEMOTED digest the owner ticked on Apply's red confirm (1.1.1 A1), else None"""
         with self.lock:
             if "apply" in self.queue:
                 raise ValueError("an Apply is already waiting to run")
-            why = self.apply_refusal(plan_id)
+            why = self.apply_refusal(plan_id) or self.demotions_refusal(demotions)
             if why:
                 raise ValueError(why)
-            self.apply_req = (plan_id, who)
+            self.apply_req = (plan_id, who, demotions)
             self.queue.append("apply")
         self.log("service").write(f"{self.clock():%m-%d %H:%M} Apply of the plan from {plan_id} queued from the "
                                   f"status page ({who})\n")
@@ -5573,13 +5592,13 @@ class Service:
         """apply the plan (same files it was made from), copy the staged files into place, verify: what the printed
         command does, as subprocesses so the keys never enter this process."""
         start = self.clock()
-        plan_id, who = self.apply_req or (None, "?")
+        plan_id, who, dm_ok = (tuple(self.apply_req or (None, "?")) + (None,))[:3]
         self.apply_req = None
         res = {"at": iso(start), "plan": plan_id, "by": who, "rc": None, "verify_rc": None, "promoted": []}
         self.running = "apply"            # tick() set it already, under the lock; a direct call sets it here
         self.apply_started = start
         try:
-            why = self.apply_refusal(plan_id, at_run=True)
+            why = self.apply_refusal(plan_id, at_run=True) or self.demotions_refusal(dm_ok)
             if why:
                 p_, d_ = split_said(why)
                 res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
@@ -5588,9 +5607,12 @@ class Service:
                 self.save()
                 return None
             pr = dict(self.plan_result)
+            # --confirm-demotions only for the plan whose FILES DEMOTED the owner ticked on the red confirm (the
+            # digest checked again just above); arrtool checks the list once more against live and the snapshot
+            dm = plan_demotions(self.plan_details())
             rc, lines = self._run_limited("apply", self.flags(pr["config"], pr["data"], pr.get("overlay"),
                                                                     pr.get("moves")) +
-                                          ["apply", pr["file"]])
+                                          ["apply", pr["file"]] + (["--confirm-demotions"] if dm else []))
             res.update(rc=rc, summary=summary_of(lines))
             bk = apply_backup_from(lines)
             if bk:
@@ -5962,9 +5984,10 @@ class Service:
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
                        for f in inst["ops"].get("foreign_scored") or [] if isinstance(f, dict)]
+            dem = plan_demotions_of(plan)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             return {"error": f"cannot read the plan file: {e}", "deletes": [], "libraries": [], "foreign": []}
-        return {"deletes": deletes, "libraries": libs, "foreign": foreign}
+        return {"deletes": deletes, "libraries": libs, "foreign": foreign, "demotions": dem}
 
     def plan_started_at(self):
         """when the plan running now started (ISO), else None"""

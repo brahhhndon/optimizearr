@@ -1568,7 +1568,23 @@ def stage_changes(svc):
                 fs("x265 (Harbor) - Islanders", sc(2000, son), "scoped",
                    ["title matches Islanders (required)", "codec x265 (required)", "release group Harbor (required)"]),
                 fs("1080", sc(300, three[:1]), "other", ["resolution 1080p"])])},
-        "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
+        "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": [],
+        # 1.1.1 A1: a plan that demotes files on disk, so the layout check sees the FILES DEMOTED block and the
+        # red Apply confirm
+        "demotions": {"needed": True, "checked": True, "total": 14, "digest": "demo", "unchecked": [],
+                      "snapshot_at": at(0, 3), "instances": {"radarr": {"demoted": 14, "files_checked": 1830,
+                      "causes": {"format changed": {"count": 12, "examples": [
+                          {"title": "The Long Valley", "year": 2009, "season": None, "group": "UTR",
+                           "profile": "1080p", "until": 5600, "from": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)",
+                           "to": "x265 fallback", "score_from": 3760, "score_to": 650, "files": 1},
+                          {"title": "Harbor Lights", "year": None, "season": 2, "group": "UTR",
+                           "profile": "1080p", "until": 5600, "from": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)",
+                           "to": "x265 fallback", "score_from": 2870, "score_to": 650, "files": 10}]},
+                          "score override": {"count": 2, "examples": [
+                              {"title": "Paper Moons", "year": 1987, "season": None, "group": "Tigole",
+                               "profile": "1080p", "until": 5600, "from": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)",
+                               "to": "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", "score_from": 2870,
+                               "score_to": 2070, "files": 1}]}}}}}}
     # made from the staged files, as `arrtool plan` records it: Changes then calls the plan current
     model = T.Model(data_path=S.IMAGE_TIERS, config_path=files.get("instances.json") or svc.config_path,
                     overlay_path=svc.overlay_path, moves_path=files.get("rank-moves.json") or svc.moves_path)
@@ -1625,7 +1641,9 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
                 {"name": "1080p", "changes": [f"score '{e.get('key')}' -> {e.get('value')}"]})
     plan = {"made": svc.clock().isoformat(), "tool": model.tool_info(), "desired_hash": T.desired_hash(model),
             "instances": {n: {"ops": ops(n, model.c["instances"][n]["app"], cf_update=list(upd),
-                                         profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": []}
+                                         profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": [],
+            "demotions": {"needed": False, "checked": True, "total": 0, "digest": "demo", "unchecked": [],
+                          "instances": {}}}
     for v in plan["instances"].values():
         v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(svc.state_dir, "plans", f"plan-{svc.clock():%Y%m%d-%H%M%S}.json")
@@ -3864,7 +3882,9 @@ def big_changes(svc, sd):
     model = svc.load_model()
     plan = {"made": t_plan.isoformat(timespec="seconds"), "tool": model.tool_info(),
             "desired_hash": T.desired_hash(model), "instances": {n: {"ops": ops(n)} for n in tiered},
-            "scored_deletes": []}
+            "scored_deletes": [],
+            "demotions": {"needed": False, "checked": True, "total": 0, "digest": "demo", "unchecked": [],
+                          "instances": {}}}
     for v in plan["instances"].values():
         v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(sd, "plans", f"plan-{t_plan:%Y%m%d-%H%M%S}.json")

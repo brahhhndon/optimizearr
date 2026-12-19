@@ -151,6 +151,10 @@ class Integration(unittest.TestCase):
         T.connect = self._connect
 
     def run_cmd(self, fn, **kw):
+        # 1.1.1 A1: these tests write no audit snapshot, so every apply would need --confirm-demotions (the
+        # check fails closed); the tests of the gate itself (test_demotions.py) pass it explicitly
+        if fn is T.cmd_apply:
+            kw.setdefault("confirm_demotions", True)
         args = type("A", (), dict({"only": None}, **kw))()
         buf = io.StringIO()
         with redirect_stdout(buf):

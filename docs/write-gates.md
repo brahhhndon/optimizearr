@@ -42,7 +42,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - `arrtool.py plan` / `apply` / `verify` is the only path for custom formats, scores, quality profiles, delay and
   release profiles, quality sizes and Leaving Soon's **UNMONITOR** rows. Naming has a second path: `rename-apply
   --set-format` (CLI writers, below). `apply` refuses a stale, changed or hand-edited plan, protect mode and a held
-  sweep lock. An instance's `custom_formats` (formats the owner writes in the arr's JSON shape, on a tiered or add-on
+  sweep lock. It also refuses a plan whose `FILES DEMOTED` block lists files (or couldn't check them) without
+  `--confirm-demotions`, and one whose list is not what the same check finds at apply time. An instance's `custom_formats` (formats the owner writes in the arr's JSON shape, on a tiered or add-on
   library) go the same way: the config check refuses an unknown key, a condition type outside a fixed list, a regex
   that doesn't compile, a score outside ±10000 and a name the tool builds itself; `plan` lists each create or update
   (a same-named format in the arr is updated to the config's conditions), `verify` fails while a score differs, and
@@ -76,6 +77,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     confirms need their confirm page"), so `confirmed=1` alone never applies;
   - refuse when no password or token is set, since the page is then open to anyone on the LAN;
   - never pass `--confirm-deletes`: a plan with a `FORMAT DELETES` block shows the CLI command instead;
+  - pass `--confirm-demotions` (1.1.1) only after its own danger confirm: a plan whose `FILES DEMOTED` block lists
+    files on disk that would drop into upgrade targets, or says the check couldn't run (no audit, or a library
+    missing from it), shows that list on Changes and gets a red Apply confirm with a tick box ("I read the files
+    demoted…"). The confirm page carries the list's digest as a field, bound into its single-use token; the
+    service refuses without the tick or with another digest, checks the digest again when the Apply job runs, and
+    only then adds `--confirm-demotions`. `apply` itself scores the files again from live and the snapshot and
+    refuses when its list differs from the plan's (run plan again), or when the flag is missing;
   - refuse while the sweep is running or its lock is held;
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
