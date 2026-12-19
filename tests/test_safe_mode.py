@@ -286,5 +286,50 @@ class Restart(SafeBase):
             lock.close()
 
 
+class SecondServiceInSafeMode(SafeBase):
+    """code review round 2, item 3: a config that isn't JSON still locks its state folder before the Service is
+    built, and safe mode never removes sweep.stop or a .tmp file (they may be a running service's)"""
+
+    def leftovers(self):
+        sd = self.cfg["state_dir"]
+        os.makedirs(sd, exist_ok=True)
+        stop = os.path.join(sd, "sweep.stop")
+        with open(stop, "w") as fh:
+            fh.write("service\n")
+        tmp = os.path.join(sd, "service.json.tmp4000000")      # a pid not alive here (another container's)
+        with open(tmp, "w") as fh:
+            fh.write("{}")
+        return stop, tmp
+
+    def test_a_second_service_on_a_config_that_isnt_json_leaves_the_first_ones_files(self):
+        sd = self.cfg["state_dir"]
+        self.write('{"state_dir": %s,\n "instances": {' % json.dumps(sd))
+        stop, tmp = self.leftovers()
+        held = S.take_service_lock(sd)                 # the first service, still running
+        self.addCleanup(held.close)
+        built = mock.Mock(side_effect=AssertionError("built a Service before the lock"))
+        with mock.patch.object(S, "Service", built), contextlib.redirect_stderr(io.StringIO()):
+            rc = S.main(["--config", self.cpath, "--port", "0"])
+        self.assertEqual(rc, 2)
+        built.assert_not_called()
+        self.assertTrue(os.path.exists(stop))
+        self.assertTrue(os.path.exists(tmp))
+
+    def test_safe_mode_leaves_sweep_stop_and_tmp_files(self):
+        stop, tmp = self.leftovers()
+        svc = self.safe(BAD["sweep string"](self.cfg))
+        self.assertTrue(svc.safe_mode)
+        self.assertTrue(os.path.exists(stop))
+        self.assertTrue(os.path.exists(tmp))
+
+    def test_a_normal_start_still_clears_them(self):
+        stop, tmp = self.leftovers()
+        self.write(self.cfg)
+        svc = S.Service(self.cpath, runner=C.FakeRunner(), clock=self.clock, safe_mode_ok=True)
+        self.assertIsNone(svc.safe_mode)
+        self.assertFalse(os.path.exists(stop))
+        self.assertFalse(os.path.exists(tmp))
+
+
 if __name__ == "__main__":
     unittest.main()

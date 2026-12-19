@@ -9,10 +9,14 @@ def main(argv=None):
     # the lock first: building a Service changes state (it removes a sweep.stop left over), and a second
     # container must not do that to the first one's running sweep before it finds out it can't run
     one, sd = None, config_state_dir(a.config)
-    if sd is not None:
+    if sd is None:                     # a file that isn't JSON: safe mode runs on the state folder its text names
+        sd = os.path.expanduser(safe_mode_config(a.config)["state_dir"])
+    try:
         one = take_service_lock(sd)
-        if one is None:
-            return _second_service(sd)
+    except OSError:                    # the folder can't be made: the Service's own build says why
+        one, sd = None, None
+    if sd is not None and one is None:
+        return _second_service(sd)
     try:
         # a refused config starts safe mode (the page up, nothing running) instead of stopping here
         svc = Service(a.config, overlay_path=a.overlay, safe_mode_ok=True)
@@ -30,6 +34,9 @@ def main(argv=None):
         one = take_service_lock(svc.state_dir)
         if one is None:
             return _second_service(svc.state_dir)
+    # an earlier 1.1.0 build's snapshots table: emptied (with its one VACUUM) before the page and the scheduler start,
+    # so the VACUUM's write lock never holds up a journal write; a database without old snapshot rows skips it
+    statedb.drop_old_snapshots(svc.state_dir)
     port = a.port or svc.svc["port"]
     try:
         srv = make_server(svc, port, svc.svc.get("bind") or "0.0.0.0")
@@ -42,8 +49,8 @@ def main(argv=None):
         raise
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
-    # 1.1.0: copy the journals, Trends history and snapshots into the state database once (the files are kept);
-    # in the background, so the page is up meanwhile (readers catch a file up on their own)
+    # 1.1.0: copy the journals and Trends history into the state database once (the files are kept); in the
+    # background, so the page is up meanwhile (readers catch a file up on their own)
     threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
     global ANNOUNCE_SETUP_CODE
     ANNOUNCE_SETUP_CODE = True

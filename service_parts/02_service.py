@@ -167,9 +167,12 @@ class Service:
         self.regex_runner = run_regex_child
         self.bundle_lock = threading.Lock()
         stop = self.stop_file
-        if os.path.exists(stop):       # left over from a run that ended before reading it: it would stop the next one
-            os.remove(stop)            # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
-        remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
+        # safe mode runs no sweep: it leaves both alone (main locks the folder first, and a
+        # second service must never take a running one's Stop or its in-flight .tmp files)
+        if not self.safe_mode:
+            if os.path.exists(stop):   # left over from a run that ended before reading it: it would stop the next one
+                os.remove(stop)        # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
+            remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
         self._recheck_init()
         if updated:
             self.settle_after_update(prev_ver)
