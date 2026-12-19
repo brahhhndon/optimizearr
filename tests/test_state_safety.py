@@ -1,7 +1,7 @@
 """State files, locks and crash recovery: the sweep lock under a race, snoozes the sweep can't write over,
 owner state that is never taken as empty, a scheduler that survives a full disk, catch-up runs, journals in
 order, Undo for a move cut off before its ok line, atomic writes, queue-clean's lock, one service per state dir"""
-import contextlib, datetime, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest
+import contextlib, datetime, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -392,6 +392,91 @@ class OneServicePerStateDir(C.ServiceBase):
             S.service_config({"service": {"retention": {"journals_days": 7}}})
         self.assertEqual(S.service_config({"service": {"retention": {"journals_days": 30}}})["retention"]
                          ["journals_days"], 30)
+
+
+class BackupCachesUnderThreads(unittest.TestCase):
+    """code review round 2, items 1 and 8: the backup summary/detail caches are shared by request threads (their own
+    lock, a value read once, eviction with pop), and apply_backup_name replaces apply_result instead of adding a key"""
+
+    def backups(self, d, n):
+        out = []
+        for i in range(n):
+            name = f"pre-apply-20261212-1000{i:02d}"
+            p = os.path.join(d, name)
+            os.makedirs(p, exist_ok=True)
+            with open(os.path.join(p, "apply.log"), "w") as fh:
+                fh.write(f"--- applying radarr ({i + 1} changes)\n")
+            out.append({"name": name, "label": "pre-apply", "path": p})
+        return out
+
+    def test_many_threads_never_fail_and_each_gets_its_own_value(self):
+        import threading
+        d = tmpdir(self)
+        bs = self.backups(d, 6)
+        svc = types.SimpleNamespace()
+        errors, stop = [], time.monotonic() + 1.5
+        old = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        self.addCleanup(sys.setswitchinterval, old)
+
+        def writer():                     # an Apply growing one backup's log: its key changes on every stat
+            n = 0
+            while time.monotonic() < stop:
+                n += 1
+                with open(os.path.join(bs[0]["path"], "apply.log"), "a") as fh:
+                    fh.write("x\n")
+                if n % 5 == 0:
+                    time.sleep(0)
+
+        def reader(k):
+            try:
+                while time.monotonic() < stop:
+                    mine = [dict(x) for x in (bs[k % 6:] + bs[:k % 6])][: 3 + k % 4]
+                    S.Service.with_backup_summaries(svc, mine)
+                    for x in mine:
+                        if "summary" not in x:
+                            errors.append(("no summary", x["name"]))
+            except Exception as e:        # a RuntimeError or KeyError from the cache is the bug
+                errors.append(repr(e))
+        ts = [threading.Thread(target=writer)] + [threading.Thread(target=reader, args=(k,)) for k in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        self.assertEqual(errors[:3], [])
+        self.assertIsInstance(svc._backup_cache_lock, type(threading.Lock()))
+
+    def test_a_value_evicted_meanwhile_is_still_this_calls_own(self):
+        d = tmpdir(self)
+        bs = self.backups(d, 2)
+        svc = types.SimpleNamespace()
+
+        def build(x):                     # another request evicts every key while this one reads the disk
+            S.backup_cached(svc, "_c", [dict(bs[1])], "summary", lambda y: "other")
+            return "mine"
+        got = S.backup_cached(svc, "_c", [dict(bs[0])], "summary", build)
+        self.assertEqual(got[0]["summary"], "mine")
+        self.assertEqual(len(svc._c), 1)
+
+    def test_the_caches_never_take_the_services_lock(self):
+        src = _testenv.getsource(S.backup_cached)
+        self.assertNotIn(".lock", src.replace("_backup_cache_lock", ""))
+        self.assertIn("cache.pop(k, None)", src)
+        self.assertNotIn("del cache[", src)
+
+    def test_apply_backup_name_replaces_the_result_under_the_lock(self):
+        d = tmpdir(self)
+        self.backups(d, 1)
+        ap = {"at": "2026-12-12T10:00:00", "rc": 0}
+        lock = mock.MagicMock()
+        svc = types.SimpleNamespace(apply_result=ap, lock=lock)
+        svc.backups = lambda: [{"name": "pre-apply-20261212-100000", "label": "pre-apply",
+                                "ts": "20261212-100000"}]
+        self.assertEqual(S.Service.apply_backup_name(svc), "pre-apply-20261212-100000")
+        self.assertNotIn("backup", ap)                       # the old dict, which save() may be walking, unchanged
+        self.assertIsNot(svc.apply_result, ap)
+        self.assertEqual(svc.apply_result, dict(ap, backup="pre-apply-20261212-100000"))
+        lock.__enter__.assert_called()
 
 
 if __name__ == "__main__":

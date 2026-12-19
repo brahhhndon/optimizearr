@@ -9435,47 +9435,14 @@ class Service:
         """bs (from backups()) with each backup's "summary" (backup_run_summary), for the Undo an apply list and
         /api/backups only. Kept per folder while its apply.log and journal.jsonl are unchanged (size and mtime), so
         a page that refreshes reads them once, not on every draw"""
-        cache = self.__dict__.setdefault("_backup_summary_cache", {})
-        seen = set()
-        for x in bs:
-            key = [x["name"]]
-            for f in ("apply.log", "journal.jsonl"):
-                try:
-                    st_ = os.stat(os.path.join(x["path"], f))
-                    key.append((st_.st_size, st_.st_mtime_ns))
-                except OSError:
-                    key.append(None)
-            key = tuple(key)
-            seen.add(key)
-            if key not in cache:
-                cache[key] = backup_run_summary(x["path"])
-            x["summary"] = cache[key]
-        for k in [k for k in cache if k not in seen]:                  # a folder pruned or written since
-            del cache[k]
-        return bs
+        return backup_cached(self, "_backup_summary_cache", bs, "summary", lambda x: backup_run_summary(x["path"]))
 
     def activity_backups(self, limit=60):
         """the newest backups for the Activity log, each with "detail" (backup_run_detail: the Apply or Restore it was
         taken before), kept per folder while its journal.jsonl and apply.log are unchanged. Read only"""
-        bs = self.backups()[:limit]
-        cache = self.__dict__.setdefault("_backup_detail_cache", {})
-        seen = set()
-        for x in bs:
-            key = [x["name"]]
-            for f in ("apply.log", "journal.jsonl"):
-                try:
-                    st_ = os.stat(os.path.join(x["path"], f))
-                    key.append((st_.st_size, st_.st_mtime_ns))
-                except OSError:
-                    key.append(None)
-            key = tuple(key)
-            seen.add(key)
-            if key not in cache:
-                cache[key] = backup_run_detail(x["path"]) if x["label"] in ("pre-apply", "pre-restore") else None
-            x["detail"] = cache[key]
-        for k in [k for k in cache if k not in seen]:
-            del cache[k]
-        return bs
+        return backup_cached(
+            self, "_backup_detail_cache", self.backups()[:limit], "detail",
+            lambda x: backup_run_detail(x["path"]) if x["label"] in ("pre-apply", "pre-restore") else None)
 
     def apply_backup_name(self):
         """the backup the last Apply took first: the name its run printed, else (an Apply from before that was kept)
@@ -9498,9 +9465,11 @@ class Service:
             if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
                 found = x["name"]
                 break
-        if self.apply_result is ap:
-            # kept with the result, so Changes and Status don't list the state folder on every draw
-            ap["backup"] = found
+        with self.lock:
+            if self.apply_result is ap:
+                # kept with the result, so Changes and Status don't list the state folder on every draw. A new dict,
+                # never a key added to the one save() may be walking on another thread
+                self.apply_result = dict(ap, backup=found)
         return found
 
     def backup_snapshot(self, name, instance):

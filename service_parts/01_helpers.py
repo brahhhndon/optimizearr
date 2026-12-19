@@ -2908,6 +2908,37 @@ def backup_run_detail(path):
     return {"changes": c[0], "libraries": sorted(c[1]), "failed": c[2], "unknown": c[3]}
 
 
+def backup_cached(svc, cache_name, bs, field, build):
+    """x[field] = build(x) for each backup in bs, kept per folder while its apply.log and journal.jsonl are
+    unchanged (size and mtime). Request threads share the cache: its own lock (never the Service's lock, so a draw
+    never waits on the scheduler for this) guards each look-up, insert and eviction; the disk reads run outside it"""
+    lock = svc.__dict__.setdefault("_backup_cache_lock", threading.Lock())
+    cache = svc.__dict__.setdefault(cache_name, {})
+    seen = set()
+    for x in bs:
+        key = [x["name"]]
+        for f in ("apply.log", "journal.jsonl"):
+            try:
+                st_ = os.stat(os.path.join(x["path"], f))
+                key.append((st_.st_size, st_.st_mtime_ns))
+            except OSError:
+                key.append(None)
+        key = tuple(key)
+        seen.add(key)
+        with lock:
+            hit = key in cache
+            got = cache.get(key)
+        if not hit:
+            got = build(x)
+            with lock:
+                cache[key] = got
+        x[field] = got                                      # this call's own value, never a second look-up
+    with lock:
+        for k in [k for k in list(cache) if k not in seen]:   # a folder pruned or written since
+            cache.pop(k, None)
+    return bs
+
+
 def case_renames(old_names, new_names):
     """names that differ only in capital letters, paired: [(old, new)] where old is only in old_names, new only in
     new_names and the two are equal ignoring case (each paired once)"""
