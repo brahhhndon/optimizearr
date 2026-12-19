@@ -432,6 +432,12 @@ searches one season or one episode in place.
 - Tests: `ruff.toml` is pinned key by key, and the JS tests may not skip.
 - The layout check's help-prose exceptions end at the paragraph they name.
 - The Unraid template says "only reads" where it isn't naming a library's Read only mode.
+- Review tools for contributors (`tools/`, not in the image): `shot_diff.py` compares two folders of screenshots,
+  `numbers_table.py` puts each count the pages show side by side and flags any two that disagree, and
+  `review_shots.py` shoots the review pages in named states (folds open, script off, empty, broken, applied). The
+  layout check has three more rules: `midword` (a release name broken mid-word), `pill` (a pill on two lines) and
+  `tall` (a table cell's text past three lines at desktop widths). Pages mark the counts their sentences say with
+  `data-count-*` attributes, which nothing reads at run time.
 
 ## Version 1.0.10 (2026-12-17)
 

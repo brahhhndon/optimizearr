@@ -254,6 +254,43 @@ Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` wit
 `wall` is fixed by breaking the list into rows or a fold, not by allowlisting it; only help prose a reader opens on
 purpose (a job's More fold) is allowlisted.
 
+The crowding rules: `midword` (a release or file name in a table cell broken in the middle of a word, where neither
+side of the break is a space, `.`, `-`, `_` or `/`), `pill` (a pill or chip whose words wrap onto a second line) and
+`tall` (a table cell's text block on more than three lines at 1280 and 1400 px: a column squeezed too narrow). As with
+`wall`, only help prose a reader opens on purpose is allowlisted; a name or an app's message in a narrow column is
+fixed in the layout.
+
+## Review tools
+
+Three more scripts in `tools/` help a screenshot review catch what reading the pictures misses. None of them is in the
+image, and none sends anything anywhere: the demo, Chrome and the files all stay on this machine.
+
+```bash
+# the review shots: every review page, plus named states (folds open, script off, empty, broken, applied),
+# into private/planning-1.1.0/review-shots/ with a shots.json manifest; ones already there are skipped
+python3 tools/review_shots.py                         # --out DIR elsewhere, --force to shoot again
+python3 tools/review_shots.py --only 'desk-status*'   # just these; --list prints the shot list
+
+# what changed between two rounds of shots: most changed first, changed boxes in CSS px, content that only moved
+python3 tools/shot_diff.py OLD_DIR NEW_DIR --list expected.txt --out diffs/ --jobs 3
+
+# every count the pages show for the same thing, side by side (normal and big demos); exit 1 on a disagreement
+python3 tools/numbers_table.py                        # --demo big, --json FILE
+```
+
+- **review_shots.py** names a shot by its page, width and state: `desk-mismatches--folds-open.png`,
+  `phone-fix--script-off.png`, `desk-status--broken.png` (no state, no suffix). The list is `SHOTS` in the script;
+  keep it under about 80. One demo server and one Chrome at a time. `--empty` is a make.py demo with nothing to fix.
+- **shot_diff.py** decodes PNGs with the standard library. Per picture: same, changed (the share of pixels that
+  differ past `--tol`, the boxes they sit in, and content that only moved up or down), size changed, added or
+  removed. With `--list` (file names or globs, one a line), changes nobody expected come first and the exit code is
+  1 when there are any. `--out` writes a diff picture of each: the new shot washed out, the changed pixels red.
+- **numbers_table.py** renders the demo pages in the test process and reads each count by a stable marker, mostly
+  the `data-count-*` attributes the server puts on a count's sentence (`data_counts()` in
+  `service_parts/03_page_shell.py`, escaped like every value). Two places that differ on purpose are an exception in
+  the script with its reason. `tests/test_numbers_table.py` fails on any disagreement not listed in its
+  `KNOWN_OPEN`; when you fix one, delete its entry there.
+
 ## Pull requests
 
 - Work on a branch, keep each PR to one change, and add a line to `CHANGELOG.md`.
