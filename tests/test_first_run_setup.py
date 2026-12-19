@@ -321,7 +321,7 @@ class CleanTree(unittest.TestCase):
     # are .svg; a demo or doc page can be .html) and the files without one
     EXTS = (".py", ".md", ".json", ".yml", ".yaml", ".xml", ".sh", ".txt", ".sql", ".tpl", ".mjs", ".css", ".toml",
             ".svg", ".html", ".conf")
-    NAMES = ("Dockerfile", "NOTICE", "LICENSE", ".gitignore", ".dockerignore", ".helmignore")
+    NAMES = ("Dockerfile", "NOTICE", "LICENSE", ".gitignore", ".dockerignore", ".helmignore", ".gitattributes")
     # never read: git's own, the owner's private notes, caches (Python's, ruff's), local-only corpora and third-party
     # packages (dev/js's node_modules: not in the tree, and slow)
     SKIP_DIRS = (".git", "private", "__pycache__", ".ruff_cache", ".claude", "local", "node_modules", ".state")
