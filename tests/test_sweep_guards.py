@@ -405,3 +405,15 @@ class SpentLaneParked(SB._Sweep):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuardOffIsAWriterOn(unittest.TestCase):
+    """1.1.1: a Roll back or import that sets a guard false gets the danger confirm; on, or left out, is quiet"""
+
+    def test_guard_off_is_listed(self):
+        import service as S
+        for gk in ("respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"):
+            got = [k for k, *_ in S.writers_turned_on({}, {"sweep": {gk: False}})]
+            self.assertEqual(got, [f"sweep.{gk}"])
+            self.assertEqual(S.writers_turned_on({"sweep": {gk: False}}, {}), [])
+            self.assertEqual(S.writers_turned_on({}, {"sweep": {gk: True}}), [])

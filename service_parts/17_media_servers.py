@@ -2038,6 +2038,18 @@ ROLLBACK_SWITCH_WORDS = {
                                              "upgrade search replaces it (each press behind its own confirm)")}
 
 
+# 1.1.1: turning one of the upgrade search's guards off is a writer turned on (Roll back's danger confirm)
+SWEEP_GUARD_OFF_WORDS = {
+    "respect_handpicked": ("Upgrade search: replace hand-picked files",
+                           "lets the upgrade search replace files you picked by hand in Interactive Search"),
+    "respect_score_drift": ("Upgrade search: replace files that score lower than when grabbed",
+                            "lets the upgrade search replace files a scoring change pushed down"),
+    "respect_compact_collections": ("Upgrade search: replace compact collections",
+                                    "lets the upgrade search replace titles whose files are mostly one compact group"),
+    "respect_blocked": ("Upgrade search: replace blocked files",
+                        "lets the upgrade search replace files a -10000 format blocks, before you check them")}
+
+
 def _switch_on(cfg, block, key):
     v = cfg.get(block) if isinstance(cfg, dict) else None
     for part in key.split("."):
@@ -2375,6 +2387,12 @@ def writers_turned_on(old, new):
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):
         out.append(("report_only", "Report only off",
                     "turns every writer that is on back on: jobs change things again and the page's buttons send"))
+    # 1.1.1: the upgrade search's guards are on unless set to false; on -> off lets it replace what they hold
+    for gk, (lbl, does) in SWEEP_GUARD_OFF_WORDS.items():
+        def guard_on(c):
+            return ((c if isinstance(c, dict) else {}).get("sweep") or {}).get(gk) is not False
+        if guard_on(old) and not guard_on(new):
+            out.append((f"sweep.{gk}", lbl, does))
     # each other qBittorrent server's own buttons switch (several qBittorrents: qbit[i].writes)
     was_on = {x["name"] for x in arrtool.block_confs(old if isinstance(old, dict) else {}, "qbit")
               if x.get("writes") is True}
