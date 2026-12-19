@@ -46,6 +46,9 @@ class Css(unittest.TestCase):
         self.assertRegex(CSS, r"@media \(min-width:1280px\)\{table\.hogs :is\(th,td\):first-child\{width:auto\}")
         self.assertIn("table.hogs th{white-space:normal}", CSS)
         self.assertIn("table.hogs td[data-label=Quality] div.mut{white-space:normal}", CSS)
+        # the scroll rule's other finds: Leaving Soon's libraries and Indexers' scorecard headings wrap
+        self.assertIn("table.lslibs th{white-space:normal}", CSS)
+        self.assertIn("div.ixsort th.num{white-space:normal}", CSS)
         self.assertNotRegex(CSS, r"#[0-9a-fA-F]{3,8}\b")                     # tokens, never a color literal
 
 

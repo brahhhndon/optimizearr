@@ -250,6 +250,12 @@ ALLOWLIST = [
      "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
     ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
      "the sandbox's fixed introduction"),
+    ("scroll", r"^/apps", r"section#matrix > details(?: > details\.hmore)? > div\.ox" + _N + r"\Z",
+     "Apps' settings matrix: one column per setting (up to 17) scrolls sideways in its own box on purpose, the library "
+     "column first; a phone gets one card per library instead"),
+    ("wall", r"^/storage", r"details\.mut\.hp > div\.hpfull\Z",
+     "Space hogs: a file's whole path, opened on purpose under its title: a path, not prose, wraps at the Title "
+     "column's width (on one line it pushed the table past its card, round 7)"),
     ("tall", r"^/storage", r"details\.mut\.hp > div\.hpfull\Z",
      "Space hogs: a file's whole path, opened on purpose under its title: a path, not prose, wraps at the Title "
      "column's width (on one line it pushed the table past its card, round 7)"),
@@ -641,9 +647,16 @@ MEASURE_JS_SRC = r"""
       const ox = cs(a).overflowX;
       if (ox === 'visible') continue;
       if ((ox === 'auto' || ox === 'scroll') && !scrollers.has(a) && a.scrollWidth > a.clientWidth) {
-        scrollers.add(a);
-        const th = t.querySelector('tr') || t;
-        out.scroll.push({sel: sel(a), sw: a.scrollWidth, cw: a.clientWidth, text: words(th).slice(0, 80)});
+        // the table's own right edge against the box's inner one (with the box scrolled to its start): a box that
+        // scrolls for something else is not this table's
+        const ar = a.getBoundingClientRect(), tr = t.getBoundingClientRect();
+        const inner = ar.left + a.clientLeft + a.clientWidth + a.scrollLeft;
+        if (tr.right > inner + 1) {
+          scrollers.add(a);
+          const th = t.querySelector('tr') || t;
+          out.scroll.push({sel: sel(a), sw: Math.round(tr.right - ar.left - a.clientLeft + a.scrollLeft),
+                           cw: a.clientWidth, text: words(th).slice(0, 80)});
+        }
       }
       break;
     }

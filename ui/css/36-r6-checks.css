@@ -15,3 +15,8 @@ under it (its one-line summary set the column's width to the whole path). At 128
 out, as below 1280 (GB per hour is worked out from it) */
 @media (min-width:1280px) and (max-width:1399px){table.hogs tr>:nth-child(6):not([colspan]){display:none}}
 @media (min-width:1280px){table.hogs :is(th,td):first-child{width:auto}table.hogs td:first-child .mut.hp{max-width:34ch}table.hogs th{white-space:normal}table.hogs td[data-label=Quality] div.mut{white-space:normal}}
+/** r7 (the layout check's new scroll rule): two more tables ran past the card that scrolls them at 1280. Settings →
+Rules' Leaving Soon libraries: its long headings wrap (one line each, they made the table 81 px too wide). Indexers'
+scorecard: its number headings wrap ("hours to import (typical / slowest 10%)" on one line was 11-26 px too wide) */
+table.lslibs th{white-space:normal}
+@media (min-width:761px){div.ixsort th.num{white-space:normal}}
