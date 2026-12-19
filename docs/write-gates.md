@@ -894,8 +894,9 @@ These may act on any library in the config, protect mode included, unless noted.
   `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
 
 Never add a delete of a title or more than one file, a profile, format, tag, path or settings change (beyond the Apps
-fix buttons), a bulk monitor-on, rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or
-another app to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
+fix buttons), a bulk monitor-on (it exists only as To fix's capped **Monitor the ticked…** below, approved by the owner
+on 2026-12-19), rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or another app to
+these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
 quarantine), in Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), and in To fix's
 bulk forms of the one-title commands below, each with its own cap and confirm. They have no undo apart from the date
 fixes, Stop skipping and the Apps fix buttons.
@@ -914,6 +915,7 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
+| **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
@@ -922,7 +924,11 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   have none. A ticked row without that button is listed as left out, with why.
 - **Confirm:** the first press shows a blue confirm page (`render_fix_bulk_confirm`) listing every command (title,
   library, what is sent), the rows left out, the cap and the commands past it, and the three lines (what happens,
-  what stays, undo). It sends nothing. The confirm carries each listed command's fingerprint (`cmd=`,
+  what stays, undo). It sends nothing. **Monitor the ticked…** is the one danger confirm among them (`"danger"` in
+  its `FIX_BULK_ACTS` entry): red, with a red banner that says monitoring turns on Radarr/Sonarr's own searching and
+  RSS and the upgrade search for each title or season listed, and how many may download a new copy, a "What can't be
+  undone" line (the downloads), and the undo (Unmonitor the ticked…). Its tick box reads *I checked the list: monitor
+  these 3 titles; each may download a new copy*. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
 - **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
   go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
@@ -945,14 +951,22 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
 - Refused without a page password (the buttons show, off), for a viewer and cross-origin.
-- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor)
-  and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
+- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor,
+  monitor) and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
   `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
   decision, 1.0.9, like the row's own Skip): it only hides rows here, writing this tool's own state and never an app,
   with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
   `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
-- Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
-  turned on: those stay one at a time (or on their own bulk pages).
+- Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
+  delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages). A monitor turned on
+  only as **Monitor the ticked…** (approved by the owner on 2026-12-19): at most 25 a press, its red confirm and tick
+  box, each title's single Monitor… sent through `Service.act` as above.
+- **Where the rows come from (1.1.1):** To fix → **Unmonitored but upgradable** offers Monitor… (and the bar's Monitor
+  the ticked…), and **At your quality and still monitored** offers Unmonitor… (and Unmonitor the ticked…). Both lists
+  come from the daily audit, which only reads (`arrtool_parts/monitor_review.py`, `monitor-review.json`): titles,
+  quality profiles (`cutoffFormatScore`, the quality cutoff, Upgrades Allowed), scored files and, for the first list,
+  the arr's grab history (`data.releaseSource`). Rows of a protected library are listed too, as the single Monitor… /
+  Unmonitor… act on any library in the config.
 
 ## Apps fix buttons
 
@@ -1141,6 +1155,7 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
   Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
+- To fix's **Monitor the ticked…** (1.1.1, above): at most 25 titles or seasons a press; it turns searching on.
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
   downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's

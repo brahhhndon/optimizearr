@@ -157,7 +157,9 @@ JOB_WORDS = {
              "[[apps|Apps]].",
     "audit": "Only reads. Reads every library file's name and checks it scores the way its rank says, then lists the "
              "ones that score wrong, with the cause, on [[mism|Mis-scored files]]. Renaming is a button you press "
-             "there.",
+             "there. It also lists unmonitored titles well under their profile's until score under "
+             "[[fix:unmonitored|To fix → Unmonitored but upgradable]], and monitored ones nothing would replace "
+             "under [[fix:at-quality|To fix → At your quality and still monitored]].",
     "groups-report": "Only reads. Lists release groups in recent grabs that no rank in this app knows yet, so you can "
                      "place them, under [[fix:newgroups|To fix → New release groups to place]].",
     "repair-imports": "Changes things: for recent imports that lost their release group, sets the group in Radarr or "

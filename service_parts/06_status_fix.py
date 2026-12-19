@@ -3295,7 +3295,8 @@ def realow_bulk_button(items):
 # section offers that command; the press names the ticked rows only, and the service finds each row's own command in
 # its own To fix list (never from the request), shows them all on one confirm page, then sends each as the single
 # command (Service.act: the same checks, rate limits and journal line), at most "max" a press (arrtool.BULK_ACT_MAX
-# checks it again). Only commands that change nothing for good: never a delete, move, removal, grab or monitor on.
+# checks it again). Only commands that change nothing for good: never a delete, move, removal or grab. Monitor the
+# ticked… (1.1.1, approved by the owner 2026-12-19) is the one that turns searching on: its confirm is red ("danger")
 FIX_BULK_ACT_POST = "/fix/bulk-act"
 FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
 FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
@@ -3355,6 +3356,19 @@ FIX_BULK_ACTS = collections.OrderedDict([
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
                            "on)."}),
+    ("monitor", {"dos": ("monitor",), "button": "Monitor the ticked…", "verb": "Monitor", "cap": "monitor",
+                 "danger": True,
+                 "head": "Monitor {n}?", "go": "Monitor {n}", "check": "monitor {these}; each may download a new copy",
+                 "does": "Each title (or season) listed is set to monitored in Radarr/Sonarr, as its Monitor… button "
+                         "does. " + "Monitoring turns Radarr/Sonarr's own searching on for each: missing episodes (or "
+                         "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
+                         "looks at its files again. Nothing is searched right now.",
+                 "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
+                          "Soon unmonitored a title, monitoring it again counts as keeping it.",
+                 "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
+                         "season. A download that started stays until you remove it on Queue.",
+                 "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "
+                         "doesn't take back a download that already started."}),
     ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…", "cap": "skip",
                 "verb": "Skip in upgrade search for 30 days",
                 "head": "Skip {n} in the upgrade search for 30 days?", "go": "Skip {n} for 30 days",
@@ -3460,7 +3474,7 @@ def fix_bulk_what(f):
     if do == "episode-search":
         return f"Search episode #{f.get('episode')}" if f.get("episode") else "Search the episode"
     words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
-             "unmonitor": "Unmonitor", "snooze": "Skip for 30 days"}.get(do, str(do))
+             "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
     sn = str(f.get("season") or "")
     return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
 
@@ -3487,7 +3501,9 @@ def render_fix_bulk_confirm(p, back, error=None):
     """the confirm page of a To fix bulk press: every command it sends (title, library, what), the rows it leaves out
     and why, the cap, the three fixed lines (what happens, what stays, undo) and the tick box "I checked the list: …"
     (fix_bulk_check) the go button needs. Blue: each command is one the row sends with one click or after a blue
-    confirm. error: one line above the list (a press without the tick box comes back here with FIX_BULK_UNTICKED)"""
+    confirm; red for a kind marked "danger" (Monitor the ticked…: it turns searching on, so it says how many may
+    download, in a red banner). error: one line above the list (a press without the tick box comes back here with
+    FIX_BULK_UNTICKED)"""
     spec = FIX_BULK_ACTS[p["kind"]]
     cmds = p["cmds"]
     n = len(cmds)
@@ -3495,8 +3511,12 @@ def render_fix_bulk_confirm(p, back, error=None):
     trs = "".join(f"<tr><td>{_e(t)}</td><td>{_e(lib)}</td><td>{_e(fix_bulk_what(f))}</td></tr>"
                   for _r, t, lib, f in cmds)
     left = "".join(f"<li>{_e(t) + ': ' if t else ''}{_e(w)}</li>" for t, w in p.get("left") or [])
+    danger = bool(spec.get("danger"))
+    warn = (f"<div class='banner bad' role=alert><b>Monitoring turns searching on.</b> Up to {_e(noun)} listed "
+            "here may download a new copy: Radarr/Sonarr grabs a better release when one shows up on RSS, and the "
+            "upgrade search searches for them.</div>" if danger and n else "")
     body = (f"<h2>{_e(spec['head'].format(n=noun))}</h2>"
-            + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "")
+            + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "") + warn
             + f"<p>{_e(plural(n, 'command'))}{', sent one after another' if n != 1 else ''}. At most {spec['max']} a "
               "press.</p>"
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
@@ -3508,14 +3528,107 @@ def render_fix_bulk_confirm(p, back, error=None):
         f"<input type=hidden name=cmd value='{_e(fix_bulk_key(f))}'>" for _r, _t, _l, f in cmds)
     return render_confirm(
         "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
-        spec["go"].format(n=noun) if n else None, back, tone="info", inputs=inputs,
+        spec["go"].format(n=noun) if n else None, back, tone="bad" if danger else "info", inputs=inputs,
         check=fix_bulk_check(p["kind"], cmds) if n else None,
         does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
                                "out.",
-        keeps=_e(spec["keeps"]), undo=_e(spec["undo"]),
+        keeps=_e(spec["keeps"]), undo=_e(spec["undo"]), risk=_e(spec["risk"]) if spec.get("risk") else None,
         detail=(f"<p class=mut>Each command is the row's own button (POST /act, do={_e(', '.join(spec['dos']))}), "
                 "logged first in the Activity log. The page sends at most 40 commands in 10 minutes, all buttons "
                 "together; one over that is named in the result.</p>"))
+
+
+# 1.1.1 (plan item A9): To fix → Unmonitored but upgradable and At your quality and still monitored, from the audit's
+# monitor-review.json (arrtool_parts/monitor_review.py). Each row offers the single Monitor… / Unmonitor… (its blue
+# confirm page); the section's bar has Monitor the ticked… (red) and Unmonitor the ticked…
+MONITOR_LOW_FIX = ("If it was turned off by mistake, press Monitor…: Radarr/Sonarr then grabs a better release when "
+                   "one shows up, and the upgrade search looks for one (it may download a new copy). If you meant it, Hide "
+                   "the row, or stage the title as Keep or Efficient.")
+MONITOR_DONE_FIX = ("Nothing would replace it, so watching it only costs searches. Unmonitor… stops Radarr/Sonarr "
+                    "searching for it; the files stay, and Monitor… on its page turns it back on.")
+
+
+def _monitor_name(r):
+    yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
+    return f"{str(r.get('title') or '?')[:200]}{yr}"
+
+
+def monitor_low_row(lib, app, r):
+    """one Unmonitored but upgradable row's add() keywords (ident, what, detail, fix, why, acts, link), or None"""
+    item, sn = _int(r.get("item")), _int(r.get("season"))
+    score, until = r.get("score"), r.get("until")
+    if item <= 0 or not isinstance(score, int) or not isinstance(until, int):
+        return None
+    name = _monitor_name(r)
+    base = {"instance": lib, "item": str(item), "title": name[:200]}
+    acts = []
+    if app == "Sonarr":
+        if r.get("series_on") is False:
+            acts.append(dict(base, do="monitor", label="Monitor the series…"))
+        if r.get("season_on") is False and sn:
+            acts.append(dict(base, do="monitor", season=str(sn), label=f"Monitor season {sn}…"))
+    else:
+        acts.append(dict(base, do="monitor", label="Monitor…"))
+    if not acts:
+        return None
+    off = ("The series and this season are" if r.get("series_on") is False and r.get("season_on") is False else
+           "The series is" if r.get("series_on") is False else "This season is" if app == "Sonarr" else "It is")
+    files = _int(r.get("files"))
+    detail = (f"{off} unmonitored, so nothing upgrades it. Its lowest-scoring file scores {score:,}; "
+              f"{str(r.get('profile') or 'its profile')} upgrades until {until:,} ({until - score:,} under).")
+    why = []
+    g = str(r.get("group") or "")
+    if g:
+        share = r.get("share")
+        pct = f", {round(share * 100)}% of the files" if isinstance(share, (int, float)) and files > 1 else ""
+        why.append(f"Release group: {g}{pct}.")
+    if r.get("history") is False:
+        why.append("How it was grabbed: not read this time (the audit reads the history of the first "
+                   f"{arrtool.MONITOR_REVIEW_HISTORY_MAX} a library).")
+    else:
+        hand, auto = _int(r.get("hand")), _int(r.get("auto"))
+        if hand or auto:
+            why.append(f"Grabbed {plural(hand, 'time')} by hand (Interactive Search), {plural(auto, 'time')} by an "
+                       "automatic search or RSS.")
+        else:
+            why.append("No grab in Radarr/Sonarr's history: imported or added by hand.")
+    also = [str(_int(x)) for x in r.get("also_on") or [] if _int(x) > 0]
+    if r.get("series_on") is False and also:
+        why.append(f"Monitoring the series also turns on season{'s' if len(also) > 1 else ''} {', '.join(also)} "
+                   "(their own monitor flag is on).")
+    return {"ident": f"{item}:{sn or 0}", "what": name + (f" season {sn}" if sn else ""), "detail": detail,
+            "fix": MONITOR_LOW_FIX, "why": why, "acts": acts, "link": title_href(lib, item)}
+
+
+def monitor_done_row(lib, app, r):
+    """one At your quality and still monitored row's add() keywords, or None"""
+    item, sn = _int(r.get("item")), _int(r.get("season"))
+    score, until = r.get("score"), r.get("until")
+    if item <= 0 or not isinstance(score, int) or not isinstance(until, int):
+        return None
+    name = _monitor_name(r)
+    q, cq = str(r.get("quality") or "?"), str(r.get("cutoff_quality") or "?")
+    files = _int(r.get("files"))
+    if app == "Sonarr" and r.get("whole"):
+        detail = (f"The series has ended and all {plural(_int(r.get('seasons')), 'season')} are complete: each of its "
+                  f"{plural(files, 'file')} scores at least {until:,} (the lowest {score:,}) and is {cq} or better "
+                  f"(the lowest {q}).")
+        what, label, extra = name + " (the whole series)", "Unmonitor the series…", {}
+    elif app == "Sonarr":
+        detail = (f"Season {sn} is complete: each of its {plural(files, 'file')} scores at least {until:,} (the lowest "
+                  f"{score:,}) and is {cq} or better (the lowest {q}).")
+        what, label, extra = name + f" season {sn}", f"Unmonitor season {sn}…", {"season": str(sn)}
+    else:
+        detail = (f"Its file scores {score:,}, at least the until score {until:,}, and is {q} (the cutoff is {cq}).")
+        what, label, extra = name, "Unmonitor…", {}
+    detail += f" Neither {app} nor the upgrade search would replace it."
+    act = dict({"instance": lib, "item": str(item), "title": name[:200], "do": "unmonitor", "label": label}, **extra)
+    why = [f"Profile: {str(r.get('profile') or '?')[:100]}."]
+    if r.get("status") == "continuing":
+        why.append("The series is still running: only this finished season would stop; its last season stays "
+                   "monitored for new episodes.")
+    return {"ident": f"{item}:{sn or 0}", "what": what, "detail": detail, "fix": MONITOR_DONE_FIX, "why": why,
+            "acts": [act], "link": title_href(lib, item)}
 
 
 def gate_form(action, fields, label, cls="del"):

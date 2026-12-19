@@ -68,6 +68,18 @@ minor, and 2.0.0 is kept for a major update.
 - Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
   with script on or off.
 
+**Titles turned off by mistake, and titles already done (To fix → Suggestions)**
+- **Unmonitored but upgradable:** unmonitored titles and seasons whose files score 500 or more under their profile's
+  until score, on a profile that upgrades. Each row says the score, the release group and how it was grabbed, and
+  has **Monitor…**. Keep profiles, your Keep and Efficient lists, and compact groups you picked by hand are left out.
+- **At your quality and still monitored:** monitored titles whose every file is at the until score and the quality
+  cutoff, so nothing would replace them: movies, complete seasons (never a running series' last season) and ended
+  series. Each row has **Unmonitor…**.
+- **Monitor the ticked…** on those section bars: the bulk form of Monitor…, at most 25 a press, behind a red confirm
+  that says monitoring turns the arr's own searching and the upgrade search on and how many titles may download.
+  Undo: Unmonitor the ticked…. Report only refuses it. Unmonitor the ticked… keeps its cap of 10.
+- Both lists come from the daily audit, which only reads (it adds the arr's grab history for the first list).
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

@@ -108,10 +108,11 @@ def now():
 # that don't match it, and tests/test_arrtool_parts.py prints the new value.
 PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
-         "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
+         "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
+         "monitor_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "c56e665b85bfd18411449413c40442b40a7fab68a0bf638fd3c057abc34ec18f"
+PARTS_SHA256 = "d6120945bb7ad5e12869d87786c665957aef55d9c1b1745459aeced5b300d7c5"
 
 
 def parts_sha256():
