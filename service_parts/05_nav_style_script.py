@@ -3181,8 +3181,9 @@ def _semi_sentences(t):
         depth -= c == ")" and depth > 0
         if not depth and t.startswith("; ", i):
             nxt = t[i + 2:i + 3]
+            # a library's own name ("; sonarr: 1 format …") keeps its case
             out.append(". " + (nxt.upper() if re.match(r"[a-z]", nxt) and re.match(r"[a-z]{2,}\b|[a-z] ", t[i + 2:])
-                               else nxt))
+                               and not re.match(r"[A-Za-z0-9_.-]+:", t[i + 2:]) else nxt))
             i += 3
             continue
         out.append(c)

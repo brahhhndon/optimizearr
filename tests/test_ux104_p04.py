@@ -183,7 +183,7 @@ class Page(D.HttpBase):
             raise ValueError(S.KEY_TEST_BUSY)
         self.svc.test_key = busy
         try:
-            with self.assertRaisesRegex(ValueError, "nothing was saved"):
+            with self.assertRaisesRegex(ValueError, "Nothing was saved"):
                 self.svc.save_and_test_key("SEERR_API_KEY", NEW)
             self.assertEqual(self.stored("SEERR_API_KEY"), before)
             # with no key before, the untested one isn't left behind either

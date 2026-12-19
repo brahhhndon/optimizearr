@@ -80,7 +80,7 @@ class NoPythonListOnAConfirm(unittest.TestCase):
         self.assertGreaterEqual(done, 4)
 
     def test_why_sentence(self):
-        self.assertEqual(S.why_sentence(["a", "b."]), "Why: A; b.")
+        self.assertEqual(S.why_sentence(["a", "b."]), "Why: A. B.")
         self.assertEqual(S.why_sentence("one."), "Why: One.")
         self.assertEqual(S.why_sentence([]), "")
 

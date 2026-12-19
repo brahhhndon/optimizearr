@@ -167,6 +167,12 @@ searches one season or one episode in place.
 - Tasks: a running job's time counts from the server's own count, so a browser clock that is off can't skew it.
 
 **Polish**
+- Review 5, one fact a line: the facts pages joined with "; " are split into lines, lists and sentences on every
+  page (To fix areas, Profiles, Changes, Upgrades, Settings tabs, Tasks, Apps, Queue, Setup and the rest). On the
+  demos that is 334 joins to none on the normal demo and 883 to none on the big one. Machine text shown as it is
+  (in code, and the plan's own text) keeps its own words. A fix row's detail, a search reason and a plan change of
+  several parts show one part a line, while the reports keep their own text. tests/test_no_semicolon_walls.py now
+  also reads every main page of both demos and fails on a new "; ".
 - Storage: when no row on the view has a Stage: Efficient button, the fold says "Why no row here has a Stage: Efficient
   button" (each library's reason and link stay inside), not "Why rows in radarr and sonarr-4k…".
 - Review 5, words: pages say Radarr/Sonarr or Radarr and Sonarr, never "the arr" or "the arrs" (job names and the

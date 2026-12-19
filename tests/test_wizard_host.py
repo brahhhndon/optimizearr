@@ -494,7 +494,7 @@ class ReviewGroups(unittest.TestCase):
         body = S.wizard_confirm_body(d, cfg)
         self.assertIn("Save the setup?", body)
         self.assertIn("Libraries: Language guards only: radarr; Read only: ", body)
-        self.assertIn("Connects 4 apps: Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2; the keys not "
+        self.assertIn("Connects 4 apps: Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2. The keys not "
                       "saved yet go on Settings → Keys", body.replace("Bazarr 1, Bazarr 2, Seerr (Overseerr, Jellyseerr), Tautulli",
                                                          "Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2"))
         self.assertIn("Turns on 2 reports that only read: ", body)

@@ -496,7 +496,9 @@ class BigDemo(unittest.TestCase):
         self.assertIn("Legacy-labeled files", t)                # 1.0.6 V5: each band says which rows
         # 1.0.8 B1: the tip's 3 titles are rows of its group's fold (each with its detail), no longer filed as fine
         self.assertEqual(t.count("the first audio track is"), 12)
-        self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
+        # one fact a line (review 5): what the file has, then what is wanted
+        self.assertIn("audio is French, German, Italian, +9 more", t)
+        self.assertIn("+9 more wanted English", " ".join(t.split()))
         self.assertNotIn("(spa/eng)", t)
 
     def test_storage_ideas_fold_keep_and_status_leaves_it_out(self):

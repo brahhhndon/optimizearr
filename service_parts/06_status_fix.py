@@ -155,8 +155,8 @@ def queue_stop_words(line):
         else:
             raw.append(part)
     what = "; ".join(said) if said else "more downloads than the limit allows"
-    return (f"Queue cleaning stopped itself: it wanted to remove {what}. Nothing was removed there. Look at Queue; "
-            "raise the limit on Settings → Rules only if that many are really stuck."
+    return (f"Queue cleaning stopped itself: it wanted to remove {what}. Nothing was removed there. Look at Queue. "
+            "Raise the limit on Settings → Rules only if that many are really stuck."
             + (f" ({'; '.join(raw)})" if raw else "") + " (queue_clean.max_removals)")
 
 
