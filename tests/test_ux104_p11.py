@@ -472,7 +472,7 @@ class Wanted(unittest.TestCase):
         self.assertIn(">Flagged</a>", after)
         self.assertNotIn("Search now", after)
         self.assertIn("Search now", before)
-        self.assertIn("Titles that aren&#x27;t out yet are folded at the end", h)
+        self.assertIn("Titles not out yet are listed last, without Search now.", h)
         self.assertNotIn("Monitored and released", h)
 
     def test_one_library_in_the_order_of_the_date_shown(self):

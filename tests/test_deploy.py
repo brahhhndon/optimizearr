@@ -84,7 +84,7 @@ class DeployTests(unittest.TestCase):
         # no CLAUDE.md, so Claude Code reads AGENTS.md like every other assistant; CONTRIBUTING points there
         self.assertFalse(os.path.lexists(os.path.join(ROOT, "CLAUDE.md")))
         self.assertIn("Working on the code", read(ROOT, "CONTRIBUTING.md"))
-        self.assertNotIn('AGENTS.md, "Apply from the page"', read(ROOT, "service.py"))
+        self.assertNotIn('AGENTS.md, "Apply from the page"', _testenv.service_source())
 
     def test_one_version_for_the_image(self):
         import cfcache
@@ -147,12 +147,58 @@ class DeployTests(unittest.TestCase):
     def test_publish_runs_one_at_a_time_after_every_check(self):
         wf = read(ROOT, ".github", "workflows", "image.yml")
         image = wf.split("\n  image:\n")[1]
-        self.assertIn("needs: [test, helm]", image)
+        self.assertIn("needs: [test, js, helm, image-check]", image)                 # 1.1.0: the page script's checks too
         self.assertIn("group: image-${{ github.ref }}", image)
         self.assertIn("cancel-in-progress: false", image)
         jobs = re.findall(r"(?m)^  ([a-z-]+):\n((?:    .*\n|\n)+)", wf.split("\njobs:\n")[1])
         for name, body in jobs:
             self.assertIn("timeout-minutes:", body, name)       # never GitHub's 6-hour default
+
+    def test_ci_runs_the_suite_with_the_state_database_on_too(self):
+        # an owner's container reads the state database first (statedb.py: on by default); the suite runs with it off
+        # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one 3.12 leg says 1
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        test_job = wf.split("\n  test:\n")[1].split("\n  js:\n")[0]
+        self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0"]\n', test_job)
+        self.assertIn('include:\n          - python: "3.12"\n            statedb: "1"\n', test_job)
+        self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
+        self.assertIn("timeout-minutes: 45", test_job)                  # per leg: each matrix entry is its own job
+        self.assertIn("python3 -m unittest discover -s tests", test_job)
+        self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0'", test_job)    # ruff once
+        self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
+
+    def test_image_check_starts_the_built_image(self):
+        # a module the Dockerfile doesn't copy passes every test (they run from the tree): every run starts the image
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        job = wf.split("\n  image-check:\n")[1].split("\n  helm:\n")[0]
+        self.assertIn("load: true", job)
+        self.assertIn("tags: optimizearr:check", job)
+        runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
+        self.assertEqual(len(runs), 3, runs)
+        for ln in runs:
+            self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
+            self.assertNotIn(" -e ", ln)
+            self.assertNotIn("-v ", ln)
+        self.assertIn("import service, arrtool, arrtool_main, cfcache, statedb;", runs[0])
+        self.assertIn("service.page(", runs[0])
+        self.assertTrue(runs[1].endswith("/app/arrtool_main.py --help > /dev/null"))
+        self.assertTrue(runs[2].endswith("/app/service.py --help > /dev/null"))
+        # every top-level module the image ships is imported there
+        df = read(ROOT, "Dockerfile")
+        copy = next(ln for ln in df.splitlines() if ln.startswith("COPY arrtool.py"))
+        mods = {f[:-3] for f in copy.split()[1:-1] if f.endswith(".py")}
+        self.assertTrue(mods)
+        imported = set(runs[0].split("import ", 1)[1].split(";", 1)[0].replace(" ", "").split(","))
+        self.assertEqual(mods - imported, set(), "a module the image ships that the smoke step doesn't import")
+
+    def test_publish_always_waits_for_the_image_check(self):
+        # a skipped needed job skips the dependent one, and a run without the check would push :latest unstarted:
+        # image-check has no `if:`, so it runs on pull requests, pushes and manual runs, and the publish job needs it
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        check = wf.split("\n  image-check:\n")[1].split("\n  helm:\n")[0]
+        self.assertNotRegex(check, r"(?m)^    if:")
+        publish = wf.split("\n  image:\n")[1]
+        self.assertRegex(publish, r"(?m)^    needs: \[[^\]]*\bimage-check\b[^\]]*\]")
 
     def test_old_chart_names_can_be_kept(self):
         helpers = read(CHART, "templates", "_helpers.tpl")
@@ -202,7 +248,7 @@ class DeployTests(unittest.TestCase):
         df = read(ROOT, "Dockerfile")
         self.assertIn("EXPOSE 8484 8191", df)
         self.assertIn("VOLUME /config", df)
-        self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', read(ROOT, "service.py"))   # why /tmp is an emptyDir
+        self.assertIn('PORT_FILE = "/tmp/optimizearr.port"', _testenv.service_source())   # why /tmp is an emptyDir
 
 
 class DockerSocketNote(unittest.TestCase):
@@ -265,10 +311,6 @@ class UnraidTemplateEntries(unittest.TestCase):
         self.assertIn("http://optimizearr:8191", doc)
         self.assertIn("custom network", doc)
         self.assertIn("add a port mapping for 8191 yourself", doc)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Entrypoint(unittest.TestCase):
@@ -334,3 +376,7 @@ class Entrypoint(unittest.TestCase):
         for p in ("state", "pending", "secrets.json"):
             self.assertIn(f'owner_differs "$C/{p}"', src)
         self.assertNotIn("chown -R", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

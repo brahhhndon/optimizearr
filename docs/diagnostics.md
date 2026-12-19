@@ -17,7 +17,7 @@ and none of these delete anything.
 | **"Config check failed"** (`VERIFY FAILED`) | A test release no longer scores the way your config expects, most often because a format or score was edited in Radarr or Sonarr. Nothing is deleted; the upgrade search waits | Press **Check for edits** on Status, then **Run plan** and **Apply…** on Changes to apply. Why it waits: [upgrade-search.md](upgrade-search.md#when-it-waits) |
 | **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
 | **"Plan is out of date"** (`this plan was made with a different tool (1.0.5 -> 1.0.6)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
-| **"Its own state can't be saved"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
+| **"Optimizearr can't save its own state"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
 | The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
 | **Safe mode** (a banner; nothing runs) | The config was refused at start | [Safe mode](#safe-mode-the-config-was-refused-at-start) below |
 
@@ -44,13 +44,21 @@ Each `DOCTOR FAILED` line, and what fixes it:
 | `cloudflare guard cannot be evaluated` | The cookie cache doesn't answer | Check `cloudflare.url`, or set `cloudflare.fail_closed: false` |
 | `state_dir … is not writable` | The service can't write its state folder | Set `PUID`/`PGID` to the folder's owner, or `chown` the config folder to the uid it prints |
 | `NAME: Radarr N is newer than this tool was tested on` | A newer major version than tested: writes are refused there | Wait for an Optimizearr update. Listing it in `decisions.allow_untested_arr_versions` is your call |
-| `NAME: HolyArrs is not supported (...): read-only` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
+| `NAME: HolyArrs is not supported (...): it is only read` | The instance names itself HolyArrs in `/system/status` (`instanceName` or `packageAuthor`) though it answers as Radarr/Sonarr | Nothing is written there, whatever `allow_untested_arr_versions` says; reads (doctor, fleet, audit) still work. Point the config at the real Radarr/Sonarr |
 | `NAME is Sonarr v5: set decisions.season_pack_release_types to [3, 4]` | Multi-season packs wouldn't get the season-pack bonus | Set it as the line says |
 | `plex: …` or `plex.sections: Plex has no section …` | The Plex block can't be read, or names a library Plex doesn't have | Check the Plex key and address on **Settings → Integrations → Plex** (`PLEX_TOKEN`, `plex.url`); copy a section name from the list it prints |
 | `NAME: …` from the invariants | The plan you'd get would break a tier rule on your data | Usually a `score_overrides` value: undo the last change; [tiers.md](tiers.md) lists the rules |
 
 `WARNING` lines (Analyse video files off, renamed files scoring lower) don't fail `doctor`, but read them before the
 naming fix.
+
+A `room    WARNING:` block (doctor) or the same `warn` lines (verify) appear when a Managed library's own formats can add
+more points than the ladder leaves room for (about 20 on Radarr, 40 on Sonarr), and some of them are formats only in
+the arr (a TRaSH or Recyclarr set still scored in a profile this tool scores). It names the library, the room, the
+total and each format, one a line. Neither `doctor` nor `verify` fails for it, and their exit codes don't change.
+Past the room, a release could rank above one from a better rank. To fix it, lower those formats' scores in the
+arr's profile, or choose **Stop scoring it** on Changes (`zero_formats`). **Profiles** shows the same room per
+library. Your config's own `custom_formats` past the room already fail `plan` and `verify`.
 
 ## Safe mode: the config was refused at start
 
@@ -95,7 +103,7 @@ The service looks at the file every minute: as soon as it loads, the service res
   4. Re-plans.
 
   It only prints `APPLY OK` if the re-plan is empty.
-- **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply.
+- **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply. Its `warn` lines (a profile that groups two resolutions, own formats past the room) never fail it.
 - **`drift`** (good for cron) exits 1 if anything drifted, for example when someone edited a format in the UI. Set `notify.ntfy_url` to get a push.
 
 ## "Why did it grab that?"
@@ -106,7 +114,7 @@ On the page, every queued download, and each history row on a title page, has an
 1. **Get the exact title.** Use Activity → History, or the queue. Use the release title, not the file name.
 2. **Ask the app how it scores it.**
    - In the UI: Interactive Search, then hover the score.
-   - Through the API (read-only): `GET /api/v3/parse?title=<url-encoded title>` with header `X-Api-Key`. `customFormats` lists the matches and `customFormatScore` gives the total.
+   - Through the API (only reads): `GET /api/v3/parse?title=<url-encoded title>` with header `X-Api-Key`. `customFormats` lists the matches and `customFormatScore` gives the total.
 3. **Compare with [tiers.md](tiers.md).** Common surprises:
 
 | Symptom | Usual cause | Fix |
@@ -142,7 +150,7 @@ So with a bare naming format like `{Movie Title} ({Release Year})`, a Prof x265 
 
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
 title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
-lists the libraries the fix covers and the ones it leaves out (read only, or not marked `"primary"` / `"rename": true`).
+lists the libraries the fix covers and the ones it leaves out (Read only, or not marked `"primary"` / `"rename": true`).
 
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed

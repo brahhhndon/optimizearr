@@ -119,7 +119,7 @@ class AppNotSetUp(unittest.TestCase):
         # the row says "Not running", so its fold's summary does too: not "waiting"
         h = sched({"media-check": {}, "sub-audit": {}, "audit": {}}, blocks={})
         self.assertNotIn("waiting for an app", h)
-        self.assertRegex(words(h), r"\d+ of \d+ ticked, none running \(app not set up\)|"
+        self.assertRegex(words(h), r"\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up|"
                                    r"\d+ running, \d+ not running \(app not set up\)")
 
     def test_a_torrent_writer_without_a_client_points_to_finishing_its_block(self):
@@ -142,12 +142,12 @@ class RecommendedOff(unittest.TestCase):
 
     def test_a_recommended_job_off_is_named_and_its_fold_opens(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": False}, "arr-settings": {}})
-        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class='mut scnt'>3 of 4 on · 1 "
+        self.assertIn("<details class=sched open><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='4'>3 of 4 on · 1 "
                       "recommended job off: Format and profile backup</span>", h)
 
     def test_all_recommended_on_stays_folded(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": True}})
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>3 of 3 on · all of them "
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all of them "
                       "recommended</span>", h)
 
     def test_two_off_is_counted(self):
@@ -288,7 +288,7 @@ class Words(unittest.TestCase):
             self.assertNotIn("sweep.", str(cm.exception))
 
     def test_repair_imports_says_it_renames_and_where(self):
-        self.assertIn("renames the file, in every library that isn't read only", S.job_label("repair-imports")[1])
+        self.assertIn("renames the file, in every library that isn't Read only", S.job_label("repair-imports")[1])
         self.assertEqual(S.writer_does("repair-imports")[0], S.REPAIR_IMPORTS_DOES)
         self.assertIn(S._e(S.REPAIR_IMPORTS_DOES), S.schedule_danger_text([("repair-imports", "Repair imports")], []))
         h = sched({"repair-imports": {}}, modes={"radarr": {"mode": "tiered"}, "sonarr-ro": {"mode": "protect"},
@@ -304,7 +304,7 @@ class Words(unittest.TestCase):
         self.assertIn("torrent jobs under Downloads", lead)
         h = sched({"qbit-tag": {}, "qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
         for n in ("qbit-tag", "qbit-category"):
-            self.assertIn("Reads only until you tick the box below", row(h, n), n)
+            self.assertIn("Only reads until you tick the box below", row(h, n), n)
             self.assertNotIn("Settings → Schedule is ticked", row(h, n), n)
         self.assertNotIn("qbit_writes.category_moves", S.APPLY_TICK["qbit-category"][1])
 
@@ -321,8 +321,7 @@ class Layout(unittest.TestCase):
 
     def test_td_when_is_only_the_schedule_cell(self):
         # the td.when width rule is unscoped: it is safe while the Schedule table is the only one with that cell
-        with open(S.__file__, encoding="utf-8") as f:
-            src = f.read()
+        src = _testenv.service_source()
         self.assertEqual(len(re.findall(r"<td class=['\"]?when\b", src)), 1)
 
     def test_pace_fields_are_one_width_and_no_limit_fits(self):
@@ -382,10 +381,6 @@ class BigDemo(unittest.TestCase):
         self.assertIn("next:", words(r))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WriterRequirementsEachSaid(unittest.TestCase):
     """1.0.5: "It needs (1)… (2)…" didn't say which of the two was met"""
 
@@ -420,7 +415,7 @@ class CompareJobsSayWhatAndWhere(unittest.TestCase):
     def test_rows(self):
         h = sched({"trash-watch": {}, "dict-watch": {}}, blocks={})
         t, d = row(h, "trash-watch"), row(h, "dict-watch")
-        self.assertIn("Reads only.", words(t))
+        self.assertIn("Only reads.", words(t))
         self.assertIn("<a href='/trash'>See its results →</a>", t)
         self.assertIn("<a href='/dict'>See its results →</a>", d)
         self.assertIn("Nothing changes unless you stage a fix", words(d))
@@ -443,7 +438,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
             if n == "posters":
                 continue
             # Round 26 J10: the backup writes only its own folder, so it says plainly it doesn't change the arrs
-            self.assertRegex(line, r"^(Reads only|Changes things|Doesn't change your arrs:)", n)
+            self.assertRegex(line, r"^(Only reads|Changes things|Doesn't change Radarr and Sonarr:)", n)
             self.assertNotIn("[[", line, n)
             self.assertIn(n, S.JOB_WORDS)
 
@@ -513,3 +508,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
             r = row(h, n)
             href = S.SCHEDULE_RESULTS_PAGE.get(n) or S.FINDINGS_LINK[n]
             self.assertEqual(r.count(f"href='{S._e(href)}'"), 1, n)
+
+
+if __name__ == "__main__":
+    unittest.main()

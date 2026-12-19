@@ -1,0 +1,296 @@
+// node:test for ui/js/lib/power-calc.mjs: the arithmetic of PR 8's power features (no page needed).
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import {
+  andList,
+  chartKey,
+  chartRange,
+  cutsAfter,
+  hashId,
+  holdsAll,
+  keyIsOurs,
+  keyRow,
+  matchPages,
+  midValue,
+  nearestIndex,
+  oneTimer,
+  parseVals,
+  placeBetween,
+  polyPoints,
+  sameLines,
+  selectedFlags,
+  stepPick,
+  valueText,
+  visibleRange,
+  WHATIF_BUSY,
+  WHATIF_GAP_MS,
+  whatIfFailWords,
+  whatIfLine,
+  whatIfWait,
+  windowAt,
+  words,
+} from "../../../ui/js/lib/power-calc.mjs";
+
+const PLACES = [
+  { token: "never", score: 1000 },
+  { token: "above:a", score: 1600 },
+  { token: "below:a", score: 1400 },
+  { token: "above:b", score: 900 },
+  { token: "below:b", score: 700 },
+];
+
+test("a drop under a row takes the highest place below it", () => {
+  assert.equal(placeBetween(PLACES, { score: 1500 }, { score: 800 })?.token, "below:a");
+  assert.equal(placeBetween(PLACES, { score: 950 }, { score: 800 })?.token, "above:b");
+});
+
+test("at the top the lowest place above the first row; at the bottom the highest below the last", () => {
+  assert.equal(placeBetween(PLACES, null, { score: 1500 })?.token, "above:a");
+  assert.equal(placeBetween(PLACES, { score: 800 }, null)?.token, "below:b");
+});
+
+test("just above a cutoff line a rank may take the line's own score; just under it never", () => {
+  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000, cut: true })?.token, "never");
+  assert.equal(placeBetween(PLACES, { score: 1050 }, { score: 1000 }), null);
+  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 950 }), null);
+  assert.equal(placeBetween(PLACES, { score: 1000, cut: true }, { score: 600 })?.token, "above:b");
+});
+
+test("no place between two rows with nothing between them", () => {
+  assert.equal(placeBetween(PLACES, { score: 1401 }, { score: 1399 })?.token, "below:a");
+  assert.equal(placeBetween(PLACES, { score: 1300 }, { score: 1200 }), null);
+  assert.equal(placeBetween([], null, null), null);
+  assert.equal(placeBetween([{ token: "x", score: Number.NaN }], null, null), null);
+});
+
+test("the cutoff counts move with the rank's files", () => {
+  const cuts = [
+    { at: 1000, below: 120 },
+    { at: 500, below: 30 },
+  ];
+  assert.deepEqual(cutsAfter(cuts, 1200, 900, 15), [
+    { at: 1000, below: 135 },
+    { at: 500, below: 30 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 900, 1200, 15), [
+    { at: 1000, below: 105 },
+    { at: 500, below: 30 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 1200, 400, 15), [
+    { at: 1000, below: 135 },
+    { at: 500, below: 45 },
+  ]);
+  assert.deepEqual(cutsAfter(cuts, 1000, 1000, 15), cuts);
+  assert.deepEqual(cutsAfter([{ at: 10, below: 3 }], 5, 20, 9), [{ at: 10, below: 0 }]);
+});
+
+test("the window holds the rows on screen and keeps the rest's space", () => {
+  const hs = Array(100).fill(10);
+  assert.deepEqual(visibleRange(hs, 0, 50, 0), { start: 0, end: 5, padTop: 0, padBottom: 950 });
+  assert.deepEqual(visibleRange(hs, 205, 50, 0), { start: 20, end: 26, padTop: 200, padBottom: 740 });
+  assert.deepEqual(visibleRange(hs, 205, 50, 20), { start: 18, end: 28, padTop: 180, padBottom: 720 });
+  // the list still below the view: its first rows
+  assert.deepEqual(visibleRange(hs, -300, 350, 0), { start: 0, end: 5, padTop: 0, padBottom: 950 });
+  // past its end: nothing drawn, all its space above
+  assert.deepEqual(visibleRange(hs, 5000, 50, 0), { start: 100, end: 100, padTop: 1000, padBottom: 0 });
+  assert.deepEqual(visibleRange([], 0, 50, 0), { start: 0, end: 0, padTop: 0, padBottom: 0 });
+  const r = visibleRange([10, 300, 10, 10], 50, 20, 0);
+  assert.deepEqual(r, { start: 1, end: 2, padTop: 10, padBottom: 20 });
+});
+
+test("the filter needs every word, accents and case aside", () => {
+  assert.deepEqual(words("Amélie  (2001)!"), ["amelie", "2001"]);
+  assert.ok(holdsAll("Amélie 2001 · radarr · x265", words("amelie RADARR")));
+  assert.ok(!holdsAll("Amélie 2001 · radarr", words("amelie sonarr")));
+  assert.ok(holdsAll("anything", []));
+});
+
+test("pages: a name that starts with it first, then a word, then anywhere; each page once", () => {
+  const pages = [
+    { label: "Status", href: "/" },
+    { label: "To fix", href: "/fix" },
+    { label: "Ranks → Organize", href: "/tiers/organize" },
+    { label: "Find a title", href: "/find" },
+    { label: "Settings → Notifications", href: "/settings?tab=notify" },
+    { label: "Fix again", href: "/fix" },
+  ];
+  assert.deepEqual(
+    matchPages(pages, "fi", 5).map((p) => p.href),
+    ["/find", "/fix", "/settings?tab=notify"],
+  );
+  assert.deepEqual(
+    matchPages(pages, "org", 5).map((p) => p.href),
+    ["/tiers/organize"],
+  );
+  assert.deepEqual(
+    matchPages(pages, "notif", 5).map((p) => p.href),
+    ["/settings?tab=notify"],
+  );
+  assert.deepEqual(matchPages(pages, "  ", 5), []);
+  assert.equal(matchPages(pages, "t", 2).length, 2);
+});
+
+test("the point under the pointer", () => {
+  assert.equal(nearestIndex(0, 100, 50), -1);
+  assert.equal(nearestIndex(1, 100, 99), 0);
+  assert.equal(nearestIndex(5, 100, 0), 0);
+  assert.equal(nearestIndex(5, 100, 100), 4);
+  assert.equal(nearestIndex(5, 100, 60), 2);
+  assert.equal(nearestIndex(5, 100, -20), 0);
+  assert.equal(nearestIndex(5, 100, 400), 4);
+});
+
+test("chart numbers: only numbers, scaled into the box, the shorter series ending at the right", () => {
+  assert.deepEqual(parseVals("1,2.5,x,,3"), [1, 2.5, 3]);
+  assert.deepEqual(parseVals(null), []);
+  assert.equal(polyPoints([0, 10], 0, 10, 100, 50, 2), "0.0,50.0 100.0,0.0");
+  assert.equal(polyPoints([5], 0, 10, 100, 50, 3), "100.0,25.0");
+  assert.equal(polyPoints([3, 3], 3, 3, 100, 50, 2), "0.0,25.0 100.0,25.0");
+  assert.equal(valueText(1234, "misscored"), "1,234");
+  assert.equal(valueText(2.5e12, "free"), "2.50 TB");
+  assert.equal(valueText(5e9, "free"), "5.0 GB");
+});
+
+test("a What if line in plain words, a missing count as 0", () => {
+  assert.equal(
+    whatIfLine("radarr", { files_up: 3, files_down: 1, files_checked: 1200, grabs_up: 2 }),
+    "radarr: 3 files would score up and 1 down (of 1,200). Recent grabs: 2 up, 0 down.",
+  );
+});
+
+test("What if waits its turn: one every WHATIF_GAP_MS, the first at once", () => {
+  assert.equal(whatIfWait(1000, Number.NEGATIVE_INFINITY), 0);
+  assert.equal(whatIfWait(1000, 0), WHATIF_GAP_MS - 1000);
+  assert.equal(whatIfWait(10000, 0), 0);
+  assert.equal(whatIfWait(500, 0, 400), 0);
+  // the server allows about 30 a minute: the preview stays under it
+  assert.ok(60000 / WHATIF_GAP_MS < 30);
+});
+
+test("a What if the server turned away as busy says so in plain words", () => {
+  assert.equal(whatIfFailWords(new Error("/api/what-if: HTTP 429")), "Busy, try again in a moment.");
+  assert.equal(WHATIF_BUSY, "Busy, try again in a moment.");
+  assert.equal(
+    whatIfFailWords(new Error("/api/what-if: HTTP 400")),
+    "Can't show this here (/api/what-if: HTTP 400). What if says why.",
+  );
+  assert.equal(whatIfFailWords("x"), "Can't show this here (the read failed). What if says why.");
+});
+
+test("the Trends chart's y axis: counts from 0, free space its own span, never one number twice", () => {
+  assert.deepEqual(chartRange([3, 12, 7], "misscored"), { lo: 0, hi: 12 });
+  assert.deepEqual(chartRange([0, 0], "cutoff"), { lo: 0, hi: 1 });
+  assert.deepEqual(chartRange([5e12, 8e12], "free"), { lo: 5e12, hi: 8e12 });
+  const flat = chartRange([5e12, 5e12], "free");
+  assert.ok(flat.hi > flat.lo);
+  assert.deepEqual(chartRange([], "misscored"), { lo: 0, hi: 1 });
+});
+
+test("the Trends key: only libraries with a line get a swatch, the rest are named as no data yet", () => {
+  const lines = [
+    { lib: "every library", series: "free" },
+    { lib: "radarr", series: "misscored" },
+    { lib: "radarr", series: "cutoff" },
+    { lib: "sonarr-4k", series: "cutoff" },
+  ];
+  const libs = ["radarr", "sonarr-4k"];
+  assert.deepEqual(chartKey(lines, "misscored", libs), { drawn: ["radarr"], none: ["sonarr-4k"] });
+  assert.deepEqual(chartKey(lines, "cutoff", libs), { drawn: ["radarr", "sonarr-4k"], none: [] });
+  // the one-share free space line is drawn for free space only and covers every library
+  assert.deepEqual(chartKey(lines, "free", libs), { drawn: ["every library"], none: [] });
+  assert.deepEqual(chartKey(lines.slice(1), "free", libs), { drawn: [], none: ["radarr", "sonarr-4k"] });
+});
+
+test("the Trends chart's middle grid line is halfway", () => {
+  assert.equal(midValue(0, 12), 6);
+  assert.equal(midValue(0, 11), 5.5);
+  assert.equal(midValue(5e12, 8e12), 6.5e12);
+});
+
+test("lines drawn on top of each other are named, in groups", () => {
+  const lines = [
+    { lib: "radarr", vals: [3, 2] },
+    { lib: "anime", vals: [0, 0] },
+    { lib: "4k", vals: [0, 0] },
+    { lib: "sonarr", vals: [3, 1] },
+  ];
+  assert.deepEqual(sameLines(lines), [["anime", "4k"]]);
+  assert.deepEqual(sameLines(lines.slice(0, 1)), []);
+  assert.equal(andList(["a"]), "a");
+  assert.equal(andList(["a", "b"]), "a and b");
+  assert.equal(andList(["a", "b", "c"]), "a, b and c");
+});
+
+test("a long list's window: two draws at one scroll position pick the same rows", () => {
+  const hs = new Array(1000).fill(50);
+  const listTop = -20000; // the list's top, 20,000 px above the view
+  const first = windowAt(hs, listTop, 800, 800);
+  assert.equal(first.start, 384);
+  // after the first draw the spacer above the drawn rows is padTop tall; its top edge is still the list's top
+  const second = windowAt(hs, listTop, 800, 800);
+  assert.deepEqual(second, first);
+  // measured from the spacer's bottom edge (the old bug), the second draw jumped back to the list's start
+  const wrong = windowAt(hs, listTop + first.padTop, 800, 800);
+  assert.notEqual(wrong.start, first.start);
+});
+
+test("cr2 M12: a #fragment that isn't percent-encoding is taken as it is, never thrown", () => {
+  assert.equal(hashId("#100%"), "100%");
+  assert.equal(hashId("#r-fix-a%20b"), "r-fix-a b");
+  assert.equal(hashId(""), "");
+  assert.equal(hashId("#%E0%A4%A"), "%E0%A4%A");
+});
+
+test("cr2 H7: Jump to's list is drawn with nothing picked; the arrows pick from there", () => {
+  assert.deepEqual(selectedFlags(-1, 3), ["false", "false", "false"]);
+  assert.deepEqual(selectedFlags(1, 3), ["false", "true", "false"]);
+  assert.equal(stepPick(-1, "ArrowDown", 3), 0);
+  assert.equal(stepPick(-1, "ArrowUp", 3), 2);
+  assert.equal(stepPick(2, "ArrowDown", 3), 0);
+  assert.equal(stepPick(0, "ArrowUp", 3), 2);
+  assert.equal(stepPick(-1, "ArrowDown", 0), -1);
+});
+
+test("cr2 H11: no key is the page's while a dialog is open, Escape included", () => {
+  const free = { mods: false, composing: false, prevented: false, inField: false, dialogOpen: false };
+  assert.equal(keyIsOurs(free), true);
+  assert.equal(keyIsOurs({ ...free, dialogOpen: true }), false);
+  assert.equal(keyIsOurs({ ...free, inField: true }), false);
+  assert.equal(keyIsOurs({ ...free, mods: true }), false);
+  assert.equal(keyIsOurs({ ...free, prevented: true }), false);
+});
+
+test("cr2 M11: the keys never act on a row that has left the list", () => {
+  const shown = (/** @type {{ on: boolean }} */ r) => r.on;
+  const gone = { on: false };
+  const here = { on: true };
+  assert.equal(keyRow(null, gone, shown), null);
+  assert.equal(keyRow(null, here, shown), here);
+  assert.equal(keyRow(here, gone, shown), here);
+  assert.equal(keyRow(null, null, shown), null);
+});
+
+test("cr2 L6: Jump to's close after leaving the box is dropped when the focus comes back", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let closed = 0;
+    const t = oneTimer();
+    t.set(() => {
+      closed += 1;
+    }, 150);
+    mock.timers.tick(100);
+    t.clear(); // focus back within 150 ms
+    mock.timers.tick(200);
+    assert.equal(closed, 0);
+    t.set(() => {
+      closed += 1;
+    }, 150);
+    t.set(() => {
+      closed += 10;
+    }, 150); // set again: only the latest runs
+    mock.timers.tick(150);
+    assert.equal(closed, 10);
+  } finally {
+    mock.timers.reset();
+  }
+});

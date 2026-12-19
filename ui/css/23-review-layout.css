@@ -1,0 +1,77 @@
+/** Optimizearr's stylesheet, part 23: the 1.1.0 screenshot review's layout fixes (A7, C16, C19 to C23, C25).
+    Every rule here works with script off too, unless it names an element only script makes (qk-*). */
+/** A7: the page head is one height whether or not it has action buttons (an action is 60 px, plus the bottom
+    border), so a page doesn't jump 1 px between tabs that have actions and tabs that don't */
+@media (min-width:761px){.toolbar{min-height:61px}}
+/** A7: the header's Full width is a form the server puts on every page (beside the theme switch), not a button
+    script adds, so About and a page without script show it too. Its rules name its form, so they win over the
+    page's primary-button rule for a form's last button. A phone has no room for it, and a page there is one column */
+header.top .hl form.wdt{display:flex;margin:0}
+header.top .hl form.wdt>button.qk-width{display:flex;align-items:center;height:32px;min-height:0;padding:0 10px;margin-right:6px;font-size:12.5px;font-weight:500;background:transparent;color:var(--sidetext);border:1px solid var(--sideline2);border-radius:8px;box-shadow:none}
+header.top .hl form.wdt>button.qk-width[aria-pressed=true]{color:var(--sideacc);border-color:var(--sideacc)}
+header.top .hl form.wdt>button.qk-width:hover{background:var(--sideline);color:var(--sideacc)}
+@media (max-width:760px){header.top .hl form.wdt{display:none}}
+/** C16: a phone's header is one row under the brand: Find, then the running pill as a dot (its words stay its name
+    for a screen reader, and its hover title), then the theme, Help and Settings. The page's head buttons stay on
+    one row that scrolls sideways instead of wrapping into a second and third */
+@media (max-width:760px){header.top a.pill.runpill{order:2;flex:none;justify-content:center;width:40px;height:40px;min-height:40px;padding:0;margin:0;gap:0;font-size:0;line-height:0;border-radius:50%}
+header.top a.pill.runpill::before{content:'';flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}
+header.top .hl{order:3}
+header.top form.find{min-width:0}
+.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)){flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-bottom:2px}
+.toolbar .tb::-webkit-scrollbar{display:none}
+.toolbar .tb>*{flex:none}}
+/** C23: Settings' nine tabs on a phone are one row that scrolls, as every other page's tabs (the open tab first,
+    as the others do); a fade at the right edge says more tabs are there */
+@media (max-width:760px){div.hub[aria-label='Settings pages']:has(>a){flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-right:24px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 56px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 56px),transparent)}
+div.hub[aria-label='Settings pages']:has(>a)>a{flex:0 0 auto}}
+/** C23: every strip that scrolls sideways on a phone (tabs, the section index, To fix's area chips, a page's head
+    buttons) fades the edge it can still scroll to, and only that edge: none when it all fits, the right one at the
+    start, both in the middle, the left one at the end. A browser without scroll-driven animations keeps the fixed
+    right-edge fade the tab rows already had */
+@keyframes oa-edge{0%{-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 48px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 48px),transparent)}
+3%,97%{-webkit-mask-image:linear-gradient(to right,transparent,var(--bg) 32px,var(--bg) calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,var(--bg) 32px,var(--bg) calc(100% - 48px),transparent)}
+100%{-webkit-mask-image:linear-gradient(to right,transparent,var(--bg) 32px);mask-image:linear-gradient(to right,transparent,var(--bg) 32px)}}
+@supports (animation-timeline:scroll()){@media (max-width:760px){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)){-webkit-mask-image:none;mask-image:none;animation:oa-edge auto linear both;animation-timeline:scroll(self inline)}}}
+/** C19: a path's Copy button sits on the path's own line (script wraps the two in div.qk-pathrow), never a bar
+    across the title page's whole column */
+div.qk-pathrow{display:flex;align-items:baseline;gap:8px;min-width:0;max-width:100%}
+div.qk-pathrow>div.path{flex:0 1 auto;min-width:0}
+div.qk-pathrow>button.qk-copy{flex:none;width:auto;margin:0}
+section.hero>div.qk-pathrow{justify-self:start}
+/** C20: a Queue row's state pill and its buttons both sit at the top of the row; the release name gets the room
+    (it wraps between its parts instead of being cut), the state a narrow column, and Explain says its word */
+table:has(>colgroup.qcols)>tbody>tr>td,table:has(>colgroup.qcols)>tr>td{vertical-align:top}
+table:has(>colgroup.qcols) td.act.fx .acts{align-items:flex-start}
+table:has(>colgroup.qcols) td.act a.ib{width:auto;padding:0 8px;gap:5px}
+table:has(>colgroup.qcols) td.act a.ib::after{content:attr(data-l);font-size:12px}
+@media (min-width:1280px){col.qc-dl{width:25%}col.qc-lib{width:9%}col.qc-st{width:13em}
+table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+:is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:revert}
+table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}}
+@media (max-width:760px){table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap}}
+/** C21: short label columns keep a sensible width, so their words don't stack one or two a line while a wider
+    column has room: Upgrade search's kinds, the Ranks ladder's rank names, Profiles' Set by Optimizearr, a series'
+    episode titles (and its file pills on one line) */
+@media (min-width:761px){section#lanes table td:first-child{min-width:11em}
+section.ladder:not(.organize) table td:nth-child(2){min-width:13em}
+table.pft th:last-child,table.pft td:last-child{min-width:13em}
+table.eps td.ept{min-width:11em}
+table.eps div.fp{white-space:nowrap}}
+/** C22: a fold's heading reads as one thing everywhere: the chevron and plain text in the text color, never blue
+    or underlined like a link (blue is for links); brighter on hover. Sibling folds in a card keep one even gap */
+:is(details:not([class]),details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)){color:var(--text);font-weight:500;text-decoration:none}
+:is(details:not([class]),details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)):hover{color:var(--hi);text-decoration:none}
+.wizcol fieldset>details.hfold>summary{color:var(--text);font-weight:500}
+section>details:is(:not([class]),.hmore,.hcmd,.hfold,.jmore,.chainmore){margin-top:8px;margin-bottom:8px}
+/** C25: Keys: a key's state sentence on its own lines and its Test button under it, never in the middle of it;
+    the Key column wide enough for the sentence */
+table.keyst .ktest{display:block;margin:6px 0 0}
+@media (min-width:761px){table.keyst td.kst{min-width:15em}}
+/** C25: Media servers' date fix card (nothing run yet) is left-aligned like every other card: the icon, the
+    words, then the button with its note on a line of its own under it */
+section.empty.msempty{text-align:left;padding:20px 18px}
+section.empty.msempty>.eic{margin-left:0;margin-right:0}
+section.empty.msempty>:is(p,ul,details,div,form){max-width:640px;margin-left:0;margin-right:0}
+section.empty.msempty div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:6px}
+section.empty.msempty div.pline.offbtn>span.mut{display:block;max-width:100%}

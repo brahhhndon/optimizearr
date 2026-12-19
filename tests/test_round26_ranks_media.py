@@ -7,6 +7,7 @@ reasons and rules in one set of words; H12 its Last run ending; H13 the Turn del
 H15 the Lidarr intro; H6 the Plex date fix card.
 Offline: made-up names only."""
 import os
+import re
 import sys
 import unittest
 
@@ -95,10 +96,11 @@ def prof_lib(**kw):
 class Profiles(unittest.TestCase):
     def test_h3_forms_are_a_grid(self):
         h = S.profile_forms(prof_lib(lang_any=True))
-        self.assertEqual(h.count("<form class='frow pstage' "), 3)
+        # the Quality size form also carries an id (1.1.0: the suggested preferred size links to it)
+        self.assertEqual(len(re.findall(r"<form (?:id='qs-[^']*' )?class='frow pstage' ", h)), 3)
         self.assertNotIn("class=frow method", h)
         self.assertIn("<label class='fl row'>Quality<select name=quality", h)
-        self.assertIn("<label class='fl row'>Language<span class=mut>", h)
+        self.assertIn("<label class='fl row'>Language<span class='mut lnls'>", h)      # r6 checks: one profile a line
         self.assertTrue(css_has_rule("form.frow.pstage>.ctl", "grid-template-columns"))
         self.assertTrue(css_has_rule("form.frow.pstage .ctl>label.fl .ex", "display"))
         self.assertTrue(css_has_rule("form.frow.pstage>.ctl", "grid-template-columns", media=PHONE))
@@ -137,9 +139,9 @@ class Profiles(unittest.TestCase):
     def test_h8_upgrades_already_on(self):
         lb = prof_lib(lang_any=True)
         cell = S.tool_sets_cell(lb, lb["live"]["quality"][0])
-        self.assertIn("scores and language: on Apply (upgrades already on)", cell)
+        self.assertIn("scores and language <span class=nw>on Apply</span> (upgrades already on)", cell)
         lb["live"]["quality"][0]["upgrades"] = False
-        self.assertIn("scores, upgrades and language: on Apply</span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
+        self.assertIn("scores, upgrades and language <span class=nw>on Apply</span></span>", S.tool_sets_cell(lb, lb["live"]["quality"][0]))
 
     def test_h15_lidarr_intro_matches_its_toolbar(self):
         what, todo = S.PAGE_INTRO["Lidarr"]
@@ -162,18 +164,18 @@ class PlexCard(unittest.TestCase):
     def test_h6_turn_on_step_once_in_the_card(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(False, False)})
         lead = h.split("<section", 1)[0]
-        self.assertIn("how to turn it on is under Plex date fix, below", lead)
+        self.assertIn("How to turn it on is under Plex date fix, below", lead)
         self.assertNotIn("turn on its dates snapshot", lead)
         card = h.split("<h2>Plex date fix</h2>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Turn on <a href='" + S.schedule_href("plex-snapshot") + "'>the dates snapshot</a> first, then "
                       "<a href='" + S.schedule_href("plex-addedat") + "'>the date fix</a>", card)
         self.assertEqual(h.count("Settings → Schedule)"), 0)                 # the Jobs fold doesn't say it again
-        self.assertIn("but saved nothing yet; its nightly runs are off.", card)
+        self.assertIn("but saved nothing yet. Its nightly runs are off.", card)
         self.assertNotIn("No saved snapshot is listed yet", h)
 
     def test_h6_check_reads_only_said_once(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(True, False)})
-        self.assertNotIn("reads only</div>", h)
+        self.assertNotIn("only reads</div>", h)
         self.assertIn("&nbsp;·&nbsp;daily</div>", h)
 
     def test_h6_lead_keeps_the_link_without_the_card(self):
@@ -192,8 +194,8 @@ class LeavingSoon(unittest.TestCase):
         r = LS_RULES["radarr"]
         self.assertEqual(S.ls_skip_words("played 12 d ago", r), "played in the last 3 months")
         self.assertEqual(S.ls_skip_words("played within 90 days", r), "played in the last 3 months")
-        self.assertEqual(S.ls_skip_words("added 40 d ago (min_age_days 365)", r), "added in the last year")
-        self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last year")
+        self.assertEqual(S.ls_skip_words("added 40 d ago (min_age_days 365)", r), "added in the last 1 year")
+        self.assertEqual(S.ls_skip_words("added under 365 days ago", r), "added in the last 1 year")
         self.assertEqual(S.ls_skip_words("in Keep", r), "Keep this copy or a Keep profile")
         self.assertEqual(S.ls_skip_words("no rule matches", r), "no rule matches")
         self.assertEqual(S.ls_skip_words("played 12 d ago", {}), "played 12 d ago")     # no rule: as it is
@@ -201,11 +203,10 @@ class LeavingSoon(unittest.TestCase):
     def test_h11_tag_schedule_sentence(self):
         line = S.ls_rule_line("tag_schedules", {"kids-temp": 30})
         self.assertEqual(line, "Tagged <b>kids-temp</b>, added over <b>30 days</b> ago → goes in")
-        self.assertIn("Added in the last <b>year</b>", S.ls_rule_line("min_age_days", 365))
+        self.assertIn("Added in the last <b>1 year</b>", S.ls_rule_line("min_age_days", 365))
 
     def test_h11_episodes_plural(self):
-        import inspect
-        src = inspect.getsource(arrtool)
+        src = _testenv.arrtool_source()
         self.assertNotIn("episode(s) kept", src)
 
     def test_h12_title_year_and_hint(self):
@@ -214,7 +215,7 @@ class LeavingSoon(unittest.TestCase):
         self.assertEqual(S.ls_title_year({"title": "Example"}), "Example")
         self.assertNotIn(" <span class=mut>Tick", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x"))
         # the cap is the bar's caps line's alone (Per press, at most: 50 to stage), never said twice
-        self.assertEqual(S.bulk_hint_words(), "Tick titles to stage them together. Nothing changes in the arrs until "
+        self.assertEqual(S.bulk_hint_words(), "Tick titles to stage them together. Nothing changes in Radarr and Sonarr until "
                                               "you plan and Apply on Changes.")
         self.assertNotIn(str(S.BULK_MAX), S.bulk_hint_words())
         self.assertNotIn("Tick titles", S.bulk_form("b", {"radarr": ["Keep"]}, {"radarr"}, "/x", hint=False))
@@ -255,8 +256,8 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("picked", lead)
         self.assertNotIn("Tick them", lead)
         self.assertNotIn("settings?tab=schedule", lead)                  # the card owns the Schedule step
-        self.assertIn("how to turn it on is under Plex date fix, below", lead)
-        card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
+        self.assertIn("How to turn it on is under Plex date fix, below", lead)
+        card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
         self.assertIn("Pick them on <a class=nw href='" + S._e(S.PLEX_SECTIONS_HREF)
                       + "'>Settings → Integrations → Plex</a>", card)
         self.assertNotIn("the card", card)                               # "the card" read as this card
@@ -301,7 +302,7 @@ class Round26Check(unittest.TestCase):
         h = S.suggested_ranks_html(rows)
         self.assertNotIn("<td>suggested: ", h)
         self.assertIn("<td>x264 Tier 2 (TRaSH)</td>", h)
-        self.assertIn("<span class='pill p-mut'>Staged: ", h)
+        self.assertIn("<span class='pill p-ok'>Staged: ", h)
 
     def test_ls_why_column_room(self):
         self.assertIn("col.ls-t{width:22%}", S.CSS)

@@ -33,7 +33,7 @@ class Glossary(unittest.TestCase):
                 self.assertNotIn(bad, t)
         # the internal word moved to the end of its definition, where logs and the config file still find it
         g = dict(S.GLOSSARY)
-        self.assertTrue(g["Apps"].endswith("In logs and the config file: fleet."))
+        self.assertNotIn("fleet", g["Apps"])                 # round 4 (D2): a developer word, plain words only
         self.assertTrue(g["Upgrade search"].endswith("In logs and the config file: sweep."))
 
     def test_every_page_with_an_intro_has_its_words(self):
@@ -91,8 +91,8 @@ class VisibleMeaning(unittest.TestCase):
         try:
             t = {"instance": "radarr", "item": "7", "season": "", "title": "Glass Harbor"}
             cases = (
-                (S.snooze_menu(t, "/fix", inline=True), "nothing changes in the arr"),
-                (S.fix_hide_row("x1", "/fix", "Glass Harbor"), "nothing else changes"),
+                (S.snooze_menu(t, "/fix", inline=True), "nothing changes in Radarr/Sonarr"),
+                (S.fix_hide_row("x1", "/fix", "Glass Harbor"), "Only here. Nothing else changes"),
                 (S._call_line({"call": "PUT /library/collections/9", "what": "Leaving Soon"}),
                  "PUT /library/collections/9"),
                 (S.REPORT_ONLY_PILL, "report only"),

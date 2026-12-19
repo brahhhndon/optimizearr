@@ -317,6 +317,15 @@ class CleanTree(unittest.TestCase):
     """a contributor can point OPTIMIZEARR_CLEAN_WORDS at a list of words that must not appear in the tree, one per
     line. A line "allow: TEXT" names text that may stay. Without it the test is skipped."""
 
+    # every text type the repo keeps (1.1.0 adds the page script's .mjs, the stylesheet's .css and ruff.toml; the icons
+    # are .svg; a demo or doc page can be .html) and the files without one
+    EXTS = (".py", ".md", ".json", ".yml", ".yaml", ".xml", ".sh", ".txt", ".sql", ".tpl", ".mjs", ".css", ".toml",
+            ".svg", ".html", ".conf")
+    NAMES = ("Dockerfile", "NOTICE", "LICENSE", ".gitignore", ".dockerignore", ".helmignore", ".gitattributes")
+    # never read: git's own, the owner's private notes, caches (Python's, ruff's), local-only corpora and third-party
+    # packages (dev/js's node_modules: not in the tree, and slow)
+    SKIP_DIRS = (".git", "private", "__pycache__", ".ruff_cache", ".claude", "local", "node_modules", ".state")
+
     @staticmethod
     def words_file():
         return os.environ.get("OPTIMIZEARR_CLEAN_WORDS") or os.path.join(ROOT, "private", "clean-tree-words.txt")
@@ -337,10 +346,9 @@ class CleanTree(unittest.TestCase):
                     words.append(line.lower())
         hits = []
         for d, dirs, files in os.walk(ROOT):
-            dirs[:] = [x for x in dirs if x not in (".git", "private", "__pycache__", ".claude", "local")]
+            dirs[:] = [x for x in dirs if x not in self.SKIP_DIRS]
             for f in files:
-                if not f.endswith((".py", ".md", ".json", ".yml", ".yaml", ".xml", ".sh", ".txt", ".sql", ".tpl")) \
-                        and f not in ("Dockerfile", "NOTICE", ".gitignore", ".dockerignore"):
+                if not f.endswith(self.EXTS) and f not in self.NAMES:
                     continue
                 p = os.path.join(d, f)
                 with open(p, encoding="utf-8", errors="replace") as fh:
@@ -349,6 +357,20 @@ class CleanTree(unittest.TestCase):
                     text = text.replace(a, "")
                 hits += [f"{os.path.relpath(p, ROOT)}: {w}" for w in words if w in text]
         self.assertEqual(hits, [])
+
+    def test_the_scan_reads_every_text_type_the_tree_has(self):
+        # runs without the word list: a file type the tree gains is read, or named here on purpose
+        never = {".png", ".jpg", ".woff2", ".ico", ".pyc", ".gz", ".tgz", ".zip", ".lock"}
+        seen, bare = set(), set()
+        for d, dirs, files in os.walk(ROOT):
+            dirs[:] = [x for x in dirs if x not in self.SKIP_DIRS]
+            seen |= {os.path.splitext(f)[1] for f in files if os.path.splitext(f)[1]}
+            bare |= {f for f in files if not os.path.splitext(f)[1] and f not in (".DS_Store", ".git")}
+        self.assertEqual(sorted(seen - set(self.EXTS) - never), [])
+        self.assertEqual(sorted(bare - set(self.NAMES)), [])
+        for ext in (".mjs", ".css", ".toml", ".svg", ".html"):
+            self.assertIn(ext, self.EXTS)
+        self.assertIn("node_modules", self.SKIP_DIRS)
 
 
 if __name__ == "__main__":

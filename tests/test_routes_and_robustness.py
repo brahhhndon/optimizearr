@@ -115,11 +115,11 @@ class Links(unittest.TestCase):
         self.assertEqual(S.nav_link_of("/why-not"), "/upgrades")
         # the hub's tab row marks Setup wizard (the sidebar still lights Setup, its hub)
         self.assertIn("<a href='/wizard' aria-current=page>Setup wizard</a>", S.hub_tabs("Setup wizard", "/wizard"))
-        src = _testenv.read(S.__file__, encoding="utf-8")
-        self.assertEqual(src.count('current="/wizard")'), 2)          # the wizard's step pages and its done page
+        src = _testenv.service_source()
+        self.assertEqual(src.count('current="/wizard"'), 2)          # step pages, done page (the ladder map marks Steps: review 3)
 
     def test_config_backups_is_named_under_general(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         for words in ("to a backup under Settings → General → Config backups",
                       '" on Settings → General → Config backups"', ">Settings → General → Config backups</a>"):
             self.assertIn(words, src)

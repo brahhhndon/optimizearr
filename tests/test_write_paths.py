@@ -35,13 +35,13 @@ class SweepLock(unittest.TestCase):
         self.assertIsNone(T.sweep_lock_holder(self.m))
 
     def test_apply_checks_it_before_any_write(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         i = src.index("def cmd_apply")
         body = src[i:src.index("\ndef ", i + 10)]
         self.assertLess(body.index("sweep_lock_holder(model)"), body.index("bdir = backup("))
 
     def test_probe_takes_the_lock(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         i = src.index("def cmd_sweep(model, args):")
         body = src[i:src.index("\ndef _cmd_sweep", i)]
         self.assertIn('if not (args.apply or getattr(args, "probe", None)):', body)
@@ -65,7 +65,7 @@ class ManualSnoozeExpires(unittest.TestCase):
 
 class SweepFailsClosed(unittest.TestCase):
     def test_history_and_queue_errors_are_seen(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         self.assertIn('recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)', src)
         self.assertIn("inq = queued_targets(clients, q_failed)", src)
 
@@ -141,11 +141,11 @@ class PageFixes(unittest.TestCase):
                 S.service_config(c)
 
     def test_webhook_url_carries_the_url_base(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn("{self._url_base()}{WEBHOOK_PREFIX}{source}/{secret}", src)
 
     def test_utc_times_are_shown_local(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         for raw in ("{_e(str(r['failing_since'])[:16]", "{_e(str(p.get('date') or '')[:16]"):
             self.assertNotIn(raw, src)
 

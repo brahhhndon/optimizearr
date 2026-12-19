@@ -1,0 +1,81 @@
+/** Optimizearr's stylesheet, part 30: the 1.1.0 fourth screenshot review's desktop layout fixes (review4-fix-1: B1,
+    B3 to B9 of private/planning-1.1.0/screenshot-review-4-combined.md; B2 is a rule taken out of part 27). Every
+    rule here works with script off too, unless it names an element only script makes (the Trends chart's .tchart). */
+/** B1: To fix's "What to do" at a section's top is one look in every section: the tinted box with the left rule
+    (.howto), whether the whole section shares it (the box above the table) or it heads the first group of rows (the
+    table's first row). It no longer has a rule over it (that made two lines under the card's heading), and its
+    group's "Select these N" sits inside the box, at its right. A group's What to do further down the list stays a
+    sub-heading row (part 28) */
+table.fixt tr:first-child+tr.grp>td{padding:0 0 10px;border-top:0;background:transparent}
+table.fixt tr:first-child+tr.grp div.bgrp{padding:8px 12px;background:var(--surf2);border-left:3px solid var(--line2)}
+/** B1: a row's own What to do box has one right edge on every tab (Mis-scored files, Storage ideas, Problems): one
+    cap, narrower than the narrowest row's words at 1280 px, so the actions column's width no longer decides it */
+table.fixt :is(div.fxone,div.fxadv){box-sizing:border-box;max-width:min(100%,36rem)}
+/** B3: Trends' metric picker is the segmented control every other pick-one row uses (Queue's All / Usenet / Torrent,
+    Wanted's lists): a track, the current one raised with the green rule under it. Dashed stays the look of a button
+    that is off */
+html.js .tchart .tcbar:not(.tclegs){display:inline-flex;flex-wrap:wrap;gap:2px;max-width:100%;box-sizing:border-box;
+padding:3px;background:var(--surf2);border:1px solid var(--line);border-radius:12px}
+html.js .tchart .tcbar:not(.tclegs)>button:is([aria-pressed]){height:auto;min-height:0;margin:0;padding:4px 12px;border:0;
+border-radius:9px;background:transparent;color:var(--text);font-size:12.5px;font-weight:600;line-height:1.3;
+box-shadow:none;opacity:1}
+html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=false]:hover{background:var(--wash);color:var(--hi)}
+html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=true]{background:var(--surf);color:var(--hi);
+box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
+/** on a phone the track is the card's width: part 31 shares its one row among the three (review4-fix-2, C4) */
+@media (max-width:760px){html.js .tchart .tcbar:not(.tclegs){display:flex}}
+/** B4: a page head's bordered buttons hold their icon and label in the middle of the box (the label sat 2 px over
+    the bottom border, the icon 8 px under the top) */
+@media (min-width:761px){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),.toolbar .tb a.tbact{
+justify-content:center;padding-top:0;padding-bottom:0}
+.toolbar .tb form.tba>button::before,.toolbar .tb form.tba>button:has(.wt)::before,.toolbar .tb a.tbact::before{
+margin-bottom:3px}}
+/** B5: a list's row buttons sit on the row's first line everywhere (Wanted, a series' episodes, Queue's other
+    tables), as To fix's and Queue's do; Leaving Soon's tick box sits on its title's line, not the poster's middle */
+@media (min-width:761px){table.cards td.act.fx{vertical-align:top}
+table.lsin div.tw:has(>input.bsel){align-items:flex-start}
+table.lsin div.tw>input.bsel{align-self:flex-start;margin-top:2px}}
+/** B6: a series' episode table: the File cell keeps quality, codec, size and score on one line, and Search sits at
+    the row's right edge (the actions column no longer keeps 260 px for a menu that opens over the page) */
+@media (min-width:761px){table.eps:has(td.act.fx) :is(th.act,td.act.fx),
+table.eps:has(td.act.fx button .wt) :is(th.act,td.act.fx){width:1%;min-width:0}
+table.eps td.act.fx .acts{justify-content:flex-end;margin-block:-6px}
+table.eps div.fp{flex-wrap:nowrap}}
+/** B7: narrow columns.
+    Profiles (a fixed table, its widths on the head row): "Upgrade until score" stays on one line like the other
+    headers, and "your settings ↓" follows "on Apply" on its line (12_title_ranks_profiles), so Set by Optimizearr
+    takes two lines on a wide screen, not three. At 1280 to 1399 px the profile name and its note get room (the
+    column was about 90 px, five lines deep); Allowed, highest first and Set by Optimizearr share what is left */
+@media (min-width:1280px) and (max-width:1399px){table.pft:has(th.pfa) tr:first-child>th:first-child{width:9.4rem}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(2){width:6.5rem}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(3){width:4.8rem}
+table.pft:has(th.pfa) tr:first-child>th.pfa,table.pft:has(th.pfa) tr:first-child>th:last-child{width:auto}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(5){width:4.9rem}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8.75rem;white-space:nowrap}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(7){width:7.9rem}}
+@media (min-width:1400px){table.pft:has(th.pfa) tr:first-child>th.pfa{width:auto}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8.75rem;white-space:nowrap}
+table.pft:has(th.pfa) tr:first-child>th:last-child{width:12.5rem}}
+/** a title's Files table: the audio and its language on one line ("DTS 5.1 · English") */
+@media (min-width:1280px){table.tfiles td[data-label=Audio] div.v{white-space:nowrap}
+table.tfiles td[data-label=Audio] div.v>div.mut{display:inline;white-space:nowrap}
+table.tfiles td[data-label=Audio] div.v>div.mut::before{content:" · "}}
+/** Queue: Why gets the room. Between a phone and a wide screen (the README's 1100 px) Download and State give it
+    theirs; on a wide screen State is as wide as its pill */
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr{grid-template-columns:minmax(0,1.7fr)
+minmax(0,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)}}
+@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:13em}}   /* 13em: "held by the delay profile" (merge check) */
+/** B8: the Upgrades back-and-forth timeline: each age is one width, so every rank's swatch starts at one edge */
+ol.chain span.cwhen{display:inline-block;min-width:7em}
+/** Leaving Soon: "taken out of the collection" is as wide as the tables around it; its why starts where theirs does */
+table.lsout{width:100%}
+@media (min-width:761px){table.lsout tr>:first-child{width:22%}}
+/** Tasks: the job column has the room for a long name and its pill on one line */
+@media (min-width:761px){table.tasks:not(.toff) th:nth-child(1){width:32%}}
+/** (its pill is the short "Only reads"; why it only reads now is in the row's More, which a phone hides, so there the
+    pill says it as before) */
+@media (max-width:760px){table.tasks span.jbadge[data-why]::after{content:" (" attr(data-why) ")"}}
+/** B9: Templates: a row's Stage is the size of the select and score box beside it, and of Stage the group above */
+table.tfmt td form.ctl>button.stg{height:auto;min-height:32px;padding:6px 14px;font-size:14px;line-height:1.3}
+/** the TRaSH score (right-aligned) keeps clear of the next column's words (it read "1,000 none") */
+@media (min-width:761px){table.tfmt tr>:nth-child(2){padding-right:28px}}

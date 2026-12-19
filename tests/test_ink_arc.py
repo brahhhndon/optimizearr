@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC = _testenv.service_source()
 
 
 def lum(h):
@@ -251,11 +251,12 @@ class Pills(unittest.TestCase):
         self.assertGreater(neg, last_pill)
 
     def test_light_mode_keeps_fact_tags_outlined(self):
-        tint = S._INK_LIGHT.index(".content .pill:not(.zz){")
+        ink = S._css_file("light/ink.css")       # Ink & Arc's light rules, ui/css/light/ink.css
+        tint = ink.index(".content .pill:not(.zz){")
         for c in ("p-usenet", "p-torrent", "q-bluray", "q-web", "q-hdtv", "q-remux", "c265", "c264", "p-off"):
-            self.assertGreater(S._INK_LIGHT.index(f".content .pill.{c}:not(.zz)"), tint, c)
+            self.assertGreater(ink.index(f".content .pill.{c}:not(.zz)"), tint, c)
         self.assertIn(":where(html[data-theme=light]) .content .pill.c264:not(.zz)", S.CSS)
-        self.assertNotIn(":is(.p-usenet", S._INK_LIGHT)     # _theme_scope splits a selector list at its commas
+        self.assertNotIn(":is(.p-usenet", ink)     # _theme_scope splits a selector list at its commas
 
 
 class DarkBand(unittest.TestCase):

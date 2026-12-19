@@ -1,0 +1,23 @@
+/** Optimizearr's stylesheet, part 24: the 1.1.0 round-2 screenshot review's fixes (B1, B4, B7, B8).
+    Rules for what only script makes sit under html.js; the rest works with script off too. */
+/** B4: the sticky page head is opaque in both themes: text scrolled under it no longer shows through (it was a
+    frosted strip at 88%). --tool is the page color in each theme */
+.toolbar{background:var(--tool);-webkit-backdrop-filter:none;backdrop-filter:none}
+/** B8: a sidebar group's name stays on one line ("Ranks and profiles" no longer wraps when a scroll bar takes
+    the sidebar's width), like the sidebar's links */
+nav summary.gp{white-space:nowrap}
+/** B1: the Trends chart's library toggles show on and off apart. On: a filled chip with the line's own sample.
+    Off: a dashed outline, muted words and a faded sample. The fourth line is the link blue with its own dashes, not a second green (violet is kept out of the page since B2) */
+html.js .tchart .tcbar>button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--accent) 14%,var(--surf));border-color:var(--accent);color:var(--hi)}
+html.js .tchart .tcbar>button[aria-pressed=false]{opacity:1;background:transparent;border-style:dashed;border-color:var(--line2);color:var(--mut)}
+html.js .tchart .tcbar>button.tcleg[aria-pressed=false] svg.tcsw{opacity:.3}
+html.js .tchart .tcbar>button[hidden]{display:none}
+html.js .tcl.c3,html.js .tcleg.c3{stroke:var(--link);border-left-color:var(--link)}html.js .tcl.c3{stroke-dasharray:12 3 2 3}
+html.js .tchart p.tcnone{margin:0 0 6px;font-size:13px}
+html.js .tchart p.tcnone[hidden]{display:none}
+/** B7: Organize's dragged row is lifted (raised, outlined, on top), not dimmed, so a drag reads as one */
+html.js .organize tr.dragging{opacity:1;position:relative;z-index:2;background:var(--surf2);outline:2px solid var(--accent);outline-offset:-2px;box-shadow:0 8px 22px var(--sh2)}
+html.js .organize tr.dragging .grip{cursor:grabbing;color:var(--accent)}
+/** B8: Space hogs' table fits its card when its rows have the Stage: Efficient button (the button's column is
+    226 px): a file's folded path line gives up 10 characters, so the table no longer runs past the card's edge */
+@media (min-width:1280px){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}

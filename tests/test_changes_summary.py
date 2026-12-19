@@ -75,7 +75,7 @@ class Words(unittest.TestCase):
 
     def test_library_row(self):
         c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
-        self.assertEqual(c, ("7 new, 3 of its own renamed in, 30 updated", "Upgrades Allowed turns on for 1080p",
+        self.assertEqual(c, ("7 new, 3 renamed, 30 updated", "Upgrades Allowed turns on for 1080p",
                              "", "2,053 x264 files → x265", "about 5.9 TB smaller"))
         self.assertIsNone(S.apply_lib_cells(lib("x", changes=0), None))
         small = S.apply_lib_cells(dict(lib("x", changes=2, created=0, adopted=0, updated=1, profiles=0),
@@ -83,17 +83,28 @@ class Words(unittest.TestCase):
         self.assertEqual(small, ("1 updated", "", "", "", ""))
 
     def test_same_scores_say_how_many_profiles(self):
+        # review 7 (5): the formats map's form: no plus sign, "name: score", "in all 3" or "2 of 4"
         self.assertEqual(S.fmt_scores_words([["1080p", 2800], ["1080p · Keep", 2800], ["1080p · Efficient", 2800]]),
-                         ("+2,800 in 3 profiles", "1080p +2,800; 1080p · Keep +2,800; 1080p · Efficient +2,800"))
-        self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD -500; UHD +300",) * 2)
-        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p +2,150",) * 2)
+                         ("2,800 in all 3 profiles", "1080p: 2,800; 1080p · Keep: 2,800; 1080p · Efficient: 2,800"))
+        self.assertEqual(S.fmt_scores_words([["HD", -500], ["UHD", 300]]), ("HD: -500; UHD: 300",) * 2)
+        self.assertEqual(S.fmt_scores_words([["HD-1080p", 2150]]), ("HD-1080p: 2,150",) * 2)
+        # review 8 (8): one profile of several, in the "N of M profiles" form, the profile named
+        self.assertEqual(S.fmt_scores_words([["1080p", 2150]], 4), ("2,150 in 1 of 4 profiles (1080p)",
+                                                                     "1080p: 2,150"))
+        self.assertEqual(S.wiz_map_scores([["1080p", 2150, 2150]], 4), ["2,150 in 1 of 4 profiles (1080p)"])
+        self.assertEqual(S.wiz_map_scores([["1080p", 100, 0]], 3), ["100 → 0 in 1 of 3 profiles (1080p)"])
+        self.assertEqual(S.wiz_map_scores([["1080p", 2150, 2150]]), ["1080p: 2,150"])
+        self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 4)[0], "-500 in 2 of 4 profiles")
+        self.assertEqual(S.fmt_scores_words([["a", -500], ["b", -500]], 2)[0], "-500 in both profiles")
+        self.assertEqual(S.wiz_map_scores([["a", -500, -500], ["b", -500, -500]], 4), ["-500 in 2 of 4 profiles"])
 
 
 class Summary(unittest.TestCase):
     def test_summary_card_leads_the_page_with_the_one_apply(self):
         h = page()
-        self.assertLess(h.index("<section class='applysum tone-go' id=summary><h2 class='answer'>52 changes ready "
-                                "in 2 libraries: review them, then Apply.</h2>"), h.index("<section id=staged"))
+        self.assertLess(h.index("<section class='applysum tone-go' id=summary><h2 class='answer' data-count-changes='52' "
+                                "data-count-libraries='2' data-count-staged='0'>Apply will make 52 "
+                                "changes in 2 libraries: review them, then press Apply.</h2>"), h.index("<section id=staged"))
         self.assertLess(h.index("<h3 class=applyhead>What Apply changes</h3>"), h.index("<section id=staged"))
         # the top's Apply… and step 3's copy of it (the same form, gate and confirm): the last step ends on it
         self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)   # 1.0.6 V1: step 3's is secondary
@@ -139,12 +150,12 @@ class Summary(unittest.TestCase):
     def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
         warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
-        self.assertIn("its points still add to this tool's rank scores", warn)
+        self.assertIn("its points still add to or take away from this tool's rank scores", warn)
         for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
             self.assertIn(f"<input type=hidden name='name' value='PMTP - Example'><input type=hidden name='choice' "
                           f"value='{c}'><button class='{cls}' aria-label='{label}{rec}: PMTP - Example in "
-                          f"binhex-radarr'>{label}</button>", warn)
+                          f"binhex-radarr'>{label}{rec}</button>", warn)     # round 2: "(recommended)" in words, no tick
         self.assertNotIn("value='later'", warn)                           # the default needs no button
         self.assertIn("name='all' value='recommended'", warn)
         self.assertNotIn("Keep all of these", warn)
@@ -275,9 +286,9 @@ class BeforeAndAfterApply(unittest.TestCase):
 
     def test_rule_of_thumb_and_the_delete_table_lead(self):
         h = page()
-        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is</button>"))
+        self.assertLess(h.index("<b>Keep it scored as it is</b>: its points"), h.index(">Keep it scored as it is (recommended)</button>"))
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0 in those profiles", h)
-        self.assertNotIn("<code>keep_formats</code>", h)        # no config keys in the page's words (round 26)
+        self.assertNotIn("<code>keep_formats</code>", h.replace("<wbr>", ""))   # no config keys in the page's words (round 26)
         d = S.render_format_deletes([{"instance": "r", "name": "Old", "why": "x", "scored": ["HD"]}])
         self.assertLess(d.index("lose their points"), d.index("<table>"))
         self.assertIn("<a href='/backups'>Undo an apply</a> puts them back", d)

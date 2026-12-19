@@ -3,7 +3,7 @@ mode: the page comes up with a red banner on every page, every scheduled job, we
 changes something is off, no arrtool write runs, and Settings → General → Roll back… still works. Once the file
 loads again the service restarts on it. Offline: a real page server on 127.0.0.1, fake runners.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -178,7 +178,9 @@ class SafeModePage(SafeBase, D.HttpBase):
             self.assertEqual(code, 500 if path == "/changes" else 200, path)
             self.assertIn("<section class=bad id=safe-mode role=alert>", page, path)
             self.assertIn("Safe mode: the settings file can't be read", page, path)
-            self.assertIn(self.cpath, page, path)
+            # the path wraps between its parts (wrap_path): read it as a person sees it
+            seen = re.sub(r"<span class=nwg>([^<]*)</span>", r"\1", page.replace("<wbr>", ""))
+            self.assertIn(self.cpath, seen, path)
             self.assertIn("sweep", page, path)                     # the error itself
             self.assertIn("/settings?tab=general#config-backups", page, path)
             self.assertIn("Roll back", page, path)
@@ -284,6 +286,51 @@ class Restart(SafeBase):
         lock = rs.call_args[0][2]
         if hasattr(lock, "close"):
             lock.close()
+
+
+class SecondServiceInSafeMode(SafeBase):
+    """code review round 2, item 3: a config that isn't JSON still locks its state folder before the Service is
+    built, and safe mode never removes sweep.stop or a .tmp file (they may be a running service's)"""
+
+    def leftovers(self):
+        sd = self.cfg["state_dir"]
+        os.makedirs(sd, exist_ok=True)
+        stop = os.path.join(sd, "sweep.stop")
+        with open(stop, "w") as fh:
+            fh.write("service\n")
+        tmp = os.path.join(sd, "service.json.tmp4000000")      # a pid not alive here (another container's)
+        with open(tmp, "w") as fh:
+            fh.write("{}")
+        return stop, tmp
+
+    def test_a_second_service_on_a_config_that_isnt_json_leaves_the_first_ones_files(self):
+        sd = self.cfg["state_dir"]
+        self.write('{"state_dir": %s,\n "instances": {' % json.dumps(sd))
+        stop, tmp = self.leftovers()
+        held = S.take_service_lock(sd)                 # the first service, still running
+        self.addCleanup(held.close)
+        built = mock.Mock(side_effect=AssertionError("built a Service before the lock"))
+        with mock.patch.object(S, "Service", built), contextlib.redirect_stderr(io.StringIO()):
+            rc = S.main(["--config", self.cpath, "--port", "0"])
+        self.assertEqual(rc, 2)
+        built.assert_not_called()
+        self.assertTrue(os.path.exists(stop))
+        self.assertTrue(os.path.exists(tmp))
+
+    def test_safe_mode_leaves_sweep_stop_and_tmp_files(self):
+        stop, tmp = self.leftovers()
+        svc = self.safe(BAD["sweep string"](self.cfg))
+        self.assertTrue(svc.safe_mode)
+        self.assertTrue(os.path.exists(stop))
+        self.assertTrue(os.path.exists(tmp))
+
+    def test_a_normal_start_still_clears_them(self):
+        stop, tmp = self.leftovers()
+        self.write(self.cfg)
+        svc = S.Service(self.cpath, runner=C.FakeRunner(), clock=self.clock, safe_mode_ok=True)
+        self.assertIsNone(svc.safe_mode)
+        self.assertFalse(os.path.exists(stop))
+        self.assertFalse(os.path.exists(tmp))
 
 
 if __name__ == "__main__":

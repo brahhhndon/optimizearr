@@ -260,7 +260,7 @@ class Repair(unittest.TestCase):
         rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None, only=["radarr-archive"])
         self.assertEqual(rc, 0, out)
         self.assertIn("radarr-archive: 1 file(s)", out)
-        self.assertIn("protected (read-only): report only", out)
+        self.assertIn("protected (Read only): report only", out)
         self.assertEqual(self.disney.writes, [])
         self.assertEqual(self.file(91, self.disney)["quality"]["quality"], REMUX)
         # and the write itself is refused by the protected client, whatever calls it
@@ -318,12 +318,12 @@ class Repair(unittest.TestCase):
         self.assertEqual(len(done), 1)
         renamed = [c for c in self.radarr.commands if c["name"] == "RenameFiles"]
         self.assertEqual([c["files"] for c in renamed], [done])               # the one set is renamed
-        self.assertIn("the arr refused the quality change", out)
+        self.assertIn("Radarr/Sonarr refused the quality change", out)
         self.assertIn("1 of 2 file(s) set to their quality and renamed", out)  # the count is the truth
 
     def test_the_total_leaves_out_report_only_libraries(self):
         real = T.quality_repair_writable
-        T.quality_repair_writable = lambda m, n: (False, "protected (read-only): report only")
+        T.quality_repair_writable = lambda m, n: (False, "protected (Read only): report only")
         try:
             rc, out = self.run_cmd(T.cmd_repair_quality, apply=False, undo=None)
             self.assertIn("0 file(s) to fix (dry run: nothing was sent; add --apply); 1 more in report-only", out)
@@ -337,7 +337,7 @@ class Repair(unittest.TestCase):
         rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None)
         journal = out.split("journal: ")[1].split()[0]
         real = T.quality_repair_writable
-        T.quality_repair_writable = lambda m, n: (False, "protected (read-only): report only")
+        T.quality_repair_writable = lambda m, n: (False, "protected (Read only): report only")
         try:
             rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=journal)
         finally:
@@ -363,7 +363,7 @@ class Repair(unittest.TestCase):
         lines = []
         self.radarr.qdefs = [d for d in self.radarr.qdefs if d["quality"]["name"] != "Bluray-1080p"]
         self.assertEqual(T.repair_quality_write(self.model, "radarr", self.radarr, "radarr", rows, j, lines.append), 0)
-        self.assertIn("the arr has no quality named Bluray-1080p", "\n".join(lines))
+        self.assertIn("Radarr/Sonarr has no quality named Bluray-1080p", "\n".join(lines))
         self.radarr.qdefs = copy.deepcopy(QDEFS)
         self.radarr.files = [x for x in self.radarr.files if x["id"] != 12]
         self.assertEqual(T.repair_quality_write(self.model, "radarr", self.radarr, "radarr", rows, j, lines.append), 0)
@@ -641,7 +641,7 @@ class FixArea(C.ServiceBase):
         self.assertEqual(it["link"], "/title?lib=radarr&id=2")
         self.assertEqual(S.FIX_TAB_OF["mislabeled-remux"], "problems")
         html = S.render_fix([dict(it, ignored=False)], area="mislabeled-remux")
-        self.assertIn("Encodes the arr holds as Remux", html)
+        self.assertIn("Encodes Radarr/Sonarr holds as Remux", html)
 
 
 if __name__ == "__main__":

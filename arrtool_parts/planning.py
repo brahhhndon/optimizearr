@@ -1,0 +1,2170 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= planning (pure; works against any client)
+def norm_spec(s):
+    f = s.get("fields")
+    if isinstance(f, dict):
+        sig = str(f.get("value"))
+    else:
+        dd = {x.get("name"): x.get("value") for x in f or []}
+        sig = str([dd.get(k) for k in ("value", "min", "max", "exceptLanguage")])
+    return (s["implementation"], bool(s["negate"]), bool(s["required"]), sig)
+
+
+def norm(cf):
+    return (cf["name"], sorted(norm_spec(s) for s in cf["specifications"]))
+
+
+def _group_member(it):
+    """a single quality item moved into a group: a deep copy that keeps every field the arr sent (Sonarr 5's
+    minSize/maxSize/preferredSize live here, and a PUT without them sets them to null = unlimited), allowed, with no
+    sub-items and no item id (only groups carry one)"""
+    m = copy.deepcopy(it)
+    m.pop("id", None)
+    m["items"], m["allowed"] = [], True
+    return m
+
+
+def merge_qualities(profile):
+    changes = []
+    for res in (1080, 720):
+        items = profile["items"]
+
+        def holds(it, nm):
+            if "quality" in it and not it.get("items"):
+                return it["quality"]["name"] == nm
+            return any(q["quality"]["name"] == nm for q in it.get("items", []))
+        bi = next((i for i, it in enumerate(items) if it["allowed"] and holds(it, f"Bluray-{res}p")), None)
+        wi = next((i for i, it in enumerate(items) if it["allowed"] and it.get("items") and holds(it, f"WEBDL-{res}p")), None)
+        if bi is None or wi is None or bi == wi:
+            continue
+        web, br = items[wi], items[bi]
+        br_items = br["items"] if br.get("items") else [_group_member(br)]
+        grp = dict(copy.deepcopy(web), id=web["id"], name=web["name"] if br.get("items") else f"{res}p",
+                   allowed=True, items=copy.deepcopy(web["items"]) + br_items)
+        new = [it for i, it in enumerate(items) if i not in (wi, bi)]
+        pos = sum(1 for i in range(max(wi, bi)) if i not in (wi, bi))
+        new.insert(pos, grp)
+        profile["items"] = new
+        old_ids = {web["id"], br.get("id")} | ({br["quality"]["id"]} if "quality" in br else set())
+        old_ids |= {q["quality"]["id"] for q in br_items}
+        if profile["cutoff"] in old_ids:
+            profile["cutoff"] = web["id"]
+        changes.append(f"merged Bluray-{res}p with WEB {res}p")
+    for res in (1080, 720):
+        items = profile["items"]
+        hi = next((i for i, it in enumerate(items) if "quality" in it and not it.get("items")
+                   and it["quality"]["name"] == f"HDTV-{res}p" and it["allowed"]), None)
+        gi = next((i for i, it in enumerate(items) if it.get("items") and it["allowed"]
+                   and any(q["quality"]["name"] == f"WEBDL-{res}p" for q in it["items"])), None)
+        if hi is None or gi is None:
+            continue
+        items[gi]["items"].append(_group_member(items[hi]))
+        if profile["cutoff"] == items[hi]["quality"]["id"]:
+            profile["cutoff"] = items[gi]["id"]
+        del items[hi]
+        changes.append(f"HDTV-{res}p moved into the {res}p WEB/Bluray group")
+    return changes
+
+
+def leaf_items(profile):
+    """every single-quality item of a profile: the top-level ones and those inside groups"""
+    for it in profile.get("items") or []:
+        if it.get("items"):
+            yield from (x for x in it["items"] if isinstance(x, dict))
+        elif it.get("quality"):
+            yield it
+
+
+def profile_sizes(p):
+    """Sonarr 5: the per-quality size limits a profile carries, sorted -> ((quality, min, max, preferred), ...).
+    All None on apps/versions without them, so read-back compares the same there."""
+    rows = [((str((it.get("quality") or {}).get("id")), str((it.get("quality") or {}).get("name"))),
+             it.get("minSize"), it.get("maxSize"), it.get("preferredSize")) for it in leaf_items(p)]
+    return tuple(sorted(rows, key=lambda x: x[0]))
+
+
+def profile_size_floor(model, R, profile):
+    """Sonarr 5: raise the size floor (MB/min) of the floor qualities in this profile's items, in place. Raise only
+    (size_floor_exact also lowers a stricter one). A preferred size under the new floor is raised with it (Sonarr
+    refuses preferred < min); a max under the floor is never touched: that item is skipped with a note.
+    -> (changes [{quality, old, new, preferred?}], notes)"""
+    fl = R.get("size_floor") or {}
+    if not fl:
+        return [], []
+    exact = bool(model.decision("size_floor_exact"))
+    rows, notes = [], []
+    for it in leaf_items(profile):
+        qn = (it.get("quality") or {}).get("name")
+        if qn not in fl["names"] or _qs_declared_min(R, qn):
+            continue
+        cur, new = it.get("minSize"), fl["min"]
+        if not ((cur or 0) < new or (exact and cur != new)):
+            continue
+        if it.get("maxSize") is not None and it["maxSize"] < new:
+            notes.append(f"'{profile.get('name')}' {qn}: max size {it['maxSize']} is under the floor {new}; its "
+                         "floor is not raised (raise the max in Sonarr first)")
+            continue
+        row = {"quality": qn, "old": cur, "new": new}
+        it["minSize"] = new
+        if it.get("preferredSize") is not None and it["preferredSize"] < new:
+            row["preferred"] = [it["preferredSize"], new]
+            it["preferredSize"] = new
+        rows.append(row)
+    return rows, notes
+
+
+CLEANUP_SHAPE_IMPLS = {"ReleaseTitleSpecification", "SourceSpecification", "ResolutionSpecification",
+                       "QualityModifierSpecification"}
+
+
+def cleanup_shape_ok(name, c):
+    """a data/tiers.json cleanup_delete name is deleted only when the format looks like the old one of that name:
+    title, source, resolution or modifier conditions, and every title regex names the format ('NF' ->
+    \\b(nf|netflix)\\b). Anything else (a group, size or language condition, an unrelated regex) is the owner's"""
+    specs = c.get("specifications") or []
+    if not specs:
+        return False
+    toks = [t for t in re.findall(r"[a-z0-9]+", name.lower()) if t != "not"]
+    toks += [d for t in toks for d in re.findall(r"\d{3,}", t) if d != t]
+    pats = [re.compile(re.escape(t[:5]) if len(t) >= 5 else rf"(?<![a-z0-9]){re.escape(t)}(?![a-z])") for t in toks]
+    for sp in specs:
+        impl = sp.get("implementation")
+        if impl not in CLEANUP_SHAPE_IMPLS:
+            return False
+        if impl == "ReleaseTitleSpecification":
+            v = re.sub(r"\\[a-z]", " ", str(sval(sp) or "").lower())
+            if not any(p.search(v) for p in pats):
+                return False
+    return True
+
+
+def language_guards_on(cfg):
+    """features.language_guards: on unless set to false"""
+    return (cfg.get("features") or {}).get("language_guards") is not False
+
+
+def profile_target(R, prof, builder):
+    """(scores, thresholds, fields) this live profile should have"""
+    scores = dict(R["scores"])
+    th = dict(R["thresholds"])
+    fields = {}
+    v = variant_of(prof["name"])
+    if v:
+        sc, vth, vf = builder.variant_scores(R, v)
+        scores.update(sc)
+        th.update(vth)
+        fields.update(vf)
+    if R.get("profile_language_any") and prof.get("language") is not None:
+        fields["language"] = {"id": -1, "name": "Any"}
+    if plan_turns_upgrades_on(R, prof.get("name")):
+        fields["upgradeAllowed"] = True
+    if R.get("mode") == "tiered":
+        # the owner's "stop scoring it" for a format this tool didn't build (zero_formats): 0 in every profile it
+        # scores, a planned change like any score; never a format of the tool's own
+        for n in (builder.cfg.get("zero_formats") or []) if isinstance(builder.cfg.get("zero_formats"), list) else []:
+            if isinstance(n, str) and n not in scores and n not in R["cfs"]:
+                scores[n] = 0
+        # one of the owner's own ranks taken out of the config (or renamed): its old format stops scoring, so no
+        # group keeps a rank's points after its rank is gone
+        for fi in prof.get("formatItems") or []:
+            n = fi.get("name") if isinstance(fi, dict) else None
+            if isinstance(n, str) and n.startswith(CUSTOM_TIER_PREFIX) and n not in R["cfs"] and n not in scores:
+                scores[n] = 0
+    return scores, th, fields
+
+
+def plan_turns_upgrades_on(R, pname):
+    """does the plan turn Upgrades Allowed on for this profile? Yes for a profile the library scores
+    (score_profiles) and its Lossless / Efficient copies; never a Keep copy (Keep keeps upgrades off), never where the
+    owner's quality_profiles entry sets upgrade_allowed itself, never on an add-on or protected library"""
+    if not isinstance(pname, str) or variant_of(pname) == "Keep":
+        return False
+    base = base_of(pname)
+    if base not in (R.get("upgrades_on") or ()):
+        return False
+    return "upgrade_allowed" not in ((R.get("profile_settings") or {}).get(base) or {})
+
+
+def apply_profile(profile, scores, th, fields, R):
+    ch = []
+    for fi in profile["formatItems"]:
+        if fi["name"] in scores and fi["score"] != scores[fi["name"]]:
+            ch.append(f"{fi['name']}: {fi['score']} -> {scores[fi['name']]}")
+            fi["score"] = scores[fi["name"]]
+    for k, v in th.items():
+        if profile.get(k) != v:
+            ch.append(f"{k}: {profile.get(k)} -> {v}")
+            profile[k] = v
+    for k, v in fields.items():
+        cur = profile.get(k)
+        if k == "language":
+            if (cur or {}).get("id") != v["id"]:
+                # in words, without the config key
+                why = ", because the language formats decide now, not the profile (with the language guards on they " \
+                      "refuse foreign dubs; a film in another original language isn't refused)" \
+                    if R.get("profile_language_any") and v.get("id") == -1 else ""
+                ch.append(f"language: {(cur or {}).get('name')} -> {v['name']}{why}")
+                profile[k] = v
+        elif k == "upgradeAllowed" and v is True:
+            if cur is not True:
+                # in words, so the owner reads it in the plan before Apply
+                ch.append(f"Upgrades Allowed: {'off' if cur is False else 'not set'} -> on (a scored profile with "
+                          "upgrades off never upgrades: the upgrade search skips its titles)")
+                profile[k] = v
+        elif cur != v:
+            ch.append(f"{k}: {cur} -> {v}")
+            profile[k] = v
+    spec = (R.get("profile_settings") or {}).get(base_of(profile.get("name") or ""))
+    if spec and spec.get("qualities"):
+        # the owner laid out this profile's qualities: the tool's own merges and BR-DISK rule stay out of it
+        return ch + profile_settings_apply(profile, spec, fields)
+    if R.get("merge"):
+        ch += merge_qualities(profile)
+    if R.get("merge_remux"):
+        items = profile["items"]
+        ri = next((i for i, it in enumerate(items) if "quality" in it and not it.get("items")
+                   and it["quality"]["name"] == "Remux-1080p" and it["allowed"]), None)
+        gi = next((i for i, it in enumerate(items) if it.get("items") and it["allowed"]
+                   and any(q["quality"]["name"] == "Bluray-1080p" for q in it["items"])), None)
+        if ri is not None and gi is not None:
+            items[gi]["items"].append(_group_member(items[ri]))
+            if profile["cutoff"] == items[ri]["quality"]["id"]:
+                profile["cutoff"] = items[gi]["id"]
+            del items[ri]
+            ch.append("Remux-1080p moved into the 1080p group")
+    if R.get("no_brdisk"):
+        for it in profile["items"]:
+            if "quality" in it and not it.get("items") and it["quality"]["name"] == "BR-DISK" and it["allowed"] \
+                    and profile["cutoff"] != it["quality"]["id"]:
+                it["allowed"] = False
+                ch.append("BR-DISK disallowed")
+    if spec:
+        ch += profile_settings_apply(profile, spec, fields)
+    return ch
+
+
+# ================================================================= owner-declared profile settings (docs/profiles.md)
+# Opt in per library: quality_profiles (cutoff, upgrades, allowed qualities and their order/grouping, language),
+# delay_profiles and, on Sonarr, release_profiles. Only the keys the owner wrote are managed; every other field is
+# kept as the arr sent it. Nothing is ever deleted: a delay or release profile the config doesn't name is reported.
+QP_KEYS = {"cutoff", "upgrade_allowed", "language", "qualities"}
+QP_LANGUAGES = {"any": {"id": -1, "name": "Any"}, "original": {"id": -2, "name": "Original"}}
+# config key -> the arr's field (Radarr and Sonarr /api/v3/delayprofile)
+DELAY_FIELDS = {"enable_usenet": "enableUsenet", "enable_torrent": "enableTorrent",
+                "preferred_protocol": "preferredProtocol", "usenet_delay": "usenetDelay",
+                "torrent_delay": "torrentDelay", "bypass_if_highest_quality": "bypassIfHighestQuality",
+                "bypass_if_above_score": "bypassIfAboveCustomFormatScore",
+                "minimum_score": "minimumCustomFormatScore"}
+DELAY_NEW = {"enableUsenet": True, "enableTorrent": True, "preferredProtocol": "usenet", "usenetDelay": 0,
+             "torrentDelay": 0, "bypassIfHighestQuality": False, "bypassIfAboveCustomFormatScore": False,
+             "minimumCustomFormatScore": 0}
+# Sonarr /api/v3/releaseprofile: name is the match key, never changed
+RELEASE_FIELDS = {"enabled": "enabled", "required": "required", "ignored": "ignored", "indexer": "indexerId"}
+RELEASE_NEW = {"enabled": True, "required": [], "ignored": [], "indexerId": 0}
+
+
+def _is_int(v, lo=0):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= lo
+
+
+def _strs(v, nonempty=True):
+    return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v) and bool(v or not nonempty)
+
+
+def profile_conf_errors(inst, cfg):
+    """config errors in one instance's quality_profiles / delay_profiles / release_profiles (pure; [] = fine)"""
+    errs = []
+    keys = [k for k in ("quality_profiles", "delay_profiles", "release_profiles", "quality_sizes")
+            if cfg.get(k) is not None]
+    if keys and cfg.get("mode") == "protect":
+        errs.append(f"instance {inst} is protected (Read only): {', '.join(keys)} would never be written; remove "
+                    "them or change the mode")
+    qp = cfg.get("quality_profiles")
+    if qp is not None:
+        if not isinstance(qp, dict) or not [k for k in qp if not k.startswith("_")]:
+            errs.append(f'instance {inst}: quality_profiles is {{"<profile name>": {{"cutoff": ..., '
+                        '"upgrade_allowed": ..., "qualities": [...]}}}} (see docs/profiles.md)')
+            qp = {}
+        for pn, sp in qp.items():
+            if pn.startswith("_"):
+                continue
+            where = f"instance {inst} quality_profiles '{pn}'"
+            if variant_of(pn):
+                errs.append(f"{where}: name the base profile ('{base_of(pn)}'); its variants follow it")
+            if not isinstance(sp, dict) or not [k for k in sp if not k.startswith("_")]:
+                errs.append(f"{where}: needs at least one of {sorted(QP_KEYS)}")
+                continue
+            bad = sorted(k for k in sp if not k.startswith("_") and k not in QP_KEYS)
+            if bad:
+                errs.append(f"{where}: unknown key(s) {bad} (known: {sorted(QP_KEYS)})")
+            if "upgrade_allowed" in sp and not isinstance(sp["upgrade_allowed"], bool):
+                errs.append(f"{where}: upgrade_allowed must be true or false")
+            if "language" in sp:
+                lg = sp["language"]
+                if cfg.get("app") != "radarr":
+                    errs.append(f"{where}: Sonarr 4+ quality profiles have no language (use a language custom "
+                                "format instead)")
+                elif (cfg.get("features") or {}).get("profile_language_any"):
+                    errs.append(f"{where}: language is set here and by features.profile_language_any; keep one")
+                elif not ((isinstance(lg, str) and lg.lower() in QP_LANGUAGES) or
+                          (isinstance(lg, dict) and _is_int(lg.get("id"), -2) and isinstance(lg.get("name"), str))):
+                    errs.append(f'{where}: language is "Any", "Original" or {{"id": N, "name": "..."}} (the id '
+                                "from Radarr/Sonarr's /api/v3/language)")
+            tops = None
+            if "qualities" in sp:
+                q = sp["qualities"]
+                names, tops = [], []
+                if not isinstance(q, list) or not q:
+                    errs.append(f"{where}: qualities is a non-empty list, highest first: quality names, or "
+                                '{"name": "group", "qualities": [...]} for a group')
+                    q = []
+                for e in q:
+                    if isinstance(e, str) and e.strip():
+                        names.append(e)
+                        tops.append(e)
+                    elif isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"].strip() and \
+                            _strs(e.get("qualities")) and not (set(e) - {"name", "qualities"}):
+                        names += [e["name"]] + e["qualities"]
+                        tops.append(e["name"])
+                    else:
+                        errs.append(f"{where}: qualities entry {e!r} is not a quality name or "
+                                    '{"name": "group", "qualities": ["...", ...]}')
+                dup = sorted({n for n in names if names.count(n) > 1})
+                if dup:
+                    errs.append(f"{where}: qualities names {dup} more than once")
+            if "cutoff" in sp:
+                if not isinstance(sp["cutoff"], str) or not sp["cutoff"].strip():
+                    errs.append(f"{where}: cutoff is the name of a quality or group (the UI's Upgrade Until)")
+                elif tops is not None and sp["cutoff"] not in tops:
+                    errs.append(f"{where}: cutoff '{sp['cutoff']}' is not one of its qualities' top-level entries "
+                                f"{tops}")
+    dp = cfg.get("delay_profiles")
+    if dp is not None:
+        if not isinstance(dp, list) or not dp:
+            errs.append(f'instance {inst}: delay_profiles is a list of {{"tags": [], ...}} (see docs/profiles.md)')
+            dp = []
+        seen = []
+        for i, e in enumerate(dp):
+            where = f"instance {inst} delay_profiles[{i}]"
+            if not isinstance(e, dict) or not _strs(e.get("tags"), nonempty=False):
+                errs.append(f"{where}: needs \"tags\": a list of tag names ([] = the default profile)")
+                continue
+            bad = sorted(k for k in e if not k.startswith("_") and k not in set(DELAY_FIELDS) | {"tags"})
+            if bad:
+                errs.append(f"{where}: unknown key(s) {bad} (known: tags, {', '.join(sorted(DELAY_FIELDS))})")
+            if not set(e) & set(DELAY_FIELDS):
+                errs.append(f"{where}: sets nothing (known: {', '.join(sorted(DELAY_FIELDS))})")
+            ts = sorted(t.lower() for t in e["tags"])
+            if ts in seen:
+                errs.append(f"{where}: another entry has the same tags {ts}")
+            seen.append(ts)
+            for k in ("enable_usenet", "enable_torrent", "bypass_if_highest_quality", "bypass_if_above_score"):
+                if k in e and not isinstance(e[k], bool):
+                    errs.append(f"{where}: {k} must be true or false")
+            for k in ("usenet_delay", "torrent_delay"):
+                if k in e and not _is_int(e[k]):
+                    errs.append(f"{where}: {k} is whole minutes, 0 or more")
+            if "minimum_score" in e and not _is_int(e["minimum_score"], -10 ** 6):
+                errs.append(f"{where}: minimum_score must be a whole number")
+            if "preferred_protocol" in e and e["preferred_protocol"] not in ("usenet", "torrent"):
+                errs.append(f"{where}: preferred_protocol is \"usenet\" or \"torrent\"")
+            if e.get("enable_usenet") is False and e.get("enable_torrent") is False:
+                errs.append(f"{where}: usenet and torrent can't both be off")
+    rp = cfg.get("release_profiles")
+    if rp is not None:
+        if cfg.get("app") != "sonarr":
+            errs.append(f"instance {inst}: release_profiles are managed on Sonarr only")
+        if not isinstance(rp, list) or not rp:
+            errs.append(f'instance {inst}: release_profiles is a list of {{"name": "...", ...}} (see '
+                        "docs/profiles.md)")
+            rp = []
+        names = []
+        for i, e in enumerate(rp):
+            where = f"instance {inst} release_profiles[{i}]"
+            if not isinstance(e, dict) or not isinstance(e.get("name"), str) or not e["name"].strip():
+                errs.append(f"{where}: needs a \"name\" (how the tool finds it in Sonarr)")
+                continue
+            where = f"instance {inst} release profile '{e['name']}'"
+            if e["name"] in names:
+                errs.append(f"{where}: named twice")
+            names.append(e["name"])
+            bad = sorted(k for k in e if not k.startswith("_") and k not in set(RELEASE_FIELDS) | {"name", "tags"})
+            if bad:
+                errs.append(f"{where}: unknown key(s) {bad} (known: name, tags, {', '.join(sorted(RELEASE_FIELDS))})")
+            if "enabled" in e and not isinstance(e["enabled"], bool):
+                errs.append(f"{where}: enabled must be true or false")
+            for k in ("required", "ignored"):
+                if k in e and not _strs(e[k], nonempty=False):
+                    errs.append(f"{where}: {k} is a list of terms (text, or /regex/)")
+            if "tags" in e and not _strs(e["tags"], nonempty=False):
+                errs.append(f"{where}: tags is a list of tag names")
+            if "indexer" in e and e["indexer"] is not None and not (isinstance(e["indexer"], str) and
+                                                                    e["indexer"].strip()):
+                errs.append(f"{where}: indexer is an indexer's name, or null for any")
+    errs += quality_sizes_conf_errors(inst, cfg)
+    return errs
+
+
+def _qname(it):
+    """a top-level item's name: a group's name or the quality's"""
+    return it.get("name") if it.get("items") else (it.get("quality") or {}).get("name")
+
+
+def quality_layout(items):
+    """comparable shape of a profile's items, highest first: (name, allowed, members) per top-level entry"""
+    return [(_qname(it), bool(it.get("allowed")), tuple((q.get("quality") or {}).get("name") for q in it["items"])
+             if it.get("items") else None) for it in reversed(items or [])]
+
+
+def allowed_layout(items):
+    """the allowed entries, highest first, as a short text: 'WEB 1080p (WEBDL-1080p+WEBRip-1080p), HDTV-720p'"""
+    return ", ".join(str(n) + (f" ({'+'.join(map(str, m))})" if m else "")
+                     for n, a, m in quality_layout(items) if a) or "(none)"
+
+
+QUALITY_RES_RX = re.compile(r"(\d{3,4})p(?![a-z])", re.I)     # "WEBDL-1080p", "Remux-2160p", "Bluray-480p"
+QUALITY_SD_NAMES = frozenset({"sdtv", "dvd", "dvd-r", "dvdscr", "regional", "tvrip"})
+
+
+def quality_res(name):
+    """a quality's resolution from its name (1080 for "WEBDL-1080p", 480 for SDTV or DVD), or 0 when the name has
+    none ("Unknown", "Raw-HD", a CAM)"""
+    s = str(name or "").strip()
+    m = QUALITY_RES_RX.search(s)
+    if m and int(m.group(1)) in (360, 480, 540, 576, 720, 1080, 1440, 2160, 4320):
+        return 576 if int(m.group(1)) == 576 else 480 if int(m.group(1)) < 576 else int(m.group(1))
+    return 480 if s.lower() in QUALITY_SD_NAMES else 0
+
+
+def mixed_resolution_groups(allowed):
+    """the allowed groups of a profile that hold qualities of more than one resolution -> [(group name, [resolutions,
+    highest first])]. allowed: [(name, members or None)] (quality_layout's allowed entries, or the Profiles view's
+    "allowed" list). The arr ranks every quality in one group the same, so inside it the format score alone decides
+    and a 720p release can beat a 1080p one (docs/tiers.md, How resolution is ranked)"""
+    out = []
+    for a in allowed or []:
+        if not isinstance(a, (list, tuple)) or len(a) < 2 or not isinstance(a[1], (list, tuple)):
+            continue
+        res = sorted({quality_res(q) for q in a[1]} - {0}, reverse=True)
+        if len(res) > 1:
+            out.append((str(a[0] or ""), res))
+    return out
+
+
+def mixed_resolution_words(app, profile, group, res, stage=True):
+    """one plain warning for a profile group of several resolutions: what it does and what the owner can do in the
+    arr (this tool never regroups a profile on its own). stage: say the Profiles page can stage the order too (not
+    for a Read only library)"""
+    rs = " and ".join(f"{r}p" for r in res)
+    arr = {"radarr": "Radarr", "sonarr": "Sonarr"}.get(app, str(app).capitalize())
+    return (f"quality profile '{profile}' groups {rs} together in '{group}', so {arr} ranks them the same and the "
+            f"format score alone decides: a {res[-1]}p release with a higher score is taken over a {res[0]}p one. To "
+            f"prefer {res[0]}p, open {arr} → Settings → Profiles → {profile}, take the qualities out of '{group}' "
+            f"and put the {res[0]}p ones above" + (" (or stage the allowed qualities, highest first, on Profiles)"
+                                                    if stage else "") + ". Optimizearr never regroups a profile on its own")
+
+
+def profile_resolution_warnings(app, profiles, names=None):
+    """the mixed-resolution warnings for a library's quality profiles (the live /qualityprofile list): with names (its
+    score_profiles), only the profiles the plan scores (named, a copy of a named one, or already carrying a format
+    score); else every one. Read-only"""
+    out = []
+    for p in profiles or []:
+        if not isinstance(p, dict):
+            continue
+        if names and p.get("name") not in names and base_of(str(p.get("name") or "")) not in names and not any(
+                isinstance(fi, dict) and fi.get("score") for fi in p.get("formatItems") or []):
+            continue
+        allowed = [(n, m) for n, a, m in quality_layout([x for x in p.get("items") or [] if isinstance(x, dict)])
+                   if a]
+        out += [mixed_resolution_words(app, p.get("name"), g, r) for g, r in mixed_resolution_groups(allowed)]
+    return out
+
+
+def cutoff_name(profile):
+    """the profile's cutoff (Upgrade Until) by name: a group's id or a quality's id -> its name"""
+    c = profile.get("cutoff")
+    for it in profile.get("items") or []:
+        if it.get("items") and it.get("id") == c:
+            return it.get("name")
+        if not it.get("items") and (it.get("quality") or {}).get("id") == c:
+            return it["quality"].get("name")
+    return None if c is None else f"#{c}"
+
+
+def layout_items(profile, entries):
+    """the profile's items laid out as the owner listed them (highest first, each listed entry allowed). Every quality
+    the arr sent stays in the profile with all its fields (Sonarr 5's sizes); unlisted ones keep their order below,
+    not allowed. A live group whose name is listed is reused (its id kept); a new group gets the next free id."""
+    pname = profile.get("name")
+    leaves = {}
+    for q in leaf_items(profile):
+        leaves.setdefault((q.get("quality") or {}).get("name"), q)
+    listed_q = [n for e in entries for n in ([e] if isinstance(e, str) else e["qualities"])]
+    gnames = {e["name"] for e in entries if isinstance(e, dict)}
+    unknown = [n for n in listed_q if n not in leaves]
+    if unknown:
+        die(f"profile '{pname}': quality {unknown} is not in this profile (names as Radarr/Sonarr shows them, e.g. "
+            f"{sorted(str(n) for n in leaves if n)[:8]})")
+    groups = {it.get("name"): it for it in profile.get("items") or [] if it.get("items")}
+    clash = sorted(n for n in gnames if n in leaves)
+    if clash:
+        die(f"profile '{pname}': group name {clash} is also a quality name")
+    nid = max([g["id"] for g in groups.values() if _is_int(g.get("id"))] + [999]) + 1
+    top = []
+    for e in entries:
+        if isinstance(e, str):
+            x = copy.deepcopy(leaves[e])
+            x.pop("id", None)
+            x.update(items=[], allowed=True)
+            top.append(x)
+            continue
+        if e["name"] in groups:
+            g = copy.deepcopy(groups[e["name"]])
+        else:
+            g, nid = {"id": nid, "name": e["name"]}, nid + 1
+        g.update(items=[_group_member(leaves[n]) for n in e["qualities"]], allowed=True)
+        top.append(g)
+    rest, listed = [], set(listed_q)
+    for it in profile.get("items") or []:
+        if it.get("items"):
+            mem = [q for q in it["items"] if (q.get("quality") or {}).get("name") not in listed]
+            if len(mem) == len(it["items"]) and it.get("name") not in gnames:
+                rest.append(dict(copy.deepcopy(it), allowed=False))
+                continue
+            for q in mem:
+                x = copy.deepcopy(q)
+                x.update(items=[], allowed=False)
+                rest.append(x)
+        elif (it.get("quality") or {}).get("name") not in listed:
+            rest.append(dict(copy.deepcopy(it), allowed=False))
+    return rest + list(reversed(top))
+
+
+def profile_settings_apply(profile, spec, fields=None):
+    """set the owner's declared settings on one profile, in place -> change strings. fields: the variant's own fields
+    (Keep: upgradeAllowed false), which win over the declaration. Unresolvable names stop (die)."""
+    fields = fields or {}
+    ch = []
+    old_cut = cutoff_name(profile)
+    if spec.get("qualities"):
+        new = layout_items(profile, spec["qualities"])
+        if quality_layout(new) != quality_layout(profile.get("items")):
+            ch.append(f"qualities: {allowed_layout(profile.get('items'))} -> {allowed_layout(new)}")
+            profile["items"] = new
+            if "cutoff" not in spec:          # keep the cutoff where it was, by name (a group's id may be new)
+                hit = next((it for it in new if _qname(it) == old_cut and it.get("allowed")), None)
+                if hit is None:
+                    die(f"profile '{profile.get('name')}': its cutoff '{old_cut}' is not allowed in the declared "
+                        "qualities; add \"cutoff\" to its quality_profiles entry")
+                profile["cutoff"] = hit["id"] if hit.get("items") else hit["quality"]["id"]
+    if spec.get("cutoff") is not None:
+        hit = next((it for it in profile.get("items") or [] if _qname(it) == spec["cutoff"]), None)
+        if hit is None or not hit.get("allowed"):
+            die(f"profile '{profile.get('name')}': cutoff '{spec['cutoff']}' is not an allowed top-level quality or "
+                f"group in it (allowed: {allowed_layout(profile.get('items'))})")
+        want = hit["id"] if hit.get("items") else hit["quality"]["id"]
+        if profile.get("cutoff") != want:
+            ch.append(f"cutoff: {old_cut} -> {spec['cutoff']}")
+            profile["cutoff"] = want
+    if "upgrade_allowed" in spec and "upgradeAllowed" not in fields and \
+            profile.get("upgradeAllowed") != spec["upgrade_allowed"]:
+        ch.append(f"upgradeAllowed: {profile.get('upgradeAllowed')} -> {spec['upgrade_allowed']}")
+        profile["upgradeAllowed"] = spec["upgrade_allowed"]
+    if spec.get("language") is not None and "language" not in fields:
+        lg = spec["language"]
+        lg = QP_LANGUAGES[lg.lower()] if isinstance(lg, str) else {"id": lg["id"], "name": lg["name"]}
+        if "language" not in profile:
+            die(f"profile '{profile.get('name')}' has no language field; remove language from its quality_profiles "
+                "entry")
+        if (profile.get("language") or {}).get("id") != lg["id"]:
+            ch.append(f"language: {(profile.get('language') or {}).get('name')} -> {lg['name']}")
+            profile["language"] = dict(lg)
+    return ch
+
+
+def variant_fields(model, R, profile):
+    """the fields a profile's variant rules (and profile_language_any) set: they win over a declared setting"""
+    v = variant_of(profile.get("name") or "")
+    fields = dict(model.d["variants"][v].get("fields") or {}) if v else {}
+    if R.get("profile_language_any") and profile.get("language") is not None:
+        fields["language"] = {"id": -1, "name": "Any"}
+    return fields
+
+
+def profile_settings_invariants(model, name, R, profiles):
+    """every declared profile exists, and it and its variants hold the declared settings"""
+    fails = []
+    want = R.get("profile_settings") or {}
+    have = {p.get("name") for p in profiles or []}
+    for pn in sorted(set(want) - have):
+        fails.append(f"{name}: quality_profiles names profile '{pn}', which does not exist")
+    for p in profiles or []:
+        sp = want.get(base_of(p.get("name") or ""))
+        if not sp or p.get("name") in (R.get("delete_profiles") or ()):
+            continue
+        try:
+            ch = profile_settings_apply(copy.deepcopy(p), sp, variant_fields(model, R, p))
+        except Abort as e:
+            ch = [str(e)]
+        fails += [f"{name}: '{p['name']}' {c}" for c in ch]
+    return fails
+
+
+def _tag_ids(name, labels, tags, what):
+    by = {str(t.get("label") or "").lower(): t.get("id") for t in tags or []}
+    miss = [x for x in labels if x.lower() not in by]
+    if miss:
+        die(f"{name}: {what} names tag(s) {miss} that don't exist; create them in Settings > Tags first")
+    return sorted(by[x.lower()] for x in labels)
+
+
+def _terms(v):
+    """release-profile terms as a list (Sonarr 4 sends a list; older ones a comma-separated string)"""
+    if isinstance(v, str):
+        return [x.strip() for x in v.split(",") if x.strip()]
+    return list(v or [])
+
+
+def plan_delay_profiles(name, want, live):
+    """-> (ops [{id|None, label, body, changes}], notes). Matched to the live profile with the same tags; only the
+    declared fields change; one that doesn't exist is created; one the config doesn't name is never touched."""
+    if want is None:
+        return None, []
+    if live.get("delayprofiles") is None:
+        die(f"{name}: delay profiles were not read; nothing planned")
+    out, matched = [], set()
+    for e in want:
+        tids = _tag_ids(name, e["tags"], live.get("tags"), "delay_profiles")
+        label = "default (no tags)" if not tids else "tags " + ", ".join(sorted(e["tags"]))
+        cands = [d for d in live["delayprofiles"] if sorted(d.get("tags") or []) == tids]
+        if len(cands) > 1:
+            die(f"{name}: {len(cands)} delay profiles have {label}; leave one and re-plan")
+        body = {DELAY_FIELDS[k]: v for k, v in e.items() if k in DELAY_FIELDS}
+        if cands:
+            d = cands[0]
+            matched.add(d.get("id"))
+            new = dict(d, **body)
+            ch = [f"{k}: {d.get(k)} -> {v}" for k, v in body.items() if d.get(k) != v]
+        else:
+            if not tids:
+                die(f"{name}: there is no default delay profile (the one with no tags) to set")
+            d = None
+            new = dict(DELAY_NEW, **body)
+            ch = [f"{k}: (new) {v}" for k, v in sorted(new.items())]
+            new["tags"] = tids
+        if not (new.get("enableUsenet") or new.get("enableTorrent")):
+            die(f"{name}: delay profile {label} would have usenet and torrent both off")
+        if ch:
+            out.append({"id": d.get("id") if d else None, "label": label, "body": new, "changes": ch})
+    notes = []
+    extra = [d for d in live["delayprofiles"] if d.get("id") not in matched]
+    if extra:
+        notes.append(f"{len(extra)} delay profile(s) not in the config, left as they are (tag ids "
+                     f"{[d.get('tags') or [] for d in extra][:6]})")
+    return out, notes
+
+
+def plan_release_profiles(name, want, live):
+    """-> (ops [{id|None, name, body, changes}], notes): Sonarr release profiles matched by name; only the declared
+    fields change; never deleted"""
+    if want is None:
+        return None, []
+    if live.get("releaseprofiles") is None:
+        die(f"{name}: release profiles were not read (Sonarr only); nothing planned")
+    out, seen = [], set()
+    idx = {str(i.get("name") or "").lower(): i.get("id") for i in live.get("indexers") or []}
+
+    def same(k, a, b):
+        if k in ("required", "ignored"):
+            return _terms(a) == _terms(b)
+        if k == "tags":
+            return sorted(a or []) == sorted(b or [])
+        return a == b
+    for e in want:
+        cands = [r for r in live["releaseprofiles"] if r.get("name") == e["name"]]
+        if len(cands) > 1:
+            die(f"{name}: {len(cands)} release profiles are named '{e['name']}'; rename or remove one and re-plan")
+        body = {}
+        for k, f in RELEASE_FIELDS.items():
+            if k not in e:
+                continue
+            v = e[k]
+            if k == "indexer":
+                if v is None:
+                    v = 0
+                elif v.lower() not in idx:
+                    die(f"{name}: release profile '{e['name']}' names indexer '{v}', which {name} doesn't have")
+                else:
+                    v = idx[v.lower()]
+            body[f] = list(v) if k in ("required", "ignored") else v
+        if "tags" in e:
+            body["tags"] = _tag_ids(name, e["tags"], live.get("tags"), f"release profile '{e['name']}'")
+        if cands:
+            r = cands[0]
+            seen.add(r.get("id"))
+            new = dict(r, **body)
+            ch = [f"{k}: {r.get(k)} -> {v}" for k, v in body.items() if not same(k, r.get(k), v)]
+        else:
+            r = None
+            new = dict(RELEASE_NEW, tags=[])
+            new.update(body, name=e["name"])
+            if not (new["required"] or new["ignored"]):
+                die(f"{name}: new release profile '{e['name']}' needs a required or ignored term (Sonarr refuses one "
+                    "without)")
+            ch = [f"{k}: (new) {new[k]}" for k in ("enabled", "required", "ignored", "indexerId", "tags")]
+        if ch:
+            out.append({"id": r.get("id") if r else None, "name": e["name"], "body": new, "changes": ch})
+    notes = []
+    extra = [r for r in live["releaseprofiles"] if r.get("id") not in seen]
+    if extra:
+        notes.append(f"{len(extra)} release profile(s) not in the config, left as they are: "
+                     f"{[r.get('name') or '#' + str(r.get('id')) for r in extra][:6]}")
+    return out, notes
+
+
+def resource_invariants(name, R, live):
+    """the declared delay and release profiles hold on this state (live, or the simulated state after a plan)"""
+    fails = []
+    for what, fn, want in (("delay profile", plan_delay_profiles, R.get("delay_profiles")),
+                           ("release profile", plan_release_profiles, R.get("release_profiles"))):
+        if want is None:
+            continue
+        try:
+            ops, _ = fn(name, want, live)
+        except Abort as e:
+            fails.append(str(e))
+            continue
+        for o in ops or []:
+            fails.append(f"{name}: {what} {o.get('label') or repr(o.get('name'))}: " + "; ".join(o["changes"][:4]))
+    return fails + quality_size_invariants(name, R, live)
+
+
+def _extra_sig(x, keys):
+    return {k: (_terms(x.get(k)) if k in ("required", "ignored") else sorted(x.get(k) or []) if k == "tags"
+                else x.get(k)) for k in keys}
+
+
+def execute_profiles_extra(cli, ops, log, readback=True):
+    """write the planned delay and release profiles (PUT one that exists, POST a new one) and read each back"""
+    name = ops["instance"]
+    for kind, path, key, fields in (("delay profile", "/delayprofile", "delay_profiles",
+                                     list(DELAY_FIELDS.values()) + ["tags"]),
+                                    ("release profile", "/releaseprofile", "release_profiles",
+                                     list(RELEASE_FIELDS.values()) + ["tags", "name"])):
+        for o in ops.get(key) or []:
+            label = o.get("label") or f"'{o.get('name')}'"
+            if o.get("id") is None:
+                made = cli.post(path, {k: v for k, v in o["body"].items() if k != "id"}) or {}
+                rid = made.get("id")
+            else:
+                cli.put(f"{path}/{o['id']}", o["body"])
+                rid = o["id"]
+            if readback:
+                got = next((x for x in cli.get(path) or [] if x.get("id") == rid), None) if rid is not None else None
+                keys = [k for k in fields if k in o["body"]]
+                if not got or _extra_sig(got, keys) != _extra_sig(o["body"], keys):
+                    die(f"read-back mismatch for {kind} {label} on {name}")
+            log(f"  {'created' if o.get('id') is None else 'updated'} {kind} {label}: " + "; ".join(o["changes"][:6]))
+
+
+# ================================================================= owner-declared quality sizes (docs/profiles.md)
+# quality_sizes per library, {"<quality>": {"min": MB/min, "preferred": ..., "max":
+# ...}}, opt in like quality_profiles and managed the same way: plan lists each change, apply writes it through
+# /qualitydefinition/update (Radarr, Sonarr 4) or, on Sonarr 5 where sizes live in the profiles, in each profile's
+# items (never /qualitydefinition/update there), reads it back and re-plans to empty; verify and drift fail on a
+# difference. Only the keys the owner wrote change; a quality it names gets them in every profile (Sonarr 5), as the
+# global definition did. The size floor (features.size_floor) leaves a quality whose min is declared here alone.
+QS_FIELDS = {"min": "minSize", "preferred": "preferredSize", "max": "maxSize"}
+QS_LIMIT = {"radarr": 2000, "sonarr": 1000}       # MB/min: the most the arr's own size slider takes
+
+
+def quality_sizes_want(cfg):
+    """the declared quality sizes ({quality: {min/preferred/max: value}}), or None when the library has none"""
+    qs = cfg.get("quality_sizes")
+    if not isinstance(qs, dict):
+        return None
+    out = {q: {k: v for k, v in sp.items() if k in QS_FIELDS} for q, sp in qs.items()
+           if not str(q).startswith("_") and isinstance(sp, dict)}
+    return out or None
+
+
+def _qs_num(v):
+    # json.load takes NaN and Infinity, which slip past every < and > check
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def quality_sizes_conf_errors(inst, cfg):
+    """config errors in one instance's quality_sizes (pure; [] = fine)"""
+    qs = cfg.get("quality_sizes")
+    if qs is None:
+        return []
+    errs = []
+    eg = '{"<quality name>": {"min": 5, "preferred": 30, "max": 100}} in MB per minute (see docs/profiles.md)'
+    if not isinstance(qs, dict) or not [k for k in qs if not str(k).startswith("_")]:
+        return [f"instance {inst}: quality_sizes is {eg}"]
+    top = QS_LIMIT.get(cfg.get("app"), 1000)
+    for q, sp in qs.items():
+        if str(q).startswith("_"):
+            continue
+        where = f"instance {inst} quality_sizes '{q}'"
+        if not str(q).strip() or len(str(q)) > 60 or any(ord(c) < 32 for c in str(q)):
+            errs.append(f"{where}: name a quality as Radarr/Sonarr does (WEBDL-1080p, Bluray-2160p ...)")
+            continue
+        if not isinstance(sp, dict) or not [k for k in sp if not str(k).startswith("_")]:
+            errs.append(f"{where}: needs at least one of min, preferred, max")
+            continue
+        bad = sorted(k for k in sp if not str(k).startswith("_") and k not in QS_FIELDS)
+        if bad:
+            errs.append(f"{where}: unknown key(s) {bad} (known: max, min, preferred)")
+        for k in QS_FIELDS:
+            if k not in sp:
+                continue
+            v = sp[k]
+            if v is None and k == "min":
+                errs.append(f"{where}: min is a number (0 for none)")
+            elif v is not None and (not _qs_num(v) or v < 0 or v > top):
+                errs.append(f"{where}: {k} is MB per minute from 0 to {top}" + ("" if k == "min" else
+                                                                                  ", or null for no limit"))
+        vals = [(k, sp.get(k)) for k in ("min", "preferred", "max") if _qs_num(sp.get(k))]
+        for i, (a, x) in enumerate(vals):
+            for b, y in vals[i + 1:]:
+                if x > y:
+                    errs.append(f"{where}: {a} {x} is above {b} {y} (min <= preferred <= max)")
+    return errs
+
+
+def _qs_eq(a, b):
+    if a is None or b is None:
+        return a is None and b is None
+    return _qs_num(a) and _qs_num(b) and abs(float(a) - float(b)) < 1e-6
+
+
+def _qs_changes(obj, spec):
+    """{key: [old, new]} for the declared keys this definition or profile item doesn't hold yet"""
+    return {k: [obj.get(QS_FIELDS[k]), v] for k, v in spec.items() if k in QS_FIELDS and
+            not _qs_eq(obj.get(QS_FIELDS[k]), v)}
+
+
+def _qs_set(obj, spec):
+    for k, v in spec.items():
+        if k in QS_FIELDS:
+            obj[QS_FIELDS[k]] = v
+
+
+def _qs_order_refusal(name, where, obj, spec):
+    """why the sizes after the change would be out of order (min <= preferred <= max, None = no limit), or None"""
+    new = {k: obj.get(f) for k, f in QS_FIELDS.items()}
+    new.update({k: v for k, v in spec.items() if k in QS_FIELDS})
+    mn, pr, mx = new["min"] or 0, new["preferred"], new["max"]
+    if (pr is not None and pr < mn) or (mx is not None and mx < mn) or (pr is not None and mx is not None and pr > mx):
+        return (f"{name}: quality_sizes '{where}' would leave min {_qs_v(new['min'])}, preferred {_qs_v(pr)}, max "
+                f"{_qs_v(mx)} out of order; set the other sizes of that quality too")
+    return None
+
+
+def x265_size_limit(d):
+    """MB per minute above which a 1080p quality's minimum size refuses compact x265 encodes: lo_gbh (GB an hour,
+    the low-bitrate x264 line) in the arr's unit"""
+    return float(d["lo_gbh"]) * 1000 / 60
+
+
+def size_min_refuses_x265(d, quality, mn):
+    """a quality_sizes min that refuses compact x265 encodes: one of the size floor's 1080p encode qualities with a
+    min above x265_size_limit (TRaSH's Movie preset: Bluray-1080p 50.8 MB/min, about 3 GB an hour)"""
+    return quality in ((d.get("size_floor") or {}).get("names") or ()) and _qs_num(mn) and mn > x265_size_limit(d)
+
+
+def plan_quality_sizes(name, want, live, skip_profiles=()):
+    """-> (qdef ops [{id, quality, changes}] or None, profile ops [{id, name, sizes: [{quality, changes}]}] or None,
+    notes). Radarr and Sonarr 4: the quality definitions. Sonarr 5 (sizes in the profiles): every profile's items of
+    each named quality. A quality the arr doesn't have stops the plan."""
+    if not want:
+        return None, None, []
+    if live.get("sizes_in_profiles"):
+        out, seen = [], set()
+        for p in live.get("profiles") or []:
+            if p.get("name") in skip_profiles:
+                continue
+            rows = []
+            for it in leaf_items(p):
+                qn = (it.get("quality") or {}).get("name")
+                if qn not in want:
+                    continue
+                seen.add(qn)
+                ch = _qs_changes(it, want[qn])
+                if ch:
+                    why = _qs_order_refusal(name, f"{qn}' in profile '{p.get('name')}", it, want[qn])
+                    if why:
+                        die(why)
+                    rows.append({"quality": qn, "changes": ch})
+            if rows:
+                out.append({"id": p.get("id"), "name": p.get("name"), "sizes": rows})
+        miss = sorted(set(want) - seen)
+        if miss and live.get("profiles"):
+            die(f"{name}: quality_sizes names {miss}, which no quality profile of {name} has (names as in Settings > "
+                "Profiles)")
+        return None, out, []
+    qdefs = live.get("qdefs")
+    if qdefs is None:
+        die(f"{name}: quality definitions were not read; quality sizes not planned")
+    by = {(q.get("quality") or {}).get("name"): q for q in qdefs if isinstance(q, dict)}
+    miss = sorted(set(want) - set(by))
+    if miss:
+        die(f"{name}: quality_sizes names {miss}, which {name} doesn't have (names as in Settings > Quality)")
+    out = []
+    for qn in sorted(want, key=lambda x: (by[x].get("id") or 0, x)):
+        ch = _qs_changes(by[qn], want[qn])
+        if ch:
+            why = _qs_order_refusal(name, qn, by[qn], want[qn])
+            if why:
+                die(why)
+            out.append({"id": by[qn].get("id"), "quality": qn, "changes": ch})
+    return out, None, []
+
+
+def _qs_v(v):
+    return "no limit" if v is None else (f"{v:g}" if _qs_num(v) else str(v))
+
+
+def _qs_text(ch):
+    return ", ".join(f"{k} {_qs_v(a)} -> {_qs_v(b)}" for k, (a, b) in ch.items())
+
+
+def quality_size_invariants(name, R, live):
+    """the declared quality sizes hold on this state (live, or the simulated state after a plan)"""
+    if not R.get("quality_sizes") or R.get("mode") == "protect":
+        return []
+    try:
+        qd, pr, _ = plan_quality_sizes(name, R["quality_sizes"], live, R.get("delete_profiles") or ())
+    except Abort as e:
+        return [str(e)]
+    fails = [f"{name}: quality size {o['quality']}: {_qs_text(o['changes'])}" for o in qd or []]
+    fails += [f"{name}: profile '{o['name']}' quality size " + "; ".join(f"{r['quality']} {_qs_text(r['changes'])}"
+                                                                          for r in o["sizes"][:4]) for o in pr or []]
+    return fails
+
+
+# Radarr and Sonarr cache their quality definitions: a GET right after PUT /qualitydefinition/update can still return
+# the old sizes. A read-back waits these seconds between tries (about 15 s in all), then says what it saw; never a
+# second write
+QDEF_READBACK_WAITS = (1, 2, 4, 8)
+SIZE_OPS = ("qdef_update", "size_update", "qsize_update", "qsize_profile_update")
+
+
+def _settle_sleep(sec):
+    time.sleep(sec)
+
+
+def read_until(read, ok):
+    """read() until ok(result), waiting QDEF_READBACK_WAITS between tries -> (last result, seconds waited, ok)"""
+    got, waited = read(), 0
+    for w in QDEF_READBACK_WAITS:
+        if ok(got):
+            return got, waited, True
+        _settle_sleep(w)
+        waited += w
+        got = read()
+    return got, waited, ok(got)
+
+
+def only_size_ops(ops):
+    """a re-plan whose only changes are quality sizes (the definitions the arr may still be serving from its cache)"""
+    return bool(count_ops(ops)) and count_ops(ops) == sum(
+        (1 if ops.get(k) else 0) if k == "qdef_update" else len(ops.get(k) or []) for k in SIZE_OPS)
+
+
+def execute_quality_sizes(cli, ops, R, log, readback=True):
+    """write the planned quality sizes and read each back: the definitions through /qualitydefinition/update
+    (Radarr, Sonarr 4), or each profile's items with a profile PUT (Sonarr 5)"""
+    name, want = ops["instance"], R.get("quality_sizes") or {}
+    if ops.get("qsize_update"):
+        ids = {o["id"]: o["quality"] for o in ops["qsize_update"]}
+        qd = cli.get("/qualitydefinition") or []
+        for q in qd:
+            qn = (q.get("quality") or {}).get("name")
+            if q.get("id") in ids and qn in want:
+                _qs_set(q, want[qn])
+        cli.put("/qualitydefinition/update", qd)
+        if readback:
+            got, waited, ok = read_until(
+                lambda: {q.get("id"): q for q in cli.get("/qualitydefinition") or []},
+                lambda g: all(i in g and not _qs_changes(g[i], want.get(qn) or {}) for i, qn in ids.items()))
+            for i, qn in ids.items():
+                if i not in got or _qs_changes(got[i], want.get(qn) or {}):
+                    die(f"read-back mismatch for the quality size of {qn} on {name} (not visible yet after "
+                        f"{waited} s)")
+            if waited:
+                log(f"  quality sizes read back after {waited} s")
+        log("  quality sizes set: " + "; ".join(f"{o['quality']} {_qs_text(o['changes'])}"
+                                                for o in ops["qsize_update"]))
+    for o in ops.get("qsize_profile_update") or []:
+        p = next((x for x in cli.get("/qualityprofile") or [] if x.get("id") == o["id"]), None)
+        if p is None:
+            die(f"profile '{o['name']}' vanished on {name}")
+        for it in leaf_items(p):
+            qn = (it.get("quality") or {}).get("name")
+            if qn in want:
+                _qs_set(it, want[qn])
+        cli.put(f"/qualityprofile/{p['id']}", p)
+        if readback:
+            got = next((x for x in cli.get("/qualityprofile") or [] if x.get("id") == o["id"]), None)
+            if not got or any(_qs_changes(it, want[(it.get("quality") or {}).get("name")])
+                              for it in leaf_items(got) if (it.get("quality") or {}).get("name") in want):
+                die(f"read-back mismatch for the quality sizes of profile '{o['name']}' on {name}")
+        log(f"  quality sizes set in profile '{o['name']}': " + ", ".join(r["quality"] for r in o["sizes"]))
+
+
+def _after_size_floor(live, ops):
+    """live as it will be once the plan's size floor raises are in (qdef_update, Sonarr 5's size_update), so the
+    quality sizes are checked for order against the min the arr will really have"""
+    if not ops.get("qdef_update") and not ops.get("size_update"):
+        return live
+    out = dict(live)
+    if ops.get("qdef_update") and live.get("qdefs") is not None:
+        raised = {c["id"]: c for c in ops["qdef_update"]}
+        out["qdefs"] = [dict(q, minSize=raised[q.get("id")]["new"],
+                             **({"preferredSize": raised[q.get("id")]["preferred"][1]}
+                                if raised[q.get("id")].get("preferred") else {}))
+                        if q.get("id") in raised else q for q in live["qdefs"]]
+    if ops.get("size_update") and live.get("profiles") is not None:
+        out["profiles"] = copy.deepcopy(live["profiles"])
+        by = {u["id"]: {r["quality"]: r for r in u["sizes"]} for u in ops["size_update"]}
+        for p in out["profiles"]:
+            for it in leaf_items(p) if p.get("id") in by else ():
+                r = by[p["id"]].get((it.get("quality") or {}).get("name"))
+                if r:
+                    it["minSize"] = r["new"]
+                    if r.get("preferred"):
+                        it["preferredSize"] = r["preferred"][1]
+    return out
+
+
+def _qs_declared_min(R, qn):
+    """True when quality_sizes sets this quality's min (the size floor then leaves it alone)"""
+    return "min" in ((R.get("quality_sizes") or {}).get(qn) or {})
+
+
+_BRACKET = re.compile(r"^\(?\\\[([\w.-]+)\\\]\)?\Z")
+_LOOSE_GROUP = re.compile(r"^\(([\w.-]+)\)\Z")
+
+
+def set_sval(s, v):
+    if isinstance(s["fields"], dict):
+        s["fields"]["value"] = v
+    else:
+        for x in s["fields"]:
+            if x.get("name") == "value":
+                x["value"] = v
+
+
+def regex_bugfix(cf):
+    """safe mechanical fixes: '\\[GRP\\]' title patterns -> \\bGRP\\b, loose '(GRP)'
+    group patterns -> ^(GRP)$, and the EDITH typo. Returns (fixed_cf, [descriptions])."""
+    new = copy.deepcopy(cf)
+    notes = []
+    for s in new.get("specifications", []):
+        v = sval(s)
+        if not isinstance(v, str):
+            continue
+        nv = None
+        if s["implementation"] == "ReleaseTitleSpecification":
+            m = _BRACKET.match(v)
+            if m:
+                nv = r"\b" + m.group(1) + r"\b"
+            if s.get("name") == "EDITH" and v == r"\bEDIT\b":
+                nv = r"\bEDITH\b"
+        elif s["implementation"] == "ReleaseGroupSpecification":
+            m = _LOOSE_GROUP.match(v)
+            if m:
+                nv = "^(" + m.group(1) + ")$"
+        if nv is not None:
+            set_sval(s, nv)
+            notes.append(f"{s.get('name')}: {v} -> {nv}")
+    return new, notes
+
+
+# ---- what a format's conditions match, in short words, for the Changes page's format choices (pure, no secrets:
+# a condition's implementation and its value, each value cut to 60 characters)
+CF_CODEC_RX = re.compile(r"x26[45]|h\W{0,3}26[45]|\[xh\]|hevc|\bavc\b|av1|xvid|divx|vc-?1|\bmpeg", re.I)
+CF_CONTAINER_RX = re.compile(r"\b(mp4|mkv|avi|wmv|m2ts|m4v|iso|ts)\b", re.I)
+# title words about the release, not about which titles: a title regex of these alone is not "scoped"
+CF_TECH_RX = re.compile(
+    r"remux|blu-?ray|bdrip|brrip|web[ ._-]?(dl|rip)?|hdtv|dvd|hdr|\bdv\b|dovi|dolby|vision|atmos|truehd|dts|aac|"
+    r"\bdd\+?|ddp|eac3|ac3|flac|opus|10.?bit|imax|repack|proper|\brerip|hybrid|\d{3,4}p|\b[48]k\b|uhd|sdr|hlg|"
+    r"amzn|amazon|atvp|\bnf\b|netflix|dsnp|disney|hmax|\bmax\b|hulu|pcok|peacock|pmtp|paramount|stan|crav|it?unes|"
+    r"criterion|extended|director|uncut|unrated|remaster|dubbed|multi|dual|subbed|season|complete|pack|x26[45]|"
+    r"hevc|avc|av1|xvid|mp4|mkv|avi|scene|internal|\blq\b|\bhq\b|upscale|3d|sample|\bts\b|\bcam\b|telesync", re.I)
+CF_SOURCES = {"radarr": {0: "unknown", 1: "CAM", 2: "telesync", 3: "telecine", 4: "workprint", 5: "DVD", 6: "TV",
+                         7: "WEB-DL", 8: "WEBRip", 9: "Blu-ray"},
+              "sonarr": {0: "unknown", 1: "TV", 2: "raw TV", 3: "WEB-DL", 4: "WEBRip", 5: "DVD", 6: "Blu-ray",
+                         7: "raw Blu-ray"}}
+CF_MODIFIERS = {0: "none", 1: "regional", 2: "screener", 3: "RAWHD", 4: "BRDISK", 5: "REMUX"}
+CF_RELEASE_TYPES = {0: "unknown", 1: "single episode", 2: "multi episode", 3: "season pack"}
+
+
+def cf_cut(v, n=60):
+    """one condition value as plain text, at most n characters"""
+    s = re.sub(r"[\x00-\x1f\x7f]", " ", str(v)).strip()
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def cf_rx_words(v):
+    """a title or group regex, a little easier to read: \\b, (?i), ^ and $ and one pair of outer brackets dropped"""
+    s = re.sub(r"\\b|\(\?i\)", "", str(v)).strip()
+    s = re.sub(r"^\^|\$$", "", s)
+    if s.startswith("(") and s.endswith(")") and s.count("(") == 1:
+        s = s[1:-1]
+    return cf_cut(s or v)
+
+
+def cf_rx_plain(v):
+    """a title regex with its letter escapes (\\b, \\s, \\d …) turned into spaces, for the word patterns above"""
+    return re.sub(r"\\[a-zA-Z]", " ", str(v))
+
+
+def cf_title_kind(v):
+    """a ReleaseTitleSpecification's value -> "codec" | "container" | "tech" | "title" (some show or movie names)"""
+    s = str(v)
+    plain = cf_rx_plain(s)   # the patterns run on the value without its escapes: "\\bAVC\\b" keeps no stray "b"
+    if CF_CODEC_RX.search(plain) and not re.sub(r"x26[45]|h26[45]|xh|hevc|avc|av1|xvid|divx|vc1|mpeg2|mpeg|265|264", "",
+                                                re.sub(r"\\b|[\W_]", "", s), flags=re.I).strip():
+        return "codec"
+    if CF_CONTAINER_RX.search(plain) and len(re.sub(r"\\[a-z]|[\W_]", "", s)) <= 12:
+        return "container"
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+]+", plain) if len(w) > 1]
+    if words and not CF_CODEC_RX.search(plain) and not CF_TECH_RX.search(plain):
+        return "title"
+    return "tech"
+
+
+def cf_codec_word(v):
+    s = str(v).lower()
+    return ("x265" if re.search(r"265|hevc", s) else "x264" if re.search(r"264|avc", s) else "AV1" if "av1" in s
+            else "XviD" if "xvid" in s or "divx" in s else cf_rx_words(v))
+
+
+def cf_cond_words(sp, app=None):
+    """one condition -> a short line: "release group PMTP", "title matches Islanders (required)", "codec x265" """
+    impl = str(sp.get("implementation") or "")
+    v = sval(sp)
+    if impl == "ReleaseGroupSpecification":
+        w = f"release group {cf_rx_words(v)}"
+    elif impl == "ReleaseTitleSpecification":
+        k = cf_title_kind(v)
+        w = (f"codec {cf_codec_word(v)}" if k == "codec" else
+             f"container {(CF_CONTAINER_RX.search(cf_rx_plain(v)).group(1)).lower()}" if k == "container" else
+             f"title matches {cf_rx_words(v)}")
+    elif impl == "EditionSpecification":
+        w = f"edition matches {cf_rx_words(v)}"
+    elif impl == "ResolutionSpecification":
+        w = f"resolution {v}p" if isinstance(v, int) and not isinstance(v, bool) else f"resolution {cf_cut(v)}"
+    elif impl == "SourceSpecification":
+        w = f"source {CF_SOURCES.get(app, CF_SOURCES['radarr']).get(v, cf_cut(v)) if app else cf_cut(v)}"
+    elif impl == "QualityModifierSpecification":
+        w = f"quality modifier {CF_MODIFIERS.get(v, cf_cut(v))}"
+    elif impl == "ReleaseTypeSpecification":
+        w = f"release type {CF_RELEASE_TYPES.get(v, cf_cut(v))}"
+    elif impl == "LanguageSpecification":
+        w = f"language {({-2: 'Original', -1: 'Any', 0: 'Unknown', 1: 'English'}).get(v, cf_cut(v))}"
+    elif impl in ("SizeSpecification", "YearSpecification"):
+        lo, hi = fval(sp, "min"), fval(sp, "max")
+        w = f"{'size' if impl == 'SizeSpecification' else 'year'} {cf_cut(lo, 12)} to {cf_cut(hi, 12)}" + \
+            (" GB" if impl == "SizeSpecification" else "")
+    elif impl == "IndexerFlagSpecification":
+        w = f"indexer flag {cf_cut(v)}"
+    else:
+        w = f"{cf_cut(impl.replace('Specification', '') or 'condition', 40)} {cf_cut(v)}"
+    return ("not " if sp.get("negate") else "") + w + (" (required)" if sp.get("required") else "")
+
+
+def cf_conditions(cf, app=None):
+    """a live custom format -> (kind, conds, more): kind is "scoped" (a required title regex naming some titles, not
+    a group, codec or other release word), "groups" (a release group it matches), "codec" (only codec title
+    regexes), else "other"; conds the first 4 conditions in short words; more how many were left out"""
+    specs = [s for s in (cf or {}).get("specifications") or [] if isinstance(s, dict)]
+    pos = [s for s in specs if not s.get("negate")]
+    title = lambda s: s.get("implementation") == "ReleaseTitleSpecification"  # noqa: E731
+    if any(title(s) and s.get("required") and cf_title_kind(sval(s)) == "title" for s in pos):
+        kind = "scoped"
+    elif any(s.get("implementation") == "ReleaseGroupSpecification" for s in pos):
+        kind = "groups"
+    elif pos and all(title(s) and cf_title_kind(sval(s)) == "codec" for s in pos):
+        kind = "codec"
+    else:
+        kind = "other"
+    # the conditions that say most first: the titles it is tied to, then what it matches, then what it rules out
+    order = sorted(range(len(specs)), key=lambda i: (bool(specs[i].get("negate")),
+                                                    not (title(specs[i]) and cf_title_kind(sval(specs[i])) == "title"
+                                                         and specs[i].get("required")), i))
+    words = [cf_cond_words(specs[i], app) for i in order]
+    return kind, words[:4], max(0, len(words) - 4)
+
+
+def cf_spec_diff(mine, ladder, app=None):
+    """your format's conditions against the ladder's -> ("same" | "differs", up to 3 short lines of what differs)"""
+    a = collections.Counter(norm_spec(s) for s in mine if isinstance(s, dict))
+    b = collections.Counter(norm_spec(s) for s in ladder if isinstance(s, dict))
+    if a == b:
+        return "same", []
+    only_a = a - b
+    only_b = b - a
+    out, seen = [], set()
+    for who, specs, only in (("yours", mine, only_a), ("the ladder's", ladder, only_b)):
+        for s in specs:
+            k = norm_spec(s) if isinstance(s, dict) else None
+            if k in only and (who, k) not in seen:
+                seen.add((who, k))
+                out.append(f"only {who}: {cf_cond_words(s, app)}")
+    return "differs", out[:3]
+
+
+# ================================================================= the file marker and its two-round rollout (1.0.9)
+# One 0-point format, "File on disk", tells a file on disk from a release: its Release Title condition matches a
+# media extension, which a stored file's name carries and a release title never does (the arr strips it). The
+# formats that rely on it are laid on in a second plan/apply round, only after plan has read, read-only, that the
+# live arr behaves: stored files list the marker, a test release does not. (FILE_MARKER_CF itself is set above.)
+FILE_MARKER_KEPT_CF = "x264 kept (listed group)"
+FILE_MARKER_LARGE_CF = "Large x264 (other group)"
+# the formats a release must never list (verify X9 d)
+FILE_MARKER_FILE_ONLY = (FILE_MARKER_CF, FILE_MARKER_LARGE_CF, "Large x264 Bluray source", FILE_MARKER_KEPT_CF)
+FILE_MARKER_TEST = {"radarr": "Optimizearr.Marker.Check.2020.1080p.BluRay.x264-NOGRP",
+                    "sonarr": "Optimizearr.Marker.Check.S01E01.1080p.BluRay.x264-NOGRP"}
+FILE_MARKER_OFF_WORDS = ("set instances.{name}.features.file_marker: false to keep 1.0.9 without the size rules; "
+                         "nothing has changed")
+FILE_MARKER_SERIES_CAP = 80        # series whose file lists the check reads at most (as the size guard's check)
+
+
+def file_marker_enabled(model, name):
+    """features.file_marker: on unless set to false"""
+    f = (model.inst(name) or {}).get("features") or {}
+    return not (isinstance(f, dict) and f.get("file_marker") is False)
+
+
+def file_marker_rx(R):
+    """the media-extension regex of the desired 'File on disk' format, or None when the build has none"""
+    c = (R.get("cfs") or {}).get(FILE_MARKER_CF)
+    for s in (c or {}).get("specifications") or []:
+        if s.get("implementation") == "ReleaseTitleSpecification" and not s.get("negate"):
+            v = sval(s)
+            return v if isinstance(v, str) and v else None
+    return None
+
+
+def _has_marker_spec(cf, rx):
+    return any(isinstance(sval(s), str) and rx in sval(s) for s in (cf or {}).get("specifications") or [])
+
+
+def marker_formats(R):
+    """the desired formats (the marker itself left out) with a condition built on the marker's regex: the ones that
+    wait for round 2"""
+    rx = file_marker_rx(R)
+    if not rx:
+        return []
+    return sorted(n for n, c in (R.get("cfs") or {}).items() if n != FILE_MARKER_CF and _has_marker_spec(c, rx))
+
+
+def rollout_stage(model, name, R, live_cfs):
+    """None (no marker in this build: not Managed, or features.file_marker false), "P0" (the marker is missing or
+    differs), "P1" (the marker is in place, a format that relies on it is not), "P2" (everything is in place)"""
+    if R.get("mode") != "tiered" or not file_marker_enabled(model, name):
+        return None
+    probe, rx = (R.get("cfs") or {}).get(FILE_MARKER_CF), file_marker_rx(R)
+    if not probe or not rx:
+        return None
+    by = {c.get("name"): c for c in live_cfs or [] if isinstance(c, dict)}
+    have = by.get(FILE_MARKER_CF)
+    if have is None or norm(dict(have, **probe)) != norm(have):
+        return "P0"
+    for n in marker_formats(R):
+        if n not in by or not _has_marker_spec(by[n], rx):
+            return "P1"
+    return "P2"
+
+
+def marker_update_pending(R, live_cfs):
+    """True when a library already past the 1.0.9 rollout (some format that relies on the file marker is live) lacks
+    another one: an update added formats that rely on it (1.1.0's x264 size rules). The plan then holds them like round
+    2, and the words say why (not "the rollout is half done")"""
+    rx = file_marker_rx(R)
+    if not rx:
+        return False
+    by = {c.get("name"): c for c in live_cfs or [] if isinstance(c, dict)}
+    want = marker_formats(R)
+    live = [n for n in want if n in by and _has_marker_spec(by[n], rx)]
+    return bool(live) and len(live) < len(want)
+
+
+UPDATE_WORDS = "new formats in this update rely on the file marker"
+
+
+def hold_for_rollout(ops, stage, checked=False, update=False):
+    """round 1 of 2 (or the round-1 view of a library between rounds): only the ops that create or fix 'File on
+    disk' stay; every other change is held, counted in one note. ops["rollout"]["held"] makes execute() leave every
+    profile as it is too (it re-derives profiles from the desired state)."""
+    keep_c = [b for b in ops["cf_create"] if b.get("name") == FILE_MARKER_CF]
+    keep_u = [u for u in ops["cf_update"] if (u.get("body") or {}).get("name") == FILE_MARKER_CF
+              and u.get("old_name") == FILE_MARKER_CF]
+    held_f = len(ops["cf_create"]) + len(ops["cf_update"]) + len(ops["cf_delete"]) - len(keep_c) - len(keep_u)
+    held_p = len(ops["profile_create"]) + len(ops["profile_update"]) + len(ops["profile_delete"])
+    held_o = (1 if ops["qdef_update"] else 0) + (1 if ops["mm_update"] else 0) + len(ops["moves"]) + sum(
+        len(ops.get(k) or []) for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update",
+                                        "qsize_profile_update"))
+    ops["cf_create"], ops["cf_update"], ops["cf_delete"] = keep_c, keep_u, []
+    ops["profile_create"], ops["profile_update"], ops["profile_delete"] = [], [], []
+    ops["qdef_update"], ops["mm_update"], ops["moves"] = None, None, []
+    for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
+        if k in ops:
+            ops[k] = []
+    ops["own_replaced"] = [r for r in ops.get("own_replaced") or [] if FILE_MARKER_CF in (r.get("name"), r.get("to"))]
+    ops["rollout"] = {"stage": stage, "held": True, "held_formats": held_f, "held_profiles": held_p,
+                      "held_other": held_o}
+    if update:
+        ops["rollout"]["update"] = True
+    what = f"{held_f} format, {held_p} profile changes" + (f", {held_o} other change(s)" if held_o else "")
+    if update:
+        ops["notes"].append(f"{UPDATE_WORDS}: held until plan checks the marker: {what}. Plan, then Apply")
+    elif stage == "P0":
+        ops["notes"].append(f"rollout round 1 of 2: only '{FILE_MARKER_CF}' (0 points) is planned; held until round "
+                            f"2: {what} (the file marker must be proven first). Apply, then plan again")
+    else:
+        ops["notes"].append(f"rollout round 2 of 2 pending: held until round 2: {what} (the file marker must be "
+                            "proven first: plan checks it, then Apply)")
+    return ops
+
+
+def rollout_held_changes(model, name, live, R=None):
+    """between the file marker's rounds the plan holds every change, so verify's 'live differs from desired' can't
+    see a hand edit. None when live is what the last apply left (applied.json rollout_held), else why not, in words
+    (fail closed: no record counts as a change). With no record and a library already past the rollout, the reason
+    is an update's new formats (marker_update_pending): the words say that"""
+    prev = read_json_quiet(state_path(model, "applied.json"))
+    held = prev.get("rollout_held") if isinstance(prev, dict) else None
+    rec = held.get(name) if isinstance(held, dict) else None
+    if rec and rec == fingerprint(live):
+        return None
+    if not rec and R is not None and marker_update_pending(R, live.get("cfs")):
+        return (f"{name}: {UPDATE_WORDS} ('{FILE_MARKER_CF}'), and Radarr/Sonarr doesn't have them yet: plan and Apply them "
+                "(plan checks the marker first), then verify again")
+    return (f"{name}: between the rollout's rounds verify sees only round 1, and Radarr/Sonarr's formats, profiles or "
+            "settings are not what the last Apply left" + ("" if rec else " (no record of round 1's Apply)")
+            + ": plan and Apply round 2 (its plan shows every change), then verify again")
+
+
+def rollout_words(ops):
+    """'' or the rollout state in a few words, for doctor and audit"""
+    ro = ops.get("rollout") or {}
+    if not ro.get("held"):
+        return ""
+    if ro.get("update"):
+        return f" ({UPDATE_WORDS}: plan and Apply)"
+    return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
+
+
+def held_invariant_filter(model, name, R, live, ops, fails):
+    """a held round is not the desired state by design (its scores are the old ones, a new library has none yet):
+    on it only the failures that the live state does not already have count, plus every failure of the desired
+    scores themselves (tiered_score_invariants), so a held round can't hide a broken score override"""
+    if not (ops.get("rollout") or {}).get("held"):
+        return fails
+    base = set(invariants(model, name, R, live["cfs"], live["profiles"]) + resource_invariants(name, R, live))
+    own = set(tiered_score_invariants(model, name, R)) if R.get("mode") == "tiered" else set()
+    return [f for f in fails if f not in base or f in own]
+
+
+def _library_files(cli, app, live):
+    """the library's file records (not scored): Radarr's from the movie list, Sonarr's per series (at most
+    FILE_MARKER_SERIES_CAP series with files). A generator: the gate stops once it has what it needs."""
+    if app == "radarr":
+        for m in live.get("items") or []:
+            if isinstance(m, dict) and isinstance(m.get("movieFile"), dict):
+                yield m["movieFile"]
+        return
+    n = 0
+    for sr in live.get("items") or []:
+        if not isinstance(sr, dict) or not sr.get("id"):
+            continue
+        st = sr.get("statistics") if isinstance(sr.get("statistics"), dict) else {}
+        if st.get("episodeFileCount") == 0:
+            continue
+        n += 1
+        if n > FILE_MARKER_SERIES_CAP:
+            return
+        for f in cli.get(f"/episodefile?seriesId={sr['id']}") or []:
+            if isinstance(f, dict):
+                yield f
+
+
+_QUALITY_SOURCE = {"bluray": "bluray", "blurayraw": "bluray", "webdl": "webdl", "web": "webdl", "webrip": "webrip",
+                   "tv": "hdtv", "television": "hdtv"}
+
+
+def _predicted_file_formats(cfs, f, app):
+    """what `cfs` should list on stored file `f` (an arr file record), scored offline as the arr scores a file"""
+    q = (f.get("quality") or {}).get("quality") or {}
+    kw = {"group": f.get("releaseGroup") or "", "size_gib": (f.get("size") or 0) / 1024 ** 3, "release_type": 1,
+          "resolution": q.get("resolution") or 1080}
+    src = _QUALITY_SOURCE.get(str(q.get("source") or "").lower())
+    if src:
+        kw["source"] = src
+        if str(q.get("source") or "").lower() == "blurayraw" or str(q.get("modifier") or "").lower() == "remux":
+            kw["modifier"] = 5
+    name = f.get("sceneName") or f.get("relativePath") or f.get("path") or ""
+    return evaluate(cfs, name, app, filename=_base_name(f.get("relativePath") or f.get("path") or ""), **kw)
+
+
+def file_marker_checks(model, name, cli, app, live, R, parts="abcdef"):
+    """verify X9 (parts a-f) and plan's round-2 gate (parts "bd"), read-only: GET /moviefile/{id},
+    /episodefile?seriesId= and /episodefile/{id}, /parse. -> {"checks": [(label, ok)], "notes": [...]}"""
+    rx = file_marker_rx(R)
+    out = {"checks": [], "notes": []}
+    if not rx:
+        return out
+    by = {c.get("name"): c for c in live.get("cfs") or [] if isinstance(c, dict)}
+
+    def scored(f):
+        return {cf.get("name") for cf in ((cli.get(f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{f['id']}")
+                                           or {}).get("customFormats") or []) if isinstance(cf, dict)}
+    if "a" in parts:
+        have, probe = by.get(FILE_MARKER_CF), R["cfs"][FILE_MARKER_CF]
+        out["checks"].append((f"'{FILE_MARKER_CF}' exists with its exact condition",
+                              have is not None and norm(dict(have, **probe)) == norm(have)))
+        bad = [p.get("name") for p in live.get("profiles") or []
+               if any(fi.get("score") for fi in p.get("formatItems") or [])
+               and next((fi.get("score") for fi in p.get("formatItems") or [] if fi.get("name") == FILE_MARKER_CF),
+                        None) != 0]
+        out["checks"].append((f"'{FILE_MARKER_CF}' scores 0 in every scored profile" +
+                              (f" (not in {', '.join(repr(x) for x in bad[:3])})" if bad else ""), not bad))
+    full = any(p in parts for p in "cef")
+    marked, outside, kept, big = [], 0, None, None
+    want = [c for c in (FILE_MARKER_KEPT_CF, FILE_MARKER_LARGE_CF) if c in R["cfs"]]
+    if "e" in parts and not (model.inst(name) or {}).get("large264", True):
+        want = [c for c in want if c != FILE_MARKER_LARGE_CF]
+    cfs = [R["cfs"][c] for c in want]
+    lim = (model.d.get("large264") or {}).get(app) or {}
+    if "b" in parts or full:
+        for f in _library_files(cli, app, live):
+            fn = _base_name(f.get("relativePath") or f.get("path") or "")
+            if not fn or f.get("id") is None:
+                continue
+            if _rx(rx).search(fn):
+                if len(marked) < 3:
+                    marked.append(f)
+            else:
+                outside += 1
+            if full and cfs and (kept is None or big is None) and file_codec(f) in ("x264", "?"):
+                got = _predicted_file_formats(cfs, f, app)
+                if kept is None and FILE_MARKER_KEPT_CF in got:
+                    kept = f
+                sz = (f.get("size") or 0) / 1024 ** 3
+                if big is None and FILE_MARKER_LARGE_CF in got and f.get("releaseGroup") and \
+                        (lim.get("min") is None or sz > lim["min"]) and (lim.get("max") is None or sz <= lim["max"]):
+                    big = f
+            if not full and len(marked) >= 3:
+                break
+    if "b" in parts:
+        for f in marked:
+            fn = _base_name(f.get("relativePath") or f.get("path") or "")
+            out["checks"].append((f"file '{fn[-60:]}' lists '{FILE_MARKER_CF}'", FILE_MARKER_CF in scored(f)))
+        if not marked:
+            out["notes"].append("no file to check yet; verify re-checks the marker once one exists")
+    if "d" in parts:
+        for t in (FILE_MARKER_TEST[app], FILE_MARKER_TEST[app] + ".mkv"):
+            res = cli.get("/parse?title=" + urllib.parse.quote(t)) or {}
+            info = res.get("parsedMovieInfo") or res.get("parsedEpisodeInfo")
+            hit = sorted({cf.get("name") for cf in res.get("customFormats") or [] if isinstance(cf, dict)}
+                         & set(FILE_MARKER_FILE_ONLY))
+            if not info:
+                out["checks"].append((f"test release '{t}': Radarr/Sonarr's parser did not read it, so the marker "
+                                      "can't be proven", False))
+            else:
+                out["checks"].append((f"test release '{t}' lists " + (", ".join(repr(x) for x in hit) if hit else
+                                                                      "no file-only format"), not hit))
+    if "c" in parts and FILE_MARKER_KEPT_CF in R["cfs"]:
+        if kept is not None:
+            fn = _base_name(kept.get("relativePath") or kept.get("path") or "")
+            out["checks"].append((f"listed-group x264 file '{fn[-60:]}' lists '{FILE_MARKER_KEPT_CF}'",
+                                  FILE_MARKER_KEPT_CF in scored(kept)))
+        else:
+            out["notes"].append(f"no listed-group x264 1080p file to test '{FILE_MARKER_KEPT_CF}' on")
+    if "e" in parts and FILE_MARKER_LARGE_CF in [c for c in want]:
+        if big is not None:
+            fn = _base_name(big.get("relativePath") or big.get("path") or "")
+            out["checks"].append((f"big unknown-group x264 file {(big.get('size') or 0) / 1024 ** 3:.1f} GiB "
+                                  f"'{fn[-60:]}' lists '{FILE_MARKER_LARGE_CF}'", FILE_MARKER_LARGE_CF in scored(big)))
+        else:
+            out["notes"].append("no big unknown x264 file to test")
+    if "f" in parts and outside:
+        out["notes"].append(f"{outside} file(s) have an extension outside the media list: they score as releases")
+    return out
+
+
+def rollout_gate(model, name, cli, app, live, say=print):
+    """plan's (and apply's) round-2 check as plan_instance calls it: -> (ok, first failure). Prints what it read."""
+    def check(R):
+        x = file_marker_checks(model, name, cli, app, live, R, parts="bd")
+        for label, ok in x["checks"]:
+            say(f"  [{'ok' if ok else 'FAIL':4}] {name}: file marker: {label}")
+        for nt in x["notes"]:
+            say(f"  note: {name}: {nt}")
+        bad = [label for label, ok in x["checks"] if not ok]
+        return (not bad), (bad[0] if bad else "")
+    return check
+
+
+LADDER_MAP_MAX = 300      # formats a library's ladder map lists at most (the rest are counted)
+
+
+def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed, zero):
+    """what the plan does with each format the library already has, read-only (the setup wizard's map step): for
+    each live format its scores now and after, in the profiles the plan scores, and its fate: "renamed" (into the
+    ladder's format "to"), "replaced" (the ladder's format of that name, rewritten), "ladder" (already the ladder's,
+    unchanged), "fixed" (yours, a condition fixed: "why"), "deleted" ("why"), "held_delete" (would be deleted, but
+    decisions.delete_unmanaged_formats is off), "held_shape" (a cleanup name whose conditions look like yours),
+    "kept_choice" (keep_formats), "zeroed" (zero_formats: stays, scores 0), "kept_scored" (stays and still scores,
+    so its points add to the ladder's) or "kept" (stays, scores nothing). Plus the formats the plan adds, the
+    file-only ones among them (the 1.0.9 rollout's round 2, after 'File on disk') and the profiles whose Upgrades
+    Allowed it turns on. Made before hold_for_rollout, so a round-1 plan still shows round 2's map."""
+    dels = {c.get("id"): c for c in ops["cf_delete"]}
+    upd = {u.get("id"): u for u in ops["cf_update"]}
+    rows = []
+    for c in sorted((c for c in cfs if isinstance(c, dict) and c.get("name")), key=lambda c: str(c["name"]).lower()):
+        n = c["name"]
+        target = renames.get(n, n)
+        scores = []
+        for p in scored_profiles:
+            now = next((fi["score"] for fi in p["formatItems"] if fi["name"] == n), 0)
+            sc = after_sc.get(p["name"]) or {}
+            after = None if c.get("id") in dels else sc.get(target, now)
+            if now or after:
+                scores.append([p["name"], now, after])
+        row = {"name": n, "scores": scores}
+        u = upd.get(c.get("id"))
+        if c.get("id") in dels:
+            row.update(fate="deleted", why=str(dels[c["id"]].get("why") or ""))
+        elif u and (u.get("body") or {}).get("name") != n:
+            row.update(fate="renamed", to=str((u.get("body") or {}).get("name")))
+        elif n in held.get("off", ()):
+            row["fate"] = "held_delete"
+        elif n in held.get("shape", ()):
+            row["fate"] = "held_shape"
+        elif n in keep or n in held.get("keep", ()):
+            row["fate"] = "kept_choice"
+        elif n in managed:
+            row.update(fate="replaced" if u else "ladder", **({"why": str(u["why"])} if u and u.get("why") else {}))
+        elif u:
+            row.update(fate="fixed", why=str(u.get("why") or ""))
+        elif n in zero and R.get("mode") == "tiered":
+            row["fate"] = "zeroed"
+        elif any(s[1] for s in scores):
+            row["fate"] = "kept_scored"
+        else:
+            row["fate"] = "kept"
+        rows.append(row)
+    added = [str(b.get("name")) for b in ops["cf_create"] if isinstance(b, dict) and b.get("name")]
+    file_only = set(FILE_MARKER_FILE_ONLY) | set(marker_formats(R))
+    return {"formats": rows[:LADDER_MAP_MAX], "more": max(0, len(rows) - LADDER_MAP_MAX), "added": added,
+            "file_only": [n for n in added if n in file_only],
+            # the profiles the scores are read from, so a page can say "in 2 of 4 profiles" (review 7, 5)
+            "profiles": [str(p.get("name")) for p in scored_profiles if isinstance(p, dict)],
+            "upgrades_on": [str(q.get("name")) for q in ops["profile_update"] if isinstance(q, dict) and any(
+                str(x).startswith("Upgrades Allowed:") and "-> on" in str(x) for x in q.get("changes") or [])]}
+
+
+def plan_instance(model, name, app, live, rollout_check=None):
+    """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure, but for rollout_check: a read-only callable(R) ->
+    (ok, why) that proves the file marker before round 2. Without one, a library between rounds gets its round-1
+    view: verify, drift and the post-apply re-plan see it as done until round 2 is planned)."""
+    if (model.inst(name) or {}).get("mode") == "tiered" and is_4k(name, model):
+        die(TIERED_4K_MSG.format(inst=name))      # never build the 1080p HDR block into a 4K library
+    b = Builder(model, name)
+    R = b.build()
+    ops = {"instance": name, "app": app, "mode": R["mode"], "cf_create": [], "cf_update": [], "cf_delete": [],
+           "profile_create": [], "profile_update": [], "profile_delete": [], "qdef_update": None, "mm_update": None,
+           "moves": [], "notes": []}
+    if R.get("pack"):
+        ops["pack"] = R["pack"]
+    if R["mode"] == "protect":
+        ops["notes"].append("Read only: no changes planned")
+        return ops, R
+    cfs, profiles = live["cfs"], live["profiles"]
+    by_name = {c["name"]: c for c in cfs}
+    managed, touched = set(), set()
+    renames = {}
+    # the owner's keep_formats: never adopted (renamed into the ladder) nor deleted as superseded; kept as it is
+    keep = set(b.cfg.get("keep_formats") or [])
+    for target, body in R["cfs"].items():
+        existing = by_name.get(target)
+        cands = [by_name[a] for a in R["adopt"].get(target, []) if a in by_name and by_name[a]["id"] not in touched
+                 and a not in keep]
+        if existing is None and cands:
+            existing = cands.pop(0)
+        for extra in cands:
+            if extra["name"] != target and extra["id"] not in touched:
+                ops["cf_delete"].append({"id": extra["id"], "name": extra["name"], "why": f"superseded by '{target}'"})
+                touched.add(extra["id"])
+        managed.add(target)
+        if existing is None:
+            ops["cf_create"].append(body)
+        else:
+            touched.add(existing["id"])
+            nb = dict(existing, **body)
+            if norm(nb) != norm(existing):
+                ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb})
+            if existing["name"] != target:
+                renames[existing["name"]] = target
+    managed |= R["managed_extra"]
+    scored = {fi["name"] for p in profiles for fi in p["formatItems"] if fi["score"] != 0}
+    # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
+    # keep_formats; a common name ('1080p', 'IMAX', 'NF') only when its conditions look like the format it replaces
+    unmanaged_ok = bool(model.decision("delete_unmanaged_formats"))
+    held = {"keep": [], "off": [], "shape": []}
+    addon = R["mode"] == "addon"        # add-on libraries: never delete or rewrite a format the tool didn't build
+    for n in R["delete_cfs"]:           # the owner's own list: first, so a cleanup name held below can't hide it
+        c = by_name.get(n)
+        if c and c["id"] not in touched and n not in managed:
+            ops["cf_delete"].append({"id": c["id"], "name": n, "why": "retired format"}); touched.add(c["id"])
+    if R["mode"] == "tiered":
+        for n in model.d["cleanup_delete"]:
+            c = by_name.get(n)
+            if c and c["id"] not in touched and n not in managed:
+                touched.add(c["id"])
+                if n in keep:
+                    held["keep"].append(n)
+                elif not unmanaged_ok:
+                    held["off"].append(n)
+                elif not cleanup_shape_ok(n, c):
+                    held["shape"].append(n)
+                else:
+                    ops["cf_delete"].append({"id": c["id"], "name": n, "why": "cleanup (superseded format)"})
+    for cfname, drop in R["drop_specs"].items():
+        c = by_name.get(cfname)
+        if c:
+            managed.add(cfname)
+            if c["id"] not in touched and any(sp["name"] in drop for sp in c["specifications"]):
+                nc = copy.deepcopy(c)
+                nc["specifications"] = [sp for sp in nc["specifications"] if sp["name"] not in drop]
+                ops["cf_update"].append({"id": c["id"], "old_name": cfname, "body": nc,
+                                         "why": f"removed condition(s) {sorted(drop)}"})
+                touched.add(c["id"])
+    for cfname in R["drop_release_type_specs"]:
+        c = by_name.get(cfname)
+        if not c:
+            ops["notes"].append(f"'{cfname}' not found (nothing to fix)")
+            continue
+        managed.add(cfname)
+        if c["id"] not in touched and any(sp["implementation"] == "ReleaseTypeSpecification" for sp in c["specifications"]):
+            nc = copy.deepcopy(c)
+            gone = [sp["name"] for sp in nc["specifications"] if sp["implementation"] == "ReleaseTypeSpecification"]
+            nc["specifications"] = [sp for sp in nc["specifications"] if sp["implementation"] != "ReleaseTypeSpecification"]
+            if nc["specifications"]:
+                ops["cf_update"].append({"id": c["id"], "old_name": cfname, "body": nc,
+                                         "why": f"release-type condition(s) {gone} removed so season packs qualify"})
+                touched.add(c["id"])
+    for cfname, vals in R.get("set_spec_values", {}).items():
+        c = by_name.get(cfname)
+        if not c:
+            ops["notes"].append(f"'{cfname}' not found (no condition value to set)")
+            continue
+        managed.add(cfname)
+        pend = next((u for u in ops["cf_update"] if u["id"] == c["id"]), None)
+        nc = copy.deepcopy(pend["body"] if pend else c)
+        names = {sp.get("name") for sp in nc["specifications"]}
+        missing = sorted(set(vals) - names)
+        if missing:
+            ops["notes"].append(f"'{cfname}': no condition named {missing} (nothing set for it)")
+        changed = []
+        for sp in nc["specifications"]:
+            if sp.get("name") in vals and sval(sp) != vals[sp["name"]]:
+                changed.append(f"{sp['name']}: {sval(sp)} -> {vals[sp['name']]}")
+                set_sval(sp, vals[sp["name"]])
+        if changed:
+            why = "condition value(s) " + "; ".join(changed)
+            if pend:
+                pend["body"], pend["why"] = nc, "; ".join(x for x in (pend.get("why"), why) if x)
+            else:
+                ops["cf_update"].append({"id": c["id"], "old_name": cfname, "body": nc, "why": why})
+                touched.add(c["id"])
+    for c in cfs:                     # mechanical regex fixes on formats the tool doesn't own
+        if addon or c["id"] in touched or c["name"] in managed:
+            continue
+        nc, why = regex_bugfix(c)
+        if why:
+            ops["cf_update"].append({"id": c["id"], "old_name": c["name"], "body": nc, "why": "; ".join(why)})
+            touched.add(c["id"])
+    for c in cfs:
+        if addon:
+            break
+        if c["id"] not in touched and c["name"] not in managed and c["name"] not in scored and \
+                (c["name"] not in R["scores"] or c["name"] in R.get("retired", ())):
+            touched.add(c["id"])
+            if c["name"] in keep:
+                held["keep"].append(c["name"])
+            elif not unmanaged_ok:
+                held["off"].append(c["name"])
+            else:
+                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": "unused (score 0 in every profile)"})
+    if held["off"]:
+        ops["notes"].append(f"not deleted (decisions.delete_unmanaged_formats is off): {len(held['off'])} format(s) the "
+                            "tool doesn't use: " + ", ".join(repr(n) for n in sorted(held["off"])))
+    if held["shape"]:
+        ops["notes"].append("not deleted (its conditions aren't the old format of that name; yours?): "
+                            + ", ".join(repr(n) for n in sorted(held["shape"])))
+    if held["keep"]:
+        ops["notes"].append("kept (keep_formats): " + ", ".join(repr(n) for n in sorted(held["keep"])))
+    # ---- profiles
+    live_names = {p["name"]: p for p in profiles}
+    want_scored = set(b.cfg.get("score_profiles") or [])
+    missing_sp = sorted(want_scored - set(live_names))
+    if missing_sp:
+        die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
+            + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
+    # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
+    # named one (1.1.0: scored with its base even before it has a score of its own)
+    scored_profiles = [p for p in profiles if (any(fi["score"] for fi in p["formatItems"])
+                                               or scored_by_name(p["name"], want_scored))
+                       and p["name"] not in R["delete_profiles"]]
+    if not scored_profiles:
+        ops["notes"].append("NO PROFILE CARRIES FORMAT SCORES: the formats would be created but nothing would use "
+                            "them. " + score_profiles_hint(name, profiles))
+    if R.get("pack") == "uhd" and scored_profiles and all(_profile_top_res(p) < 2160 for p in scored_profiles):
+        ops["notes"].append("!! the 4K pack is on, but none of the scored profiles (" + ", ".join(
+            repr(p["name"]) for p in scored_profiles[:6]) + ") allows a 2160p quality: this looks like a 1080p "
+            "library. Its SDR, HDR and DV scores are for 4K releases; for a 1080p library use Managed instead")
+    if R.get("pack") == "anime" and app == "sonarr":
+        ops["notes"].append("anime pack: set each anime series' type to Anime in Sonarr (Series → Edit) or "
+                            "absolute-numbered releases don't import (the hygiene-audit job lists series that look "
+                            "like anime but aren't set to it, on the page's To fix). Merge the qualities as TRaSH's anime guide says: the pack doesn't touch them")
+    settings = R.get("profile_settings") or {}
+    missing_qp = sorted(set(settings) - set(live_names))
+    if missing_qp:
+        die(f"{name}: quality_profiles names profile(s) that don't exist: {missing_qp}")
+    # a declared profile is managed whether or not it carries scores (its settings only, then)
+    scored_ids = {p["id"] for p in scored_profiles}
+    after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
+    for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
+                                and p["name"] not in R["delete_profiles"]]:
+        q = copy.deepcopy(p)
+        if p["id"] not in scored_ids:                 # declared but not scored: its settings, no scores
+            ch = profile_settings_apply(q, settings[base_of(p["name"])], variant_fields(model, R, q))
+            if ch:
+                ops["profile_update"].append({"id": p["id"], "name": p["name"], "changes": ch})
+            continue
+        for fi in q["formatItems"]:
+            fi["name"] = renames.get(fi["name"], fi["name"])
+        sc, th, fl = profile_target(R, q, b)
+        after_sc[p["name"]] = sc
+        ch = apply_profile(q, sc, th, fl, R)
+        if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
+            # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
+            ops["notes"].append(f"'{q.get('name')}' has Upgrades Allowed off: its new scores never upgrade a file "
+                                "(Radarr/Sonarr and the upgrade search skip it). The pack leaves it as it is: turn it on in "
+                                "Radarr/Sonarr, or set quality_profiles.<name>.upgrade_allowed: true")
+        have = {fi["name"] for fi in q["formatItems"]}
+        new_scores = {n: s for n, s in sc.items() if n not in have and s and n in R["cfs"]}
+        if ch or new_scores:
+            ops["profile_update"].append({"id": p["id"], "name": p["name"], "changes": ch +
+                                          [f"{n}: (new) -> {s}" for n, s in sorted(new_scores.items())]})
+    for pn in R["delete_profiles"]:
+        if pn in live_names:
+            ops["profile_delete"].append({"id": live_names[pn]["id"], "name": pn})
+    # formats this tool didn't build that still carry a score in a profile it scores: their points add to the
+    # tool's (a TRaSH or Recyclarr set left in place scores twice). Reported only; nothing is changed for them.
+    deleting = {c["name"] for c in ops["cf_delete"]}
+    foreign = collections.OrderedDict()
+    for p in scored_profiles:
+        for fi in p["formatItems"]:
+            nm = renames.get(fi["name"], fi["name"])
+            if fi["score"] and nm not in managed and nm not in R["cfs"] and nm not in R["scores"] \
+                    and nm not in deleting:
+                foreign.setdefault(nm, []).append([p["name"], fi["score"]])
+    zero = set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list) else set()
+    ops["foreign_scored"] = []
+    for n, v in sorted(foreign.items()):
+        row = {"name": n, "profiles": v, "kept": n in keep, "zeroed": n in zero}
+        if isinstance(by_name.get(n), dict):    # what it matches: the page's recommendation reads it, not the name
+            row["kind"], row["conds"], more = cf_conditions(by_name[n], app)
+            if more:
+                row["more"] = more
+        ops["foreign_scored"].append(row)
+    # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
+    if R["mode"] == "tiered":
+        ops["own_room"] = own_format_room(model, name, ops["foreign_scored"])
+    # the library's own formats this plan takes over (renamed into the ladder) or deletes: the page offers to keep each,
+    # and says how yours differs from the ladder's ("case": only the name's capital letters, "same", "differs")
+    ops["own_replaced"] = []
+    for u in ops["cf_update"]:
+        if u["old_name"] == u["body"]["name"]:
+            continue
+        row = {"name": u["old_name"], "to": u["body"]["name"], "how": "renamed"}
+        mine = by_name.get(u["old_name"])
+        if isinstance(mine, dict):
+            same, diff = cf_spec_diff(mine.get("specifications") or [], u["body"].get("specifications") or [], app)
+            row["same"] = ("case" if same == "same" and u["old_name"].lower() == u["body"]["name"].lower() else same)
+            row["diff"] = diff
+        ops["own_replaced"].append(row)
+    for c in ops["cf_delete"]:
+        row = {"name": c["name"], "to": None, "how": "deleted", "why": c.get("why")}
+        m = re.match(r"superseded by '(.+)'\Z", str(c.get("why") or ""))
+        if m:
+            row["by"] = m.group(1)
+        ops["own_replaced"].append(row)
+    # ---- quality definitions: raise to the floor, never lower. Sonarr 5 keeps sizes per profile: raised there, in
+    # every profile (as the global definition did), and /qualitydefinition is never written
+    if R["size_floor"] and live.get("sizes_in_profiles"):
+        su = []
+        for p in profiles:
+            if p["name"] in R["delete_profiles"]:
+                continue
+            rows, notes = profile_size_floor(model, R, copy.deepcopy(p))
+            ops["notes"] += notes
+            if rows:
+                su.append({"id": p["id"], "name": p["name"], "sizes": rows})
+        if su:
+            ops["size_update"] = su
+    elif R["size_floor"] and live.get("qdefs") is not None:
+        ch = []
+        for qd in live["qdefs"]:
+            cur = qd.get("minSize") or 0
+            exact = bool(model.decision("size_floor_exact"))
+            if qd["quality"]["name"] in R["size_floor"]["names"] and not _qs_declared_min(R, qd["quality"]["name"]) \
+                    and (cur < R["size_floor"]["min"] or (exact and cur != R["size_floor"]["min"])):
+                new = R["size_floor"]["min"]
+                # Radarr's and Sonarr 4's /qualitydefinition/update runs no validator: a min above the max (or the
+                # preferred) is saved as it is and then nothing of that quality is accepted. The same rule as
+                # profile_size_floor: a max under the floor skips that quality; a preferred under it is raised too.
+                if isinstance(qd.get("maxSize"), (int, float)) and qd["maxSize"] < new:
+                    ops["notes"].append(f"{qd['quality']['name']}: max size {qd['maxSize']} is under the floor {new}; "
+                                        "its floor is not raised (raise the max in Radarr/Sonarr first)")
+                    continue
+                row = {"id": qd["id"], "quality": qd["quality"]["name"], "old": qd.get("minSize"), "new": new}
+                if isinstance(qd.get("preferredSize"), (int, float)) and qd["preferredSize"] < new:
+                    row["preferred"] = [qd["preferredSize"], new]
+                ch.append(row)
+        if ch:
+            ops["qdef_update"] = ch
+    if R["mediamanagement"] and live.get("mm") is not None:
+        diff = {k: v for k, v in R["mediamanagement"].items() if live["mm"].get(k) != v}
+        if diff:
+            ops["mm_update"] = diff
+    # ---- delay and release profiles: only for a library whose config declares them (the keys stay out otherwise)
+    for key, fn in (("delay_profiles", plan_delay_profiles), ("release_profiles", plan_release_profiles)):
+        if R.get(key) is not None:
+            ops[key], notes = fn(name, R[key], live)
+            ops["notes"] += notes
+    # ---- quality sizes (quality_sizes): only for a library whose config declares them (the keys stay out otherwise)
+    if R.get("quality_sizes"):
+        qd, qp, notes = plan_quality_sizes(name, R["quality_sizes"], _after_size_floor(live, ops), R["delete_profiles"])
+        ops["qsize_update"], ops["qsize_profile_update"] = qd or [], qp or []
+        ops["notes"] += notes
+        fl = R.get("size_floor") or {}
+        low = sorted(q for q, sp in R["quality_sizes"].items() if q in (fl.get("names") or ())
+                     and _qs_num(sp.get("min")) and sp["min"] < fl.get("min", 0))
+        if low:
+            ops["notes"].append(f"quality_sizes sets a min under the size floor ({fl.get('min')} MB/min) for "
+                                f"{', '.join(low)}: your value wins there")
+        # a TRaSH-style 1080p minimum (Movie: 50.8 MB/min, about 3 GB an hour) refuses most compact x265 encodes
+        hi_mb = x265_size_limit(model.d)
+        high = sorted(q for q, sp in R["quality_sizes"].items() if _qs_num(sp.get("min"))
+                      and size_min_refuses_x265(model.d, q, sp["min"]))
+        if high and not is_4k(name, model):
+            ops["notes"].append(
+                f"quality_sizes sets a min above {hi_mb:.0f} MB/min ({model.d['lo_gbh']:g} GB an hour) for "
+                f"{', '.join(high)}: x265 encodes smaller than that are refused, which includes many of the x265 "
+                f"ladder's compact encodes (the tool's own floor is {fl.get('min') or model.d['size_floor']['min']} "
+                "MB/min)")
+    # ---- title moves between base and variant profiles
+    if R["variants"] and live.get("items") is not None:
+        ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
+    # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
+    # no empty "Any · Keep" / "SD · Lossless" clutter for every scored base profile
+    for to in dict.fromkeys(mv["to"] for mv in ops["moves"]):
+        v = variant_of(to)
+        if v and to not in live_names:
+            base = base_of(to)
+            if base not in live_names:
+                die(f"{name}: variant '{to}' needs base profile '{base}', which does not exist")
+            ops["profile_create"].append({"name": to, "base": base, "variant": v})
+    # ---- the ladder map (read-only, for the setup wizard's "your formats and the ladder"): made before the rollout
+    # holds round 2, so a first plan still says what happens to each of the library's own formats
+    ops["ladder_map"] = ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed,
+                                   set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list)
+                                   else set())
+    # ---- the file marker's two rounds: round 1 writes only 'File on disk'; round 2 only after it is proven live
+    stage = rollout_stage(model, name, R, cfs)
+    update = stage == "P1" and marker_update_pending(R, cfs)
+    if stage == "P0" or (stage == "P1" and rollout_check is None):
+        hold_for_rollout(ops, stage, update=update)
+    elif stage == "P1":
+        ok, why = rollout_check(R)
+        if not ok:
+            die(f"{name}: the file marker check failed ({why}): plan refuses "
+                + ("the new formats that rely on it" if update else "round 2 of the 1.0.9 rollout") + ". "
+                + FILE_MARKER_OFF_WORDS.format(name=name))
+        ops["rollout"] = {"stage": stage, "held": False}
+        if update:
+            # the update's new formats, not round 2: the wizard's map and the notes say so
+            ops["rollout"]["update"] = True
+            ops["notes"].append(f"{UPDATE_WORDS}: the file marker was checked on the live library ('{FILE_MARKER_CF}' "
+                                "on stored files, not on a test release); the new formats are planned now")
+        else:
+            ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library "
+                                f"('{FILE_MARKER_CF}' on stored files, not on a test release); every held change is "
+                                "planned now")
+    elif stage == "P2":
+        ops["rollout"] = {"stage": stage, "held": False}
+    return ops, R
+
+
+def resolve_overlay(model, name, series):
+    """-> {seriesId: variant} for Keep/Efficient lists; fail closed on unresolved titles."""
+    ov = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
+    by_tvdb = {s.get("tvdbId"): s for s in series if s.get("tvdbId")}
+    by_ty = collections.defaultdict(list)
+    by_t = collections.defaultdict(list)
+    for s in series:
+        by_ty[(s["title"].lower(), s.get("year"))].append(s)
+        by_t[s["title"].lower()].append(s)
+    out, unresolved = {}, []
+    for v, lst in ov.items():
+        for e in lst:
+            s = by_tvdb.get(e.get("tvdbId")) if e.get("tvdbId") else None
+            if s is None:
+                c = by_ty.get((e["title"].lower(), e.get("year"))) or []
+                if len(c) != 1:
+                    c = by_t.get(e["title"].lower()) or []
+                s = c[0] if len(c) == 1 else None
+            if s is None:
+                unresolved.append(f"{e['title']} ({e.get('year')})")
+            else:
+                out[s["id"]] = v
+    return out, unresolved
+
+
+def audio_info(mi):
+    """the audio as {codec, channels, languages, tracks}. Radarr 7 / Sonarr 5 list every track in audioStreams[]
+    and keep the flat fields only as a copy of the first (primary) track, marked obsolete; read the streams first and
+    fall back to the flat fields on older versions. Empty placeholder tracks (no codec, 0 channels) don't count."""
+    mi = mi or {}
+    st = mi.get("audioStreams")
+    if isinstance(st, list) and st:
+        tracks = [x for x in st if isinstance(x, dict) and (str(x.get("codec") or "").strip() or
+                                                            (x.get("channels") or 0) > 0)]
+        first = tracks[0] if tracks else {}
+        return {"codec": str(first.get("codec") or "").strip(), "channels": first.get("channels", 0) if first else 0,
+                "languages": [str(x.get("language") or "").strip().lower() for x in tracks
+                              if str(x.get("language") or "").strip()],
+                "tracks": len(tracks)}
+    langs = [x.strip().lower() for x in re.split(r"[/,]", str(mi.get("audioLanguages") or "")) if x.strip()]
+    codec = str(mi.get("audioCodec") or "").strip()
+    ch = mi.get("audioChannels")                   # None when not reported: only a reported 0 means silence
+    return {"codec": codec, "channels": ch, "languages": langs,
+            "tracks": mi.get("audioStreamCount") or (1 if codec or ch else 0)}
+
+
+def audio_codecs(mi):
+    """every audio track's codec as "codec profile" (Sonarr 5 / Radarr 7 audioStreams[] carry Sonarr's formatted
+    codec, e.g. "DTS", and ffprobe's profile, e.g. "DTS-HD MA", separately), else the flat audioCodec (the primary
+    track only)"""
+    mi = mi or {}
+    st = mi.get("audioStreams")
+    if isinstance(st, list) and st:
+        out = [" ".join(x for x in (str(t.get("codec") or "").strip(), str(t.get("profile") or "").strip()) if x)
+               for t in st if isinstance(t, dict)]
+        out = [x for x in out if x]
+        if out:
+            return out
+    codec = str(mi.get("audioCodec") or "").strip()
+    return [codec] if codec else []
+
+
+def is_lossless_x264(model, mf):
+    """x264 video with a lossless audio track. Every track counts, not only the first: a stereo AAC or commentary
+    track listed before the TrueHD / DTS-HD MA one must not hide it."""
+    mi = (mf or {}).get("mediaInfo") or {}
+    return bool(CODEC_X264.match((mi.get("videoCodec") or "").strip())) and \
+        any(re.search(model.d["lossless_audio_re"], c, re.I) for c in audio_codecs(mi))
+
+
+def plan_moves(model, name, app, R, profiles, items, files, ops):
+    byid = {p["id"]: p for p in profiles}
+    moves = []
+    # a profile named in score_profiles (or a copy of a named one) is scored by this apply even while it carries no
+    # scores yet: its titles move now, not on the plan after (which would then not be empty)
+    want_scored = set((model.inst(name) or {}).get("score_profiles") or [])
+
+    gone = set(R.get("delete_profiles") or ())
+
+    # as plan_instance's scored_profiles: never a profile the plan deletes
+    def scored(p):
+        return bool(p) and p["name"] not in gone and (any(fi["score"] for fi in p["formatItems"])
+                                                      or scored_by_name(p["name"], want_scored))
+    if app == "sonarr":
+        want, unresolved = resolve_overlay(model, name, items)
+        # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title, or no overlay
+        # block for this instance at all), nothing is moved OUT of Keep/Efficient - an unresolved entry is
+        # indistinguishable from "remove this show from Keep", and turning upgrades back on is the costly direction.
+        ov_block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
+        # per variant: a block that lists Keep but has no (or an empty) Efficient list must not move every
+        # Efficient show back to Standard. A list that is missing or empty never empties its live profile.
+        # Only a live profile that holds titles is at stake: with no title in it nothing could leave it anyway, so a
+        # fresh library with an empty (or no) overlay gets no warning to "fix" a list it has no use for yet.
+        held = {variant_of((byid.get(s["qualityProfileId"]) or {}).get("name") or "") for s in items}
+        no_list = {v for v in ("Keep", "Efficient") if v in R["variants"] and not ov_block.get(v) and v in held}
+        suppressed = {"Keep", "Efficient"} if unresolved else no_list
+        if unresolved:
+            ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
+                                f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
+        if suppressed:
+            why = "the overlay has unresolved titles" if unresolved else \
+                f"the overlay has no (or an empty) {'/'.join(sorted(no_list))} list for this instance"
+            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): {why}, so no title "
+                                f"leaves {'/'.join(sorted(suppressed))} this run. Fix overlay.json (or run overlay-pin) "
+                                f"and re-plan.")
+        no_outbound = bool(suppressed)
+        for s in items:
+            cur = byid.get(s["qualityProfileId"])
+            if not scored(cur):
+                continue
+            v = want.get(s["id"])
+            if v and v not in R["variants"]:
+                continue
+            tgt = base_of(cur["name"]) + (SEP + v if v else "")
+            if variant_of(cur["name"]) not in (None, "Keep", "Efficient"):
+                continue
+            # nothing leaves a suppressed list: not to the base, and not out of Keep into Efficient either (that turns
+            # upgrades back on, the costly direction). Efficient -> Keep stays allowed: it only stops upgrades.
+            if no_outbound and variant_of(cur["name"]) in suppressed and (v is None or variant_of(cur["name"]) == "Keep"):
+                continue
+            if tgt != cur["name"]:
+                moves.append({"id": s["id"], "title": s["title"], "from": cur["name"], "to": tgt})
+    else:
+        if "Lossless" not in R["variants"]:
+            return moves
+        for mv in items:
+            cur = byid.get(mv["qualityProfileId"])
+            if not scored(cur):
+                continue
+            mf = mv.get("movieFile")
+            if not mf:
+                continue
+            mi = mf.get("mediaInfo") or {}
+            if not (mi.get("videoCodec") and audio_info(mi)["codec"]):
+                continue                  # not analyzed yet: no evidence either way, so don't move it
+            ll = is_lossless_x264(model, mf)
+            v = variant_of(cur["name"])
+            if ll and v is None:
+                moves.append({"id": mv["id"], "title": f"{mv['title']} ({mv.get('year')})", "from": cur["name"],
+                              "to": cur["name"] + SEP + "Lossless"})
+            elif not ll and v == "Lossless":
+                moves.append({"id": mv["id"], "title": f"{mv['title']} ({mv.get('year')})", "from": cur["name"],
+                              "to": base_of(cur["name"])})
+    return moves
+
+
+def read_live(cli, app, with_items=True):
+    live = {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile"),
+            "qdefs": cli.get("/qualitydefinition"), "mm": cli.get("/config/mediamanagement")}
+    if app == "sonarr":
+        ver = getattr(cli, "version", None)
+        if ver is None:
+            try:
+                ver = (cli.get("/system/status") or {}).get("version")
+            except Exception:      # an older test double: the version gate (set from /system/status) still holds
+                ver = None
+        if sizes_in_profiles(app, ver):
+            live["sizes_in_profiles"] = True
+    # delay profiles, tags and (Sonarr) release profiles and indexer names: for the opt-in profile settings
+    # (docs/profiles.md). Indexers are cut to id and name at once (their settings hold credentials).
+    live["delayprofiles"] = cli.get("/delayprofile")
+    live["tags"] = [{"id": t.get("id"), "label": t.get("label")} for t in cli.get("/tag") or []]
+    if app == "sonarr":
+        live["releaseprofiles"] = cli.get("/releaseprofile")
+        live["indexers"] = [{"id": i.get("id"), "name": i.get("name")} for i in cli.get("/indexer") or []]
+    if with_items:
+        live["items"] = cli.get("/movie" if app == "radarr" else "/series")
+    shapes = {"cfs": list, "profiles": list, "qdefs": list, "mm": dict, "delayprofiles": list, "items": list,
+              "releaseprofiles": list}
+    bad = sorted(k for k, t in shapes.items() if k in live and not isinstance(live[k], t))
+    if bad:
+        die(f"{getattr(cli, 'name', app)}: Radarr/Sonarr's reply for {', '.join(bad)} is not the JSON it should be (empty, "
+            "or a proxy or login page?): nothing was planned")
+    return live
+
+
+def fingerprint(live):
+    fp = {"cfs": live["cfs"], "profiles": live["profiles"], "qdefs": live.get("qdefs"), "mm": live.get("mm")}
+    # delay and release profiles (and the tags they name): a hand edit there makes a plan stale too
+    fp.update({k: live[k] for k in ("delayprofiles", "releaseprofiles", "tags") if live.get(k) is not None})
+    return stable_hash(fp)
+
+
+def count_ops(ops):
+    return (len(ops["cf_create"]) + len(ops["cf_update"]) + len(ops["cf_delete"]) + len(ops["profile_create"])
+            + len(ops["profile_update"]) + len(ops["profile_delete"]) + (1 if ops["qdef_update"] else 0)
+            + len(ops.get("size_update") or [])
+            + (1 if ops["mm_update"] else 0) + len(ops["moves"]) + len(ops.get("unmonitor") or [])
+            + len(ops.get("delay_profiles") or []) + len(ops.get("release_profiles") or [])
+            + len(ops.get("qsize_update") or []) + len(ops.get("qsize_profile_update") or []))
+
+
+# a library's mode as the page names it (the plan text is shown on Changes)
+MODE_PAGE_WORDS = {"protect": "Read only", "tiered": "Managed", "addon": "Language guards only",
+                   "ladder": "Managed, own ladder"}
+PACK_PAGE_WORDS = {"uhd": "Managed (4K)", "anime": "Managed (anime)"}
+
+
+def describe(ops):
+    mode = PACK_PAGE_WORDS.get(ops.get("pack")) if ops.get("mode") == "addon" else None
+    L = [f"\n===== {ops['instance']} ({ops['app']}, {mode or MODE_PAGE_WORDS.get(ops['mode'], ops['mode'])})"]
+    for b in ops["cf_create"]:
+        L.append(f"  CREATE CF   '{b['name']}' ({len(b['specifications'])} conditions)")
+    for u in ops["cf_update"]:
+        lab = f"'{u['old_name']}'" + (f" -> '{u['body']['name']}'" if u["old_name"] != u["body"]["name"] else "")
+        L.append(f"  UPDATE CF   {lab}" + (f"  ({u['why']})" if u.get("why") else ""))
+    for c in ops["cf_delete"]:
+        L.append(f"  DELETE CF   '{c['name']}'  ({c['why']})")
+    for p in ops["profile_create"]:
+        L.append(f"  CREATE PROFILE '{p['name']}' (copy of '{p['base']}', {p['variant']} rules)")
+    for p in ops["profile_update"]:
+        L.append(f"  PROFILE     '{p['name']}':\n      " + "\n      ".join(p["changes"]))
+    for p in ops["profile_delete"]:
+        L.append(f"  DELETE PROFILE '{p['name']}' (kept if in use)")
+    for q in ops["qdef_update"] or []:
+        L.append(f"  SIZE FLOOR  {q['quality']}: {q['old']} -> {q['new']} MB/min (raise only)" +
+                 (f" (preferred {q['preferred'][0]} -> {q['preferred'][1]})" if q.get("preferred") else ""))
+    for p in ops.get("size_update") or []:
+        L.append(f"  SIZE FLOOR  profile '{p['name']}': " + ", ".join(
+            f"{r['quality']} {r['old']} -> {r['new']}" + (f" (preferred {r['preferred'][0]} -> {r['preferred'][1]})"
+                                                          if r.get("preferred") else "") for r in p["sizes"]) +
+                 " MB/min (raise only)")
+    for q in ops.get("qsize_update") or []:
+        L.append(f"  QUALITY SIZE {q['quality']}: {_qs_text(q['changes'])} MB/min")
+    for p in ops.get("qsize_profile_update") or []:
+        L.append(f"  QUALITY SIZE profile '{p['name']}': " + "; ".join(f"{r['quality']} {_qs_text(r['changes'])}"
+                                                                    for r in p["sizes"]) + " MB/min")
+    if ops["mm_update"]:
+        L.append(f"  SETTINGS    media management: {ops['mm_update']}")
+    for d in ops.get("delay_profiles") or []:
+        L.append(f"  {'CREATE ' if d.get('id') is None else ''}DELAY PROFILE {d['label']}:\n      " +
+                 "\n      ".join(d["changes"]))
+    for r in ops.get("release_profiles") or []:
+        L.append(f"  {'CREATE ' if r.get('id') is None else ''}RELEASE PROFILE '{r['name']}':\n      " +
+                 "\n      ".join(r["changes"]))
+    if ops["moves"]:
+        by = collections.Counter((m["from"], m["to"]) for m in ops["moves"])
+        for (a, b2), k in sorted(by.items()):
+            L.append(f"  MOVE        {k:4} titles '{a}' -> '{b2}'")
+    for u in ops.get("unmonitor") or []:
+        L.append(f"  UNMONITOR   {u['title']}" + (f" ({u['year']})" if u.get("year") else "") +
+                 (f" season(s) {', '.join(str(x) for x in u['seasons'])}" if u.get("seasons") else "") +
+                 f": in Leaving Soon since {_day(u.get('entered'))}, grace ended {_day(u.get('deadline'))}"
+                 f" ({u.get('reason') or 'rules'}); files and title stay")
+    for n in ops["notes"]:
+        L.append(f"    note: {n}")
+    if len(L) == 1:
+        L.append("  no changes")
+    return "\n".join(L)
+
+

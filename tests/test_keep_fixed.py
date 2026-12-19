@@ -431,17 +431,17 @@ class Files(KFBase):
         self.assertEqual(n, 6)
         self.assertIsNone(S.keep_fixed_backlog_of(self.tmp, "prefer_torrent"))
         on = S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}, backlog=n)
-        self.assertIn("6 files now, then new ones as they arrive; at most 25 a run", on)
+        self.assertIn("6 files now, then new ones as they arrive, at most 25 a run", on)
         self.assertNotIn("take", on.split("Files it would change")[1].split("</p>")[0])
         big = S.writer_switch_confirm_text("keep_fixed.audio_language", "on", {}, backlog=120)
-        self.assertIn("120 files now, then new ones as they arrive; at most 50 a run, so the 120 there now take 3 runs",
+        self.assertIn("120 files now, then new ones as they arrive, at most 50 a run, so the 120 there now take 3 runs",
                       big)
         self.assertIn("the files there now as well as new ones",
                       S.writer_switch_confirm_text("keep_fixed.fake_4k_labels", "on", {}))
         self.assertNotIn("Files it would change", S.writer_switch_confirm_text("keep_fixed.prefer_torrent", "on", {}))
         rep = S.keep_fixed_view(type("Svc", (), {"state_dir": self.tmp})(), {})
         h = S.render_keep_fixed({"keep_fixed": rep, "switches": {}})
-        self.assertIn("Turned on, it changes 6 files now, then new ones as they arrive; at most 25 a run.", h)
+        self.assertIn("Turned on, it changes 6 files now, then new ones as they arrive, at most 25 a run.", h)
 
 
 class ServiceSide(unittest.TestCase):
@@ -527,12 +527,12 @@ class Page(unittest.TestCase):
         rows = S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}},
                                           {"key": "delay-profile", "ref": {"delay": 1, "to": "torrent"}},
                                           {"key": "propers"}], "", "radarr", libs)
-        self.assertEqual(rows[0]["link"], (S.keep_fixed_href("reject_blocklisted"), "Keep this fixed"))
-        self.assertEqual(rows[1]["link"], (S.keep_fixed_href("prefer_torrent"), "Keep this fixed"))
+        self.assertEqual(rows[0]["link"], (S.keep_fixed_href("reject_blocklisted"), "Keep it fixed"))
+        self.assertEqual(rows[1]["link"], (S.keep_fixed_href("prefer_torrent"), "Keep it fixed"))
         self.assertNotIn("link", rows[2])
         self.assertTrue(S.keep_fixed_href("x").startswith("/settings?tab=rules"))
         self.assertEqual(S.with_keep_fixed("", "fake_4k_labels"), "")
-        self.assertIn("Keep this fixed", S.with_keep_fixed("<button>b</button>", "fake_4k_labels"))
+        self.assertIn("Keep it fixed", S.with_keep_fixed("<button>b</button>", "fake_4k_labels"))
         # a Read only library has no button, so no link either
         self.assertNotIn("link", S.fleet_rows("arr", "rad", [{"key": "indexer-blocklist", "ref": {"indexers": [3]}}],
                                               "", "radarr", libs, read_only=True)[0])
@@ -646,9 +646,6 @@ class DateFix(unittest.TestCase):
         self.assertEqual(got[1][2], "low")
         self.assertIn("keep fixed", S.EVERY_RUN_ALERTS)
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class JobTurnedOn(unittest.TestCase):
     """the keep-fixed job off to on (Schedule, Roll back…) while a switch is on is a writer turning on: red confirm"""
@@ -741,3 +738,7 @@ class RecordedAndRechecked(unittest.TestCase):
         self.assertIn("(Keep it fixed)", S.render_decisions_log(led["log"]))
         for _sw, (do, _w) in S.KEEP_FIXED_RECHECK.items():
             self.assertIn(do, S.RECHECK_ACTS)
+
+
+if __name__ == "__main__":
+    unittest.main()

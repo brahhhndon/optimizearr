@@ -30,6 +30,18 @@ Inter (https://github.com/rsms/inter), SIL Open Font License 1.1, Copyright (c) 
   9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e); the page serves it as 'Optimizearr Sans'.
   The license text is in LICENSES/Inter-OFL.txt.
 
+Preact (https://github.com/preactjs/preact), MIT License, Copyright (c) 2015-present Jason Miller.
+  ui/js/vendor/preact.mjs and ui/js/vendor/hooks.mjs are preact 11.3.0's dist/preact.mjs and hooks/dist/hooks.mjs
+  from the npm tarball, with two changes: the trailing sourceMappingURL line is removed, and hooks.mjs imports
+  "./preact.mjs" in place of "preact". The license text is in LICENSES/Preact-MIT.txt.
+
+htm (https://github.com/developit/htm), Apache License 2.0, Copyright 2018 Google Inc.
+  ui/js/vendor/htm.mjs is an unmodified copy of htm 3.1.1's dist/htm.mjs from the npm tarball. The license text is
+  in LICENSES/htm-Apache-2.0.txt.
+  ui/js/vendor/MANIFEST.json records, for both packages, the tarball's npm integrity (sha512) and every file's
+  SHA-256 as downloaded and as shipped; tools/vendor_js.py makes them. They change only by a reviewed commit and are
+  never fetched at run time.
+
 Import fixtures: tests/fixtures/import/ holds small configuration files in the documented input formats of
   Recyclarr, Configarr, Huntarr, NewtArr, NeutArr, Rangarr, Upgradinatorr, Decluttarr, qbit_manage, Maintainerr
   and Janitorr, with made-up values and no comments or other text from those projects, used only as test input.

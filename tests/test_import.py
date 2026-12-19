@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_title_page as P3  # noqa: E402
@@ -729,6 +730,11 @@ class WriterSwitches(unittest.TestCase):
         res = T.ImportResult("decluttarr", model())
         with self.assertRaises(AssertionError):
             res.put("queue_clean", "change_category", True, "x")
+        # the upgrade search's fix lanes are writers too: an importer never proposes one (missing and cutoff it may)
+        for lane in ("language", "hdr", "badfile"):
+            with self.assertRaises(AssertionError):
+                T.ImportResult("huntarr", model()).put("sweep", "lanes", {"missing": 2, lane: 1}, "x")
+        T.ImportResult("huntarr", model()).put("sweep", "lanes", {"missing": 2, "cutoff": 1}, "x")
 
 
 class Databases(unittest.TestCase):
@@ -849,8 +855,8 @@ class Databases(unittest.TestCase):
         self.assertEqual(sw["lanes"], {"missing": 30, "cutoff": 150})
         why = {u["from"]: u["why"] for u in out["unmapped"]}
         self.assertIn("off in Huntarr2", why["instances.Old TV"])
-        self.assertIn("read-only", why["instances.Music"])
-        self.assertIn("read-only", why["instances.Adult"])
+        self.assertIn("only read", why["instances.Music"])
+        self.assertIn("only read", why["instances.Adult"])
         self.assertIn("only the global", why["instances.TV.search_limit"])
         for k in T.IMPORT_NEVER:
             self.assertNotIn(k, sw)
@@ -965,7 +971,10 @@ class Stage(P3.Base):
                {"source": "recyclarr", "instances": {"radarr-4k": {"quality_sizes": {"Q": {"min": 1}}}}},
                {"source": "recyclarr", "instances": {"nope": {"quality_sizes": {"Q": {"min": 1}}}}},
                {"source": "recyclarr", "instances": {"radarr": {"score_overrides": {"t1": 1}}}},
-               {"source": "recyclarr", "instances": {"radarr": {"keep_formats": "x"}}}]
+               {"source": "recyclarr", "instances": {"radarr": {"keep_formats": "x"}}}] + [
+            # a fix lane turns a writer on (AGENTS.md rule 8): never staged by an import
+            {"source": "huntarr", "blocks": {"sweep": {"lanes": {"missing": 2, lane: 5}}}}
+            for lane in ("language", "hdr", "badfile")]
         for e in bad:
             with self.assertRaises(ValueError, msg=e):
                 self.svc.stage(dict(e, kind="import"))
@@ -990,7 +999,7 @@ class Stage(P3.Base):
         self.assertIn("enctype='multipart/form-data'", empty)
         self.assertIn("<option value='radarr'>radarr</option>", empty)
         self.assertNotIn("radarr-4k", empty)                                   # protected: never a target
-        self.assertNotIn("<script", empty)
+        assert_scripts_ok(self, empty)
         rec = {"id": "a" * 16, "at": "2026-12-10T10:00:00", "source": "decluttarr", "result": {
             "proposal": {"blocks": {"sweep": {"exclude_tags": ["<b>x</b>"]}}, "instances": {}},
             "mapped": [{"from": "<i>", "to": "sweep.exclude_tags", "value": ["<b>x</b>"], "note": "<u>"}],

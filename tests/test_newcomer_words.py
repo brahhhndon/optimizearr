@@ -34,7 +34,7 @@ class CommandLine(unittest.TestCase):
         self.assertIn("setup wizard", err.getvalue())
 
     def test_the_first_commands_say_what_they_do_and_when_they_write(self):
-        for cmd, words in (("apply", "plan file"), ("verify", "Read only"), ("sweep", "dry run unless --apply"),
+        for cmd, words in (("apply", "plan file"), ("verify", "It only reads"), ("sweep", "dry run unless --apply"),
                            ("restore", "dry run")):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):

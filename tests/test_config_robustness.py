@@ -291,10 +291,6 @@ class UsenetDays(Base):
         self.assertEqual(seen, {"sab": 3, "ng": 14})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FourKNeverTiered(Base):
     """a 4K library can't be Managed (tiered): the 1080p ladder's HDR/DV block (-20000) would refuse every HDR
     release. "uhd": false says a 4K-looking name is really 1080p"""
@@ -320,3 +316,7 @@ class FourKNeverTiered(Base):
         m.c["instances"]["radarr-4k"]["uhd"] = True        # past the model check somehow
         with self.assertRaisesRegex(T.Abort, "4K library"):
             T.plan_instance(m, "radarr-4k", "radarr", {"cfs": [], "profiles": [], "qdefs": [], "mm": {}, "items": []})
+
+
+if __name__ == "__main__":
+    unittest.main()

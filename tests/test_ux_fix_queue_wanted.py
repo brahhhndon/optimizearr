@@ -191,8 +191,10 @@ class FixPage(unittest.TestCase):
         # another tab keeps the first three open
         html = S.render_fix([row(a, f"T{a}", None) for a in ("queue", "drift", "health", "misscored", "import")],
                             tab="problems")
+        # review 6 (F1-10): in Status' order (PROBLEM_ORDER): health, queue, misscored open, drift and import folded
         self.assertIn("id='health'><details open>", html)
-        self.assertIn("id='misscored'><details>", html)
+        self.assertIn("id='misscored'><details open>", html)
+        self.assertIn("id='drift'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):
         # TF39, TF40: the tick box in its own column; its word only for a screen reader; the kind after the title
@@ -214,15 +216,14 @@ class FixPage(unittest.TestCase):
         old = S.JOB_INFO_FN
         try:
             S.JOB_INFO_FN = lambda n: {"run_now": True, "running": True, "last": "2026-12-01T00:00:00"}
-            html = S.fix_howto("hdr", "Search.", "/fix?area=hdr")
+            box = S.fix_howto("hdr", "Search.", "/fix?area=hdr")
+            html = S.render_fix([row("hdr", "A", fix="Search."), row("hdr", "B", fix="Search.")], area="hdr")
         finally:
             S.JOB_INFO_FN = old
-        self.assertIn("checking now", html)
+        # review 2 (13): the check is said in the section's heading row, never in the advice box
+        self.assertNotIn("checking now", box)
+        self.assertRegex(html, r"<span class='fxsum mut fxsumb'>.*checking now.*</span></summary>")
         self.assertNotIn("Check again", html)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Review(unittest.TestCase):
@@ -309,7 +310,7 @@ class Queue(unittest.TestCase):
         # QW21
         h = S.render_queue(self.rep(qb_only=[{"name": "Quiet Pines", "category": "radarr"}]), "report only", "cmd",
                            libs=LIBS)
-        self.assertIn("the arr lost track of it", h)
+        self.assertIn("Radarr/Sonarr lost track of it", h)
         self.assertNotIn("Report only.", h)
 
     def test_footnote_and_setup(self):
@@ -401,3 +402,7 @@ class NewGroups(unittest.TestCase):
         self.assertEqual(st["fields"], {"group": "Kxz", "tier": "lq"})
         self.assertIsNone(S.new_group_stage("bad name", d))
         self.assertIsNone(S.new_group_stage("Kxz", {"suggest": None}))
+
+
+if __name__ == "__main__":
+    unittest.main()

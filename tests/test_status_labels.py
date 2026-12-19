@@ -36,11 +36,12 @@ class Verdict(unittest.TestCase):
         self.assertIn("<section class='needs hero warn haslist'>", h)
         self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>5 to decide</span> <span class=nw><span class=vdot>· </span>1 change staged</span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
-        self.assertIn("<a href='/fix?area=queue'>Downloads waiting for you</a> <b class=tn>2</b>", h)
+        self.assertIn("<a href='/fix?area=queue'>Downloads that need you</a> <b class=tn>2</b>", h)
         self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
-                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span><span class=sr>, </span>"
-                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span><span class=sr>, </span>"
+                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span>"
                       "</span>", h)
+        # review 7 (2): To fix's own order (fix_area_rank): the lists that wait on a decision first, then by count
         # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
         self.assertLess(h.index("Problems"), h.index("To decide"))
         self.assertLess(h.index("To decide"), h.index("Plan and apply"))
@@ -76,7 +77,7 @@ class Tiles(unittest.TestCase):
         msg = "Propers and Repacks is 'preferAndUpgrade' while a Repack/Proper format carries a score"
         st = status(fleet={"rows": [{"instance": "sonarr-anime", "health_errors": [], "danger": 0, "warn": 1,
                                      "warn_msgs": [msg]}], "unreachable": []})
-        h = S.status_tiles(st)
+        h = S.status_tiles(st).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         self.assertIn("<span>sonarr-anime: 1 warning</span>", h)
         self.assertIn(S._e('sonarr-anime: ' + msg) + "'", h)                    # the message is the hover text
         # two lines at most, never the whole row stretched; six tiles fit a laptop row; the value takes its color
@@ -89,7 +90,9 @@ class Tiles(unittest.TestCase):
         st["sweep"]["stop_requested"] = True
         self.assertIn("<b>stopping</b><span>after this batch</span>", S.status_tiles(st))
         page = S.render_search(None, st=st)                                  # its own page: Upgrade search
-        self.assertIn("starts again after the next nightly config check passes · <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Schedule</a>", page)
+        # E33: the restart is said first, then how to keep it off
+        self.assertIn("Stop requested. The upgrade search starts again after the next nightly config check passes.", page)
+        self.assertIn("To keep it off: <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Schedule</a>", page)
         self.assertIn("<span class='pill p-find'>stopping</span>", page)
 
 
@@ -136,7 +139,7 @@ class Sections(unittest.TestCase):
         h = S.render_status_audit(a)
         self.assertNotIn(">audit-20261209", h)                             # its age, the file name on hover
         self.assertIn("<time title='2026-12-09 04:07'>", h)
-        self.assertIn("radarr-4k <span class=mut>(read only: not checked)</span>", h)
+        self.assertIn("radarr-4k <span class=mut>(Read only: not checked)</span>", h)
         self.assertIn(">11 mis-scored files</a>", h)
         self.assertNotIn("codec mix on Trends", h)                         # it shows on Trends itself
         self.assertIn("No audit yet", S.render_status_audit(None))
@@ -174,7 +177,7 @@ class Labels(unittest.TestCase):
     def test_header_footer_and_toolbars(self):
         p = S.page("Status", "")
         self.assertNotIn("href='/system/tasks' title='Tasks'", p)          # Tasks is in the sidebar
-        self.assertIn("placeholder='Find a title or release name'", p)
+        self.assertIn("placeholder='Find a title'", p)
         self.assertIn(f"<span class=ver>Optimizearr {S.arrtool.VERSION} · <a href='/system/about'>About</a>", p)
         self.assertIn("href='/activity?kind=overnight'", p)
         self.assertNotIn("Settings", S.PAGE_TOOLS)

@@ -16,8 +16,7 @@ import test_changes as CH  # noqa: E402
 import test_integration as I  # noqa: E402
 
 TIERS = os.path.join(os.path.dirname(HERE), "data", "tiers.json")
-with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as _fh:
-    SRC = _fh.read()            # the file itself (not inspect, whose line cache can be stale in a full run)
+SRC = _testenv.service_source()            # the file itself (not inspect, whose line cache can be stale in a full run)
 
 
 def ladder(lib="radarr"):
@@ -85,7 +84,7 @@ class LadderNames(unittest.TestCase):
         self.assertEqual(S.rank_level_name(d, "prof"), "x265 Prof")
         self.assertEqual(S.rank_level_name(d, "midweb"), "x265 Tier 7 WEB (PiRaTeS, Sartre)")
         self.assertEqual(S.rank_level_name(d, "t2"), "x264 Tier 2")
-        self.assertEqual(S.rank_level_name(d, "large264"), "Large x264 files (a size rule for files you own)")
+        self.assertEqual(S.rank_level_name(d, "large264"), "Large x264 files (a size rule)")
         self.assertEqual(S.rank_level_name(d, "large264"), S.LARGE264_LEVEL_NAME)
         names = [lv["name"] for lv in ladder()["levels"]]
         self.assertIn("x265 Tier 7 (all three rows)", names)
@@ -96,7 +95,7 @@ class LadderNames(unittest.TestCase):
         h = S.whatif_form(["prof", "t1"], by_lib=[("radarr", ["prof", "t1"])])
         self.assertNotIn("trusted HEVC, HONE not-WEB-DL", h)
         self.assertIn("x265 Tier 7 (HEVC by trusted WEB/x264 groups) can't be picked here", h)
-        self.assertIn("rows on the ladder (Large x264 files, a size rule for files you own;", h)
+        self.assertIn("rows on the ladder (Large x264 files, a size rule,", h)
 
 
 class StagedPlace(CH.Base):
@@ -194,16 +193,16 @@ class MediaPage(unittest.TestCase):
     def test_s18_plex_empty_state_says_it_once(self):
         h = S.render_plex({"configured": True, "snapshot": None, "last_run": None, "undo": None, "jobs": {}},
                           lambda a: "arrtool " + " ".join(a))
-        self.assertIn("Nothing has been written to Plex yet, so there is nothing to undo", h)
-        self.assertNotIn("Undo: nothing has been written", h)
+        self.assertIn("Nothing has been changed in Plex yet, so there is nothing to undo", h)
+        self.assertNotIn("Undo: nothing has been changed", h)
 
 
 class SidebarBadge(unittest.TestCase):
     def test_s19_each_pill_has_its_title(self):
         h = S.fix_split_html((11, 230))
         self.assertIn("<span class='n bad' title='11 broken now'>11</span>", h)
-        self.assertIn("<span class='n warn' title='230 more problems'>+230</span>", h)
-        self.assertIn("title='1 more problem'>+1<", S.fix_split_html((4, 1)))
+        self.assertIn("<span class='n warn' title='230 more problems'>+230 more</span>", h)
+        self.assertIn("title='1 more problem'>+1 more<", S.fix_split_html((4, 1)))
         self.assertIn("<span class='n warn'>11</span>", S.fix_split_html((0, 11)))   # alone: the badge's title
 
 

@@ -60,14 +60,26 @@ class H6DiskNote(unittest.TestCase):
 
     def test_efficient_fold_names_its_libraries(self):
         h = page(DEMO, "/storage?view=hogs")
-        self.assertRegex(h, r"Why rows in [\w-]+ and [\w-]+ have no Stage: Efficient button<")
+        # 1.0.6 H6, then review 5: the title is true for the view (no row here has the button), the libraries named inside
+        # review 6 (F1-9): the demo's radarr has an Efficient copy, so only sonarr-4k's rows lack the button: the one
+        # library's line names it (several libraries: their names, each one's reason folded under them)
+        # review 7 (12): a statement, then its reason as its own sentence
+        self.assertIn("<p class=mut><b>sonarr-4k rows have no Stage: Efficient button.</b> sonarr-4k is a 4K "
+                      "library", h)
+        self.assertNotIn("No row here has a Stage: Efficient button", h)
+        libs = {"radarr-4k": {"app": "radarr", "mode": "tiered"}, "sonarr-4k": {"app": "sonarr", "mode": "tiered"}}
+        f = S.efficient_missing_html(["radarr-4k", "sonarr-4k"], libs, {})
+        self.assertRegex(f, r"Why rows in <span class=nw>[\w-]+</span> and <span class=nw>[\w-]+</span> have no "
+                            r"Stage: Efficient button<")
+        self.assertRegex(f, r"<details class='hfold effmiss'><summary>.*?</summary><ul class=alist><li><b>[\w-]+</b>: ")
         self.assertIn("are counted once.", h)
 
 
 class H7Hogs(unittest.TestCase):
     def test_phone_card_keeps_the_file_name(self):
         h = page(DEMO, "/storage?view=hogs")
-        self.assertIn("<div class='mut hpb'>Interstellar.2014.1080p.BluRay.x264-CtrlHD.mkv</div>", h)
+        self.assertIn("<div class='mut hpb'>Interstellar.<wbr>2014.<wbr>1080p.<wbr>BluRay.<wbr>x264<span class=nwg>-CtrlHD.mkv"
+                      "</span></div>", h)      # review5-crowding: wrap_name, breaks between parts only
         self.assertIn("div.hpb{display:none}", S.CSS)
         self.assertIn("table.hogs.cards div.hpb{display:block", S.CSS)
 
@@ -83,13 +95,13 @@ class M15StagedCount(unittest.TestCase):
     def test_answer_counts_the_staged(self):
         pd = {"libraries": [{"changes": 3}, {"changes": 2}]}
         self.assertEqual(S.changes_ready_words(pd, {}, 2),
-                         "5 changes ready in 2 libraries (your 2 staged changes are in this plan): review them, "
-                         "then Apply.")
+                         "Apply will make 5 changes in 2 libraries: review them, then press Apply. This plan "
+                         "includes your 2 staged changes.")
         self.assertNotIn("staged", S.changes_ready_words(pd, {}, 0))
-        self.assertIn("(your 1 staged change is in this plan)", S.changes_ready_words(pd, {}, 1))
+        self.assertIn("This plan includes your 1 staged change.", S.changes_ready_words(pd, {}, 1))
 
     def test_big_demo_says_it(self):
-        self.assertIn("(your 2 staged changes are in this plan)", text(page(BIG, "/changes")))
+        self.assertIn("This plan includes your 2 staged changes.", text(page(BIG, "/changes")))
 
 
 class M16RenamedUpdated(unittest.TestCase):
@@ -131,7 +143,7 @@ class M21Wanted(unittest.TestCase):
         h = page(DEMO, "/wanted")
         self.assertRegex(h, r"fresh=1'[^>]*>.{0,400}Check again</")
         self.assertNotIn("(Check again)", text(h))
-        self.assertIn("Read ", text(h))
+        self.assertIn("Checked ", text(h))
 
     def test_library_tabs_count(self):
         h = page(DEMO, "/wanted?tab=calendar")
@@ -168,7 +180,7 @@ class L5Wording(unittest.TestCase):
         self.assertEqual(S.why_not_missing_count({"lane": "cutoff", "episodes": [1]}), 0)
 
     def test_stage_words(self):
-        self.assertIn("the Stage buttons wait on Changes to apply.", S.why_not_form())
+        self.assertIn("Stage buttons wait on Changes to apply.", S.why_not_form())
 
 
 class L7Links(unittest.TestCase):
@@ -184,11 +196,11 @@ class L8Words(unittest.TestCase):
     def test_toolbar_and_off_note(self):
         self.assertIn("To fix", [x[1] for x in S.PAGE_TOOLS["Upgrades"]])
         self.assertNotIn("On To fix", [x[1] for x in S.PAGE_TOOLS["Upgrades"]])
-        self.assertIn("waits while <a href='/changes'>Changes to apply</a> has 2 staged changes", S.turn_on_off_html(2))
+        self.assertIn("waits, until the 2 staged changes on <a href='/changes'>Changes to apply</a> are applied or discarded", S.turn_on_off_html(2))
 
     def test_clear_capitalized(self):
         import inspect
-        src = inspect.getsource(S)
+        src = _testenv.getsource(S)
         self.assertNotIn(">clear</a>", src)
 
     def test_calendar_clock(self):
@@ -226,7 +238,7 @@ class R2ApplyStrip(unittest.TestCase):
         self.assertEqual(top.count("<button class=pri>Apply…</button>"), 1)
         # 1.0.6 V1: the box under the table keeps its sentence, not a second Apply…; step 3's is secondary
         self.assertNotIn("<button>Apply…</button>", top)
-        self.assertIn("<p class=mut>Apply the plan: backups first", top)
+        self.assertIn("<div class=mut><p>Apply the plan:</p><ol class=alist><li>Backups first.</li>", top)   # review 6: numbered
         self.assertEqual(h.count("<button class=pri>Apply…</button>"), 1)
         self.assertEqual(top.count("a confirm page comes next"), 1)
 
@@ -234,7 +246,7 @@ class R2ApplyStrip(unittest.TestCase):
         at = re.search(r"class=applystrip>.*?name=plan value='([^']+)'", page(BIG, "/changes"), re.S).group(1)
         st, h = get(BIG.port, "/changes/apply", {"plan": at})
         self.assertEqual(st, 200)
-        self.assertIn("Apply 12 changes to 8 libraries?", h)
+        self.assertIn("Apply 17 changes to 8 libraries?", h)          # with the profile settings (review 4, A1); review 6: sonarr's Keep copy
 
     def test_strip_reads_first_when_warned(self):
         o = S.render_apply_form
@@ -259,7 +271,7 @@ class R7Upgrades(unittest.TestCase):
         self.assertTrue(card)
         self.assertIn("action='/act'", card.group(1))
         self.assertIn("name=back value='/upgrades#", card.group(1))
-        self.assertIn("More ways to fix them on To fix →", h)
+        self.assertRegex(h, r"More ways to fix (it|them) on To fix →")
 
     def test_calendar_groups_libraries(self):
         h = page(DEMO, "/wanted?tab=calendar")
@@ -283,8 +295,8 @@ class R8Seasons(unittest.TestCase):
 class S93Mismatches(unittest.TestCase):
     def test_rename_said_once(self):
         h = page(DEMO, "/mismatches")
-        self.assertEqual(h.count("Renaming fixes these: Rename… on a row shows the new names"), 1)
-        self.assertIn("Renaming fixes these too (Rename… on a row, or the", h)
+        self.assertEqual(h.count("Rename… on a row shows the new names and asks first"), 1)
+        self.assertIn("Renaming fixes this one too (Rename… on a row, or the", h)     # review 8 (9): a group of one
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ class MediaDefault(unittest.TestCase):
 
     def test_p2_5_empty_card_one_column(self):
         h = page("/media?server=plex")
-        self.assertIn("class='empty msempty'", h)
+        self.assertIn("<section class=msempty>", h)
         self.assertIn("section.empty.msempty>:is(p,ul,details){text-align:left", S.CSS)
 
 
@@ -122,12 +122,14 @@ class Profiles(unittest.TestCase):
         if "details class='hfold pchg'" in h:
             self.assertRegex(h, r"<summary>What changes \(\d+\)</summary>")
         self.assertNotIn("your settings ✓", h)
-        self.assertIn("How to stage a profile setting", h)
+        # review 2 (19): how staging works opens each library's Stage a profile setting fold, not a second fold
+        self.assertNotIn("How to stage a profile setting", h)
+        self.assertRegex(h, r"<summary>Stage a profile setting</summary>.*?Each form changes one setting in your config")
 
 
 class Libraries(unittest.TestCase):
     def test_m31_suggested_tone(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn('tone = "p-warn" if picked == "tiered" else "p-mut"', src)
 
     def test_m33_other_profiles_and_legend(self):
@@ -192,8 +194,8 @@ class Weekly(unittest.TestCase):
 
 class Tasks(unittest.TestCase):
     def test_r5_first_sentence(self):
-        self.assertEqual(S.job_line_split("Reads only. A b c. D e."), ("Reads only. A b c.", "D e."))
-        self.assertEqual(S.job_line_split("Reads only. Just this."), ("Reads only. Just this.", ""))
+        self.assertEqual(S.job_line_split("Only reads. A b c. D e."), ("Only reads. A b c.", "D e."))
+        self.assertEqual(S.job_line_split("Only reads. Just this."), ("Only reads. Just this.", ""))
         self.assertEqual(S.job_line_split("One (a. B) two. Three."), ("One (a. B) two.", "Three."))
 
     def test_r5_tasks_page_folds_the_rest(self):

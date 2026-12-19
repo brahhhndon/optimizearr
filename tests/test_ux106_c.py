@@ -90,8 +90,8 @@ class AdviceNamesRealButtons(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_check_for_edits_short_on_a_phone(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits<span class=tbl> made in Radarr/Sonarr</span></span></button>", tb)
-        self.assertIn("aria-label='Check for edits made in Radarr/Sonarr: run the", tb)
+        self.assertIn(">Check for edits<span class=tbl> in Radarr or Sonarr</span></span></button>", tb)
+        self.assertIn("aria-label='Check for edits in Radarr or Sonarr: run the", tb)
         self.assertIn("@media (max-width:760px){.toolbar .tb form.tba>button span.tbl{display:none}}", S.CSS)
 
 
@@ -166,10 +166,13 @@ class OneRowAdvice(unittest.TestCase):
         html = S.render_fix(rows, area="hdr")
         # G1 S9: once a section has a band, a row alone with its advice gets a band too, without Select all
         self.assertEqual(html.count("<tr class=grp>"), 2)
-        self.assertIn("<b>What to do:</b> Shared advice. <a class=bsel-g ", html)            # 1.0.8: and its group's select
-        self.assertIn(">Select all 3 in this group</a></div></td></tr>", html)
-        self.assertIn("<b>What to do:</b> Its own advice.</div></td></tr>", html)
-        self.assertNotIn("Select all 1 in this group", html)
+        # 1.0.8: and its group's select; review 3 (B1): at the band's right, beside its words
+        self.assertIn("<b>What to do:</b> Shared advice.</div><a class=bsel-g ", html)
+        self.assertIn(">Select these 3</a></div></div></td></tr>", html)
+        # review 5 (C4): the label is said once per section, so the band after the first has the advice alone
+        self.assertIn("<div class=bgtx>Its own advice.</div></div></div></td></tr>", html)
+        self.assertEqual(html.count("<b>What to do:</b>"), 1)
+        self.assertNotIn("Select these 1", html)
         self.assertNotIn("<div class=fxone><b>What to do:</b> Its own advice.</div>", html)
         # a section with no band over two rows keeps each row's own advice in the row
         alone = S.render_fix([row("hdr", "A", fix="One."), row("hdr", "B", fix="Two.")], area="hdr")

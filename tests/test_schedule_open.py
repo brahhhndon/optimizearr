@@ -27,8 +27,7 @@ class Helper(unittest.TestCase):
                 self.assertEqual(S.schedule_url(bad), "/settings?tab=schedule")
 
     def test_no_literal_job_link_left(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("tab=schedule#job-", src)
         self.assertEqual(len(re.findall(r"tab=schedule&open=", src)), 1)       # only schedule_url builds one
 

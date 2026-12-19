@@ -7,8 +7,34 @@ Thanks for helping. Bug reports, wrong-tier reports and pull requests are all we
 The rules every change follows, whether a person or an AI assistant writes it, live in one place:
 [AGENTS.md](AGENTS.md), under "Page writes" and "Working on the code", and
 [docs/write-gates.md](docs/write-gates.md) for every write the tool makes. Read both before you write code. The
-short version: Python 3.9 standard library only, no JavaScript on the page, every write behind its own exact-shape
-gate, fail closed, and tests with every change.
+short version: Python 3.9 standard library only, every page works with JavaScript off (the page script, below, only
+makes it quicker), every write behind its own exact-shape gate, fail closed, and tests with every change.
+
+### arrtool's files
+
+arrtool is one module kept in several files (1.1.0):
+- `arrtool.py` holds the imports, `VERSION`, the loader and `run_script`. Owners still run `python3 arrtool.py`.
+- `arrtool_parts/*.py` hold the code, one file an area. `gates.py` holds the arr client's write gate, the version
+  gate, protect mode's refusals, Report only and the journal.
+- Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
+  `mock.patch("arrtool.X")` reach every call, as before.
+- A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.
+- After changing a part, `tests/test_arrtool_parts.py` prints the new `PARTS_SHA256` to paste. It keeps
+  arrtool.py's own sha (a plan's fingerprint) moving with the parts.
+- A test that reads arrtool's source reads `_testenv.arrtool_source()`, every file joined, never the top file alone.
+
+### Where the service's code lives
+
+service.py is still the one module (`import service`, `service.X`, `mock.patch("service.X")`), but its code is in
+`service_parts/`, one file per area of the page, which service.py runs in order into its own namespace (the
+`_load_part` lines). So:
+
+- New code goes in the part for its area, never in service.py itself (a test checks).
+- A part may use any name service.py or another part defines. ruff checks each file alone, so it skips undefined
+  names and unused imports on these files; `tests/test_service_parts.py` checks both across the whole module.
+- A test that reads the service's source reads `_testenv.service_source()` (or `service_files()`, `source_text()`,
+  `getsource()`), never service.py alone.
+- A new part is a new `_load_part` line; the image copies and compiles `service_parts/` as it is.
 
 ## Running the tests
 
@@ -16,7 +42,7 @@ gate, fail closed, and tests with every change.
 python3 -m unittest discover -s tests
 ```
 
-The suite is offline: fake arrs, no network. It takes about two minutes. Every test module imports
+The suite is offline: fake arrs, no network. It takes about 25 minutes (CI's container runs it in 25 to 30). Every test module imports
 `tests/_testenv.py`, which starts each test clean (known secrets, environment, page hooks) and stops the run with a
 traceback if one test hangs; build clients that must never send with its `offline_client()`, and start test servers
 with its `serve()`. Run one class or test while you work:
@@ -28,11 +54,79 @@ python3 -m unittest tests.test_display -v
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
-CI runs the suite on Python 3.9 and 3.12, lints and renders the Helm chart, and builds the image for amd64 and arm64.
+CI runs the suite on Python 3.9 and 3.12, and once more on 3.12 with `OPTIMIZEARR_STATE_DB=1` (the state database on,
+as an owner's container runs it). It also checks the page script (below), lints and renders the Helm chart, and builds
+the image for amd64 and arm64 on every run, then starts it with no network (every module imports, a page renders,
+both entry points answer `--help`). Main publishes the image only after all of that passes.
 
 ### Regression corpus
 
 Regression corpus: `python3 tools/import_corpus.py trash` refreshes `tests/corpus/trash.json` (TRaSH's own test names, MIT). `python3 tools/import_corpus.py dictionarry` fetches Dictionarry's into `tests/corpus/local/`, which is gitignored and never shipped (that repo has no license file); `tests/test_corpus.py` uses it when present. Intended differences are in `tests/corpus/allow.json`.
+
+## Page script
+
+From 1.1.0 most pages load a little JavaScript. The page must still work fully without it: the server builds every
+page, and every action is still a link or a form. Script only makes that quicker.
+
+**Where it lives**
+- First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
+  types and `// @ts-check` on the first line. No build step: the browser loads the files as they are.
+- service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
+  goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
+  (`./lib/net.mjs`), never a bare name.
+- `page()` adds the one `<script type=module>` tag through `page_script()`. Never write a `<script>` anywhere else.
+  A confirm, the login, a secret shown once (`page(..., script=False)`) and any page with `confirmed`,
+  `understood`, the setup code or a password box get no script and the script-free CSP. `Handler._send` picks the
+  CSP from the page's head.
+- Page data for script comes from the page's own markup (`data-*` attributes the server escaped with `_e`) or a
+  `GET` of `/api/...`. The address prefix (`service.url_base`) is in `<meta name=url-base>`; `lib/net.mjs` reads it.
+
+**What the scan refuses** (`tests/test_page_script.py`, on every first-party module; the vendored files are pinned by
+hash instead):
+- `eval`, `new Function`, a string timer, a dynamic `import()`, `with`;
+- `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `document.write`, `DOMParser`,
+  `srcdoc`: write text with `textContent` (`lib/dom.mjs` `setText`) or let Preact render;
+- `javascript:` URLs and inline handlers (`onclick=` and the like): use `addEventListener`;
+- `localStorage`, `sessionStorage`, `document.cookie`;
+- `.submit()`, `.requestSubmit()`, `.click()`: script never presses for the owner;
+- the words `confirmed` and `understood`: script never confirms;
+- any `http:`, `https:` or `//` address: script talks only to its own page;
+- `postMessage`, `WebSocket`, `sendBeacon`, `XMLHttpRequest`, and `fetch` anywhere but `lib/net.mjs`.
+
+**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...` and
+`/ui/api/pulse` (the live updates' poll); `openStream` opens the one stream, `/ui/api/log-stream` (a log's new lines,
+with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
+only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts/19_ui_extras.py` (a test compares them), and sends the
+`X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
+carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change, and never one that writes to
+an app, a download client, a media server, a file or the config, a confirm, a writer switch or a danger confirm. The
+one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
+It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
+never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
+route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
+request that doesn't fit it, and marks only the forms that fit with `data-inplace`, which `lib/dialog-inplace.mjs`
+sends.
+
+**Checks.** The Python tests run everywhere. CI's `js` job also runs these; to run them yourself (Node 22 or later,
+for development only):
+
+```bash
+cd dev/js
+npm ci --ignore-scripts     # TypeScript and Biome, pinned by package-lock.json; nothing here ships
+npm run check               # node --check on every module
+npm test                    # node:test unit tests in dev/js/test
+npm run types               # tsc with JSDoc types, on every // @ts-check file
+npm run lint                # Biome lint and format check
+```
+
+**Updating Preact or htm.** They are copied, never fetched at run time:
+
+1. Change the version and npm integrity in `tools/vendor_js.py` (`npm view preact@<version> dist.integrity`).
+2. In an empty folder of its own, `npm pack preact@<version> htm@<version>`.
+3. `python3 tools/vendor_js.py <the two .tgz files>`. It checks each tarball's integrity, copies the files, makes
+   the two small changes it lists (a relative import, no source map line), copies the licenses to `LICENSES/` and
+   writes `ui/js/vendor/MANIFEST.json`.
+4. Update the versions in `NOTICE`, run `tests.test_page_script`, and read the diff of the vendored files.
 
 ## Fixing a tier or regex
 
@@ -75,7 +169,9 @@ python3 docs/screenshots/make.py                          # browse it on http://
 python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
 ```
 
-It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. Never put real titles from your own
+It uses `$CHROME`, else Chrome or Chromium on the PATH, else the macOS app. A shot in `SHOTS` with steps (scroll
+to a section, type, press a key, drag, rest the pointer) is taken with the page script on, over the layout
+check's DevTools driver (`drive()` in `make.py`); the rest use Chrome's own `--screenshot`. Never put real titles from your own
 library, host names or IP addresses in a screenshot.
 
 For reviews, two flags make the demo look like a real-sized install (not for the README):
@@ -120,21 +216,38 @@ and a weekly report for this week only. `tests/test_big_demo.py` checks each of 
 
 ## Layout check
 
+The page's stylesheet is `ui/css/*.css`, joined in name order (`load_css()` in `service_parts/05_nav_style_script.py`); the light theme's rules are in
+`ui/css/light/`. A `/** ... */` note in those files is for the reader and is not served.
+
 Text tests read HTML strings, not boxes: 1.0.4 shipped the Setup steps squeezed into a 44 px column with every test
 green. `tools/layout_check.py` starts the demos itself (normal and `--unraid --big`), drives headless Chrome (the same
 one the screenshots use) on 127.0.0.1 only, crawls every page from `/` and measures each at 1400, 1280 (a window with the side menu open: about 1000 px of content) and 390 px wide: squeezed
 text columns, sideways overflow, overlapping buttons and links, text running into the next table column, clipped
 text, controls a box cuts off, sticky bulk bars that a scrolling card holds, walls of text (one block in a table row
-or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), and
+or card over about 220 characters, or over three lines at desktop widths: usually a list joined into a sentence), a
+table wider than the card that scrolls it sideways at desktop widths (its last columns past the card's edge), and
 5xx answers. Each page is looked at
 twice: as it loads, then with every fold open, every row ticked and the light theme on. Run it before
 every release, and after any page or CSS change; it must pass:
 
 ```bash
-python3 tools/layout_check.py                    # about four minutes; exit 1 on any finding
+python3 tools/layout_check.py                    # exit 1 on any finding
 python3 tools/layout_check.py --only /setup /fix # just these pages
 python3 tools/layout_check.py --demo broken --width 390 --json report.json
+python3 tools/layout_check.py --only /fix --no-script-off  # quick: script on only
 ```
+
+Since 1.1.0 every page is checked twice more ways:
+
+- **Script on**, at every width. The tool waits until the page script has started (the `js` class on `<html>`, up to
+  5 seconds), so what the script adds is measured too.
+- **Script off**, at 390 px only, with Chrome's script execution off. This is the page as a reader with JavaScript
+  off sees it. It adds about a third more page loads. `--no-script-off` skips it for a quick local run; the release
+  check runs it.
+- Three more rules fail the run: `console` (a console error or an uncaught exception), `csp` (a Content Security
+  Policy or Trusted Types violation) and `module` (a file under `/ui/js/` that failed to load, or a page whose script
+  never started). Each finding says which pass found it.
+- For these three, an `ALLOWLIST` entry matches the message itself, with its reason, like any other entry.
 
 It starts three demos: normal, `--unraid --big`, and `realistic` (`--unraid --big --out-of-step`). The realistic one
 only changes Status, Tasks and To fix, so by default it is checked on its own short page list (`DEMO_PAGES`, about a
@@ -143,6 +256,45 @@ minute); `--crawl` crawls it from `/` like the others.
 Fix what it finds. A layout that is right as it is goes into its `ALLOWLIST` with the reason, never a looser rule. A
 `wall` is fixed by breaking the list into rows or a fold, not by allowlisting it; only help prose a reader opens on
 purpose (a job's More fold) is allowlisted.
+
+The crowding rules: `midword` (a release or file name in a table cell broken in the middle of a word, where neither
+side of the break is a space, a separator such as `.` `-` `_` `/`, a bracket, a comma, a colon or a quote), `pill` (a
+pill or chip whose words wrap onto a second line) and `tall` (a table cell's text block on more than three lines at
+1280 and 1400 px: a column squeezed too narrow). A `tall` block that a `wall` entry allows (fixed help prose) is
+allowed too; a name or an app's message in a narrow column is fixed in the layout.
+
+## Review tools
+
+Three more scripts in `tools/` help a screenshot review catch what reading the pictures misses. None of them is in the
+image, and none sends anything anywhere: the demo, Chrome and the files all stay on this machine.
+
+```bash
+# the review shots: every review page, plus named states (folds open, script off, empty, broken, applied),
+# into the folder --out names, with a shots.json manifest; ones already there are skipped
+python3 tools/review_shots.py --out state/review-shots   # state/ is gitignored; --force shoots again
+python3 tools/review_shots.py --only 'desk-status*'   # just these; --list prints the shot list
+
+# what changed between two rounds of shots: most changed first, changed boxes in CSS px, content that only moved
+python3 tools/shot_diff.py OLD_DIR NEW_DIR --list expected.txt --out diffs/ --jobs 3
+
+# every count the pages show for the same thing, side by side (normal and big demos); exit 1 on a disagreement
+python3 tools/numbers_table.py                        # --demo big, --json FILE
+```
+
+- **review_shots.py** names a shot by its page, width and state: `desk-mismatches--folds-open.png`,
+  `phone-fix--script-off.png`, `desk-status--broken.png` (no state, no suffix). The list is `SHOTS` in the script;
+  keep it under about 80. One demo server and one Chrome at a time. Always give `--out` in a clone: without it the
+  shots go to the maintainer's own `private/planning-1.1.0/review-shots/` (a gitignored folder only the maintainer
+  has). `--empty` is a demo of `docs/screenshots/make.py` with nothing to fix.
+- **shot_diff.py** decodes PNGs with the standard library. Per picture: same, changed (the share of pixels that
+  differ past `--tol`, the boxes they sit in, and content that only moved up or down), size changed, added or
+  removed. With `--list` (file names or globs, one a line), changes nobody expected come first and the exit code is
+  1 when there are any. `--out` writes a diff picture of each: the new shot washed out, the changed pixels red.
+- **numbers_table.py** renders the demo pages in the test process and reads each count by a stable marker, mostly
+  the `data-count-*` attributes the server puts on a count's sentence (`data_counts()` in
+  `service_parts/03_page_shell.py`, escaped like every value). Two places that differ on purpose are an exception in
+  the script with its reason. `tests/test_numbers_table.py` fails on any disagreement not listed in its
+  `KNOWN_OPEN`; when you fix one, delete its entry there.
 
 ## Pull requests
 

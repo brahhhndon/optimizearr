@@ -51,7 +51,7 @@ class Split(unittest.TestCase):
     def test_badge_is_red_then_amber_with_one_sentence(self):
         h = S.fix_split_html((9, 11))
         self.assertLess(h.index("class='n bad' title='9 broken now'>9<"),
-                        h.index("class='n warn' title='11 more problems'>+11<"))     # 1.0.6 V6: a title each; G1 S13: +11
+                        h.index("class='n warn' title='11 more problems'>+11 more<"))   # 1.0.6 V6: a title each; +11 more (2026-12-19)
         self.assertIn("title='9 broken now, 11 more problems'", h)
         self.assertIn("<span class=sr>9 broken now, 11 more problems</span>", h)
         self.assertIn("aria-hidden=true", h)                              # the pills aren't read twice
@@ -73,10 +73,10 @@ class Split(unittest.TestCase):
         areas = S.FIX_TABS["problems"][1]
         h = S.fix_tab_lead("problems", counts, areas, split=(9, 7))
         self.assertIn("<b><span class=nw>9 broken now</span> · <span class=nw>7 more problems</span></b>", h)
-        self.assertIn("as on <a href='/'>Status</a>; then downloads waiting for you (4), mis-scored files (3).", h)
+        self.assertIn("as on <a href='/'>Status</a>. Then downloads that need you (4), mis-scored files (3).", h)
         self.assertNotIn("broken now (9)", h)                            # said once, as the count
         h = S.fix_tab_lead("problems", {"queue": 4}, areas, split=(0, 4))
-        self.assertIn("<b>4 problems need you</b>: downloads waiting for you (4).", h)
+        self.assertIn("<b>4 problems need you</b>: downloads that need you (4).", h)
         self.assertEqual(S.fix_tab_lead("problems", {}, areas, split=(0, 0)), "")
         self.assertIn("7 things need you", S.fix_tab_lead("problems", {"queue": 7}, areas))   # no split: as before
 
@@ -214,10 +214,10 @@ class BrokenDemoMediaAndLeavingSoon(unittest.TestCase):
         self.assertIn("The last check failed: <span class=errp>Plex refused its key", h)
         self.assertIn("href='/settings?tab=keys#key-PLEX_TOKEN'", h)
         self.assertIn("aria-label='Check again: Plex check'", h)
-        self.assertNotIn("<b>Plex and the arrs agree</b>", h)
+        self.assertNotIn("<b>Plex, Radarr and Sonarr agree</b>", h)
         _, p = self.plain_page("/media?server=plex")
         self.assertNotIn("The last check failed", p)
-        self.assertIn("<b>Plex and the arrs agree</b>", p)
+        self.assertIn("<b>Plex, Radarr and Sonarr agree</b>", p)
 
     def test_leaving_soon_shows_the_failed_sync_and_its_fix(self):
         _, h = get(self.broken.port, "/leaving-soon")
@@ -232,8 +232,10 @@ class BrokenDemoMediaAndLeavingSoon(unittest.TestCase):
 
     def test_status_lists_both(self):
         _, h = get(self.broken.port, "/")
-        self.assertIn("Leaving Soon sync failed", h)
+        # review 6 (F1-13): one row, Plex's check leading, the sync under it (one key failure is one red row)
         self.assertIn("Plex check failed", h)
+        self.assertIn("Failed because of it too: <span class=chip>Leaving Soon sync</span>", h)
+        self.assertNotIn("<b>Leaving Soon sync failed</b>", h)
         for n in ("plex-check", "leaving-soon"):
             self.assertIn(f"job failed: {n}", self.broken.svc.problems)
         svc, _ = self.plain_page("/")

@@ -1,0 +1,29 @@
+/** Part 18 (1.1.0 PR 7, fewer page loads): toasts for buttons sent in place, the confirm dialog, a slow button's
+    wait, live checks under form fields. All of it is made by the page script (html.js), except the confirm page as
+    the dialog's frame shows it (html[data-in-dialog], a page with no script): a page with script off looks as before. */
+html.js .toasts{position:fixed;right:16px;bottom:16px;z-index:40;display:flex;flex-direction:column;gap:8px;
+max-width:min(440px,calc(100vw - 32px))}
+html.js .toast{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 12px;background:var(--surf2);
+color:var(--hi);border:1px solid var(--line2);border-left:4px solid var(--ok);border-radius:6px;
+box-shadow:0 6px 20px var(--sh2)}
+html.js .toast-bad{border-left-color:var(--bad)}
+html.js .toast p{flex:1 1 220px;margin:0}
+html.js .toast-btns{display:flex;align-items:center;gap:6px;margin-left:auto}
+html.js .toast-x{min-width:32px}
+html.js dialog.cdlg{width:min(860px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));padding:0;
+background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:8px;box-shadow:0 12px 40px var(--sh3)}
+html.js dialog.cdlg[open]{display:flex;flex-direction:column}
+html.js dialog.cdlg::backdrop{background:var(--sh3)}
+html.js .cdlg-bar{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
+html.js .cdlg-bar p{flex:1;margin:0}
+html.js dialog.cdlg iframe{flex:1;width:100%;border:0;background:var(--bg)}
+html[data-in-dialog] body{display:block;padding-left:0;margin:0}
+html[data-in-dialog] nav,html[data-in-dialog] header.top,html[data-in-dialog] .skip,html[data-in-dialog] footer,
+html[data-in-dialog] main>.toolbar{display:none}
+html[data-in-dialog] main{margin:0}html[data-in-dialog] .content{padding:12px;max-width:none}
+html.js button.slow-busy{cursor:progress}
+html.js .live-note{display:block;margin:4px 0 0;color:var(--mut);font-size:var(--fs-meta,13px)}
+html.js .live-note:empty{display:none}
+html.js .live-note.bad{color:var(--bad)}
+@media (prefers-reduced-motion:no-preference){html.js .toast{animation:toastin .15s ease-out}}
+@keyframes toastin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}

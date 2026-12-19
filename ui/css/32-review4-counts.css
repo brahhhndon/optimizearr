@@ -1,0 +1,2 @@
+/** review 4 (A4): Setup's Steps tab says the staged changes in one quiet line, its small Discard… beside the words */
+div.st-staged{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:8px 0 12px;font-size:13px}div.st-staged form{margin:0}

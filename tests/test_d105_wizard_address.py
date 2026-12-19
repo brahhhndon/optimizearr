@@ -110,8 +110,8 @@ class Words(unittest.TestCase):
         self.assertIn(S._e(S.WIZ_ADDR_AFFECTS), h)
         self.assertIn("<code>SEERR_API_KEY</code> not saved for the new address yet", h)
         body = S.wizard_confirm_body(self.d, self.cfg)
-        self.assertIn(f"address: {OLD} → {NEW} (the next checks use the new address; nothing else changes; its key "
-                      "isn&#x27;t sent there until it is saved for it)", body)
+        self.assertIn(f"address: {OLD} → {NEW} (the next checks use the new address, and nothing else changes. Its "
+                      "key isn&#x27;t sent there until it is saved for it)", body)
         # a key saved for the new address: no key note
         g = S.wizard_groups(self.d, self.cfg, saved_envs={"SEERR_API_KEY"})
         self.assertNotIn("not saved for the new address", S.wizard_groups_html(g))
@@ -123,8 +123,8 @@ class Words(unittest.TestCase):
         d = S.wizard_update(2, {f"url~{n}": "http://192.168.7.20:7878"}, {}, W.ctx(cfg))
         self.assertIn(f"{n} address: {old} → http://192.168.7.20:7878.", S.wizard_words(d, cfg))
         lines = S.wizard_groups_summary(S.wizard_groups(d, cfg))
-        self.assertIn(f"{n} address: {old} → http://192.168.7.20:7878 (the next checks use the new address; nothing "
-                      "else changes)", lines)
+        self.assertIn(f"{n} address: {old} → http://192.168.7.20:7878 (the next checks use the new address, and "
+                      "nothing else changes)", lines)
         self.assertNotIn("Libraries: no change", lines)
 
     def test_saved_envs_use_the_new_addresses_state(self):
@@ -142,7 +142,7 @@ class Step5Row(unittest.TestCase):
     def test_the_address_is_a_field_with_what_it_changes(self):
         r = row_of(S._wiz_apps(self.d, W.ctx(self.cfg, detected={"apps": []})), "seerr")
         self.assertIn(f"<input name='appurl~seerr' value='{OLD}' maxlength=200", r)
-        self.assertIn("Moved? Type its new address here; Save writes it.", r)
+        self.assertIn("Moved? Type its new address here. Save keeps it.", r)
         self.assertNotIn("change it on", r)
         d = dict(self.d, appaddr={"seerr": NEW})
         slots = [{"env": "SEERR_API_KEY", "kind": "seerr", "label": "Seerr API key", "url": NEW, "state": "moved"}]

@@ -128,8 +128,8 @@ format; doesn't rename files. (4) Reads Recyclarr templates.
 
 | Capability | Optimizearr | Recyclarr | Profilarr | Configarr | Notifiarr | Houndarr | Huntarr2 / NewtArr | Cleanuparr | Decluttarr | qbit_manage | Maintainerr | Janitorr | Checkrr |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Web UI | Y (no JavaScript) | Y | Y | ? | Y (hosted) | Y | Y | Y | - | ? | Y | - | Y |
-| Read-only viewer login | Y | ? | ? | - | ? | - | - | ? | - | - | ? | - | - |
+| Web UI | Y (works without JavaScript) | Y | Y | ? | Y (hosted) | Y | Y | Y | - | ? | Y | - | Y |
+| Viewer login | Y | ? | ? | - | ? | - | - | ? | - | - | ? | - | - |
 | Single sign-on | P (forward auth) | ? | Y (OIDC) | - | ? | - | - | ? | - | - | ? | - | - |
 | Notifications | Y (8) | ? | Y | ? | Y (Discord) | ? | ? | Y | ? | Y (Notifiarr, Apprise) | Y | ? | ? |
 | Prometheus metrics | Y | - | - | - | - | - | - | ? | - | - | P (health) | - | P (InfluxDB) |

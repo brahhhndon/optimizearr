@@ -357,8 +357,12 @@ class SetupNumbers(C.ServiceBase):
         done = S.render_wizard_done(st, {}, None)
         got = re.findall(r"<li value=(\d+)><a href='[^']*'>([^<]+)</a>", done)
         self.assertTrue(got)
+        matched = 0
         for n, t in got:
-            self.assertEqual(nums[t], int(n), t)
+            if t in nums:                   # review 4 (A4): Setup's next step wears a dot, not its number
+                self.assertEqual(nums[t], int(n), t)
+                matched += 1
+        self.assertGreaterEqual(matched, len(got) - 1)
         self.assertIn("Settings → General → Config backups", done)
         self.assertNotIn("state/config-backups", done)
 
@@ -438,10 +442,10 @@ class StatusWhileSettingUp(unittest.TestCase):
             h = S.status_tiles(st)
         self.assertIn("Setup&#x27;s last step turns it on", h)
         self.assertNotIn("off in the config", h)
-        self.assertIn("2 reports scheduled", h)
+        self.assertIn("2 reports on", h)
         st["jobs"]["sweep"] = {"enabled": True}
         with mock.patch.object(S, "library_checked", return_value=True):
-            self.assertIn("3 jobs scheduled", S.status_tiles(st))
+            self.assertIn("3 jobs on", S.status_tiles(st))
 
 
 class Intro(unittest.TestCase):

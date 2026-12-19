@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
   Sonarr back as they were, and removing the container removes everything else.<br>
-  <sub>No&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -70,7 +70,7 @@
 - **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
   and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
 - **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
-  for you to confirm once; **Apply to all** does one fix in several libraries; read-only checks re-run by themselves
+  for you to confirm once; **Apply to all** does one fix in several libraries; checks that only read re-run by themselves
   after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
 - **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
   titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
@@ -173,7 +173,9 @@ Save goes through a confirm page. The wizard never writes to an arr.
 
 ### 3. Read what it found
 
-How many files score wrong today and why, the plan and its **Estimate**. All of it only reads.
+How many files score wrong today and why, the plan and its **Estimate**.
+**Your formats and the ladder** (linked from the setup wizard's last page) shows what the plan will do with each format you already have.
+All of it only reads.
 
 ### 4. Turn things on one at a time
 
@@ -182,13 +184,13 @@ you untick is not offered again. Or go one at a time, in the order the **Setup**
 **passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
 → last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
 Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
-naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile, all read-only: [your first week](docs/status-page.md#your-first-week).
+naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
 
 ## Is it safe?
 
 | You might ask | The answer |
 |:---|:---|
-| **What runs on its own?** | Read-only checks, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
 | **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
 | **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
@@ -198,8 +200,8 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **My indexers?** | 5 searches every 15 minutes by default; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
-| **The page?** | No JavaScript (CSP <code>default-&#8288;src&nbsp;'none'</code>), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
-| **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run read-only jobs |
+| **The page?** | Works fully without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
+| **Before a password is set?** | Nothing reaches an app and Settings can't be saved, but anyone on your LAN can read every page, stage changes and run jobs that only read |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
 - **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process that holds the app
@@ -255,9 +257,11 @@ Made-up sample data; the posters are original artwork made for the demo.
 </table>
 
 <details>
-<summary><b>16 more screenshots</b></summary>
+<summary><b>21 more screenshots</b></summary>
 
 <table>
+  <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/organize-drag.png" alt="Organize, a row mid-drag"><br><sub><b>Organize</b>: drag a rank, its new score shown live</sub></td></tr>
+  <tr><td colspan="2"><img src="docs/screenshots/trends-chart.png" alt="Trends chart" width="540"><br><sub><b>Trends chart</b>: each library's value on the day under the pointer</sub></td></tr>
   <tr><td width="50%"><img src="docs/screenshots/upgrades.png" alt="Upgrades"><br><sub><b>Upgrades</b>, the whole page</sub></td><td width="50%"><img src="docs/screenshots/title-movie.png" alt="Movie title page"><br><sub><b>Title page</b> with Explain and history</sub></td></tr>
   <tr><td><img src="docs/screenshots/storage-copies.png" alt="Copies side by side"><br><sub><b>Copies</b> of one title side by side</sub></td><td><img src="docs/screenshots/fix-storage.png" alt="Storage ideas"><br><sub><b>Storage ideas</b>: why a file isn't hardlinked</sub></td></tr>
   <tr><td><img src="docs/screenshots/profiles.png" alt="Profiles"><br><sub><b>Profiles</b>: arr, config and staged</sub></td><td><img src="docs/screenshots/templates-formats.png" alt="Templates"><br><sub><b>Templates</b>: TRaSH's formats, staged per library</sub></td></tr>
@@ -345,7 +349,7 @@ Only want the formats? `tools/generate.py` writes them for Configarr, Recyclarr,
 <table>
   <tr><th align="left">Set up</th><th align="left">Use it</th></tr>
   <tr>
-    <td valign="top"><a href="docs/install.md">Install</a><br><a href="docs/install-truenas.md">TrueNAS</a><br><a href="docs/kubernetes.md">Kubernetes</a><br><a href="docs/switching.md">Switching</a><br><a href="docs/import.md">Import</a><br><a href="docs/integrations.md">Integrations</a><br><a href="docs/notifications.md">Notifications</a><br><a href="docs/cloudflare.md">Cloudflare</a></td>
+    <td valign="top"><a href="docs/install.md">Install</a><br><a href="docs/install-truenas.md">TrueNAS</a><br><a href="docs/kubernetes.md">Kubernetes</a><br><a href="docs/switching.md">Switching</a><br><a href="docs/import.md">Import</a><br><a href="docs/integrations.md">Integrations</a><br><a href="docs/https.md">HTTPS</a><br><a href="docs/notifications.md">Notifications</a><br><a href="docs/cloudflare.md">Cloudflare</a></td>
     <td valign="top"><a href="docs/status-page.md">Status&nbsp;page</a><br><a href="docs/upgrade-search.md">Upgrade&nbsp;search</a><br><a href="docs/queue-cleaning.md">Queue&nbsp;cleaning</a><br><a href="docs/download-clients.md">Download&nbsp;clients</a><br><a href="docs/storage.md">Storage</a><br><a href="docs/leaving-soon.md">Leaving&nbsp;Soon</a><br><a href="docs/trends.md">Trends</a><br><a href="docs/dashboards.md">Dashboards</a></td>
   </tr>
   <tr><th align="left" colspan="2">Reference</th></tr>

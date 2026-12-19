@@ -29,7 +29,7 @@ class WizardDoneReadOnly(unittest.TestCase):
                                                                             "protected": False})}
         h = S.render_wizard_done({"jobs": {}, "audit": a}, {}, None, [], managed=["radarr"])
         self.assertIn("3 files would score wrong today", h)
-        self.assertIn("Not checked: sonarr (read-only)", h)
+        self.assertIn("Not checked: sonarr (Read only)", h)
 
     def test_all_managed_has_no_note(self):
         a = {"file": RO["file"], "libraries": {"radarr": {"misscored": 0, "titles": 0, "protected": False}}}
@@ -52,7 +52,7 @@ class StatusAndTrends(unittest.TestCase):
         h = S.render_status_audit(RO)
         self.assertNotIn("0 mis-scored files", h)
         self.assertIn("mis-scored files not checked", h)
-        self.assertIn("radarr <span class=mut>(read only: not checked)</span>", h)
+        self.assertIn("radarr <span class=mut>(Read only: not checked)</span>", h)
 
     def test_trends_all_read_only(self):
         h = S.render_trends({}, [], None, "", read_only=["radarr", "sonarr"], none_managed=True)
@@ -81,8 +81,7 @@ class WeeklyReadOnly(C.ServiceBase):
 
 class VerifyAfterApply(unittest.TestCase):
     def test_no_page_text_says_nightly_only(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("(it runs nightly; or press Check config", src)
         self.assertNotIn("score as expected. Runs nightly.\"", src)
         self.assertIn("runs nightly and after Apply", src)

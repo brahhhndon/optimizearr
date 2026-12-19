@@ -124,9 +124,9 @@ class OrganizePure(unittest.TestCase):
 
     def test_l9_and_m12_counts_name_what_they_count(self):
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 1, "below": 1})
-        self.assertIn("1 of 1 file is below it now (upgrade candidate).", row)
+        self.assertIn("1 of 1 file is below this score cutoff now.", row)
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 5, "below": 2})
-        self.assertIn("2 of 5 files are below it now (upgrade candidates).", row)
+        self.assertIn("2 of 5 files are below this score cutoff now.", row)
         self.assertEqual(S._org_files_cell({"files": 1}), "1<span class=fwd> file</span>")
         self.assertEqual(S._org_files_cell({"files": 5, "files_after": 1}), "5 → <b>1</b><span class=fwd> file</span>")
         self.assertNotIn("::after{content:' files'}", S.CSS)
@@ -167,7 +167,9 @@ class StickyBar(unittest.TestCase):
                      "section:not(:has(input.bsel:checked)) form.bulk.stick>span.caps{display:none}"):
             self.assertEqual(css_context(rule), ["@media (max-width:760px)"], rule)
         self.assertEqual(css_context("form.bulk.stick{position:sticky;bottom:0;"), [])
-        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        # the one other: with script, unticked, on every width (1.1.0 review A2); script off keeps the rules above
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)
+        self.assertEqual(S.CSS.count("html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static"), 1)
         self.assertEqual(S.CSS.count("span.caps{display:none}"), 1)
 
     def test_its_tables_get_their_own_sideways_scroller(self):
@@ -214,13 +216,13 @@ class SmallFixes(unittest.TestCase):
                                                                   first="keep"))
 
     def test_m9_the_recommended_format_choice_is_still_told_apart(self):
-        # quiet (never filled), but the facts above Changes' table say how to spot it, and the CSS keeps that true
+        # quiet (never filled); the facts above Changes' table say how to spot it: by its words (review 3, B4: the
+        # green outline is overridden in 29-review3-pages.css, tests/test_review3_fix_3.py)
         self.assertIn("table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover"
                       "{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}", S.CSS)
-        with open(S.__file__, encoding="utf-8") as f:
-            src = f.read()
+        src = _testenv.service_source()
         self.assertNotIn("The filled button on each row", src)
-        self.assertIn("The button outlined in green on each row is the choice we recommend.", src)
+        self.assertNotIn("The button marked (recommended) on each row is the choice we recommend.", src)   # review 5 (C8)
 
     def test_m10_running_and_queued_is_phone_cards(self):
         h = S.page("Tasks", S.run_queue_html([{"job": "audit", "state": "waiting", "pos": 1, "src": "Run all"}],
@@ -271,13 +273,12 @@ class SmallFixes(unittest.TestCase):
                         {"id": 2, "seasonNumber": 1, "monitored": True}, {"id": 9, "seasonNumber": 2,
                                                                           "monitored": True}]
         self.assertEqual(T.season_episodes_monitored(Cli(), 1, [1]), [2, 5, None])
-        import inspect
-        src = inspect.getsource(T)
+        src = _testenv.arrtool_source()
         self.assertIn("cli.monitor_target = None               # a failed unmonitor never leaves the PUT allowed", src)
 
     def test_l9_l10_tally_says_needs_for_one(self):
         jobs = {"integrity-scan": {"enabled": True, "rc": 2, "summary": "INTEGRITY SCAN: needs storage.path_map "
-                                                                       "(the arrs' paths); nothing scanned"}}
+                                                                       "(Radarr and Sonarr's paths); nothing scanned"}}
         import datetime
         import re
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))

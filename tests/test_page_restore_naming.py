@@ -6,6 +6,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_no_script, assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_access_and_bundle as A  # noqa: E402
@@ -117,12 +118,13 @@ class RestorePage(A.PageBase):
 
     def test_dry_run_confirm_then_queued(self):
         h = self.ready()
-        code, body, _ = self.post(h)
+        code, body, hd = self.post(h)
         body = body.decode()
         self.assertEqual(code, 200, body)
         self.assertIn("2 scores would go back", body)
         self.assertIn("name=understood value=1 required", body)
-        self.assertNotIn("<script", body)
+        assert_no_script(self, body)                        # a danger confirm loads no script, not even the page's
+        self.assertEqual(hd["Content-Security-Policy"], S.CSP)
         self.assertEqual(len(self.calls), 1)
         argv = self.calls[0]
         self.assertEqual(argv[argv.index("restore"):][2:], ["--only", "radarr"])         # the dry run: no --apply
@@ -210,7 +212,7 @@ class NamingPage(A.PageBase):
         for w in ("Preview the renames", "Set the naming format", "Rename one title", "Rename the rest",
                   "Folder format", "new titles only", "After step 2: the pilot uses the new format."):
             self.assertIn(w, body)
-        self.assertNotIn("<script", body)
+        assert_scripts_ok(self, body)
         self.assertNotIn("Rename the next batch", body)                         # no checked pilot yet
 
     def test_plan_queues_read_only(self):

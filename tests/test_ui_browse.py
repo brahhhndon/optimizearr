@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
@@ -339,7 +340,7 @@ class Render(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=5'", h)
         self.assertIn("Heat &lt;1995&gt;", h)
         self.assertIn("<table class=cards><tr><td data-label='Page'", h)          # "On other pages" as cards
-        self.assertIn("<p class=mut>Not looping and nothing on To fix.</p>", h)       # zero-match pages: one line
+        self.assertIn("<p class=mut>Not replaced with worse and nothing on To fix.</p>", h)       # zero-match pages: one line
         self.assertIn("There is no audit yet", S.render_find("zzz", [], [], {}, ([], 0)))
 
     def test_poster_img_only_valid(self):
@@ -446,7 +447,7 @@ class Render(unittest.TestCase):
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="gaps")
         self.assertIn("Fast Six (2013)", h)
         self.assertNotIn("Hacksaw", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="cutoff")
         self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Cutoff unmet", h)
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=cutoff&page=2"), "/wanted?lib=radarr&tab=cutoff&page=2")
@@ -506,8 +507,8 @@ class Render(unittest.TestCase):
             self.assertIn(f"id={i}", f)
 
     def test_words(self):
-        self.assertEqual(S.FIX_AREAS["drift"], "Edits in the arrs")
-        self.assertEqual(S.FIX_AREAS["usenet"], "Usenet (SABnzbd, NZBGet)")
+        self.assertEqual(S.FIX_AREAS["drift"], "Edits in Radarr or Sonarr")
+        self.assertEqual(S.FIX_AREAS["usenet"], "Usenet · SABnzbd, NZBGet")
         self.assertEqual(S.FIX_AREAS["requests"], "Requests not in your media server yet")
         words = " ".join(k for k, _ in S.GLOSSARY)
         for w in ("Leaving Soon", "Skip in upgrade search", "Variants", "Cutoff", "Stage", "Read only and Managed", "Cross-seed",
@@ -521,7 +522,8 @@ class Render(unittest.TestCase):
         d = {"libraries": [{"instance": "a", "app": "radarr", "mode": "tiered", "live": None},
                            {"instance": "b", "app": "radarr", "mode": "tiered", "live": None}]}
         h = S.render_profiles(d)
-        self.assertEqual(h.count("Each form changes one setting"), 1)
+        # 1.1.0 review 2: how staging works sits inside each library's "Stage a profile setting" fold
+        self.assertEqual(h.count("Each form changes one setting"), 2)
 
 
 # --------------------------------------------------------------------------------------------- service + HTTP
@@ -721,12 +723,8 @@ class Http(D.HttpBase):
         for path in ("/find?q=heat", "/wanted", "/fleet", "/", "/system/tasks", "/settings?tab=schedule"):
             body = self.req("GET", path, ck)[1].decode()
             self.assertNotIn(KEY, body, path)
-            self.assertNotIn("<script", body, path)
+            assert_scripts_ok(self, body, path)
             self.assertNotIn("X-Api-Key", body, path)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PostersFillFast(unittest.TestCase):
@@ -746,3 +744,7 @@ class PostersFillFast(unittest.TestCase):
         self.assertTrue(S._poster_night_ok(800))
         for bad in (0, 5001, "800", True, 1.5):
             self.assertFalse(S._poster_night_ok(bad), bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

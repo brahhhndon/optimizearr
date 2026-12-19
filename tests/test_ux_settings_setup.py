@@ -30,7 +30,8 @@ class Stylesheet(PA.Base):
         csp = h["Content-Security-Policy"]
         self.assertIn("style-src 'self' 'unsafe-inline'", csp)
         self.assertIn("default-src 'none'", csp)
-        self.assertNotIn("script", csp)                                    # no script source of any kind
+        # 1.1.0: script-src only where the head loads the page script, and then 'self' alone (tests/test_page_script.py)
+        self.assertEqual(csp, S.CSP_SCRIPT if S.script_html() in page else S.CSP)
         code, sheet, sh = self.req("GET", href)                            # before any login: it is public
         self.assertEqual((code, sh["Content-Type"]), (200, "text/css; charset=utf-8"))
         self.assertIn("immutable", sh["Cache-Control"])
@@ -65,7 +66,7 @@ class KeysAndLogin(SC.Base):
         self.assertNotIn("Download support bundle", keys)
         self.assertIn("Change password", login)
         self.assertIn("action='/logout'", login)
-        self.assertIn("Read-only viewer", login)
+        self.assertIn("Viewer login", login)
         self.assertNotIn("action='/settings/key'", login)
         about = self.req("GET", "/system/about", self.html(self.ck))[1].decode()
         self.assertIn("id=support", about)
@@ -268,10 +269,6 @@ class LoginNext(PA.Base):
             self.assertIn(b"too many login attempts", body)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SettingsTabOrder(unittest.TestCase):
     """1.0.5: the tabs in setting-up order; Settings opens on Libraries"""
 
@@ -280,3 +277,7 @@ class SettingsTabOrder(unittest.TestCase):
                                                          "notifications", "login", "general", "import"])
         self.assertEqual(S.settings_form_back({}, None), "/settings?tab=libraries")
         self.assertEqual(S.settings_form_back({}, "keys"), "/settings?tab=keys")
+
+
+if __name__ == "__main__":
+    unittest.main()

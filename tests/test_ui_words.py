@@ -72,7 +72,7 @@ class FolderGroups(C.ServiceBase):
         grp = next(i for i in st if len(i["files"]) == 2)
         self.assertEqual(grp["what"], "Pepper Ann")
         self.assertTrue(grp["detail"].startswith("2 files, 3.2 GB · "))
-        self.assertEqual((grp["kind"], grp["path"]), ("not in any arr", "/tv/Pepper Ann"))
+        self.assertEqual((grp["kind"], grp["path"]), ("not in any app", "/tv/Pepper Ann"))
         self.assertIn("untracked-dir:", grp["id"])
         self.assertEqual(grp["files"], ["Season 1/a.mkv (1.25 GB)", "Season 2/b.mkv (2.0 GB)"])
         one = next(i for i in st if len(i["files"]) == 1)
@@ -218,7 +218,8 @@ class FixAreaPaging(unittest.TestCase):
         self.assertIn("T449", html)
         self.assertNotIn(">T000<", html)
         self.assertNotIn("class=grp", html)
-        self.assertIn("<b>What to do:</b> fix 1", html)                            # each row says its own
+        self.assertIn("fix 1", html)                                               # each row says its own
+        self.assertEqual(html.count("<b>What to do:</b>"), 1)                      # review 5 (C4): said once
         self.assertIn("sort=what&amp;page=2'", html)
         self.assertNotIn("sort=<", S.render_fix(items, area="storage", sort="<x>"))
 
@@ -254,7 +255,7 @@ class FixActions(unittest.TestCase):
     def test_row_buttons_open_the_fixing_page_and_the_arr(self):
         arrs = {"sonarr": {"ui": "http://192.168.1.10:8989/", "app": "sonarr"}}
         html = S.render_fix([item("queue", library="sonarr", link="/queue")], arrs=arrs)
-        self.assertIn("<a class=btn href='/queue'>Open Queue →</a>", html)       # a link is never the primary
+        self.assertIn("<a class=btn href='/queue'>See it on Queue →</a>", html)   # this tool's page; the arr's is Open in …
         self.assertIn("href='http://192.168.1.10:8989/activity/queue' target=_blank", html)
         self.assertIn(">Open in Sonarr ↗</a>", html)                         # words, never a bare icon
         self.assertIn("class=rmr", html)

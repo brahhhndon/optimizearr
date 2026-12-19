@@ -24,7 +24,7 @@ class Readable(unittest.TestCase):
         self.assertEqual(h.count("What it means"), 1)
         self.assertEqual(h.count("repair-quality --only disney"), 1)
         self.assertIn("<div class=mut>Why: The video was encoded with x265", h)
-        self.assertIn("<div class=mut>Release: A Goofy Movie (1995).1080p.x265</div>", h)
+        self.assertIn("<div class=mut>Release: A Goofy Movie (1995).<wbr>1080p.<wbr>x265</div>", h)
         self.assertNotIn("<p class=mut>run on the server</p>", h)
 
     def test_one_row_keeps_its_own(self):

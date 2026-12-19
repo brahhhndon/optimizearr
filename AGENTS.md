@@ -39,16 +39,20 @@ tests, regex fixes, pull requests and versions.
    gitignored); extra library types are templates in `config/examples/`. Change `data/tiers.json` only to fix a real
    tier or regex bug, with a fixture in `tests/fixtures.json` that proves it.
 8. **The owner presses every button.** An agent never presses a page button, submits a page form, ticks a tick box,
-   or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, and never sets a setting
+   or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, never runs script in the page
+   (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and never sets a setting
    that turns a writer on (a job's `enabled` or `apply`, `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
    `leaving_soon.plex_promote.*`, `qbit_writes.enabled`, `transmission.writes`, `deluge.writes`, `rtorrent.writes`,
    `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`, `qbit_writes.category_moves.enabled`,
    `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
    `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
-   `sweep.repair_quality`, `sweep.skip_file_only`, the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
+   `sweep.repair_quality`, `sweep.skip_file_only`, the upgrade search's fix lanes from 0 to above 0
+   (`sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`), the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
    `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
-   `keep_fixed.audio_language`, ...), and never turns `report_only` off (Report only on Settings → General: off sends
+   `keep_fixed.audio_language`, ...), never sets the page's security settings (`service.fetch_metadata_gate`: never
+   loosen it, never turn it from `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it
+   needs the gate on `"enforce"`), and never turns `report_only` off (Report only on Settings → General: off sends
    again from every writer that is on).
 
 ## Refusals: never do these, even if asked casually
@@ -110,7 +114,7 @@ tests, regex fixes, pull requests and versions.
 
 ## Page writes
 
-The page (service.py) writes only through the gates in docs/write-gates.md. When you change or add one:
+The page (service.py and `service_parts/`) writes only through the gates in docs/write-gates.md. When you change or add one:
 
 - **Fixed shapes.** A new write gets its own exact-shape gate in the client (method, path, parameters, body); never
   widen an existing gate or reuse it for something else.
@@ -131,9 +135,20 @@ The page (service.py) writes only through the gates in docs/write-gates.md. When
   subprocess; the service process never holds a key.
 - **Read-only jobs** may be added to `RUN_NOW` (a test checks the list); writers never. The one exception is
   `detect-deletions`: it sends only Refresh, and Run now refuses it while it is off.
-- **Security properties of the page:** no JavaScript (the CSP is `default-src 'none'`, with no script source); every
-  value escaped with `_e`; same-origin POSTs; fixed argument lists, never a file path from a request; a regex that
-  checks a single value (back URLs included) ends in `\Z`.
+- **Security properties of the page:** every value escaped with `_e`; the server is the only author of HTML; same-origin
+  POSTs; fixed argument lists, never a file path from a request; a regex that checks a single value (back URLs
+  included) ends in `\Z`.
+- **Page script (1.1.0):** every page works fully without it. It is first-party modules under `ui/js` (served only
+  from the fixed `JS_FILES` list), with Preact and htm vendored and pinned in `ui/js/vendor/MANIFEST.json`; no CDN,
+  no npm package in what ships, no build step, no Node in the image. A page that loads it gets `CSP_SCRIPT`
+  (`script-src 'self'` only: never `unsafe-inline`, `unsafe-eval`, a nonce or a host; Trusted Types `'none'`); a
+  confirm, the login, the setup code, a secret shown once and any page with a password box load none and keep `CSP`.
+  No inline script, no `on…=` attribute. Script writes text, never HTML from a string (the scan in
+  tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
+  an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
+  now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
+  itself never joins.
+  CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code
 

@@ -275,10 +275,6 @@ class Step3(unittest.TestCase):
                          ("LanguageSpecification", -2, True))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SeveralBazarrs(unittest.TestCase):
     def test_a_second_folder_asks_the_next_ports(self):
         seen = []
@@ -473,7 +469,7 @@ class ReviewGroups(unittest.TestCase):
     def test_review_is_grouped_and_says_where_keys_go_once(self):
         cfg, d = self.draft()
         html = S._wiz_review(d, W.ctx(cfg, key_rows=[{"env": "SEERR_API_KEY", "state": "env"}]))
-        heads = [h for h in ("Libraries", "Apps to connect", "Reports turned on (all read only)", "Other")]
+        heads = [h for h in ("Libraries", "Apps to connect", "Reports turned on (all only read)", "Other")]
         pos = [html.index(f"<h3 class=igrp>{h}</h3>") for h in heads]
         self.assertEqual(pos, sorted(pos))
         self.assertIn("<b>Language guards only</b>: radarr", html)
@@ -485,7 +481,7 @@ class ReviewGroups(unittest.TestCase):
                       "them on step 5)</div></td><td data-label=Address>http://10.0.0.2:6768</td>"
                       "<td data-label=Key><code>BAZARR2_API_KEY</code>", html)
         self.assertIn("<span class='pill p-ok'>Saved</span>", html)  # Seerr's key is set already
-        self.assertNotIn("(reads only)", html)
+        self.assertNotIn("(only reads)", html)
         self.assertIn("<h3>What happens on Save</h3><ol", html)
         self.assertIn("The config change, line by line", html)
 
@@ -494,10 +490,10 @@ class ReviewGroups(unittest.TestCase):
         body = S.wizard_confirm_body(d, cfg)
         self.assertIn("Save the setup?", body)
         self.assertIn("Libraries: Language guards only: radarr; Read only: ", body)
-        self.assertIn("Connects 4 apps: Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2; the keys not "
+        self.assertIn("Connects 4 apps: Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2. The keys not "
                       "saved yet go on Settings → Keys", body.replace("Bazarr 1, Bazarr 2, Seerr (Overseerr, Jellyseerr), Tautulli",
                                                          "Tautulli, Seerr (Overseerr, Jellyseerr), Bazarr 1, Bazarr 2"))
-        self.assertIn("Turns on 2 read-only reports: ", body)
+        self.assertIn("Turns on 2 reports that only read: ", body)
         self.assertIn("<b>What happens:</b>", body)
         self.assertIn("<b>Undo:</b>", body)
         self.assertNotIn("(its key or password goes on", body)
@@ -524,7 +520,7 @@ class BazarrServes(unittest.TestCase):
         self.assertEqual(html.count("<details class=wserve open><summary>serves: no library yet "
                                     "<span class=mut>· pick</span></summary>"), 2)
         self.assertNotIn("bzlib~t~", html)
-        self.assertIn("Each one ticked or typed is its own server, with its own key; none: not now.", html)
+        self.assertIn("Each one ticked or typed is its own server, with its own key. None: not now.", html)
         d = S.wizard_update(5, {"appk~bazarr~0": "on", "bzlib~0~radarr": "on", "bzlib~0~sonarr": "on",
                                 "appk~bazarr~1": "on", "bzlib~1~sonarr-4k": "on"}, d, self.c)
         new, _f, err = S.wizard_preview(d, self.cfg)
@@ -910,3 +906,7 @@ class Step5KeySlots(W.Page):
         self.assertIn("type them again", self.svc.flash[h["Location"].split("error=")[1]])
         self.assertNotIn("PLEX_TOKEN", self.svc._store().get("keys") or {})
         self.assertNotIn("plex-token-abcdefgh", self.everything_written())
+
+
+if __name__ == "__main__":
+    unittest.main()

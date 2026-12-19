@@ -327,10 +327,6 @@ class Render(unittest.TestCase):
         self.assertIsNone(S.journal_undo("actions-20261207.jsonl", "/x"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Confirmed(unittest.TestCase):
     """the commands the page asks about first: monitor, queue removal, one file's delete"""
     def arr(self, app="radarr", records=None):
@@ -499,7 +495,7 @@ class PageConfirm(Page):
         page = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Replace Parasite's file?", page)
-        self.assertIn("The arr deletes this file, then searches for a new copy.", page)
+        self.assertIn("Radarr/Sonarr deletes this file, then searches for a new copy.", page)
         self.assertIn("name=confirmed value=1", page)
         self.assertIn("class='danger'", page)
         # only the read-only preview ran (the space the delete really frees), never the delete itself
@@ -521,7 +517,7 @@ class PageConfirm(Page):
                 "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=blocklist", page)                              # the preview found the torrent grab
-        self.assertIn("CleanTree.2020.1080p", page)
+        self.assertIn("CleanTree.2020.1080p", page.replace("<wbr>", ""))
         self.assertIn("gone for good", page)                               # no Recycle Bin: said in red
         self.assertIn("Frees 1.0 GB.", page)
         self.assertNotIn("name=blocklist value=1 checked", page)           # the request's own blocklist=1 is dropped
@@ -599,3 +595,7 @@ class PlexWriteGate(unittest.TestCase):
                      ("POST", "/library/collections/3/items"), ("DELETE", "/library/collections/3")):
             with self.assertRaises(RuntimeError):
                 pc.write(m, p)
+
+
+if __name__ == "__main__":
+    unittest.main()

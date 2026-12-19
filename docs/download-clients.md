@@ -13,7 +13,7 @@ are only read.
 qBittorrent, SABnzbd, Transmission, Deluge and rTorrent are tested against live servers (the torrent clients with
 the [live tests](#live-tests): Transmission 4.1.4, Deluge 2.2.0, rTorrent 0.16.28, qBittorrent 5.3.1); NZBGet against
 fakes only.
-Before you let anything remove, read what the read-only jobs report: the **Queue** page (queue cleaning in report
+Before you let anything remove, read what the jobs that only read report: the **Queue** page (queue cleaning in report
 mode), **To fix → Storage ideas** (`torrent-audit`) and **To fix** (`usenet-audit`). From a terminal: `torrent-audit`,
 `queue-clean`, `usenet-audit`.
 
@@ -67,7 +67,7 @@ container mounts the host's torrents folder at `/host/torrents`:
 
 - `qbit` (and `transmission`, `deluge`, `rtorrent`): the client's save paths. Without it no torrent leaves the client,
   because a cross-seed can't be ruled out. While it is blank, the torrent check still reads the client's save paths
-  (reads only) and matches them with the folders this container sees under `/host/media` (a finished torrent's own
+  (only reads) and matches them with the folders this container sees under `/host/media` (a finished torrent's own
   name is in one folder only; an arr's Remote Path Mapping through `storage.path_map` counts most) into
   `state/folder-detect.json`. The card then shows "These look like the same folder: use `/data = /host/media/torrents`?",
   filled in for its **Save…** (nothing is saved until you press it, and a set map is never replaced). A set line
@@ -111,7 +111,7 @@ says that `reflink` copies are not tied to the original by the guard above (remo
 `cross_seed.trigger_after_upgrade` (off by default) lets the upgrade search ask cross-seed to search each torrent it
 brought in; see [write-gates.md](write-gates.md#download-clients).
 
-**Unpackerr** (optional `unpackerr` block, read-only): with `url` (its web server, `webserver.metrics = true`,
+**Unpackerr** (optional `unpackerr` block; it only reads): with `url` (its web server, `webserver.metrics = true`,
 port 5656) queue-clean reads `GET /metrics`; with `log_path` it reads the last queue line of its log. While Unpackerr
 still has downloads waiting, queued or extracting, a download waiting to be unpacked keeps waiting past
 `queue_clean.unpack_wait_hours`, up to `unpackerr.max_wait_hours` (72). When it can't be read, the timer alone
@@ -316,7 +316,7 @@ parity check.
   `usenet-audit` reports on both clients the same way. A download's id is the arrs' `drone` parameter, else its
   NZBID. If NZBGet is paused, or can't be read, the upgrade search waits (`sweep.sab_guard: false` turns that off).
 
-## What "read-only" means in code
+## What "only reads" means in code
 
 - Every reader class has an allowlist of read methods, and anything else raises `PermissionError` before a request
   goes out (the writes are separate writer classes, each with its own exact shapes: [write-gates.md](write-gates.md#download-clients)):
@@ -324,7 +324,7 @@ parity check.
   - `fleet` reads a few settings from Transmission (`session-get`) and Deluge (`core.get_config_values`) and lists
     the ones that trip the arrs on Apps: torrents added paused, Deluge removing a torrent at its ratio before
     import, unfinished files under their final names, a seed ratio under 1, Deluge's move-completed folder.
-    Read-only. One Transmission and one Deluge: several are not supported, since their cross-seed checks and path
+    It only reads. One Transmission and one Deluge: several are not supported, since their cross-seed checks and path
     maps assume one. (Several qBittorrents are: `fleet` checks each server against the arr download clients that
     point at it.)
   - Deluge: `auth.login`, `web.connected`, `web.update_ui`, `core.get_torrents_status`, `core.get_torrent_status`,
@@ -369,7 +369,7 @@ python3 tests/live/harness.py down      # stop them; rm -rf tests/live/.state st
 - The tests check what queue-clean, queue-review, torrent-audit and the Apps page read: hash, name, state, progress,
   ratio, seeding time, category, tracker and its status, private flag, paths, files, share limits and the settings
   lint, through the readers, the config path (url and `*_env` variables) and `arrtool.py torrent-audit` itself.
-- The harness adds the torrents, labels and a few settings. arrtool's readers stay read-only.
+- The harness adds the torrents, labels and a few settings. arrtool's readers still only read.
   `tests/live/test_live_writes.py` drives the Transmission, Deluge and rTorrent writes and their Undo through arrtool
   (the buttons' `act_qbit`, space-pause, the writers), each on scratch torrents of its own that it removes again,
   and checks that an off-shape call or a client whose switch is off sends nothing.

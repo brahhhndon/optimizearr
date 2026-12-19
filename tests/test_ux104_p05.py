@@ -56,8 +56,7 @@ def text(h):
     return " ".join(_html.unescape(re.sub(r"<[^>]+>", "", h)).split())
 
 
-with open(S.__file__, encoding="utf-8") as _fh:
-    SRC = _fh.read()
+SRC = _testenv.service_source()
 
 
 def step3_as_shown(draft, cfg):
@@ -274,7 +273,7 @@ class LibraryConfirms(unittest.TestCase):
         c = demo_cfg()
         words = S.variants_left_words({"section": "general", "mode_radarr": "addon", "mode_sonarr": "protect"}, c)
         self.assertEqual(len(words), 2, words)
-        self.assertIn("radarr: its per-title copies (Keep, Lossless) aren't built once it isn't Managed", words[0])
+        self.assertIn("radarr: its per-title copies (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
         self.assertIn("stay in Radarr as they are", words[0])
         self.assertIn("sonarr: its per-title copies (Keep, Efficient)", words[1])
         lad = c["instances"]["radarr"]["ladder"]
@@ -323,7 +322,7 @@ class RiskLine(unittest.TestCase):
         self.assertIn("radarr: Recycle Bin set: deleted files go there first", t)
         self.assertIn("sonarr: no Recycle Bin: deleted files are gone for good", t)
         t = text(S.ls_delete_confirm_text("on", cfg, None))
-        self.assertIn("radarr: not known: press Check again on Apps", t)
+        self.assertIn("radarr: not known: press Check apps again on Apps", t)
         self.assertIn("href='/apps'", S.ls_delete_confirm_text("on", cfg, None))
 
     def test_viewer_token_risk_and_rotate_is_red(self):
@@ -527,7 +526,7 @@ class ViewerHelp(unittest.TestCase):
         self.assertNotIn("403", head)
         self.assertIn("Authorization: Bearer", fold)
         self.assertIn("X-Optimizearr-Token", fold)
-        self.assertIn("target=_blank rel=noopener>Read-only viewer in the docs ↗</a>", fold)
+        self.assertIn("target=_blank rel=noopener>Viewer login in the docs ↗</a>", fold)
 
     def test_token_page_links_the_docs_and_names_both_headers(self):
         h = S.render_viewer_token("t0k")

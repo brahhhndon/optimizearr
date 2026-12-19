@@ -1,0 +1,8 @@
+/** Light theme rules: the light theme of 29-review3-pages.css (C18, the 1.1.0 third screenshot review).
+    service.load_css puts them where the light marker named review3 stands, twice: inside
+    @media (prefers-color-scheme:light) for data-theme=auto, and for data-theme=light.
+    One rule per selector list; no @media or nesting here (service._theme_scope scopes each rule).
+    Notes like this one, with the line break after them, are dropped. */
+/** C18: an amber pill's words ("after Apply", "needs setup") at about 6:1 on their tint (--warn was about 4.2:1) */
+:root{--warnpill:#7a4500}
+.pill.p-warn,.pill.p-find{--c:var(--warnpill)}

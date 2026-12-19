@@ -11,8 +11,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 
-with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as _fh:
-    SRC = _fh.read()
+SRC = _testenv.service_source()
 LIBS = {"radarr": {"app": "radarr", "mode": "tiered"}, "sonarr": {"app": "sonarr", "mode": "tiered"}}
 
 
@@ -329,7 +328,7 @@ class TitlePage(unittest.TestCase):
                           "tier": "x264 Tier 1"}],
                "ls_why": "arrtool.py leaving-soon --title OakTree --only radarr"}
         h = S.render_title(res, ctx, [], {"radarr": {"app": "radarr"}}, {})
-        self.assertIn("+1,920", h)
+        self.assertIn(">1,920</span>", h)     # review 8 (5): a score has no plus
         self.assertIn("x264 Tier 1</span>", h)
         self.assertIn("/explain?title=OakTree.2020.1080p.x264-GRP", h)
         self.assertIn("href='/leaving-soon?why=OakTree&amp;lib=radarr#why'", h)
@@ -398,7 +397,7 @@ class ActLandsOnResult(unittest.TestCase):
     def test_flash_to_drops_the_row_fragment(self):
         self.assertEqual(S.flash_to("/fix?tab=problems#r-fix-ab", "msg", "k"), "/fix?tab=problems&msg=k#msg")
         src = SRC
-        act = src.split("    def _act_post(self):", 1)[1].split("\n    def _act_wait_page", 1)[0]
+        act = src.split("    def _act_post(self", 1)[1].split("\n    def _act_wait_page", 1)[0]
         self.assertNotIn('back_with(back, "msg"', act)
         self.assertNotIn('back_with(back, "error"', act)
 

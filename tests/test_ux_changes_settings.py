@@ -107,7 +107,7 @@ class ProfilesMarkDifferences(unittest.TestCase):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
         self.assertIn("<td class=chg>60 min <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 change</span></a>", html)
+        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 setting</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
         self.assertEqual(S.profile_differs(PROF_LIB), 1)
 
@@ -166,7 +166,7 @@ class WhatIfAnswers(unittest.TestCase):
     def test_episodes_group_and_zero_libraries_are_one_line(self):
         files = [wi_row("Fjord Show", 2, f"Fjord.Show.S02E{i:02d}.1080p.x265-Fjordrip") for i in range(1, 14)]
         html = S.render_whatif(self.result(files), ["prof", "t1"], "Fjordrip", "t1")
-        self.assertEqual(html.count("Fjord Show S2<details class=names><summary>13 episodes</summary>"), 1)
+        self.assertEqual(html.count("Fjord Show S02<details class=names><summary>13 episodes</summary>"), 1)
         self.assertIn("Not used in radarr.", html)
         self.assertNotIn("<h2>radarr</h2>", html)
 
@@ -198,7 +198,7 @@ class LadderAndTrash(unittest.TestCase):
         self.assertNotIn("2026-12-09T03:00:00", html)
         self.assertNotIn(">LQ ", html)
         self.assertIn("Open What if →", html)                                    # a kind with no Stage still has a step
-        self.assertIn("nothing to do", html)
+        self.assertIn("Nothing to do.", html)
         self.assertIn("<section class='fold' id='t-conflict'><details open>", html)   # the first opens
         self.assertIn("<section class='fold' id='t-new_lq'><details>", html)          # the rest fold, counted
 
@@ -225,7 +225,7 @@ def sched_view(**kw):
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt'>2 of 2 on", html)  # all fold
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='2' data-count-jobs='2'>2 of 2 on", html)  # all fold
         self.assertIn("<b>Writers: they change things</b>", html)
         self.assertIn("<details class=sched><summary><b>Library reports</b>", html)
         # Plex isn't set up: its jobs wait in their own fold with the way to set it up
@@ -238,12 +238,11 @@ class ScheduleFolds(unittest.TestCase):
         """the two arr backups name what they keep; the General section is Config backups; ids stay"""
         self.assertEqual(S.job_label("backup")[0], "Format and profile backup")
         self.assertIn("for Undo an apply", S.job_label("backup")[1])
-        self.assertEqual(S.job_label("arr-settings")[0], "Arr connections snapshot")
+        self.assertEqual(S.job_label("arr-settings")[0], "Radarr and Sonarr settings snapshot")
         self.assertIn("backup", S.JOB_ORDER)
         self.assertIn("arr-settings", S.JOB_ORDER)
         self.assertIn("<h2>Config backups</h2>", S.render_config_backups([]))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         for old in ("Settings backup", "Arr settings snapshot", "Optimizearr config backups"):
             self.assertNotIn(old, src)
 
@@ -251,7 +250,7 @@ class ScheduleFolds(unittest.TestCase):
         """the qBittorrent taggers and category mover are download jobs (report only until their apply is on)"""
         for n in ("qbit-tag", "qbit-signals", "qbit-category"):
             self.assertEqual(S.schedule_group(n), "Downloads", n)
-            self.assertIn("Reads only until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
+            self.assertIn("Only reads until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
         self.assertNotIn("qbit_manage", S.job_label("qbit-tag")[1])
 
     def test_under_an_hour_reads_in_minutes(self):
@@ -278,7 +277,8 @@ class NotificationsTab(unittest.TestCase):
     def test_where_alerts_go_first_short_labels_and_one_line_when_empty(self):
         html = S.render_config_tab("notifications", {"notify": {}}, True)
         self.assertLess(html.index("<h2>Notification targets</h2>"), html.index("<h2>When and how</h2>"))
-        self.assertIn("<label class=f-token>Name for its token <input name=token_env", html)      # 1.0.6 R3: in Advanced
+        self.assertIn("<label class=f-token data-types='ntfy gotify pushover telegram'>Name for its token <input "
+                      "name=token_env", html)      # 1.0.6 R3: in Advanced
         self.assertIn("No notifications sent yet.", html)
         self.assertIn("<h2>Muted alerts</h2>", html)           # 5.F7: shown with an empty log too
 
@@ -395,23 +395,25 @@ class SetupPage(unittest.TestCase):
               ["x264 text required", False, ""], ["private trackers", False, ""], ["sweep enabled", False, ""]]
         html = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}})
         row = html.split("Private trackers?", 1)[1].split("</tr>", 1)[0]
-        self.assertIn("Yes: list them", row)
+        self.assertIn("Yes: list private trackers →", row)       # review 8 (11): Queue's words
         self.assertIn("No private trackers", row)
         self.assertNotIn("after step", row)
         sweep = html.split("Turn on the upgrade search", 1)[1].split("</tr>", 1)[0]
-        self.assertIn("after step 3", sweep)                                  # the others still wait
+        self.assertIn("after the next step", sweep)                                  # the others still wait
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {}))
 
     def test_only_the_next_step_acts_and_done_rows_fold(self):
         st = {"checklist": self.CL, "setup_na": {"guards working": "fixed addresses", "private trackers": "no client"},
               "jobs": {}}
         html = S.render_setup(st)
-        self.assertIn("3 of 6 needed steps done, 3 to go. 2 more steps aren't needed here.", html)                # not needed isn't counted
-        self.assertIn("<span class='pill p-mut'>not needed</span>", html)
-        self.assertIn("<span class=mut>after step 4</span>", html)
+        self.assertIn("3 of 6 steps done.</span> <span class=ln>Next: ", html)
+        self.assertIn("2 more steps are not needed here (not in the 6).", html)                # not needed isn't counted
+        self.assertIn("<span class='pill p-mut'>not needed here</span>", html)
+        self.assertIn("<span class=mut>after the next step</span>", html)
         self.assertEqual(html.count("class=cur"), 1)
         self.assertNotIn("runs at 04:00", html)                               # hints only on the next step
-        self.assertIn("<h2>3 done, 2 not needed ✓</h2>", html)               # the same counts as the gauge
+        self.assertIn("<h2>Done (3)</h2>", html)               # the same counts as the gauge
+        self.assertIn("<h2>Not needed here (2)</h2>", html)
         done = html.split("st-done", 1)[1].split("</tr>", 1)[0]       # 3.F41: the title is the one link
         self.assertEqual(done.count("<a "), 1)
         self.assertNotIn("Open →", done)
@@ -426,7 +428,7 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn("naming", html.split("class=warn", 1)[1].split("</section>", 1)[0])
 
     def test_apps_check_comes_before_connect(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertLess(src.index('["fleet job ran", (jobs.get("fleet")'),
                         src.index('["every library reachable", bool(inst)'))
 
@@ -441,7 +443,7 @@ class LoginBare(unittest.TestCase):
         self.assertIn("body.bare{padding-left:0}", S.CSS)
 
     def test_login_has_a_hidden_user_name_for_password_managers(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertIn("<input type=text name=username value=owner autocomplete=username hidden", src)
 
 

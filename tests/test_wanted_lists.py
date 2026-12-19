@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 
@@ -91,7 +92,7 @@ class Group(unittest.TestCase):
         self.assertEqual(h.count(">30 for 30 (2013)</a>"), 1)                       # one heading, not two rows
         self.assertIn("aria-current=page>Newest first", h)
         self.assertIn("href='/wanted?lib=sonarr&amp;sort=title'>Title A–Z", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
 
     def test_one_season_search_per_season(self):
         # two seasons on the page: one Search season button each (QW47; the existing one-season search)
@@ -125,7 +126,7 @@ class AllLibraries(unittest.TestCase):
         self.assertIn("aria-current=page>Missing<span class=sr> </span><span class=c>186</span>", h)   # 174 + 12
         self.assertIn("Missing, every library", h)
         self.assertIn("<a href='/wanted?lib=sonarr'>sonarr<span class=sr> </span><span class=c>174</span></a>", h)
-        self.assertIn("The first page (50) of each library", h)
+        self.assertIn("Shows up to the first 50 of each library", h)
         self.assertLess(h.index("Drunk History"), h.index("Hacksaw Ridge"))    # 2026-10-07 before 2026-10-01
         self.assertLess(h.index("Hacksaw Ridge"), h.index("Undated"))          # no date: last
         self.assertIn("kids took too long to answer", h)       # the library named, in words

@@ -158,7 +158,7 @@ class ServedConfirms(SCF.Base):
         self.assertNotIn("{&#x27;", body)                                # no Python dict
         self.assertNotIn("&#x27;type&#x27;: &#x27;discord&#x27;, &#x27;min_level", body.split("Details")[0])
         self.assertIn("press Remove… on its row", w)
-        self.assertIn("never written to the settings", w)
+        self.assertIn("never changed anything in the settings", w)
 
     def test_add_then_the_flash_says_next_and_links_keys(self):
         code, _, h = self.save({"section": "notify_add", "type": "discord", "url_env": "DISCORD_URL",
@@ -337,7 +337,7 @@ class ImportWords(unittest.TestCase):
         h = S.import_part_words("queue_clean", [{"from": "jobs.remove_slow.min_speed", "to": "queue_clean.slow_min_kbps",
                                                 "value": 100, "note": "KB/s"}])
         self.assertIn("<b>100 KB/s</b>", h)
-        self.assertIn("from jobs.remove_slow.min_speed", h)
+        self.assertIn("from jobs.remove_slow.min_speed", h.replace("<wbr>", ""))
 
 
 class ImportPage(unittest.TestCase):
@@ -378,7 +378,7 @@ class ImportPage(unittest.TestCase):
     def test_lines_are_plain_settings_with_the_key_small(self):
         h = self.page()
         self.assertIn("<b>100 KB/s</b>", h)
-        self.assertIn("<small class=mut>from jobs.remove_slow.min_speed</small>", h)
+        self.assertIn("<small class=mut>from jobs.remove_slow.min_speed</small>", h.replace("<wbr>", ""))
         self.assertNotIn("<code class=mut>sweep</code>", h)                # no config block name leading the row
         self.assertIn("Upgrade search", h)
         self.assertIn("the search itself stays off", h)

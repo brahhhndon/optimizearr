@@ -81,7 +81,7 @@ class FixPills(unittest.TestCase):
         self.assertNotIn("class=arealinks", h)
         self.assertIn("<div class=sidx role=navigation aria-label='Problems: sections'>", h)
         # each pill's count is its section's (the heading's), and it opens a folded section (at=) on this page
-        self.assertIn("<a class='sp hot' href='/fix?tab=problems&amp;at=queue#queue'>Downloads waiting for you "
+        self.assertIn("<a class='sp hot' href='/fix?tab=problems&amp;at=queue#queue'>Downloads that need you "
                       "<b class=c>2</b></a>", h)
         self.assertIn("href='/fix?tab=problems&amp;at=misscored#misscored'>Mis-scored files <b class=c>1</b></a>", h)
 
@@ -158,8 +158,10 @@ class ReadMore(unittest.TestCase):
         # a <p> block becomes a div (a list can't sit in a <p>)
         self.assertTrue(S.fix_advice_block(t, "<p><b>What to do:</b> ", "</p>").startswith(
             "<div class=fxp><b>What to do:</b> Queue cleaning"))
-        # the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while ticked
-        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 1)
+        # script off: the bulk bar sticks to the window's foot ticked or not on a wide window; on a phone only while
+        # ticked. With script (1.1.0 review A2) it sticks only while ticked on every width
+        self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)
+        self.assertIn("html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;", S.CSS)
         self.assertIn("@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
                       S.CSS)
 
@@ -193,8 +195,7 @@ class Roles(unittest.TestCase):
         self.assertIn("<button class='q'", S.run_now_cell("audit", {"run_now": True}))
 
     def test_turning_the_cloudflare_cache_off_is_not_green(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("<button class='small sec'>Turn the Cloudflare cache off…</button>", fh.read())
+        self.assertIn("<button class='small sec'>Turn the Cloudflare cache off…</button>", _testenv.service_source())
 
 
 class Color(unittest.TestCase):

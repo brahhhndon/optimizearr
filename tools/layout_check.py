@@ -13,6 +13,7 @@ width. It exits 1 when any finding is not in ALLOWLIST. Run it before every rele
     python3 tools/layout_check.py --demo realistic --crawl  # crawl the realistic demo too, not just its own pages
     python3 tools/layout_check.py --only /setup /fix    # just these pages (path or path?query), no crawl
     python3 tools/layout_check.py --json report.json    # the findings as JSON too ("-" for stdout)
+    python3 tools/layout_check.py --only / --no-script-off  # a quick look: script on only, no script-off pass
     python3 tools/layout_check.py --root /some/checkout # check another tree's service.py with its own make.py
 
 The rules (each finding names the page, the width, a CSS selector path to the element and its numbers):
@@ -57,19 +58,54 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              the characters count, since every sentence wraps there. Code, logs and form fields are left out. Lists
              joined into one sentence ("radarr, radarr-anime, radarr-classics ...") are what it finds; break them into
              rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
+  scroll     At TALL_MIN_VW px and wider (1280 and 1400), a table wider than the box that scrolls it sideways (overflow
+             auto or scroll) by more than SCROLL_MIN_PX px: on a desktop its last columns sit past the card's edge
+             until the reader scrolls the card (round 7: Space hogs' Stage: Efficient buttons cut at "Stage: Effic").
+             The overflow rule leaves out what a scrolling box holds; this one reports the box. A table meant to
+             scroll at desktop widths goes in ALLOWLIST with its reason.
+  midword    A release or file name broken across two lines in the middle of a word: in a table cell, a token of
+             MIDWORD_MIN_TOKEN+ characters with no space that holds a dot, dash or underscore, wrapped at a place
+             where neither side of the break is a space, a separator (. - _ /), a bracket, a comma, a colon or a
+             quote ("x26 / 5"). Measured per character with a DOM Range, only in tokens that do wrap.
+  pill       A pill or chip (.pill, .chip) whose words wrap onto a second line. Boxes that overlap up and down count
+             as one line, so an inline-block pill beside text is not two.
+  tall       At TALL_MIN_VW px and wider (1280 and 1400), one text block in a table cell that wraps onto more than
+             TALL_MAX_LINES lines (its line boxes, less the ones a <br> starts): a column squeezed so its text runs
+             on and on. A block a `wall` entry allows (fixed help prose) is allowed here too.
   http       A page that answers 500 or more, or fails to load. (4xx answers are listed in the log, not failed:
              the demo links a few titles that are deliberately not found.)
+  console    The page script's errors: console.error or console.assert, an uncaught exception or rejected promise,
+             and any error the browser logs for the page (Log.entryAdded at level error) that is not a CSP one. Network
+             errors (a missing poster, the 404 page itself) are not counted, except for the page script's own files.
+  csp        A Content Security Policy or Trusted Types violation ("Refused to ...", a blocked TrustedHTML
+             assignment), from any of those sources, or a request the browser blocked for the CSP.
+  module     A page script file under /ui/js/ that failed to load (a network failure or an HTTP 4xx/5xx), or a page
+             that carries the module tag whose script never started: <html> has no js class SETTLE_MAX_S seconds
+             after load (lib/mark-js.mjs, app.mjs's first import, sets it; every module runs in that same task,
+             and one that throws is a console finding, above). In the script-off pass, a page whose script ran
+             anyway.
+             For these three the finding's selector is the message itself (whitespace collapsed, cut at
+             MESSAGE_MAX characters), so an ALLOWLIST entry matches the message; its detail says where it came from.
 
 The demos: normal (the README's), big (make.py --unraid --big: twelve libraries) and realistic (--unraid --big
 --out-of-step: every Managed library out of step with the plan, two read-only ones down, a job stopped by a long exact
 error). The first two are crawled; realistic only changes Status, Tasks and To fix, so it is checked on DEMO_PAGES
 (its own pages, about a minute) unless --crawl is given.
 
-The page itself runs no JavaScript (its CSP has no script source); the measurements run through Runtime.evaluate,
-which DevTools runs outside the page's CSP. Closed <details> folds are measured closed, then again open (all opened
-at once; the open pass skips the overlap rule, since opened menus are meant to sit over the page). The open pass also
-ticks every row tick box (input.bsel: the bulk bars' ticked state, Leaving Soon's bar shows only then) and turns the
-light theme on (html[data-theme=light]), so the second look covers those states without another load.
+Two passes (1.1.0): every page is measured with its script on (the pages load ui/js/app.mjs; the tool waits until
+document.readyState is complete and the page script has put the js class on <html>, up to SETTLE_MAX_S seconds, so the UI the
+script adds is measured too), at every width. Then every page of that demo is loaded once more with script execution
+turned off (Emulation.setScriptExecutionDisabled: the page as a reader with JavaScript off sees it, <noscript> parts
+included) at one width only, SCRIPT_OFF_WIDTH (the phone, where a crowded row breaks first; the first --width when
+390 isn't among them). That adds about a third more page loads, not three times as many. --no-script-off skips it for a
+quick local run. Every finding says which pass found it ("script on" / "script off"). The script-off look never
+waits on page timers or animation frames (Chrome may not run them with script off): it measures straight away.
+
+The measurements run through Runtime.evaluate, which DevTools runs outside the page's CSP (and with script off).
+Closed <details> folds are measured closed, then again open (all opened at once; the open pass skips the overlap rule,
+since opened menus are meant to sit over the page). The open pass also ticks every row tick box (input.bsel: the bulk
+bars' ticked state, Leaving Soon's bar shows only then) and turns the light theme on (html[data-theme=light]), so the
+second look covers those states without another load.
 
 Nothing here contacts a host but 127.0.0.1: Chrome runs with its background networking off and a resolver that
 maps every other name to nothing."""
@@ -96,11 +132,20 @@ SPILL_MIN_PX = 4             # px a table cell's content may pass its own edge (
 CLIP_MIN_PX = 24
 CLIP_MIN_SHARE = 0.10
 HTTP_FAIL = 500
+SETTLE_MAX_S = 5.0           # s to wait after load for the page script to start (the js class on <html>)
+SETTLE_STEP_S = 0.05
+SCRIPT_OFF_WIDTH = 390       # the one width of the script-off pass
+SCRIPT_DIR = "/ui/js/"       # where the page script's files are served (service.py script_html)
+MESSAGE_MAX = 160            # characters of a console, csp or module message kept as its finding's selector
 STICKY_TOL = 2               # px a sticky header may sit below its table's top at scroll 0
 CUT_MIN_PX = 4               # px of a control a hiding box may cut (a border, subpixel rounding)
 WALL_MAX_CHARS = 220         # characters one text block in a table row or card may hold
 WALL_MAX_LINES = 3           # rendered lines it may wrap to (counted at desktop widths only)
 WALL_PHONE_W = 768           # below this viewport width only the characters count: every sentence wraps on a phone
+MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
+TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
+TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
+SCROLL_MIN_PX = 8            # px a table may pass the box that scrolls it sideways at desktop widths (rounding, a border)
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
@@ -124,24 +169,30 @@ SKIP_QUERY = re.compile(r"(?:^|&)(?:download|format|fmt)=")
 
 # an element's place among its siblings, as the selector path writes it when there are several of its kind
 _N = r"(?::nth-of-type\(\d+\))?"
+# an element's classes, as the selector path writes them (its first two, each after a dot)
+_C = r"(?:\.[\w-]+)*"
 
 # Intentional cases: (rule, page regex, selector regex, reason). Each must say why the layout is right as it is.
 # A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
 # from a list of libraries, titles, items or errors: that is broken into lines in service.py instead (1.0.10, 36)
 ALLOWLIST = [
-    ("wall", r"^/system/tasks", r"details\.jmore > div",
+    ("wall", r"^/system/tasks", r"details\.jmore > div" + _C + _N + r"\Z",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
-    ("wall", r".", r"details\.hcmd > p",
+    ("wall", r".", r"details\.hcmd" + _N + r" > p" + _C + _N + r"\Z",
      "the paragraph under a Command line fold that says what the command does: help prose, opened on purpose"),
     # --- help folds: prose behind a fold the reader opens to read it
     ("wall", r".", r"details\.fq(?:\.\w+)*" + _N + r" > span\.fhelp" + _N + r"\Z",
      "a setting's help behind its ? fold: fixed prose the reader opens on purpose"),
-    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|mmcause|lsrules|what|setup)" + _N + r" > (?:p|dl > dd|ul(?:\.\w+)* > li|"
-     r"form\.frow > span\.hint)",
+    ("wall", r".", r"details\.(?:hfold|hmore|uwhy|lsrules|what|setup)" + _N + r" > (?:p" + _C + r"|dl > dd" + _C
+     + r"|ul(?:\.\w+)* > li" + _C + r"|form\.frow > span\.hint" + _C + r")" + _N + r"\Z",
      "a help fold (how it works, More, why, what it changes, setup): fixed prose the reader opens on purpose"),
-    ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut",
+    # a mismatch cause's fold also holds built text (counts and library words, no_release_name_words): only its
+    # fixed p.mut lines are allowed, the cause's meaning and the scene-name repair or Renaming fixes these too
+    ("wall", r"^/mismatches", r"details\.mmcause" + _N + r" > p\.mut" + _N + r"\Z",
+     "a mismatch cause's fixed meaning and its fixed note on what fixes it"),
+    ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut" + _N + r"\Z",
      "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
-    ("wall", r"^/changes", r"section#apply > details > p",
+    ("wall", r"^/changes", r"section#apply > details > p" + _C + _N + r"\Z",
      "the Command line fold's fixed words on where to run the apply command"),
     # --- field help under a setting, shown with it
     ("wall", r".", r"\.fhelp" + _N + r"\Z",
@@ -156,20 +207,22 @@ ALLOWLIST = [
      "queue cleaning's fixed note on downloads the arr can't link to a title"),
     ("wall", r"^/settings", r"span\.mut\.kwhere\Z",
      "where to find a key in its app: fixed steps, one short sentence in a narrow cell"),
-    ("wall", r"^/system/about", r"details#lost-password > ol\.help > li",
+    ("wall", r"^/system/about", r"details#lost-password > ol\.help > li" + _N + r"\Z",
      "the lost-password fold's fixed steps"),
-    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)",
+    ("wall", r"^/tiers", r"section#legacy > (?:ul\.help > li|div\.lgpre > p\.mut)" + _N + r"\Z",
      "Ranks' fixed explanation of legacy labels and the low-ranks preset"),
     # --- a job's description where jobs are set
     ("wall", r"^/(?:settings|media|plex)", r"tr(?:#job-[\w-]+)?" + _N + r" > td" + _N + r" > div\.v > div\.mut" + _N +
      r"\Z",
      "a job's description next to its switch: fixed prose saying what it reads or changes, said once in full here"),
     # --- What to do and What it means: fixed advice for a kind of problem
-    ("wall", r".", r"div\.howto > div" + _N + r" > p",
+    ("wall", r".", r"div\.howto > div" + _N + r" > p" + _C + _N + r"\Z",
      "a section's What it means / What to do: fixed explanation of that kind of problem"),
     ("wall", r"^/(?:fix|title)", r"> div\.(?:fxone|mut\.fxadv)" + _N + r"\Z",
      "a row's What to do: fixed advice for its kind of problem (advice over 480 characters is shown as steps)"),
-    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v\Z",
+    ("wall", r"^/(?:fix|title)", r"> div\.mut\.fxadv" + _N + r" > ul\.fxsteps > li" + _N + r"\Z",
+     "one step of a row's What to do (long advice shown as steps): fixed advice, a menu path in a media server"),
+    ("wall", r"^/fix", r"tr\.grp" + _N + r" > td" + _N + r" > div\.v(?: > div\.bgrp > div\.bgtx)?\Z",
      "a What to do band over the rows it covers: fixed advice for that kind of problem"),
     ("wall", r"^/apps", r"^tr#r-f-[\w-]+ > td:nth-of-type\(3\) > div\.v\Z",
      "a finding's What it means column: the fixed meaning of that check, the same for every library"),
@@ -197,6 +250,15 @@ ALLOWLIST = [
      "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
     ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
      "the sandbox's fixed introduction"),
+    ("scroll", r"^/apps", r"section#matrix > details(?: > details\.hmore)? > div\.ox" + _N + r"\Z",
+     "Apps' settings matrix: one column per setting (up to 17) scrolls sideways in its own box on purpose, the library "
+     "column first; a phone gets one card per library instead"),
+    ("wall", r"^/storage", r"details\.mut\.hp > div\.hpfull\Z",
+     "Space hogs: a file's whole path, opened on purpose under its title: a path, not prose, wraps at the Title "
+     "column's width (on one line it pushed the table past its card, round 7)"),
+    ("tall", r"^/storage", r"details\.mut\.hp > div\.hpfull\Z",
+     "Space hogs: a file's whole path, opened on purpose under its title: a path, not prose, wraps at the Title "
+     "column's width (on one line it pushed the table past its card, round 7)"),
 ]
 
 
@@ -327,16 +389,24 @@ def chrome_path():
                 or shutil.which("chromium-browser") or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 
+def ci_no_sandbox():
+    """True only on GitHub's runner in the layout-browser job (.github/workflows/layout.yml sets
+    OPTIMIZEARR_CHROME_NO_SANDBOX=1, GitHub sets GITHUB_ACTIONS=true): its Chrome may refuse to start in its sandbox
+    there (owner, 2026-12-19). Never on a machine of yours: both must be set"""
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("OPTIMIZEARR_CHROME_NO_SANDBOX") == "1"
+
+
 def chrome_argv(chrome, profile):
     """headless Chrome on a private profile: no macOS keychain prompt (a mock keychain, passwords in the profile),
-    no background networking, every host name but 127.0.0.1 resolving to nothing, DevTools on a free port"""
+    no background networking, every host name but 127.0.0.1 resolving to nothing, DevTools on a free port.
+    --no-sandbox in the CI job only (ci_no_sandbox)"""
     return [chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu",
             "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
             "--disable-component-update", "--disable-sync", "--disable-extensions", "--disable-default-apps",
             "--no-pings", "--disable-domain-reliability", "--disable-client-side-phishing-detection",
             "--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication",
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-port=0",
-            f"--user-data-dir={profile}", "about:blank"]
+            f"--user-data-dir={profile}"] + (["--no-sandbox"] if ci_no_sandbox() else []) + ["about:blank"]
 
 
 class Chrome:
@@ -358,7 +428,8 @@ class Chrome:
         self.next_id, self.events = 0, collections.deque()
         target = self.call("Target.createTarget", {"url": "about:blank"})["targetId"]
         self.session = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-        for m in ("Page.enable", "Network.enable", "Runtime.enable"):
+        # Runtime: console calls and uncaught exceptions; Log: the browser's own errors (CSP reports among them)
+        for m in ("Page.enable", "Network.enable", "Runtime.enable", "Log.enable"):
             self.call(m, session=True)
 
     def call(self, method, params=None, session=False, timeout=120):
@@ -408,6 +479,23 @@ class Chrome:
         self.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
                   session=True)
 
+    def script(self, on):
+        """turn the page's script execution on or off (it stays so across navigations, until turned back)"""
+        self.call("Emulation.setScriptExecutionDisabled", {"value": not on}, session=True)
+
+    def settle(self, max_s=SETTLE_MAX_S):
+        """after load: wait until document.readyState is complete and, on a page that carries a module script, until
+        that script has started (app.mjs puts the js class on <html> after every import has run). Polled from here,
+        not with page timers. The last look: {"ready", "script", "js"}"""
+        deadline = time.time() + max_s
+        while True:
+            st = self.evaluate(SETTLE_JS) or {}
+            if st.get("ready") == "complete" and (not st.get("script") or st.get("js")):
+                return st
+            if time.time() > deadline:
+                return st
+            time.sleep(SETTLE_STEP_S)
+
     def load(self, url, timeout=90):
         """navigate; (HTTP status or None, error text or None)"""
         self.events.clear()
@@ -448,8 +536,14 @@ class Chrome:
 
 
 # --- what the page is asked (run by DevTools; the page's CSP doesn't apply) ---------------------------------------------
-MEASURE_JS = r"""
-(async (openAll) => {
+# where the page stands after load: loaded, carrying a module script, and whether that script has started
+SETTLE_JS = (r"""(() => ({ready: document.readyState, script: !!document.querySelector('script[type=module][src]'),"""
+             r""" js: document.documentElement.classList.contains('js')}))()""")
+
+# (openAll, noTimers): noTimers measures straight away, with no animation frame or timer to wait on (the script-off
+# pass: Chrome may not run either while script execution is off)
+MEASURE_JS_SRC = r"""
+(async (openAll, noTimers) => {
   await document.fonts.ready;
   const D = document.documentElement, VW = D.clientWidth;
   if (openAll) {
@@ -459,10 +553,12 @@ MEASURE_JS = r"""
     D.dataset.theme = 'light';
   }
   // let the page settle: two frames, then every finite animation or transition (folds animate as they open)
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
-  await Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
-                      new Promise(r => setTimeout(r, 3000))]);
+  if (!noTimers) {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter(a => isFinite(a.effect && a.effect.getComputedTiming().endTime));
+    await Promise.race([Promise.all(finite.map(a => a.finished.catch(() => null))),
+                        new Promise(r => setTimeout(r, 3000))]);
+  }
   const csCache = new Map();
   const cs = el => { let c = csCache.get(el); if (!c) { c = getComputedStyle(el); csCache.set(el, c); } return c; };
   const sel = el => {
@@ -505,7 +601,8 @@ MEASURE_JS = r"""
   const BLOCKY = new Set(['block', 'table-cell', 'list-item', 'flex', 'grid', 'inline-block', 'flow-root',
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
-               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: []};
+               clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: [],
+               midword: [], pills: [], tall: [], scroll: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -542,6 +639,28 @@ MEASURE_JS = r"""
                                ellipsis: c.textOverflow === 'ellipsis', text: t.slice(0, 80)});
     }
   }
+  // tables wider than the box that scrolls them sideways (the overflow rule leaves those boxes out): the box, once
+  const scrollers = new Set();
+  for (const t of document.querySelectorAll('table')) {
+    if (!shown(t)) continue;
+    for (let a = t.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {
+      const ox = cs(a).overflowX;
+      if (ox === 'visible') continue;
+      if ((ox === 'auto' || ox === 'scroll') && !scrollers.has(a) && a.scrollWidth > a.clientWidth) {
+        // the table's own right edge against the box's inner one (with the box scrolled to its start): a box that
+        // scrolls for something else is not this table's
+        const ar = a.getBoundingClientRect(), tr = t.getBoundingClientRect();
+        const inner = ar.left + a.clientLeft + a.clientWidth + a.scrollLeft;
+        if (tr.right > inner + 1) {
+          scrollers.add(a);
+          const th = t.querySelector('tr') || t;
+          out.scroll.push({sel: sel(a), sw: Math.round(tr.right - ar.left - a.clientLeft + a.scrollLeft),
+                           cw: a.clientWidth, text: words(th).slice(0, 80)});
+        }
+      }
+      break;
+    }
+  }
   for (const el of offenders) {
     if (el.parentElement && offenders.has(el.parentElement)) continue;
     let clipped = false;
@@ -570,9 +689,11 @@ MEASURE_JS = r"""
   // sticky bulk bars: sticky, and no box between them and the window that scrolls or hides its overflow
   for (const f of document.querySelectorAll('form.bulk.stick')) {
     if (!shown(f)) continue;
-    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list)
+    // a phone's bar sticks only while a row of its section is ticked (unticked it sits at the end of its list), and
+    // so does every bar with script on (1.1.0 review A2: html.js); the open pass ticks every row, so the sticky state
+    // is still measured, and the script-off pass measures every bar sticky
     const sec = f.closest('section');
-    if (innerWidth <= 760 && !(sec && sec.querySelector('input.bsel:checked'))) continue;
+    if ((innerWidth <= 760 || D.classList.contains('js')) && !(sec && sec.querySelector('input.bsel:checked'))) continue;
     const pos = cs(f).position;
     let holder = null;
     for (let a = f.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {
@@ -625,6 +746,74 @@ MEASURE_JS = r"""
     if (t.length < 120) continue;
     out.walls.push({sel: sel(el), chars: t.length, lines: textLines(el, c), w: Math.round(el.clientWidth),
                     inrow: box.tagName === 'TR', text: t.slice(0, 80)});
+  }
+  // crowding (review tools): how many lines a set of boxes sits on: boxes that overlap up and down share a line (an
+  // inline-block pill beside text sits a few px higher, on the same line)
+  const lineCount = rects => {
+    const qs = [...rects].filter(q => q.width > 0.5 && q.height > 0.5).sort((a, b) => a.top - b.top);
+    let n = 0, bottom = -Infinity;
+    for (const q of qs) { if (q.top >= bottom - 2) { n++; bottom = q.bottom; } else bottom = Math.max(bottom, q.bottom); }
+    return n;
+  };
+  const rng = document.createRange();
+  // midword: a name-like token (MIDWORD_MIN_TOKEN+ characters with no space, holding a dot, dash or underscore) in a
+  // table cell, broken onto two lines where neither side of the break is a space, '.', '-', '_' or '/'
+  const NAMEY = /[^\s]{MIDWORD_MIN_TOKEN,}/g;
+  for (const td of document.querySelectorAll('td,th')) {
+    if (!shown(td)) continue;
+    const tw = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const t = n.textContent;
+      // the name-like tokens' spans: a break is looked at only inside one
+      const spans = [...t.matchAll(NAMEY)].filter(x => /[._-]/.test(x[0])).map(x => [x.index, x.index + x[0].length]);
+      if (!spans.length || !n.parentElement || !shown(n.parentElement)) continue;
+      rng.selectNodeContents(n);
+      if (lineCount(rng.getClientRects()) < 2) continue;
+      let prev = null;
+      for (const [s0, s1] of spans) for (let i = s0; i < s1; i++) {
+        rng.setStart(n, i); rng.setEnd(n, i + 1);
+        const q = [...rng.getClientRects()].find(q => q.width > 0.5 && q.height > 0.5);
+        if (!q) continue;                       // collapsed white space has no box
+        const top = Math.round(q.top);
+        if (prev !== null && prev.i >= s0 && top > prev.top + 1) {
+          // the characters on both sides of the break (and any collapsed between): none a space or a separator
+          if (!/[\s./_\-\[\](){},:;"']/.test(t.slice(prev.i, i + 1)))
+            out.midword.push({sel: sel(td), at: t.slice(Math.max(0, prev.i - 12), prev.i + 1) + ' / ' +
+                              t.slice(i, i + 12), text: words(td).slice(0, 80)});
+        }
+        prev = {top, i};
+      }
+    }
+  }
+  // pill: a pill or chip whose words wrap onto a second line
+  for (const el of document.querySelectorAll('.pill,.chip')) {
+    if (!shown(el)) continue;
+    rng.selectNodeContents(el);
+    const n = Math.max(lineCount(el.getClientRects()), lineCount(rng.getClientRects()));
+    if (n > 1) out.pills.push({sel: sel(el), lines: n, w: Math.round(el.getBoundingClientRect().width),
+                               text: words(el).slice(0, 60)});
+  }
+  // tall: a table cell whose one text block wraps onto many lines (its line boxes, less the ones a <br> starts)
+  if (VW >= TALL_MIN_VW) {
+    for (const td of document.querySelectorAll('td')) {
+      if (!shown(td)) continue;
+      const r = td.getBoundingClientRect();
+      if (r.height < 60) continue;
+      let worst = null;
+      for (const el of [td, ...td.querySelectorAll('*')]) {
+        const c = cs(el);
+        if (!WALLY.has(c.display) || !ownText(el) || !shown(el)) continue;
+        if (el.closest('pre,code,textarea,select,svg')) continue;
+        if (el.getBoundingClientRect().height < (TALL_MAX_LINES + 0.5) * lh(c)) continue;
+        if (holdsBlock(el)) continue;
+        rng.selectNodeContents(el);
+        const lines = lineCount(rng.getClientRects()) - el.querySelectorAll('br').length;
+        if (!worst || lines > worst.lines) worst = {lines, w: Math.round(el.clientWidth), el};
+      }
+      if (worst && worst.lines > TALL_MAX_LINES)
+        out.tall.push({sel: sel(worst.el), cell: sel(td), lines: worst.lines, w: worst.w,
+                       cw: Math.round(r.width), text: words(worst.el).slice(0, 80)});
+    }
   }
   // table rows where some cell wraps a lot: every cell's width, lines and characters
   for (const tr of document.querySelectorAll('tr')) {
@@ -694,6 +883,11 @@ MEASURE_JS = r"""
   return JSON.stringify(out);
 })
 """
+
+
+# the crowding rules' thresholds go into the script as numbers
+MEASURE_JS = (MEASURE_JS_SRC.replace("MIDWORD_MIN_TOKEN", str(MIDWORD_MIN_TOKEN))
+              .replace("TALL_MAX_LINES", str(TALL_MAX_LINES)).replace("TALL_MIN_VW", str(TALL_MIN_VW)))
 
 
 # --- the rules (pure functions over the measurements, so the tests need no browser) -----------------------------------
@@ -868,8 +1062,175 @@ def rule_wall(m):
     return out
 
 
+# --- the page script's errors (pure functions over the DevTools events, so the tests need no browser) -----------------
+# a CSP or Trusted Types violation, as Chrome words it in the console or the log
+CSP_RX = re.compile(r"Content[- ]Security[- ]Policy|\bRefused to |Trusted ?Types?\b|"
+                    r"\bTrusted(?:HTML|Script|ScriptURL)\b|securitypolicyviolation", re.I)
+# Network.loadingFailed blockedReason values that are the page's own policy
+CSP_BLOCKED = {"csp", "content-type", "coep-frame-resource-needs-coep-header", "corp-not-same-origin"}
+
+
+def _path(url):
+    """the path of url (its own text when it has none, e.g. a data: or an empty one)"""
+    try:
+        return urllib.parse.urlsplit(url or "").path or (url or "")
+    except ValueError:
+        return url or ""
+
+
+def _where(url, line=None):
+    """' at /path:line' for a source, '' when there is none"""
+    if not url:
+        return ""
+    return f" at {_path(url)}" + (f":{line + 1}" if isinstance(line, int) else "")
+
+
+def _remote(o):
+    """a console argument (a DevTools RemoteObject) as text"""
+    if not isinstance(o, dict):
+        return str(o)
+    if "value" in o:
+        v = o["value"]
+        return v if isinstance(v, str) else json.dumps(v)
+    return o.get("description") or o.get("unserializableValue") or o.get("type", "")
+
+
+def _message(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:MESSAGE_MAX] or "(no message)"
+
+
+def script_findings(events):
+    """console, csp and module findings for one page from the DevTools events seen since its navigation:
+    Runtime.consoleAPICalled (error, assert), Runtime.exceptionThrown, Log.entryAdded (level error), and failed loads
+    of the page script's files (Network.loadingFailed, or an HTTP 4xx/5xx answer, for a path under SCRIPT_DIR).
+    One finding per rule and message, with how many times it came"""
+    urls = {}
+    for e in events:
+        if e.get("method") == "Network.requestWillBeSent":
+            p = e.get("params") or {}
+            urls[p.get("requestId")] = (p.get("request") or {}).get("url", "")
+    found = collections.OrderedDict()
+
+    def add(rule, text, kind, url=None, line=None):
+        msg = _message(text)
+        if rule != "csp" and CSP_RX.search(msg):
+            rule = "csp"
+        k = (rule, msg)
+        if k in found:
+            found[k]["n"] += 1
+        else:
+            found[k] = {"rule": rule, "sel": msg, "kind": kind + _where(url, line), "n": 1}
+
+    for e in events:
+        m, p = e.get("method"), e.get("params") or {}
+        if m == "Runtime.consoleAPICalled":
+            kind = p.get("type")
+            if kind not in ("error", "assert"):
+                continue
+            frames = (p.get("stackTrace") or {}).get("callFrames") or [{}]
+            add("console", " ".join(_remote(a) for a in p.get("args") or []) or f"console.{kind}()",
+                f"console.{kind}", frames[0].get("url"), frames[0].get("lineNumber"))
+        elif m == "Runtime.exceptionThrown":
+            d = p.get("exceptionDetails") or {}
+            desc = (d.get("exception") or {}).get("description") or ""
+            # the description's first line is the error itself; the rest is its stack
+            text = desc.split("\n", 1)[0] if desc else d.get("text", "")
+            frames = (d.get("stackTrace") or {}).get("callFrames") or [{}]
+            add("console", text, "uncaught exception", d.get("url") or frames[0].get("url"),
+                d.get("lineNumber") if d.get("url") else frames[0].get("lineNumber"))
+        elif m == "Log.entryAdded":
+            en = p.get("entry") or {}
+            if en.get("level") != "error":
+                continue
+            if en.get("source") == "network":
+                # a failed resource: only the page script's own files count (a missing poster, a 404 page don't)
+                if _path(en.get("url")).startswith(SCRIPT_DIR):
+                    add("module", en.get("text"), "log network", en.get("url"))
+                continue
+            add("console", en.get("text"), f"log {en.get('source') or 'other'}", en.get("url"), en.get("lineNumber"))
+        elif m == "Network.loadingFailed":
+            if p.get("canceled"):
+                continue                # a navigation away cancels what was still loading (a live stream)
+            url = urls.get(p.get("requestId"), "")
+            if p.get("blockedReason") in CSP_BLOCKED:
+                add("csp", f"blocked ({p['blockedReason']}): {_path(url)}", "network", url)
+            elif _path(url).startswith(SCRIPT_DIR):
+                add("module", f"{_path(url)} did not load: {p.get('errorText') or 'failed'}", "network", url)
+        elif m == "Network.responseReceived":
+            r = p.get("response") or {}
+            if _path(r.get("url")).startswith(SCRIPT_DIR) and (r.get("status") or 0) >= 400:
+                add("module", f"{_path(r.get('url'))} answered HTTP {r['status']}", "network", r.get("url"))
+    return [dict(rule=f["rule"], sel=f["sel"],
+                 detail=f["kind"] + (f" ({f['n']} times)" if f["n"] > 1 else ""))
+            for f in found.values()]
+
+
+def rule_started(st, script_on=True):
+    """a module finding when the page's script did not start (script on) or ran anyway (script off); st is
+    Chrome.settle()'s last look"""
+    st = st or {}
+    if script_on and st.get("script") and not st.get("js"):
+        why = ("the page did not finish loading" if st.get("ready") != "complete" else
+               "<html> has no js class")
+        return [dict(rule="module", sel="the page script did not start",
+                     detail=f"{why} {SETTLE_MAX_S:g}s after load: a module failed or app.mjs threw before its end")]
+    if not script_on and st.get("js"):
+        return [dict(rule="module", sel="the page script ran in the script-off pass",
+                     detail="<html> has the js class with script execution off: this pass did not measure the "
+                            "page as a reader with JavaScript off sees it")]
+    return []
+
+
+def rule_midword(m):
+    """a name-like token broken mid-word in a table cell (one finding per cell)"""
+    out, seen = [], set()
+    for c in m.get("midword", []):
+        if c["sel"] in seen:
+            continue
+        seen.add(c["sel"])
+        out.append(dict(rule="midword", sel=c["sel"],
+                        detail=f"a name broken mid-word across two lines ({c['at']!r}): {c['text']!r}"))
+    return out
+
+
+def rule_pill(m):
+    out = []
+    for p in m.get("pills", []):
+        if p["lines"] > 1:
+            out.append(dict(rule="pill", sel=p["sel"],
+                            detail=f"a pill on {p['lines']} lines ({p['w']}px wide): {p['text']!r}"))
+    return _outermost(out)
+
+
+def rule_tall(m):
+    out = []
+    if m.get("vw", 0) < TALL_MIN_VW:
+        return out
+    for c in m.get("tall", []):
+        if c["lines"] > TALL_MAX_LINES:
+            out.append(dict(rule="tall", sel=c["sel"],
+                            detail=f"a table cell's text on {c['lines']} lines ({c['w']}px wide, the cell "
+                                   f"{c['cw']}px): {c['text']!r}"))
+    return _outermost(out)
+
+
+def rule_scroll(m):
+    """round 7: a table that runs past the card that scrolls it, at desktop widths (a phone's wide tables scroll on
+    purpose, and its cards are checked by the other rules)"""
+    out = []
+    if m.get("vw", 0) < TALL_MIN_VW:
+        return out
+    for c in m.get("scroll", []):
+        over = c["sw"] - c["cw"]
+        if over > SCROLL_MIN_PX:
+            out.append(dict(rule="scroll", sel=c["sel"],
+                            detail=f"a table {c['sw']}px wide in a {c['cw']}px box that scrolls sideways: {over}px "
+                                   f"of its columns past the card's edge: {c['text']!r}"))
+    return _outermost(out)
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
-         rule_wall)
+         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll)
 
 
 def check(m, overlap=True):
@@ -886,9 +1247,13 @@ def allowed(f, allowlist=None):
     """the allowlist entry's reason when f is intentional, else None"""
     # the selector is matched as it is and without its :nth-of-type() places, so an entry names the structure only
     bare = re.sub(r":nth-of-type\(\d+\)", "", f["sel"])
-    for rule, page, sel, reason in (ALLOWLIST if allowlist is None else allowlist):
-        if rule == f["rule"] and re.search(page, f["page"]) and (re.search(sel, f["sel"]) or re.search(sel, bare)):
-            return reason
+    entries = ALLOWLIST if allowlist is None else allowlist
+    # a tall block is first matched to its own entries, then to wall's: prose already allowed as a wall (fixed help,
+    # a job's description) is the same text, and runs long in either measure
+    for rules in ((f["rule"],), ("wall",) if f["rule"] == "tall" else ()):
+        for rule, page, sel, reason in entries:
+            if rule in rules and re.search(page, f["page"]) and (re.search(sel, f["sel"]) or re.search(sel, bare)):
+                return reason
     return None
 
 
@@ -954,25 +1319,37 @@ class Demo:
         self.log.close()
 
 
-def measure(chrome, url, width, log):
-    """findings for one page at one width, and its same-origin links"""
+def measure(chrome, url, width, log, script_on=True):
+    """findings for one page at one width, and its same-origin links. script_on: the page's script runs (wait for it
+    to start, then measure what it added); off: Chrome runs none (Chrome.script(False) before), measured at once"""
     status, error = chrome.load(url)
     found = rule_http(status, error)
     if found:
         return found, [], status
     if status and status >= 400:
         log(f"  note: {url} answered HTTP {status}")
-    m = json.loads(chrome.evaluate(MEASURE_JS + "(false)"))
-    found = check(m)
+    found = rule_started(chrome.settle() if script_on else chrome.evaluate(SETTLE_JS), script_on)
+    args = "" if script_on else ", true"
+    m = json.loads(chrome.evaluate(MEASURE_JS + f"(false{args})"))
+    found += check(m)
     links = m.get("links", [])
-    m2 = json.loads(chrome.evaluate(MEASURE_JS + "(true)"))           # every fold open (no reload: opens are kept)
+    m2 = json.loads(chrome.evaluate(MEASURE_JS + f"(true{args})"))    # every fold open (no reload: opens are kept)
     have = {(f["rule"], f["sel"]) for f in found}
     found += [dict(f, detail=f["detail"] + " (with every fold open)") for f in check(m2, overlap=False)
               if (f["rule"], f["sel"]) not in have]
+    # what the page logged from its navigation to the end of both looks
+    found += script_findings(list(chrome.events))
     return found, links, status
 
 
-def run_demo(chrome, demo, variant, widths, only, max_pages, log):
+def script_off_width(widths):
+    """the one width of the script-off pass: SCRIPT_OFF_WIDTH when it is among widths, else the first"""
+    return SCRIPT_OFF_WIDTH if SCRIPT_OFF_WIDTH in widths else widths[0]
+
+
+def run_demo(chrome, demo, variant, widths, only, max_pages, log, script_off=True):
+    """every page at every width with script on (crawled from / unless only), then, with script_off, every one of
+    those pages again at script_off_width(widths) with script execution off"""
     findings, skipped, pages = [], collections.Counter(), []
     for width in widths:
         chrome.viewport(width)
@@ -981,7 +1358,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
             for key in todo:
                 log(f"[{variant} {width}] {key}")
                 for f in measure(chrome, demo.origin + key, width, log)[0]:
-                    findings.append(dict(f, demo=variant, page=key, width=width))
+                    findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
             continue
         queue, seen, per_shape = collections.deque(["/"]), {"/"}, collections.Counter({shape("/"): 1})
         while queue:
@@ -990,7 +1367,7 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
             log(f"[{variant} {width}] {key}")
             found, links, _ = measure(chrome, demo.origin + key, width, log)
             for f in found:
-                findings.append(dict(f, demo=variant, page=key, width=width))
+                findings.append(dict(f, demo=variant, page=key, width=width, script="on"))
             for link in links:
                 k, why = page_key(link, demo.origin)
                 if k is None:
@@ -1007,29 +1384,44 @@ def run_demo(chrome, demo, variant, widths, only, max_pages, log):
                     continue
                 per_shape[shape(k)] += 1
                 queue.append(k)
+    if script_off:
+        width = script_off_width(widths)
+        chrome.viewport(width)
+        chrome.script(False)
+        try:
+            for key in list(only or pages):
+                log(f"[{variant} {width} script off] {key}")
+                for f in measure(chrome, demo.origin + key, width, log, script_on=False)[0]:
+                    findings.append(dict(f, demo=variant, page=key, width=width, script="off"))
+        finally:
+            chrome.script(True)
     return findings, skipped, pages
 
 
-def report(findings, skipped_all, pages_all, seconds):
+def report(findings, skipped_all, pages_all, seconds, script_off_at=None):
+    """the text report; script_off_at: the script-off pass's width (None: that pass was skipped)"""
     lines = []
     bad = [f for f in findings if not f.get("allowed")]
     ok = [f for f in findings if f.get("allowed")]
     for variant, pages in pages_all.items():
         lines.append(f"{variant} demo: {len(pages)} pages")
+    lines.append(f"script off: every page again at {script_off_at}px" if script_off_at else
+                 "script off: skipped (--no-script-off)")
     for variant, skipped in skipped_all.items():
         for why, n in sorted(skipped.items()):
             lines.append(f"  skipped ({variant}): {n} links, {why}")
     by = collections.defaultdict(list)
     for f in bad:
-        by[(f["demo"], f["page"], f["width"])].append(f)
-    for (variant, page, width), fs in sorted(by.items(), key=lambda x: (x[0][0], x[0][1], x[0][2])):
-        lines.append(f"\n{variant} {page} @ {width}px")
+        by[(f["demo"], f["page"], f["width"], f.get("script", "on"))].append(f)
+    for (variant, page, width, script), fs in sorted(by.items(), key=lambda x: x[0]):
+        lines.append(f"\n{variant} {page} @ {width}px, script {script}")
         for f in fs:
             lines.append(f"  {f['rule']:9} {f['sel']}\n            {f['detail']}")
     if ok:
         lines.append(f"\n{len(ok)} allowlisted finding(s):")
         for f in ok:
-            lines.append(f"  {f['rule']} {f['demo']} {f['page']} @ {f['width']}px {f['sel']}: {f['allowed']}")
+            lines.append(f"  {f['rule']} {f['demo']} {f['page']} @ {f['width']}px, script {f.get('script', 'on')} "
+                         f"{f['sel']}: {f['allowed']}")
     lines.append(f"\n{'LAYOUT CHECK FAILED' if bad else 'LAYOUT CHECK PASSED'}: {len(bad)} finding(s), "
                  f"{len(ok)} allowlisted, {sum(len(p) for p in pages_all.values())} pages, {seconds:.0f}s")
     return "\n".join(lines)
@@ -1048,6 +1440,8 @@ def main(argv=None):
     ap.add_argument("--json", metavar="FILE", help="write the findings as JSON (- for stdout)")
     ap.add_argument("--root", default=ROOT, help="the checkout whose make.py and service.py to run")
     ap.add_argument("--quiet", action="store_true", help="no per-page progress")
+    ap.add_argument("--no-script-off", action="store_true",
+                    help="skip the script-off pass (a quick local run; the release check runs it)")
     a = ap.parse_args(argv)
     widths, variants = a.width or list(WIDTHS), a.demo or list(DEFAULT_DEMOS)
     only = [p if p.startswith("/") else "/" + p for p in a.only] if a.only else None
@@ -1060,7 +1454,8 @@ def main(argv=None):
             demo = Demo(variant, os.path.abspath(a.root))
             try:
                 pick = only or (None if a.crawl else DEMO_PAGES.get(variant))
-                fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log)
+                fs, skipped, pages = run_demo(chrome, demo, variant, widths, pick, a.max_pages, log,
+                                              script_off=not a.no_script_off)
             finally:
                 demo.close()
             findings += fs
@@ -1069,9 +1464,11 @@ def main(argv=None):
         chrome.close()
     for f in findings:
         f["allowed"] = allowed(f)
-    text = report(findings, skipped_all, pages_all, time.time() - t0)
+    text = report(findings, skipped_all, pages_all, time.time() - t0,
+                  None if a.no_script_off else script_off_width(widths))
     if a.json:
         data = json.dumps({"findings": findings, "pages": pages_all,
+                           "script_off_width": None if a.no_script_off else script_off_width(widths),
                            "skipped": {k: dict(v) for k, v in skipped_all.items()}}, indent=1)
         if a.json == "-":
             print(data)

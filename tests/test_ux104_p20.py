@@ -121,7 +121,7 @@ class NoLibraryPicked(unittest.TestCase):
         self.assertIn("No Plex library is picked yet", w)
         self.assertIn("needs setup", w)
         self.assertNotIn("plex.sections", w)
-        self.assertNotIn("Plex and the arrs agree", w)                    # nothing was compared
+        self.assertNotIn("Plex, Radarr and Sonarr agree", w)                    # nothing was compared
         self.assertIn("Nothing compared yet", w)
         st, h = get(DEMO.port, "/settings?tab=integrations&open=plex")
         self.assertIn("Connected · libraries not picked", h)
@@ -158,7 +158,7 @@ class NotChecked(unittest.TestCase):
                                      "sonarr": {"files": 4, "missing": 0, "in_plex_roots": False}}}}
         h = S.render_media(d)
         self.assertIn("No Emby library covers", h)
-        self.assertNotIn("Clean: Emby and the arrs agree", h)
+        self.assertNotIn("Clean: Emby, Radarr and Sonarr agree", h)
         self.assertIn("Nothing compared yet", h)
 
 
@@ -190,7 +190,8 @@ class PlexPage(unittest.TestCase):
 
     def test_findings_link_goes_to_to_fix(self):
         self.assertEqual(S.FINDINGS_LINK["plex-check"], "/fix?area=plex")
-        self.assertIn("href='/fix?area=plex'", S.job_pill("plex-check", {"rc": 1, "fails": 0})[1])
+        self.assertIn("href='/fix?area=plex'", S.job_pill("plex-check", {"rc": 1, "fails": 0,
+                                                                    "summary": "PLEX CHECK: 2 titles missing"})[1])
 
     def test_weekly_not_nightly(self):
         h = S.render_plex({"configured": True, "jobs": self.jobs(True, False)})
@@ -198,7 +199,7 @@ class PlexPage(unittest.TestCase):
         self.assertIn("the weekly Plex check", h)
         # H6: the check's sentence says "Reads only" itself: the cadence alone after it
         self.assertIn("&nbsp;·&nbsp;weekly</div>", h)
-        self.assertNotIn("reads only</div>", h)
+        self.assertNotIn("only reads</div>", h)
         self.assertIn("the daily Plex check", S.plex_lead({}, self.jobs(True, False, cadence="daily")))
         self.assertEqual(S.job_cadence({"weekday": "sun", "at": "06:45"}), "weekly")
         self.assertEqual(S.job_cadence({"at": "05:10"}), "daily")
@@ -211,7 +212,7 @@ class PlexPage(unittest.TestCase):
         self.assertIn("Terminal", S.ms_dry_run_fold("docker exec optimizearr python3 /app/arrtool.py x", True))
         page = S.render_plex({"configured": True, "jobs": self.jobs(False, False)},
                              cmd=lambda a: "python3 /app/arrtool.py " + " ".join(a))
-        card = page.split("class='empty msempty'>", 1)[1].split("</section>", 1)[0]
+        card = page.split("class=msempty>", 1)[1].split("</section>", 1)[0]
         self.assertEqual(card.count("<details"), 1)                         # no fold inside a fold
 
     def test_counts_use_to_fix_words(self):
@@ -323,7 +324,7 @@ class ReviewFixes(unittest.TestCase):
             h = S.ms_check_table(ins, sv, kind)
             self.assertIn(f"set Folders on <a href='/settings?tab=integrations&amp;open={kind}#int-{kind}'>", h)
             self.assertIn(f"{sv}&#x27;s path = this machine&#x27;s path", h)
-            self.assertIn(f"a library {sv} doesn&#x27;t hold needs nothing", h)
+            self.assertIn(f"A library {sv} doesn&#x27;t hold needs nothing", h)
             self.assertNotIn("the libraries it may change", h)
 
     def test_dry_run_where_from_the_prefix_not_the_string(self):
@@ -332,7 +333,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn(host, S.ms_dry_run_fold("podman exec optimizearr sh -c 'x'", True))
         bare = S.ms_dry_run_fold("python3 /opt/optimizearr/arrtool.py plex-addedat --days 2", False)
         self.assertIn("where Optimizearr runs", bare)
-        self.assertIn("in a container: its Console", bare)
+        self.assertIn("In a container, that is its Console", bare)
         self.assertNotIn(host, bare)
         # the pages pass the service's own answer
         page = S.render_plex({"configured": True, "exec_prefix": True, "jobs": {}}, cmd=lambda a: "podman exec x")
@@ -409,8 +410,8 @@ class ReviewFixes(unittest.TestCase):
             # the lead only points to it
             self.assertNotIn("is picked yet", lead)
             self.assertNotIn("settings?tab=schedule", lead)
-            self.assertIn(f"how to turn it on is under {sv} date fix, below", lead)
-            card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
+            self.assertIn(f"How to turn it on is under {sv} date fix, below", lead)
+            card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
             self.assertIn(f"open={kind}#int-{kind}'>Settings → Integrations → {sv}</a>", card)
             # the library step comes before the Schedule step
             self.assertLess(card.index("is picked yet"), card.index("open=media-addedat"))
@@ -440,7 +441,7 @@ class ReviewFixes(unittest.TestCase):
         # with the card: the card says it, then its Schedule step; the lead neither
         page_lead = h.split("class=pans>", 1)[1].split("</p>", 1)[0]
         self.assertNotIn("is picked yet", page_lead)
-        card = h.split("<section class='empty msempty'>", 1)[1].split("</section>", 1)[0]
+        card = h.split("<section class=msempty>", 1)[1].split("</section>", 1)[0]
         self.assertLess(card.index("is picked yet"), card.index("open=plex-snapshot"))
 
     def test_card_line_only_when_set_up(self):

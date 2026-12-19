@@ -1,0 +1,303 @@
+// @ts-check
+// Forms, a little quicker (1.1.0 PR 5, quick wins). Every form still goes to the server as a person sent it.
+//
+// - A list's selects (Library, Show, Rows, Order...) open the chosen view at once: a GET form's own address with its
+//   fields, the same page the form's button opens. Never a POST: a write stays a button a person presses.
+// - A pressed button shows "Working…" and a second press of the same form is ignored for a few seconds, so a slow
+//   page can't be sent twice. The first press goes through untouched.
+// - Settings and the setup wizard ask before leaving with a changed field that wasn't saved.
+// - Add a notification target sends only the fields its chosen type takes (the server still ignores the rest).
+
+/** forms whose selects open their view at once: the list filters and the Wanted and Ranks pickers */
+export const AUTO_GO = "form.filters, form.wsel";
+/** how long a pressed form ignores another press, and its button stays "Working…" (ms) */
+export const BUSY_MS = 8000;
+export const BUSY_WORDS = "Working…";
+
+/**
+ * The address a GET form opens with these fields: its action with the fields as the query (the fragment dropped).
+ * @param {string} action the form's action, as the browser resolved it
+ * @param {Iterable<[string, string]>} entries
+ */
+export function getUrl(action, entries) {
+  const base = String(action || "")
+    .split("#")[0]
+    .split("?")[0];
+  const p = new URLSearchParams();
+  for (const [k, v] of entries) {
+    p.append(k, v);
+  }
+  const q = p.toString();
+  return q ? `${base}?${q}` : base;
+}
+
+/**
+ * Whether a path is one that asks before leaving with unsaved changes: Settings and the setup wizard.
+ * @param {string} path location.pathname without the url-base
+ */
+export function guardsUnsaved(path) {
+  return /^\/(?:settings|wizard)(?:\/|$)/.test(String(path || ""));
+}
+
+/**
+ * Which types a field of Add a notification target belongs to: its label's data-types ("" or missing: every type).
+ * @param {string | null} types
+ * @param {string} type the chosen type
+ */
+export function fieldFor(types, type) {
+  const t = String(types || "").trim();
+  return !t || t.split(/\s+/).includes(type);
+}
+
+// ------------------------------------------------------------------------------------------------ the page
+
+/** @param {Element} el */
+function fieldText(el) {
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+}
+
+/**
+ * Whether a select's choice differs from the one the page was sent with. A single select with no option marked
+ * selected shows its first option, whose defaultSelected is still false: that is the page's own choice, not a change
+ * (comparing each option's selected with defaultSelected flagged every such select, and the page asked before
+ * leaving when nothing was touched).
+ * A list box (size over 1) with none marked shows none selected.
+ * @param {{multiple: boolean, size?: number, options: ArrayLike<{selected: boolean, defaultSelected: boolean}>}} sel
+ */
+export function selectChanged(sel) {
+  const opts = Array.from(sel.options);
+  if (sel.multiple) {
+    return opts.some((o) => o.selected !== o.defaultSelected);
+  }
+  let want = opts.findIndex((o) => o.defaultSelected);
+  if (want < 0) {
+    want = opts.length && !((sel.size || 0) > 1) ? 0 : -1;
+  }
+  return opts.findIndex((o) => o.selected) !== want;
+}
+
+/** @param {HTMLFormElement} form */
+function changed(form) {
+  for (const el of Array.from(form.elements)) {
+    if (!fieldText(el) || el.disabled) {
+      continue;
+    }
+    if (el instanceof HTMLInputElement) {
+      if (el.type === "hidden" || el.type === "submit" || el.type === "button") {
+        continue;
+      }
+      if (el.type === "checkbox" || el.type === "radio") {
+        if (el.checked !== el.defaultChecked) {
+          return true;
+        }
+      } else if (el.value !== el.defaultValue) {
+        return true;
+      }
+    } else if (el instanceof HTMLTextAreaElement) {
+      if (el.value !== el.defaultValue) {
+        return true;
+      }
+    } else if (el instanceof HTMLSelectElement) {
+      if (selectChanged(el)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function initAutoGo() {
+  document.addEventListener("change", (e) => {
+    const sel = e.target;
+    if (!(sel instanceof HTMLSelectElement) || !sel.form) {
+      return;
+    }
+    const form = sel.form;
+    if (form.method !== "get" || !form.matches(AUTO_GO) || sel.multiple) {
+      return;
+    }
+    const entries = /** @type {[string, string][]} */ (
+      Array.from(new FormData(form).entries()).filter(([, v]) => typeof v === "string")
+    );
+    location.assign(getUrl(form.action, entries));
+  });
+  // a list filter whose only fields are selects: its button is only for script off
+  for (const f of Array.from(document.querySelectorAll(AUTO_GO))) {
+    if (!(f instanceof HTMLFormElement) || f.method !== "get") {
+      continue;
+    }
+    const typed = f.querySelector("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea");
+    if (!typed && f.querySelector("select")) {
+      f.classList.add("qk-auto");
+    }
+  }
+}
+
+/** @param {HTMLButtonElement | HTMLInputElement} btn */
+function setBusy(btn) {
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  btn.classList.add("qk-busy");
+  if (btn instanceof HTMLButtonElement && btn.children.length === 0 && btn.textContent) {
+    btn.dataset.qkWords = btn.textContent;
+    btn.textContent = BUSY_WORDS;
+  }
+}
+
+/** @param {HTMLButtonElement | HTMLInputElement} btn */
+function unBusy(btn) {
+  btn.disabled = btn.dataset.oaDone === "1"; // a press done for good (dialog-inplace.mjs) stays off
+  btn.removeAttribute("aria-busy");
+  btn.classList.remove("qk-busy");
+  if (btn instanceof HTMLButtonElement && btn.dataset.qkWords !== undefined) {
+    btn.textContent = btn.dataset.qkWords;
+    delete btn.dataset.qkWords;
+  }
+}
+
+/**
+ * Start a form's busy timer again: an earlier press's timer is cleared first, so it never gives back the button of a
+ * later press that is still on its way.
+ * @template K
+ * @param {{ get(k: K): number | undefined, set(k: K, v: number): unknown }} timers
+ * @param {K} key
+ * @param {number} ms
+ * @param {() => void} fn
+ */
+export function restartTimer(timers, key, ms, fn) {
+  const was = timers.get(key);
+  if (was !== undefined) {
+    clearTimeout(was);
+  }
+  timers.set(key, /** @type {number} */ (/** @type {unknown} */ (setTimeout(fn, ms))));
+}
+
+/**
+ * Whether a press is left to dialog-slow.mjs: a slow button (its wait words, <span class=wt>) counts its own time
+ * for minutes and refuses a second press itself; this module's short busy time would give it back mid-search.
+ * @param {{ querySelector(s: string): unknown }} form
+ */
+export function leftToSlow(form) {
+  return Boolean(form.querySelector("button .wt"));
+}
+
+/** @type {Set<HTMLFormElement>} */
+const busy = new Set();
+/** each busy form's timer, cleared when the form is given back or pressed again */
+/** @type {WeakMap<HTMLFormElement, number>} */
+const timers = new WeakMap();
+/** @type {HTMLFormElement | null} */
+let leaving = null;
+
+/** @param {HTMLFormElement} form */
+function release(form) {
+  const t = timers.get(form);
+  if (t !== undefined) {
+    clearTimeout(t);
+    timers.delete(form);
+  }
+  busy.delete(form);
+  delete form.dataset.qkBusy;
+  for (const b of Array.from(form.querySelectorAll(".qk-busy"))) {
+    if (b instanceof HTMLButtonElement || b instanceof HTMLInputElement) {
+      unBusy(b);
+    }
+  }
+  for (const b of Array.from(document.querySelectorAll(".qk-busy"))) {
+    if ((b instanceof HTMLButtonElement || b instanceof HTMLInputElement) && b.form === form) {
+      unBusy(b);
+    }
+  }
+}
+
+function initBusy() {
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement)) {
+      return;
+    }
+    if (form.dataset.qkBusy === "1") {
+      e.preventDefault(); // the second press of a form already on its way
+      return;
+    }
+    if (e.defaultPrevented) {
+      return;
+    }
+    const sub = /** @type {SubmitEvent} */ (e).submitter;
+    const target = (sub?.getAttribute("formtarget") || form.getAttribute("target") || "").toLowerCase();
+    if (target && target !== "_self") {
+      return; // another tab or frame: this page stays as it is
+    }
+    leaving = form;
+    if (leftToSlow(form)) {
+      return; // Interactive Search: dialog-slow.mjs shows its own count and keeps the button until its page comes
+    }
+    form.dataset.qkBusy = "1";
+    busy.add(form);
+    // after the form's fields are read (a disabled button would leave out its own name and value)
+    window.setTimeout(() => {
+      if (sub instanceof HTMLButtonElement || sub instanceof HTMLInputElement) {
+        setBusy(sub);
+      }
+    }, 0);
+    restartTimer(timers, form, BUSY_MS, () => release(form));
+  });
+  // back to this page from the browser's cache: every button works again
+  window.addEventListener("pageshow", () => {
+    leaving = null;
+    for (const f of Array.from(busy)) {
+      release(f);
+    }
+  });
+}
+
+function initUnsaved() {
+  const base = document.querySelector('meta[name="url-base"]')?.getAttribute("content") || "";
+  const path = base && location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
+  if (!guardsUnsaved(path)) {
+    return;
+  }
+  window.addEventListener("beforeunload", (e) => {
+    const forms = Array.from(document.querySelectorAll("main form")).filter(
+      (f) => f instanceof HTMLFormElement && f.method === "post" && f !== leaving,
+    );
+    const dirty = forms.some((f) => changed(/** @type {HTMLFormElement} */ (f)));
+    leaving = null;
+    if (dirty) {
+      e.preventDefault();
+      e.returnValue = ""; // older browsers ask only when this is set
+    }
+  });
+}
+
+function initNotifyTypes() {
+  document.addEventListener("formdata", (e) => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || !form.classList.contains("addtarget")) {
+      return;
+    }
+    const type = /** @type {FormDataEvent} */ (e).formData.get("type");
+    if (typeof type !== "string") {
+      return;
+    }
+    const fd = /** @type {FormDataEvent} */ (e).formData;
+    for (const label of Array.from(form.querySelectorAll("label[data-types]"))) {
+      if (fieldFor(label.getAttribute("data-types"), type)) {
+        continue;
+      }
+      for (const el of Array.from(label.querySelectorAll("input, select, textarea"))) {
+        const name = el.getAttribute("name");
+        if (name) {
+          fd.delete(name);
+        }
+      }
+    }
+  });
+}
+
+if (typeof document !== "undefined") {
+  initAutoGo();
+  initBusy();
+  initUnsaved();
+  initNotifyTypes();
+}

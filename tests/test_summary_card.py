@@ -75,7 +75,7 @@ class ApplyStateNextSteps(unittest.TestCase):
         self.assertNotIn("fixline", h)
         card = h[:h.index("<details")]
         self.assertIn("<div class=sc-block><p>Read what Apply printed below, then the <a href='/system/logs?job=verify"
-                      "&amp;level=error'>config check log</a>.</p></div><p class=sc-quiet>To put an arr back as it was, "
+                      "&amp;level=error'>config check log</a>.</p></div><p class=sc-quiet>To put an app back as it was, "
                       "<a href='/backups'>Undo an apply</a> has Restore…</p></div>", card)
 
     def test_check_found_lists_each_thing_and_the_button_is_apart(self):
@@ -96,7 +96,7 @@ class ApplyStateNextSteps(unittest.TestCase):
         h = S.render_apply_state({"at": "2026-12-10T01:00:00", "rc": 0, "verify_rc": 0,
                                   "rolled_back": {"name": "instances-x.json", "at": "2026-12-10T02:00:00"}})
         self.assertRegex(h, r"</ul><div class=sc-warn><p>The config changed after this Apply \(rolled back to "
-                            r"instances-x\.json <time[^>]*>[^<]*</time>\)\.</p><p>Run plan to see where the arrs and "
+                            r"instances-x\.json <time[^>]*>[^<]*</time>\)\.</p><p>Run plan to see where Radarr and Sonarr and "
                             r"the config differ\.</p></div></div>\Z")
         self.assertNotIn("<p class=warn>", h)
 
@@ -142,7 +142,7 @@ class StatusRowLines(unittest.TestCase):
     def test_also_failing_two_lines(self):
         h = S._also_failing([{"key": "verify failed"}])
         self.assertEqual(h, "<span class='fixline mut vnames'>Failed because of it too: <span class=chip>Config check"
-                            "</span></span><span class='fixline mut'>Check again runs them again.</span>")
+                            "</span></span><span class='fixline mut'>Check apps again runs them again.</span>")
 
     def test_restore_note_as_lines_says_the_same_words(self):
         for after in (True, False):
@@ -181,11 +181,15 @@ class TasksTally(unittest.TestCase):
                 "fleet": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
         h = S.render_jobs(jobs, None, log_links=True)
-        m = re.search(r"<div class='sc jtally'><p class=mut>4 jobs on</p><ul class='sc-facts mut'>(.*?)</ul></div>", h)
+        m = re.search(r"<div class='sc jtally'><p class=mut data-count-on='4'>4 jobs on</p><ul class='sc-facts mut'>(.*?)</ul></div>", h)
         lis = re.findall(r"<li>(.*?)</li>", m.group(1))
         self.assertEqual(lis[0], "2 failing: " + S.job_label("audit")[0] + ", " + S.job_label("verify")[0]
                          + ". <a href='/system/tasks?show=failed'>Show them</a>")
         self.assertEqual(lis[1:], ["1 OK", "1 not run yet"])
+        # E34: what "jobs on", All, Writers, Off and the Run all number count, in the fold under the tally
+        for words in ("Jobs on: the jobs that run on their schedule. All counts every job, on or off.",
+                      "Writers: the jobs that can change something.", "so its number is smaller"):
+            self.assertIn(words, h)
 
     def test_names_stop_at_the_cap_and_a_state_with_no_filter_is_not_linked(self):
         on = [(0, i, f"j{i}", {}, "held", "") for i in range(10)]
@@ -203,7 +207,7 @@ class RemainingRunOnLines(unittest.TestCase):
         ap = {"at": "2026-12-08T03:00:00", "rc": 1, "summary": "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500"}
         h = S.apply_failed_html(ap)
         self.assertEqual(h.count("<p>"), 3)
-        self.assertIn("</p><p>What was written before the error is still in Radarr.</p><p>Check Radarr is running", h)
+        self.assertIn("</p><p>What was changed before the error is still in Radarr.</p><p>Check Radarr is running", h)
         joined = re.sub(r"<[^>]+>", "", h.replace("</p><p>", " "))
         self.assertIn(S.apply_failed_words(ap)[0].split(": ", 1)[1], joined)
 
@@ -212,7 +216,7 @@ class RemainingRunOnLines(unittest.TestCase):
                              "sonarr": {"mode": "addon"}}}
         h = S.apply_confirm_text({"plan": ""}, {"libraries": [{"instance": "radarr", "changes": 1}]}, cfg)
         self.assertIn("<p><b>Nothing to change:</b></p><ul class=sc-chips><li><span class=chip>sonarr (", h)
-        self.assertIn("<p><b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
+        self.assertIn("<p><b>Read only, never changed:</b></p>" + S.sc_chips(["radarr-4k"]), h)
 
     def test_status_apply_failed_row_two_lines_and_each_found_thing(self):
         lis = S.status_lists({"apply_failed": "POST-APPLY CHECKS FAILED: - lib-a: one; - lib-b: two", "jobs": {}})[0]
@@ -224,8 +228,7 @@ class RemainingRunOnLines(unittest.TestCase):
                       "<span class=fixline>Run plan again: it lists what is still different.</span>", row)
 
     def test_restore_confirm_uses_the_lines_form(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         rx = r"<p class='warn rcnote'>\" \+ restore_config_note\(.{0,240}?lines=True\)"
         self.assertRegex(src, re.compile(rx, re.S))
 
@@ -264,8 +267,7 @@ class RemainingRunOnLines(unittest.TestCase):
         self.assertEqual(m.group(1).split("<br>")[-1], "Upgrades off")
 
     def test_cloudflare_stats_one_fact_a_line(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("<ul class='sc-facts cfstats'><li>Cookie hit rate", src)
         self.assertIn("<span class=fixline>Is the cache container running?</span><span class=fixline>The Apps check",
                       src.replace('"\n                        "', ""))

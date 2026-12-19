@@ -1,0 +1,57 @@
+/** Optimizearr's stylesheet, part 27: the 1.1.0 third screenshot review's visual fixes (review3-fix-1: A1, A3, A4,
+    B3, B12 and C19). Every rule here works with script off too, unless it names script's own class (html.js). */
+/** A1: the Plex (and Jellyfin / Emby) date fix card is an ordinary card now (section.msempty, no longer the centered
+    empty state, whose display:grid with justify-items:center is why round 2's text-align rules didn't take). Its
+    note sits right under its off button, which has the one off look every page uses (review 4, B2: dashed) */
+section.msempty div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:6px}
+section.msempty div.pline.offbtn>span.mut{margin-left:0;padding-left:0}
+/** A3: a "What to do" box folded by Read more shows whole lines only: its clip stops at the text, not at the box's
+    padding (where the top of the hidden fourth line showed), and Read more keeps a little space under the box */
+:is(p,div.fxone):has(+input.rmt:not(:checked)){overflow-clip-margin:content-box}
+@supports not (overflow-clip-margin:content-box){table.fixt div.fxone:has(+input.rmt:not(:checked)){padding-bottom:0;
+border-bottom:6px solid var(--surf2)}}
+:is(p,div.fxone):has(+input.rmt:not(:checked))+input.rmt+label.rml{margin-top:6px}
+/** A4: a title page's head keeps its space above the title when its buttons wrap to a row of their own (about 1050
+    px wide); the title's padding is even, so an unwrapped head looks as before. Interactive Search is drawn as its
+    neighbors are: one line of words and the same icon (its "1–2 min" stays in the hover text and the waiting page) */
+@media (min-width:761px){.toolbar>h1{padding-block:8px}
+.toolbar .tb form.tba>button:has(.wt){padding:2px 6px 0;margin:0}
+.toolbar .tb form.tba>button:has(.wt)::before{flex:none;width:21px;height:21px;margin-bottom:5px}
+.toolbar .tb form.tba>button .wt{display:none}}
+/** B3: Organize's movable rows (the owner's and the legacy labels') are as tall as the others: their buttons sit on
+    the name's line, not 10 px under it. The grip and the name are a pair, so a long name wraps beside the grip, never
+    back under it (a phone, organize-drag.png at 1100 px). The cutoff rows and the drag look stay as they are */
+section.organize tr.own>td:first-child>div.v:has(>button.grip){display:flex;align-items:center;gap:6px}
+section.organize tr.own>td:first-child>div.v>button.grip{flex:none;margin:0}
+section.organize tr.own>td:first-child>div.v:has(>button.grip)>b{min-width:0}
+@media (min-width:761px){section.organize tr.own td.act div.btnrow{margin:-4px 0}}
+/** B12: small alignment.
+    Schedule's "recommended" pill sits on its job name's line (it rode about 5 px low beside the switch) */
+div.v>label:has(>input.sw)~span.pill.p-rec{vertical-align:top}
+/** Suggestions: a row with a rank list keeps the list, Stage this rank and More on one line on a wide screen */
+@media (min-width:1100px){td.act.fx:has(>div.v>div.acts>form.stagepick):not(:has(span.stagehint)){min-width:400px}
+td.act.fx .acts:has(>form.stagepick):not(:has(span.stagehint)){flex-wrap:nowrap}
+td.act.fx .acts:has(>form.stagepick):not(:has(span.stagehint))>form.stagepick>select{min-width:0}}
+/** Templates → Custom formats: a row's score range sits under the score box it describes, not under the library */
+form.ctl:has(>select+input[name=score]+button+span.hint){display:grid;grid-template-columns:auto auto auto;
+justify-content:start;align-items:center;column-gap:8px;row-gap:4px}
+form.ctl:has(>select+input[name=score]+button+span.hint)>span.hint{grid-column:2/span 2}
+/** Queue between a phone and a wide screen: the head row is painted as one band, not four blocks with gaps */
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr:has(>th){
+background:color-mix(in srgb,var(--surf2) 45%,transparent)}table:has(>colgroup.qcols) tr>th{background:transparent}}
+/** a phone's Setup: the next step's light band fills its row from the amber bar to the row's edge (it was a panel
+    inset 13 px on the left and 10 px on the right, so it looked off-center) */
+@media (max-width:760px){table.cards.setupt tr.cur{background:var(--wash)}table.cards.setupt tr.cur>td{background:transparent}}
+/** a phone's page title: the "i" disc sits about 8 px after the title (it was 35 to 45 px), its 40 px tap box kept */
+@media (max-width:760px){.toolbar>.live-upd:empty+details.intro{margin-left:-24px}
+.toolbar>.live-upd:empty+details.intro>summary{justify-content:flex-start}}
+/** C19: fold gaps.
+    Profiles: the three folds under a profile's table ("All N settings it sets", "Raw JSON", "Stage a profile
+    setting") are spaced alike; the last two touched */
+details.hmore.cmpm{margin-bottom:0}
+details.hmore.cmpm~details.pfold>summary,details.pfold+details:not([class])>summary{padding:4px 0}
+/** a fold right after a list of bullets starts at the card's text edge like every other fold, not at the bullets'
+    words (Settings → Rules, Torrent jobs) */
+ul.help+details.hmore>summary{padding-left:0}
+/** Settings → General: a switch's help sits under it as a select's does (about 4 px, not 21) */
+form>label.tick:has(>input.sw):not(:has(>span,>div)){row-gap:0}

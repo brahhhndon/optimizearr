@@ -137,7 +137,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn(">Fix addresses →</a>", h)
         self.assertNotIn("Fix addresses (Settings", h)
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", h)
-        self.assertIn("Work down the list; start with the step marked next.", h)
+        self.assertNotIn("Work down the list", h)
         self.assertIn(">Pause the upgrade search →</a>", h)
         self.assertNotIn("Pause it (Schedule)", h)
         self.assertIn("Settings → Schedule pauses it", h)
@@ -146,9 +146,9 @@ class SetupPage(unittest.TestCase):
 
     def test_one_staged_note_and_no_second_wizard_button(self):
         h = S.render_setup(self.ST)
-        self.assertIn("You have 3 changes waiting on Changes. The wizard can&#x27;t save until you apply or discard "
-                      "them.", h)
-        self.assertIn("Review on Changes", h)
+        # review 4 (A4): one quiet line on Steps; the amber note with Review on Changes stays on the wizard
+        self.assertIn("The Setup wizard can't save until your 3 staged changes are applied or discarded", h)
+        self.assertNotIn("Review on Changes", h)
         self.assertIn("Discard staged changes…", h)
         self.assertNotIn("Run the setup wizard", h)                          # 4 steps done: the tab is the way in
         self.assertIn(S.SETUP_WIZARD_LINE, h)
@@ -158,8 +158,7 @@ class SetupPage(unittest.TestCase):
         cfg = W.local(qbit={"url": "http://10.0.0.2:8080"})
         h = S._wiz_apps(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn(S._e(S.PRIVATE_TRACKERS_ASK), h)
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("No private trackers on Setup", src)
 
 
@@ -218,8 +217,8 @@ class Step6(unittest.TestCase):
         cfg = static_cfg()
         h = S._wiz_jobs(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn(S._e(S.WIZ_JOBS_LEAD), h)
-        self.assertIn("Doesn&#x27;t change your arrs: saves a copy", h)
-        self.assertNotIn("Reads only (it only writes", h)
+        self.assertIn("Doesn&#x27;t change Radarr and Sonarr: saves a copy", h)
+        self.assertNotIn("Only reads (it only writes", h)
         self.assertIn(f"<section class=warn><p>{S._e(S.arrtool.STATIC_GUARDS_WORDS)}</p></section>", h)
         self.assertIn("<a href='/fix?area=tags'>", h)                        # To fix references are links
         self.assertNotIn("[[", h)
@@ -255,7 +254,7 @@ class Activity(unittest.TestCase):
             shown = "<th>Run</th><th>Changes</th><th>Undo</th>" in h
             self.assertEqual(shown, k in ("", "write") or (k == "undo" and "queue-2026" in h), k)
         h = S.render_history(EV, "", files=files, cmd=lambda a: "x")
-        self.assertIn(f"<summary>{S.HISTORY_RUNS_ALL} <span class=mut>(1)</span></summary>", h)
+        self.assertIn(f"<summary><h2>{S.HISTORY_RUNS_ALL} <span class=mut>(1)</span></h2></summary>", h)
         self.assertNotIn("Journals and their undo", h)
 
     def test_undo_tab_without_fold(self):
@@ -380,7 +379,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("form.wform label>input[name^='ptext~']{margin-left:8px}", S.CSS)
 
 
-SRC_TEXT = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC_TEXT = _testenv.service_source()
 
 
 if __name__ == "__main__":

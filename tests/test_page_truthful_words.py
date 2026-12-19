@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+SRC = _testenv.service_source()
 
 
 def item(area, what, **kw):
@@ -106,7 +106,7 @@ class ToFix(unittest.TestCase):
     def test_staged_group_is_marked_and_not_counted(self):
         rows = [item("newgroups", "PixelForge", staged="x264 Tier 2"), item("newgroups", "QuietStorm")]
         h = S.render_fix(rows, tab="suggestions")
-        self.assertIn("staged: move to x264 Tier 2", h)
+        self.assertIn("Staged: move to x264 Tier 2", h)
         self.assertRegex(h, r"Suggestions(<span class=sr> </span>)?<span class=c>1</span>")
 
 
@@ -213,7 +213,7 @@ class ArrKeyTest(unittest.TestCase):
     def test_page_words(self):
         w = S.key_test_words(["OK     radarr API key: Radarr 5.28.0 answered", "TEST KEY: OK RADARR_API_KEY"])
         self.assertEqual(w, "radarr API key works: Radarr 5.28.0 answered.")
-        self.assertNotIn("TEST KEY", S.key_test_words(["FAILED radarr API key: the arr refused this key",
+        self.assertNotIn("TEST KEY", S.key_test_words(["FAILED radarr API key: Radarr/Sonarr refused this key",
                                                        "TEST KEY: FAILED RADARR_API_KEY"]))
 
 
@@ -272,7 +272,9 @@ class Setup(unittest.TestCase):
                             ["sweep enabled", False, "y"], ["x264 text required", False, "z"]],
               "setup_na": {"sweep enabled": "not here"}, "jobs": {}}
         h = S.render_setup(st)
-        self.assertIn("1 of 3 needed steps done, 2 to go. 1 more step isn't needed here.", h)
+        self.assertIn("1 of 3 steps done.</span> <span class=ln>Next: <a", h)
+        self.assertIn("1 more step is not needed here (not in the 3).", h)
+        self.assertNotIn("to go.", h)
         self.assertNotIn("<span class=sr>4. </span>", h)
         self.assertIn("<span class=sr>3. </span>", h)
 

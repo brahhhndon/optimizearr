@@ -161,8 +161,10 @@ class Http(D.HttpBase):
         return dict(self.origin, Cookie=h["Set-Cookie"].split(";")[0])
 
     def make(self, ck, source="radarr", action="create"):
-        code, body, _ = self.req("POST", S.WEBHOOK_POST, dict(ck, Accept="text/html"),
-                                 dict({"source": source, "action": action}, **({"confirmed": "1"} if action == "rotate" else {})))
+        form = {"source": source, "action": action}
+        if action == "rotate":       # the confirm page's own form (1.1.0: with its single-use token)
+            form = _testenv.with_ctok(self.req, S.WEBHOOK_POST, ck, dict(form, confirmed="1"))
+        code, body, _ = self.req("POST", S.WEBHOOK_POST, dict(ck, Accept="text/html"), form)
         self.assertEqual(code, 200, body)
         url = re.search(r"http://[^<\s]+/api/webhooks/" + source + r"/[A-Za-z0-9_-]+", body.decode()).group(0)
         return url.split(f":{self.port}", 1)[1], body.decode()
@@ -237,7 +239,8 @@ class Http(D.HttpBase):
         new, _ = self.make(ck, action="rotate")
         self.assertEqual(self.hook(path)[0], 404)
         self.assertEqual(self.hook(new)[0], 200)
-        self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "radarr", "action": "remove", "confirmed": "1"})[0], 200)
+        self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, _testenv.with_ctok(
+            self.req, S.WEBHOOK_POST, ck, {"source": "radarr", "action": "remove", "confirmed": "1"}))[0], 200)
         self.assertEqual(self.hook(new)[0], 404)
 
     def test_flood_gate_rate_limit_and_body_cap(self):

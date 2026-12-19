@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -112,7 +113,7 @@ class RelabelFilesArrtool(RV.Base):
         res = self.last(out)                    # the page still gets its JSON line, with the journal to undo from
         self.assertFalse(res["ok"])
         self.assertTrue(res["journal"].startswith("labels-"))
-        self.assertIn("stopped: the arr refused", "; ".join(res["summary"]))
+        self.assertIn("stopped: Radarr/Sonarr refused", "; ".join(res["summary"]))
         self.assertEqual(self.groups()[12], "Silence")
         self.assertEqual(self.groups()[13], "10bit-Silence")
         with open(os.path.join(self.model.state_dir, "journals", res["journal"])) as fh:
@@ -378,7 +379,7 @@ class ReusedGates(D.HttpBase):
             h = S.render_scorecard(rep)
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertEqual(h.count("Set it to 50 (lowest)…"), 1)                  # the gate's one value, said
+        self.assertEqual(h.count("Set priority to 50 (lowest)…</button>"), 1)         # the gate's one value, said
         self.assertIn("name='target' value='7'", h)
         self.assertIn("name='do' value='indexer-priority'", h)
         self.assertEqual(S.act_back("/scorecard"), "/scorecard")
@@ -414,7 +415,7 @@ class LsWhy(D.HttpBase):
             self.ran.append(args)
             return subprocess.CompletedProcess(args, 0, "banner\n\n## CleanTree (2020) in radarr: not picked: "
                                                "watched\n  STOP watched: 3 days ago\nLEAVING SOON TITLE: 1 title(s) "
-                                               "match 'CleanTree'. Nothing was written.\n", "")
+                                               "match 'CleanTree'. Nothing was changed.\n", "")
         self.svc.explain_runner = run
 
     def test_argv_is_fixed_and_read_only(self):
@@ -439,7 +440,7 @@ class LsWhy(D.HttpBase):
         self.assertEqual(self.ran, [])
         body = self.req("GET", "/leaving-soon?why=CleanTree&lib=radarr")[1].decode()
         self.assertIn("STOP watched: 3 days ago", body)
-        self.assertNotIn("<script", body)
+        assert_scripts_ok(self, body)
         body = self.req("GET", "/leaving-soon?why=%3Cb%3E&lib=nope")[1].decode()
         self.assertIn("library: one of the Leaving Soon libraries", body)
         self.assertNotIn("<b>'", body)

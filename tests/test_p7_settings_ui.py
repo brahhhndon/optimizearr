@@ -56,7 +56,7 @@ class ReportOnlyGates(unittest.TestCase):
                 pass
 
     def test_quarantine_undo_and_expire_gate_before_the_journal(self):
-        src = _testenv.read(T.__file__)
+        src = _testenv.arrtool_source()
         for jr in ('j = _ActJournal(jpath, f"Quarantine undo {b}', 'j = _ActJournal(jpath, f"Quarantine: emptied'):
             before = src[:src.index(jr)].rsplit("\n", 3)
             self.assertIn("report_only_gate(", "\n".join(before[-3:]), jr)
@@ -126,7 +126,11 @@ class ReportOnlyPages(VR.Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(off, confirmed="1"))
         self.assertIn("error=", h["Location"])                               # no tick: refused
         self.assertIs(self.live()["report_only"]["enabled"], True)
+        # the confirm page's own form (1.1.0: with its single-use token; confirmed=1 alone shows the page again)
         self.req("POST", S.CONFIG_POST, self.html(ck), dict(off, confirmed="1", understood="1"))
+        self.assertIs(self.live()["report_only"]["enabled"], True)
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(off, confirmed="1", understood="1")))
         self.assertIs(self.live()["report_only"]["enabled"], False)
 
     def test_write_posts_are_refused_while_on(self):

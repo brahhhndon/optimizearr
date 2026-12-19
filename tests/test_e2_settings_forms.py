@@ -160,7 +160,8 @@ class Served(VR.Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertTrue(h["Location"].startswith("/leaving-soon?error="), h["Location"])     # no tick: refused
         self.assertIsNot((self.live().get("leaving_soon") or {}).get("enabled"), True)
-        _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertTrue(h["Location"].startswith("/leaving-soon?msg="), h["Location"])       # back to its page
         self.assertIs(self.live()["leaving_soon"]["enabled"], True)
         self.assertEqual(self.live()["leaving_soon"]["libraries"]["radarr"]["section"], "Movies")
@@ -215,7 +216,7 @@ class Pages(unittest.TestCase):
     def test_c18_schedule_names_what_is_off(self):
         v = {"jobs": {"audit": {"enabled": False}, "fleet": {"enabled": True}}, "blocks": {}}
         h = S.render_config_tab("schedule", v, True)
-        sums = re.findall(r"<span class='mut scnt'>([^<]*)</span>", h)
+        sums = re.findall(r"<span class='mut scnt'[^>]*>([^<]*)</span>", h)
         self.assertTrue(any("off:" in s and "Library audit" in s for s in sums), sums)
         self.assertIn("details.sched>summary>b{color:var(--hi)}", S.CSS)
 
@@ -244,7 +245,7 @@ class Pages(unittest.TestCase):
         self.assertIn("No notifications sent yet.", log)
 
     def test_c13_cloudflare_off_is_not_the_save_row(self):
-        src = _testenv.read(S.__file__)
+        src = _testenv.service_source()
         self.assertIn("<div class=btnrow><button class='small sec'>Turn the Cloudflare cache off…</button></div>", src)
         self.assertNotIn("<div class=saverow><button class=small>Turn the Cloudflare cache off…", src)
 

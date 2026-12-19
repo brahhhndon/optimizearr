@@ -54,7 +54,7 @@ class OptionalNeverCounts(unittest.TestCase):
         self.assertNotIn("isn't needed here", page)
         done = S.render_setup(self.st(alerts=True))
         self.assertNotIn("p-mut'>optional</span>", done)
-        self.assertIn("Get alerts on your phone (optional)", done)
+        self.assertIn("Get alerts on your phone", done)
 
 
 class Page(VR.Base):
@@ -62,7 +62,10 @@ class Page(VR.Base):
         self.go()
         ck = self.set_password()
         st = self.req("GET", "/setup", self.html(ck))[1].decode()
-        self.assertIn("Get alerts on your phone (optional)", st)
+        self.assertIn("Get alerts on your phone", st)
+        # its own fold, Optional (the owner, 2026-12-18). This server has a target already, so its pill says done;
+        # the "optional" pill this line found before was a not-needed step's, which says "not needed here" now
+        self.assertIn("<h2>Optional (1)</h2>", st)
         _, _, h = self.req("POST", "/fix/ignore", self.html(ck), {"id": S.PHONE_ALERTS_ID, "days": "forever"})
         self.assertIn("/setup", h["Location"])
         st = self.svc.status() if hasattr(self.svc, "status") else None

@@ -71,7 +71,7 @@ start writes the generic example, also with every library Read only.
 
 The upgrade search waits while Unraid's mover runs. It knows by Unraid's `/var/run/mover.pid`, which only exists
 while the mover runs, so the check needs the host's whole `/var/run` folder mounted at `/host/run`. **The template
-leaves that mount empty**, because the folder also holds Unraid's control sockets, and read-only doesn't stop a
+leaves that mount empty**, because the folder also holds Unraid's control sockets, and a read-only mount doesn't stop a
 program from connecting to a socket:
 
 - `emhttpd.socket` (Unraid's own management daemon) is writable by every user, so with the mount even the service's
@@ -85,7 +85,7 @@ on) waits on it. Pick one:
 - **Skip the mover check:** on **Settings → General → Safety checks**, pick **This server has none
   (the search won't wait for it)** on the mover row and save (a red confirm names what stops being checked). The search then runs
   while the mover does; the cache, parity and disk checks still hold it back.
-- **Mount it:** on the template's **Host /var/run (read-only)** entry (Unraid → Docker → Optimizearr → Edit → Show
+- **Mount it:** on the template's **Host /var/run (only reads)** entry (Unraid → Docker → Optimizearr → Edit → Show
   more settings) set the host path to `/var/run` and apply. If you add it after the first start, then pick **Check it,
   reading:** `/host/run/mover.pid` on the same Safety checks row (filled in before the first start, the first start sets it).
   `doctor` then prints which sockets it can see and whether the service's own user can open any of them.
@@ -182,7 +182,7 @@ cp config/instances.example.json config/instances.json    # set each url and sco
 cp config/overlay.example.json config/overlay.json        # optional: per-title Keep / Efficient lists
 export RADARR_API_KEY=... SONARR_API_KEY=...              # you type these; never put them in the config or the repo
 python3 arrtool.py doctor
-python3 arrtool.py audit                                  # read-only: how your files score today
+python3 arrtool.py audit                                  # only reads: how your files score today
 python3 arrtool.py plan                                   # dry run: prints every change, writes a plan file
 python3 arrtool.py apply <planfile>                       # backs up first; refuses if anything changed
 python3 arrtool.py verify                                 # live parse checks, invariants, empty re-plan
@@ -265,13 +265,14 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 
 | Key (in `config/instances.json`) | What it does |
 |---|---|
-| `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay read-only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
+| `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay Read only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
 | `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
-| `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). `plan` says so when no profile would use the formats |
+| `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). It scores that profile's Keep, Efficient and Lossless copies too. The plan turns Upgrades Allowed on for the profile and its Efficient and Lossless copies, and leaves Keep copies off. `plan` says so when no profile would use the formats |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
 | `features.file_marker: false` (default on) | Keeps 1.0.9's re-scored x264 tiers but builds no `File on disk` marker and no size rules: the plan's way out if the round-2 check of the marker refuses. Without it, a file you own and a release from the same group can't be told apart, so big unknown x264 releases are not lowered and listed Bluray releases get no sweet-spot bonus. See [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109) |
-| `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h but under the Large x264 size get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
+| `features.lo_label` + `relabel-lo`, `"lo_label_cap": 50` | `relabel-lo` labels `LEGACY264` files under `lo_gbh` GB/h `LEGACY264LO`, and (1.1.0) x264 files the arr scores Large x264 by size but under `lo_gbh`, at most `lo_label_cap` of those a run (default 50, 1 to 500); the dry run and the run say how many more wait past the cap |
+| `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h, at any size (1.1.0), get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
 | `"group_relabel": {"E": "RealGroup"}` + `relabel-groups` | Stores a group under its real name when it tags releases with something else, so renamed files carry it. Allowed on rename-only libraries too, but refused wherever any format would score the file differently after the change |
 | `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over and AI dubs in any language) and sets only their scores. It never deletes or rewrites a format it didn't build there |
 
@@ -280,7 +281,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.0.10`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 

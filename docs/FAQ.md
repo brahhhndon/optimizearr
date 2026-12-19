@@ -59,15 +59,15 @@ Settings → Import settings can read your `recyclarr.yml` or Configarr `config.
 
 Stop Recyclarr syncing a library before you make it Managed, or the two will fight. Your TRaSH formats that
 Optimizearr doesn't build are left as they are unless you choose otherwise, but in a profile the ladder scores their
-points add to the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
+points add to or take away from the ladder's, so a release can be counted twice. After **Run plan**, **Changes to apply → Optional:
 formats you didn't build** lists each one with what it does, its library and score, the recommended button first
 (**Keep it scored as it is** or **Stop scoring it**: 0 in those profiles, shown in the plan before you Apply), and
 what it matches in its **Details**; not choosing is safe and leaves it as it is, and **Use all N recommendations**
 stages every recommended choice at once. A format that ranks release groups
 or codecs on its own does the ladder's job twice: stop scoring it. One tied to some titles, one that only pushes
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
-yours the plan would rename into the ladder or delete has **Keep mine separate** (yours stays, the tool's is added
-beside it, both score); doing nothing is the usual choice. In the config these are the library's
+yours the plan would rename into the ladder or delete has two choices: **Let the tool take it over** (recommended, what happens if you press nothing) and
+**Keep mine separate** (yours stays, the tool's is added beside it, both score). In the config these are the library's
 `keep_formats` and `zero_formats` lists. To have Optimizearr manage a format of your own instead, write it in the
 library's `custom_formats` (name, score, and conditions in the arr's export shape; see below). Going back is **Undo
 an apply → Restore…** on **Changes to apply** ([install.md](install.md#undoing-and-uninstalling)).
@@ -208,7 +208,7 @@ Jellyfin and Emby have no pinning this tool can set. See [integrations.md](integ
 - **Watched titles first.** With Tautulli, Jellyfin or Emby, titles watched in the last 90 days go first; open Seerr
   requests can too.
 - **No grabs the arr would refuse.** The search waits while a root folder is below the arr's own minimum free space.
-- **A restart doesn't lose a night.** Read-only reports missed while it was down run once at start.
+- **A restart doesn't lose a night.** Reports that only read missed while it was down run once at start.
 
 **Your library and media server**
 
@@ -239,12 +239,14 @@ These are design choices, not missing features:
   staged for you to read and apply.
 - **No Usenet deletes or blocklisting.** `usenet/complete` and `incomplete` are never touched, and a Usenet download is
   never blocklisted, because the arr's Remove Failed would then delete it.
-- **Read-only for Lidarr, Readarr and Whisparr.** Lidarr's queue can be cleaned only if you list it in
+- **Lidarr, Readarr and Whisparr are only read.** Lidarr's queue can be cleaned only if you list it in
   `queue_clean.protected_libraries`. The torrent buttons work in qBittorrent, Transmission, Deluge and rTorrent, as far
   as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
   clients aren't read.
 - **No poster overlays or countdown badges.** Kometa can draw them on the Leaving Soon collection.
-- **No JavaScript on the page,** so no drag and drop and no live updates.
+- **Drag to rank and live updates need the page script.** With script on, Ranks → Organize lets you drag a rank, and
+  the sidebar and logs update as things happen ([what the script adds](status-page.md#what-the-page-script-adds)).
+  With script off, every page still works. Pages keep their timed refresh, so they reload on their own as before.
 - **No cloud relay or chat bot.** Alerts go only to the targets you configure.
 - **No cross-seed injection.** It keeps cross-seeds safe; run cross-seed itself for that. With
   `cross_seed.trigger_after_upgrade` on, it asks your cross-seed to search after an upgrade it caused (one info
@@ -295,7 +297,7 @@ category and quality profiles. Seerr can send 4K requests to the 4K one.
 Optimizearr then keeps the two apart and in step:
 
 - **Add the sibling as its own library.** `config/examples/extra-libraries.json` has ready entries: `protect`
-  (read-only), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
+  (only reads), rename-only (`"rename": true`), or `"mode": "addon"` with `"pack": "uhd"` for TRaSH's 4K formats. The
   1080p ladder never touches a 4K library. For a second 1080p cut (extended editions), copy the main library's entry and
   give it its own name, URL and key variable.
 - **Apps** compares each library with others of its kind (Radarr, Radarr 4K, Sonarr, Sonarr 4K) in the settings
@@ -352,4 +354,4 @@ That's a playback question. The policy still values lossless audio for the futur
 
 ### Can a friend's AI run this for me?
 
-Yes. That's what AGENTS.md is for. It audits read-only first, shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.
+Yes. That's what AGENTS.md is for. It audits first (it only reads), shows you the plan, keeps your API keys in environment variables, and leaves every destructive action to a button you press behind a confirm page.

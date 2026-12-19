@@ -262,7 +262,7 @@ class ScheduleConfirms(unittest.TestCase):
     def test_turned_off_in_the_config_says_so(self):
         self.assertFalse(S.sweep_repairs_on({"sweep": {"repair_imports": False}}))
         self.assertTrue(S.sweep_repairs_on({}))
-        self.assertIn("take it out", S.sweep_repairs_fold(False))
+        self.assertIn("Take it out", S.sweep_repairs_fold(False))
 
 
 # ---------------------------------------------------------------- 4.F11 / 4.F18 Leaving Soon
@@ -328,8 +328,12 @@ class Queue(Auth):
         self.assertNotIn("No Import… here", cells[4])                        # not the buttons' column
         self.assertIn("Open in Radarr ↗", cells[4])
         lead = h[h.index("<p class=mut>", h.index("id='q-needs_you'")):]
-        self.assertIn("its Remove Completed setting), so import those in the arr (Activity → Queue → Manual "
-                      "Import)", lead[:lead.index("</p>")])
+        # review 3 (C21): the why is folded right under the group's lead line
+        fold = lead[lead.index("</p>"):]
+        self.assertTrue(fold.startswith("</p><details class='hmore qusnet'><summary>Why a Usenet download has no "
+                                        "Import…</summary>"), fold[:120])
+        self.assertIn("its Remove Completed setting), so import those in Radarr/Sonarr (Activity → Queue → Manual "
+                      "Import)", fold[:fold.index("</details>")])
         # a torrent row in a Read only library keeps the command (its Import… is withheld for another reason)
         libs = {"radarr": dict(LIBS["radarr"], mode="protect")}
         rep = S.clean_report("queue", {"at": AT, "rows": [qrow(2, "needs_you")], "normal": [], "delayed": []})
@@ -371,7 +375,7 @@ class Queue(Auth):
     def test_empty_queue_is_one_card_without_filters(self):
         h = self.render([])
         self.assertIn("Nothing is downloading.", h)
-        self.assertIn("problems show here", h)
+        self.assertIn("Problems show here.", h)
         self.assertNotIn("The queue is clean", h)
         self.assertNotIn("The queue is empty", h)
         self.assertNotIn("<select", h)

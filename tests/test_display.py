@@ -52,7 +52,7 @@ class Matrix(unittest.TestCase):
         self.assertEqual(flagged.count("sonarr and sonarr-anime differ on this"), 2)
         self.assertEqual(phone.count("sonarr and sonarr-anime differ on this"), 2)    # the phone cards say the same
         self.assertNotIn("class='warn", flagged)
-        self.assertIn("0 cells differ from their kind's majority; 2 where libraries of a kind split evenly", html)
+        self.assertIn("0 cells differ from their kind's majority.<br>2 where libraries of a kind split evenly.", html)
         self.assertIn("<table class=matrix>", html)
 
     def test_majority_still_wins_over_a_split(self):
@@ -77,10 +77,6 @@ class SmallButtons(unittest.TestCase):          # was a second "Layout", which t
         self.assertIn("button.small,form.small button", S.CSS)
         self.assertIn("table:has(td.act.fx) th.act{width:260px", S.CSS)
         self.assertIn("table.hogs td.q{white-space:nowrap}", S.CSS)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ---------------------------------------------------------------------------------------------- visual pass
@@ -120,6 +116,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         self.assertIn("dlg-warn", body)                     # 1.0.6 H1: the amber confirm (it can be saved again)
         self.assertRegex(body, "<button class='amber'>Remove the [^<]*</button>")
         self.assertIn("name=confirmed value=1", body)
+        tok = _testenv.ctok(body)
         # K25: said once (Undo: none), and Cancel goes back to the key's row on Keys
         self.assertNotIn("This can&#x27;t be undone.", body)
         self.assertNotIn("This can't be undone.", body)
@@ -130,7 +127,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         self.assertIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys"))
         self.assertEqual(self.req("POST", "/settings/remove", {}, {"env": "SEERR_API_KEY", "confirmed": "1"})[0], 403)
         code, _, h = self.req("POST", "/settings/remove", dict(ck, Accept="text/html"),
-                              {"env": "SEERR_API_KEY", "confirmed": "1"})
+                              {"env": "SEERR_API_KEY", "confirmed": "1", "ctok": tok})
         self.assertEqual(code, 303)
         self.assertNotIn("SEERR_API_KEY", T.read_secrets(self.svc.secrets_path).get("keys") or {})
         # a name that isn't saved is refused before any confirm page
@@ -147,6 +144,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         page = self.req("GET", "/settings?tab=integrations", ck)[1].decode()        # Webhooks: on Integrations
         self.assertIn(">Rotate…</button>", page)
         self.assertIn("<button class='del'>Remove…</button>", page)
+        toks = {}
         for action, label, tone, cls in (("remove", "Remove the Radarr webhook", "dlg-bad", "danger"),
                                          ("rotate", "Make a new Radarr URL", "dlg-warn", "amber")):   # 1.0.6 H1
             code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": action})
@@ -158,11 +156,13 @@ class ConfirmBeforeRemove(D.HttpBase):
             self.assertEqual(json_dump(hooks()), before, action)               # nothing changed yet
             self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "radarr", "action": action})[0], 400)
             self.assertEqual(json_dump(hooks()), before, action)
+            toks[action] = _testenv.ctok(body)
         code, body, _ = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "rotate",
-                                                                 "confirmed": "1"})
+                                                                 "confirmed": "1", "ctok": toks["rotate"]})
         self.assertIn("/api/webhooks/radarr/", body.decode())
         self.assertNotEqual(json_dump(hooks()), before)
-        code, _, h = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "remove", "confirmed": "1"})
+        code, _, h = self.req("POST", S.WEBHOOK_POST, html, {"source": "radarr", "action": "remove", "confirmed": "1",
+                                                              "ctok": toks["remove"]})
         self.assertEqual(code, 303)
         self.assertNotIn("radarr", hooks())
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, html, {"source": "nzbget", "action": "remove"})[2]
@@ -226,11 +226,11 @@ class Words(unittest.TestCase):
         self.assertEqual(S.summary_text("VERIFY PASSED"), "Config check passed")
         self.assertEqual(S.summary_text("OK LEAVING SOON: 4 in the collection"), "4 in the collection")
         self.assertEqual(S.summary_text("TRASH WATCH: matches"), "Matches")
-        self.assertEqual(S.summary_text("1 search(es); 1 file(s)"), "1 search; 1 file")
+        self.assertEqual(S.summary_text("1 search(es); 1 file(s)"), "1 search. 1 file")
         self.assertEqual(S.summary_text("x265 47%"), "x265 47%")
         self.assertEqual(S.summary_text("apply refuses"), "Apply refuses")
         self.assertEqual(S.summary_text("5 change(s) planned across 3 instance(s); 0 format delete(s)"),
-                         "5 changes planned across 3 libraries; 0 format deletes")
+                         "5 changes planned across 3 libraries. 0 format deletes")
         self.assertEqual(S.summary_text("VERIFY PASSED - sweep unlocked for this exact tool/data/config."),
                          "Config check passed: the upgrade search may run.")
         self.assertEqual(S.summary_text("VERIFY FAILED - the sweep is locked. Why: radarr: not reachable"),
@@ -244,7 +244,7 @@ class Words(unittest.TestCase):
 
     def test_every_pill_class_has_a_rule(self):
         # a pill class with no CSS is white text on the panel: invisible in the light theme
-        used = set(re.findall(r"pill p-([a-z]+)", _testenv.read(S.__file__)))
+        used = set(re.findall(r"pill p-([a-z]+)", _testenv.service_source()))
         used |= {"usenet", "torrent"}                                   # proto_pill's p-{usenet|torrent}
         for c in sorted(used):
             self.assertRegex(S.CSS, r"\.p-%s[{,]" % c, c)
@@ -261,7 +261,7 @@ class Words(unittest.TestCase):
         self.assertIn(".when{white-space:nowrap}", S.CSS.replace("td.lib,th.lib,", ""))
 
     def test_thousands(self):
-        self.assertIn(">+2,700</span>", S.score_pill(2700))
+        self.assertIn(">2,700</span>", S.score_pill(2700))     # review 8 (5): a score has no plus
         self.assertEqual(S._cell(10000), "10,000")
 
     def test_hide_labels_and_snooze_tooltip(self):
@@ -283,7 +283,7 @@ class Words(unittest.TestCase):
         html = S.render_queue(S.clean_report("queue", rep), None, "cmd")
         self.assertIn("Needs you <span class=mut>(1)</span>", html)
         self.assertIn("Waiting to unpack <span class=mut>(1)</span>", html)
-        self.assertIn("<p class=mut>The arr needs a decision", html)
+        self.assertIn("<p class=mut><span class=ln>Radarr/Sonarr needs a decision (manual import). Never removed automatically.</span>", html)
         self.assertNotIn("never removed: decide", html)
         self.assertNotIn("never removed and no strikes", html)
 
@@ -305,3 +305,7 @@ class Layout(unittest.TestCase):
     def test_poster_tick_box_beside_the_poster(self):
         self.assertTrue(S.with_poster("sonarr", 1, "Ted", "t", "<input class=bsel>").startswith(
             "<div class=tw><input class=bsel>"))
+
+
+if __name__ == "__main__":
+    unittest.main()

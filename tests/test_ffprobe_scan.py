@@ -88,7 +88,7 @@ class Scan(SA.StorageBase):
         self.assertTrue(f["item"] and f["file"] and f["path"].startswith(self.md))
         self.assertIn("Invalid data", f["error"])
         self.assertIn("INTEGRITY SCAN:", out)
-        self.assertIn("Read-only: nothing was changed.", out)
+        self.assertIn("It only reads: nothing was changed.", out)
         probed = len(self.calls())
         self.assertGreaterEqual(probed, n_files)
         # second run: everything cached but the unchecked one, which is tried again; failures kept
@@ -189,7 +189,7 @@ class ToFix(SC.Page):
         code, body, _ = self.req("GET", "/fix?area=decode", self.html())
         page = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Files that won&#x27;t play (integrity scan)", page)
+        self.assertIn("Files that won&#x27;t play · integrity scan", page)
         self.assertNotIn("not found <b>", page)                          # escaped
 
 

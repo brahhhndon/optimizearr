@@ -45,7 +45,7 @@ class Words(unittest.TestCase):
         self.assertIn("Radarr", pw.why)
         self.assertIn("Probably Prowlarr", pw.who)
         self.assertIn("after it fails again and again", pw.who)          # it may be automatic
-        self.assertIn("in Prowlarr, not in the arr", pw.fix)
+        self.assertIn("in Prowlarr, not in Radarr/Sonarr", pw.fix)
         self.assertTrue(pw.prowlarr)
         self.assertIsNone(pw.safety)
         # the exact text is the one the row id always hashed
@@ -209,7 +209,7 @@ class ToFix(C.ServiceBase):
         self.assertIn("Filed as fine (1)", h)
         self.assertIn("Made by Optimizearr at 2026-12-14 09:12", h)
         p = S.render_fix(svc.fix_items(), tab="problems")
-        self.assertIn("Arr settings that touch the safety rules", p)
+        self.assertIn("Radarr/Sonarr settings that touch the safety rules", p)
         self.assertIn("a blocklisted download counts as failed", p)
 
 

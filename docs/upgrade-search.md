@@ -96,12 +96,13 @@ no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day`
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
 recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
-replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Looping titles files it
+replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care". **Stop skipping** wakes it, and the same loop never puts it back to
 sleep; your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
 the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
-couldn't replace its file). The plan turns it on for the profiles a Managed library scores; Keep copies stay off on
-purpose.
+couldn't replace its file). The plan turns it on for the profiles a Managed library scores, and for their Efficient and Lossless copies.
+It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
+Keep copies stay off on purpose.
 
 ## When it waits
 
@@ -148,7 +149,7 @@ says where to turn it on; the first lines appear after its first batch.
    in the name**. Until then the search may replace good files whose names lack the codec. Setup shows its **Turn on…**
    button only once both are done; **Settings → Schedule** warns with the same sentence but lets you go ahead. A
    library that is Read only or Language guards only has no such steps.
-2. **Pass Check config.** The upgrade search starts only after the config check passes for the config in use. Press
+2. **Pass the Config check.** The upgrade search starts only after the config check passes for the config in use. Press
    **Check config** on **Status**, or let **Apply…** run it for you; with nothing to apply (every library Read only)
    it passes at once. A failed nightly check stops the search again until one passes.
 3. **Check the safety checks.** **Upgrades → Upgrade search** lists each one; on Unraid, cache, mover and parity must
@@ -181,7 +182,7 @@ says where to turn it on; the first lines appear after its first batch.
    **Trends** the backlog shrinking ([trends.md](trends.md)).
 
 **Stop upgrade search** (on Upgrade search) ends it after the current batch. It starts again after the next nightly
-**Check config** passes, so it is a pause until tomorrow. To turn it off, untick it on **Settings → Schedule**.
+**Config check** passes, so it is a pause until tomorrow. To turn it off, untick it on **Settings → Schedule**.
 Nothing it already grabbed is undone.
 
 ## The settings most people change

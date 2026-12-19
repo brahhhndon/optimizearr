@@ -8,6 +8,12 @@ tests/
 dist/
 docs/
 deploy/
+# the contributor scripts (generate, vendor_js, layout_check, import_corpus, ...): run from a clone, never in the
+# container, and nothing at run time reads them
+tools/
+# JavaScript dev tools (tsc, Biome) for CI only: nothing from Node ships in the image
+dev/
+**/node_modules/
 state/
 arrtool-state/
 **/__pycache__/

@@ -64,10 +64,12 @@ class Queue(Authed):
         before_menu = cell.split("class=rmenu", 1)[0]
         self.assertNotIn("Remove and blocklist…", before_menu)
         self.assertIn("Remove and blocklist…", cell.split("class=rmenu", 1)[1])
-        # two buttons: no menu
+        # review 3 (B2): a Fake row's Remove and blocklist… goes under More too, beside Remove…
         two = S.queue_act_cell(qrow(3, "fake"), LIBS, None, "q-y")
-        self.assertNotIn("class=rmenu", two)
-        self.assertIn("Remove and blocklist…", two)
+        self.assertIn("class=rmenu", two)
+        self.assertIn("Remove…", two.split("class=rmenu", 1)[0])
+        self.assertNotIn("Remove and blocklist…", two.split("class=rmenu", 1)[0])
+        self.assertIn("Remove and blocklist…", two.split("class=rmenu", 1)[1])
 
     def test_state_pills_wrap_and_mid_width_rows_are_a_grid(self):
         # QW1, LY2, LY3

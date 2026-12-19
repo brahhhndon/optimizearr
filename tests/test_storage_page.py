@@ -318,7 +318,11 @@ class Page(SC.Page):
         self.assertLess(page.index(">Big (2020)<"), page.index("Dense &lt;b&gt;"))       # largest first, escaped
         self.assertLess(page.index("Dense &lt;b&gt;"), page.index(">Small (2020)<"))
         self.assertNotIn("Dense <b>", page)
-        self.assertIn("Stage: Efficient (prefer smaller)", page)
+        self.assertIn(">Stage: Efficient</button>", page)                                 # review 3: short on rows
+        # r7 review: what Efficient does is in About this list, not a stray line above the table
+        self.assertIn("Stage: Efficient makes a title prefer smaller files", page)
+        self.assertNotIn("Efficient: this title prefers smaller files.", page)
+        self.assertNotIn("effdoes", page)
         self.assertNotIn("Stage: Keep this copy", page)                                   # Efficient only here
         self.assertIn("href='/title?lib=kr&amp;id=1'", page)
         page = self.get("/storage?view=hogs&show=gbh")

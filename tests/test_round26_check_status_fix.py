@@ -41,13 +41,16 @@ class BrokenNowAgrees(C.ServiceBase):
                             for i in items))
         self.assertEqual(items[0]["link"], "/settings?tab=libraries#lib-radarr")
 
-    def test_full_disk_goes_to_storage_on_both_pages(self):
-        # R2: "Its own state can't be saved" from a full disk: Storage on Status as on To fix
+    def test_full_disk_goes_to_about_on_both_pages(self):
+        # R2: one place on Status and To fix. Review 7 (3): About (it names the State folder), not Storage, which
+        # shows the media folders' free space
         ew = S.problem_words("state not writable", "[Errno 28] No space left on device: '/config/state/x.json'")
-        self.assertEqual(S.alert_place("state not writable", ew, "/system/about", "About"), ("/storage", "Storage"))
-        if ew.kind == "disk":
-            _, btns = S.problem_html("state not writable", "[Errno 28] No space left on device")
-            self.assertIn("href='/storage'>Storage →</a>", btns)
+        self.assertEqual(S.alert_place("state not writable", ew, "/storage", "Storage"), ("/system/about", "About"))
+        self.assertEqual(ew.kind, "disk")
+        self.assertTrue(ew.fix.startswith("This is the disk your /config folder is on, not your media disk."))
+        _, btns = S.problem_html("state not writable", "[Errno 28] No space left on device")
+        self.assertIn("href='/system/about'>About →</a>", btns)
+        self.assertNotIn("/storage", btns)
         self.assertEqual(S.alert_place("verify failed", ew, "/x", "X"), ("/x", "X"))
 
 
@@ -65,12 +68,15 @@ class NoReleaseName(unittest.TestCase):
 
 class CheckedLine(unittest.TestCase):
     def test_files_line_carries_the_check(self):
-        # R5: no Review line: "checked …" ends the "3 files in 3 groups" line, not a line of its own
+        # review 2 (13): "checked …" and Check again are in the heading row, as in every section; the files line
+        # ("2 files in 2 groups") stays a line of its own
         rows = [row("misscored", "1 file: x", nfiles=1, fix="A."), row("misscored", "1 file: y", nfiles=1, fix="B.")]
         with JobInfo():
             html = S.render_fix(rows, area="misscored")
-        self.assertIn("<div class='btnrow fxchkl'><span class=mut>2 files in 2 groups", html)
-        self.assertNotIn("<p class=mut>2 files in 2 groups", html)
+        self.assertIn("<p class=mut data-count-files='2' data-count-groups='2'>2 files in 2 groups", html)
+        self.assertRegex(html, r"</h2> <span class='fxsum mut fxsumb'><span class=mut>checked [^\n]*?>Check again"
+                               r"</button></span></summary>")
+        self.assertNotIn("fxchkl", html)
 
     def test_heading_carries_the_check_when_there_is_no_line(self):
         # R5: nothing to sit beside: the section's heading row says when it was checked
@@ -174,8 +180,7 @@ class ReplaceLabel(C.ServiceBase):
         # R6: the row names the episode, so the button is "Replace file…"; a wait note goes under the words on a
         # phone so More fits beside the button
         self.assertIn("td.act.fx .acts button .wt{display:block;", S.CSS)
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertNotIn("'s file…\" if ep", fh.read())
+        self.assertNotIn("'s file…\" if ep", _testenv.service_source())
 
 
 class JumpLinks(unittest.TestCase):

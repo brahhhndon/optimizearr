@@ -1,0 +1,622 @@
+/** Optimizearr's stylesheet, part 1: the base stylesheet: palette, type, the sidebar and header, tables, forms, cards.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+:root{color-scheme:dark;
+/* Ink & Arc: the logo's ink (#131a22) as surfaces, its arc (amber -> sky -> emerald) for state; 90% ink and slate */
+--bg:#0e1319;--tool:#0e1319;--surf:#151c24;--surf2:#1c2530;--panel:var(--surf);--panel2:var(--surf2);
+--line:#253040;--line2:#33414f;--text:#c5d0db;--hi:#eef3f8;--mut:#8d9bab;--link:#93b4ff;--focus:#93b4ff;
+--accent:#2ec478;--sky:#38bdf8;--info:var(--sky);--amber:#f59e0b;--x264:#a9b4c3;--violet:#a78bfa;
+--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--other:#64748b;--ink:#04130b;--onfill:#04130b;
+--btn:#1c2530;--btnb:#5b6b7c;--btnh:#243041;--btnhb:#7d8d9e;--input:#111820;--inb:#5b6b7c;--pri:var(--accent);
+--prih:#45d08a;--code:#0b1016;--wash:rgba(255,255,255,.04);--rowh:rgba(255,255,255,.025);
+--sh1:rgba(0,0,0,.18);--sh2:rgba(0,0,0,.35);--sh3:rgba(0,0,0,.55);
+/* the ink band (sidebar and header) is the same in both themes, so its colors are its own */
+--head:#0a0e13;--side:#0a0e13;--sideact:#151c24;--sidetext:#c5d0db;--sidehi:#eef3f8;--sidemut:#8d9bab;--sideacc:#2ec478;
+--sideline:#1c2530;--sideline2:#2a3644;--sidefocus:#93b4ff;--sok:#34d399;--swarn:#fbbf24;--sbad:#f87171;--ssky:#38bdf8;
+--glow:rgba(56,189,248,.06);
+/* the ladder ramp: tier marks only (LADDER_TOKEN in Python maps a rank to one of these) */
+--t1:#2ec478;--t2:#2bc59a;--t3:#2fc2bb;--t4:#38bdf8;--t5:#4fa3c7;--t6:#7f9cb3;--x1:#d6b98a;--x2:#c2a578;--x3:#a8916f;--tlq:#c0705c;
+--tbad:var(--tlq);--tunk:var(--other);
+/* type: seven steps */
+--fs-label:11.5px;--fs-meta:12.5px;--fs-body:14px;--fs-card:16px;--fs-h1:20px;--fs-tile:28px;--fs-hero:40px;
+--font:'Optimizearr Sans',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--r:10px;--rs:7px;
+--sidew:210px;--headh:60px}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{font:14px/1.52 Roboto,'Open Sans','Helvetica Neue',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;
+margin:0;background:var(--bg);color:var(--text);padding-left:var(--sidew)}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+main{min-width:0}.content{padding:20px 20px 8px;max-width:1600px}
+/* the header bar across the top: the sidebar's logo box on the left (same color), Find, a few icon links */
+header.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;height:var(--headh);padding:0 20px;
+background:var(--head);color:var(--sidehi);box-shadow:0 1px 0 var(--sideline)}
+header.top form.find{position:relative;display:flex;align-items:center;flex:0 1 260px;min-width:120px}
+header.top form.find::before{content:'';position:absolute;left:2px;width:16px;height:16px;background:var(--sidemut);
+-webkit-mask:url(/ui/search.svg) center/contain no-repeat;mask:url(/ui/search.svg) center/contain no-repeat}
+header.top form.find input{width:100%;height:32px;padding:4px 6px 4px 26px;background:transparent;border:0;
+border-bottom:1px solid var(--sidemut);border-radius:0;color:var(--sidehi);font-size:14px;box-shadow:none}
+header.top form.find input:focus{border-bottom-color:var(--sidehi);box-shadow:none}
+header.top form.find input::placeholder{color:var(--sidemut)}
+header.top .hl{margin-left:auto;display:flex;align-items:center;gap:4px}
+header.top .hl a{display:flex;width:40px;height:40px;align-items:center;justify-content:center;border-radius:4px;color:var(--sidetext)}
+header.top .hl a::before{content:'';width:20px;height:20px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+header.top .hl a:hover{color:var(--accent);background:var(--wash)}
+header.top .hl a[href='/fix']{--ic:url(/ui/fix.svg)}header.top .hl a[href='/system/tasks']{--ic:url(/ui/tasks.svg)}
+header.top .hl a[href='/help']{--ic:url(/ui/help.svg)}header.top .hl a[href^='/settings']{--ic:url(/ui/settings.svg)}
+/* the page toolbar: the title, then icon buttons with a word under each (as the arr apps' page toolbars) */
+.toolbar{position:sticky;top:var(--headh);z-index:4;display:flex;align-items:center;gap:12px;min-height:60px;
+padding:0 20px;background:var(--tool);border-bottom:1px solid var(--line);box-shadow:0 2px 4px var(--sh1)}
+h1{font-size:19px;font-weight:400;margin:0;color:var(--hi);letter-spacing:.2px}
+.toolbar .tb{margin-left:auto;display:flex;align-items:stretch;gap:2px}
+.toolbar .tb a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:60px;height:60px;
+padding:0 6px;color:var(--hi);font-size:11px;line-height:1.2;text-decoration:none}
+.toolbar .tb a::before{content:'';width:21px;height:21px;margin-bottom:5px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.toolbar .tb a:hover{color:var(--accent);background:var(--wash)}
+.toolbar .tb i{width:1px;margin:14px 6px;background:var(--line2)}
+h2{font-size:15px;font-weight:600;margin:0 0 10px;color:var(--hi)}h3{font-size:14px;margin:14px 0 6px;color:var(--hi)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px;margin:0 0 18px;
+overflow-x:auto;box-shadow:0 1px 4px var(--sh2)}
+section>h2:first-child,section>details>summary h2{margin-top:0}
+/* a section's first heading reads as a fieldset legend: bigger, light, a rule under it */
+section>h2:first-child{margin:-14px -16px 12px;padding:12px 16px 10px;border-bottom:1px solid var(--line);
+font-size:18px;font-weight:300;letter-spacing:.2px}section>h2:first-child .mut{font-size:13px}
+section.bad,section.ok,section.warn{border-left:4px solid var(--bad);color:var(--text)}section.ok{border-left-color:var(--ok)}
+section.warn{border-left-color:var(--warn);color:var(--text)}section.warn>h2:first-child{color:var(--warn)}
+section.bad>h2:first-child{color:var(--bad)}section.ok>h2:first-child{color:var(--ok)}
+p{margin:6px 0}ul{margin:6px 0;padding-left:20px}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:700;font-size:13px;color:var(--hi);padding:8px;border-bottom:1px solid var(--line2);
+white-space:nowrap}th::first-letter{text-transform:uppercase}th .nc{display:inline-block}table.matrix th{white-space:normal;min-width:4em}
+td{text-align:left;padding:8px;border-top:1px solid var(--line);vertical-align:top;line-height:1.45}
+tr:first-child td{border-top:0}tbody tr:hover td,tr:hover>td{background:var(--rowh)}
+td.act,th.act{white-space:nowrap;width:1%;text-align:right}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}p.bad a,p.warn a{color:inherit;text-decoration:underline}.mut{color:var(--mut);font-size:13px}
+b.ok,b.bad,b.warn{font-weight:600}b.sugp{color:var(--info);font-weight:600}
+.bar{display:flex;height:8px;border-radius:2px;overflow:hidden;max-width:220px;margin-top:4px;background:var(--line)}
+.bar span{display:block;height:100%}.c-x265{background:var(--ok)}.c-x264{background:var(--mut)}
+.c-other{background:var(--other)}
+pre,code.cmd{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);color:var(--text);
+border:1px solid var(--line);border-radius:4px;padding:8px 10px;overflow-x:auto;margin:6px 0}
+pre{max-height:300px}pre.pv{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:hidden}code.cmd{display:block;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word;user-select:all}code.cmd .arg{white-space:nowrap}code.tok{white-space:nowrap;font-size:.92em}details.hcmd{margin-top:6px}details.hcmd>summary{cursor:pointer;color:var(--link);font-size:13.5px}details.hcmd>code.cmd{margin-top:6px}details.hcmd>p{margin:6px 0 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+details summary{cursor:pointer;color:var(--link);font-size:13px}details summary:hover{color:var(--hi)}
+section>details>summary{color:var(--text);list-style-position:outside;margin-left:14px}
+/* buttons: default gray, primary green (the row's way to fix it), as the arr apps' default/success buttons */
+button{font:inherit;font-size:14px;line-height:1.3;padding:6px 16px;border-radius:4px;border:1px solid var(--btnb);
+background:var(--btn);color:var(--hi);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--btnh);border-color:var(--btnhb)}
+button:active{box-shadow:inset 0 3px 5px var(--sh1)}button[disabled]{opacity:.65;cursor:not-allowed}
+button[disabled]:hover{background:var(--btn);border-color:var(--btnb)}
+button.small,form.small button,td:last-child button{font-size:12px;padding:3px 9px;margin:2px 4px 2px 0}
+form.inline{display:inline}label{display:block;margin:6px 0}
+input,select,textarea{font:inherit;font-size:14px;max-width:100%;color:var(--hi);background:var(--input);
+border:1px solid var(--inb);border-radius:4px;padding:6px 10px;box-shadow:inset 0 1px 1px var(--sh1)}
+/* a dropdown's arrow is drawn here, 12px in from its right edge (the native one sat against it): two gradient
+halves of a small triangle in the text's color, so it follows the theme; no image, so the CSP needs no img-src data:.
+!important because compact rows and :user-invalid reset padding and background. A list box (multiple, size) keeps its
+own look, and so does forced colors */
+select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:34px!important;
+background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),
+linear-gradient(135deg,currentColor 50%,transparent 50%)!important;
+background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%!important;background-size:5px 5px,5px 5px!important;
+background-repeat:no-repeat!important}
+@media (forced-colors:active){select:not([multiple]):not([size]){-webkit-appearance:auto;appearance:auto;
+background-image:none!important;padding-right:24px!important}}
+input:focus,select:focus,textarea:focus{border-color:var(--focus);box-shadow:none}
+input[type=checkbox],input[type=radio]{padding:0;vertical-align:middle;accent-color:var(--accent);box-shadow:none}
+/* input:focus above drops the outline for text fields (they get the glow); a tick box or radio has no glow, so it
+   keeps a ring for the keyboard (WCAG 2.4.7). --link is 4.5:1 or better on the panels in both themes */
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+/* status labels: small solid blocks with white text, as the arr apps' labels */
+.pill{display:inline-block;padding:3px 6px;border:1px solid transparent;border-radius:2px;font-size:11.5px;
+font-weight:600;line-height:1.1;white-space:nowrap;letter-spacing:.2px;color:var(--onfill);vertical-align:1px}
+a.pill:hover{text-decoration:none;filter:brightness(1.12)}
+.p-ok{background:var(--ok);border-color:var(--ok);color:var(--onfill)}.p-find{background:var(--amber);border-color:var(--amber);color:var(--onfill)}
+.p-bad{background:var(--bad);border-color:var(--bad);color:var(--onfill)}.p-run{background:var(--sky);border-color:var(--sky);color:var(--onfill)}
+.p-mut{background:var(--surf2);border-color:var(--line2);color:var(--text)}
+.p-warn{background:var(--amber);border-color:var(--amber);color:var(--onfill)}.p-off{background:transparent;border-color:var(--line2);color:var(--mut)}
+.pill-mon{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--mut);vertical-align:1px}
+.means{color:var(--mut);font-size:13px;margin-top:3px}
+tr.failing td{background:color-mix(in srgb,var(--bad) 8%,transparent)}
+tr.cur td{background:var(--panel2)}
+tr.grp td{background:var(--panel2);color:var(--hi);font-size:13px;padding:7px 8px;border-top:1px solid var(--line)}
+section.strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:14px;padding:10px 16px}
+.strip b{font-weight:600}
+form.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:0 0 12px}
+form.filters input[type=search]{flex:1 1 200px}meter{width:160px;vertical-align:middle}
+footer{color:var(--mut);font-size:12px;padding:10px 2px 24px;border-top:1px solid var(--line);margin-top:8px}
+/* the sidebar */
+nav{position:fixed;z-index:6;top:0;left:0;bottom:0;width:var(--sidew);background:var(--side);overflow-y:auto;
+font-size:14px;padding-bottom:16px;box-shadow:1px 0 0 var(--sh2)}
+nav a.brand{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;height:var(--headh);padding:0 18px;
+background:var(--head);color:var(--sidehi);font-weight:650;font-size:17px;letter-spacing:.3px;text-decoration:none}
+nav img.brand{width:32px;height:32px;display:block;border-radius:50%}
+nav .bname em{font-style:italic;font-weight:700;color:var(--sideacc);padding-right:.08em}
+.logo-head{display:block;max-width:100%;height:auto;margin:0 auto 14px}
+.arealinks a{white-space:nowrap}
+section.login{max-width:380px;margin:8vh auto 0;padding:24px 28px}
+body.bare{padding-left:0}body.bare main{margin:0}body.bare .content{padding:16px}section.login h1{margin:0 0 14px;text-align:center}
+body.bare section.login{box-sizing:border-box;width:100%;max-width:380px}
+section.login h2{text-align:center;margin:0 0 16px}
+section.login form{display:flex;flex-direction:column;gap:8px;margin:0}
+section.login form label{font-weight:600}
+section.login form input{width:100%;box-sizing:border-box}
+section.login form button{align-self:stretch;margin-top:4px}
+section.login details.lost{margin-top:16px;font-size:13.5px}
+section.login details.lost summary{cursor:pointer;color:var(--link)}
+section.login details.lost p{color:var(--mut);margin:8px 0 0;line-height:1.5}
+.about-logo{display:block;max-width:100%;height:auto;margin:0 0 14px}
+nav .links{padding:4px 0}nav .links a{position:relative;display:flex;align-items:center;gap:10px;
+padding:10px 16px 10px 21px;color:var(--sidetext);border-left:3px solid transparent;text-decoration:none}
+nav .links a::before{content:'';flex:none;width:18px;height:18px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+nav .links a:hover{color:var(--accent);text-decoration:none}
+nav .links a[aria-current=page]{color:var(--accent);border-left-color:var(--accent);background:var(--sideact)}
+nav .grp{border-left:3px solid transparent}
+nav .grp{--gc:var(--sideline2);--gt:var(--sidehi)}
+nav .grp[open]{border-left-color:var(--gc);background:var(--sideact)}
+nav summary.gp{position:relative;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 21px;
+color:var(--sidetext);cursor:pointer;list-style:none;user-select:none}
+nav summary.gp::-webkit-details-marker{display:none}
+nav summary.gp::before{content:'';flex:none;width:18px;height:18px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+nav summary.gp::after{content:'';flex:none;width:6px;height:6px;margin-left:auto;border:solid currentColor;
+border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.5;transition:transform .15s}
+nav .grp[open]>summary.gp::after{transform:rotate(45deg)}nav summary.gp .n{margin-left:auto}
+nav summary.gp:has(.n)::after{margin-left:8px}
+nav summary.gp:hover,nav .grp[open]>summary.gp{color:var(--gt)}nav .grp[open]>summary.gp .n{display:none}
+nav .grp[open]>summary.gp::after{margin-left:auto}
+nav .links .grp a{border-left:0;padding:7px 16px 7px 46px;font-size:13.5px}nav .links .sub a::before{display:none}
+nav .links .grp .sub a[aria-current=page]{background:transparent;color:var(--gt)}nav .links .sub a:hover{color:var(--gt)}
+nav .n{margin-left:auto;min-width:22px;padding:1px 6px;border-radius:2px;background:var(--bad);color:var(--onfill);
+font-size:11px;line-height:1.5;text-align:center;font-weight:700}
+nav input.mtog,nav label.mbtn{display:none}nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus);outline-offset:2px}
+div.ovb{display:inline}nav .links a.off{color:var(--sidemut)}nav .links a.off:hover{color:var(--sidehi)}
+/* the Status tiles: one card per area, a colored bar on the left */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:0 0 18px}
+a.tile{display:block;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line2);border-radius:4px;
+padding:12px 14px;color:var(--text);box-shadow:0 1px 4px var(--sh2);transition:background .15s}
+a.tile:hover{text-decoration:none;background:var(--line)}
+a.tile b{display:block;font-size:20px;font-weight:400;margin:2px 0;color:var(--hi)}
+a.tile span{font-size:12px;color:var(--mut)}
+a.tile.ok{border-left-color:var(--ok)}a.tile.warn{border-left-color:var(--warn)}a.tile.bad{border-left-color:var(--bad)}
+a.tile.bad b{color:var(--bad)}
+div.tabs{display:flex;flex-wrap:wrap;gap:2px;margin:0 0 18px;border-bottom:1px solid var(--line2)}
+div.tabs a{padding:9px 16px;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-1px}
+div.tabs a:hover{color:var(--hi);text-decoration:none;background:var(--wash)}
+div.tabs a[aria-current=page]{color:var(--hi);border-bottom-color:var(--accent)}
+div.tabs .c{margin-left:6px;display:inline-block;min-width:18px;padding:0 5px;border-radius:2px;background:var(--line2);
+color:var(--text);font-size:11px;text-align:center}
+section.empty{text-align:center;padding:36px 16px}section.empty h2{font-size:18px;font-weight:300}
+section.empty>h2:first-child{margin:0 0 8px;padding:0;border:0}
+section.empty p{max-width:640px;margin:8px auto}section.empty form{margin-top:12px}
+details.cmd>summary{font-size:13px}details.cmd>summary code{color:var(--hi)}
+abbr[title]{text-decoration:underline dotted;cursor:help}
+.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:14%}.ftab col.c-mean{width:24%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:12%}table.tasks th:nth-child(4){width:76px}table.tasks th:nth-child(5){width:12%}table.tasks th:nth-child(6){width:150px}table.tasks .when,table.tasks .pill{white-space:normal}}@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}table.tasks:not(.toff) th:nth-child(1){width:26%}}
+.banner{padding:10px 12px;border-radius:6px;margin:8px 0}.banner.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);border:1px solid var(--bad);color:var(--hi)}label.tick{display:inline-flex;gap:6px;align-items:center;margin-right:10px}
+.ftab td{overflow-wrap:anywhere}table.tfiles td:first-child{overflow-wrap:anywhere;min-width:10em}dl.gloss dt{font-weight:600;margin-top:12px;color:var(--hi)}
+dl.gloss dd{margin:2px 0 0 0;color:var(--text)}dl.gloss dd .mut{display:block}
+/* forms: a label column and a field column, so every field in a form starts at the same x */
+form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){display:grid;grid-template-columns:var(--lw,220px) minmax(0,440px);
+align-items:center;column-gap:16px;margin:12px 0}
+form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>br{display:none}form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(input,select,textarea){width:100%}
+form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(.mut,.fhelp){grid-column:2;margin-top:3px}
+form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>label:has(>input[type=checkbox]){margin:10px 0 10px calc(var(--lw,220px) + 16px)}
+form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>button{margin:8px 0 0 calc(var(--lw,220px) + 16px)}
+form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){font-weight:600;color:var(--hi)}
+form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(.mut,.fhelp){font-weight:400}
+@media (min-width:761px){form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){text-align:right}
+form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(.mut,.fhelp,input,select,textarea){text-align:left}}
+form.frow{display:grid;grid-template-columns:170px minmax(0,1fr) 90px;align-items:center;gap:6px 16px;padding:12px 0;
+border-top:1px solid var(--line)}form.frow:first-of-type{border-top:0}form.frow>b{font-weight:600;color:var(--hi)}
+form.ctl,form.frow .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}form.frow .ctl :is(input:not([type=checkbox]):not([type=radio]),select){width:200px}form.frow .ctl select{width:auto;min-width:200px;max-width:100%}
+form.frow>button{justify-self:stretch}form.frow .hint{grid-column:2/4;color:var(--mut);font-size:13px}
+a.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:14px;line-height:1.3;padding:6px 14px;border-radius:8px;border:1px solid var(--btnb);
+background:var(--btn);color:var(--hi);white-space:nowrap;vertical-align:middle}
+a.btn:hover{background:var(--btnh);border-color:var(--btnhb);text-decoration:none}
+.pri,button.pri,a.btn.pri{background:var(--pri);border-color:var(--accent);color:var(--onfill);font-weight:500}
+.pri:hover,a.btn.pri:hover{background:var(--prih);border-color:var(--prih)}
+button.danger{background:var(--bad);border-color:var(--bad);color:var(--onfill);font-weight:500}button.danger:hover{background:var(--bad)}
+form:not(.inline):not(.find):not(.filters):not(.frow)>button,section.empty button{background:var(--pri);border-color:var(--accent);
+color:var(--onfill);font-weight:600}form:not(.inline):not(.find):not(.filters):not(.frow)>button:hover,section.empty button:hover
+{background:var(--prih);border-color:var(--prih)}form.frow>button.pri{background:var(--pri);border-color:var(--accent);color:var(--onfill)}
+section.empty button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--hi)}
+div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}
+section.empty pre,section.empty code.cmd,section.empty details>div,section.empty details>p{text-align:left}@media (max-width:760px){div.offbtn{display:flex;flex-direction:column;align-items:flex-start;gap:4px}}
+/* the per-page help box: an info alert, folded to one line ("About this page") until opened */
+.intro{background:color-mix(in srgb,var(--sky) 7%,var(--surf));border:1px solid color-mix(in srgb,var(--sky) 22%,transparent);border-left:4px solid var(--info);
+border-radius:4px;padding:0 16px;margin:0 0 18px;font-size:13.5px}
+details.intro>summary{display:flex;align-items:center;gap:10px;padding:8px 0;color:var(--text);font-size:13.5px;
+list-style:none;min-width:0}details.intro>summary::-webkit-details-marker{display:none}
+details.intro>summary::before{content:'i';flex:none;width:20px;height:20px;border-radius:50%;background:var(--info);
+color:var(--onfill);font:700 12px/20px Georgia,serif;text-align:center}
+details.intro>summary::after{content:'';flex:none;width:6px;height:6px;margin:0 4px 0 auto;border:solid currentColor;
+border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.6}details.intro[open]>summary::after{transform:rotate(225deg)}
+details.intro>summary b{flex:none}details.intro .lead{flex:1 1 auto;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;
+-webkit-box-orient:vertical;color:var(--mut)}details.intro[open] .lead{display:block;overflow:visible;color:var(--text)}
+details.intro>p{margin:0 0 8px 30px}
+.intro b{font-weight:600;color:var(--hi)}
+table.hogs td.q{white-space:nowrap}table.hogs td:first-child .mut{overflow-wrap:anywhere}
+td.act.fx,table:has(td.act.fx) th.act{width:260px;text-align:left;white-space:normal}.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.acts form.inline button,td:last-child .acts button{margin:0}
+details.hide{display:inline-block;position:relative}details.hide>summary{list-style:none;font-size:12px;padding:4px 9px;
+border:1px solid var(--btnb);border-radius:4px;background:var(--btn);color:var(--text)}
+details.hide>summary:hover{background:var(--btnh)}details.hide>summary::-webkit-details-marker{display:none}
+details.hide[open]{display:block}details.hide[open]>div{position:static;margin-top:4px;background:var(--panel2);
+border:1px solid var(--line2);border-radius:4px;padding:6px;display:flex;flex-direction:column;gap:4px;
+box-shadow:0 6px 18px var(--sh2)}details.hide[open]>div button{width:100%;margin:0}
+.howto{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center;background:var(--panel2);
+border:1px solid var(--line2);border-radius:4px;padding:10px 14px;margin:8px 0 12px}.howto p{margin:0}
+ul.steps,ol.steps{margin:4px 0;padding-left:20px}.stepsall{margin:0 0 10px}p.kinds{margin:4px 0 10px}
+.kind{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.3px;padding:2px 5px;border-radius:2px;
+margin-right:6px;background:var(--surf2);color:var(--text);vertical-align:1px;line-height:1.1}
+td .t{font-weight:600;color:var(--hi)}td .path{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut);
+overflow-wrap:anywhere}
+@media (max-width:760px){form:not(.inline)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){grid-template-columns:1fr}form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>label:has(>input[type=checkbox]),
+form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>button{margin-left:0}form.frow{grid-template-columns:1fr}form.frow .hint{grid-column:1}
+td.act.fx,table:has(td.act.fx) th.act{width:auto}.howto{grid-template-columns:1fr}}
+/* toolbar actions: a POST button that looks like the toolbar's links (icon over a word) */
+.toolbar .tb form.tba{display:flex;margin:0}
+.toolbar .tb form.tba>button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:60px;
+height:60px;margin:0;padding:0 6px;background:transparent;border:0;border-radius:0;box-shadow:none;color:var(--hi);
+font-size:11px;font-weight:400;line-height:1.2}
+.toolbar .tb form.tba>button::before{content:'';width:21px;height:21px;margin-bottom:5px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.toolbar .tb form.tba>button:hover{color:var(--accent);background:var(--wash);border:0}
+/* 1.0.5: every icon on one line, the words under it; a wait (Interactive Search's 1–2 min) is a small second line
+   that never pushes its icon up */
+.toolbar .tb a,.toolbar .tb form.tba>button{justify-content:flex-start;padding-top:9px}
+.toolbar .tb form.tba>button .wt{display:block;font-size:10px;line-height:1.1}
+@media (max-width:760px){.toolbar .tb a,.toolbar .tb form.tba>button{padding-top:5px}.toolbar .tb form.tba>button .wt{font-size:9px}}
+/* sidebar badges in color, and the header's running pill with a thin moving bar under the header */
+nav .n.info{background:var(--sky)}nav .n.warn{background:var(--amber)}nav .n.bad{background:var(--bad)}
+header.top a.runpill{margin-left:auto}header.top a.runpill+.hl{margin-left:4px}
+header.top .runbar{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;background:color-mix(in srgb,var(--sky) 25%,transparent)}
+header.top .runbar::before{content:'';position:absolute;top:0;bottom:0;left:-40%;width:40%;background:var(--sky);
+animation:runbar 1.4s ease-in-out infinite}
+@keyframes runbar{from{left:-40%}to{left:100%}}
+@media (prefers-reduced-motion:reduce){header.top .runbar::before{animation:none;left:0;width:100%;opacity:.6}}
+/* numbers line up: right-aligned, same-width digits */
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* clickable column headings (the arrow is CSS, so a phone card's label stays the word) */
+th a.srt{color:inherit}th a.srt:hover{color:var(--accent);text-decoration:none}
+th a.srt.asc::after{content:' \25B2';font-size:9px;vertical-align:1px}
+th a.srt.desc::after{content:' \25BC';font-size:9px;vertical-align:1px}
+th .srts{font-weight:400;font-size:12px;color:var(--mut)}th .srts a{color:var(--mut)}
+th .srts a.on{color:var(--hi);font-weight:600}
+/* quick filters: one click for the common slices */
+div.qf{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+div.qf a{display:inline-block;padding:4px 10px;border:1px solid var(--btnb);border-radius:14px;background:var(--btn);
+color:var(--hi);font-size:12.5px;line-height:1.3}div.qf a:hover{background:var(--btnh);text-decoration:none}
+div.qf a[aria-current=page]{background:var(--sky);border-color:var(--sky);color:var(--onfill)}
+div.qf .c{margin-left:6px;display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--sh1);
+font-size:11px;text-align:center}
+/* the page footer of a long list */
+div.pager{display:flex;justify-content:center;align-items:center;gap:4px;margin:12px 0 2px;font-size:13px}
+div.pager a,div.pager span{display:inline-block;min-width:30px;padding:4px 8px;text-align:center;border-radius:4px}
+div.pager a{border:1px solid var(--btnb);background:var(--btn);color:var(--hi)}
+div.pager a:hover{background:var(--btnh);text-decoration:none}div.pager span.off{color:var(--mut)}
+div.pager span.at{color:var(--hi);padding:4px 12px}
+/* the confirm page: a dialog card, colored header, Cancel left and the button right */
+.dlg{max-width:760px;margin:36px auto;background:var(--panel);border:1px solid var(--line2);border-radius:4px;
+box-shadow:0 8px 32px var(--sh3);overflow:hidden}
+.dlg-h{padding:12px 18px;color:var(--onfill);font-size:16px;font-weight:500;background:var(--info)}
+.dlg-bad .dlg-h{background:var(--bad)}.dlg-pri .dlg-h{background:var(--pri)}
+.dlg-b{padding:16px 18px;overflow-x:auto}.dlg-b>h2:first-child{display:none}.dlg-b p.dlg-risk>b{color:var(--bad)}
+.dlg-f{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;
+background:var(--panel2);border-top:1px solid var(--line)}.dlg-f form{margin:0}.dlg-f a.btn{font-size:14px;padding:6px 16px}
+/* disk space bars */
+.dbar{display:inline-block;width:160px;max-width:60%;height:10px;border-radius:2px;background:var(--line);overflow:hidden;
+vertical-align:middle;margin-right:8px}.dbar span{display:block;height:100%}
+.dbar .d-ok{background:var(--ok)}.dbar .d-warn{background:var(--amber)}.dbar .d-bad{background:var(--bad)}
+/* Interactive Search: protocol, quality and score labels, and the rejections folded */
+.p-usenet{background:var(--sky);border-color:var(--sky);color:var(--onfill)}.p-torrent{background:var(--violet);border-color:var(--violet);color:var(--onfill)}
+.q-bluray{background:var(--ok);border-color:var(--ok);color:var(--onfill)}.q-web{background:var(--sky);border-color:var(--sky);color:var(--onfill)}
+.q-hdtv{background:var(--amber);border-color:var(--amber);color:var(--onfill)}.q-remux{background:var(--violet);border-color:var(--violet);color:var(--onfill)}
+details.pop{display:inline-block;position:relative;vertical-align:1px}details.pop>summary{list-style:none;display:inline-block;
+width:18px;height:18px;border-radius:50%;background:var(--bad);color:var(--onfill);font:700 12px/18px Georgia,serif;
+text-align:center;cursor:pointer}details.pop>summary::-webkit-details-marker{display:none}
+details.pop[open]{display:block}details.pop[open]>div{margin:6px 0;max-width:460px;background:var(--panel2);
+border:1px solid var(--line2);border-left:3px solid var(--bad);border-radius:4px;padding:6px 10px;font-size:12.5px;
+white-space:normal;color:var(--text)}details.pop[open]>div ul{margin:4px 0 0}
+/* compact icon buttons for a row's secondary actions (each keeps its words as aria-label and title) */
+button.ib,a.ib{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;
+margin:2px 2px 2px 0;border:1px solid var(--btnb);border-radius:4px;background:var(--btn);color:var(--hi);vertical-align:middle}
+button.ib::before,a.ib::before{content:'';width:15px;height:15px;background:currentColor;
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+button.ib:hover,a.ib:hover{background:var(--btnh);border-color:var(--btnhb);text-decoration:none}
+td:last-child button.ib{padding:0;margin:2px 2px 2px 0}
+.sr{position:absolute;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* monitored: a filled bookmark, unmonitored an outline one */
+i.mon{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-2px;background:var(--hi);
+-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}i.mon.off{background:var(--mut)}
+@media (max-width:760px){.toolbar .tb form.tba>button{min-width:50px;height:48px;font-size:10px}
+.toolbar .tb form.tba>button::before{width:18px;height:18px;margin-bottom:3px}header.top{position:relative}
+header.top a.runpill{margin-left:0}table.cards td.num{text-align:left}.dlg{margin:16px auto}}
+/* UI and extras: skip link, Title Case headings, wrapping toolbar, phone sort pills, posters, contrast */
+.skip{position:absolute;left:-9999px;top:0;z-index:9;padding:8px 12px;background:var(--panel2);color:var(--hi)}
+.skip:focus{left:8px;top:8px}th .srts,th code{text-transform:none}
+.toolbar{flex-wrap:wrap}.toolbar .tb{flex-wrap:wrap;overflow-x:auto;max-width:100%}
+.p-ok{background:var(--ok);border-color:var(--ok)}.p-find,.p-warn,nav .n.warn,a.chip.on{background:var(--amber);border-color:var(--amber)}
+.p-bad,nav .n,nav .n.bad,details.pop>summary,.dlg-bad .dlg-h{background:var(--bad);border-color:var(--bad)}
+.p-run,nav .n.info,div.qf a[aria-current=page],.dlg-h{background:var(--sky);border-color:var(--sky)}
+.pst{flex:none;display:block;width:46px;height:69px;object-fit:cover;border-radius:3px;background:var(--surf2)}
+.pst.ph{display:flex;align-items:center;justify-content:center;color:var(--mut);font-weight:600;font-size:13px;line-height:1;letter-spacing:.5px;
+border:1px solid var(--line2);text-transform:uppercase;overflow:hidden}
+.pst.ph:empty::before{content:'';width:20px;height:20px;background:currentColor;
+-webkit-mask:url(/ui/media.svg) center/contain no-repeat;mask:url(/ui/media.svg) center/contain no-repeat}
+.tw{display:flex;gap:10px;align-items:flex-start;min-width:0}.tw>div{min-width:0}.tw>input.bsel{align-self:center;margin:0}
+section.hero{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 18px;align-items:start}
+section.hero>.pst{grid-row:1/span 8;width:120px;height:180px}section.hero>.pst.ph{font-size:30px}
+section.hero>.pst.ph:empty::before{width:44px;height:44px}section.hero>:not(.pst){grid-column:2;margin:0}
+.np{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.np b{font-weight:600}
+details.eps>summary{margin:6px 0}table.eps td,section.seasons .ssn-b td{padding:5px 8px}tr.eps-miss td:first-child{border-left:3px solid var(--warn)}
+@media (max-width:760px){div.sortp{display:flex}.toolbar .tb{margin-left:0;width:100%}
+section.hero{grid-template-columns:80px minmax(0,1fr)}section.hero>.pst{width:80px;height:120px}}
+/* design pass: hub tabs, the Status grid, the season accordion, Wanted's sub-tabs, profile compare */
+div.hub{display:flex;flex-wrap:wrap;gap:2px;margin:0 0 18px;border-bottom:1px solid var(--line2)}
+@media (max-width:700px){div.hub[aria-label='Settings pages'] a{white-space:nowrap;padding:9px 12px}}
+div.hub a{padding:9px 16px;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-1px;font-size:14px}
+div.hub a:hover{color:var(--hi);text-decoration:none;background:var(--wash)}
+div.hub a[aria-current=page]{color:var(--hi);border-bottom-color:var(--accent)}
+/* navigation: a title's way back, the sidebar's "(not set up)", Status' Needs you */
+p.crumb{margin:0 0 12px;font-size:13.5px}nav .links a .offw{font-size:11.5px;color:var(--sidemut);margin-left:4px}
+section.needs{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:15px;padding:10px 14px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:0 18px;align-items:stretch}.grid2>section{min-width:0}
+section.seasons details.ssn{border:1px solid var(--line);border-radius:4px;margin:0 0 10px;background:var(--panel)}
+section.seasons details.ssn>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 12px;
+color:var(--hi);font-size:14px;background:var(--panel2);border-radius:4px}
+section.seasons details.ssn[open]>summary{border-bottom:1px solid var(--line);border-radius:4px 4px 0 0}
+section.seasons details.ssn>summary b{font-weight:600}section.seasons details.ssn>summary .mut{font-size:12.5px}
+section.seasons .ssn-b{padding:8px 12px 10px}section.seasons .ssn-acts{display:flex;flex-wrap:wrap;gap:6px;
+align-items:center;margin:0 0 8px}section.seasons .ssn-acts form.inline button{margin:0}
+.fp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px}.fp .mut{font-size:12px}
+section.seasons details.files{margin-top:8px}
+div.qf.sub{margin:0 0 14px}tr.day td{background:var(--panel2);color:var(--hi);font-weight:600;font-size:13px}
+tr.day.today td{background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 3px 0 0 var(--accent)}
+tr.day .pill{margin-left:8px}tr.wsub td:first-child{padding-left:36px}
+table.cmp td.f{font-weight:600;color:var(--hi);white-space:nowrap}td.q{white-space:nowrap}div.chips[role=navigation]{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}table.cmp td.same{color:var(--text)}
+table.cmp td.chg{background:color-mix(in srgb,var(--amber) 9%,transparent);box-shadow:inset 3px 0 0 var(--warn)}table.cmp tr.ent td{background:var(--panel2);color:var(--hi);font-size:13px}
+form.frow .ctl>label.fl{display:flex;flex-direction:column;gap:2px;margin:0;font-size:12px;color:var(--mut);font-weight:400}
+form.frow .ctl>label.fl>:is(input,select,textarea){width:200px;color:var(--hi)}form.frow .ctl>label.fl.wide>textarea{width:min(420px,100%)}
+form.frow .ctl>label.fl .ex{font-size:11.5px}form.frow .ctl:has(>label.fl){align-items:flex-start}
+footer{clear:both}p.endnote,div.endnote{margin:14px 0 18px}
+ICONCSS
+/* below 1024 px (phones and tablets) the sidebar folds into the Menu button and the content gets the full width */
+@media (max-width:1023px){body{padding-left:0}nav{position:sticky;z-index:6;bottom:auto;width:auto;height:auto;
+overflow:visible;display:flex;flex-wrap:wrap;align-items:center;padding:0;box-shadow:none}
+nav a.brand{position:static;flex:1;height:52px;padding:0 14px}nav img.brand{width:28px;height:28px}
+nav input.mtog{display:block;position:absolute;opacity:0;width:1px;height:1px;margin:0;right:24px;top:20px}nav label.mbtn{display:block;padding:7px 14px;margin-right:10px;border:1px solid var(--sideline2);background:transparent;
+border-radius:4px;color:var(--sidehi);cursor:pointer;font-size:13px}nav .links{display:none;flex-basis:100%;
+border-top:1px solid var(--sideline);max-height:70vh;overflow-y:auto}nav input.mtog:checked~.links{display:block}}
+@media (max-width:760px){header.top{position:static;height:auto;padding:0 14px 10px;box-shadow:0 1px 0 var(--sh2)}
+header.top{flex-wrap:wrap;gap:6px 10px}header.top form.find{flex:1 1 160px}header.top form.find input{width:100%}header.top .hl{margin-left:auto}header.top .hl a{width:40px;height:40px}header.top .hl a::before{width:18px;height:18px}
+.toolbar{position:relative;top:auto;padding:0 10px 0 14px;min-height:48px}.toolbar .tb a{min-width:50px;height:48px;font-size:10px}
+.toolbar .tb a::before{width:18px;height:18px;margin-bottom:3px}.toolbar .tb i{margin:10px 4px}
+.content{padding:12px 10px 4px}
+section{padding:12px}section>h2:first-child{margin:-12px -12px 10px;padding:10px 12px 8px;font-size:16px}
+table.cards tr:first-child:has(th){position:absolute;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}table.cards,table.cards tbody,table.cards tr,table.cards td
+{display:block;width:auto}table.cards tr{border-top:1px solid var(--line);padding:8px 0}
+table.cards tr:first-child,table.cards tr:nth-child(2){border-top:0}table.cards td{border:0;
+padding:2px 0;display:grid;grid-template-columns:34% 1fr;column-gap:3%;align-items:start}table.cards td::before{
+content:attr(data-label);grid-column:1;grid-row:1/span 6;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+table.cards td>.v{grid-column:2}table.cards td:first-child{display:block;font-weight:600}table.cards td:first-child :is(b,strong){font-weight:600}
+table.cards td:first-child::before{display:none}table.cards td.stc{display:block}table.cards td.stc::before{display:none}table.cards td[data-span]{display:block}table.cards td[data-span]::before{display:none}table.cards td.act{display:block;text-align:left;width:auto}table.cards td.act::before{display:none}tbody tr:hover td,tr:hover>td{background:none}}
+/* the /title page, the Rank ladder's group chips, bulk staging tick boxes, the review card */
+section.hero h2{font-size:22px}section.hero .pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+section.hero .path,section.card .path{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut);
+overflow-wrap:anywhere;margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:4px}a.chip,span.chip,details.more>summary{display:inline-block;padding:2px 7px;
+border:1px solid var(--line2);border-radius:10px;font-size:12px;color:var(--text);background:var(--panel2);
+text-decoration:none;cursor:pointer}span.chip{cursor:default;color:var(--mut)}a.chip:hover{border-color:var(--accent);color:var(--hi);text-decoration:none}
+a.chip.on{background:var(--amber);border-color:var(--amber);color:var(--onfill)}details.more{display:inline}details.more[open]>summary
+{margin-bottom:4px}details.more>summary::-webkit-details-marker{display:none}details.more>summary{list-style:none}
+input.bsel{margin:0 8px 0 0}form.bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel2);
+border:1px solid var(--line2);border-radius:4px;padding:8px 12px;margin:0 0 14px}form.bulk button{margin:0}
+.revnav{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.revnav form.inline button{margin:0}
+p.rv{margin:2px 0 10px}a.tl{color:inherit}a.tl:hover{color:var(--link)}.tl,.rel,td[data-label=title]{unicode-bidi:isolate}
+section.card h3{font-size:16px}
+/* visual pass: one compact control size in action rows (as .ib: 28px, 12px text, centered), a menu that
+floats without moving its row, a quiet red for buttons whose confirm deletes, one chevron for folded sections */
+/* 1.0.6: a link button (a.btn) is this compact size only in a row of actions or as .small; elsewhere it is a
+   <button>'s size (14 px, 6 x 14 px), so a link and a button side by side line up */
+:is(button.small,form.small button,td:last-child button,.acts button,.ssn-acts button,.revnav button,form.bulk button,
+td.act button,.ovb button,:where(.acts,.ssn-acts,.revnav,form.bulk,td.act,td:last-child,.ovb,.rmp,.tda,.flashfix) a.btn,
+a.btn:where(.small),details.hide>summary):not(.ib){display:inline-flex;align-items:center;justify-content:center;
+gap:4px;height:28px;padding:0 10px;font-size:12px;line-height:1;vertical-align:middle}
+:is(.acts,.ssn-acts,.revnav,form.bulk,td.act) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select)
+{height:28px;font-size:12px;padding:2px 8px;vertical-align:middle}
+.acts,.ssn-acts,form.bulk{align-items:flex-start}.acts>*,.ssn-acts>*,form.bulk>*{align-self:center}
+.acts>details.hide,.ssn-acts>details.hide,form.bulk>details.hide{align-self:flex-start}
+.revnav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dlg-f a.btn{height:auto;font-size:14px;padding:6px 16px;line-height:1.3}
+details.hide,details.hide[open]{display:inline-block;position:relative;vertical-align:top}
+details.hide>summary{color:var(--hi)}details.hide>summary::after{content:'';width:5px;height:5px;margin:0 1px 3px 3px;
+border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.7}
+details.hide[open]>summary::after{transform:rotate(225deg);margin:3px 1px 0 3px}
+details.hide[open]>div{position:absolute;z-index:3;top:100%;left:0;min-width:max-content;margin-top:4px;text-align:left}
+details.hide[open]>div button{justify-content:flex-start}
+td.act:not(.fx) details.hide[open]>div{left:auto;right:0}
+/* row menus (row_menu): a hidden radio per menu, its label the button, the panel shown while it is checked; above the
+sticky bulk bar, right-aligned to its button, inside the window, scrolling when tall */
+span.rmenu{position:relative;display:inline-block;vertical-align:middle}
+input.rmr{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+label.rmb{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;font-size:12px;line-height:1;
+border:1px solid var(--btnb);border-radius:4px;background:var(--btn);color:var(--hi);cursor:pointer;white-space:nowrap}
+label.rmb:hover{background:var(--btnh)}label.rmb::after{content:'';width:5px;height:5px;margin:0 1px 3px 3px;
+border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.7}
+input.rmr:focus-visible+label.rmb{outline:2px solid var(--link);outline-offset:2px}
+input.rmr:checked+label.rmb{border-color:var(--link)}
+section:has(input.rmr:checked){overflow:visible}
+body:has(span.rmenu:focus-within) span.rmenu:not(:focus-within)>input.rmr:checked~span.rmp{display:none}
+span.rmp{display:none;white-space:normal}@media (max-width:760px){span.rmenu{position:static}td.act .acts,.acts{position:relative}input.rmr:checked~span.rmp{left:0;right:0;width:auto;min-width:0;max-width:none}}
+input.rmr:checked~span.rmp{display:flex;flex-direction:column;position:absolute;z-index:30;top:100%;right:0;
+margin-top:4px;width:max-content;min-width:220px;max-width:min(92vw,420px);max-height:min(70vh,520px);overflow:auto;
+background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:6px;text-align:left;
+box-shadow:0 6px 18px var(--sh2)}
+span.rmg{display:flex;flex-direction:column;gap:4px;padding:6px 0}span.rmg+span.rmg{border-top:1px solid var(--line)}
+span.rmg:first-child{padding-top:0}
+span.rmg>form.inline,span.rmg>div.ovb{display:block;margin:0}span.rmg>a.btn{display:flex;align-items:center;margin:0}span.rmg>div.ovb{display:flex;
+flex-direction:column;gap:4px}span.rmg>div.ovb form.inline{display:block;margin:0}
+span.rmg :is(form.inline>button,a.btn){width:100%;justify-content:flex-start;text-align:left;margin:0}
+div.mrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}div.mrow>span.mut{flex-basis:100%;font-size:12px}
+div.mrow form.inline{margin:0}div.mrow form.inline button{width:auto;margin:0}
+label.rmc{align-self:flex-end;margin-top:6px;font-size:12px;color:var(--link);cursor:pointer;padding:4px 6px}
+label.rmc:hover{text-decoration:underline}
+td.act.fx>.acts{flex-wrap:wrap;align-items:center}@media (min-width:761px){td.act.fx>.acts{flex-wrap:nowrap;justify-content:flex-end}td.act.fx{white-space:nowrap}}
+section:has(details.hide[open]){overflow:visible}
+button.del,a.btn.del{color:var(--bad);border-color:var(--bad)}button.del:hover,a.btn.del:hover{border-color:var(--bad)}
+details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary{list-style:none}
+details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::-webkit-details-marker{display:none}
+details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn):not(.fq)>summary::before{content:'';display:inline-block;
+width:6px;height:6px;margin:0 9px 2px 1px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);
+opacity:.7;vertical-align:middle;transition:transform .15s}
+details[open]:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::before{transform:rotate(45deg)}
+section>details>summary{margin-left:0}
+/* a foldable section: its heading is the <summary>, looking like a plain section heading (fold_section) */
+section.fold>details>summary{display:block;margin:-14px -16px 12px;padding:12px 16px 10px;border-bottom:1px solid var(--line);
+color:var(--hi);border-radius:4px 4px 0 0}section.fold>details>summary:hover{background:var(--wash)}
+section.fold>details>summary:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+section.fold>details:not([open])>summary{margin-bottom:-14px;border-bottom:0}
+section.fold>details>summary h2{display:inline;margin:0;font-size:18px;font-weight:300;letter-spacing:.2px;color:inherit}
+section.fold>details>summary h2 .mut{font-size:13px}section.fold>details>summary::before{margin-right:11px}
+/* a fold's heading is one row: the chevron centered on the heading's line, then the title and its count */
+section.fold>details>summary{display:flex;align-items:center;gap:0}
+section.fold>details>summary h2{display:block;line-height:1.3}
+section.fold>details>summary::before{flex:none;margin:0 11px 0 2px;vertical-align:0}
+section.fold>details[open]>summary::before{translate:0 -2px}
+section.fold>details:not([open])>summary::before{translate:-1px 0}
+details.hmore>summary{display:inline-flex;align-items:center}details.hmore>summary::before{flex:none;margin:0 9px 0 1px}
+section.warn.fold>details>summary{color:var(--warn)}section.bad.fold>details>summary{color:var(--bad)}
+section.ok.fold>details>summary{color:var(--ok)}
+/* a long table's rows past the first FOLD_ROWS (fold_rows): hidden until "Show N more" is ticked or a row in them is
+   the page's #target; without :has every row shows */
+div.foldt>input.moret{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+div.foldt:not(:has(>input.moret:checked)):not(:has(tr:target)) tbody.more{display:none}
+div.foldt>label.morel{display:none}
+div.foldt:not(:has(tr:target))>label.morel{display:inline-block;margin:8px 0 2px;padding:4px 10px;border:1px solid var(--btnb);
+border-radius:4px;background:var(--btn);color:var(--hi);font-size:13px;cursor:pointer}
+div.foldt>label.morel:hover{background:var(--btnh)}div.foldt>input.moret:focus-visible~label.morel{outline:2px solid var(--link)}
+div.foldt:has(>input.moret:checked) .mo,div.foldt:not(:has(>input.moret:checked)) .le{display:none}
+@media (max-width:760px){section.fold>details>summary{margin:-12px -12px 10px;padding:10px 12px 8px}
+section.fold>details:not([open])>summary{margin-bottom:-12px}section.fold>details>summary h2{font-size:16px}}
+tr:has(td)>th{border-bottom:0;border-top:1px solid var(--line);width:200px}tr:first-child:has(td)>th{border-top:0}
+td.lib,th.lib,.when{white-space:nowrap}
+/* in a table with fixed columns a cell can't grow: long library or file names wrap instead of running into the next column */
+:is(.ftab table,table.sbs) td,:is(.ftab table,table.sbs) td.lib{white-space:normal;overflow-wrap:anywhere}
+/* help text: a short lead line, then one point per line; larger and higher contrast than .mut (var(--text) is 9.7:1 on the dark panel and 7.4:1 on white), kept to a readable line length */
+.help{color:var(--text);font-size:14px;line-height:1.55;max-width:120ch;margin:8px 0 10px}p.help{margin:8px 0 6px}ul.help{padding-left:20px;margin:4px 0 10px}ul.help>li{margin:4px 0}ul.help>li::marker{color:var(--mut)}div.help>p{margin:0 0 4px}details.hmore{margin:-6px 0 10px;max-width:120ch}details.hmore>summary{display:inline-block;list-style:none;cursor:pointer;color:var(--link);font-size:13.5px;padding-left:20px}details.hmore>summary::-webkit-details-marker{display:none}details.hmore>ul.help{margin-top:2px}.fhelp{display:block;color:var(--text);font-size:13.5px;line-height:1.45;max-width:none;margin-top:4px;font-weight:400}td .fhelp{max-width:none}td details.what{margin-top:6px}td details.what>summary{font-size:13px}td details.what dl{margin:6px 0 0;font-size:13.5px;line-height:1.45;max-width:46ch}td details.what dt{font-weight:600;color:var(--hi);margin-top:6px}td details.what dd{margin:2px 0 0;color:var(--text)}
+/* Settings → Integrations cards and the Find libraries panel */
+h3.igrp{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}details.icard{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin:0 0 8px;padding:0 14px}details.icard>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:12px 0}details.icard>summary::-webkit-details-marker{display:none}details.icard .iname{font-size:16px;font-weight:600;color:var(--hi)}details.icard .pill{margin-left:0}details.icard .iact{margin-left:auto;font-size:13px;padding:4px 12px;border-radius:4px;border:1px solid var(--btnb);background:var(--btn);color:var(--hi);white-space:nowrap}details.icard>summary:hover .iact{background:var(--btnh);border-color:var(--btnhb)}details.icard[open] .iact{visibility:hidden}details.icard .iwhat,details.icard .ifound{flex-basis:100%;padding-left:20px;font-size:14px;color:var(--text)}details.icard .ifound a.btn{margin-left:8px;font-size:13px;padding:4px 12px}details.icard>form{padding:4px 0 12px;border-top:1px solid var(--line)}details.icard>.fhelp{margin:0 0 12px}.findpanel{border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:6px;background:var(--panel);padding:12px 16px;margin:12px 0 16px}.findpanel h3{margin:0 0 4px;font-size:16px}details.hfold{margin:10px 0}details.hfold>summary{cursor:pointer;font-weight:600;color:var(--hi);padding:6px 0}details.hfold[open]>summary{margin-bottom:6px}.findpanel p.help{margin:0 0 10px}.findpanel .warn{margin:8px 0 0}.sugg{color:var(--pri);font-size:13px;white-space:nowrap}.recnote{border-left:3px solid var(--pri);padding:2px 0 2px 8px;margin:6px 0;color:var(--text)}.recnote>b{color:var(--hi);font-weight:600}details.icard>p,details.icard>ul{margin:0 0 8px;padding-left:20px}details.icard>.pline{padding:4px 0 12px 20px}table.lslibs input[type=number]{width:6.5em}table.lslibs input:not([type]){width:11em;max-width:100%}table.lslibs td{vertical-align:top}
+.p-usenet,.q-web{background:var(--sky);border-color:var(--sky)}.q-bluray{background:var(--ok);border-color:var(--ok)}
+@media (max-width:760px){table.cards td{width:auto!important;white-space:normal!important}table.cards td{overflow-wrap:break-word}main{overflow-wrap:break-word}main :is(.path,code,td .mut.hp){overflow-wrap:anywhere}th{word-break:keep-all;overflow-wrap:normal}table:not(.cards) td:first-child{min-width:14ch}
+table.cards td:first-child :is(.mut,.means,.path,p,div:not(.tw):not(.v),span:not(.t):not(.pill)){font-weight:400}
+/* a card's first cell is bold on a phone for its title only: a What to do band and a list stay normal weight */
+table.cards tr.grp td,table.cards :is(td:first-child,td.pk+td,td.sel+td) :is(li,ul,ol){font-weight:400}
+table.cards td.sel+td :is(.mut,.means,.path,p,div:not(.tw):not(.v),span:not(.t):not(.pill)){font-weight:400}
+details.hide[open]>div,td.act:not(.fx) details.hide[open]>div{left:0;right:auto}}
+/* UX pass: outline labels for categories (codec, quality, protocol, score) so color fills mean status only */
+.pill.lab,.q-bluray,.q-web,.q-hdtv,.q-remux,.p-usenet,.p-torrent{background:transparent;color:var(--hi);font-weight:500}
+.pill.c265,.q-bluray{border-color:var(--ok)}.pill.c264,.q-hdtv{border-color:var(--x264)}.q-web,.p-usenet{border-color:var(--sky)}
+.q-remux{border-color:var(--violet)}.p-torrent{border-color:var(--violet)}.pill.spos{border-color:var(--line2)}
+.pill.sneg{border-color:var(--bad);color:var(--bad)}
+/* the Menu tick box hides on a desktop; the sidebar's focus rings sit inside its links, so none is clipped */
+nav a:focus-visible,nav summary:focus-visible{outline-offset:-2px}
+/* a text field's focus: a ring, not only the glow (WCAG 2.4.7) */
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+header.top form.find input:focus-visible{outline:2px solid var(--sidefocus);outline-offset:2px}
+/* landmarks: header and footer outside <main>; the skip link lands on the heading */
+main:focus{outline:none}body>footer{margin:8px 20px 0;padding:10px 2px 24px;max-width:1600px}
+footer,main .content p:not(.help),section>p{max-width:120ch}section.empty p{max-width:120ch}
+p,li,dd,.help,.mut,.fhelp,td div.mut,.howto{text-wrap:pretty}
+h1,h2,h3,summary h2,summary{text-wrap:balance}
+.howto{width:fit-content;max-width:min(100%,130ch);box-sizing:border-box}.howto p{max-width:none}
+section.fleetsum p{margin:0 0 4px}table.fsum{width:auto;min-width:min(100%,420px);margin:6px 0 2px}
+table.fsum td{padding:3px 14px 3px 0;overflow-wrap:anywhere}section.fleetsum details.hmore,td details.hmore{margin:2px 0 4px}section.fleetsum details.hmore>summary,td details.hmore>summary{padding-left:0}td details.hmore ul.alist{margin:4px 0 0}details.hmore.flat{margin:4px 0}details.hmore.flat>summary{padding-left:0}details.hmore.effmiss>summary{color:var(--mut);font-weight:400}details.fleetlib{margin-top:6px;padding:8px 0 0;border-top:1px solid var(--line)}details.fleetlib>summary{font-size:15px;padding:2px 0 6px}details.fleetlib>summary span{font-size:13.5px;font-weight:400}
+a.norefresh{font-size:12.5px;color:var(--link);margin-left:4px;white-space:nowrap}
+/* links that read as text get a dotted underline; sort links a 24px target (WCAG 2.5.8) */
+a.mut,td a.mut{text-decoration:underline dotted;text-underline-offset:2px}
+th a.srt{display:inline-block;padding:4px 0;min-height:24px}th a.srt::first-letter{text-transform:uppercase}
+/* numbers line up in every table */
+td{font-variant-numeric:tabular-nums}td.lib,td :is(.pill.lab,a.tl,code,.path){font-variant-numeric:normal}
+/* long release names and paths: one line and an ellipsis in the Storage list (the full path in a hover title) */
+table.hogs{table-layout:auto}table.hogs td:first-child .mut.hp{max-width:44ch}
+table.hogs td:first-child .mut.hp>summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;list-style:none}
+table.hogs td:first-child .mut.hp>summary::-webkit-details-marker{display:none}
+table.hogs td:first-child .mut.hp:not([open])>.hpfull{display:none}
+table.hogs td:first-child .hpfull{white-space:normal;overflow-wrap:anywhere;margin:2px 0 4px}
+table.hogs th:first-child,table.hogs td:first-child{width:34%}
+/* the Queue's groups share their column widths, so Library, Why and State line up from group to group; the
+   actions have a column of their own wide enough for two buttons, More and Explain */
+@media (min-width:1280px){table:has(>colgroup.qcols),table:has(>colgroup.qcols3){table-layout:fixed}
+col.qc-dl{width:21%}col.qc-lib{width:10%}col.qc-st{width:13%}col.qc-act{width:290px}
+table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4)),table:has(>colgroup.qcols3) td:nth-child(2){overflow-wrap:anywhere;white-space:normal}
+table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:nowrap;overflow:hidden;
+text-overflow:ellipsis}}
+/* between a phone and a wide screen a queue row is a grid: download, library, why and state side by side, the
+   buttons on a line of their own under them (five columns don't fit next to the sidebar) */
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols){display:block}
+table:has(>colgroup.qcols) colgroup{display:none}table:has(>colgroup.qcols)>tbody{display:contents}
+table:has(>colgroup.qcols) tr{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1.3fr);
+column-gap:8px;border-top:1px solid var(--line)}table:has(>colgroup.qcols) tr>:is(td,th){display:block;border:0;
+min-width:0;overflow-wrap:anywhere}table:has(>colgroup.qcols) th.act{display:none}
+table:has(>colgroup.qcols) td.act.fx{grid-column:1/-1;width:auto;padding-top:0}
+table:has(>colgroup.qcols) td.act.fx>.acts{justify-content:flex-start;flex-wrap:wrap}
+}
+/* a To fix row: its tick box first, and the actions past the first two under More */
+label.pick{display:inline-flex;align-items:center;gap:4px;margin:0 8px 0 0}
+details.more-acts>summary::before{display:none}
+/* list posters and their placeholders: one size, so rows line up whether or not a poster came */
+.tw>.pst{width:32px;height:48px}.tw>.pst.ph{font-size:12px;color:var(--mut)}.tw>.pst.ph:empty::before{width:16px;height:16px}
+/* field help inside a table cell: say it quietly (it repeats per row) */
+td .fhelp{color:var(--mut);font-size:13px}
+/* a single-line notice strip */
+section.strip.notices{border-left:4px solid var(--info)}
+/* Integrations: two cards a row on a wide screen */
+/* a narrow screen: icon buttons show their word beside the icon */
+@media (max-width:760px){button.ib,a.ib{width:auto;padding:0 8px;gap:5px}button.ib::after,a.ib::after{content:attr(data-l);
+font-size:12px}body>footer{margin:8px 10px 0}table.hogs{table-layout:auto}}
+/* a touch screen shows no hover title: an icon button keeps its word beside the icon at every width (a tablet too) */
+@media (hover:none){button.ib,a.ib{width:auto;padding:0 8px;gap:5px}button.ib::after,a.ib::after{content:attr(data-l);
+font-size:12px}}
+/* 1.0.7 settings UI: on/off switches over real tick boxes, the "?" field help, Report only's banner, Full width,
+the Settings save rows at the bottom right, Queue → Strikes */
+input[type=checkbox].sw{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:36px;height:20px;
+margin:0 8px 0 0;padding:0;border-radius:10px;border:1px solid var(--line2);background:var(--btn);vertical-align:middle;
+cursor:pointer;transition:background .15s,border-color .15s}
+input[type=checkbox].sw::before{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+background:var(--mut);transition:transform .15s}
+input[type=checkbox].sw:checked{background:var(--accent);border-color:var(--accent)}
+input[type=checkbox].sw:checked::before{transform:translateX(16px);background:var(--onfill)}
+input[type=checkbox].sw:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input[type=checkbox].sw:disabled{opacity:.55;cursor:not-allowed}
+@media (forced-colors:active){input[type=checkbox].sw{-webkit-appearance:auto;appearance:auto;width:auto;height:auto;
+border:0}input[type=checkbox].sw::before{display:none}}
+@media (prefers-reduced-motion:reduce){input[type=checkbox].sw,input[type=checkbox].sw::before{transition:none}}
+details.fq{display:inline-block;vertical-align:middle;margin:0 0 0 6px;font-weight:400;text-align:left}
+form>label>details.fq{grid-column:2;justify-self:start;margin:4px 0 0}
+details.fq.fqb{display:block;margin:4px 0 0}
+details.fq>summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;width:24px;
+height:24px;border-radius:50%;border:1px solid var(--line2);color:var(--text);font-size:12px;font-weight:700;
+cursor:pointer;user-select:none}
+details.fq>summary::-webkit-details-marker{display:none}
+details.fq>summary:hover,details.fq[open]>summary{color:var(--hi);border-color:var(--link)}
+details.fq>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+details.fq>.fhelp{display:block;margin:6px 0 0;max-width:60ch}
+section.robanner{margin:0 0 14px;padding:10px 14px}section.robanner p{margin:0}
+body.wide .content,body.wide>footer{max-width:none}
+.content:has(>.hub[aria-label='Settings pages']) form .saverow{display:flex;flex-wrap:wrap;justify-content:flex-end;
+align-items:center;gap:8px}
+@media (max-width:760px){.content:has(>.hub[aria-label='Settings pages']) form .saverow{position:static;
+justify-content:flex-start}}
+p.qcnotitle{margin:6px 0 10px}
+table.strikes td.mono,table.strikes .mono{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
+font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.strikes details.slog summary{cursor:pointer;color:var(--link);font-size:13px}
+table.strikes details.slog ul{list-style:none;margin:4px 0 0;padding:0}table.strikes details.slog li{margin:2px 0}
+input.cron{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+/*@light base*/

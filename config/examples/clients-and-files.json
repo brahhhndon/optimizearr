@@ -48,7 +48,7 @@
   "replace_corrupt": false,
   "_replace_corrupt_why": "true makes Replace file... on To fix's Files that won't play one danger confirm that checks the scan's finding again right before it deletes the file through the arr, then searches for it. Off by default; refused on Read only libraries and for files in Usenet folders. The undo is the arr's Recycle Bin; the search can't be taken back.",
   "_decode_seconds_why": "also decode the first and last N seconds of each clean file with ffmpeg (0: off). Slower; catches files cut short.",
-  "_why": "integrity-scan (service.jobs.integrity-scan, off by default; Run now works) ffprobes this many not-yet-checked library files a run, read-only, and remembers each by path, size and mtime. count_packets_every N: one file in N also has its packets counted (slower, reads the whole file). Needs storage.path_map."
+  "_why": "integrity-scan (service.jobs.integrity-scan, off by default; Run now works) ffprobes this many not-yet-checked library files a run, Read only, and remembers each by path, size and mtime. count_packets_every N: one file in N also has its packets counted (slower, reads the whole file). Needs storage.path_map."
  },
  "sweep": {
   "quiet_hours": "01:00-07:00",
@@ -57,7 +57,7 @@
  "unpackerr": {
   "url": "http://unpackerr:5656",
   "max_wait_hours": 72,
-  "_why": "Read-only: its web server with metrics on (webserver.metrics = true), or log_path: its log file. queue-clean then keeps waiting on a download while Unpackerr still has work, up to max_wait_hours (72)."
+  "_why": "Read only: its web server with metrics on (webserver.metrics = true), or log_path: its log file. queue-clean then keeps waiting on a download while Unpackerr still has work, up to max_wait_hours (72)."
  },
  "cross_seed": {
   "url": "http://cross-seed:2468",
@@ -65,6 +65,6 @@
   "config_path": "/cross-seed/config.js",
   "trigger_after_upgrade": false,
   "max_per_hour": 10,
-  "_why": "doctor reads only linkType and linkDirs from config_path. trigger_after_upgrade (off; the owner turns it on) asks cross-seed to search each torrent the upgrade search brought in: POST /api/webhook {infoHash}, at most max_per_hour."
+  "_why": "doctor only reads linkType and linkDirs from config_path. trigger_after_upgrade (off; the owner turns it on) asks cross-seed to search each torrent the upgrade search brought in: POST /api/webhook {infoHash}, at most max_per_hour."
  }
 }

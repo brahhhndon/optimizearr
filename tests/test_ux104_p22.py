@@ -271,8 +271,7 @@ class Legend(unittest.TestCase):
             self.assertIn(nm, page)
 
     def test_apply_log_says_custom_format(self):
-        with open(T.__file__) as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         for w in ("created CF", "updated CF", "deleted CF"):
             self.assertNotIn(w, src)
         self.assertIn("created custom format", src)
@@ -395,10 +394,14 @@ class ProblemsWhatToDo(unittest.TestCase):
         return next(i for i in self.demo.svc.fix_items() if i["area"] == "problem" and i["id"].split(":", 2)[2] == key)
 
     def test_link_on_the_row_said(self):
-        # round 26, D6: Its log is on the row, first, as on Status (no longer under More)
+        # round 26, D6: the words name only what the row shows, never "the button on the row". Review 7 (11): the
+        # demo's trash-watch stopped at its time limit, so its fix is the limit (on Settings → Schedule), not its log
         i = self.item("job failed: trash-watch")
         self.assertNotIn("the button on the row", i["fix"])
-        self.assertIn("Open Its log on the row", i["fix"])
+        self.assertIn("Raise its time limit in the job's Change fold on Settings → Schedule", i["fix"])
+        for x in self.demo.svc.fix_items():
+            if x["area"] == "problem":
+                self.assertNotIn("the button on the row", x["fix"], x["id"])
 
     def test_apply_failed_has_run_plan_button(self):
         i = self.item("apply from the page failed")
@@ -410,9 +413,12 @@ class ProblemsWhatToDo(unittest.TestCase):
         self.assertIn("action='/changes/plan'", page)
 
     def test_full_disk_links_storage(self):
+        # review 7 (3): the disk is /config's, which Storage doesn't show: the row goes to About (it names the State
+        # folder), the same place as Status (alert_place), and says which disk it means
         i = self.item("state not writable")
-        self.assertEqual(i["link"], "/storage")
-        self.assertEqual(i["go"], "Storage")
+        self.assertEqual(i["link"], "/system/about")
+        self.assertEqual(i["go"], "About")
+        self.assertIn("This is the disk your /config folder is on, not your media disk.", i["fix"])
 
 
 if __name__ == "__main__":

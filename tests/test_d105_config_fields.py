@@ -15,8 +15,7 @@ EXAMPLE = os.path.join(ROOT, "config", "instances.example.json")
 
 
 def _src():
-    with open(S.__file__, encoding="utf-8") as fh:
-        return fh.read()
+    return _testenv.service_source()
 
 
 class Base(unittest.TestCase):

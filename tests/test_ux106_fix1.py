@@ -10,7 +10,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 
 
-FULL = _testenv.read(S.__file__)
+FULL = _testenv.service_source()
 
 
 def src(fn):
@@ -46,9 +46,9 @@ class W2ConfirmedList(unittest.TestCase):
 
     def test_post_needs_the_list_and_writes_only_it(self):
         s = src(S.Handler._replabel_post) if hasattr(S, "Handler") and hasattr(S.Handler, "_replabel_post") else \
-            _testenv.read(S.__file__)
+            _testenv.service_source()
         self.assertIn("replabel_shown(", s)
-        full = _testenv.read(S.__file__)
+        full = _testenv.service_source()
         self.assertIn("if only is not None and spec not in only", full)
         self.assertIn("None of the files the confirm page listed", full)
         self.assertIn("<input type=hidden name=file value=", src(S.render_replabel_confirm))
@@ -145,8 +145,9 @@ class V8WantedRest(unittest.TestCase):
 class V12V14V18Css(unittest.TestCase):
     def test_css(self):
         self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}", S.CSS)
-        self.assertEqual(S._FIX1_LIGHT, "div.tabs .c,div.qf .c{background:var(--line)}")
-        self.assertIn(S._theme_scope(S._FIX1_LIGHT, "light"), S.CSS)
+        fix1 = S._css_file("light/fix1.css")     # the light rules, ui/css/light/fix1.css
+        self.assertEqual(fix1, "div.tabs .c,div.qf .c{background:var(--line)}")
+        self.assertIn(S._theme_scope(fix1, "light"), S.CSS)
         self.assertIn("td.rwhy+td.q{white-space:normal}", S.CSS)
 
 
@@ -158,8 +159,8 @@ class V16Wording(unittest.TestCase):
 
 class V17Queue(unittest.TestCase):
     def test_one_without_it(self):
-        full = _testenv.read(S.__file__)
-        self.assertIn("one without it is imported by hand", full)
+        full = _testenv.service_source()
+        self.assertIn("A download without Import… is imported by hand", full)
         self.assertNotIn("a row without it is imported by hand", full)
 
 

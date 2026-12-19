@@ -28,7 +28,7 @@ class Resume(C.ServiceBase):
         self.clock.advance(hours=1)
         svc.tick()
         self.assertEqual(len(self.runner.spawned), 1)
-        self.assertIn("resumes after the next nightly config check", svc.status()["sweep"]["reason"])
+        self.assertIn("Resumes after the next nightly config check", svc.status()["sweep"]["reason"])
         svc.run_now("verify")                     # a Run now verify unblocks like the nightly one, but never resumes
         svc.tick()
         self.assertEqual(self.runner.calls[-1], "verify")
@@ -347,10 +347,6 @@ class Dec6Service(HttpBase):
                 os.environ.pop("TZ", None)
                 S.time.tzset()
         self.assertEqual(rc, 0)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FakeArr:
@@ -751,3 +747,7 @@ class Watch(unittest.TestCase):
                 T.Model(config_path=p, need_overlay=False)
         I.wjson(p, dict(base, plex=dict(PlexCheck.CONF), tautulli={"url": "http://t:8181", "api_key_env": "K"}))
         T.Model(config_path=p, need_overlay=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

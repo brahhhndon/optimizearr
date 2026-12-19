@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_ink_arc as INK  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
@@ -44,7 +45,7 @@ class Owner1FlashClose(unittest.TestCase):
 
     def test_the_control_is_css_only_focusable_and_hides_the_banner(self):
         self.assertIn("<input type=checkbox class=fxc aria-label='Close this message'>", S.FLASH_CLOSE)
-        self.assertNotIn("<script", S.FLASH_CLOSE)
+        assert_scripts_ok(self, S.FLASH_CLOSE)
         self.assertIn("section:has(>label.fx>input.fxc:checked){display:none}", CSS)
         self.assertIn("label.fx:has(>input.fxc:focus-visible){outline:2px solid var(--focus)", CSS)
         self.assertIn("label.fx{top:4px;right:4px;width:40px;height:40px}", PHONE)       # a phone's tap target
@@ -53,7 +54,7 @@ class Owner1FlashClose(unittest.TestCase):
 
 class PhoneLayout(unittest.TestCase):
     def test_m1_find_placeholder_fits_a_phone(self):
-        self.assertIn("placeholder='Find a title or release name'", S.page("Status", ""))
+        self.assertIn("placeholder='Find a title'", S.page("Status", ""))
 
     def test_m2_select_arrow_has_room(self):
         # 1.0.9: the arrow is drawn 12px in, with 34px kept for it (test_select_arrow.py has the rest)
@@ -183,12 +184,16 @@ class Charts(unittest.TestCase):
         self.assertIn(".allclear>svg.ac circle{opacity:1;stroke-opacity:.35;fill:", CSS)
 
     def test_no_color_literal_in_the_new_block(self):
-        i = S_SRC.index("# ---- 1.0.6 UI round, package B")
-        blk = S_SRC[i:S_SRC.index("SETTINGS_TAB_LEAD = {", i)]
+        # the block and every CSS after it: ui/css from its note to the last file, and the light rules it added
+        def read(*p):
+            return _testenv.read(os.path.join(S.CSS_DIR, *p))
+        names = S.css_files()
+        first = names.index("13-settings-1.0.6.css")
+        blk = read(names[first])
+        blk = blk[blk.index("/** ---- 1.0.6 UI round, package B"):]
+        blk += "".join(read(n) for n in names[first + 1:]) + read("light", "b106.css") + read("light", "fix1.css")
         self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", blk))
 
-
-S_SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
 
 if __name__ == "__main__":
     unittest.main()

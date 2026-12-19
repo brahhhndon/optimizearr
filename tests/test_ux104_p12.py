@@ -6,7 +6,7 @@
 - 1.2: a result an older version made is "from before the update · Check again" (Tasks, the To fix area head, Status)
   and stays out of Status' problem total; import rows fold per season; Problems sorted by importance with "N of these
   come from one check".
-- 1.3 (+ext) / 3.14: Tasks says Edits in the arrs is from before the last Apply (drift_stale); the empty area explains
+- 1.3 (+ext) / 3.14: Tasks says Edits in Radarr or Sonarr is from before the last Apply (drift_stale); the empty area explains
   itself; a Findings link opens an area that has rows, the scorecard's flagged indexers Indexers.
 - 1.4: the Apps check's and Upgrade report's counts are Findings with their links. 7.3: "difference(s)" in words.
 - 1.11 rows on To fix beside a report's count; 4K copies as inventory. 1.13 digest says alerts. 1.14 bytes. 1.36 "just
@@ -190,7 +190,7 @@ class OldResultsShown(unittest.TestCase):
         h = S.needs_you_html(st)
         self.assertIn("From before the update", h)
         self.assertIn("<em>23</em> problems", h)
-        self.assertIn("Looping", probs[0])                       # loops before mis-scored: importance order
+        self.assertIn("Replaced with worse", probs[0])                       # loops before mis-scored: importance order
 
     def test_one_check_said_when_it_holds_most(self):
         st = {"jobs": {}, "to_fix": {"import": 507, "misscored": 5, "loops": 18}}
@@ -242,7 +242,7 @@ class FindingsLinks(unittest.TestCase):
         self.assertIn("143 rows on To fix", h)
 
     def test_4k_copies_are_inventory(self):
-        t = S.summary_text("STORAGE AUDIT: 2 duplicate(s), 867 4K copies, file-system checks not run. Read-only.")
+        t = S.summary_text("STORAGE AUDIT: 2 duplicate(s), 867 4K copies, file-system checks not run. It only reads.")
         self.assertIn("867 titles also kept in 4K (expected)", t)
 
     def test_empty_drift_area_explains_itself(self):
@@ -252,7 +252,7 @@ class FindingsLinks(unittest.TestCase):
 
     def test_big_demo_tasks(self):
         t = text(get(DEMO.port, "/system/tasks")[1])
-        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in the arrs
+        self.assertIn("It ran before the last Apply", t)          # 1.3: Edits in Radarr or Sonarr
         self.assertIn("from before the update", t)                # 1.2: hygiene-audit, made by 1.0.1
         self.assertNotIn("exit code 1", t)
         self.assertNotIn('needs a sab block: {', t)               # 1.F57: no config example under a green OK
@@ -282,12 +282,12 @@ class StatusWords(unittest.TestCase):
                 {"instance": "radarr", "title": "B", "date": "2026-12-04T09:00:00", "change": "up", "score": 100,
                  "score_delta": 100, "old_tier": "(no rank)", "tier": "x265 Tier 1", "codec": "x265"}]
         h = S.render_recent_upgrades(rows, "2026-12-04T12:00:00", limit=3, total=40)
-        self.assertIn("Recent downloads and upgrades", h)
+        self.assertIn("<h2>Latest imports</h2>", h)          # review 7 (15): Upgrades' name for the same list
         self.assertIn("38 more", h)                               # from the whole report, not the capped feed
         self.assertIn("href='/help#release-group-rank'", h)
         self.assertIn("no release-group rank and no other format matched", h)
         h = S.render_recent_upgrades(rows[1:], "2026-12-04T12:00:00", limit=3)
-        self.assertIn("<h2>Recent upgrades</h2>", h)
+        self.assertIn("<h2>Latest imports</h2>", h)
         self.assertNotIn("more ·", h)
 
     def test_big_demo_status(self):
@@ -327,10 +327,13 @@ class SetupAndWaiting(unittest.TestCase):
         j = {"rc": 0, "summary": 'usenet-audit needs a sab block: {"url": "http://sabnzbd:8080"}', "enabled": True}
         kind, pill = S.job_pill("usenet-audit", j)
         self.assertEqual(kind, "waiting")
-        self.assertIn("waiting for SABnzbd or NZBGet", pill)
+        # review5-crowding: the pill says the short words (it never wraps), the app on hover and in the row
+        self.assertIn(">waiting for its app</span>", pill)
+        self.assertIn("title='Waiting for SABnzbd or NZBGet: set it up", pill)
         self.assertNotIn("p-ok", pill)
         h = S.render_jobs({"usenet-audit": j}, "2026-12-04T12:00:00", log_links=True, configured=[])
-        self.assertIn("waiting for SABnzbd or NZBGet", h)
+        self.assertIn(">waiting for its app</span>", h)
+        self.assertIn("needs SABnzbd or NZBGet", h)
         self.assertNotIn("{", re.sub(r"<style.*?</style>", "", h))
         self.assertIn("Waiting for SABnzbd or NZBGet: set it up", S.summary_text(j["summary"]))
 

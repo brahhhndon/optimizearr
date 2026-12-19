@@ -22,9 +22,8 @@ class UtcHelpers(unittest.TestCase):
         self.assertLess(abs((n - T.utc_from_ts(time.time())).total_seconds()), 5)
 
     def test_no_deprecated_calls_left(self):
-        for f in ("arrtool.py", "service.py", "cfcache.py"):
-            with open(os.path.join(ROOT, f)) as fh:
-                code = fh.read()
+        for f in ("arrtool.py", "service.py", "cfcache.py", "statedb.py"):
+            code = _testenv.source_text(os.path.join(ROOT, f))
             self.assertIsNone(re.search(r"datetime\s*\.\s*(utcnow|utcfromtimestamp)\s*\(", code), f)
 
 

@@ -105,7 +105,7 @@ class ReportLeads(unittest.TestCase):
                                           "plex-addedat": {"enabled": False}, "plex-check": {"enabled": True}},
              "plex_check": {"at": "2026-12-12T08:31:00", "counts": {}, "instances": {}}}
         html = S.render_plex(d)
-        self.assertIn("<b>Plex and the arrs agree</b>", html)
+        self.assertIn("<b>Plex, Radarr and Sonarr agree</b>", html)
         self.assertIn("Date fix: <b>off</b>", html)
         self.assertLess(html.index("class=pans"), html.index("<h2>Plex check</h2>"))
         self.assertLess(html.index("<h2>Plex check</h2>"), html.index("id=jobs><details>"))
@@ -139,7 +139,7 @@ class ReportLeads(unittest.TestCase):
     def test_ladder_says_how_to_read_it(self):
         d = {"rows": [{"groups": ["A", "B"]}, {"groups": ["A"]}]}
         lead = S.tiers_lead(d, "radarr", ["Efficient"])
-        self.assertIn("Top = the files radarr prefers", lead)
+        self.assertIn("Higher rows win: radarr prefers files from the ranks near the top.", lead)
         self.assertIn("1 group is on more than one rank (A)", " ".join(S.tiers_notes(d, ["Efficient"])))
 
     def test_profiles_lead_lists_what_apply_changes(self):
@@ -167,7 +167,9 @@ class SettingsAndHelp(unittest.TestCase):
             self.assertNotIn("<details class=intro>", html, k)
 
     def test_staged_note_is_short_and_not_on_notifications(self):
-        self.assertIn("2 changes waiting", S.staged_note_html("rules", 2))
+        # review 7 (15): "staged", the word Status and Organize use for the same changes
+        self.assertIn("You have 2 staged changes on <a href='/changes'>Changes</a>.", S.staged_note_html("rules", 2))
+        self.assertLessEqual(S.staged_note_html("rules", 2).count("<p>"), 2)
         self.assertEqual(S.staged_note_html("notifications", 2), "")
 
     def test_schedule_folds_every_group_marks_recommended_and_waiting(self):
@@ -177,7 +179,7 @@ class SettingsAndHelp(unittest.TestCase):
         self.assertNotIn("<details class=sched open>", html)
         self.assertIn("pill p-rec", html)
         self.assertIn("<details class=when><summary>daily at 03:30", html)
-        self.assertIn("none running (app not set up)", html)
+        self.assertRegex(html, r"jobs? (?:is|are) ticked but waits? for an app you haven(?:'|&#x27;)t set up|ticked\. Each needs an app first")
 
     def test_usenet_or_unknown_indexers_are_not_offered_as_private_trackers(self):
         rows = [{"name": "TL", "protocol": "torrent"}, {"name": "NZB", "protocol": "usenet"}, {"name": "Old"}]

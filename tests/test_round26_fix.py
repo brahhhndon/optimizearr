@@ -36,10 +36,10 @@ class CheckLine(unittest.TestCase):
         with JobInfo():
             html = S.render_fix(rows, area="hdr")
         self.assertNotIn("<div class=howto>", html)
-        self.assertIn("<div class='btnrow rv fxchkl'><span><a href='/fix/review?area=hdr'>Review one by one →</a>",
-                      html)
-        self.assertIn("<span class=fxchk><span class=mut>checked ", html)
-        self.assertIn(">Check again</button>", html)
+        # review 2 (13): the check is in the section's heading row; Review one by one is a line of its own
+        self.assertIn("<p class=rv><span><a href='/fix/review?area=hdr'>Review one by one →</a>", html)
+        self.assertIn("<span class='fxsum mut fxsumb'><span class=mut>checked ", html)
+        self.assertRegex(html, r"<button form=fxchk-hdr [^>]*>Check again</button></span></summary>")
 
     def test_shared_advice_keeps_its_box(self):
         rows = [row("hdr", f"T{n}") for n in range(3)]
@@ -143,7 +143,8 @@ class BrokenNow(C.ServiceBase):
         self.assertEqual(S.FIX_AREAS["problem"], "Broken now")
         self.assertIn("<h2>Broken now ", html)
         self.assertEqual(html.count("clears itself when its check passes"), 1)
-        self.assertLess(acts.index(">Apps →</a>"), acts.index(">Check apps again</button>"))
+        # review 6 (F2 5): the button that acts first, then the place it is fixed, as on Status
+        self.assertLess(acts.index(">Check apps again</button>"), acts.index(">Apps →</a>"))
         self.assertNotIn("class=rmenu", acts.split(">Check apps again</button>")[0])
 
 
@@ -180,7 +181,7 @@ class TorrentRows(C.ServiceBase):
             {"path": "/m/movies/Loose/x.mkv", "gb": 2}]}})
         rows = {i["what"]: i for i in svc.fix_items() if i["area"] == "storage"}
         self.assertIn("in radarr's root folder, but radarr doesn't list it", rows["Quiet Pines (2001)"]["detail"])
-        self.assertIn("no arr this tool reads owns this file", rows["Loose"]["detail"])
+        self.assertIn("no app this tool reads owns this file", rows["Loose"]["detail"])
 
     def test_signals_band_quotes_the_job(self):
         svc = self.service(jobs={})
@@ -256,7 +257,7 @@ class ReviewCard(unittest.TestCase):
 class Tags(unittest.TestCase):
     def test_storage_kinds_are_pills(self):
         # D13
-        self.assertEqual(S.kind_tag({"kind": "not in any arr"}), "<span class='pill p-note'>not in any arr</span>")
+        self.assertEqual(S.kind_tag({"kind": "not in any app"}), "<span class='pill p-note'>not in any app</span>")
         self.assertEqual(S.kind_tag({"kind": "rule: big"}), "<span class=kind>rule: big</span>")
 
 

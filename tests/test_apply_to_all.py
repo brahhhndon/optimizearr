@@ -319,10 +319,6 @@ class Page(SC.Page):
         self.assertEqual(self.req("POST", S.APPS_BULK_POST, self.origin, [("kind", "mm-propers")])[0], 401)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FixedJustNowLeftOut(unittest.TestCase):
     """V4: a library fixed just now (its re-check not run yet) is not offered again by the Same fix box"""
     def test_left_out_until_the_check(self):
@@ -337,3 +333,7 @@ class FixedJustNowLeftOut(unittest.TestCase):
             {"state": "after"} if scope == "rad" else None)
         g = {x["kind"]: x for x in S.apps_bulk_groups(fleet(), libs)}["mm-propers"]
         self.assertEqual([x["lib"] for x in g["libs"]], ["rad", "tv"])
+
+
+if __name__ == "__main__":
+    unittest.main()

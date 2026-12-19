@@ -114,7 +114,7 @@ class UseRecommendedWords(unittest.TestCase):
     """3: "Broken files: off", never "Broken files off a day"; three dots, not four"""
     def test_words(self):
         w = S.lanes_recommended_words({"language": 2, "hdr": 0, "badfile": 0})
-        self.assertEqual(w, "Wrong audio language: 2 a day; 4K HDR fix: off; Broken files: off")
+        self.assertEqual(w, ["Wrong audio language: 2 a day", "4K HDR fix: off", "Broken files: off"])
 
     def test_cell(self):
         h = S.sweep_lanes_cell({}, lanes={"rec": {"language": 2, "hdr": 0, "badfile": 5}})
@@ -203,7 +203,7 @@ class ReadmeRulesOpen(unittest.TestCase):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "docs", "screenshots"))
         import make  # noqa: E402
         shot = dict((f, p) for f, p, *_ in make.SHOTS)["leaving-soon-rules.png"]
-        self.assertIn("__open%3Dlsrules", shot)
+        self.assertIn("__open=lsrules", shot)
         body = "<details class=lsrules><summary>Show the rules</summary></details>"
         self.assertIn("<details class=lsrules open>", make.demo_open(body, "/leaving-soon?__open=lsrules"))
         self.assertEqual(make.demo_open(body, "/leaving-soon"), body)

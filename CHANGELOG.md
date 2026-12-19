@@ -3,6 +3,648 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.0 (2026-12-19)
+
+The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every
+page still works fully with script off, and every write still goes through its gate on the server. Also a state
+database, faster pages, a stricter check on confirmed writes, new scoring (data version 2026.12.18), and the two big
+files split into parts. No new kind of write to an arr or a client, and nothing turns itself on. Two existing
+writes reach further, by the owner's approval: `relabel-hq` and `relabel-lo` (under Scoring), and **Search now** can
+also search one season or one episode in place. Queue cleaning's "not an upgrade" hold is now per library.
+
+**The page script (works without it)**
+- The page now loads one small script of its own, served from the container (Preact 11.3.0 and htm 3.1.1, vendored
+  with their licenses; their hashes are pinned in `ui/js/vendor/MANIFEST.json`). No CDN, no build step, nothing from
+  Node in the image.
+- A page with the script gets its own security header: scripts from the page only, no inline script, no eval,
+  Trusted Types on. Pages without it (confirm pages, login, password and setup-code pages, a secret shown once) keep
+  the old script-free header.
+- The script may send only a short fixed list of requests in place (`JS_POSTS`); any other request from script is
+  refused, and a confirmed write (a confirm page's button, a danger tick box) never comes from script.
+- Without the script every page works as in 1.0.10, and the release check runs every page both ways.
+
+**Live updates (with the script)**
+- The sidebar badges, the running pill and Tasks' Running and queued list stay current (a small read every few
+  seconds, paused while the tab is hidden), instead of the whole page reloading.
+- When a page's own data changes, a quiet **Updated: reload** link appears beside its heading. Pages never reload on
+  their own, except the Working… page once its result is in.
+- Logs follow new lines as they arrive (secrets hidden as on the log page; at most 8 open at once, 2 per address).
+- With script off, pages keep their timed refresh as before.
+
+**Fewer page loads (with the script)**
+- Hide / Show again on To fix (with its Undo), Run now on Tasks, Stop on the upgrade search, Up/Down (and a legacy label's Place) on Ranks →
+  Organize and the Changes staging buttons work in place, with a short message on the page. Each keeps its own check,
+  cap and journal on the server.
+- More buttons work in place too: Place for your own ranks on Organize, Hide selected and Stage selected on To fix
+  and Upgrades, a review card's Hide, Setup's Hide and "No thanks", Run all and Check again, Keep all formats, and the
+  Score override and Decision forms on Changes.
+- **Search now** works in place, and so do **Search season N** and an episode's **Search now**. They have their own
+  route that takes one title, one season or one episode in one library. It runs the same checks, limits and journal
+  as before. This is the one in-place button that sends something to Radarr or Sonarr.
+- **Use the recommendations** on Changes works in place too. A message says how many choices it staged.
+- On Organize, a legacy label's **Up** and **Down** move it one place from where it sits now, like your own ranks'
+  do. Pressing Up twice in place moves it twice, with no reload in between.
+- Interactive Search shows its progress in the button.
+- Settings → Schedule shows when a job would run as you type its time; Profiles' size fields say when min,
+  preferred and max are out of order; number fields show their limits under the field.
+- An in-page confirm dialog is built but **off** (`service.confirm_dialog`): it is for HTTPS or localhost only and
+  waits for a check in Chrome, Firefox and Safari. It needs `service.fetch_metadata_gate: "enforce"` too: the config
+  check refuses it without, and Settings → General says so while it is on.
+- A Search now that is still running after two seconds says it is on its way, not that it was sent: the link shows
+  the result once it is in.
+
+**Power features (with the script)**
+- **Drag to rank** on Ranks → Organize, by mouse, finger or keyboard, with the new score and the files below each
+  cutoff shown while you drag. A drop picks the place; you still press Place.
+- **Jump to** in the header: page names and titles as you type; a pasted release name offers Explain. The box says
+  "Jump to a page or title", with a `/` hint on a wide screen, and Help points to `?` for the keys.
+- **Keys**: `/` goes to Find and `?` lists the keys. On To fix, `j`/`k` move between rows, `o` opens the title and
+  `e` Explain; `s` and `h` move to the row's Search or Hide button for you to press.
+- **Trends**: values under the pointer, and a larger chart with lines you can turn on and off.
+- **What if** preview on Ranks, answered in place.
+- **Long lists** (Storage's space hogs, Upgrades) draw only the rows on screen, with a filter and a **Show every row**
+  button.
+- Trends' chart has a key: each library's button shows its line's color and dash. The chart has its top and bottom
+  values, its first and last day and a caption saying what it plots, and it uses the card's full width.
+- What if has one name and one **Show** button on both tabs, its longer notes under **More about this**, and an
+  example of an answer.
+- Ranks → Organize: a rank's name links to its groups, so the rows lose their repeated link. With script a row's
+  place list and Place fold into one **Place ▾**. Each cutoff line runs unbroken across its row.
+
+**Faster pages**
+- The To fix list, the problem count and the sidebar are worked out once per change, not on every request, and an
+  unchanged Status, To fix or Changes page is answered from the browser's copy. On a large demo library the main
+  pages load two to three times faster.
+- Jobs start in about 0.08 s instead of 0.3 s: the tool's code is compiled once, when the image is built.
+
+**Setup and help**
+- **Your formats and the ladder** (`/wizard?map=1`, linked from the wizard's last page): for each library, what the
+  plan will do with every format it already has (kept, replaced, renamed, held, deleted), what the ladder adds and
+  which profiles get Upgrades Allowed. Read only; each row links to the control that changes it.
+- **Room for your own formats** on Profiles: how many points your own formats may add in each Managed library (20 on
+  Radarr, 40 on Sonarr), which formats use it, and a plain warning when they go past it. Read only.
+- `doctor` and `verify` warn too when a Managed library's own formats go past that room and some of them are only in
+  the arr: the library, the room, the total and each format, one a line, and what to do. Neither fails for it.
+- Setup's checklist links **Your formats and the ladder** once a library is Managed. The line isn't a step: the
+  count of steps done stays the same.
+- **HTTPS**: a new guide ([docs/https.md](docs/https.md)) for SWAG, Nginx Proxy Manager, Caddy and Traefik, and a
+  quiet line on Settings → General when the page is opened over plain HTTP from another machine.
+- Docs: "What the page script adds" on the page guide (drag to rank, Jump to, keys, live updates, long lists), a
+  "The state database" section in docs/safety.md (what it holds, `db-backups/`, local storage, turning it off with
+  `OPTIMIZEARR_STATE_DB=0`), and the page guide's notes on `service.exec_prefix` and `service.ui_theme`.
+
+**Safety**
+- **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that
+  wasn't a person's own press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it
+  instead; `"report"` is the default until the three-browser check. Requests without Fetch Metadata (plain HTTP on
+  the LAN, curl) work as before.
+- The big confirms need their confirm page: Apply, a Settings save with a danger tick box, Remove a saved key, the
+  viewer token and password, and a webhook's Rotate and Remove. Each confirm page carries a single-use token (kept
+  in memory, good for 10 minutes, for that login and exactly what the page shows), so `confirmed=1` alone from a
+  script no longer writes. Pressing the buttons works as before.
+- Mute, Discard, your own ranks, Stop checking, Roll back and the wizard's Save stay one step. Both lists are in
+  docs/write-gates.md.
+- The About page, which has the support bundle's form, loads no script.
+- What if's live preview on Ranks is limited to one at a time and about 30 a minute for each login. Past it the
+  preview says "Busy, try again in a moment."
+- Run now in place is only for the read-only checks. Detect deletions (it asks the arrs to refresh), backup, posters
+  and profile templates keep their Run now as a page load.
+- A slow button's result goes only to the owner's login, never to a visitor with no login.
+- Behind a trusted reverse proxy, the live log's 2-per-address limit counts each browser, not the proxy.
+- Open live logs no longer use up the page's own connection limits, so pages and in-place buttons stay quick behind
+  a proxy. Live logs have their own limits: 2 per browser, 4 through one proxy, 8 in all.
+- With a settings file that isn't valid JSON, a second copy of the service now checks for the first one before
+  anything else. It no longer removes the first one's sweep stop file or its unfinished saves.
+- A bearer token can no longer reach Apps' Recommendations Hide, Log out everywhere or To fix's Hide selected. They
+  take a same-origin press only, like the other page writes.
+- Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
+- Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
+- A page answered "unchanged" always repeats the security header it was first sent with.
+- Queue cleaning holds its "not an upgrade" removals per library. A library the last Edits in Radarr or Sonarr check
+  found edits in, couldn't reach, had its key refused or didn't check keeps its own. A library that check found clean
+  isn't held, even when another library is.
+  A check that crashed, timed out, was stopped or couldn't start holds every library. Before, only a check that found
+  edits held them, and it held every library.
+  The Queue page says why, one line per library.
+- The Edits in Radarr or Sonarr check says a refused key apart from an app that's down: "configured, but its key was
+  refused (not reachable)".
+- With the confirm dialog on, a press whose answer isn't a confirm page (the login has ended, Report only, safe mode,
+  too many presses, a refusal) shows a short page in the box. It says what happened and "Nothing was done", with a
+  link that opens in the whole tab. The login page is never shown in the box.
+- A button is sent in place only when its real fields, read as the browser reads them, fit the server's check.
+  Setup's Stage it card on Changes was marked in place and then refused: it posts as a page again. Settings →
+  Schedule's Run these now (read-only checks) works in place.
+- A slow button that is still running is never pushed out of the result list by newer presses. With 20 running, a
+  new press is refused and nothing is sent.
+- A copy missing one of the page script's files loads no script, so its pages keep their timed refresh.
+- A Git clone with Windows line ends starts: `.gitattributes` keeps text files LF, and the parts check reads CRLF as
+  LF.
+
+**State database**
+- A SQLite file in the state folder (`optimizearr.db`, standard library `sqlite3`) holds the journals, the Trends
+  history and Find's title index (FTS5 when the SQLite build has it). The big audit snapshots stay in their files.
+- On the first start the existing files are copied in once. The files are kept, and every writer still writes them
+  first, so going back to 1.0.10 loses nothing.
+- Pages read the database and fall back to the files. If the database can't be opened, everything works as in
+  1.0.10.
+- On a network share where SQLite's WAL mode can't be set, it uses the slower DELETE mode, and System → About says
+  that local storage is recommended for `/config/state`.
+- Each night a copy is made with SQLite's backup function in `state/db-backups/` (the newest 3 are kept), so a file
+  backup of `/config` always holds a consistent copy.
+- A busy database at start is no longer taken for a network share: that read uses the files, and WAL mode stays.
+- The rows of a journal whose file is gone are dropped once they are past 60 days (a backup folder's journal, for
+  example).
+- On a share without WAL, each new page request no longer tries WAL again (each try could wait 5 seconds).
+- Find no longer shows an older audit's titles after two audits finish close together.
+- A journal file replaced by a shorter copy is copied in again in one step, so a page never reads it as empty.
+- A slow first open of the database no longer holds up other pages.
+- The old snapshot rows an earlier 1.1.0 build stored are removed at start, before the page comes up.
+
+**Quicker pages with script on (everything still works with it off)**
+- Typing in a list's filter box hides the rows that don't match at once. Enter still asks the server.
+- A column heading's sort link reorders a fully loaded table in place, and the address keeps the server's sort.
+- A list's selects (Library, Show, Order) open the chosen view at once.
+- A pressed button says "Working…", and a second press of the same form is ignored for a few seconds.
+- The bulk bar counts what is ticked ("3 selected · 12.4 GB · cap 10"), ticks a run of rows with Shift-click,
+  stops at the bar's cap, and pauses a button whose own cap is lower. The server checks every cap again.
+- Settings and the setup wizard ask before you leave with a change you haven't saved.
+- Esc and a click outside close a row's More menu, the phone menu and About this page.
+- A closed result message stays closed after a reload.
+- Copy buttons beside the commands to paste and the full paths.
+- A Full width switch in the header (the Settings → General choice, a cookie for this browser).
+- A theme switch in the header (dark, light, follow the browser, Settings' theme). It is a cookie for this browser
+  only, and works with script off too. Settings' theme clears the cookie, so the browser follows Settings → General
+  again.
+- The theme switch shows on phones too.
+- The theme switch has its own icon for each state. Settings' theme is a screen with a gear, no longer the sliders
+  of Changes.
+- Settings → General says when this browser uses its own theme from the header switch, and which one.
+- A viewer login can use the theme switch and Full width. Each changes only that viewer's own browser.
+- The theme switch no longer carries a refused address back into the page (a log page opened with a bad job name).
+- Add a notification target sends only the fields of the type you picked.
+- Hide selected and Stage selected sent in place send every ticked row, not only the last one. The rows leave the
+  list only when the server says it hid all of them.
+- The button you pressed is always sent with its own choice (Hide for good, Stage as Efficient), on every browser. A
+  browser that can't say which button was pressed posts the form as a page.
+- A ticked row the filter hides is never sent. The bar's count says how many it left out.
+- Organize: after a legacy label's Up or Down, its Up and Down wait for a reload, so a second press can't stage the same
+  place twice.
+- Long lists (Space hogs, Upgrades) no longer go blank on every other scroll.
+- The Logs page's find box no longer says "Showing 0 of 0 rows".
+- An expired login says "Your login has ended. Reload the page to log in again." on an in-place button, the header's
+  switches, the live log and beside the heading, in place of silence or "HTTP 401".
+- The confirm dialog gives the focus back to the button when it closes. Escape closes an open dialog, not a row menu
+  behind it. The To fix keys open a row's More menu the same way a press does.
+- Toasts stay while the pointer is over them or the focus is in them, and the first one is read out.
+- Jump to: an entry held down a moment still opens.
+- Interactive Search's button works again after 3 minutes if its page never came.
+- Tasks: a running job's time counts from the server's own count, so a browser clock that is off can't skew it.
+- A sort in the page orders a When column by the time itself: "5 days ago" no longer comes before "12 min ago".
+  Time cells carry their exact time for this, and dates sort by the whole date.
+- A cell counts as a number only when the whole cell is one ("12 GB", "−100", "12%"). One word such as "new" in a
+  score column no longer turns the column into a text sort: the numbers sort by value and the word goes after them.
+- A sort keeps the words typed in the filter box in the address, so a reload shows the same rows.
+- The bulk bar's cap counts only the ticks a press would send, not ticks the filter hides.
+- Shift-click after a sort in the page ticks the rows between the two in the order shown.
+- A review card's Hide 30 days stays off after it worked, so a second press can't hide it again.
+- Interactive Search's button keeps its own count for the whole search. A second press of an in-place button keeps
+  its "Working…" until its own answer.
+- The keys do nothing while a dialog is open, and Escape closes the confirm dialog with a To fix row focused.
+- After an in-place Hide, the To fix keys go on from the next row, never from the row that left the list.
+- Jump to: a list just drawn has nothing picked, so Enter sends the box as typed. Leaving the box and coming back at
+  once keeps the list open.
+- The Working… page keeps "Done: opening the result…" while the result loads.
+- The live log clears its stop words when lines come again, stops trying after the login ends, and no longer starts
+  with a blank line after old lines leave.
+- A link whose #fragment isn't valid no longer stops a long list's search box from starting.
+
+**Polish**
+
+<details>
+<summary>More small fixes</summary>
+
+- Storage's Space hogs table fits its card on a desktop with the Stage: Efficient column (the buttons were cut at the
+  card's edge). What Efficient does is in About this list, not a line of its own above the table.
+- Profiles' Language field says what Apply sets one profile a line. Ranks keeps room for the groups when a library has
+  three copies' columns. Mis-scored files' Open the title → fits its column. Wanted's Cutoff unmet note is two lines.
+- Apps no longer fails to show when a stored library address isn't text.
+- After the update, drift and the setup wizard's map say "new formats in this update rely on the file marker" for a
+  library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
+- A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
+  app yet says "Radarr or Sonarr", not "an app". A few help texts and the path_map message read right again.
+- Pages that joined facts with "; " now show one fact a line, as lines, lists or sentences, on every
+  page (To fix areas, Profiles, Changes, Upgrades, Settings tabs, Tasks, Apps, Queue, Setup and the rest). On the
+  demos that is 334 joins to none on the normal demo and 883 to none on the big one. Machine text shown as it is
+  (in code, and the plan's own text) keeps its own words. A fix row's detail, a search reason and a plan change of
+  several parts show one part a line, while the reports keep their own text.
+- Storage: when no row on the view has a Stage: Efficient button, the fold says "Why no row here has a Stage: Efficient
+  button" (each library's reason and link stay inside), not "Why rows in radarr and sonarr-4k…".
+- Pages say Radarr/Sonarr or Radarr and Sonarr, never "the arr" or "the arrs" (job names and the
+  glossary term "Arr" stay). "Written" and "writes" become "changed" and "changes" in page text, so the Activity tab
+  is "Done by jobs". "What to do:" is said once per To fix section. Sentences that joined facts with "; " are split
+  on Indexers, Media servers, Upgrade search, About, Help and the Trends footnote. The Media servers, Upgrade search and Indexers
+  headlines are one fact a line.
+- Setup gives the steps it doesn't count two names. "Optional" is a step any server may skip (phone alerts).
+  "Not needed here" is a step this server doesn't need (private trackers with no torrent client, the safety checks
+  on a static connection, the naming fix and x264 while no library is Managed). Each has its own pill, its own
+  line under the count and its own fold. "N of M steps done" counts neither.
+- The recommended choice on Changes says "(recommended)" in its words, not a ✓ that reads as already picked.
+- Changes has one pair of names for formats of yours the plan takes over: Let the tool take it over (recommended) and
+  Keep mine separate. The buttons, the prose and the formats map use the same words.
+- One name each: Upgrades says "replaced with worse" (not "downgrades"), Status' button says "Check for edits in
+  Radarr or Sonarr", and the Activity tab is "Done by jobs". The loop card's next step names Stop skipping.
+- Profiles' Used, Left and over are in points. Storage says how many of its files are in Read only libraries, which
+  Trends doesn't count.
+- Plain phrases on first use: cutoff unmet, strike, propers and repacks, writers, "takes only renames", a bold score
+  in the ladder, a size rule. Long chained sentences on Profiles, Upgrades, Wanted, the mover note and Status are one
+  fact a line.
+- A bulk bar's buttons stay readable before a row is ticked, and a filter's selected segment is clearly marked.
+- Light theme: card edges stand out from the page.
+- "Read only" names one thing, a library's mode (written the same way everywhere, like "Report only"). A job, command,
+  page or key that doesn't write now says it only reads, its badge says "Only reads", and the viewer login is no
+  longer called read-only.
+- Status' Tasks tile says "N with findings" when jobs found something, as Tasks does, instead of "all OK".
+- Upgrade search's kinds table says it counts titles in the 24 h before the search report. When Status' "N searches in
+  24 h" differs, a line under it says why.
+- Status tiles: at most four a row on a wide screen, and the line under a value wraps instead of being cut. The tiles
+  and Problems' tiles share one grid, so a last row of fewer tiles lines up with the row above and leaves no hole.
+- To fix: a row's rank picker no longer covers the row's text. The sticky Hide selected bar has an edge. With script
+  it waits at the end of its list until a row is ticked.
+- To fix on a wide screen folds the filter, sort and Check all again behind "Filter, sort and checks", as on a phone.
+- Run now, Check again and Wanted's Check again look like buttons.
+- Phone: the Status card is left-aligned, with Hide beside Next step. Row tick boxes, the Storage pager, the drag grip
+  and Run now are at least 40 px to tap.
+- The header's Full width is on every page, About and the setup wizard's formats map too, and works with script
+  off. The page head is one height on every tab, so a page no longer jumps when you switch tabs.
+- Phone: the running pill is a dot beside Find, and a page's head buttons stay on one row that scrolls. Settings'
+  tabs scroll in one row too.
+- A path's Copy button sits on the path's line.
+- Queue: a row's state and buttons line up at the top, the release name wraps instead of being cut, the Fake row's
+  buttons stay on one line, and the ⓘ button says Explain.
+- Short label columns (Upgrade search's kinds, rank names, Profiles' Set by Optimizearr, episode titles) no longer
+  wrap a word or two a line.
+- Every fold heading has one look: plain text with its arrow, never blue or underlined like a link. Folds have one
+  spacing and one left edge, in a card and on Profiles, Activity, Settings → Rules and Settings → General.
+- Keys: the Test button sits under a key's state, not in the middle of it.
+- The formats-and-ladder map says once, at the top, when the plan is older than the map, with a link to make a new
+  plan. Its heading matches the links to it, and the plan time is in the page's usual date style.
+- One name for titles replaced with worse or swapped back and forth, on To fix, Status, Upgrades, Help and the docs.
+  Queue's Grab loops are said apart: a download grabbed again and again that never imports.
+- Changes: the answer says how many changes Apply makes, then your staged changes apart. The own-formats note no
+  longer says "doing nothing is the usual choice"; the map uses the buttons' words.
+- Profiles: a fold under the quality profile table says what each column means, with points as the unit. Size
+  suggestions use one unit a line (GB, no GiB).
+- Ranks opens on three short lines ("Higher rows win"); the notes on one library and Organize are in How to read
+  the ladder.
+- Stop upgrade search says first that it is a pause that starts again after the nightly config check.
+- Tasks says what jobs on, All, Writers, Off and the Run all number count, and that the Run all time is an estimate.
+- Settings: Static, Local and the appdata folder each get a short line; the safety checks are one fact a line;
+  Folder paths is a short label; Rules says what the mover and mover.py are.
+- Smaller fixes: To fix's Queue link says See it on Queue; Wanted says "No missing titles in …" and heads its date
+  column "release or air date"; Activity log's All changes and Done by jobs, with empty kinds in one line; LQ said in
+  full on new groups; Storage's run time and GB per hour headings; what RSS and "backed off" mean on Indexers;
+  "Read only" capitalized as a status word.
+- Organize: the line where upgrades stop after the next Apply is a dashed line with an "after Apply" pill, not text
+  on stripes.
+- A time like "2 h ago" never breaks between the number and its unit.
+- The page head's buttons fit inside the head band, lined up with the links beside them.
+- Phone: a strip that scrolls sideways fades clearly at its edge, also when the browser asks for less motion. Report
+  only's "?" stays on its line, the Storage pager is one row, To fix puts "checked …" under a section's title,
+  Profiles' library chips give their change pill room, and Trends' chart toggles are one scrolling row each.
+- Sortable column headings have one look everywhere (gray, the sorted one with its arrow), and Profiles' column heads
+  no longer look like links. A phone's Sort row marks "Default" when no column is sorted.
+- "Keep this fixed" is the size of the row's other actions, and Changes' format rows put their buttons at the top
+  like Queue's.
+- Activity shows a run's result in the Result column. Jump to's list is as wide as its box. Settings → General's
+  update check has its help right under the switch.
+- Trends' chart: its key names only lines it draws, and a library with no data for that chart is said under the key
+  ("No data yet"), never drawn as 0. The middle grid
+  line has its value, and each line has its own dash pattern, so lines don't rely on color alone.
+- The sticky page head is solid: text scrolled under it no longer shows through.
+- Organize: the row you drag is lifted, not dimmed.
+- Space hogs' table fits its card when its rows have Stage: Efficient buttons.
+- README screenshots are taken with the page script started, without the empty strip on the right, with the
+  sidebar's names on one line. The Organize drag and Trends chart shots show the drag and the pointer's values.
+- Status' Tasks tile names whole jobs and counts the rest ("+6 more"), never a name cut short. "N with findings" is
+  amber, like Apps' "to look at".
+- The header's theme switch says what it is: "Theme: Dark", or "Theme: Dark (Settings)" while it follows Settings.
+- Phone: the running dot is green and round while the upgrade search runs, blue and a triangle while a job runs, and
+  a screen reader hears its name. The About this page "i" has no ring until it has focus.
+- To fix: every section says "checked … Check again" at the right of its heading. "What to do" has one look, and
+  Select all in this section is a line of its own.
+- The formats-and-ladder map lists the formats the plan changes first and folds the ones it leaves alone under a
+  count. A score that is the same in every profile is said once. The browser tab has the page's heading.
+- Profiles: one fold for the room for your own formats, and how staging works is inside Stage a profile setting.
+- Tasks: a job is three lines: its name, one line of what it does, then More, its log and Schedule.
+- Settings → Rules → Torrent jobs reads in short lines, with the mover script case under More about this.
+- What if says "Read only: nothing is changed." on the What if tab and in Ranks' card alike.
+- Media servers: the Plex (and Jellyfin / Emby) date fix card is an ordinary left-aligned card, without the empty
+  circle that looked like a stuck spinner. Its off button is solid, not dashed.
+- To fix: a "What to do" box folded by Read more shows whole lines only.
+- Title pages: the title keeps its space when the head buttons wrap. Interactive Search looks like its neighbors.
+- Organize: the rows you can move are as tall as the others, with their buttons on the name's line. A long name wraps
+  beside the drag grip.
+- Small alignment fixes: Schedule's "recommended" pill, a Suggestions row with a rank list, the score range on
+  Templates, the Queue's head row at middle widths, a phone's Setup next step and the "i" beside a phone page title.
+- To fix: a group's What to do in the middle of a list is a sub-heading row, with Select all for that group at its
+  right. A row's own What to do is as wide as the row, and row buttons sit on the title's line.
+- Narrow columns: Queue's Why column is wider (a Fake row's Remove and blocklist… is under More). Upgrade search's
+  kinds and daily limits, Profiles' "on Apply" and the title page's Files table no longer wrap a word a line.
+- The formats map marks the Steps tab, says "Choose on Changes →" in each row, and lines up every library's table.
+  A ladder format whose score changes no longer says "No change".
+- Storage: the headline says one fact a line, the row button is "Stage: Efficient" (what it does is said once above
+  the table), and its tabs look like every other page's. On a phone the Quality value lines up, and a library's name
+  never breaks at its hyphen.
+- Wanted: the headline comes first, the list switch and Sort share one row, and "No missing titles in …" is under
+  the list.
+- Phone: Sort rows scroll on one row with "Default" in the keys' size. Short head rows and Trends' toggles wrap
+  instead of cutting a word. Queue's Needs you folds why a Usenet download has no Import….
+- Profiles' top block is two plain sentences. Setup's summary is three lines with no step number
+  ("9 of 10 steps done", "Next: Private trackers?", "1 step isn't needed on this server"), and the alerts step says
+  optional once.
+- One name each: **Keep it fixed** (the link on To fix and Apps matches the Settings switch), "Checked 3 min ago" on
+  Wanted, "x265 rank" and "x264 rank" in Organize's Kind column.
+- Units and plain words: Score columns on Storage, Upgrades and Organize say points, Ranks says "Scores are points" and
+  what its bold scores mean, and Trends' chart axis says files. Trends says "Below your quality" (Radarr and Sonarr
+  call it Cutoff unmet), the Status button and Activity tab say "Last night", the settings snapshot job and About's
+  database line say what they are, and Queue explains a strike.
+- Shorter text: the Schedule intro and the Folders card are short lines, the upgrade search says "off until you set a
+  daily limit", the note under its table says why Status counts differently, and Changes' formats-of-yours sentence
+  reads plainly.
+- Activity's tab counts are the lines in the table under them (a run's writes count once), not the raw entries.
+- Status' Apps tile says whole phrases and counts the rest ("+1 more"), never two cut phrases. A short name such as
+  "Apps check" never breaks across a line.
+- Tasks: "Findings" is amber, as Status says it, and the writers filter says "Writers: they change things".
+- Changes: the recommended choice looks like the other button and sits beside it; "(recommended)" says which.
+- Apps' summary card puts what to look at first and the Read only note after it.
+- Templates: Stage is an outlined button, as on every other page. Staged pills have one look: "Staged:" in green.
+- Settings → General: Report only has no "?" beside its own "What report only means" link.
+- Trends' chart: sonarr-anime's line is slate, not a second blue. The libraries under the picker are a key, struck
+  through when hidden. A line at 0 no longer sits on a grid line that reads as the axis. The free space sparkline
+  above the chart is left out while the chart shows free space.
+- Light theme: an amber pill's words ("after Apply", "needs setup") are darker, for contrast on their tint.
+- Screenshots: a light shot's Settings shows the theme its header says. fix.png, organize-drag.png and
+  trends-chart.png are framed to show whole rows and card edges.
+- The "; " joins on Queue's Needs you, To fix's What to do,
+  Organize's cutoff row, Storage's count line, the Plex/Jellyfin date fix notes and Settings' intros are lines or
+  sentences. One name each: "Downloads that need you", "Edits in Radarr/Sonarr", "1 year" in Leaving Soon's rules,
+  "Your formats and the ladder" on the wizard map. "the arr" says Radarr/Sonarr on Status, Queue, Wanted and
+  Profiles. Profiles' own-formats block opens with its verdict and folds the long resolution advice. Changes says
+  "a check of what was written" and "3 renamed". Indexers: one name for the priority button on Apps and Indexers, "Set priority to 50 (lowest)…", "queries (including RSS)", and the
+  opening line leaves the numbers to the table. Activity's Type column says change and button, not write and command.
+- Phone: a short tab row never breaks a word ("Step / s" on Setup). A fold title that wraps lines up under its first
+  word. Tasks' filter is one row that scrolls. Organize's legacy rows keep Down and Place on their files line.
+  Trends' metric buttons share one row and the library key sits closer.
+- Phone: tick boxes are 24 px, and close link pairs ("log · schedule", "CSV · JSON") are taller to press.
+- Light theme: an off switch has a darker outline, so its edge shows on white.
+- The running dot on a phone is named with the same words as the header's pill.
+- Small fixes: room around "season" and "to" between fields, the private-trackers button and link one size, About's
+  tick label on one line, To fix's section pills one row while they stick, Apps' "1 note" a plain link, Copies side
+  by side in a card without a column that said the same on every row, "Stage: x264 Tier 3" on Suggested ranks, no
+  second "Staging changes nothing" line on Suggestions, and a gray "today" pill on Organize's cutoff that Apply moves.
+- Screenshots: the phone shot is the page at 390 px, without a scroll bar strip on the right.
+- Each count names what it counts. Changes' table says "2 profiles" and "1 delay profile". Profiles counts settings
+  ("3 settings"), without the old rule about how Changes counts. Organize says how many staged changes are for its
+  ladder.
+- Activity's tabs are "All entries" and "Done by jobs": each number counts lines, and a line notes when Last night
+  holds more kinds of line than All entries.
+- Setup: the next step wears a dot, not its number. The steps not needed here are said to be outside the count, and
+  the Done fold has no ✓ while a step is open. On Steps the wizard's staged-changes note is one quiet line.
+- Trends' and Status' audit card says the library total once ("3 more libraries: …"). The Below your quality column
+  says "nothing below your quality ✓".
+- Mis-scored files' last card is "Also on To fix", and says each number once.
+- Demo: the staged plan holds the profile settings Profiles lists, so the two pages agree.
+- To fix: the What to do at a section's top is one tinted box everywhere, with no extra line over it. A group's
+  link says "Select these 3", and the section's own link counts what it ticks ("Select all 4 in this section").
+  4K HDR says "The arr counts this smaller video as 4K" once. Each row's own box has one right edge on every tab.
+- One look for a button that is off: the Plex date fix card's is dashed like every other.
+- Trends' metric picker is the segmented control other pick-one rows use, so its choices no longer look off.
+- Page head buttons hold their icon and label in the middle of the box.
+- Row buttons sit on the row's first line on Wanted, a series' episodes and Queue's other tables. Leaving Soon's tick
+  boxes sit on the title's line.
+- A series' episode rows are one line: quality, codec, size and score stay together, and Search is at the right.
+- More room where columns were narrow: Profiles' headers and "on Apply · your settings ↓", a title's audio and its
+  language on one line, Queue's Why (about 330 px at 1100 px wide, 290 at 1280).
+- The Upgrades back-and-forth timeline lines up. Leaving Soon's "taken out of the collection" table is full width.
+  Tasks' gray pill is the short "Only reads", on the job's name line. Why it only reads is the first line of More.
+- Templates: Stage in a row is the size of Stage the group, and the TRaSH score keeps clear of the next column.
+- Indexers: one recommended priority per indexer. A flagged health row whose indexer Set the suggested priorities…
+  also sets names that number and links to it, instead of offering Set priority to 50 (lowest)…. Apps keeps its
+  button.
+- Tasks: a writer whose writing is off wears an outlined "Reports only for now", never "Only reads".
+- To fix: Downloads that need you says how its count splits into Queue's groups ("3 under Needs you, 1 under Fake").
+  A download that needs you leads with Open in Radarr ↗ as on Queue, with Remove… under More.
+- The formats map says "Updated" for a format the plan changes, as Changes does (it said "Replaced").
+- Profiles says why Changes can count more profiles than it lists settings: Changes also counts format score changes.
+- Trends: the audit card's fold names its libraries, the table's note says "Not in the table" for Read only ones, and
+  the forecast note names the Below your quality column.
+- Queue: on a wide screen the Download column is about 225 px again. A release name breaks only between its parts,
+  never inside "H.264" or "DDP5.1".
+- To fix: every What to do in a section is the same tinted box. 4K HDR's "Set all 2 to 1080p…" and Keep it fixed
+  sit in the box of the rows they set.
+- To fix: on a wide screen the section pills fade at the right while more are off to the side. A section whose
+  rows start under its heading has one line there, not two.
+- Phone: a link inside a sentence has no gaps around it. Organize's legacy rows give the name the row's width. The
+  Menu word sits in the middle of its box.
+- Organize: the "today" pill sits right after the score, as "after Apply" does.
+- Changes' short counts stay on one line. Storage keeps a 4K file's video and audio on one line. Help's page names
+  keep clear of their descriptions. A Templates group of one format has one Stage button.
+- File and release names, paths, config keys and exact errors break only between their parts on every page (never
+  "x26" on one line and "4" on the next). Tasks' "waiting for its app" pill stays on one line (the app is named in
+  the row and on hover).
+- Tasks, Queue and Apps give their text columns more room at 1280 px, so a result or reason runs to three lines at
+  most. Queue's widest button row puts Explain on a second line there. Storage no longer scrolls sideways at 1400 px.
+- Indexers names each indexer Set the suggested priorities… leaves out (off in Prowlarr, or its definition gone),
+  beside the button. Its help no longer says it sets every number.
+- Search's "a search can't fix these" shows language names, not codes ("audio is French: no Japanese or English
+  track").
+- Changes: what Apply does, as numbered steps, sits right under Apply…, not after the formats Apply takes over. Those
+  formats show open, since Apply replaces them unless you keep yours.
+- Status on a phone puts the gray sentence after the headline on its own line. Each Problems tile is one cell wide.
+- To fix: a Broken now row whose detail is only the exact error shows it on its own line, as the other rows do. 4K
+  HDR's Set all… sits under its steps, apart from Select these N. A phone shows no double line above a group's box.
+  An empty list shows no row help and no download links.
+- Setup lists optional steps before not-needed ones, the order of the folds. The Your formats and the ladder link
+  says what it is. Profiles keeps "3 settings" on one line. With script off, the search box says "Find a title",
+  short enough for a phone.
+- Your own formats that take points away no longer "still add points": they "still score releases", and the formats
+  map says their points add to or take away from the ladder's.
+- Status' notice after an Apply or a settings change is titled "Checks to run again" ("Updated to …" only after an
+  update). Its first line is split in two, and its writers line no longer reads as a to-do: "Not run by this button,
+  because they change things … Nothing here needs you to run them."
+- Mis-scored files and To fix say "No stored release name" once, not twice. Every group's "what to do" text has one
+  look. Seasons are written S02 there, as on every other page. The command line's lead is three short lines.
+- One name for each button: "Open the title →" everywhere, "Check apps again" on Status as on To fix. Broken now
+  shows the button that acts first, then the link that goes, on both pages and every row. Status' Apply failed row
+  has the Run plan again button and Changes → link, as To fix does.
+- "Optimizearr can't save its own state" (was "Its own state can't be saved"). "Plex, Radarr and Sonarr agree".
+  "Radarr/Sonarr health" and "Edits in Radarr or Sonarr" replace the last "arr" words on Settings and About.
+- The formats map: "Already the ladder's format. The plan changes it: …".
+- Upgrades says "it" for one title and sizes with one decimal (−6.4 GB, as Status). Keep it fixed on Rules says
+  "Reports only for now" with its switches off, as Tasks does. Help names Radarr and Sonarr one way in a line.
+- Queue's fake and stalled groups say first that queue cleaning removes nothing now, then what happens once removals
+  are on.
+- A failed config check reads "(1 change not applied, and more)", one bracket. "Or a proxy in front of it wants its
+  own login." is its own sentence on every row. The title lookup's help is one fact a line.
+- Wanted says it shows "up to" the first 50 of each library.
+- Profiles lists the score thresholds the next Apply sets (an Efficient copy's Upgrade until score 4,800 → 2,200,
+  as Organize's "after Apply" line says), each with "→ N on Apply" under it, and counts them in its settings.
+- The sidebar says the upgrade search is held, in amber, when a failed config check holds it (was "error").
+- The phone's To fix count is the red broken-now number alone when something is broken.
+- To fix lists every Broken now row, as Status does (it cut at 10).
+- Tasks' Writers count matches the writers it lists and says the upgrade search has its own card. Status, Tasks and
+  Settings → Schedule say one number of jobs on.
+- Queue's grab loops chip says "titles", and its lead says these aren't downloads in the queue now.
+- Status' Apps tile counts the flagged indexer it names, as the sidebar and Apps do.
+- A new release group an Apply placed after the check ran is filed as placed, not "to do".
+- The demo's libraries have the per-title copies their config lists, so Ranks' columns, Profiles and the plan agree.
+  Two profiles are "both profiles", never "all 2".
+- Status lists its problems in To fix's order. Suggestions' headline names the lists that wait on a decision first,
+  as its chips and sections do.
+- Organize says when a staged change moves no score, instead of promising arrows.
+- An empty To fix says when it last checked, and names the checks that are out of date or haven't run (no green tick
+  then).
+- One Plex key failure is one row on Status and To fix: Plex check leads, with its Check Plex again; Leaving Soon sync
+  is listed under it as "failed because of it too".
+- The upgrade counts are named by what they count: Organize "below this score cutoff", Trends and Help "below the
+  quality cutoff (Cutoff unmet)".
+- The upgrade search's safety line says "3 not running (cache, mover, parity): a static connection can't run them"
+  (was "3 need Unraid").
+- Upgrades' per-library column is "scored lower" (imports that scored lower), not "replaced with worse".
+- To fix area names hold no brackets ("Files that look broken · import check (2)"), so a heading has one.
+- Activity and Undo no longer read a journal as empty when a line was added while the database caught up with it (the
+  file looked shorter than it was, and its copy was dropped).
+- Queue counts only the downloads Remove the N flagged downloads… would take: a "not an upgrade" download held while
+  the last Edits in Radarr or Sonarr check didn't check its library clean is held in report mode too. When the confirm
+  finds nothing to remove, it says that hold.
+- A long Edits in Radarr or Sonarr result (400 lines or more) is still a finding, not a failed job: the run keeps its
+  "DRIFT:" heading and its per-library line. To fix says "changed by hand" only for a result with that heading.
+- To fix's Problems headline names "replaced with worse or back and forth" without its inner comma (the broken-now
+  split too). The empty To fix's "Run new and out of date checks" counts what the button runs, the same number as
+  Status.
+- Tasks names the job that is on and only reads but isn't in Run all checks (Poster cache), so the counts add up.
+- Scores in a pill have no plus sign (a plus means a change). A quoted profile name, a library heading on Profiles,
+  the Apps tile and Ranks' copy headings no longer leave a lone "·" at a line's end.
+- Smaller words: one profile's format score reads "2,150 in 1 of 4 profiles (1080p)", a one-file Mis-scored group
+  is singular, the Trends tile says "below the quality cutoff", Radarr's release-profile note and the size
+  suggestion have headings, and To fix's About box is one fact a line.
+- Setup's staged-changes line leads with an **Apply on Changes** button. Changes' own Apply… and its confirm page do
+  the rest. Discard staged changes… sits smaller beside it.
+- While the upgrade search is held, the header says so: an amber dot and "held" on a phone, "Upgrade search: held"
+  where the sidebar foot isn't shown.
+- To fix's sidebar badge reads "11 +4 more": the red count, then the amber count with "more".
+- "Queue cleaning stopped itself" (its safety stop worked and nothing was removed) is amber, not red. It leads
+  Status' Problems section instead of Broken now. A lone safety stop makes Status' verdict, To fix's pill and the
+  phone's dot amber.
+- About shows the State folder's free space and whether it can be saved to (or why the last save failed), beside its path.
+- A sidebar section's number counts its worst color only. Red counts red items only (System's red 11), and the
+  amber ones, such as Indexers 1, are named in the hover text after "Also:". Amber alone shows an amber number.
+
+</details>
+
+**Scoring (data version 2026.12.18)**
+- **A big x264 WEB-DL from an unknown group** gets a lift of 1000, like the Bluray lift (movies over 7 GiB, episodes
+  3-12 GiB, WEB-DL only, never Hulu, never a file you own). An 8 GiB unknown-group AMZN WEB-DL goes from 70 to 1070:
+  over Tier 8 compact x265 (760), still under every listed x264 group. Under 7 GiB it stays 70. Its file still scores
+  Large x264, so the release never scores over its own file.
+- **x264 Bluray season packs** get one size band, +90, when the whole pack is 15 GiB or more (any named group, not a
+  repack). A Tier 2 KNiVES pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under
+  15 GiB it stays 1885. On purpose, a pack one tier higher now replaces a listed x264 Bluray episode file by tier
+  alone: the one stated exception to "a tier alone never swaps one listed x264 file for another", for packs only.
+- **Too big**: an x264 Bluray release over 20 GiB (an episode over 9 GiB, not a multi-episode release) scores 30 less.
+  A 30 GiB Tier 2 Bluray goes from 1835 to 1805, so it no longer ties a 3 GiB one. It is the first negative size
+  band. It is for releases only: no file you own scores lower and it starts no upgrade.
+- A Tier 7 x265 release replaces a listed x264 repack file that names an edition (a Director's Cut REPACK) only when
+  it names the same edition. No change: docs/tiers.md now says so.
+- In the simulator (294 releases against 994 files) these changes let 651 release/file pairs upgrade that didn't
+  before (119 packs, 532 WEB-DL), and none that did stop. No file scores lower, and nothing re-grabs itself.
+- **Suggested size for Bluray-1080p**: Profiles shows a suggested preferred size of 95 MB per minute (about 11 GiB
+  for 2 hours) beside the quality sizes, with a link that fills in the quality size form. The setup wizard proposes
+  it too. You press Stage; it is never set for you, and never offered where your config sets one. It only breaks
+  ties between releases that score the same.
+- **relabel-hq and relabel-lo reach further**: `relabel-hq` labels x264 files at or above
+  3.5 GB/h at any size, not only under the Large x264 size, so plain Tier 7 no longer replaces a big high-bitrate
+  listed file (a 15.8 GiB CtrlHD goes from about 1965 to 2450; Tier 6 still does). `relabel-lo` also labels an x264
+  file that scores Large x264 by size but is under 2 GB/h for its runtime (LEGACY264LO, 1050), so it can be replaced:
+  at most 50 such files a run in a library (`lo_label_cap` in the library's config, 1 to 500), and the dry run and
+  the run say how many more wait. Both still need their feature switch, show a dry run, journal every write and undo with `undo-labels`. `audit`
+  counts both first, with the commands' own filters (Standard titles, the switch on), as "up to N": the dry run then
+  asks the arr how each file scores.
+- `relabel-lo` leaves an unknown-group Bluray file inside the Bluray lift (movies over 7 GiB, episodes 3-12 GiB)
+  alone. Labeled, it would score 1125 under its own release's 1305, and the arr would grab that release again.
+- `relabel-lo` past its cap counts the files that wait without reading each one from the arr ("up to N more wait").
+- **Keep, Efficient and Lossless copies are scored with their profile**: the plan now scores a copy of a profile
+  named in `score_profiles` even before the copy carries a score of its own, as Profiles' Set by Optimizearr column
+  already said. An Efficient or Lossless copy also gets Upgrades Allowed on. A Keep copy keeps it off. A copy of a profile that isn't named (scored only because it already carries scores) is left as it
+  is, as are Read only libraries and profiles in `delete_profiles`. Settings → Libraries no longer asks you to tick
+  such a copy. Your next plan may list these copies' scores: read them, then Apply.
+- **After updating, plan and Apply once.** The new formats rely on the file marker, so the first plan holds them like
+  round 2 of the 1.0.9 rollout, and verify fails until you Apply. verify, doctor and audit now say "new formats in
+  this update rely on the file marker", not that round 1's Apply is missing.
+
+**Under the hood**
+- service.py and arrtool.py are split into parts (`service_parts/`, `arrtool_parts/`), loaded into the same module,
+  so `python3 arrtool.py …` and every command work as before. The write gates live in `arrtool_parts/gates.py`.
+- arrtool refuses to start when a file in `arrtool_parts/` isn't the one its release shipped (a part edited or copied
+  without the rest), so the tool's sha, which a plan and the verify stamp record, always covers every part.
+- A tool that can't start (a part that doesn't match, a missing file) exits 3 from both `arrtool.py` and the
+  service's launcher. Its last line is "STOP: Optimizearr can't start: …", so Tasks shows a failed job with the
+  owner's sentence. Before, the launcher exited 1, which drift and the new-groups report count as "found something".
+- drift and the new-groups report count exit 1 as findings only with their own headline. Anything else is a failed job.
+- The x264 checks cover the new formats: no WEB-DL lift may match an x265 title, and the WEB-DL lift and season-pack
+  ranges must end above where they start. New fixtures sit at each range's exact edges.
+- The page's CSS moved out of Python into `ui/css/`; the served stylesheet was checked byte for byte at the move.
+- The layout check has a `scroll` rule: at desktop widths, a table wider than the card that scrolls it sideways.
+- CI checks Python with ruff (syntax and pyflakes rules) and the script with Node (syntax, types, lint and unit
+  tests); Node is used only in CI and development.
+- The release layout check loads every page with script on and with script off, and fails on console errors, CSP
+  errors or a script that doesn't load.
+- The CI test job may run 45 minutes (from 1.0.10's last fix).
+- README: three new screenshots of what the page script adds (Jump to, an Organize row mid-drag, the Trends
+  chart under the pointer). They are taken with script on over the layout check's Chrome driver.
+- Three README shots no longer have a white strip on the right, and Suggested ranks shows the whole logo.
+- The demo's plan carries the formats-and-ladder map, so the map page shows each library's formats.
+- CI runs the tests a third time with the state database on, as an owner's container has it.
+- The pull request check starts the built image with no network or keys: every module imports and a page renders.
+- The image no longer carries `tools/` (contributor scripts nothing reads at run time).
+- Tests: `test_no_semicolon_walls.py` also reads every main page of both demos and fails on a new "; ".
+- Tests: every real confirm, login, password, setup code and secret page is checked to load no script at all.
+- Tests: the private-words scan reads the page script, the stylesheet, `ruff.toml`, icons and HTML too.
+- Tests: `ruff.toml` is pinned key by key, and the JS tests may not skip.
+- The layout check's help-prose exceptions end at the paragraph they name.
+- The Unraid template says "only reads" where it isn't naming a library's Read only mode.
+- Review tools for contributors (`tools/`, not in the image): `shot_diff.py` compares two folders of screenshots,
+  `numbers_table.py` puts each count the pages show side by side and flags any two that disagree, and
+  `review_shots.py` shoots the review pages in named states (folds open, script off, empty, broken, applied). The
+  layout check has three more rules: `midword` (a release name broken mid-word), `pill` (a pill on two lines) and
+  `tall` (a table cell's text past three lines at desktop widths). Pages mark the counts their sentences say with
+  `data-count-*` attributes, which nothing reads at run time.
+- A job's result, a reason and a plan change split their facts the same way everywhere: a "; " inside brackets stays
+  with its fact, so a long result no longer cuts "(audio is fre; wanted English)" in two or counts one result too
+  many. A note on Why not? now shows one fact a line.
+- Test fixes: a reader in `numbers_table.py` that fails is reported instead of shown as "not shown", and the word
+  checks list each exception with its reason. The rendered-page checks run on live pages only, and the layout
+  check's browser tests run in CI (a new `layout` workflow).
+- The `layout` workflow starts Chrome without its sandbox, which GitHub's runner may refuse. That happens only there:
+  the layout check keeps the sandbox on everywhere else.
+- Tasks' group headings say the jobs on and how many of the group are off below ("3 jobs on · 5 more off below").
+  Status, Tasks and To fix name their lists in one order, and To fix's headline names each list without a comma of
+  its own ("replaced with worse or back and forth").
+- "Optimizearr can't save its own state" points to About and says it is the disk your /config folder is on, not
+  your media disk.
+- Organize names a cutoff line's profiles in quotes ("profiles “1080p” and “1080p · Lossless”") and says "Radarr
+  has" or "Sonarr has", not "Radarr/Sonarr has".
+- Changes and the formats map say a format's scores the same way ("2,800 in all 3 profiles", "800 in 2 of 3
+  profiles"), without plus signs. Changes' saved-space total adds up the sizes its rows show.
+- A down library's row no longer says its name twice. A job stopped at its time limit says to raise the limit in
+  its Change fold on Settings → Schedule.
+- Smaller wording: Help says "Radarr and Sonarr" throughout, Status' imports list is "Latest imports" as on
+  Upgrades, the Tasks tile says "jobs on", the Queue chip is "Titles in a grab loop", the Profiles delay table shows
+  "→ 120 min on Apply", and Settings' staged note says what saving does to staged changes. An empty To fix with
+  checks out of date offers Status' "Run new and out of date checks" button.
+- The demo tells one story: each title is the same file on every page, Wanted lists every missing title it counts,
+  the quality repair run changes 12 files of the 30, and the demo with nothing to fix shows Apps and Tasks clear.
+
 ## Version 1.0.10 (2026-12-17)
 
 Easier-to-read pages on servers with many libraries, two fixes for names the page had defined twice, and one new

@@ -111,9 +111,9 @@ class UpgradeTitles(unittest.TestCase):
 
     def test_render_has_links_pills_and_download(self):
         h = S.render_upgrade_titles(upgrades_report(), {"show": "down"}, LIBS, self.NOW)
-        self.assertIn("<h2>Downgrades <span class=mut>(1)</span></h2>", h)                       # the heading follows the filter
+        self.assertIn("<h2>Replaced with worse <span class=mut>(1)</span></h2>", h)                       # the heading follows the filter
         self.assertIn("href='/title?lib=radarr&amp;id=25'", h)
-        self.assertIn("aria-current=page href='/upgrades?show=down#titles'>Downgrades", h)
+        self.assertIn("aria-current=page href='/upgrades?show=down#titles'>Replaced with worse", h)
         self.assertIn("/upgrades/export?show=down&amp;sort=date&amp;dir=desc&amp;fmt=csv", h)
         self.assertIn("No import matches", S.render_upgrade_titles(upgrades_report(rows=[]), {}, LIBS, self.NOW))
         page = S.render_upgrades(upgrades_report(), "", None, LIBS, "", "", {}, self.NOW)
@@ -221,12 +221,12 @@ class Storage(unittest.TestCase):
         h = S._storage_hogs(d, {"per": "all"})
         self.assertIn("replaced since the audit", h)
         self.assertIn("had its files replaced since the storage report", h)          # a full sentence
-        self.assertIn("Stage: Efficient (prefer smaller)", h)                               # sonarr takes the list
-        self.assertIn("1 file in read-only libraries hidden", h)
+        self.assertIn(">Stage: Efficient</button>", h)                                     # sonarr takes the list
+        self.assertIn("1 file in Read only libraries hidden", h)
         self.assertIn("ro=1", h)
-        self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "read-only library")
+        self.assertEqual(S.hog_no_action(FILES[1], LIBS, {}), "Read only library")
         self.assertEqual(S.hog_no_action(dict(FILES[0], lib="x"), LIBS, {}), "not in this tool's config")
-        self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no arr id for it")
+        self.assertEqual(S.hog_no_action(dict(FILES[0], item=None), LIBS, {}), "the audit has no app id for it")
         self.assertEqual(S.hog_no_action(FILES[0], LIBS, {}), "Efficient isn't turned on")
         many = [dict(FILES[0], item=i) for i in range(1, 121)]
         d2 = dict(d, files={"at": "x", "files": many}, replaced={})
@@ -301,7 +301,7 @@ class TasksAndLogs(unittest.TestCase):
         jobs = {"a": {"enabled": True, "rc": 0}, "b": {"enabled": True}, "c": {"enabled": True, "rc": 0,
                                                                               "summary": "HELD: x"}}
         h = S.render_jobs(jobs, None)
-        self.assertIn("<p class=mut>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
+        self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
                       "<li>1 not run yet</li></ul>", h)
 
     def test_sweep_top_row(self):

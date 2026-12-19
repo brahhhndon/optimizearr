@@ -262,8 +262,9 @@ class Staged(unittest.TestCase):
         st = {"checklist": [["page password", True, ""], ["config edited", False, ""]], "pending_changes": 2}
         h = S.render_setup(st)
         self.assertIn("Run the setup wizard", h)
-        self.assertLess(h.index("Run the setup wizard"), h.index("You have 2 changes waiting on Changes"))
-        self.assertNotIn("waiting on Changes", S.render_setup(dict(st, pending_changes=0)))
+        # review 4 (A4): on Steps one quiet line; the amber note stays on the wizard
+        self.assertLess(h.index("Run the setup wizard"), h.index("until your 2 staged changes are applied"))
+        self.assertNotIn("staged changes are applied", S.render_setup(dict(st, pending_changes=0)))
 
 
 class Step3(unittest.TestCase):
@@ -273,7 +274,7 @@ class Step3(unittest.TestCase):
         for n_sg, any_sg in ((2, True), (0, False)):
             lead = S.wiz_taste_lead(n_sg, any_sg)
             self.assertEqual(lead.count("Not sure"), 1, lead)
-            self.assertIn("Not sure about a library? Keep the type it has; for a new one pick Read only" if any_sg
+            self.assertIn("Not sure about a library? Keep the type it has. For a new one pick Read only" if any_sg
                           else "Not sure? Read only changes nothing.", lead)  # Round 26 J9: the plain lead
             self.assertNotIn("Leave it Read only", lead)        # wrong for a library already Managed (a re-run)
             self.assertNotIn("Take the Suggested picks", lead)
@@ -418,8 +419,7 @@ class BigDemo(unittest.TestCase):
     def test_setup_and_schedule_say_the_same_gate(self):
         st, page = get(self.demo.port, "/setup")
         self.assertNotIn("once Check config passes", text(page))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("Turns on after Check config passes", src)
         self.assertNotIn("Check config passes", src)              # the config save's refusal too (5.8)
         self.assertIn('f"the upgrade search waits: {SWEEP_GATE_WORDS}; nothing was changed"', src)

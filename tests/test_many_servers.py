@@ -10,6 +10,7 @@ ROOT = os.environ.get("OPTIMIZEARR_ROOT") or os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 
@@ -58,8 +59,7 @@ class ListBlocks(unittest.TestCase):
         qb_rx = re.compile(r"""\b(c|cfg|self\.cfg|model\.c|self\.model\.c|m\.c|\(self\.cfg or \{\}\)|\(cfg or \{\}\))"""
                            r"""\s*(\.get\(|\[)\s*["']qbit["']""")
         for path in (T.__file__, S.__file__):
-            with open(path, encoding="utf-8") as fh:
-                src = fh.read()
+            src = _testenv.source_text(path)
             for fn in ("block_confs", "block_raw"):
                 m = re.search(rf"\ndef {fn}\(.*?\n(?=\S)", src, re.S)
                 if m:
@@ -455,7 +455,7 @@ class Cards(unittest.TestCase):
         self.assertIn("Add another Bazarr", html)
         self.assertIn("Blank: BAZARR3_API_KEY", html)
         self.assertIn("integration_remove", html)
-        self.assertNotIn("<script", html.lower())
+        assert_scripts_ok(self, html)
         html = S._integration_card("nzbget", [{"name": "nzbget", "url": "http://a:6789"},
                                               {"name": "nzbget2", "url": "http://b:6789"}], None, None)
         self.assertIn("name='server' value='nzbget2'", html)       # Test the connection names the server

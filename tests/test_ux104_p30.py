@@ -27,7 +27,7 @@ from _csscheck import css_has_rule  # noqa: E402
 
 # a placeholder may only be a format hint or an instruction: nothing a first-time owner could read as filled in
 PLACEHOLDER_OK = (re.compile(r"^(paste|type|find|filter) ", re.I),   # an instruction: "paste the key", "type it to save"
-                  re.compile(r"^Find a title or release name\Z"),
+                  re.compile(r"^Find a title\Z"),
                   re.compile(r"^HH:MM\Z"),                            # a time field's format
                   re.compile(r"^comma separated\Z"),                  # a list field's format
                   re.compile(r"^blank: ", re.I),                      # what a blank does, said as such
@@ -99,10 +99,10 @@ class PlaceholderWalk(unittest.TestCase):
 
     def test_general_host_names_are_folded(self):
         h = S.render_config_tab("general", {"allowed_hosts": []}, True)
-        self.assertIn("<details class='hmore flat hosts'><summary>Advanced: other host names</summary>", h)
+        self.assertIn("<details class='hmore flat hosts'><summary>Advanced: other web addresses for this page</summary>", h)
         self.assertNotIn("optimizearr.example.lan'", h)                    # not a gray value in the field
         h = S.render_config_tab("general", {"allowed_hosts": ["media.example.lan"]}, True)
-        self.assertIn("<details class='hmore flat hosts' open><summary>Advanced: other host names (1 set)", h)
+        self.assertIn("<details class='hmore flat hosts' open><summary>Advanced: other web addresses for this page (1 set)", h)
         self.assertIn(">media.example.lan</textarea>", h)
 
     def test_plex_libraries_and_leaving_soon_rows_say_blank_in_words(self):

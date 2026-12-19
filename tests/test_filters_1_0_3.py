@@ -110,7 +110,7 @@ class Fix(unittest.TestCase):
         self.assertIn("Quiet Orchard", S.render_fix(self.ITEMS, "group", libs=LIBS, q="a\r\nb"))   # refused: all rows
 
     def test_no_lib_rewrite_left(self):
-        src = _testenv.read(S.__file__, encoding="utf-8")
+        src = _testenv.service_source()
         self.assertNotIn('.replace("href=\'/fix?"', src)
 
 
@@ -132,6 +132,17 @@ class Activity(unittest.TestCase):
         self.assertNotIn("config saved", h)
         self.assertIn("<option value='sonarr' selected>sonarr</option>", h)
         self.assertIn("href='/activity?lib=sonarr&amp;sort=when&amp;dir=asc'", h)      # the sort heading keeps it
+
+    def test_empty_kinds_fold_into_one_line(self):
+        # E36: a kind at zero is a link in one quiet line, not a tab; All entries and the open tab always show
+        h = S.render_history(self.EV, libs=LIBS)
+        bar = h[h.index("<div class='qf kinds'"):h.index("</div>", h.index("<div class='qf kinds'"))]
+        self.assertIn(">All entries<", bar)
+        self.assertIn(">Done by jobs<", bar)
+        self.assertNotIn(">Webhooks<", bar)
+        self.assertIn("<p class='mut kzero'>Empty so far: ", h)
+        self.assertIn("href='/activity?kind=webhook'>Webhooks</a>", h)
+        self.assertIn(">Webhooks<", S.render_history(self.EV, "webhook", libs=LIBS).split("kzero")[0])
 
     def test_pager_keeps_the_filter(self):
         ev = [dict(self.EV[0], at=f"2026-12-12T10:{i % 60:02d}:00") for i in range(S.HISTORY_PAGE + 5)]
@@ -416,7 +427,7 @@ class UpgradesFiltered(unittest.TestCase):
 
     def test_a_library_filter_names_the_library(self):
         h = self.page({"lib": "sonarr"})
-        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b> Nothing for you to do.", h)
+        self.assertIn("<b>Last 30 days in sonarr: 0 upgrades.</b></span> <span class=ln>Nothing for you to do.", h)
         self.assertNotIn("Last 30 days in", self.page({}))
 
 

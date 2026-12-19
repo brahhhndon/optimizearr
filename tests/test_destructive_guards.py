@@ -91,7 +91,7 @@ class QbitLibrary(unittest.TestCase):
         self.arr.files = [{"movieId": 1, "path": "/dl/T aaaa"}]
         ok, why = self.check(QW.tor(H1, save_path="/data/torrents", content_path="/data/torrents/T aaaa"))
         self.assertFalse(ok)
-        self.assertIn("an arr lists", why)
+        self.assertIn("an app lists", why)
 
     def test_symlinks_keep_their_files(self):
         d = os.path.join(self.tdir, "T aaaa")
@@ -333,7 +333,7 @@ class LsDelete(F.LsBase):
         rc, msg, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", "radarr:tmdb:103", understood=True)
         self.assertEqual(rc, 2)
         self.assertIn("is (or holds) a root folder", msg)
-        self.assertIn("not inside one of the arr's root folders", msg)
+        self.assertIn("not inside one of Radarr/Sonarr's root folders", msg)
         self.assertIn("Usenet", msg)
         self.assertEqual(self.deletes(self.radarr), [])
 

@@ -174,7 +174,7 @@ class Page(D.HttpBase):
             _, _, h = self.post("/settings/key", {"env": "SEERR_API_KEY", "value": NEW})
         finally:
             self.svc.key_test_lock.release()
-        self.assertIn("a test is running; nothing was saved or tested", self.words(h))
+        self.assertIn("a test is running. Nothing was saved or tested", self.words(h))
         self.assertEqual(self.stored("SEERR_API_KEY"), before)
         # the lock taken between the check and the test (or the runner failing): the save is undone
         real = self.svc.test_key
@@ -183,7 +183,7 @@ class Page(D.HttpBase):
             raise ValueError(S.KEY_TEST_BUSY)
         self.svc.test_key = busy
         try:
-            with self.assertRaisesRegex(ValueError, "nothing was saved"):
+            with self.assertRaisesRegex(ValueError, "Nothing was saved"):
                 self.svc.save_and_test_key("SEERR_API_KEY", NEW)
             self.assertEqual(self.stored("SEERR_API_KEY"), before)
             # with no key before, the untested one isn't left behind either
@@ -300,7 +300,7 @@ class Page(D.HttpBase):
         self.assertIn("the Plex check job", b.replace("&#x27;", "'"))
         self.assertIn("Leaving Soon", b)
         self.assertNotIn("Jobs that need it fail", b)
-        _, _, h = self.post("/settings/remove", {"env": "PLEX_TOKEN", "confirmed": "1"})
+        _, _, h = self.post("/settings/remove", {"env": "PLEX_TOKEN", "confirmed": "1", "ctok": _testenv.ctok(body)})
         self.assertEqual(self.words(h), "Plex token removed from the saved keys.")
         # one reader: no "1 things", and the list is below the sentence
         self.svc.cfg["bazarr"] = {"url": "http://bz:6767", "api_key_env": "BAZARR_API_KEY"}
@@ -441,7 +441,7 @@ class Rows(unittest.TestCase):
                                 view={"static": True, "unused_keys": [{"env": "RADARR_4K_API_KEY"}]})
         self.assertNotIn("<th>Variable</th><th>Address", out)
         r = row_of(out, "SEERR_API_KEY")
-        self.assertIn("<details class=kmore><summary>More</summary><p>Variable: <code>SEERR_API_KEY</code>", r)
+        self.assertIn("<details class=kmore><summary>More</summary><p>Variable: <code>SEERR_<wbr>API_<wbr>KEY</code>", r)
         self.assertIn("Radarr <span class=mut>(going by its name)</span>", out)
         self.assertEqual(S.key_app_guess("QBIT_PASSWORD"), "qBittorrent")
         self.assertIsNone(S.key_app_guess("MY_THING"))

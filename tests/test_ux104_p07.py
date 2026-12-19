@@ -96,7 +96,7 @@ class Lead(unittest.TestCase):
         t = text(self.page())
         self.assertIn("11 files in 3 groups score wrong", t)
         # mismatches-head (round 26): one line, the audit's age first, each unchecked library with why
-        self.assertRegex(t, r"From the audit [^·]+ · not checked: radarr-uhd \(read only\), sonarr-new \(not in the "
+        self.assertRegex(t, r"From the audit [^·]+ · not checked: radarr-uhd \(Read only\), sonarr-new \(not in the "
                             r"last audit\)\.")
         self.assertNotIn("from the audit", t)
         for n in ("radarr", "sonarr"):
@@ -114,7 +114,7 @@ class Lead(unittest.TestCase):
     def test_a_read_only_library_is_not_checked_and_picked_in_the_menu(self):
         h = self.page({"lib": "radarr-uhd"})
         t = text(h)
-        self.assertIn("radarr-uhd is not checked (read only)", t)
+        self.assertIn("radarr-uhd is not checked (Read only)", t)
         self.assertNotIn("every file there scores", t)
         self.assertIn("<option value='radarr-uhd' selected>", h)
 
@@ -152,8 +152,8 @@ class Lead(unittest.TestCase):
         # G14: the banner says it once; the lead's bullet and the section's text don't repeat it
         self.assertNotIn("Check again first", text(h))
         # G1 (round 26): the no-rank section still names the next step and each row has Explain
-        self.assertIn("Press Check again above. Any row still here after that has a group that is ranked only for "
-                      "another source or resolution: Explain on the row shows which.", text(h))
+        self.assertIn("Press Check again above. A row still here after that has a group ranked only for another "
+                      "source or resolution: Explain on the row shows which.", text(h))
         self.assertEqual(text(h).count("before the last Apply"), 1)
 
     def test_rename_is_hidden_where_the_name_has_group_and_codec(self):
@@ -170,13 +170,16 @@ class Lead(unittest.TestCase):
         # command line folded; never "this page has no button for it"
         h = self.page({"lib": "sonarr"})
         t = text(h)
-        self.assertIn("Sonarr has no release name for these", t)
-        self.assertIn("open the title and use Replace file… in the season's files list (or Search season), or leave them: they still play fine", t)
+        # said once (review 6, F2 3): the heading names it, the gray line under it only the rest (review 7, 8)
+        self.assertIn("No stored release name Typical of season-pack imports: it scores from the file name only.", t)
+        self.assertNotIn("No stored release name (typical of season-pack imports)", t)
+        self.assertNotIn("Sonarr has no release name for these", t)
+        self.assertIn("open the title and use Replace file… in the season's files list (or Search season). Or leave them: they still play fine", t)
         self.assertIn("replace a file from its title page, or leave it (it still plays fine)", t)
         self.assertNotIn("this page has no button for it", t)
         self.assertNotIn("command line only", t)
-        self.assertIn(">Open title →</a>", h)
-        self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S1'", h)
+        self.assertIn(">Open the title →</a>", h)
+        self.assertIn("href='/title?lib=sonarr&amp;id=300' aria-label='Open Show A S01'", h)
         radarr = S.no_release_name_words("Radarr", [row("no_release_name", "Film", 1)])
         self.assertIn("open the title and use Replace file… on its file", text(radarr))
         # names that lack the codec or group: Rename… on the row, and no "leave them" for a rename can fix them
@@ -284,7 +287,7 @@ class RenameConfirm(unittest.TestCase):
         t = S.confirm_flat(S.act_confirm_text(f, {"files": self.files}, naming_todo=True))
         self.assertIn("naming format doesn't carry the codec and the release group yet", t)
         self.assertIn("href='/naming'", t)
-        self.assertIn("1 new name loses what the arr scores by", text(t))
+        self.assertIn("1 new name loses what Radarr/Sonarr scores by", text(t))
         self.assertLess(t.index("loses"), t.index("<table>"))
         t = S.confirm_flat(S.act_confirm_text(f, {"files": self.files[1:]}, naming_todo=False))
         self.assertNotIn("class=warn", t)
@@ -302,7 +305,7 @@ class NamingScope(unittest.TestCase):
         rp = {"libraries": ["radarr", "sonarr"], "skipped": {"radarr-uhd": "read_only", "sonarr-kids": "not_primary"}}
         t = text(S.naming_scope_html(rp))
         self.assertIn("Covers 2 libraries: radarr, sonarr.", t)
-        self.assertIn("read only (file names left as they are): radarr-uhd", t)
+        self.assertIn("Read only (file names left as they are): radarr-uhd", t)
         self.assertIn("not marked as your main Movies or TV library: sonarr-kids", t)
         self.assertEqual(S.naming_scope_html({}), "")
 
@@ -495,8 +498,8 @@ class BigDemoAgrees(unittest.TestCase):
         m = re.search(r"not checked: ([^.]*)\.", t)
         self.assertTrue(m)
         for n in m.group(1).split(", "):
-            self.assertTrue(n.endswith(" (read only)"), n)
-            self.assertEqual((self.demo.svc.libs()[n[:-len(" (read only)")]] or {}).get("mode"), "protect", n)
+            self.assertTrue(n.endswith(" (Read only)"), n)
+            self.assertEqual((self.demo.svc.libs()[n[:-len(" (Read only)")]] or {}).get("mode"), "protect", n)
         self.assertNotIn("not in the last audit", t)
         _, t = self.get("/mismatches?lib=sonarr")
         self.assertRegex(t, r"Showing [\d,]+ of the [\d,]+ mis-scored files \(sonarr only\) · show all")

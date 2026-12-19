@@ -1,7 +1,7 @@
 # Safety and undo
 
 A tool that writes to Radarr, Sonarr, your torrent client and your media server can do a lot of damage in one bad night. So
-Optimizearr starts read-only: nothing writes on a schedule until you turn that job on, and nothing else writes until
+Optimizearr starts Read only: nothing writes on a schedule until you turn that job on, and nothing else writes until
 you press a button. A button that changes something shows a confirm page first, saying what it will do and how to
 undo it (the one-click commands for one title, such as a search, are the exception). Every write is journaled before
 it is sent, and the **Activity log** lists them all in words. Most changes can be undone from the page; this page lists which can't, and why.
@@ -11,7 +11,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 
 **On this page:** [What is off until you turn it on](#what-is-off-until-you-turn-it-on) ·
 [How a write is gated](#how-a-write-is-gated) · [The Activity log and the journal](#the-activity-log-and-the-journal) ·
-[Every undo](#every-undo) · [Backups and restore](#backups-and-restore)
+[Every undo](#every-undo) · [Backups and restore](#backups-and-restore) ·
+[The state database](#the-state-database)
 
 ## What is off until you turn it on
 
@@ -50,9 +51,9 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin.
 - **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
   config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
-  every page, stage changes, run read-only jobs, hide rows and stop the upgrade search, so set a password first and
+  every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and
   keep the page on your LAN.
-- **The upgrade search waits for proof.** It starts only after **Check config** (`verify`) passes for the exact config
+- **The upgrade search waits for proof.** It starts only after the **Config check** (`verify`) passes for the exact config
   in use, and every apply locks it again until the next pass.
 
 ## How a write is gated
@@ -65,6 +66,19 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
   The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
   says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).
+- **The big confirms carry a single-use token.** Apply, a Settings save with a danger tick box, Remove a saved key,
+  the viewer token and password, and a webhook's Rotate and Remove go through only with the token their own confirm
+  page carries.
+  - The token is kept in memory only, and is good once, for 10 minutes.
+  - It is bound to that login and to exactly what the page shows.
+  - So `confirmed=1` alone, sent by a script, writes nothing.
+  - Pressing the buttons works as before.
+- **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that a person
+  didn't press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it instead.
+  `"report"` is the default. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
+- **Search now in place.** With the page script on, Search now, Search season and an episode's Search now run without
+  a page load. They send one title, one season or one episode in one library, with the same checks, limits and
+  journal as the page.
 - **Caps and re-checks.** Bulk buttons are capped per press (20 by default for quarantine and the torrent buttons), and each
   item is checked again right before it is sent. Queue cleaning removes nothing from a library where one run would
   remove more than `queue_clean.max_removals` (25).
@@ -87,7 +101,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   credential in another app.
 - **Newer arr versions:** writes to a Radarr or Sonarr major version newer than the one tested are refused until an
   update, or until you list it in `decisions.allow_untested_arr_versions` (your call;
-  [diagnostics.md](diagnostics.md)). HolyArrs, Readarr and Whisparr stay read-only whatever that list says, and so
+  [diagnostics.md](diagnostics.md)). HolyArrs, Readarr and Whisparr are only read, whatever that list says, and so
   does Lidarr, apart from the queue cleaning you allow in `queue_clean.protected_libraries`.
 
 ## The Activity log and the journal
@@ -98,7 +112,7 @@ key, a cookie or a password. Plan and apply journal to `journal.jsonl` beside th
 `journals/actions-*.jsonl`.
 
 **Activity log** (System, `/activity`) shows every write, webhook call, backup and config save as one list in words,
-with title links, a type filter and an **Overnight** filter (20:00–08:00, with job runs and imports) for "what did it
+with title links, a type filter and an **Last night** filter (20:00–08:00, with job runs and imports) for "what did it
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
@@ -147,6 +161,22 @@ again instead).
 - **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`, with a
   one-line note of what the save changed (area names and a count, never a value; an Apply that puts a staged config
   live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back.
+
+## The state database
+
+From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps the journals, the
+Trends history and Find's title index in a form that is quicker to read.
+
+- **The files stay the record.** Every journal and history line is still written to its own file first, so a downgrade
+  to 1.0.10 loses nothing. If the database is missing, damaged or made by a newer version, the page reads the files
+  as before.
+- **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept.
+  Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
+- **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
+  (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
+  "Local storage is recommended". Nothing is lost.
+- **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. The tool then reads only the
+  files, as 1.0.10 did.
 
 Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
 your server: [SECURITY.md](../SECURITY.md).

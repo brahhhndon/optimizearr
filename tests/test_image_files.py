@@ -21,7 +21,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
 RUNTIME = ("service.py", "arrtool.py", "cfcache.py")
@@ -86,8 +86,7 @@ def runtime_joins():
     the string parts in order (module-level string constants resolved), complete False when a part is computed"""
     out = []
     for f in RUNTIME:
-        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
-            tree = ast.parse(fh.read())
+        tree = ast.parse(_testenv.source_text(os.path.join(ROOT, f)))    # service.py: with its parts
         consts = {}
         for n in tree.body:
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) and \
@@ -159,7 +158,8 @@ class ImageFiles(unittest.TestCase):
         import collections
         got = collections.Counter((f, "/".join(lits)) for f, _line, lits, complete in runtime_joins() if not complete)
         self.assertEqual(got, collections.Counter({("service.py", "config"): 1,      # setup_snippet: SETUP_SNIPPETS
-                                                   ("service.py", "unraid"): 1}))    # _icon_bytes: the three icons
+                                                   ("service.py", "unraid"): 1,      # _icon_bytes: the three icons
+                                                   ("service.py", "service_parts"): 1}))   # _load_part: the parts
 
     def test_every_path_read_at_run_time_is_in_the_image(self):
         joins = runtime_joins()
@@ -179,6 +179,19 @@ class ImageFiles(unittest.TestCase):
                 missing.append(f"{f}:{line} {path}/…")
         self.assertEqual(missing, [], "read at run time but not copied into the image")
 
+    def test_the_image_ships_no_dev_tools(self):
+        # tools/ holds contributor scripts (generate.py, vendor_js.py fetches npm tarballs, layout_check.py drives
+        # Chrome): run from a clone, never read at run time, so the image leaves them out
+        self.assertFalse([s for s in copied() if s.split("/")[0] in ("tools", "dev", "tests", "docs")])
+        rules = ignore_rules()
+        for p in ("tools/generate.py", "tools/vendor_js.py", "tools/layout_check.py", "tools/import_corpus.py",
+                  "tools/make_demo_posters.py"):
+            self.assertTrue(ignored(p, rules), p)
+        self.assertEqual([f"{f}:{line}" for f, line, lits, _ in runtime_joins() if lits and lits[0] == "tools"], [])
+        for f in RUNTIME + ("arrtool_main.py", "statedb.py"):
+            src = _testenv.source_text(os.path.join(ROOT, f))
+            self.assertNotRegex(src, r"(?m)^\s*(?:import tools\b|from tools\b)", f)
+
     def test_nothing_reads_tests_or_docs_at_run_time(self):
         bad = [f"{f}:{line} {'/'.join(lits)}" for f, line, lits, _ in runtime_joins()
                if lits and lits[0] in ("tests", "docs", "private", "deploy")]
@@ -187,8 +200,12 @@ class ImageFiles(unittest.TestCase):
     def test_named_runtime_files_are_in_the_image(self):
         rel = lambda p: os.path.relpath(p, S.HERE).replace(os.sep, "/")  # noqa: E731
         want = [rel(S.SAMPLES_PATH), rel(S.IMAGE_TIERS), rel(S.FONT_FILE)]
+        # the stylesheet's parts (service.load_css)
+        want += [rel(os.path.join(S.CSS_DIR, n)) for n in S.css_files()]
+        want += [rel(os.path.join(S.CSS_DIR, "light", n)) for n in os.listdir(os.path.join(S.CSS_DIR, "light"))]
         want += ["config/" + v[0] for v in S.SETUP_SNIPPETS.values()]
         want += ["unraid/" + n for n in ("icon.svg", "icon.png", "logo.svg")]
+        want += [rel(p) for p in _testenv.service_files()]          # service.py and its parts (1.1.0 split)
         import arrtool as T
         want += ["data/" + n for n in (T.MALWARE_PATTERNS_FILE, T.TRASH_FORMATS_FILE, T.TRASH_IDS)]
         srcs = copied()

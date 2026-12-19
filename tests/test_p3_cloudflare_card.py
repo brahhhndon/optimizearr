@@ -31,7 +31,7 @@ class Card(unittest.TestCase):
         h = S.render_cloudflare_card({"cloudflare": {"proxy": True, "solver_url": "http://byparr:8191"},
                                       "cf_stats": {"hit_rate": 0.82, "backoff": ["a.example"]}, "cf_running": False})
         self.assertIn("it starts when the container restarts", h)
-        self.assertIn("cookies reused for 82% of requests; backing off: a.example", h)
+        self.assertIn("cookies reused for 82% of requests. Backing off: a.example", h)
         self.assertIn("Turn the Cloudflare cache off…", h)
 
 

@@ -1,0 +1,63 @@
+/** Optimizearr's stylesheet, part 21: the 1.1.0 screenshot review's fixes (review-fix-1: A1, A2, C15, C17, C18, C24,
+    D27; the numbers are private/planning-1.1.0/screenshot-review-combined.md's) */
+/** A1: a row with a rank to pick (To fix → Suggestions). The select's width counts in the actions cell (a length, not
+    a percentage, so the table gives the cell room for it) and the cell's controls wrap rather than run left over the
+    row's text; a long release name in the row's detail breaks instead of pushing under the controls */
+@media (min-width:761px){td.act.fx .acts:has(>form.stagepick){flex-wrap:wrap}
+td.act.fx .acts>form.stagepick select{max-width:20em}
+table.fixt td:not(.pk):not(.act) div.mut{overflow-wrap:anywhere}}
+/** A2: the sticky bulk bar has an edge (a top line and a soft shadow) while it sits over rows; a page with one keeps
+    room under the focused row, so a row reached with Tab never sits under the bar */
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick{border-top:1px solid var(--line2);box-shadow:0 -6px 12px -8px var(--sh2)}
+html:has(form.bulk.stick){scroll-padding-bottom:120px}
+/** A2, with script: a section's bar stays out of the way until one of its rows is ticked. Unticked it is a plain line
+    at the end of its list with only its links (Select all in this section) and a button that needs no tick (Set all N
+    to …); a bar with neither is hidden. Ticking a row brings the whole bar back, sticky. Script off: as before */
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;background:none;border:0;box-shadow:none;padding:2px 0 0;margin:6px 0 0}
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick :is(button:not(.whole),span.caps,span.cap,span.tkoff,span.tksel){display:none}
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick:not(:has(a,button.whole)){display:none}
+/** C15: Status tiles: at most four a row on a wide screen (never under 190 px), each label on one line there, two
+    lines' room on a phone so the values line up, and the line under a value wraps rather than being cut */
+@media (min-width:761px){.tiles{grid-template-columns:repeat(auto-fit,minmax(max(190px,calc((100% - 42px) / 4)),1fr))}
+a.tile>span:first-child{white-space:nowrap}}
+a.tile b{text-wrap:balance}
+a.tile>span:last-child{display:block;-webkit-line-clamp:none;overflow:visible;overflow-wrap:anywhere}
+@media (max-width:760px){a.tile>span:first-child{min-height:2.7em;align-items:flex-start}
+a.tile:is(.ok,.warn,.bad)>span:first-child::before{margin-top:.4em}}
+/** C15: Status' Problems: one tile alone takes the row (w6, w2 below 1280 px), two in all share it (w3). Review 6: no
+other tile is wider than one cell (todo_row_widths) */
+@media (min-width:761px) and (max-width:1279px){ol.todo>li.dec.w2{grid-column:1/-1}}
+@media (min-width:1280px){ol.todo>li.dec.w3{grid-column:span 3}ol.todo>li.dec.w6{grid-column:1/-1}}
+/** C24: on a phone the Status card is left-aligned like the rest of the page, Hide at the right of its Next step line */
+@media (max-width:760px){section.needs.hero{text-align:left}
+section.needs.hero div.nsrow{justify-content:space-between;flex-wrap:nowrap;align-items:flex-start}
+section.needs.hero div.nsrow>p.nextstep{flex:1 1 auto;min-width:0}
+section.needs.hero .vsub:has(>.nw>.vdot){justify-content:flex-start}
+section.needs.hero .counters,section.needs.hero p.chips{justify-content:flex-start}}
+/** C17: To fix on a wide screen folds its filter, sort and Check all again as the phone does: one small "Filter, sort
+    and checks" control at the right of the summary, which stays, with Review one by one. A filtered page opens it
+    (the server ticks the box), and it works without script (a tick box and its label) */
+@media (min-width:761px){input.fxtt{display:block}
+label.fxttl{display:inline-flex;float:right;align-items:center;gap:6px;min-height:34px;margin:0 0 8px 16px;padding:4px 12px;border:1px solid var(--btnb);border-radius:var(--rs);background:var(--btn);color:var(--hi);font-size:13px;font-weight:500;cursor:pointer}
+label.fxttl:hover{background:var(--btnh);border-color:var(--btnhb)}
+label.fxttl>span:first-child{display:none}
+label.fxttl>span.fxttw::after{content:' ▾';color:var(--mut)}
+input.fxtt:checked+label.fxttl>span.fxttw::after{content:' ▴'}
+input.fxtt:focus-visible+label.fxttl{outline:2px solid var(--focus);outline-offset:2px}
+input.fxtt:not(:checked)~div.fxtools>:is(form.filters,div.fxall,div.fxsort){display:none}
+input.fxtt~div.sidx{clear:both}}
+/** C18: Run now and Check again are buttons like the page's others (an outline on the button color), not bare text */
+:is(button,a.btn).q:not([disabled]){background:var(--btn);border-color:var(--btnb);color:var(--hi)}
+:is(button,a.btn).q:not([disabled]):hover{background:var(--btnh);border-color:var(--btnhb);color:var(--hi)}
+/** C18: Wanted's Check again (a read-only GET) is boxed like the toolbar's Check again buttons on other pages */
+.toolbar .tb a.tbact{color:var(--hi);border:1px solid var(--btnb);border-radius:8px;background:var(--btn)}
+.toolbar .tb a.tbact:hover{border-color:var(--btnhb);background:var(--btnh);color:var(--hi)}
+@media (min-width:761px){.toolbar .tb a.tbact{align-self:center;height:54px;padding-top:5px}}
+/** D27: phone tap targets of at least 40 px: a row's tick box (its label is the hit area, the box stays where it was),
+    the pager's buttons, the drag grip and Run now / Check again */
+@media (max-width:760px){table.cards td.pk label.pick{min-width:44px;min-height:44px;justify-content:center;margin:-8px -6px -8px -10px}
+table.fixt td.pk input{margin:0}
+div.pager :is(a,span.off,span.pn){min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+div.pager span.off{border:1px solid var(--line)}
+html.js .organize .grip{min-width:40px;min-height:40px}
+:is(button,a.btn).q:not(.ib){min-height:40px}}

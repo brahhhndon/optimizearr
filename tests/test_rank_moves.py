@@ -197,7 +197,7 @@ class ServiceMoves(CH.Base):
         wjson(self.svc.moves_path, {"schema": 1, "moves": {"NTb": {"to": "t3", "shipped": ["x264 list br9"]}}})
         html = S.ranks_in_use_html(self.svc.tiers_source(), None, None, self.svc.rank_moves_view())
         self.assertIn("this version&#x27;s rank changed since your move", html.replace("&#39;", "&#x27;"))
-        self.assertIn("your move still wins", html)
+        self.assertIn("Your move still wins", html)
 
     def test_a_bad_rank_moves_file_is_said_and_refused(self):
         wjson(self.svc.moves_path, {"schema": 1, "moves": []})

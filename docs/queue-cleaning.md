@@ -44,9 +44,21 @@ for `unpack_wait_hours` (24).
   libraries, behind a red confirm; then only its queued downloads may go).
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert).
-- **"Not an upgrade" while your formats differ from the config.** While the last **Check for edits** (`drift`) found
-  the live formats differ from your config, queue cleaning still lists "not an upgrade" downloads but removes none:
-  their scores may be your hand edits, not ours.
+- **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue
+  cleaning still lists that library's "not an upgrade" downloads but removes none of them while the last **Check for
+  edits** (`drift`):
+  - found its formats differ from your config (their scores may be your hand edits, not ours),
+  - couldn't reach it,
+  - had its key refused,
+  - or didn't check it (a Read only library, Lidarr, or one added since).
+
+  A library that check found clean isn't held, even when another library is.
+  A check that didn't finish (it crashed, ran out of time, was stopped or couldn't start) holds every library.
+  The hold applies in report mode too, so the Queue page counts only what **Remove the N flagged downloads…** lists.
+  So does a check from an older version, which doesn't say each library's result.
+  The Queue page says why, one line per library.
+  Before the first check has run, the config check's own guard (verify passed on this config) still applies, to
+  every library.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
@@ -103,10 +115,10 @@ no restart):
 - `ignore` / `ignore_clients`: torrents (by tracker, category or tag) or whole download clients it never touches.
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count).
 
-## Looping titles
+## Grab loops
 
-A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Looping titles**
-on To fix, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
+A title grabbed `grab_loop_max` (3) times in `grab_loop_days` (7) without an import is listed under **Grab loops**
+on Queue, with what took each grab out of the queue, what the arr said while it waited, and one hint. After that many
 grabs a removal no longer searches again, so the same title isn't grabbed over and over.
 
 ## Coming from Cleanuparr or Decluttarr
@@ -127,7 +139,7 @@ That means something besides Optimizearr took it out of the queue: another queue
 - Each card says what the tool is, which warnings it can cause, what turning it off would change, and how to turn it
   off in that tool's own settings.
 - When no tool is recognized, a generic card says the same in general words.
-- It is read only and suggestion only. Optimizearr never changes another app's settings or logins.
+- It only reads and only suggests. Optimizearr never changes another app's settings or logins.
 - If the tool is yours on purpose, press **This is mine, stop telling me** on its card. **Show again** under
   *Hidden* brings it back.
 - To keep the other tool instead, turn Optimizearr's queue cleaning off on Settings → Schedule. Either way, one tool

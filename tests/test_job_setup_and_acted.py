@@ -30,7 +30,7 @@ class Jobs(unittest.TestCase):
                 "integrity-scan": setup, "queue-clean": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))
-        m = re.search(r"<p class=mut>(\d+) jobs on</p><ul class='sc-facts mut'>(.*?)</ul>", h)
+        m = re.search(r"<p class=mut data-count-on='\d+'>(\d+) jobs on</p><ul class='sc-facts mut'>(.*?)</ul>", h)
         lines = re.findall(r"<li>(\d+) ", m.group(2))
         self.assertEqual(sum(int(x) for x in lines), int(m.group(1)))
         self.assertIn("<li>1 needs setup: File integrity scan. <a href='/system/tasks?show=failed'>Show it</a></li>",
@@ -54,8 +54,7 @@ class Jobs(unittest.TestCase):
     def test_both_path_map_messages_are_pinned(self):
         # the exact words arrtool stops with, read from its source: a reworded message must not turn the job back
         # into "failed"
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         for rx in (r'print\("(torrent-audit needs qbit\.path_map[^"]*)', r'print\("(INTEGRITY SCAN: needs storage\.path_map[^"]*)"'):
             m = re.search(rx, src)
             self.assertTrue(m, rx)
@@ -63,7 +62,7 @@ class Jobs(unittest.TestCase):
             self.assertTrue(S.needs_setup({"rc": 2, "summary": summ}), summ)
 
     def test_hygiene_findings_are_findings(self):
-        j = {"rc": 1, "summary": "HYGIENE AUDIT: 11 finding(s). Read-only: no tag, list or title was changed.",
+        j = {"rc": 1, "summary": "HYGIENE AUDIT: 11 finding(s). It only reads: no tag, list or title was changed.",
              "fails": 0}
         self.assertEqual(S.job_pill("hygiene-audit", j)[0], "findings")
 
@@ -71,7 +70,8 @@ class Jobs(unittest.TestCase):
         w = S.problem_words("verify failed", "Config check failed: " + S.verify_reason(
             [], "VERIFY FAILED - the sweep is locked. Why: binhex-radarr: live differs from desired (48 change(s)); "
                 "run plan + apply first (and 71 more)") + ".")
-        self.assertIn("binhex-radarr doesn't match the plan yet (48 changes not applied)", w.head)
+        self.assertIn("binhex-radarr doesn't match the plan yet (48 changes not applied", w.head)
+        self.assertNotIn(") (", w.head)                                   # review 6 (F2 12): one bracket
         self.assertIn("/changes#summary", w.fix)
         self.assertNotIn("edited in the arr", w.fix)
 
@@ -97,7 +97,7 @@ class Indexers(unittest.TestCase):
 
 
 class ScorecardAfterPresses(C.ServiceBase):
-    """Set the suggested priorities…, Set it to 50…, Try it last… and an Undo all land in one record by Prowlarr
+    """Set the suggested priorities…, Set priority to 50 (lowest)…, Set priority to 50 (lowest)… and an Undo all land in one record by Prowlarr
     id, laid over the scorecard and the Apps check alike"""
     AT = "2026-12-01T07:20:05"
 

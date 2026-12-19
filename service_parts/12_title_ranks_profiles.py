@@ -1,0 +1,2550 @@
+# ================================================================= /title, /tiers, /profiles, review
+def signed(n):
+    """+1,200 / −1,900 (a real minus sign) / 0"""
+    if not isinstance(n, (int, float)) or isinstance(n, bool):
+        return str(n)
+    t = f"{abs(n):,}" if isinstance(n, int) else num_text(abs(n))
+    return f"+{t}" if n > 0 else f"−{t}" if n < 0 else "0"
+
+
+def gb_signed(x):
+    """+7.1 GB / −6.4 GB (a real minus sign). Review 6 (F2 10): one decimal, as size_text and Status write the same
+    file ("6.4 GB smaller"); two only for a change under 0.1 GB, so it never reads 0"""
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return "-"
+    t = f"{abs(x):,.2f}" if 0 < abs(x) < 0.1 else num_text(round(abs(x), 1), 1)
+    if "," not in t and abs(x) >= 1000:
+        t = f"{round(abs(x), 1):,}".rstrip("0").rstrip(".")
+    return ("+" if x > 0 else "−" if x < 0 else "") + f"{t} GB"
+
+
+def bytes_signed(b):
+    """arrtool.fmt_bytes_signed with a real minus sign"""
+    return ("−" if _int(b) < 0 else "") + arrtool.fmt_bytes_signed(abs(_int(b)))
+
+
+def num_text(x, digits=1):
+    """a number without a trailing '.0': 7.9, 12, 0.4; anything else as text"""
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return str(x)
+    t = f"{x:.{digits}f}" if isinstance(x, float) else str(x)
+    return t.rstrip("0").rstrip(".") if "." in t else t
+
+
+def size_text(b):
+    """bytes as GB (one decimal under 100 GB) or TB (from 1,000 GB), with no trailing '.0'"""
+    if not isinstance(b, (int, float)) or isinstance(b, bool):
+        return "-"
+    if b >= 1e12:
+        return f"{num_text(b / 1e12, 2)} TB"
+    return f"{num_text(b / 1e9, 1)} GB" if b < 1e11 else f"{b / 1e9:.0f} GB"
+
+
+def size_delta(b):
+    """a size change in words with its unit: '6.4 GB smaller', '1.2 GB bigger', 'same size'"""
+    if not isinstance(b, (int, float)) or isinstance(b, bool):
+        return ""
+    if abs(b) < 5e7:
+        return "same size"
+    return f"{size_text(abs(b))} {'bigger' if b > 0 else 'smaller'}"
+
+
+def weeks_text(days):
+    """'about 1 week', 'about 3 weeks', 'under a week'"""
+    try:
+        w = round(float(days) / 7)
+    except (TypeError, ValueError):
+        return ""
+    if w < 1:
+        return "under a week"
+    return f"about {w} week{'' if w == 1 else 's'}"
+
+
+NAV_FOOT_DISK_S = 300      # the sidebar foot's free space is read again after this long
+DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months; Status' Disk tile says the same
+
+
+def disk_left(libs):
+    """Status' Disk tile from Trends' own numbers (trends()): the library whose disk fills first at the last 30 days'
+    rate -> {"lib", "free", "days"}; with no forecast (nothing shrinking), the one with the least free space and days
+    None; None when no library has a free-space reading"""
+    rows = [(n, v) for n, v in (libs or {}).items() if isinstance(v.get("free_now"), (int, float))]
+    if not rows:
+        return None
+    soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
+    if soon:
+        d, n, v = min(soon, key=lambda x: x[:2])
+        return {"lib": n, "free": v["free_now"], "days": d}
+    n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
+    return {"lib": n, "free": v["free_now"], "days": None}
+
+
+VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: big files kept",
+                      "Lossless": "Lossless: audio kept"}
+
+
+def codec_detail(codec, video):
+    """the video codec's own name under the codec pill, only when it says more than the pill ("HEVC Main 10" under
+    x265), never the same word twice (x265 under x265, or HEVC, which the pill already names)"""
+    v, c = str(video or "").strip(), str(codec or "").strip()
+    if not v or v.lower() == c.lower() or (c and release_codec(v) == c and len(v) <= 5):
+        return ""
+    return f"<div class=mut>{_e(v)}</div>"
+
+
+def codec_pill(c, mixed=False):
+    """a file's video codec as an outline label (a category, not a status): x265 green-edged, x264 amber-edged, the
+    rest gray. mixed: a season or title row whose files have more than one codec ("mixed", the codecs listed under
+    it); "codec unknown" is kept for files whose codec really is unknown"""
+    if mixed:
+        return "<span class='pill p-mut' title='Its files have more than one codec: listed under this'>mixed</span>"
+    c = str(c or "")
+    cls = "lab c265" if c == "x265" else "lab c264" if c == "x264" else "p-mut"
+    return f"<span class='pill {cls}'>{_e(c or 'codec unknown')}</span>"
+
+
+def tb_act(a, back, icon):
+    """a safe-command button in a page's toolbar (icon over a word), posting to /act like act_form; off without a
+    page password"""
+    lbl = a["label"]
+    if not PAGE_AUTH_FN():
+        return (f"<form class='inline tba'><button type=button disabled style='--ic:url(/ui/{_e(icon)}.svg)' "
+                f"title='{_e(NOPASS_TIP)}'>{_e(lbl)}</button>"
+                "</form>")
+    hidden = "".join(f"<input type=hidden name='{k}' value='{_e(a[k])}'>" for k in ACT_FIELDS if a.get(k))
+    hidden += f"<input type=hidden name=back value='{_e(back)}'>"
+    # Interactive Search carries its wait here too, as every act_form button does
+    wait = (f"<span class=wt> ({_e(ACT_WAIT_WORDS[a['do']][1])})</span>"
+            if a.get("do") in ("releases", "episode-releases") else "")
+    return (f"<form class='inline tba' method=post action='{ACT_POST}'>{hidden}<button "
+            f"style='--ic:url(/ui/{_e(icon)}.svg)' title='{_e(ACT_HINT.get(a.get('do')) or lbl)}' "
+            f"aria-label='{_e(lbl)}'>{_e(lbl)}{wait}</button></form>")
+
+
+def tb_link(href, label, icon, hint="", ext=False, act=False):
+    """a link in a page's toolbar (icon over a word); ext opens a new tab. act: a read-only action that is a GET (Wanted's
+    Check again), boxed like the toolbar's action buttons (class tbact)"""
+    tgt = " target=_blank rel='noopener noreferrer'" if ext else ""
+    cls = " class=tbact" if act else ""
+    return (f"<a{cls} href='{_e(href)}' style='--ic:url(/ui/{_e(icon)}.svg)' title='{_e(hint or label)}'{tgt}>"
+            f"{_e(label)}</a>")
+
+
+def rename_ok(libs, lib):
+    lb = (libs or {}).get(lib) or {}
+    return lb.get("app") in ("radarr", "sonarr") and (lb.get("mode") != "protect" or lb.get("rename"))
+
+
+def title_files_table(res, files, back, libs):
+    lib, item = res["instance"], res["id"]
+    base = {"instance": lib, "item": str(item), "title": str(res.get("title") or "")[:200]}
+    out = ["<table class=tfiles><tr><th>file</th><th>quality</th><th>codec</th><th>audio</th><th>subtitles</th><th>group</th>"
+           "<th class=num title='The score Radarr/Sonarr gives this file now'>score now</th>"
+           "<th class=act><span class=sr>Actions</span></th></tr>"]
+    for f in files:
+        bits = [x for x in (f.get("resolution"), f.get("hdr"), size_text(f.get("size"))) if x and x != "-"]
+        langs = lang_words(_strs(f.get("audio_langs"))) if _strs(f.get("audio_langs")) else ""
+        subs = _strs(f.get("subs"))
+        acts = []
+        name = f.get("scene") or f.get("name")
+        if name:
+            # M20: a plain link, as in the history table below (a read-only look, not a button)
+            acts.append(f"<a class=xpl href='{_e(page_url('/explain', title=str(name)[:300], instance=lib))}' "
+                        f"aria-label='Explain {_e(str(name)[:200])}' title='how this name scores'>Explain</a>")
+        if _int(f.get("id")) > 0 and lib in (libs or {}):
+            acts.append(act_form(dict(base, do="delete-file", file=str(_int(f["id"])), after="search",
+                                      path=str(f.get("relative") or f.get("name") or "")[:400],
+                                      label="Replace file…",
+                                      aria=f"Replace file {str(f.get('name') or '')[:200]}…"), back, "small"))
+        fm = ", ".join(_strs(f.get("formats"))[:8])
+        out.append(f"<tr><td><span class=t>{wrap_name(f.get('name') or '?')}</span><div class=mut>{_e(' · '.join(bits))}"
+                   f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}</td>"
+                   f"<td>{quality_pill(f.get('quality'))}</td><td>{codec_pill(f.get('codec'))}"
+                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td>{_e(f.get('audio'))}"
+                   f"<div class=mut>{_e(langs)}</div></td>"
+                   f"<td title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
+                   f"<td>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"
+                   f"<td class='act fx'><div class=acts>{''.join(acts)}</div></td></tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+TITLE_FIX_SHOWN = 20
+
+
+# the arr's history event names in words, and each one's color on the title page (the raw name stays for the rest)
+EVENT_WORDS = {"grabbed": "Grabbed", "downloadFolderImported": "Imported", "movieFolderImported": "Imported",
+               "downloadFailed": "Failed", "downloadIgnored": "Ignored", "movieFileDeleted": "Deleted",
+               "episodeFileDeleted": "Deleted", "movieFileRenamed": "Renamed", "episodeFileRenamed": "Renamed",
+               "seriesFolderImported": "Imported"}
+EVENT_TONE = {"downloadFolderImported": "ok", "movieFolderImported": "ok", "seriesFolderImported": "ok",
+              "downloadFailed": "bad", "movieFileDeleted": "warn", "episodeFileDeleted": "warn", "grabbed": "link"}
+
+
+def _score_int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def title_cut(res):
+    """the profile's upgrade-until score, when it has one above 0"""
+    c = _score_int(res.get("cutoff_score"))
+    return c if c and c > 0 else None
+
+
+def ep_at_target(e, cut=None):
+    """an episode with a file counts at its target only when its quality is at the cutoff (Sonarr's
+    qualityCutoffNotMet) and, where the profile has an upgrade-until score and the file's score is known, its score
+    reaches it too"""
+    if not e.get("has_file") or e.get("cutoff_unmet"):
+        return False
+    sc = _score_int(e.get("score"))
+    return not (cut and sc is not None and sc < cut)
+
+
+def _eps_with_files(res):
+    return [e for e in res.get("episodes") or [] if isinstance(e, dict) and e.get("has_file")]
+
+
+def _eps_scored(res):
+    """the profile's target applies to the episodes' scores: a target and at least one file score known"""
+    return bool(title_cut(res)) and any(_score_int(e.get("score")) is not None for e in _eps_with_files(res))
+
+
+# an arr's own deleted-file reasons, in words (data.reason on a deleted event)
+DELETE_REASON_WORDS = {"upgrade": "Replaced by an upgrade", "missingfromdisk": "Missing from disk",
+                       "manual": "Deleted by hand"}
+NO_SCORE_EVENTS = ("movieFileRenamed", "episodeFileRenamed", "movieFileDeleted", "episodeFileDeleted")
+
+
+def title_history_row(h, lib):
+    """one row of a title page's arr history. A rename or a delete scores nothing and has no Explain (its name is a
+    file's, not a release's): the file name shows, its path on hover; the old file an upgrade replaced reads
+    "Replaced by an upgrade" in a neutral tone"""
+    ev = str(h.get("event") or "")
+    rel = str(h.get("release") or "")
+    tone = EVENT_TONE.get(ev, "mut")
+    words = EVENT_WORDS.get(ev, ev)
+    if ev in ("movieFileDeleted", "episodeFileDeleted"):
+        r = re.sub(r"[^a-z]", "", str(h.get("reason") or "").lower())
+        if r in DELETE_REASON_WORDS:
+            words = DELETE_REASON_WORDS[r]
+        if r == "upgrade":
+            tone = "mut"
+    if ev in NO_SCORE_EVENTS:
+        base = re.split(r"[\\/]", rel)[-1] if rel else ""
+        cell = (f"<code class=rel title='{_e(rel)}'>{_wb(base)}</code>" if base else "")
+        score, explain = "", ""
+    else:
+        cell = release_name(rel)
+        score = score_pill(h.get("score"))
+        explain = (f"<a href='{_e(explain_href(rel, lib))}' aria-label='Explain {_e(rel[:200])}'>Explain</a>"
+                   if rel else "")
+    ep = f"<div class=mut>{_e(h['ep'])}</div>" if h.get("ep") else ""
+    dash = "<span class=mut>-</span>"          # an empty cell says so, never a blank
+    return (f"<tr class='ev-{tone}'><td>{when_text(h.get('date'))}</td><td>{_e(words)}{ep}</td><td>{cell or dash}</td>"
+            f"<td>{quality_pill(h.get('quality')) or dash}</td><td class=num>{score or dash}</td>"
+            f"<td class=act>{explain}</td></tr>")
+
+
+def title_ladder_gauge(res):
+    """a title page's Arc gauge: how far up its profile's ladder the title is. A series: the share of its episode
+    files at their target (quality at the cutoff and, where the scores are known, the score too), or, when no file's
+    score is known, at the quality cutoff alone; labeled "at target" either way, as the verdict says; a movie has none.
+    '' when the page can't tell (no files, upgrades off)"""
+    if res.get("upgrades") is False or title_not_out(res):
+        return ""
+    if res.get("app") == "sonarr":
+        eps = _eps_with_files(res)
+        if not eps:
+            return ""
+        cut = title_cut(res) if _eps_scored(res) else None
+        at = sum(1 for e in eps if ep_at_target(e, cut))
+        # the gauge says what it counts
+        # one word with the verdict beside it ("N of M episodes are at their target"): with no score known the
+        # target is the quality cutoff alone
+        return arc_gauge(at / len(eps) * 100, f"{at} of {len(eps)}", size=120, cls="sm", under="at target")
+    # a movie has no ring: one look for one measure (episodes at their target). Its score is words in the verdict
+    return ""
+
+
+def title_goal_words(res):
+    """the hero's goal in full: "upgrade until <quality> and score N (this file: M)", or for a series
+    "… and score N · a of b episodes there"; just the quality when the score isn't known"""
+    q = f"upgrade until {res['cutoff']}"
+    cut = title_cut(res)
+    if not cut:
+        return q
+    if res.get("app") == "sonarr":
+        eps = _eps_with_files(res)
+        at = sum(1 for e in eps if ep_at_target(e, cut if _eps_scored(res) else None))
+        return f"{q} and score {cut:,}" + (f" · {at} of {len(eps)} episodes there" if eps else "")
+    scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
+              and _score_int(f.get("score")) is not None]
+    return f"{q} and score {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
+
+
+IMPORT_EVENTS = ("downloadFolderImported", "movieFolderImported", "seriesFolderImported")
+
+
+def release_codec(name):
+    """x265 / x264 / '' from a release or file name"""
+    n = str(name or "")
+    if re.search(r"(?i)\b(x265|hevc|h\.?265)\b", n):
+        return "x265"
+    if re.search(r"(?i)\b(x264|avc|h\.?264)\b", n):
+        return "x264"
+    return ""
+
+
+def title_expected(res):
+    """an announced movie's expected day (YYYY-MM-DD): its first digital or physical release still to come, else its
+    cinema date; '' when the arr gives none"""
+    rel = res.get("release") if isinstance(res.get("release"), dict) else {}
+    today = datetime.date.today().isoformat()
+    home = sorted(str(rel[k])[:10] for k in ("digital", "physical") if rel.get(k))
+    later = [d for d in home if d > today]
+    if later:
+        return later[0]
+    if not home and str(rel.get("cinemas") or "")[:10] > today:
+        return str(rel["cinemas"])[:10]
+    return ""
+
+
+def title_not_out(res):
+    """a movie with no file that hasn't come out: Radarr calls it announced or not available yet, or its release
+    dates are all still to come"""
+    if res.get("app") != "radarr" or any(isinstance(f, dict) for f in res.get("files") or []):
+        return False
+    if res.get("available") is True:
+        return False
+    return str(res.get("status") or "").lower() in ("announced", "tba") or res.get("available") is False or \
+        bool(title_expected(res))
+
+
+# the one verdict a title page gives, in the hero, the Why card and Diagnostics
+TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At its target",
+                "below": "Below its target", "unreachable": "Target can't be reached", "held": "Held",
+                "needs_you": "Needs you", "no_target": "No target score", "unknown": "Not known"}
+
+
+def title_state(res, ctx=None):
+    """a title's one verdict: {"key": a TITLE_STATES key, "label", "words": [plain sentences], "needs": bool}. One
+    answer for the hero, the Why card and Diagnostics (they used to work out their own). Order: not out yet,
+    missing (a series too: no episode file is nothing to hold), held (upgrades off, skipped, given up), target
+    unreachable (it is above the most the profile can give), at target, below target; "needs you" when To fix or a
+    wrong score names it (an unreachable target needs you too: only a profile change ends it)"""
+    ctx = ctx or {}
+    words, key, label, hint = [], "", "", False
+    cut = title_cut(res)
+    top = _score_int(res.get("profile_top"))
+    best = _score_int(res.get("profile_best"))
+    # the best rank scores below the target, but bonus formats could still lift a release over it: said, not alarmed
+    soft = (f"Its best-ranked group scores {best:,} here, below the target of {cut:,}: a release reaches it only "
+            "with bonus formats." if cut and best is not None and best < cut and
+            (top is None or cut <= top) else "")
+    lists = {str(r.get("list")) for r in ctx.get("search") or [] if isinstance(r, dict)}
+    stopped = ("is skipped in the upgrade search, so it stays as it is until you stop skipping it" if "snoozed" in lists
+               else "has stopped trying it for now (see Diagnostics)" if "give_up" in lists else "")
+    unmon = res.get("monitored") is False
+    movie = res.get("app") != "sonarr"
+    if movie:
+        scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
+                  and _score_int(f.get("score")) is not None]
+        has = any(isinstance(f, dict) for f in res.get("files") or [])
+        score = max(scores) if scores else None
+    else:
+        eps = _eps_with_files(res)
+        has = bool(eps)
+        scored = [_score_int(e.get("score")) for e in eps if _score_int(e.get("score")) is not None]
+        score = min(scored) if scored else None
+    s_eps = [e for e in res.get("episodes") or [] if isinstance(e, dict)] if not movie else []
+    if title_not_out(res):
+        exp = title_expected(res)
+        key = "not_out"
+        status = str(res.get("status") or "").lower()
+        cin = str((res.get("release") if isinstance(res.get("release"), dict) else {}).get("cinemas") or "")[:10]
+        if exp:
+            words.append(f"Not out yet: expected {day_label(exp)}.")
+        elif status in ("announced", "tba"):
+            words.append("Not out yet: Radarr lists it as announced, with no release date.")
+        elif cin:
+            words.append(f"Not out yet: in cinemas since {day_label(cin)}, no home release date yet (Radarr waits "
+                         "for your minimum availability).")
+        else:
+            words.append("Not out yet: Radarr doesn't count it as available, and it has no release date still to "
+                         "come (Radarr waits for your minimum availability).")
+        words.append("Radarr grabs it once it comes out. Nothing to upgrade before then.")
+    elif movie and not has:
+        key = "missing"
+        words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
+                     else "No file on disk: Radarr and the upgrade search look for it.")
+    elif not movie and s_eps and not has and not any(isinstance(f, dict) for f in res.get("files") or []):
+        key = "missing"
+        if all(episode_state(dict(e, has_file=False))[0] == "not aired yet" for e in s_eps):
+            label = "Not aired yet"
+            words.append("No episode has aired yet.")
+        elif unmon:
+            words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
+        else:
+            words.append("No episode file yet: Sonarr and the upgrade search look for them.")
+    elif res.get("upgrades") is False:
+        key = "held"
+        words.append("Upgrades are off for its profile, so it stays as it is.")
+    elif movie:
+        if cut and score is not None and score >= cut:
+            key = "at_target"
+            words.append(f"Score {score:,} reaches its target ({cut:,}): the upgrade search leaves it.")
+        elif cut and top is not None and cut > top:
+            key = "unreachable"
+            words.append(f"Score {score:,} (target {cut:,})." if score is not None else f"Target {cut:,}.")
+            words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target "
+                         "and the upgrade search keeps looking.")
+        elif cut and stopped:
+            key = "held"
+            words.append(f"Score {score:,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
+                         f"Score {score:,} (target {cut:,}): the upgrade search {stopped}." if score is not None
+                         else f"The upgrade search {stopped}.")
+        elif cut and score is not None:
+            key = "below"
+            words.append(f"Score {score:,} (target {cut:,}): the upgrade search still looks for a better release.")
+            if soft:
+                words.append(soft)
+                hint = True
+        elif cut:
+            key = "unknown"                # a target, but the file's score isn't known
+            words.append(f"Its file's score isn't known yet (target {cut:,}).")
+        else:
+            key = "no_target"              # no upgrade-until score: the arr upgrades it by quality alone
+            words.append("Its profile has no upgrade-until score: Radarr upgrades it by quality alone.")
+    else:
+        eps = _eps_with_files(res)
+        if eps:
+            sc_cut = cut if _eps_scored(res) else None
+            at = sum(1 for e in eps if ep_at_target(e, sc_cut))
+            if at == len(eps):
+                key = "at_target"
+                words.append(f"{at} of {len(eps)} episodes are at their target.")
+            elif cut and top is not None and cut > top:
+                key = "unreachable"
+                words.append(f"{at} of {len(eps)} episodes are at their target. The most its profile can give a "
+                             f"release is {top:,}, below its target of {cut:,}, so the rest never get there.")
+            elif stopped:
+                key = "held"
+                words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search is skipping or "
+                             "has stopped trying some of the rest (see Diagnostics).")
+            else:
+                key = "below"
+                words.append(f"{at} of {len(eps)} episodes are at their target; the upgrade search works on the "
+                             "rest.")
+                if soft and sc_cut:
+                    words.append(soft)
+                    hint = True
+        else:
+            key = "unknown"                # Sonarr gave no episode list: the page can't tell
+            words.append("Sonarr didn't list its episodes, so the page can't tell where it stands.")
+    needs = bool(ctx.get("fix") or ctx.get("mismatch")) or key == "unreachable"
+    base = key
+    label = label or TITLE_STATES[key]
+    if needs and key != "unreachable":
+        key = "needs_you"
+        label = f"Needs you ({label[:1].lower() + label[1:]})"
+    return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint}
+
+
+def title_state_tail(st, lib=""):
+    """what the owner does next, after the verdict's sentences (hero and Why card)"""
+    if st["key"] == "unreachable":
+        return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
+                + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>, or give a rank a higher score.")
+    if st["needs"]:
+        return "<b class=warn>Needs you:</b> see <a href='#diag'>Diagnostics</a> below."
+    if st.get("hint"):
+        return ("Check the target on <a href='" + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
+    return "Nothing to do."
+
+
+def title_event_words(res):
+    """the hero's first sentence about the newest import in 30 days: "Upgraded 2 days ago from x264 to x265." only
+    for the same movie or the same episode scoring higher than the import before it; "New episode S03E02 added …",
+    "Replaced by a lower-scoring copy …", "Replaced by another copy …" (same score), "Imported a new copy …" (a score
+    not known) or "Added …" otherwise. '' when nothing was
+    imported lately"""
+    hist = [h for h in res.get("history") or [] if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS
+            and local_dt(h.get("date"))] if isinstance(res.get("history"), list) else []
+    hist.sort(key=lambda h: str(h.get("date")), reverse=True)
+    if not hist or (datetime.datetime.now() - local_dt(hist[0]["date"])).days > 30:
+        return ""
+    h = hist[0]
+    movie = res.get("app") != "sonarr"
+
+    def ep_of(x):
+        if x.get("ep"):
+            return str(x["ep"])
+        m = re.search(r"(?i)\bS(\d{1,3})E(\d{1,4})\b", str(x.get("release") or ""))
+        return f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}" if m else ""
+    ep = "" if movie else ep_of(h)
+    if movie:
+        prev = hist[1] if len(hist) > 1 else None
+    else:
+        prev = next((x for x in hist[1:] if ep and (x.get("ep_id") == h.get("ep_id") and h.get("ep_id") is not None
+                                                     or ep_of(x) == ep)), None)
+    when = _when(h["date"])
+    if prev is None:
+        return f"New episode {_e(ep)} added {when}." if ep else ("Added " + when + "." if movie else
+                                                                 f"New episodes added {when}.")
+    a, b = _score_int(prev.get("score")), _score_int(h.get("score"))
+    ca, cb = release_codec(prev.get("release")), release_codec(h.get("release"))
+    what = f"{_e(ep)} " if ep else ""
+    if a is not None and b is not None and b > a:
+        move = f" from {ca} to {cb}" if ca and cb and ca != cb else ""
+        return f"{what}Upgraded {when}{move} (score {a:,} → {b:,})."
+    if a is not None and b is not None and b < a:
+        return f"{what}Replaced by a lower-scoring copy {when} (score {a:,} → {b:,})."
+    if a is None or b is None:
+        return f"{what}Imported a new copy {when}."     # an older arr's history has no scores: no claim either way
+    return f"{what}Replaced by another copy {when}."
+
+
+def title_verdict_html(res, ctx=None, st=None):
+    """a title page's one-line answer under its name: what last happened to it (an upgrade only for the same movie
+    or episode scoring higher), where it stands (title_state, the one verdict the Why card and Diagnostics share),
+    and whether it needs the owner"""
+    st = st or title_state(res, ctx)
+    bits = [x for x in [title_event_words(res)] if x]
+    if st.get("base", st["key"]) == "not_out":
+        bits = []                          # an announced film: no upgrade facts
+    tail = title_state_tail(st, res.get("instance") or "")
+    if st.get("base", st["key"]) == "missing":
+        imp = latest_import(res) if bits else None
+        if imp and st.get("label") != "Not aired yet":
+            # G9: the arr logged an import, yet no file is on disk: one sentence that says both, and the next step
+            # (the toolbar's Rescan files), never "Imported a new copy … Nothing to do." beside "Missing"
+            who = "Sonarr" if res.get("app") == "sonarr" else "Radarr"
+            bits = [f"{who} logged an import {_when(imp['date'])}, but no file is on disk: Rescan files reads the "
+                    "folder again."]
+        else:
+            # no file on disk leads: a recent import (since deleted, or failed) comes after it, never first
+            bits = [diag_link(_e(w)) for w in st["words"]] + bits
+        if tail == "Nothing to do.":
+            tail = ""                      # G9: a missing title is never "Nothing to do."
+    else:
+        bits += [diag_link(_e(w)) for w in st["words"]]
+    return f"<p class='pans tverdict'>{' '.join(bits)}{' ' + tail if tail else ''}</p>"
+
+
+def diag_link(h):
+    """escaped verdict words with "(see Diagnostics)" as a link to the title page's Diagnostics card (1.0.6 L7)"""
+    return h.replace("(see Diagnostics)", "(see <a href='#diag'>Diagnostics</a>)")
+
+
+def latest_import(res):
+    """the title's newest import in the last 30 days (title_event_words' event), or None"""
+    hist = [h for h in res.get("history") or [] if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS
+            and local_dt(h.get("date"))] if isinstance(res.get("history"), list) else []
+    hist.sort(key=lambda h: str(h.get("date")), reverse=True)
+    if not hist or (datetime.datetime.now() - local_dt(hist[0]["date"])).days > 30:
+        return None
+    return hist[0]
+
+
+def title_skip_pill(ctx, lib, item, libs=None, app=None, title="", back=None):
+    """"Skipped in upgrade search …" for the title (a movie) or each skipped season, from the live sweep state
+    (title_context reads it), so a Skip shows at once; '' when nothing is skipped. With libs and back: a small Stop
+    skipping after each pill (the same safe command as the Skip menu's)"""
+    out = []
+    for r in ctx.get("search") or []:
+        if r.get("list") != "snoozed" or key_item(r.get("key")) != (lib, item):
+            continue
+        sn = str(r.get("key")).split(":")[2] if str(r.get("key")).count(":") >= 2 else ""
+        nxt = _int(r.get("next"))
+        until = "for good" if nxt >= arrtool.SNOOZE_FOREVER else f"until {_date(nxt)}" if nxt else ""
+        lead = ("Whole series: " if sn == arrtool.SERIES_SKIP_SEASON else "Season " + _e(sn) + ": " if sn else "")
+        stop = ""
+        t = snooze_target(lib, app, item, sn, title, libs, True) if back is not None and libs else None
+        if t:
+            whole = bool(t.get("series"))
+            lab = "Stop skipping the series" if whole else "Stop skipping"
+            what = str(t["title"] or "")[:200] + (f" season {t['season']}" if t.get("season") and not whole else "")
+            stop = " " + act_form({"instance": t["instance"], "item": t["item"], "season": t["season"],
+                                   "title": t["title"], "do": "unsnooze-series" if whole else "unsnooze",
+                                   "label": lab, "aria": f"{lab}: {what}"}, back, "small")
+        # pill and button side by side (the hero's pills row wraps them on a phone)
+        out.append(f"<span class='pill p-off' title='The upgrade search leaves it alone {_e(until)}'>{lead}skipped in "
+                   f"upgrade search {_e(until)}</span>{stop}")
+    return " ".join(out[:6])
+
+
+def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err="", note="", err="", came=None):
+    """/title: one movie or series as the arr apps show it: a toolbar of safe commands, the title (monitored,
+    library, profile and its variant, path, size), its files with MediaInfo, its seasons, what the reports know
+    (To fix, queue, upgrade search, Leaving Soon, Plex, commands sent, the arr's history) and Why not on request"""
+    ctx = ctx or {}
+    lib, item, app = res["instance"], res["id"], res.get("app")
+    movie = app == "radarr"
+    # every button comes back with the crumb and Why not it was pressed under
+    back = title_href(lib, item) + (came[2] if came and len(came) > 2 else "&why=1" if why is not None else "")
+    name = str(res.get("title") or f"#{item}")
+    yr = f" ({res['year']})" if res.get("year") and not re.search(r"\(\d{4}\)\s*$", name) else ""
+    base = {"instance": lib, "item": str(item), "title": name[:200]}
+    mon = res.get("monitored")
+    snoozed = {str(r.get("key")) for r in ctx.get("search") or [] if r.get("list") == "snoozed"}
+    st = title_state(res, ctx)            # the one verdict: hero, Why card and Diagnostics
+    not_out = st["base"] == "not_out"
+    # the toolbar: the commands for the whole title, then Why not and the arr's own page. An announced film has no
+    # file to rescan
+    tb = ([] if not_out else [tb_act(dict(base, do="refresh", label="Rescan files"), back, "refresh")]) + \
+        [tb_act(dict(base, do="search", label="Search now"), back, "search")]
+    if movie:
+        tb.append(tb_act(dict(base, do="releases", label="Interactive Search"), back, "releases"))
+    if isinstance(mon, bool):
+        tb.append(tb_act(dict(base, do="monitor" if not mon else "unmonitor",
+                              label="Monitor…" if not mon else "Unmonitor…"), back,
+                         "unmonitored" if not mon else "unmonitor"))
+    tb.append("<i></i>")
+    if not movie:     # a series searches one season at a time: Interactive Search is on each row of its Seasons table
+        tb.append(tb_link("#seasons", "Seasons ↓", "releases", "Interactive Search, one season at a time"))
+    tb.append(tb_link(back.replace("&why=1", "") + "&why=1#whynot",
+                      "Why isn't it downloaded?" if st["base"] in ("not_out", "missing") else "Why no upgrade?",
+                      "why-not", "why the upgrade search hasn't upgraded or fetched it (only reads)"))
+    for lbl, url in links:
+        tb.append(tb_link(url, lbl + " ↗", "open", lbl, ext=True))
+    # the hero
+    variant = str(res.get("variant") or "Standard")
+    pills = [f"<span class='pill p-mut'>{_e(lib)}</span>"]
+    if res.get("protected"):
+        pills.append("<a class='pill p-mut' href='/help#read-only-and-managed' title='Read only: the tool never "
+                     "changes its settings. The page still sends safe commands.'>Read only</a>")
+    if res.get("profile"):
+        pills.append(f"<span class='pill p-run'>{_e(arrtool.base_of(res['profile']))}</span>" +
+                     (f" <span class='pill {'p-ok' if variant == 'Efficient' else 'p-find'}'>{_e(VARIANT_PILL_WORDS.get(variant, variant))}</span>"
+                      if variant != "Standard" else ""))
+    if res.get("status"):
+        pills.append(f"<span class=mut>status: {_e(res['status'])}</span>")
+    facts = [f"{size_text(res.get('size'))} on disk", plural(_int(res.get("files_total")), "file")]
+    if not_out:
+        facts = ["no file yet"]           # nothing to upgrade before it comes out
+    elif movie and not _int(res.get("files_total")) and not any(isinstance(f, dict) for f in res.get("files") or []):
+        # the verdict says "No file on disk": never "0 GB on disk · 0 files" beside it, only the goal
+        facts = [title_goal_words(res)] if res.get("cutoff") else []
+    elif res.get("cutoff"):
+        facts.append(title_goal_words(res))
+    if res.get("upgrades") is False and not not_out:
+        facts.append("upgrades off")
+    # the size and the file count are one pair ("12.3 GB on disk · 1 file"); every other fact its own line
+    tfacts = ([" · ".join(facts[:2])] + facts[2:] if len(facts) > 1 and facts[0].endswith(" on disk") else facts)
+    tfacts = [sentence(x) for x in tfacts]
+    ids = [f"{w} {res[k]}" for k, w in (("tmdbId", "TMDB"), ("tvdbId", "TVDB"), ("imdbId", "IMDb")) if res.get(k)]
+    hero_acts = []
+    if movie and not not_out:             # an announced film: nothing for the upgrade search to skip yet
+        hero_acts.append(snooze_menu(snooze_target(lib, app, item, "", name, libs, f"{lib}:{item}:" in snoozed),
+                                     back))
+    elif res.get("seasons"):
+        # the whole series at once ("library:id:*" in the sweep's state; it wins over a season's own skip), or one
+        # season at a time in the Seasons table
+        whole_key = f"{lib}:{item}:{arrtool.SERIES_SKIP_SEASON}"
+        hero_acts.append(snooze_menu(snooze_target(lib, app, item, arrtool.SERIES_SKIP_SEASON, name, libs,
+                                                   whole_key in snoozed), back))
+    ovs = ctx.get("overlay") if isinstance(ctx.get("overlay"), dict) else {}
+    hero_acts.append(overlay_buttons(ov, lib, item, name, res.get("year"), back=back,
+                                     current={variant} | set(_strs(ovs.get("live")))
+                                     # no file: no copy to keep
+                                     | ({"Keep"} if movie and not any(isinstance(f, dict) for f in res.get("files") or [])
+                                        else set()),
+                                     staged=_strs(ovs.get("staged"))))
+    for r in ctx.get("plex") or []:
+        if r.get("instance") is None and re.match(r"^\d{1,10}\Z", str(r.get("rk") or "")):
+            hero_acts.append("".join(act_form(a, back, "small") for a in plex_refresh_acts(r["rk"], name)))
+            break
+    gauge = title_ladder_gauge(res)
+    verdict = title_verdict_html(res, ctx, st)
+    out = [flash_html(note, err),
+           f"<section class='hero{' hasg' if gauge else ''}'>{poster_box(lib, item, name, True)}{gauge}"
+           f"<div class=pills>{title_mon_pill(mon)}{' '.join(pills)} "
+           f"{title_skip_pill(ctx, lib, item, libs, app, name, back)}</div>"
+           + verdict + (f"<div class=path>{_e(res['path'])}</div>" if res.get("path") else "")
+           # 1.0.9: the size and file count, the goal, upgrades off: each a line
+           + (f"<p class=tfacts>{'<br>'.join(_e(x) for x in tfacts)}</p>" if tfacts else "")
+           + (f"<p class=mut>{_e(' · '.join(ids))}</p>" if ids else "")
+           + (f"<div class=acts>{''.join(hero_acts)}</div>" if any(hero_acts) else "") + "</section>"]
+    files = [f for f in res.get("files") or [] if isinstance(f, dict)]
+    if movie:
+        head = f"<section><h2>Files <span class=mut>({_int(res.get('files_total'))})</span></h2>"
+        if files and rename_ok(libs, lib):
+            head += f"<div class=acts>{act_form(dict(base, do='rename', label='Rename…'), back, 'small')}</div>"
+        out.append(head + (title_files_table(res, files, back, libs) if files else "<p class=mut>No files on disk.</p>"))
+        if _int(res.get("files_total")) > len(files):
+            out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
+        out.append("</section>")
+    else:
+        out.append(render_seasons(res, back, libs, snoozed))
+    # diagnostics: what the reports already know
+    d = []
+    mis = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
+    if mis:
+        x = mis[0]
+        fix = (" <a href='#seasons'>Rename… is on each season</a>" if not movie else
+               " Rename… is under Files." if rename_ok(libs, lib) else "")
+        d.append(f"<div class=warn><p><b>Scores wrong:</b> {_e(arrtool.MISMATCH_CAUSES.get(x.get('cause'), x.get('cause')))}"
+                 f" ({plural(len(mis), 'file')}). {mismatch_now_should(x)}</p><p>{fix} "
+                 f"<a href='{_e(page_url('/mismatches', lib=lib, q=name))}'>On Mis-scored files →</a> · "
+                 "<a href='/naming'>Naming fix →</a></p></div>")
+    fx = ctx.get("fix") or []
+    if fx:
+        d.append(f"<h3>To fix <span class=mut>({len(fx)})</span></h3><table><tr><th>what</th><th>area</th>"
+                 "<th class=act><span class=sr>Actions</span></th></tr>" + "".join(
+                     f"<tr><td>{_e(i['what'])}<div class=mut>{_e(str(i.get('detail') or '')[:300])}</div>"
+                     # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
+                     f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i.get('fix'))}</div>"
+                     f"{fix_steps_html(i.get('steps'))}</td>"
+                     f"<td>{_e(FIX_AREAS.get(i['area'], i['area']))}</td><td class=act>"
+                     # the 4K HDR row's own fix (its confirm lists the files and asks first), then the row on To fix
+                     + (gate_form(i["gate"]["action"], i["gate"]["fields"], i["gate"].get("label") or "Go on…",
+                                  "" if i["gate"].get("cls") == "" else "pri")
+                        + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
+                                                                                                 REPLABEL_POST,
+                                                                                                 REMUX_POST,
+                                                                                                 REALLOW_POST)
+                        and isinstance(i["gate"].get("fields"), dict) else "")
+                     + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in fx[:TITLE_FIX_SHOWN])
+                 + "</table>")
+    qs = ctx.get("queue") or []
+    if qs:
+        marks = ctx.get("queue_marks") or {}
+        # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
+        d.append("<h3>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
+            f"<tr><td>{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
+            + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
+            + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div></td>"
+            f"<td>{_e(queue_mark(r, marks) or ('held by a delay profile' if r.get('queue_id') and not r.get('category') and str(r.get('status') or '') in arrtool.QUEUE_GRAB_STATES else str(r.get('category') or r.get('status') or '').replace('_', ' ')))}"
+            f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div></td><td class='act fx'><div class=acts>"
+            + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
+            + queue_explain_words(r) + "</div></td></tr>" for r in qs[:20]) + "</table>")
+    sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
+    if sr or up:
+        rows = []
+        fixed = any(i.get("area") == "loops" for i in fx)
+        for r in sr:
+            until = ("you press Stop skipping" if _int(r.get("next")) >= arrtool.SNOOZE_FOREVER else
+                     _date(_int(r.get("next")))) if r.get("list") == "snoozed" else ""
+            # the target in words (the movie, or Season N), the lane by its name, a next step for a give-up
+            sn = str(r.get("key") or "").split(":")[2] if str(r.get("key") or "").count(":") >= 2 else ""
+            tgt = f"Season {sn}" if re.match(r"^\d{1,4}\Z", sn) else "the movie" if movie else "the series"
+            nxt = ("Search season to try again, or Skip" if sn else "Search now to try again, or Skip")
+            rows.append(f"<tr><td>{_e(tgt)}</td><td>{_e(sweep_lane_words(r.get('lane')))}"
+                        "</td><td>" + (f"skipped until {_e(until)}" if until else
+                                       f"given up after {_int(r.get('streak'))} empty searches: {nxt}") + "</td></tr>")
+        for r in up:
+            if fixed:                                       # To fix above already shows this one
+                continue
+            rows.append(f"<tr><td>{_e(r.get('title'))}</td><td>imports</td>"
+                        f"<td class=bad>{_e('; '.join(_strs(r.get('flags'))))}</td></tr>")
+        # the table only with rows: a looping title's grabs are already under To fix above
+        d.append("<h3>Upgrade search</h3>" + (
+            "<table><tr><th>target</th><th>lane</th><th>state</th></tr>" + "".join(rows) + "</table>" if rows else
+            "<p class=mut>The looping grabs are under To fix above.</p>"))
+    ls = ctx.get("leaving") or []
+    if ls:
+        d.append("<h3>Leaving Soon</h3><ul>" + "".join(
+            f"<li>{'in the collection' if x.get('list') == 'in' else 'about to go in'}: {_e(x.get('reason'))}; grace "
+            f"deadline {_date(x.get('deadline'))}{' (offered by plan)' if x.get('due') else ''}</li>" for x in ls)
+            + "</ul><p class=mut><a href='/leaving-soon'>Open Leaving Soon →</a></p>")
+    if ctx.get("ls_why"):
+        # the page answers it (the same read-only check); the command stays folded for the terminal
+        d.append(("" if ls else "<h3>Leaving Soon</h3>") +
+                 f"<p><a href='{_e(page_url('/leaving-soon', why=name[:120], lib=lib))}#why'>Why is it in Leaving "
+                 "Soon, or not? →</a> <span class=mut>a check of each rule (it only reads)</span></p>"
+                 "<details class=hfold><summary>Command line</summary>" + cmd_block(ctx["ls_why"]) + "</details>")
+    px = ctx.get("plex") or []
+    if px:
+        d.append("<h3>Plex</h3><ul>" + "".join(f"<li>{_e(str(r.get('kind')).replace('_', ' '))}"
+                                               f"{': ' + _e(r.get('path')) if r.get('path') else ''}</li>" for r in px)
+                 + "</ul>")
+    cm = ctx.get("commands") or []
+    if cm:
+        d.append("<h3>Sent from this page</h3><table><tr><th>when</th><th>command</th><th>result</th></tr>" + "".join(
+            f"<tr><td>{_when(r.get('at'))}</td><td>{_e(r.get('what'))}</td>"
+            f"<td class='{'bad' if r.get('phase') in ('error', 'unknown') else ''}'>{_e(r.get('phase') or 'ok')}"
+            f"{' ' + _e(r.get('error')) if r.get('error') else ''}</td></tr>" for r in cm) + "</table>")
+    hist = res.get("history")
+    if isinstance(hist, list) and hist:
+        # a long-running series has a long history: it folds after the first rows
+        d.append(f"<h3>{_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} history</h3>" + fold_rows(
+            ("hist", lib, res.get("id")), "<tr><th>when</th><th>event</th>"
+                 "<th>release</th><th>quality</th><th class=num title='The score Radarr/Sonarr gave it then (at the grab or "
+                 "import). The score now is under Files'>score then</th><th class=act></th></tr>",
+            [title_history_row(h, lib) for h in hist if isinstance(h, dict)]))
+    elif hist is None:
+        d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
+    # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
+    where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>"
+    out.append("<section id=diag><h2>Diagnostics</h2>" + where + ("".join(d) if d else
+                                                   "<p class='mut emptyl'>Nothing open for this title in the reports.</p>")
+               + "<p class=mut>From the jobs' last reports and Radarr/Sonarr's history. Nothing here changes anything "
+               "until you press a button. Each button that changes Radarr/Sonarr asks first."
+               "</p></section>")
+    # why not: on request only (it reads the queue, the grabs and the upgrade search's state)
+    # asked for, the card goes right under the title, not under the history
+    wy = []
+    if isinstance(why, dict):
+        ts = [t for t in why.get("titles") or [] if isinstance(t, dict)] if isinstance(why.get("titles"), list) \
+            else []
+        wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib) for t in ts[:1]]
+        if not ts:
+            wy.append("<section id=whynot class=warn><p>Why not found nothing to say about this title.</p></section>")
+    elif why_err:
+        wy.append("<section id=whynot class=warn><h2>Why not</h2>" + f"<p>{_e(why_err)}</p>" +
+                  f"<p><a class=btn href='{_e(back.replace('&why=1', ''))}&amp;why=1#whynot'>Run Why not again"
+                  "</a></p></section>")
+    out[2:2] = wy
+    # the way back to the page the title was opened from, and where the title sits
+    # the library by name, and its disk use on Storage said as such (there is no page listing a library's titles)
+    crumb = (f"<a href='{_e(came[0])}'>‹ {_e(came[1])}</a> · " if came else "") + \
+        f"<span class=mut>{_e(lib)} (<a href='{_e(page_url('/storage', lib=lib))}' title='{_e(lib)} on Storage'>" \
+        f"disk use →</a>) › {_e(name + yr)}</span>"
+    return page(name + yr, f"<p class=crumb>{crumb}</p>" + "".join(out), h1=name + yr, tools="".join(tb), intro="Title")
+
+
+# the Rank ladder's Explain samples: data/tier-samples.json, written from tests/fixtures.json by tools/gen_samples.py
+# (the image ships data/, never tests/)
+SAMPLES_PATH = os.path.join(HERE, "data", "tier-samples.json")
+_SAMPLES = {}
+
+
+def tier_samples(app):
+    """{format name: a sample release name that must match it}, for one app; {} when the file is missing or bad"""
+    if app not in _SAMPLES:
+        try:
+            with open(SAMPLES_PATH, encoding="utf-8") as fh:
+                got = json.load(fh).get(app) or {}
+        except (OSError, ValueError, AttributeError):
+            got = {}
+        _SAMPLES[app] = {str(k): v for k, v in got.items() if isinstance(v, str) and v} \
+            if isinstance(got, dict) else {}
+    return _SAMPLES[app]
+
+
+LADDER_CHIPS = 24
+SUGGEST_SHOWN = 25
+
+
+# a "group" name that is more likely a word than a release group: two characters or fewer, or all lower-case
+# letters ("ben", "lt", "positive"; real groups such as NTb or EVO keep a capital). Such rows are listed folded, with no Stage button: What if is still one click away
+def noise_group(g):
+    g = str(g or "")
+    return len(g) <= 2 or bool(re.match(r"^[a-z]+\Z", g))
+
+
+def suggested_ranks_html(rows, show_all=False, q="", lib=None):
+    """the Rank ladder's "Suggested ranks" section: release groups your ranks don't place that TRaSH or Dictionarry
+    rank, each with the rank this tool suggests (arrtool.unplaced_suggestions) and a Stage button (the usual
+    /changes/move). Groups grabbed lately come first, with Stage; the rest (never grabbed, or a name that looks like a
+    word) fold below, with no Stage button: their What if link is still there. A group already staged says so
+    instead. q: the ladder's own search, applied here too (a group name); lib: the library the ladder shows, kept by
+    the Show all link. '' when there is nothing to suggest."""
+    if not rows:
+        return ""
+    low = str(q or "").strip()[:60].lower()
+    total = len(rows)
+    if low:
+        rows = [r for r in rows if low in str(r.get("group") or "").lower()]
+        if not rows:
+            return (f"<section id=suggested-ranks><h2>Suggested ranks <span class=mut>({total})</span></h2><p class=mut>"
+                    f"No suggested group matches “{_e(q.strip()[:60])}”.</p></section>")
+    main = [r for r in rows if _int(r.get("grabs")) > 0 and not noise_group(r.get("group"))]
+    rest = [r for r in rows if r not in main]
+    shown = main if show_all else main[:SUGGEST_SHOWN]
+    out = ["<section id=suggested-ranks><h2>Suggested ranks <span class=mut>"
+           f"({f'{len(rows)} of {total}' if low else len(rows)})</span></h2>", help_list(
+               ["Release groups none of your ranks or lists place, that TRaSH's or Dictionarry's lists rank. Groups "
+                "you grabbed lately are listed first, with a Stage button. TRaSH is asked first, Dictionarry is the "
+                "second opinion.",
+                Html("Stage puts the move on <a href='/changes'>Changes</a>. Plan, read and Apply it there. Or "
+                     "leave a group unranked: that is fine, a group nothing ranks scores 0.")],
+               more=["Only x264 Tier 1 to 3 and LQ, blocked (never grabbed) are suggested: the guides' x265 lists "
+                     "don't follow this ladder's order, so an x265 rank is always your call (What if shows what a "
+                     "move would do).",
+                     "Groups you never grabbed, and names that look like ordinary words (all small letters, or two "
+                     "characters or fewer), are folded at the end with no Stage button: open one on What if to place "
+                     "it."])]
+
+    def table(rs, stage):
+        t = ["<table><tr><th>group</th><th>suggested</th><th>why</th>" +
+             ("<th class=act><span class=sr>Actions</span></th>" if stage else "") + "</tr>"]
+        for r in rs:
+            why = []
+            if r.get("grabs"):
+                why.append(plural(_int(r["grabs"]), "grab") + " lately")
+            else:
+                why.append("never grabbed")
+            if r.get("second"):
+                why.append(str(r["second"]))
+            if not stage:
+                act = ""
+                if r.get("staged"):
+                    why.append(f"staged: {tier_word(r['staged'])}")
+            elif r.get("staged"):
+                # a pill that says itself what it is (a phone card has no column label for it); one staged look
+                # everywhere, To fix's green one with its dot (review 3, B9)
+                act = f"<td class=act><span class='pill p-ok'>Staged: {_e(tier_word(r['staged']))}</span></td>"
+            else:
+                # review 4 (B10): the button names what it stages, as the green "Staged: x264 Tier 2" pill does
+                lbl = LQ_STAGE if r["tier"] == "lq" else f"Stage: {tier_word(r['tier'])}"
+                act = "<td class=act>" + post_form(
+                    "/changes/move", {"group": r["group"], "tier": r["tier"]}, lbl, "small",
+                    aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
+            t.append(f"<tr><td><a href='{_e(page_url('/what-if', group=r['group']))}'>{_e(r['group'])}</a></td>"
+                     # the column says Suggested: the cell is the rank and its source alone
+                     f"<td>{_e(suggested_rank_words(r['tier'], r['source']))}</td>"
+                     f"<td class=mut>{_e(' · '.join(why)) or '-'}</td>{act}</tr>")
+        return "".join(t) + "</table>"
+    if shown:
+        out.append(table(shown, True))
+    else:
+        out.append("<p class='mut emptyl'>None of these groups was grabbed lately: nothing here needs you.</p>")
+    if len(main) > len(shown):
+        out.append(f"<p class=mut><a href='{_e(page_url('/tiers', sug='all', q=low or None, lib=lib or None))}#suggested-ranks'>"
+                   f"Show all {len(main)}</a></p>")
+    if rest:
+        out.append(f"<details class=hfold><summary>{plural(len(rest), 'more group')}: never grabbed, or a name that "
+                   "looks like a word (no Stage button)</summary>" + table(rest[:300], False) +
+                   (f"<p class=mut>The first 300 of {len(rest)}.</p>" if len(rest) > 300 else "") + "</details>")
+    return "".join(out) + "</section>"
+
+
+X264_LIST_KIND = (("web", " (WEB)"), ("scene", " (scene)"), ("asian", " (Asian)"))
+
+
+def x264_list_words(k):
+    """an x264 group list's id in words, never the id: 'br1' -> 'x264 Tier 1', 'sonarr_web2' -> 'x264 Tier 2 (WEB)',
+    'extra_t3' -> 'x264 Tier 3', 'demoted' -> 'x264, no rank (demoted)'"""
+    k = str(k)
+    if k == "demoted":
+        return "x264, no rank (demoted)"
+    if k == "no_trusted265_extra":
+        return "not trusted for x265"
+    build = tiers_data().get("x264_tier_build") or {}
+    n = next((t[-1:] for app in ("radarr", "sonarr") for t, lsts in sorted((build.get(app) or {}).items())
+              if isinstance(lsts, list) and k in lsts), None)
+    if n is None:
+        m = re.search(r"([123])\Z", k)
+        n = m.group(1) if m else None
+    kind = next((w for key, w in X264_LIST_KIND if key in k), "")
+    return f"x264 Tier {n}{kind}" if n else "an x264 list"
+
+
+def rank_pos_words(pos):
+    """where the tier data lists a group (arrtool.group_position), in words: 'x265 QxR', 'x264 Tier 1', 'low
+    quality', 'no rank'"""
+    words = []
+    for p_ in pos or []:
+        p_ = str(p_)
+        if p_.startswith("x264 list "):
+            words.append(x264_list_words(p_[len("x264 list "):]))
+        elif p_ in ("lq_groups", "lq_soft"):
+            words.append(LQ_POS_WORDS[p_])
+        else:
+            words.append(tier_word(p_))
+    return ", ".join(words) or "no rank"
+
+
+def rank_named_note(r, dflt=""):
+    """a TRaSH or Dictionarry row's note with the rank named (A13): "…; your tiers rank it" says which rank ("…; your
+    tiers rank it x264 Tier 2")"""
+    note = str(r.get("note") or dflt) if isinstance(r, dict) else str(dflt)
+    ours = _strs(r.get("ours")) if isinstance(r, dict) else []
+    if ours and note.endswith("your tiers rank it"):
+        note += " " + ", ".join(dict.fromkeys(rank_pos_words([x]) for x in ours))
+    return note
+
+
+def conversion_note_html(cv):
+    """what the conversion of the old full copy keeps: the copy's version against this one, and the differences no
+    single move makes (this version's rank applies to those)"""
+    if cv.get("error"):
+        return f"<p class=warn>The old copy can't be read for the conversion: {_e(cv['error'])}</p>"
+    out = []
+    if cv.get("copy_version") == cv.get("shipped_version"):
+        out.append(f"<p class=mut>Your copy is from this version's rank data ({_e(cv.get('copy_version'))}): every "
+                   "difference is one of your moves.</p>")
+    else:
+        out.append(f"<p class=mut>Your copy is rank data {_e(cv.get('copy_version'))}. This version ships "
+                   f"{_e(cv.get('shipped_version'))}. A difference can also be a rank an older version shipped, not a "
+                   "move of yours: remove those lines before you Apply, and this version's rank applies.</p>")
+    other = cv.get("other") or []
+    if other:
+        n = cv.get("other_count") or len(other)
+        out.append(f"<p>{plural(n, 'difference')} no single move makes (a group in a WEB or scene list): this "
+                   "version's rank applies to these after the conversion. Stage a move for any you want to keep "
+                   "otherwise.</p><table><tr><th>group</th><th>your copy</th><th>this version</th></tr>" + "".join(
+                       f"<tr><td>{_e(o[0])}</td><td>{_e(rank_pos_words(o[1]))}</td><td>{_e(rank_pos_words(o[2]))}"
+                       "</td></tr>" for o in other[:CONVERT_OTHER_MAX] if isinstance(o, list) and len(o) == 3) +
+                   "</table>")
+    return "".join(out)
+
+
+def conversion_html(cv):
+    """Changes: the old full copy of the tier data in /config, with the button that stages its conversion (or what
+    the staged one does)"""
+    if not cv:
+        return ""
+    if cv.get("staged"):
+        return ("<section id=convert><h2>Converting your old tiers copy</h2><p>The conversion is staged: "
+                f"{plural(cv.get('from_copy') or 0, 'rank move')} from <code>/config/tiers.json</code> are in step 1, "
+                "each marked <i>from your old tiers copy</i>. Remove a line to give that group this version's rank. On "
+                "Apply only your moves are saved, in <code>/config/rank-moves.json</code>, and the old copy is kept in "
+                "state/config-backups and no longer read. Until then it is still the rank data in use.</p>"
+                + conversion_note_html(cv) + "</section>")
+    return ("<section id=convert class=warn><h2>Your rank moves are in an old full copy</h2><p><code>/config/tiers.json"
+            "</code> replaces this version's rank data whole, so tier, regex and score fixes in newer versions don't "
+            f"reach you. Converting keeps only your moves ({plural(cv.get('moves') or 0, 'group')}) in "
+            "<code>/config/rank-moves.json</code>, on top of this tool's ranks. It is staged like any change: you "
+            "read each move in step 1, Run plan, then Apply. Nothing is dropped: the copy stays in use until you Apply, "
+            "then it is kept in state/config-backups.</p>" + conversion_note_html(cv)
+            + "<div class=pline>" + post_form(CONVERT_POST, {}, "Stage the conversion", "pri") + "</div></section>")
+
+
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
+    """the Rank ladder's footer: which release-group ranks are in use (this version's, with the owner's rank moves
+    on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
+    since the move), and where an old copy differs, with the commands to make it the repo's"""
+    # the heading says "in use" once
+    src = {"image": "the ones that came with this version (no rank moves saved)",
+           "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json)",
+           "copy in /config": "your old full copy in /config (tiers.json)"}.get(source, source)
+    out = [f"<section id=ranks-in-use><h2>Ranks in use</h2><p><b>{_e(sentence(src))}</b>.</p>"]
+    mv = moves or {}
+    if mv.get("error"):
+        out.append(f"<p class=warn>/config/rank-moves.json can't be read: {_e(mv['error'])}. Every job refuses it "
+                   "until it is fixed or removed.</p>")
+    rows = mv.get("rows") or []
+    per_lib = any(r.get("library") for r in rows)
+    if rows and source != "copy in /config":
+        # 1.0.8 (item 15): a move for one library only says which; it wins there over a move for every library
+        out.append("<table><tr><th>group</th>" + ("<th>where</th>" if per_lib else "") +
+                   "<th>your rank</th><th>this version's rank</th><th>note</th>"
+                   "<th class=act><span class=sr>Actions</span></th></tr>")
+        for r in rows:
+            lib = r.get("library")
+            ina = r.get("inactive") if isinstance(r.get("inactive"), (list, tuple)) and len(r["inactive"]) == 2 \
+                else None
+            if ina and ina[0] in ("gone", "unmanaged"):
+                # its library is gone or Read only: no Stage button (Changes would refuse a library that isn't
+                # Managed); how to take it out, with the gates that exist
+                note = (f"not active: {ina[1]}. Nothing uses it. To take it out, make {lib} Managed again and press "
+                        "Stage: every library's rank here, or put back a rank-moves copy from before the move with "
+                        "Roll back… on Settings → General → Config backups")
+                out.append(f"<tr><td>{_e(r['group'])}</td>" +
+                           (f"<td>{_e(lib + ' only')}</td>" if per_lib else "") +
+                           f"<td>{_e(tier_word(r['to']))} (not active)</td>"
+                           f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
+                           "<td class=act></td></tr>")
+                continue
+            if ina:
+                note = (f"not active: {ina[1]}. Stage: every library's rank takes it out. Then move the group again "
+                        "for this library if you want it there")
+            elif r.get("unused"):
+                # the move is left out when the moves are laid on (the group is on this version's rank): say why
+                note = "not used: " + (str(r.get("why") or "") or "this version has no such rank") + \
+                    (". The group stays on the rank every library uses" if lib else ". The group stays on this "
+                     "version's rank")
+            elif r.get("changed"):
+                note = (f"this version's rank changed since your move (it was {rank_pos_words(r.get('shipped_then'))}). "
+                        "Your move still wins")
+            else:
+                note = ""
+            if lib:
+                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED, "library": lib},
+                                "Stage: every library's rank", "small",
+                                aria=f"Stage {r['group']} in {lib} back to the rank every library uses")
+            else:
+                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+                                "Stage: this version's rank", "small",
+                                aria=f"Stage {r['group']} back to this version's rank")
+            out.append(f"<tr><td>{_e(r['group'])}</td>" +
+                       (f"<td>{_e(lib + ' only' if lib else 'every library')}</td>" if per_lib else "") +
+                       f"<td>{_e(tier_word(r['to']))}"
+                       f"{' (not used)' if r.get('unused') else ''}</td>"
+                       f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
+                       f"<td class=act>{act}</td></tr>")
+        out.append("</table><p class=mut>Only your moves are saved. Every other group follows this tool's ranks, "
+                   "so rank fixes in a new version still reach you. A move goes through Changes like any change." +
+                   (" A move for one library only is laid on after the moves for every library, so it wins in that "
+                    "library. Every other library keeps its ranks." if per_lib else "") + "</p>")
+    if source == "copy in /config":
+        cv = conversion or {}
+        out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
+                   "newer versions don't reach you. " + (
+                       "Its conversion is staged on <a href='/changes#convert'>Changes</a>." if cv.get("staged") else
+                       "Convert it on <a href='/changes#convert'>Changes</a> to keep only your moves.") + "</p>")
+    if diff:
+        out.append("<table><tr><th>group</th><th>image</th><th>your copy</th></tr>")
+        for d in diff:
+            out.append(f"<tr><td>{_e(d['group'])}</td><td>{_e(', '.join(d['image']) or '-')}</td>"
+                       f"<td>{_e(', '.join(d['copy']) or '-')}</td></tr>")
+        out.append("</table><p>To make your copy the repo's tiers, in your clone of the repo:</p>")
+        out.append(cmd_block("\n".join(upstream or [])))
+    elif diff == []:
+        out.append("<p class=mut>Your copy matches the image's tiers.</p>")
+    out.append("</section>")
+    return "".join(out)
+
+
+def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
+    """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
+    opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
+    preview: whatif_preview_html (shown by the page script only)"""
+    q = (q or "").strip()[:60]
+    lib = d.get("library") if d else None
+    opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in (d or {}).get("libraries")
+                   or [])
+    out = [f"<section class=warn><p>{_e(err)}</p></section>" if err else "",
+           "<form class=filters method=get action='/tiers'><input type=search name=q maxlength=60 value='"
+           f"{_e(q)}' placeholder='find a group, rank or format' aria-label='find a group, rank or format'>"
+           + (f"<select name=lib aria-label=library>{opts}</select>" if opts else "") + "<button>Filter</button>"
+            + (" <a href='/tiers'>Clear</a>" if q else "") + "</form>", LADDER_NOTE_HERE]
+    if not d or not d.get("rows"):
+        out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder is built for a Managed "
+                   "library. None is Managed yet. Make one Managed on <a href='/settings?tab=libraries'>Settings → "
+                   "Libraries</a> (or <a href='/wizard?step=3'>wizard step 3</a>).</p></section>" + ranks)
+        return page("Rank ladder", "".join(out), current="/tiers")
+    allv = list(d.get("variants") or [])
+    # only the library's own copies get a column (Per-title copies on Settings → Libraries); the rest fold below
+    vs = [v for v in allv if v in d["own"]] if isinstance(d.get("own"), list) else allv
+    others = [v for v in allv if v not in vs]
+    profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
+    notes = d.get("notes") or {}
+    out.append(tiers_lead(d, lib, vs))
+    # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone. E32:
+    # the notes on one library and Organize are in it too: the page opens on two lines. B12 (1.1.0 review): the
+    # studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
+    guide = help_list(
+        ["A file scores its rank's format plus the smaller formats: source, service, audio, repack."]
+        + tiers_notes(d, vs)
+        + [Html(ONE_LIBRARY_RANK_NOTE),
+           Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
+                f"after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a>")],
+        lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
+                  "(no app call)."))
+    if notes and any(notes.get(v) for v in vs):
+        guide += ("<ul class=mut>" + "".join(f"<li><b>{_e(v)}</b>: {_e(notes[v])}</li>" for v in vs if notes.get(v))
+                  + "</ul>")
+    out.append(f"<details class='hfold ladguide'><summary>How to read the ladder</summary>{guide}</details>")
+    out.append(preview)
+    low = q.lower()
+    samples = tier_samples(app) if app else {}
+    # the ladder rail: each rank's Standard score as a rung, against the top score, in its ladder color
+    top = max([x for x in ((r.get("scores") or {}).get("Standard") for r in d["rows"])
+               if isinstance(x, (int, float)) and not isinstance(x, bool)] or [0])
+    # no sample for any rank (the samples file missing): no Explain column and no legend line about it
+    explain = any(samples.get(str(r.get("cf"))) for r in d["rows"])
+    def col_head(v, names):
+        # the column's kind, and the profile it stands for under it (more than one: the first, the rest on hover);
+        # the space before <br> keeps the two apart in a phone card's label ("Standard 1080p")
+        if not names:
+            return f"<th class=num>{_e(v)}</th>"
+        more = f" +{len(names) - 1}" if len(names) > 1 else ""
+        # r6 checks: the profile's name may break after its " · " (never inside "1080p" or before the dot), so four
+        # copies' columns leave the groups their room at 1280 (whole names squeezed them to 115px)
+        # review 8 (7): a copy's profile named "<base> · <kind>" shows only its base under the kind ("Efficient" over
+        # "1080p"): the kind said twice wrapped as "1080p ·" / "Efficient". Its whole name is on hover
+        shown = names[0][:-len(f" · {v}")] if names[0].endswith(f" · {v}") and len(names[0]) > len(f" · {v}") \
+            else names[0]
+        return (f"<th class=num title='{_e(', '.join(names))}'>{_e(v)} <br><span class=mut>"
+                f"{_e(shown).replace(' · ', chr(0xa0) + '· ')}{more}</span></th>")
+    names_of = {v: ladder_variant_names(v, profs) for v in vs}
+
+    def score_key(v, names):
+        # H10: a phone card shows the scores as one line ("Standard 5,200 · Keep 5,200"): the column's kind as its
+        # own short label, the profile(s) it stands for on hover
+        return f" data-k='{_e(v)}'" + (f" title='{_e(v + ': ' + ', '.join(names))}'" if names else "")
+    # M26 (1.0.6): what the bar under each rank means, its colors named once
+    legend = ("<p class='mut ladleg'>Scores are points. A bold score differs from Standard. A bold 0 means no points there. "
+              "No sample means no example file in your library.</p>"
+              # review5-crowding: the bar's legend on its own line (one 259-character block was a wall)
+              "<p class='mut ladleg ladbar'>The bar under a rank: its Standard score against the top one. Its color: "
+              "<span class=nw><i class=lt-t1></i><i class=lt-t3></i><i class=lt-t6></i> x265, best to lower</span> · "
+              "<span class=nw><i class=lt-x1></i><i class=lt-x3></i> x264</span> · "
+              "<span class=nw><i class=lt-tbad></i> blocked (low quality)</span></p>")
+    out.append("<section class=ladder>" + legend + "<table><tr><th class=num>#</th><th>rank</th><th>groups</th>"
+               + col_head("Standard", profs) +
+               "".join(col_head(v, names_of[v]) for v in vs) +
+               ("<th class=act><span class=sr>Actions</span></th>" if explain else "") + "</tr>")
+    shown = 0
+    sole = (d or {}).get("sole") or {}
+    # B20: ranks next to each other with the same Standard score are a tie: the arr won't replace one with the other,
+    # so their numbers say so ("= 7"), not an order that isn't there
+    tie_of, ties = {}, False
+    for k, r in enumerate(d["rows"], 1):
+        p_ = (d["rows"][k - 2].get("scores") or {}).get("Standard") if k > 1 else None
+        s_ = (r.get("scores") or {}).get("Standard")
+        if k > 1 and isinstance(s_, (int, float)) and not isinstance(s_, bool) and s_ == p_:
+            tie_of[k] = tie_of.get(k - 1, k - 1)
+            tie_of.setdefault(k - 1, tie_of[k])
+            ties = True
+    for k, r in enumerate(d["rows"], 1):
+        gs = [str(g) for g in r.get("groups") or []]
+        hit = [g for g in gs if low and low in g.lower()]
+        if low and not hit and low not in str(r.get("tier")).lower() and low not in str(r.get("cf")).lower():
+            continue
+        shown += 1
+
+        def chip(g):
+            # only a name What if can take opens it; another entry (a pattern such as de[42]) is shown, not linked
+            if not WHATIF_GROUP_RX.match(g):
+                return (f"<span class='chip' title='Matched by a pattern, not a group name: What if moves one "
+                        f"group at a time'>{_e(g)}</span>")
+            if g.lower() in sole:
+                # the only group in its rank: no move is possible, so no What if link (it would refuse every rank)
+                why = (f"{g} is the only group in {sole[g.lower()]}, so it can't be moved: change that rank's score "
+                       "on Changes instead")
+                return f"<span class='chip{' on' if g in hit else ''}' title='{_e(why)}'>{_e(g)}</span>"
+            return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url('/what-if', group=g))}' "
+                    f"title='What if {_e(g)} had another rank?'>{_e(g)}</a>")
+        first = [g for g in gs if g in hit] + [g for g in gs if g not in hit]
+        chips = "".join(chip(g) for g in first[:LADDER_CHIPS])
+        if len(first) > LADDER_CHIPS:
+            # H9: the fold is a chip of its own; the rest are its siblings, shown by CSS while it is open, so they
+            # flow on in the same row (no block of their own), and the chip then says "fewer" at the end of the row
+            chips += (f"<details class=more><summary><span class=mc>{len(first) - LADDER_CHIPS} more</span>"
+                      "<span class=mo>fewer</span></summary></details>"
+                      + "".join(chip(g) for g in first[LADDER_CHIPS:]))
+        sc = r.get("scores") or {}
+        std = sc.get("Standard")
+        cells = "".join(f"<td class='num sc{' diff' if sc.get(v) != std else ' dim'}'{score_key(v, names_of[v])}>"
+                        f"{_e(fmt_n(sc.get(v)))}</td>" for v in vs)
+        tok = ladder_token(r.get("tier"))
+        w = (round(max(0.0, std) / top * 100, 1) if isinstance(std, (int, float)) and not isinstance(std, bool)
+             and top > 0 else 0)
+        rung = f"<span class='rung lt-{tok}' aria-hidden=true><span style='--w:{w:g}'></span></span>"
+        sample = samples.get(str(r.get("cf")))
+        # M26 (1.0.6): the word shows beside the icon at every width (class lab), as it does on a phone
+        ex = (f"<a href='{_e(page_url('/explain', title=sample, instance=lib))}' "
+              + icon_btn_html('Explain', 'explain', 'a sample release: ' + sample).replace("class=ib ", "class='ib lab' ", 1)
+              + "</a>") if sample else \
+            "<span class=mut>no sample</span>"   # B20: said, so the column stays aligned and isn't read as missing
+        cf, kind = str(r.get("cf") or ""), str(r.get("kind") or "")
+        # the format's own name already starts with its codec ('x265 Prof'): no second 'x265' and no internal id
+        kind_pill = (f"<span class='pill p-mut'>{_e(kind)}</span> " if kind and not cf.lower().startswith(kind.lower())
+                     else "")
+        name = f"<span class='t tier lt-{tok}'>{_e(cf)}</span>"
+        if r.get("tier") in LQ_ROW_WORDS:       # "LQ, blocked", not "blocked LQ"; the format's name on hover
+            kind_pill, name = "", (f"<span class='t tier lt-{tok}' title='format: {_e(cf)}'>"
+                                   f"{_e(LQ_ROW_WORDS[r['tier']])}</span>")
+        num_ = (f"<span title='same score as #{tie_of[k]}: Radarr/Sonarr treats them as equal'>= {tie_of[k]}</span>"
+                if k in tie_of and tie_of[k] != k else
+                f"<span title='the first of ranks with the same score'>{k}</span>" if k in tie_of else str(k))
+        out.append(f"<tr><td class=num>{num_}</td><td class=lfull>{kind_pill}{name}{rung}</td>"
+                   f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"
+                   f"<td class='num sc'{score_key('Standard', profs)}>{_e(fmt_n(std))}</td>{cells}"
+                   + (f"<td class=act>{ex}</td>" if explain else "") + "</tr>")
+    out.append("</table>" + ("" if shown else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>") +
+               help_list(["A group chip opens What if for that group."] +
+                           (["“= 7”: the same score as rank 7. Radarr/Sonarr treats ranks with the same score as equal: it "
+                             "won't replace a file of one with a release of the other."] if ties else []) +
+                           (["A bold score in a variant's column differs from Standard's: that variant scores this "
+                             "rank differently.", "A bold 0 means that variant gives no points for this rank."]
+                            if vs else []) +
+                           (["Explain parses a sample release with Radarr/Sonarr.",
+                             "“No sample” means the tool has no example release name for that format."]
+                            if explain else [])) + ladder_other_variants(d, others, notes)
+               + "</section>" + ranks)
+    return page("Rank ladder", "".join(out), current="/tiers")
+
+
+def ladder_other_variants(d, others, notes):
+    """the variant copies a library doesn't use, folded under the ladder: what each would change, and the ranks it
+    scores differently from Standard"""
+    if not others:
+        return ""
+    rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
+    out = [f"<details class=hfold><summary>Copies {_e(d.get('library') or 'this library')} doesn't use: "
+           f"{_e(', '.join(others))}</summary><p class=mut>Turn one on under Per-title copies on "
+           "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
+    for v in others:
+        diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]
+        # format names hold commas ("x265 Tier 8 compact (Edge2020, Vyndros)"): "name: score", one a line
+        lst = [f"{r.get('cf')}: {fmt_n((r.get('scores') or {}).get(v))}" for r in diff[:6]] + \
+            ([f"and {len(diff) - 6} more"] if len(diff) > 6 else [])
+        said = (f"{plural(len(diff), 'rank')} {'scores' if len(diff) == 1 else 'score'} differently:" if diff
+                else "scores every rank as Standard.")
+        bits = [x for x in (notes.get(v), said) if x]
+        out.append(f"<li><b>{_e(v)}</b>: {_e('. '.join(bits))}"
+                   + ("<ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in lst) + "</ul>" if lst else "")
+                   + "</li>")
+    return "".join(out) + "</ul></details>"
+
+
+def _yesno(v):
+    return "yes" if v is True else "no" if v is False else "-"
+
+
+def profile_tool_sets(lb, p):
+    """what Apply itself sets on one live quality profile of a library, besides the settings the config names (the
+    same rules as arrtool's plan: scored_profiles, profile_target and plan_turns_upgrades_on) -> {"scored": bool,
+    "upgrades": bool, "language": bool}: scores in a profile the library scores (named in score_profiles, a Keep /
+    Efficient / Lossless copy of a named one, or already carrying a format score); Upgrades Allowed on in the score_profiles ones, never in a Keep copy nor where
+    quality_profiles sets upgrade_allowed; the language set to Any in a scored one when Managed's language setting is
+    on"""
+    name = str((p or {}).get("name") or "")
+    sp = lb.get("score_profiles") or []
+    base = arrtool.base_of(name)
+    # scored as arrtool's plan says it (arrtool.scored_by_name): named in score_profiles, a copy of a named one, or
+    # already carrying a format score ("scored": the number of formats with a score, from the Apps check's read)
+    scored = bool(name) and lb.get("mode") == "tiered" and (arrtool.scored_by_name(name, sp)
+                                                            or _int(p.get("scored")) > 0)
+    qp = (lb.get("want") or {}).get("quality_profiles")
+    own = (qp.get(base) or {}) if isinstance(qp, dict) and isinstance(qp.get(base), dict) else {}
+    upgrades = scored and base in sp and arrtool.variant_of(name) != "Keep" and "upgrade_allowed" not in own
+    # a profile with a language (Radarr's; Sonarr's reads as ""): the only kind the plan sets to Any
+    language = scored and bool(lb.get("lang_any")) and bool(p.get("language"))
+    return {"scored": scored, "upgrades": upgrades, "language": language}
+
+
+def profile_tool_changes(lb):
+    """the settings the next Apply changes on its own in this library's scored profiles (Upgrades Allowed off → on,
+    a language → Any) -> [(profile name, field words, now, after)]"""
+    out = []
+    for p in (lb.get("live") or {}).get("quality") or []:
+        if not isinstance(p, dict):
+            continue
+        t = profile_tool_sets(lb, p)
+        if t["upgrades"] and p.get("upgrades") is False:
+            out.append((str(p.get("name")), "Upgrades", "no", "yes"))
+        if t["language"] and str(p.get("language")) != "Any":
+            out.append((str(p.get("name")), "Language", str(p.get("language")), "Any"))
+        # review 6 (F1-1): the score thresholds Apply sets in a scored profile (an Efficient copy's cutoff is its
+        # own), the same numbers as Organize's "after Apply" cutoff line
+        for v, live_k, words in profile_threshold_changes(lb, p):
+            out.append((str(p.get("name")), words, fmt_n(p.get(live_k)), fmt_n(v)))
+    return out
+
+
+def profile_threshold_changes(lb, p):
+    """review 6 (F1-1): the score thresholds the next Apply changes in one live quality profile of a library ->
+    [(the value Apply sets, the Apps check's key, the page's words)]: only in a scored profile, only where the Apps
+    check read a whole number that differs"""
+    if not profile_tool_sets(lb, p)["scored"] or not isinstance(lb.get("thresholds"), dict):
+        return []
+    want = profile_apply_thresholds(lb.get("thresholds"), lb.get("variants"), str(p.get("name") or ""))
+    out = []
+    for arr_k, live_k, words in APPLY_THRESHOLDS:
+        v, now = want.get(arr_k), p.get(live_k)
+        if isinstance(v, int) and not isinstance(v, bool) and isinstance(now, int) and not isinstance(now, bool) \
+                and v != now:
+            out.append((v, live_k, words))
+    return out
+
+
+def profile_lang_words(lb, p):
+    """a quality profile's language as Profiles shows it: what it is now, and what Apply does to it"""
+    now = str(p.get("language"))
+    if not profile_tool_sets(lb, p)["language"]:
+        return now
+    return now + (" (Apply keeps it Any)" if now == "Any" else " → Any on Apply")
+
+
+def tool_sets_cell(lb, p):
+    """Profiles' Set by Optimizearr column for one quality profile: what Apply sets there itself, and the config's
+    own settings (linked to Settings Optimizearr sets, below); a dash when it leaves the profile as it is"""
+    t = profile_tool_sets(lb, p)
+    bits = ["scores"] if t["scored"] else []
+    # H8: a setting the profile already has is said as such, not as something Apply is about to change (the
+    # heading's count leaves it out too)
+    already = []
+    if t["upgrades"]:
+        (already.append("upgrades already on") if p.get("upgrades") is True else bits.append("upgrades"))
+    if t["language"]:
+        (already.append("language already Any") if str(p.get("language")) == "Any" else bits.append("language"))
+    words = (" and ".join(bits) if len(bits) < 3 else ", ".join(bits[:-1]) + " and " + bits[-1]) if bits else ""
+    keep = t["scored"] and arrtool.variant_of(str(p.get("name") or "")) == "Keep"
+    if keep:
+        # review 6 (F1-9): the demo's Keep copies show it; joined with a comma, never "; " (one-fact rule)
+        already.append("upgrades stay off")
+    w = qp_want_text(lb.get("want") or {}, p.get("name") or "")
+    # review 3 (B2): "on Apply" stays together, never a lone "Apply" on its own line
+    out = (f"<span title='Optimizearr sets these in this profile on every Apply'>{_e(words)} <span class=nw>on Apply</span>"
+           f"{' (' + _e(', '.join(already)) + ')' if already else ''}</span>" if words else "")
+    if w:
+        # review 4 (B7): "your settings ↓" follows "on Apply" on its line (two lines in the column, not three)
+        # review 5 (C7): "scores and language on Apply (your settings ↓)", not a colon and a dot
+        cell = managed_cell(lb["instance"], w)
+        out += ((" <span class=mut aria-hidden=true>·</span> " + cell) if already else f" ({cell})") if out else cell
+    return out or "<span class=mut title='Optimizearr leaves this profile as it is'>–</span>"
+
+
+def qp_want_text(want, name):
+    """what instances.json asks of one live quality profile (its base's entry), or '' """
+    qp = (want or {}).get("quality_profiles") or {}
+    sp = qp.get(arrtool.base_of(name)) if isinstance(qp, dict) and isinstance(name, str) else None
+    if not isinstance(sp, dict):
+        return ""
+    bits = []
+    for k, v in sp.items():
+        if str(k).startswith("_"):
+            continue
+        if k == "qualities" and isinstance(v, list):
+            v = ", ".join(x if isinstance(x, str) else f"{x.get('name')} ({'+'.join(_strs(x.get('qualities')))})"
+                          for x in v if isinstance(x, (str, dict)))
+        bits.append(f"{profile_field_words(k)}: {v if not isinstance(v, bool) else _yesno(v)}")
+    return ("(follows its base) " if arrtool.variant_of(str(name or "")) else "") + "; ".join(bits)
+
+
+def dp_want(want, tags):
+    for e in (want or {}).get("delay_profiles") or []:
+        if isinstance(e, dict) and sorted(str(t).lower() for t in e.get("tags") or []) == \
+                sorted(str(t).lower() for t in tags or []):
+            return e
+    return None
+
+
+def _sel(name, opts, label):
+    return (f"<select name={name} aria-label='{_e(label)}'>" +
+            "".join(f"<option value='{_e(v)}'>{_e(t)}</option>" for v, t in opts) + "</select>")
+
+
+ONOFF = (("", "leave as it is"), ("on", "on"), ("off", "off"))
+
+
+def profile_stage_note(stop=True, lead=True):
+    """the help above Profiles' staging forms; stop: say what Stop managing does (only when some form offers it).
+    lead: the line that names the forms (left out inside a library's own Stage a profile setting fold, review 2)"""
+    return help_list(
+        ["Each form changes one setting in your config. Blank fields are left as they are.",
+         "Stop managing hands the setting back to Radarr/Sonarr, which keeps it as it is." if stop else "",
+         Html("Nothing reaches Radarr/Sonarr until you Apply on <a href='/changes'>Changes</a>: plan, check, Apply.")],
+        lead=Html("<b>Stage a profile setting</b> under each library:") if lead else None)
+
+
+PROFILE_STAGE_NOTE = profile_stage_note()
+
+
+def profile_manages(lb, key):
+    """does this library's config (or the staged, pending one) manage some of this kind (quality_profiles,
+    delay_profiles, release_profiles, quality_sizes)? Only then does its form offer stop managing it"""
+    return bool((lb.get("want") or {}).get(key) or (lb.get("staged") or {}).get(key))
+
+
+def _fl(label, ctl, ex="", wide=False, row=False):
+    """one labeled field of a staging form: the words above the control, an example under it. wide: two of the
+    form's columns (a text box); row: the form's whole width (a line of words, or a field the next ones follow)"""
+    return (f"<label class='fl{' wide' if wide else ''}{' row' if row else ''}'>{_e(label)}{ctl}"
+            + (f"<span class='mut ex'>{ex}</span>" if ex else "") + "</label>")
+
+
+def _fsel(name, opts):
+    return (f"<select name={name}>" + "".join(f"<option value='{_e(v)}'>{_e(t)}</option>" for v, t in opts) +
+            "</select>")
+
+
+LEAVE = (("", "leave as it is"), ("on", "on"), ("off", "off"))
+
+
+def lang_form_words(lb):
+    """the stage form's Language, for a Managed library whose language setting is on: what each scored profile has now
+    and what Apply sets, one profile a line; every other profile is left as it is. HTML, every value escaped"""
+    rows = [p for p in (lb.get("live") or {}).get("quality") or [] if isinstance(p, dict)
+            and profile_tool_sets(lb, p)["language"]]
+    if not rows:
+        return _e("Set by Optimizearr to Any in the scored profiles on Apply (the language formats decide). This "
+                  "library has no scored profile with a language, so every profile is left as it is.")
+    # r6 checks: one profile a line (joined into one sentence they ran to five lines on a phone)
+    now = "".join(f"<span class=lnl>{_e(p.get('name'))}: " + ("Any already" if str(p.get("language")) == "Any" else
+                                                              f"{_e(p.get('language'))} now, Apply sets Any") + "</span>"
+                  for p in rows)
+    return Html(f"{now}<span class=lnl>Set by Optimizearr in the scored profiles (the language formats decide). Other "
+                "profiles are left as they are.</span>")
+
+
+SUGGEST_SIZE_QUALITY = "Bluray-1080p"
+
+
+# E31: what the quality profile table's columns mean, in plain words with their unit (the arr's own names in Help)
+PROFILE_COLUMNS_HELP = ("<details class=hmore><summary>What these columns mean</summary>" + help_list([
+    "Quality cutoff: the quality at which Radarr/Sonarr stops upgrading a title for a better quality.",
+    "Upgrades: whether Radarr/Sonarr upgrades files in this profile at all. With it off, the upgrade search skips them.",
+    "Min score, in points: a release that scores less is never grabbed.",
+    "Upgrade until score, in points: once a file scores this much, Radarr/Sonarr stops upgrading it.",
+    "Min upgrade step, in points: a new release must score at least this many points more than the file.",
+]) + "</details>")
+
+
+def suggested_preferred():
+    """1.1.0 (backlog 22A): the suggested Bluray-1080p preferred size in MB per minute (data/tiers.json
+    suggested_quality_sizes), or None when the data has none"""
+    v = ((tiers_data().get("suggested_quality_sizes") or {}).get(SUGGEST_SIZE_QUALITY) or {}).get("preferred")
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def config_sets_preferred(*cfgs):
+    """does any of these config blocks (an instance, its want or staged profile keys) set Bluray-1080p's preferred
+    size? Then the suggestion is never offered over it"""
+    for c in cfgs:
+        qs = (c or {}).get("quality_sizes") if isinstance(c, dict) else None
+        w = qs.get(SUGGEST_SIZE_QUALITY) if isinstance(qs, dict) else None
+        if isinstance(w, dict) and "preferred" in w:
+            return True
+    return False
+
+
+def suggest_size_html(lb):
+    """the Profiles page's suggestion beside the quality sizes of a Managed Radarr or Sonarr library: Bluray-1080p
+    preferred 95 MB per minute, staged by the owner from the filled-in form (a link, never a write). '' on a
+    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size"""
+    v = suggested_preferred()
+    if v is None or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
+            or config_sets_preferred(lb.get("want"), lb.get("staged")):
+        return ""
+    n = str(lb.get("instance"))
+    href = page_url("/profiles", suggest_size=n) + "#qs-" + n
+    # one size unit a line (E31): the rate in the arr's own unit, then what it comes to in GB, as Storage says sizes
+    return ("<div><p><b>Suggested:</b> Bluray-1080p preferred size "
+            f"{v:g} MB per minute.</p>"
+            f"<p class=mut>That is about {v * 120 / 1000:.0f} GB for a 2-hour movie, {v * 45 / 1000:.1f} GB for a "
+            "45-minute episode.</p>"
+            "<p class=mut>It only breaks a tie between two releases that score the same, toward the middle of the "
+            "usual size range for an x264 Bluray. No score and no upgrade changes.</p>"
+            f"<p><a href='{_e(href)}'>Fill in the form below</a> <span class=mut>(you press Stage. Nothing is set "
+            "for you.)</span></p></div>")
+
+
+def profile_forms(lb, prefill=False):
+    """the three staging forms for one library (never a protected one): each stages one entry of quality_profiles,
+    delay_profiles or release_profiles into the pending instances.json. Every field has its words above it.
+    prefill: the quality size form starts filled in with the suggested Bluray-1080p preferred size (1.1.0, 22A)"""
+    n, app = lb["instance"], lb["app"]
+    live = lb.get("live") or {}
+    bases = sorted({arrtool.base_of(str(p["name"])) for p in live.get("quality") or []
+                    if isinstance(p, dict) and p.get("name")})
+    hid = f"<input type=hidden name=instance value='{_e(n)}'>"
+    # the qualities and groups this library's profiles allow, offered as you type (a datalist: still free text)
+    qnames = sorted({str(a[0]) for p in live.get("quality") or [] if isinstance(p, dict)
+                     for a in p.get("allowed") or [] if isinstance(a, list) and a and a[0]}
+                    | {str(r.get("quality")) for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")})
+    dl_id = f"q-{re.sub(r'[^A-Za-z0-9_-]', '-', n)}"
+    dl = (f"<datalist id='{_e(dl_id)}'>" + "".join(f"<option value='{_e(q)}'>" for q in qnames) + "</datalist>"
+          if qnames else "")
+    lst = f" list='{_e(dl_id)}'" if qnames else ""
+    prof = (_fl("Base profile", _fsel("profile", [(b, b) for b in bases])) if bases else
+            _fl("Base profile", "<input name=profile required maxlength=120>", "its name in Radarr/Sonarr, without "
+                "· Keep / · Efficient"))
+
+    def stop(key):
+        # only where the config (or the staged one) manages something of that kind: with nothing there, nothing to stop
+        return ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
+                if profile_manages(lb, key) else "")
+    # review 2 (19): how staging works opens this fold (it was a second, nearly same-named fold at the page's top)
+    out = [f"<details{' open' if prefill else ''}><summary>Stage a profile setting</summary>" + dl
+           + profile_stage_note(any(profile_manages(lb, k) for k in ("quality_profiles", "delay_profiles",
+                                                                     "release_profiles", "quality_sizes")), False)]
+    out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Quality profile</b>" + hid +
+               "<input type=hidden name=section value=quality><span class=ctl>" + prof +
+               _fl("Quality cutoff", f"<input name=cutoff maxlength=80{lst}>",
+                   "a quality or group name, e.g. Bluray-1080p")
+               + _fl("Upgrades", _fsel("upgrade_allowed", (("", "leave as it is"), ("on", "upgrades on"),
+                                                             ("off", "upgrades off"))))
+               + ((_fl("Language", f"<span class='mut lnls'>{lang_form_words(lb)}</span>", row=True)
+                   if lb.get("lang_any") else
+                   _fl("Language", _fsel("language", (("", "leave as it is"), ("Any", "Any"),
+                                                       ("Original", "Original"))))) if app == "radarr" else "") +
+               _fl("Allowed qualities, highest first", "<textarea name=qualities rows=4 cols=40 maxlength=3000>"
+                   "</textarea>", "one per line<br>a group as <code>Name: q1, q2</code>. Example:<br><code>"
+                   "Bluray-1080p</code><br><code>WEB 1080p: WEBDL-1080p, WEBRip-1080p</code>", True)
+               + stop("quality_profiles") + "</span><button aria-label='Stage this quality profile'>Stage</button>"
+               "<span class=hint>Cutoff, upgrades, allowed qualities" + (" and language" if app == "radarr" and
+                                                                          not lb.get("lang_any") else "")
+               + " of a base profile. Its Keep / Efficient / Lossless variants follow it. Blank fields are left as "
+               "they are.</span></form>")
+    out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Delay profile</b>" + hid +
+               "<input type=hidden name=section value=delay><span class=ctl>" +
+               _fl("Tags", "<input name=tags maxlength=300>", "comma separated<br>blank: the default profile") +
+               _fl("Preferred protocol", _fsel("preferred_protocol", (("", "leave as it is"), ("usenet", "Usenet"),
+                                                                      ("torrent", "Torrent")))) +
+               _fl("Usenet delay (minutes)", "<input name=usenet_delay inputmode=numeric maxlength=7>") +
+               _fl("Torrent delay (minutes)", "<input name=torrent_delay inputmode=numeric maxlength=7>") +
+               _fl("Use Usenet", _fsel("enable_usenet", LEAVE)) + _fl("Use torrents", _fsel("enable_torrent", LEAVE)) +
+               _fl("Bypass if highest quality", _fsel("bypass_if_highest_quality", LEAVE)) +
+               _fl("Bypass above a score", _fsel("bypass_if_above_score", LEAVE)) +
+               _fl("Bypass score", "<input name=minimum_score inputmode=numeric maxlength=8>", "the score that "
+                   "bypasses the delay") + stop("delay_profiles") + "</span><button aria-label='Stage this delay profile'>Stage</button>"
+               "<span class=hint>Matched by its tags: if no delay profile has these tags, the plan creates one. "
+               "Nothing is ever deleted.</span></form>")
+    if app == "sonarr":
+        out.append("<form class='frow pstage' method=post action='/changes/profile'><b>Release profile</b>" + hid +
+                   "<input type=hidden name=section value=release><span class=ctl>" +
+                   _fl("Name", "<input name=name required maxlength=120>") + _fl("Enabled", _fsel("enabled", ONOFF)) +
+                   _fl("Must contain", "<textarea name=required rows=2 cols=30 maxlength=3000></textarea>",
+                       "one term per line<br><code>/regex/</code> works") +
+                   _fl("Must not contain", "<textarea name=ignored rows=2 cols=30 maxlength=3000></textarea>",
+                       "one term per line") +
+                   _fl("Indexer", "<input name=indexer maxlength=100>", "an indexer's name<br>any: every indexer") +
+                   _fl("Tags", "<input name=tags maxlength=300>", "comma separated") + stop("release_profiles") +
+                   "</span><button aria-label='Stage this release profile'>Stage</button><span class=hint>Matched by name. TRaSH: prefer custom formats. Use "
+                   "a release profile only for a hard must or must-not term.</span></form>")
+    out.append(quality_sizes_form(lb, hid, prefill))
+    out.append("</details>")
+    return "".join(out)
+
+
+def profile_differs(lb):
+    """how many managed settings differ between the arr now and the config: the next Apply sets them"""
+    return profile_compare(lb, count=True)
+
+
+def _mbm(v):
+    """MB per minute as the arr's UI shows it, with GB per hour beside it"""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return "<span class=mut>no limit</span>" if v is None else "-"
+    return f"{v:g} <span class=mut>({v * 60 / 1000:.1f} GB per hour)</span>"
+
+
+def _qs_rows(rows, want):
+    """one quality sizes table; the Your config column only when the config sets a size (said once above, never
+    "not managed" on every row)"""
+    cfg_col = isinstance(want, dict) and bool(want)
+    out = ["<table><tr><th>quality</th><th class=num>Min (MB/min)</th><th class=num>Preferred (MB/min)</th><th class=num>Max (MB/min)</th>"
+           + ("<th>Your config</th>" if cfg_col else "") + "</tr>"]
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        w = want.get(r.get("quality")) if isinstance(want, dict) else None
+        ws = "; ".join(f"{k} {'no limit' if v is None else v}" for k, v in w.items() if not str(k).startswith("_")) \
+            if isinstance(w, dict) else ""
+        out.append(f"<tr><td>{_e(r.get('quality'))}</td><td class=num>{_mbm(r.get('min'))}</td>"
+                   f"<td class=num>{_mbm(r.get('preferred'))}</td><td class=num>{_mbm(r.get('max'))}</td>"
+                   + (f"<td>{_e(ws) if ws else '<span class=mut>–</span>'}</td>" if cfg_col else "") + "</tr>")
+    return "".join(out) + "</table>"
+
+
+def quality_sizes_html(live, want):
+    """the Profiles page's quality sizes (MB per minute, as the arr shows them): Radarr and Sonarr 4's quality
+    definitions, or on Sonarr 5 each profile's (sizes live in the profiles there)"""
+    qw = (want or {}).get("quality_sizes") or {}
+    sizes = [r for r in live.get("sizes") or [] if isinstance(r, dict)]
+    per = live.get("profile_sizes") if isinstance(live.get("profile_sizes"), dict) else {}
+    if not sizes and not per:
+        return ""
+    # a long table: folded, its summary says how many and whether the config sets any (then it starts open)
+    n_q = len(sizes) or max((len(v) for v in per.values() if isinstance(v, list)), default=0)
+    out = [f"<details class='hmore flat qsizes'{' open' if qw else ''}><summary><h3>Quality sizes "
+           f"<span class=mut>· {plural(n_q, 'quality', 'qualities')}, "
+           f"{plural(len(qw), 'set by your config', 'set by your config') if qw else 'none managed'}</span></h3></summary>"
+           "<p class=mut>Megabytes per minute of runtime, as Radarr/Sonarr's own size sliders show them (GB per hour "
+           "beside). A release outside min and max is rejected. Preferred is the size Radarr/Sonarr aims for. "
+           + ("A dash under Your config: your config doesn't set that quality's sizes." if qw else
+              "Your config sets none of these sizes.") + "</p>"]
+    if sizes:
+        out.append(_qs_rows(sizes, qw))
+    for pn, rows in sorted(per.items()):
+        if isinstance(rows, list):
+            out.append(f"<details><summary>Profile {_e(pn)} <span class=mut>(Sonarr 5 keeps sizes in each profile, so "
+                       "a staged size goes into every profile)</span></summary>" + _qs_rows(rows, qw) + "</details>")
+    return "".join(out) + "</details>"
+
+
+def quality_sizes_form(lb, hid, prefill=False):
+    """the staging form for one quality's sizes (quality_sizes in the pending instances.json). prefill (1.1.0, 22A):
+    Bluray-1080p picked and the suggested preferred size typed in, for the owner to read and Stage; never on a library
+    whose config already sets that preferred size"""
+    live = lb.get("live") or {}
+    names = [str(r.get("quality")) for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")]
+    for rows in (live.get("profile_sizes") or {}).values() if isinstance(live.get("profile_sizes"), dict) else []:
+        names += [str(r.get("quality")) for r in rows or [] if isinstance(r, dict) and r.get("quality")]
+    names = list(dict.fromkeys(names))
+    # what each quality has now, in its choice: no first quality picked for you (a blank the browser won't send)
+    now = {str(r.get("quality")): r for r in live.get("sizes") or [] if isinstance(r, dict) and r.get("quality")}
+
+    sug = suggested_preferred() if prefill and not config_sets_preferred(lb.get("want"), lb.get("staged")) else None
+    if sug is not None and SUGGEST_SIZE_QUALITY not in names:
+        sug = None
+
+    def num(v):
+        return "no limit" if v is None else f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else "?"
+    opts = f"<option value=''{'' if sug else ' selected'} disabled>pick a quality…</option>" + "".join(
+        f"<option value='{_e(x)}'{' selected' if sug and x == SUGGEST_SIZE_QUALITY else ''}>{_e(x)}"
+        + (f" (now {num(now[x].get('min'))} / {num(now[x].get('preferred'))} / {num(now[x].get('max'))})"
+           if x in now else "") + "</option>" for x in names)
+    # H3: the quality on a line of its own, its Min, Preferred and Max on the next one
+    q = (_fl("Quality", f"<select name=quality required>{opts}</select>", "now: min / preferred / max, MB per minute"
+             if now else "", row=True) if names else
+         _fl("Quality", "<input name=quality required maxlength=60>", "e.g. WEBDL-1080p", row=True))
+    n = str(lb.get("instance"))
+    return (f"<form id='qs-{_e(n)}' class='frow pstage' method=post action='/changes/profile'><b>Quality size</b>"
+            + hid + "<input type=hidden name=section value=sizes><span class=ctl>" + q +
+            "".join(_fl(f"{k.capitalize()} (MB/min)", f"<input name={k} inputmode=decimal maxlength=8"
+                        + (f" value='{sug:g}'" if sug and k == "preferred" else "") + ">",
+                        "none: no limit" if k != "min" else "")
+                    for k in ("min", "preferred", "max")) +
+            (f"<span class=hint>Filled in: the suggested Bluray-1080p preferred size, {sug:g} MB per minute. Min "
+             "and max stay as they are. Press Stage to stage it.</span>" if sug else "") +
+            ("<label class=tick><input type=checkbox name=remove value=1> stop managing it</label>"
+             if profile_manages(lb, "quality_sizes") else "") + "</span>"
+            "<button>Stage</button>"
+            "<span class=hint>MB per minute.<br>Blank: leave it.<br>none: no limit for preferred or max.<br>Applied on "
+            "Changes: plan, check, Apply.</span></form>")
+
+
+def _pv(v):
+    """a profile setting's value as words"""
+    if v is None:
+        return "-"
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, list):
+        return ", ".join(x if isinstance(x, str) else f"{x.get('name')} ({'+'.join(_strs(x.get('qualities')))})"
+                         if isinstance(x, dict) else str(x) for x in v) or "none"
+    return str(v)
+
+
+# the config's quality-profile keys -> the live profile's (as the Apps check reads it)
+# a profile setting's key in the page's words: the same labels as the stage form and the tables beside them
+PROFILE_FIELD_WORDS = {"cutoff": "Quality cutoff", "upgrade_allowed": "Upgrades", "language": "Language",
+                       "qualities": "Qualities", "tags": "Tags", "preferred_protocol": "Preferred protocol",
+                       "usenet_delay": "Usenet delay", "torrent_delay": "Torrent delay", "enable_usenet": "Use Usenet",
+                       "enable_torrent": "Use torrents", "bypass_if_highest_quality": "Bypass if highest quality",
+                       "bypass_if_above_score": "Bypass above a score", "minimum_score": "Bypass score",
+                       "name": "Name", "enabled": "Enabled", "indexer": "Indexer", "required": "Must contain",
+                       "ignored": "Must not contain", "min": "Smallest", "max": "Largest", "preferred": "Preferred"}
+
+
+def profile_field_words(k):
+    return PROFILE_FIELD_WORDS.get(str(k)) or key_label(k).capitalize()
+
+
+QP_LIVE_KEY = {"cutoff": "cutoff", "upgrade_allowed": "upgrades", "language": "language", "qualities": "allowed"}
+
+
+def _live_allowed(p):
+    return [a[0] if len(a) < 2 or not a[1] else {"name": a[0], "qualities": a[1]}
+            for a in (p.get("allowed") or []) if isinstance(a, list) and a]
+
+
+def profile_compare(lb, count=False):
+    """the settings this tool manages (or is about to) for one library, field by field: what the arr has now, what
+    the config asks for and what is staged. -> HTML table, or "" when nothing is managed or staged. A setting the arr
+    has otherwise than the config asks is marked: the next Apply sets it. count: the number of those instead;
+    count="list": those as [(what, label, setting words, now, after)]"""
+    live = lb.get("live") or {}
+    want = lb.get("want") or {}
+    staged = lb.get("staged")
+    st_on = staged is not None
+    staged = staged or {}
+    rows = []
+    differ = [0]
+    diffs = []
+    head_at = [0]                        # the index in rows of the entry heading the rows below belong to
+    head_of = {}                         # a setting's row -> its entry heading's row
+    shown = set()                        # rows (and their headings) the short table shows: the ones that change
+
+    def entries(sec, key):
+        w, s_ = want.get(sec), staged.get(sec)
+        if sec == "quality_profiles":
+            w = w if isinstance(w, dict) else {}
+            s_ = s_ if isinstance(s_, dict) else {}
+            names = [k for k in list(w) + [k for k in s_ if k not in w] if not str(k).startswith("_")]
+            return [(k, w.get(k), s_.get(k) if st_on else None) for k in names]
+        w = [x for x in w or [] if isinstance(x, dict)] if isinstance(w, list) else []
+        s_ = [x for x in s_ or [] if isinstance(x, dict)] if isinstance(s_, list) else []
+        ks = list(dict.fromkeys([key(x) for x in w] + [key(x) for x in s_]))
+        return [(k, next((x for x in w if key(x) == k), None), next((x for x in s_ if key(x) == k), None)
+                 if st_on else None) for k in ks]
+    tag_key = lambda x: tuple(sorted(str(t).lower() for t in x.get("tags") or []))      # noqa: E731
+    for sec, what, key in (("quality_profiles", "Quality profile", None), ("delay_profiles", "Delay profile", tag_key),
+                           ("release_profiles", "Release profile", lambda x: str(x.get("name")))):
+        for k, w, sv in entries(sec, key):
+            if sec == "quality_profiles":
+                lp = next((p for p in live.get("quality") or [] if isinstance(p, dict) and p.get("name") == k), None)
+                label = k
+            elif sec == "delay_profiles":
+                lp = next((x for x in live.get("delay") or [] if isinstance(x, dict) and tag_key(x) == k), None)
+                label = "tags " + ", ".join(k) if k else "default (no tags)"
+            else:
+                lp = next((x for x in live.get("release") or [] if isinstance(x, dict) and str(x.get("name")) == k),
+                          None)
+                label = k
+            gone = st_on and w is not None and sv is None
+            head_at[0] = len(rows)
+            if gone or (st_on and w is None):
+                shown.add(len(rows))
+            rows.append(f"<tr class=ent><td colspan={4 if st_on else 3}>{_e(what)} <b>{_e(label)}</b>"
+                        + (" <span class='pill p-find'>staged: stop managing</span>" if gone else
+                           " <span class='pill p-run'>staged: new</span>" if st_on and w is None else "")
+                        + "</td></tr>")
+            fields = [f for f in list((w or {})) + [f for f in (sv or {}) if f not in (w or {})]
+                      if not str(f).startswith("_") and f not in ("name", "tags")]
+            for f in fields:
+                if lp is None:
+                    lv = None
+                elif sec == "quality_profiles":
+                    lv = _live_allowed(lp) if f == "qualities" else lp.get(QP_LIVE_KEY.get(f, f))
+                else:
+                    lv = lp.get(f)
+                wv = (w or {}).get(f)
+                lt, wt = _pv(lv), _pv(wv) if w is not None else "not managed"
+                # the config asks for something the arr hasn't got: that is what the next Apply sends
+                will = w is not None and wv is not None and lt != wt
+                differ[0] += will
+                if will:
+                    diffs.append((what, label, profile_field_words(f), lt if lp is not None else "not in Radarr/Sonarr", wt))
+                # a delay keeps its unit, as the lead line says it
+                unit = " min" if f in ("usenet_delay", "torrent_delay") else ""
+                lt_, wt_ = (lt + unit if lt.isdigit() else lt), (wt + unit if wt.isdigit() else wt)
+                cells = (f"<td class=f>{_e(profile_field_words(f))}</td><td class='{'same' if lt == wt else ''}'>"
+                         f"{_e(lt_) if lp is not None else '<span class=mut>not in Radarr/Sonarr</span>'}</td>"
+                         + (f"<td class=chg>{_e(wt_)} <span class='pill p-warn'>after Apply</span></td>"
+                            if will else f"<td>{_e(wt_)}</td>"))
+                stt = None
+                if st_on:
+                    stt = "stop managing" if gone else _pv((sv or {}).get(f))
+                    cells += (f"<td class='{'chg' if stt != wt else 'same'}'>"
+                              f"{_e(stt + unit if stt.isdigit() else stt)}</td>")
+                if will or (st_on and stt != wt):
+                    shown.update((head_at[0], len(rows)))
+                head_of[len(rows)] = head_at[0]
+                rows.append(f"<tr>{cells}</tr>")
+    # what Apply sets on its own in the scored profiles (Upgrades Allowed, the language): counted and shown like the
+    # config's settings, so the lead, the chips and this table say one number
+    last = None
+    for pname, field, now, after in profile_tool_changes(lb):
+        differ[0] += 1
+        diffs.append(("Quality profile", pname, field, now, after))
+        if pname != last:
+            shown.add(len(rows))
+            rows.append(f"<tr class=ent><td colspan={4 if st_on else 3}>Quality profile <b>{_e(pname)}</b> "
+                        "<span class=mut>· scored: Optimizearr sets this</span></td></tr>")
+            last = pname
+        shown.add(len(rows))
+        rows.append(f"<tr><td class=f>{_e(field)}</td><td>{_e(now)}</td><td class=chg>{_e(after)} "
+                    "<span class='pill p-warn'>after Apply</span></td>" + ("<td></td>" if st_on else "")
+                    + "</tr>")
+    if count == "list":
+        return diffs
+    if count:
+        return differ[0]
+    if not rows:
+        return ""
+    n = differ[0]
+    head = (f" <span class='pill p-warn'>{plural(n, 'setting')} differ{'s' if n == 1 else ''}: the next Apply sets "
+            f"{'it' if n == 1 else 'them'}</span>" if n else " <span class='pill p-ok'>in sync ✓</span>")
+    # the column says who asks for the value: the config, or (for the upgrades and language it sets on its own in the
+    # scored profiles) Optimizearr
+    th = (f"<tr><th>Setting</th><th>In {_e(APP_NAMES.get(str(lb.get('app')), 'Radarr/Sonarr'))} now</th><th>"
+          + ("Your config or Optimizearr" if profile_tool_changes(lb) else "Your config") + "</th>"
+          + ("<th>Staged</th>" if st_on else "")
+          + "</tr>")
+    # only the settings that change, in their own table; the ones that already match folded below it (H5: each row
+    # once, under its own heading, and the fold says how many settings in all)
+    settings = [i for i, r in enumerate(rows) if not r.startswith("<tr class=ent>")]
+    match = [i for i in settings if i not in shown]
+    same = len(match)
+    keep = set(match) | {head_of[i] for i in match if i in head_of}
+    said = ("The one setting it sets (it already matches)" if len(settings) == 1 and same == 1 else
+            f"All {plural(len(settings), 'setting')} it sets ("
+            + ("all already match)" if same == len(settings) else f"{same} already match{'es' if same == 1 else ''})"))
+    fold = (f"<details class='hmore cmpm'><summary>{said}</summary>"
+            f"<table class=cmp>{th}" + "".join(r for i, r in enumerate(rows) if i in keep) + "</table></details>")
+    if shown and same:
+        body = (f"<table class=cmp>{th}" + "".join(r for i, r in enumerate(rows) if i in shown) + "</table>" + fold)
+    elif not shown:
+        body = fold
+    else:
+        body = f"<table class=cmp>{th}" + "".join(rows) + "</table>"
+    return f"<h3 id='lib-{_e(lb.get('instance'))}-cmp'>Settings Optimizearr sets{head}</h3>" + body
+
+
+ALLOWED_SHOWN = 3     # a profile's Allowed list longer than this is one line ("Remux-1080p → Unknown (11 qualities)")
+
+
+def allowed_cell(allowed):
+    """Profiles' Allowed cell (B14): one allowed quality per line, never broken at its hyphen (a group's members under
+    it wrap only between members); a list of more than ALLOWED_SHOWN entries is one line, highest → lowest and how
+    many qualities, with the whole list in a fold"""
+    ents = [a for a in (allowed if isinstance(allowed, list) else []) if isinstance(a, list) and a]
+    lines = [f"<span class=nw>{_e(a[0])}</span>" + (
+        " <span class=mut>(" + " + ".join(f"<span class=nw>{_e(x)}</span>" for x in _strs(a[1])) + ")</span>"
+        if len(a) > 1 and a[1] else "") for a in ents]
+    if len(ents) <= ALLOWED_SHOWN:
+        return "<br>".join(lines)
+    n = sum(len(_strs(a[1])) if len(a) > 1 and _strs(a[1]) else 1 for a in ents)
+    return (f"<details class=pfal><summary><span class=nw>{_e(ents[0][0])}</span> → <span class=nw>"
+            f"{_e(ents[-1][0])}</span> <span class=mut>({_e(count_words(n, 'quality', 'qualities'))})</span>"
+            "</summary>" + "<br>".join(lines) + "</details>")
+
+
+def profile_resolution_html(lb, qps):
+    """1.0.8: a warning under the quality profiles table for each allowed group that holds several resolutions (720p
+    and 1080p as one): the arr ranks them the same, so the format score alone decides. Only the profiles Apply scores,
+    when there are any; read-only, it never changes a profile"""
+    # the profiles Apply scores (profile_tool_sets), else every one (a Read only library, or nothing scored yet)
+    scored = [p for p in qps if profile_tool_sets(lb, p)["scored"]]
+    ws = [arrtool.mixed_resolution_words(lb.get("app"), str(p.get("name") or ""), g, r,
+                                         stage=not lb.get("protected"))
+          for p in scored or qps
+          for g, r in arrtool.mixed_resolution_groups(p.get("allowed") if isinstance(p.get("allowed"), list) else [])]
+    if not ws:
+        return ""
+    # 1.0.10 (36): what the group does, what it leads to, how to change it: a line each, never one paragraph
+    def lines(w):
+        out = []
+        for s_ in re.split(r"(?<=\.) (?=[A-Z])", w[:1].upper() + w[1:] + "."):
+            head, sep, tail = s_.partition(" decides: ")
+            out += [head + " decides:", tail[:1].upper() + tail[1:]] if sep else [s_]
+        return out
+
+    def shown(w):
+        # round 4 (D4): what it does and what it leads to, then the last line; the how-to steps between fold away
+        out = lines(w)
+        if len(out) < 4:
+            return ln_html(_e(x) for x in out)
+        return (ln_html(_e(x) for x in out[:2]) + "<details class='hmore flat'><summary>How to prefer one</summary>"
+                + ln_html(_e(x) for x in out[2:-1]) + "</details>" + ln_html(_e(x) for x in out[-1:]))
+    return "".join(f"<div class=pres><b class='warn ln'>One rank for several resolutions:</b>{shown(w)}"
+                   f"<a class=ln href='{_e(REPO_URL)}/blob/main/docs/tiers.md#how-resolution-is-ranked' target=_blank "
+                   "rel='noopener noreferrer'>How resolution is ranked ↗</a></div>" for w in ws[:6])
+
+
+OWN_ROOM_FROM = {"config": "your config", "arr": "only in Radarr/Sonarr"}
+
+
+def pts(n):
+    """a score total with its unit: "3,850 points", "1 point" (Profiles' Used, Left and over)"""
+    return f"{fmt_n(n)} point{'' if n == 1 else 's'}"
+
+
+def own_room_html(r):
+    """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
+    formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
+    could rank above a better one (a config format past it is refused by plan; one only in the arr nothing holds)"""
+    if not isinstance(r, dict) or not isinstance(r.get("room"), int):
+        return ""
+    room, left = r["room"], _int(r.get("left"))
+    fs = [f for f in r.get("formats") or [] if isinstance(f, dict) and f.get("name")]
+    # round 4 (D4): past the room the verdict is the first line, then the facts under it, one a line
+    lines = [f"<b><span class='pill p-warn'>{_e(pts(-left))} over</span> the room for your own formats.</b>"] \
+        if left < 0 and fs else []
+    lines.append(f"<b>Room for your own formats:</b> {_e(plural(room, 'point'))} together." if room > 0 else
+                 "<b>Room for your own formats:</b> none. A positive score doesn't fit here.")
+    if fs:
+        lines.append(f"Used: {_e(pts(_int(r.get('used'))))}, by {_e(plural(len(fs), 'format'))}.")
+        lines.append(f"Left: {_e(pts(left))}." if left >= 0 else "Left: none.")
+    else:
+        lines.append("None of your own formats adds points here.")
+    if left < 0:
+        lines.append("A release your formats match could rank above one from a better rank.")
+        lines.append("Lower their scores, or stop scoring the ones only in Radarr/Sonarr on "
+                     "<a href='/changes#formats'>Changes</a>.")
+    if not r.get("plan"):
+        lines.append("<span class=mut>Formats only in Radarr/Sonarr are counted once a plan has read them.</span>")
+    # one fact a list item: as a <p> with <br>s it read as one block of text (the layout check's wall)
+    out = "<div><ul class='alist oroom'>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
+    # review 2 (19): one fold for the room (what it is, then the formats that use it), not two
+    rows = "".join(f"<tr><td>{_e(f['name'])}</td><td class=num>{_e(fmt_n(_int(f.get('score'))))}</td>"
+                   f"<td class=mut>{_e(OWN_ROOM_FROM.get(f.get('from'), ''))}</td></tr>" for f in fs[:100])
+    out += (f"<details class=hfold><summary>What the room is{' and which formats use it' if fs else ''}</summary>"
+            "<p class=mut>Points from formats you made "
+            "add to the rank scores.<br>Together they must stay under the gap between two x265 ranks.<br>They must "
+            "also keep an unknown group's x264 release below the listed x264 groups.<br>A blocked release must stay "
+            "blocked.<br>The room is the smallest of these.</p>"
+            + ("<table class=pft><tr><th>Format</th><th class=num>Score</th><th>Set in</th></tr>" + rows + "</table>"
+               if fs else "") + "</details>")
+    return out + "</div>"
+
+
+def render_profiles(d, note="", err=""):
+    """/profiles: per library, the live quality, delay and release profiles (as the fleet job last read them) next to
+    what instances.json asks for, and the forms that stage an override into the pending instances.json"""
+    out = [flash_html(note, err)]
+    if d.get("at"):
+        out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
+                   "reads them again.</p>")
+    out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at"), d.get("plan_profiles")))
+    if not d.get("libraries"):
+        out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
+    libs = d.get("libraries") or []
+    if len(libs) > 1:
+        # a jump row: one chip per library, with how many settings the next Apply changes there
+        chips = []
+        for lb in libs:
+            k = profile_differs(lb) if lb.get("live") else 0
+            chips.append(f"<a class=chip href='#lib-{_e(lb['instance'])}'>{_e(lb['instance'])}"
+                         + (f" <span class='pill p-warn'>{_e(plural(k, 'setting'))}</span>" if k else "") + "</a>")
+        out.append("<div class=chips role=navigation aria-label='Libraries'>" + "".join(chips) + "</div>")
+    for lb in libs:
+        n = lb["instance"]
+        live, want = lb.get("live"), lb.get("want") or {}
+        # 1.1.0 (22A): ?suggest_size=<library> opens that library with the quality size form filled in
+        pre = bool(d.get("suggest_size")) and d.get("suggest_size") == n and not lb.get("protected")
+        # a library the config manages nothing in folds to one line (most read-only ones)
+        quiet = not want and lb.get("staged") is None and (lb.get("protected") or not live)
+        # a managed library that matches its config folds too, its state in the heading: only the ones the next
+        # Apply changes (or with a staged edit) stay open
+        in_sync = bool(want) and bool(live) and lb.get("staged") is None and not profile_differs(lb)
+        cnt = []
+        if live:
+            for key, one in (("quality", "quality profile"), ("delay", "delay profile"), ("release", "release profile")):
+                k = len([x for x in live.get(key) if isinstance(x, dict)]) if isinstance(live.get(key), list) else 0
+                if k:
+                    cnt.append(plural(k, one))
+        head = f"{_e(n)} <span class=mut>{_e(APP_NAMES.get(lb['app'], lb['app']))} · {_e(mode_words(lb.get('mode')))}"
+        if quiet:
+            out.append(f"<section id='lib-{_e(n)}' class=fold><details><summary><h2>{head} · "
+                       f"{_e(', '.join(cnt) or 'not read yet')}, nothing managed</span></h2></summary>")
+        elif in_sync:
+            out.append(f"<section id='lib-{_e(n)}' class=fold><details{' open' if pre else ''}><summary><h2>{head} · matches your config"
+                       "</span></h2></summary>")
+        else:
+            k_ = profile_differs(lb) if live else 0
+            # B13: only a library with something to see starts open: a change on the next Apply, a staged edit, a
+            # profile that ranks two resolutions as one; the rest fold to their heading (the chips above open them)
+            see_ = pre or bool(k_) or lb.get("staged") is not None or len(libs) == 1 or (
+                bool(live) and bool(profile_resolution_html(lb, [p for p in live.get("quality") or []
+                                                                  if isinstance(p, dict)])))
+            # review 6 (F1-1): the profiles (quality, delay, release) those settings are in: Changes counts these
+            ents = len({(x[0], x[1]) for x in profile_compare(lb, count="list") or []}) if live else 0
+            out.append(f"<section id='lib-{_e(n)}' class=fold{data_counts(settings=k_, entries=ents)}>"
+                       f"<details{' open' if see_ else ''}>"
+                       f"<summary><h2>{head}"
+                       # review 6: "3 settings" stays on one line (a phone broke it "3 / settings")
+                       # review 7 (16): the "·" before it stays with it, never alone at a line's end
+                       # review 8 (7): on a phone the part is a line of its own, its "·" left off (lchg, ldot:
+                       # 38-review8.css), so no line starts or ends with a lone "·"
+                       + (f" <span class=lchg><span class=nw><span class=ldot>· </span>"
+                          f"{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the "
+                          "next Apply</span>"
+                          if k_ else
+                          "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
+                       + "</span></h2></summary>")
+        if lb.get("protected"):
+            # where the mode is changed, one link away
+            out.append("<p><span class='pill p-mut'>Read only</span> <span class=mut>Its profiles are "
+                       "never changed, so nothing can be staged here. Change that on <a class=nw href='/settings?tab=libraries"
+                       f"#lib-{_e(urllib.parse.quote(str(n), safe='-_.'))}'>Settings → Libraries</a>.</span></p>")
+        elif lb.get("mode") == "addon":
+            out.append("<p class=mut>This library only gets the language guards. A profile setting you stage here "
+                       "is added to it on the next Apply.</p>")
+        out.append(own_room_html(lb.get("own_room")))
+        if not live:
+            out.append("<p class=mut>Not read yet: the Apps check reads them. Press Check again above."
+                       "</p>")
+        else:
+            qps = [p for p in live.get("quality") or [] if isinstance(p, dict)]
+            if qps:
+                out.append("<h3>Quality profiles</h3><table class=pft><tr><th>Profile</th><th>Quality cutoff</th>"
+                           "<th>Upgrades</th><th class=pfa>Allowed, highest first</th>"
+                           f"<th class=num>{gloss_link('Min score', 'min-score', 'Minimum Custom Format Score')}</th>"
+                           f"<th class=num>{gloss_link('Upgrade until score', 'min-score', 'Upgrade Until Custom Format Score')}</th>"
+                           f"<th class=num>{gloss_link('Min upgrade step', 'min-score', 'Minimum Custom Format Score Increment')}</th>"
+                           "<th>Set by Optimizearr</th></tr>")
+                for p in qps:
+                    allowed = allowed_cell(p.get("allowed"))
+                    w = qp_want_text(want, p.get("name") or "")
+                    # review 6 (F1-1): a threshold the next Apply changes says its new value under the old one, as
+                    # the language does ("→ Any on Apply")
+                    th_after = {k: f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>"
+                                for v, k, _w in profile_threshold_changes(lb, p)}
+                    th_count = {k: data_counts(after=v) for v, k, _w in profile_threshold_changes(lb, p)}
+                    out.append(f"<tr><td><span class=t>{_e(p.get('name'))}</span>"
+                               f"{'<div class=mut>language ' + _e(profile_lang_words(lb, p)) + '</div>' if p.get('language') else ''}"
+                               f"</td><td class=q>{_e(p.get('cutoff') or '-')}</td><td>{_yesno(p.get('upgrades'))}</td>"
+                               f"<td>{allowed or '<span class=mut>none</span>'}</td>"
+                               + "".join(f"<td class=num{th_count.get(k, '')}>{_e(fmt_n(p.get(k)))}"
+                                         f"{th_after.get(k, '')}</td>"
+                                         for k in ("min_score", "until_score", "min_upgrade"))
+                               + f"<td>{tool_sets_cell(lb, p)}</td></tr>")
+                out.append("</table>")
+                out.append(PROFILE_COLUMNS_HELP)
+                out.append(profile_resolution_html(lb, qps))
+            dps = [x for x in live.get("delay") or [] if isinstance(x, dict)]
+            if dps:
+                out.append("<h3>Delay profiles</h3><table class=pft><tr><th>tags</th><th>protocol</th><th class=num>Usenet delay"
+                           "</th><th class=num>torrent delay</th><th>bypass</th><th>Set by Optimizearr</th></tr>")
+                for x in sorted(dps, key=lambda x: _int(x.get("order"))):
+                    w = dp_want(want, x.get("tags"))
+                    on = [p for p, k in (("Usenet", "enable_usenet"), ("torrent", "enable_torrent")) if x.get(k)]
+                    byp = [b for b, k in (("highest quality", "bypass_if_highest_quality"),
+                                          (f"score ≥ {x.get('minimum_score')}", "bypass_if_above_score")) if x.get(k)]
+                    ws = "; ".join(f"{profile_field_words(k)} {want_value(k, v)}" for k, v in (w or {}).items()
+                                   if k != "tags" and not str(k).startswith("_"))
+                    # review 7 (16): a delay the next Apply changes says its new value under it, as a quality
+                    # profile's threshold does ("→ 2,200 on Apply"), the same test as the Settings table's
+                    d_after = {f: f"<div class=mut>→ {_e(_pv(w[f]))} min on Apply</div>"
+                               for f in ("usenet_delay", "torrent_delay")
+                               if isinstance(w, dict) and w.get(f) is not None and _pv(w[f]) != _pv(x.get(f))}
+                    out.append(f"<tr><td>{_e(', '.join(_strs(x.get('tags'))) or 'default (no tags)')}</td>"
+                               f"<td>{_e(' + '.join(on) or 'none')}<div class=mut>prefers "
+                               f"{_e(x.get('preferred_protocol'))}</div></td>"
+                               f"<td class=num>{_e(x.get('usenet_delay'))} min{d_after.get('usenet_delay', '')}</td>"
+                               f"<td class=num>{_e(x.get('torrent_delay'))} min{d_after.get('torrent_delay', '')}</td>"
+                               f"<td>{_e(', '.join(byp) or 'no')}</td>"
+                               f"<td>{managed_cell(n, ws if w is not None else '')}</td></tr>")
+                out.append("</table>")
+            rps = [x for x in live.get("release") if isinstance(x, dict)] if isinstance(live.get("release"), list) \
+                else []
+            if lb["app"] == "sonarr":
+                if rps:
+                    names = {str(e.get("name")) for e in want.get("release_profiles") or [] if isinstance(e, dict)}
+                    out.append("<h3>Release profiles</h3><table class=pft><tr><th>name</th><th>on</th><th>must contain</th>"
+                               "<th>must not contain</th><th>tags</th><th>Set by Optimizearr</th></tr>" + "".join(
+                                   f"<tr><td>{_e(x.get('name'))}</td><td>{_yesno(x.get('enabled'))}</td>"
+                                   f"<td>{_e(', '.join(_strs(x.get('required'))))}</td>"
+                                   f"<td>{_e(', '.join(_strs(x.get('ignored'))))}</td>"
+                                   f"<td>{_e(', '.join(_strs(x.get('tags'))))}</td>"
+                                   f"<td>{managed_cell(n, 'managed' if str(x.get('name')) in names else '')}"
+                                   "</td></tr>" for x in rps) + "</table>")
+                else:
+                    out.append("<p class=mut>No release profiles. None is needed: Optimizearr scores releases with "
+                               "custom formats.</p>")
+            else:
+                # Radarr has release profiles too, but this page reads (and stages) them only for Sonarr
+                # review 8 (13): under its own heading, as Sonarr's release profiles are (it ran into the size
+                # suggestion below, which read as part of it)
+                out.append("<h3>Release profiles</h3><p class=mut>Read here only for Sonarr libraries. Radarr's are "
+                           "not read or changed by Optimizearr. They are in Radarr under Settings → Profiles.</p>")
+            qs_ = quality_sizes_html(live, want)
+            sug_ = suggest_size_html(lb)
+            out.append(qs_)
+            # review 8 (13): the size suggestion under a Quality sizes heading when no sizes fold above gives it one
+            out.append(("<h3>Quality sizes</h3>" if sug_ and not qs_ else "") + sug_)
+        cmp = profile_compare(lb)
+        if cmp:
+            out.append(cmp)
+            if lb.get("staged") is not None:
+                out.append("<p class=mut><b class=warn>Staged</b>: waiting on <a href='/changes'>Changes</a> "
+                           "(plan, check, Apply).</p>")
+        if not want:
+            sp = [str(p.get("name")) for p in (live or {}).get("quality") or [] if isinstance(p, dict)
+                  and profile_tool_sets(lb, p)["scored"]]
+            if sp:
+                # true to what Apply does: the scored profiles (named in score_profiles, a copy of a named one, or
+                # already carrying scores)
+                # get their scores, and where profile_tool_sets says so upgrades and the language, on every Apply
+                # even when the config sets none of their other settings
+                ts = [profile_tool_sets(lb, p) for p in (live or {}).get("quality") or [] if isinstance(p, dict)
+                      and profile_tool_sets(lb, p)["scored"]]
+                up = [x for x, t in zip(sp, ts) if t["upgrades"]]
+                no_up = [x for x in sp if x not in up]
+                extra = [w for w in (("" if not up else "upgrades on" if not no_up else "upgrades on (not in a Keep "
+                                      "copy)" if all(arrtool.variant_of(x) == "Keep" for x in no_up) else
+                                      f"upgrades on in {', '.join(up)}"),
+                                     ("the language Any" if any(t["language"] for t in ts) else "")) if w]
+                out.append(f"<p class=mut>Your config sets none of these settings for this library. Apply still sets "
+                           f"the format scores in {_e(', '.join(sp))} (the scored "
+                           f"{'profile' if len(sp) == 1 else 'profiles'})"
+                           + (", with " + _e(" and ".join(extra)) if extra else "") + ". It leaves the cutoff, "
+                           "allowed qualities, delay and release profiles as they are.</p>")
+            else:
+                out.append("<p class=mut>Your config manages none of these for this library: the tool leaves its "
+                           "cutoff, upgrades, qualities, quality sizes, delay and release profiles as they are.</p>")
+        # S7: the file names in title=, the fold's words plain
+        raw = ([("Raw JSON: what your config file asks for", "instances.json", want)] if want else []) + \
+            ([("Raw JSON: staged on Changes", "the pending instances.json", lb["staged"])]
+             if lb.get("staged") is not None else [])
+        for lbl, tip, v in raw:
+            out.append(f"<details class=pfold><summary title='{_e(tip)}'>{_e(lbl)}</summary><pre>"
+                       + _e(json.dumps(v, indent=1, ensure_ascii=False)) + "</pre></details>")
+        if not lb.get("protected"):
+            out.append(profile_forms(lb, prefill=pre))
+        out.append("</details></section>")
+    return page("Profiles", "".join(out), current="/profiles")
+
+
+def fmt_n(v):
+    """a whole number with thousands commas (5,200), anything else as it is"""
+    return f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else ("-" if v is None else v)
+
+
+def managed_cell(lib, what):
+    """the Set by Optimizearr column: a short yes with the config's settings in the hover and a link to the
+    comparison, or a dash (the line above the table says a dash is left as it is; the settings themselves are in
+    Settings Optimizearr sets, below)"""
+    if not what:
+        return "<span class=mut title='Optimizearr leaves it as it is'>–</span>"
+    # P2-4 (1.0.6): it jumps down the page: ↓, not a mark that reads as a fold or a tick
+    return (f"<a href='#lib-{_e(lib)}-cmp' title='{_e(str(what)[:300])}'>your settings ↓</a>")
+
+
+def _onoff(f, k):
+    v = f.get(k, "")
+    if v in ("", None):
+        return None
+    if v not in ("on", "off"):
+        raise ValueError(f"{key_label(k)}: on, off or blank")
+    return v == "on"
+
+
+def _whole(f, k, lo=0, hi=10 ** 6):
+    v = str(f.get(k, "") or "").strip()
+    if not v:
+        return None
+    if not re.match(r"^-?\d{1,7}\Z", v) or not lo <= int(v) <= hi:
+        raise ValueError(f"{key_label(k)}: a whole number from {lo} to {hi}")
+    return int(v)
+
+
+def _lines(f, k, most=50):
+    out = [x.strip() for x in str(f.get(k, "") or "").splitlines() if x.strip()]
+    if len(out) > most or any(len(x) > 200 or any(ord(c) < 32 for c in x) for x in out):
+        raise ValueError(f"{key_label(k)}: up to {most} lines of up to 200 characters")
+    return out
+
+
+def _tag_list(f, k="tags"):
+    tags = [t.strip() for t in str(f.get(k, "") or "").split(",") if t.strip()]
+    if len(tags) > 20 or not all(re.match(r"^[A-Za-z0-9 ._-]{1,60}\Z", t) for t in tags):
+        raise ValueError("tags: tag names (letters, digits and . _ -), comma separated")
+    return tags
+
+
+def _mb_min(f, k):
+    """a size field of the quality sizes form: blank -> None (left out), "none"/"unlimited" -> "none" (no limit; not
+    for min), else MB per minute, 0 to 2000 with at most two decimals"""
+    v = str(f.get(k, "") or "").strip().lower()
+    if not v:
+        return None
+    if v in ("none", "unlimited", "no limit"):
+        if k == "min":
+            raise ValueError("min: a number of MB per minute (0 for none)")
+        return "none"
+    if not re.match(r"^\d{1,4}(\.\d{1,2})?\Z", v) or float(v) > 2000:
+        raise ValueError(f"{k}: MB per minute, 0 to 2000 (or none for no limit)")
+    x = float(v)
+    return int(x) if x == int(x) else x
+
+
+def profile_form_edit(f):
+    """the Profiles page's form -> a staged profile edit (Service._profile_edit checks it again, then the model)"""
+    sec = {"quality": "quality_profiles", "delay": "delay_profiles", "release": "release_profiles",
+           "sizes": "quality_sizes"}.get(f.get("section"))
+    if not sec:
+        raise ValueError("section: quality, sizes, delay or release")
+    val = collections.OrderedDict()
+    if sec == "quality_sizes":
+        match = str(f.get("quality") or "").strip()
+        if not match:
+            raise ValueError("quality: pick a quality first")
+        for k in ("min", "preferred", "max"):
+            v = _mb_min(f, k)
+            if v is not None:
+                val[k] = None if v == "none" else v
+        if not val and f.get("remove") != "1":
+            raise ValueError("set at least one of min, preferred and max, or tick stop managing")
+    elif sec == "quality_profiles":
+        match = str(f.get("profile") or "").strip()
+        cut = str(f.get("cutoff") or "").strip()
+        if cut:
+            if len(cut) > 80 or any(ord(c) < 32 for c in cut):
+                raise ValueError("cutoff: a quality or group name, up to 80 characters")
+            val["cutoff"] = cut
+        ua = _onoff(f, "upgrade_allowed")
+        if ua is not None:
+            val["upgrade_allowed"] = ua
+        qs = []
+        for line in _lines(f, "qualities", 40):
+            if ":" in line:
+                g, members = line.split(":", 1)
+                ms = [m.strip() for m in members.split(",") if m.strip()]
+                if not g.strip() or not ms:
+                    raise ValueError(f"qualities: '{line}' is not  Group name: quality, quality")
+                qs.append(collections.OrderedDict([("name", g.strip()), ("qualities", ms)]))
+            else:
+                qs.append(line)
+        if qs:
+            val["qualities"] = qs
+        lg = f.get("language", "")
+        if lg:
+            if lg not in ("Any", "Original"):
+                raise ValueError("language: Any, Original or blank")
+            val["language"] = lg
+    elif sec == "delay_profiles":
+        match = _tag_list(f)
+        pp = f.get("preferred_protocol", "")
+        if pp:
+            if pp not in ("usenet", "torrent"):
+                raise ValueError("preferred protocol: usenet or torrent")
+            val["preferred_protocol"] = pp
+        for k in ("enable_usenet", "enable_torrent", "bypass_if_highest_quality", "bypass_if_above_score"):
+            v = _onoff(f, k)
+            if v is not None:
+                val[k] = v
+        for k in ("usenet_delay", "torrent_delay"):
+            v = _whole(f, k, 0, 10 ** 6)
+            if v is not None:
+                val[k] = v
+        v = _whole(f, "minimum_score", -10 ** 6, 10 ** 6)
+        if v is not None:
+            val["minimum_score"] = v
+    else:
+        match = str(f.get("name") or "").strip()
+        en = _onoff(f, "enabled")
+        if en is not None:
+            val["enabled"] = en
+        for k in ("required", "ignored"):
+            ls = _lines(f, k)
+            if ls:
+                val[k] = ls
+        ix = str(f.get("indexer") or "").strip()
+        if ix:
+            if len(ix) > 100 or any(ord(c) < 32 for c in ix):
+                raise ValueError("indexer: an indexer's name, up to 100 characters")
+            val["indexer"] = None if ix.lower() == "any" else ix
+        if str(f.get("tags") or "").strip():
+            val["tags"] = _tag_list(f)
+    return {"kind": "profile", "instance": f.get("instance"), "section": sec, "match": match,
+            "value": None if f.get("remove") == "1" else dict(val)}
+
+
+FIX_REVIEW_ALL = "all"          # /fix/review?area=all: every open problem, area by area, in the Problems tab's order
+# M12: every tab has its Review all; the area value of each (letters only, never an area's name) -> its tab
+FIX_REVIEW_TABS = {FIX_REVIEW_ALL: "problems", "allsuggestions": "suggestions", "allstorage": "storage"}
+FIX_REVIEW_TAB_AREA = {t: a for a, t in FIX_REVIEW_TABS.items()}
+# the review card's heading for a whole tab
+FIX_REVIEW_TAB_WORDS = {"problems": "Every problem", "suggestions": "Every suggestion", "storage": "Every storage idea"}
+if set(FIX_REVIEW_TABS) & set(FIX_AREAS) or set(FIX_REVIEW_TABS.values()) != set(FIX_TABS):
+    raise SystemExit("a Review all value must name a tab, and never an area")
+
+
+def fix_advice_order(rows):
+    """a section's rows in suggested order: rows that share their advice first, each group under its one band (in
+    the order the advice first appears), then the rows with advice of their own (V5: a shared band never sits
+    between a lone row and the next)"""
+    if any(i.get("igroup") for i in rows):
+        return list(rows)                 # import check: its kinds stay worst first (each kind has its own band)
+    order = list(dict.fromkeys(i["fix"] for i in rows))
+    n = collections.Counter(i["fix"] for i in rows)
+    return sorted(rows, key=lambda i: (n[i["fix"]] < 2, order.index(i["fix"])))
+
+
+FIX_GROUP_MIN = 2                 # a group of one stays a normal row
+FIX_GROUP_SHOWN = 200             # member rows a group row's fold lists
+
+
+def fix_seen_before(it, seen):
+    """was this To fix row there on the last scan (seen: that scan's ids)? Under its own id, an id it had before
+    (N8's "was"), or, for a group row, as one of its titles: a regrouped row never alerts as new again"""
+    if it.get("id") in seen:
+        return True
+    return any(w in seen for w in list(it.get("was") or ()) + list(it.get("members") or ()))
+
+
+def fix_group_key(it):
+    """a row's advice band, as a short key for "Select all N in this group" (?select_all=<area>:<key>): page-only,
+    never stored, so it may follow the words (a band is the rows that share their advice)"""
+    return "g" + hashlib.sha1(str(it.get("fix") or "").encode("utf-8", "replace")).hexdigest()[:8]
+
+
+def fix_group_rows(items, cfg, state):
+    """1.0.8 (building block 3): rows that stand for one thing in N places become one group row, counted once, their
+    rows kept (ids unchanged: Hide, the gates and the journal still name them) and listed in the group row's fold.
+    A row joins the group its "gspec" names unless it is hidden, resolved, staged, a note or filed as fine (those stay
+    rows of their own); a group of one stays a normal row. state(row): fix_items' hidden and new for the group row.
+    -> items with each group row before its first member; members get "grouped" (the group row's id) and "info" (a
+    note: not counted, never alerting)"""
+    by = collections.OrderedDict()
+    for it in items:
+        gs = it.get("gspec")
+        if isinstance(gs, dict) and isinstance(gs.get("id"), str) and gs["id"] and \
+                (not it.get("ignored") or it.get("ignored_with_group")) and \
+                not it.get("resolved") and not it.get("staged") and not it.get("info") and not it.get("filed"):
+            by.setdefault(gs["id"], []).append(it)
+    first = {}
+    for gid, ms in by.items():
+        if any(m.get("ignored_with_group") for m in ms):
+            # a group hidden with its members: only those members make it up; a title that joined since is a row of
+            # its own, never hidden unseen
+            ms[:] = [m for m in ms if m.get("ignored_with_group")]
+        if len(ms) < FIX_GROUP_MIN:
+            continue
+        g = fix_group_row(gid, ms, cfg)
+        if not g:
+            continue
+        state(g)
+        for m in ms:
+            m["grouped"], m["info"] = gid, True
+        first[id(ms[0])] = g
+    if not first:
+        return items
+    out = []
+    for it in items:
+        if id(it) in first:
+            out.append(first[id(it)])
+        out.append(it)
+    return out
+
+
+def group_detail(details):
+    """a group row's one detail line from its members' (in order, repeats gone): one when they agree; "0.21 GB/h to 0.3
+    GB/h; TAoE is usually 0.74 GB/h…" when only their first part differs (a size row's own number); else the first two
+    and +N more"""
+    if len(details) <= 1:
+        return details[0] if details else ""
+    heads, tails = zip(*[(d.split("; ", 1) + [""])[:2] for d in details])
+    if len(set(tails)) == 1 and tails[0]:
+        def num(h):
+            m_ = re.match(r"[0-9.]+", h)
+            try:
+                return float(m_.group(0)) if m_ else 0.0
+            except ValueError:
+                return 0.0
+        hs = sorted(heads, key=num)
+        return f"{hs[0]} to {hs[-1]}; {tails[0]}"
+    return "; ".join(details[:2]) + (f"; +{len(details) - 2} more" if len(details) > 2 else "")
+
+
+def fix_group_row(gid, ms, cfg=None):
+    """one group row from its member rows (fix_group_rows): its words by the group's kind, the members' ids, and, when
+    every member has Let the upgrade search replace…, one button for them all: the same gate (REPLABEL_POST), named by
+    the group row's id, which the service turns back into its members' ids from its own To fix list (fix_group_members)"""
+    gs = ms[0]["gspec"]
+    kind = gs.get("kind")
+    n = len(ms)
+    libs = list(dict.fromkeys(str(m.get("library")) for m in ms if m.get("library")))
+    g = {"id": gid, "area": ms[0]["area"], "library": ", ".join(libs) or None, "what": "", "detail": "",
+         "fix": ms[0].get("fix") or "", "cmd": None, "link": None, "overlay": None,
+         "members": [m["id"] for m in ms], "gkind": kind}
+    # the members' earlier ids (1.0.7 forms) too: a group of rows the last 1.0.7 scan saw under their old ids is not
+    # "new to fix" after the upgrade (fix_seen_before reads "was")
+    was = list(dict.fromkeys(w for m in ms for w in (m.get("was") or ()) if isinstance(w, str) and w))
+    if was:
+        g["was"] = was
+    details = list(dict.fromkeys(str(m.get("detail") or "") for m in ms if m.get("detail")))
+    if kind == "first-tip":
+        who = str(gs.get("who") or "")
+        g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
+        g["fix"] = LANG_NOT_FIRST_FIX.format(who=who, how=lang_server_how(cfg or {}, who))
+        g["members_noun"] = "title"
+    elif kind == "first-legacy":
+        who = str(gs.get("who") or "") or "the original language"
+        g["what"] = f"{plural(n, 'title')}: {who} is in the file, just not first"
+        g["detail"] = "legacy-labeled files"
+        g["members_noun"] = "title"
+    elif kind == "episodes":
+        g["what"] = f"{gs.get('title') or ms[0].get('what')} · {plural(n, 'episode')}"
+        g["detail"] = group_detail(details)
+        g["link"], g["members_noun"] = ms[0].get("link"), "episode"
+        if gs.get("igroup"):
+            g["igroup"] = gs["igroup"]
+        ref = fix_ref(ms[0])
+        if ref:
+            g["ref"] = ref
+    elif kind == "libraries":
+        g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
+        g["detail"] = details[0] if details else ""
+        g["members_noun"] = "library"
+        for k in ("why", "exact", "ext", "means"):
+            if ms[0].get(k):
+                g[k] = ms[0][k]
+    else:
+        return None
+    if any(m.get("legacy") for m in ms):
+        g["legacy"] = True
+    gates = [m.get("gate") for m in ms]
+    if all(isinstance(x, dict) and x.get("action") == REPLABEL_POST for x in gates):
+        k = sum(_int(m.get("replabel_n")) or 1 for m in ms)
+        g["gate"] = {"action": REPLABEL_POST, "fields": {"id": gid}, "cls": "",
+                     "label": (f"Let the upgrade search replace the first {REPLABEL_MAX}…" if k > REPLABEL_MAX else
+                               f"Let the upgrade search replace these {k}…")}
+        g["replabel_n"] = k
+    return g
+
+
+def fix_row_live(i):
+    """a To fix row that counts: not hidden, not resolved since the scan, not staged, not a note (the tab counts and
+    Review one by one's cards both use this, so "Review all N" opens N cards)"""
+    return not i.get("ignored") and not i.get("resolved") and not i.get("staged") and not i.get("info")
+
+
+def fix_review_rows(items, area):
+    """one area's open rows in the order the To fix page shows them (grouped by advice); area "all" (or another
+    FIX_REVIEW_TABS value): every area's of that tab, in the tab's order"""
+    areas = FIX_TABS[FIX_REVIEW_TABS[area]][1] if area in FIX_REVIEW_TABS else (area,)
+    out = []
+    for a in areas:
+        out += fix_advice_order([i for i in items if i["area"] == a and fix_row_live(i)])
+    return out
+
+
+# the review page's heading: the name of the link that opens it. The card under it names the area, so a long
+# "Review: <area>" never pushes the About chip onto a line of its own on a phone (round 26, D12)
+REVIEW_H1 = "Review one by one"
+
+
+def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False):
+    """/fix/review: one To fix row at a time, as a full card with all its buttons, and Previous / Hide / Next with a
+    progress bar. Writes nothing itself (Hide is the usual /fix/ignore: the service's own state). area "all": every
+    open problem, one after another"""
+    rows = fix_review_rows(items, area)
+    every = area in FIX_REVIEW_TABS
+    lbl = FIX_REVIEW_TAB_WORDS[FIX_REVIEW_TABS[area]] if every else FIX_AREAS.get(area, area)
+    back_list = f"/fix?tab={FIX_REVIEW_TABS[area]}" if every else f"/fix?area={area}"
+    out = [flash_html(note, err)]
+    if not rows or (done and i >= len(rows) - 1):
+        said = (f"All {plural(len(rows), 'row')} reviewed." if done and rows else "Nothing left to review here.")
+        out.append(f"<section class=ok><h2>{_e(lbl)}</h2><p>{_e(said)}</p><p>"
+                   f"<a class=btn href='{_e(back_list)}'>Back to the list</a></p></section>")
+        return page("Review", "".join(out), h1=REVIEW_H1, current="/fix")
+    i = min(max(0, i), len(rows) - 1)
+    it = rows[i]
+    back = f"/fix/review?area={area}&i={i}"
+    ref = fix_ref(it)
+    what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
+    files = ""
+    if isinstance(it.get("files"), list) and it["files"]:
+        fl = it["files"]
+        noun = it.get("files_noun") if it.get("files_noun") in FILES_NOUNS else "file"
+        files = (f"<details open><summary>{plural(len(fl), noun, FILES_NOUNS[noun])}</summary><ul>" +
+                 "".join(f"<li>{fix_file_li(f)}</li>" for f in fl[:FILES_SHOWN]) +
+                 (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
+                 "</ul></details>")
+    last = i + 1 >= len(rows)
+    nxt = f"/fix/review?area={area}&i={i}&done=1" if last else f"/fix/review?area={area}&i={i + 1}"
+    nav = []
+    if i > 0:
+        nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}'>‹ Previous</a>")
+    if it["area"] != "problem":
+        for days, words in (("30", "Hide 30 days"), ("forever", "Hide for good")):
+            nav.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
+                                 aria=f"{words}: {str(it['what'])[:120]}"))
+    # the row's own button (Import…, Search…) is the one primary on the card; moving on is a plain button
+    nav.append(f"<a class='btn nav next' href='{_e(nxt)}'>{'Next ›' if not last else 'Done'}</a>")
+    pills = (" <span class='pill p-find'>new</span>" if it.get("new") else "")
+    means = f"<p class=means>What it means: {_e(it['means'])}</p>" if it.get("means") else ""
+    # the same lines the list's row shows: its why (the file it is about), the "also" link and its steps
+    means = "".join(f"<p class=mut>{_e(w)}</p>" for w in _strs(it.get("why"))) + means
+    if isinstance(it.get("also"), str) and it["also"].startswith("/fix?"):
+        means += f"<p class=mut><a href='{_e(it['also'])}'>See it under Audio language →</a></p>"
+    where = f"<p class=mut>{_e(FIX_AREAS.get(it['area'], it['area']))}</p>" if every else ""
+    if it.get("arr_says"):
+        means += f"<p class='mut arrsays'>{_e(arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
+    out.append(f"<p class=arealinks2><a href='{_e(back_list)}'>← Back to the list</a></p>")
+    out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
+               f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"
+               f"{where}<h3>{kind_tag(it)}{' ' if it.get('kind') else ''}{what}{legacy_tag() if it.get('legacy') else ''}{pills}</h3>"
+               f"<p class=mut>{_e(it.get('library') or '')}{' · ' if it.get('library') and it.get('detail') else ''}"
+               f"{_e(plural_fix(it.get('detail')))}{' · ' + fix_titles_html(it, libs) if it.get('titles') else ''}"
+               f"</p>{means}"
+               + (f"<div class=path>{_e(it['path'])}</div>" if it.get("path") else "")
+               + f"<div class=howto><div><p><b>What to do:</b> {fix_advice_html(it.get('fix'))}</p>"
+                 f"{fix_steps_html(it.get('steps'), flat=True)}{fix_area_cmd(it.get('area'), it.get('fix'))}</div></div>{files}"
+               + fix_cmd_html(it.get("area"), it.get("cmd"))
+               + f"<div class='acts rvacts'>{fix_actions(it, ov, arrs, back, flat=True)}</div>"
+               + f"<div class='acts revnav'>{''.join(nav)}</div></section>")
+    # M13: one way back (the link above the card); and where a hidden row is found again
+    hid_url = page_url("/fix", tab=FIX_REVIEW_TABS[area], ignored="1") if every else page_url("/fix", area=area,
+                                                                                            ignored="1")
+    out.append("<p class='mut rvnote'>Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
+               f"good). Hidden rows are listed under <a href='{_e(hid_url)}'>Hidden</a> on To fix, each with Show "
+               "again.</p>")
+    # each card its own tab title, so Next is heard as a new page
+    return page("Review", "".join(out), h1=REVIEW_H1, current="/fix",
+                doc_title=f"{lbl} {i + 1} of {len(rows)} · Review")
+
+
+def kind_tag(it):
+    """a To fix row's kind: Storage ideas' finding ("stored twice", "not in any arr") as the blue state pill, never
+    boxed like code (round 26, D13); another kind (a rule's name) as its tag"""
+    if not it.get("kind"):
+        return ""
+    if it["kind"] in STORAGE_KINDS.values():
+        return f"<span class='pill p-note'>{_e(it['kind'])}</span>"
+    return f"<span class=kind>{_e(it['kind'])}</span>"
+
+

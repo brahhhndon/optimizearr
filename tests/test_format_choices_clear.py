@@ -187,7 +187,8 @@ class Table(unittest.TestCase):
         self.assertIn("<span class=fkrec>It only applies to titles matching Islanders and PMTP: your own pick for "
                       "those.</span>", row)
         self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
-        self.assertLess(row.index(">Keep it scored as it is</button>"), row.index(">Stop scoring it</button>"))
+        # D26 (1.1.0 review): the recommended one says so in its words (a ✓), not by its color alone
+        self.assertLess(row.index(">Keep it scored as it is (recommended)</button>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
         self.assertNotIn("Not sure?", h)
@@ -258,9 +259,9 @@ class Table(unittest.TestCase):
         rows = h.split("<li id=")
         self.assertIn("Yours: <b>x265 Sev</b> → becomes the tool's <b>x265 SEV</b>", rows[1])
         self.assertIn("Only the name&#x27;s capital letters differ.", rows[1])
-        self.assertIn("Recommended: let the tool&#x27;s format take it over (nothing to press).", rows[1])
+        self.assertIn("Recommended: Let the tool take it over (nothing to press).", rows[1])
         self.assertIn("Same conditions", rows[2])
-        self.assertIn("Conditions differ: only yours: release group Quietbay.", rows[3])
+        self.assertIn("Conditions differ. Only yours: release group Quietbay.", rows[3])
         self.assertIn("unless you changed yours on purpose", rows[3])
         self.assertIn("scored twice", rows[3])
         self.assertIn("Renamed to the tool&#x27;s format", rows[4])            # an old plan: today's words
@@ -268,7 +269,8 @@ class Table(unittest.TestCase):
         self.assertIn(">Keep mine separate</button>", rows[1])
         self.assertIn("aria-label='Keep mine separate: x265 Sev stays; the tool&#x27;s x265 SEV is added beside it; "
                       "both score'", rows[1])
-        self.assertIn("Doing nothing is the usual choice.", h)
+        self.assertIn("is recommended, and it is what happens if you press nothing.", h)
+        self.assertNotIn("Doing nothing is the usual choice", h)
         st = S.own_replaced_html({"libraries": [{"instance": "lib-a", "own": own}]}, {("lib-a", "Mine"): "keep"},
                                  ("own-lib-a-1", "<section class=ok id=msg>done</section>"))
         self.assertIn("<details class=ownfmt open>", st)
@@ -426,7 +428,7 @@ class Running(unittest.TestCase):
     def test_apply_running_is_work_not_a_warning(self):
         h = S.render_apply_state({"running": True, "started": "2026-12-10T10:05:00"})
         self.assertIn("<div class=running role=status>", h)
-        self.assertIn("backups → write → read-back → config check", h)
+        self.assertIn("backups → write → check what was written → config check", h)
         self.assertIn("started <time title=", h)
         self.assertNotIn("warn", h)
         self.assertIn("@media (prefers-reduced-motion:reduce){span.spin{animation:none", S.CSS)
@@ -607,8 +609,11 @@ class FromSetup(unittest.TestCase):
         self.assertIn("From Setup: turn on Require x264 in the name", card)
         self.assertEqual(card.count("<button"), 1)
         self.assertIn(">Stage it</button>", card)
-        self.assertIn("name=key value='require_x264_text'", card)
-        self.assertIn("name=enabled value=on", card)
+        self.assertIn("name='key' value='require_x264_text'", card)
+        self.assertIn("name='enabled' value='on'", card)
+        # cr2 H1: Setup's card goes on to Run plan (then=plan), so it stays a form a person submits, never in place
+        self.assertEqual(S._hidden_fields(card).get("then"), "plan")
+        self.assertNotIn("data-inplace", S.inplace_forms(card + "</div>"))
         self.assertIn("Then Run plan, then Apply… (steps 2 and 3).", card)
         self.assertIn("<details class=hfold><summary>Other changes you can stage</summary>", step1)
         self.assertLess(step1.index("focuscard"), step1.index("Other changes you can stage"))
@@ -622,7 +627,7 @@ class FromSetup(unittest.TestCase):
 
     def test_rows_say_they_stand_alone_and_name_themselves(self):
         h = S.render_changes(changes_cs(), CHOICES)
-        self.assertIn("Each row stages one kind of change on its own; use only the one you need.", h)
+        self.assertIn("Each row stages one kind of change on its own. Use only the one you need.", h)
         for lab in ("Stage the group move", "Stage the score override", "Stage the decision"):
             self.assertIn(f"aria-label='{lab}'", h)
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {"jobs": {}}))
@@ -764,7 +769,7 @@ class SafetyCheckValues(unittest.TestCase):
         self.assertNotIn("placeholder=", mv)                 # a gray placeholder never stands in for a value
         self.assertIn("Usual value: <code>/host/run/mover.pid</code>", mv)
         self.assertIn("/host/run isn&#x27;t mounted in this container: on Unraid, Docker → optimizearr → Edit → Show "
-                      "more settings → Host /var/run → /var/run, Apply; then come back and Save with "
+                      "more settings → Host /var/run → /var/run, Apply. Then come back and Save with "
                       "/host/run/mover.pid", mv.replace("isn't", "isn&#x27;t"))
         self.assertIn("/proc/mdstat isn", self.fieldset(h, "parity"))
         self.assertIn("/host/cache is mounted ✓", self.fieldset(h, "cache"))
@@ -803,6 +808,19 @@ class FoldersHelp(unittest.TestCase):
         self.assertIn("Left: the folder as Radarr/Sonarr see it (their Root Folders, e.g. /data).", h)
         self.assertIn("Example: <code>/data = /host/media</code>", h)
         self.assertNotIn("placeholder=", h)                  # a gray example in the box looks filled in
+        # E35: a short label; the sentence it was is its help line
+        self.assertIn("<label>Folder paths <textarea", h)
+        self.assertIn("One line per folder: Radarr/Sonarr&#x27;s path = this container&#x27;s path.", h)
+
+    def test_safety_checks_one_fact_a_line(self):
+        h = S.render_host_guards_form({"method": "static"})
+        self.assertIn("<li>Static connection: Unraid&#x27;s cache, mover and parity checks don&#x27;t run.</li>", h)
+        self.assertIn("still pause searches.</li>", h)
+        self.assertNotIn("; ", S.arrtool.STATIC_GUARDS_WORDS)
+
+    def test_connection_says_what_appdata_is(self):
+        h = S.render_connection_form({})
+        self.assertIn("The appdata folder is where Unraid keeps each container's own settings", h)
 
     def test_suggestion_when_media_is_mounted(self):
         self.assertEqual(S.folder_suggestion(self.ROOTS), "/data = /host/media")

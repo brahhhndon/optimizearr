@@ -32,6 +32,7 @@ INSTANCE_TYPES = {"app": {"enum": ["radarr", "sonarr"]}, "mode": {"enum": ["tier
                   "primary": BOOL, "rename": BOOL, "quality_profiles": OBJ, "quality_sizes": OBJ, "naming": None,
                   "delay_profiles": {"type": "array"}, "release_profiles": {"type": "array"},
                   "score_profiles": STRS, "keep_formats": STRS, "zero_formats": STRS, "uhd": BOOL, "archived": BOOL,
+                  "lo_label_cap": {"type": "integer", "minimum": 1, "maximum": T.LO_LABEL_CAP_MAX},
                   "custom_formats": {"type": "array", "maxItems": 50, "items": {
                       "type": "object", "required": ["name", "score", "specifications"],
                       "properties": {"name": STR, "score": {"type": "integer", "minimum": -10000, "maximum": 10000},
@@ -89,8 +90,15 @@ def instances_schema():
                                                "ui_theme": {"enum": sorted(S.UI_THEMES)}, "bind": STR,
                                                "allowed_hosts": STRS, "jobs": OBJ, "update_check": {"type": "boolean"},
                                                "secure_cookies": {"type": "boolean"},
+                                               "fetch_metadata_gate": {"enum": list(S.FETCH_GATE_MODES)},
+                                               "confirm_dialog": {"type": "boolean"},
                                                "url_base": {"type": "string",
                                                             "pattern": "^" + S.URL_BASE_RX.pattern.replace("\\Z", "$")}})
+    # the confirm dialog only with fetch_metadata_gate enforce (service_config refuses it otherwise)
+    props["service"]["allOf"] = [{"if": {"properties": {"confirm_dialog": {"const": True}},
+                                         "required": ["confirm_dialog"]},
+                                  "then": {"properties": {"fetch_metadata_gate": {"const": "enforce"}},
+                                           "required": ["fetch_metadata_gate"]}}]
     # the download clients other than qBittorrent: arrtool's DL_CLIENT_KEYS (dl_client_conf_errors checks the rest:
     # rTorrent's scgi:// takes a port and no login)
     for kind, keys in sorted(T.DL_CLIENT_KEYS.items()):

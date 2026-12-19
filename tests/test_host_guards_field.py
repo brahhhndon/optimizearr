@@ -141,11 +141,12 @@ class Page(VR.Base):
         self.assertIn("class='dlg dlg-bad'", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertIn("whether Unraid&#x27;s mover is running", page)             # what stops being checked
-        self.assertIn("download queue, disk, indexer and arr health checks stay on", page)
+        self.assertIn("download queue, disk, indexer and Radarr/Sonarr health checks stay on", page)
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertNotIn("skip_guards", self.live().get("sweep") or {})
-        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertEqual(self.live()["sweep"]["skip_guards"], ["mover"])
         with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
             self.assertIn("config saved from Settings: the upgrade search's safety checks", fh.read())

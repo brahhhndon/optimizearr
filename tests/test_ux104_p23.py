@@ -260,7 +260,7 @@ class LibraryRefusals(Served):
 
     def test_the_refusal_says_the_rule_once_with_its_link(self):
         t = S.flash_text(S.config_refusal_words("config: leaving_soon.libraries names 'radarr', a protected "
-                                                "library: it is never written, so a title could never leave it"))
+                                                "library: it is never changed, so a title could never leave it"))
         self.assertEqual(str(t), "Not saved: radarr is Read only and is in Leaving Soon's libraries (Settings → "
                                  "Rules): a library can't be both. Take it out there first. Your other changes weren't "
                                  "saved either: make them again.")
@@ -364,7 +364,7 @@ class LockedForms(unittest.TestCase):
         self.assertIn("pill p-ok'>Defaults, removals on<", h)
         self.assertNotIn("removals off", h)
         self.assertNotIn("stay off", h)
-        self.assertIn("the Queue cleaning job removes by these defaults now (Settings → Schedule).", h)
+        self.assertIn("The Queue cleaning job removes by these defaults now (Settings → Schedule).", h)
 
     def test_the_banner_names_add_forms_and_library_types(self):
         self.assertEqual(S.locked_form_name({"section": "notify_add"}), "Add a target")
@@ -399,8 +399,9 @@ class Words(unittest.TestCase):
     """1.F25, 1.35, 1.F22, 1.F20, 1.F23, 1.F26"""
     def test_rules_lead_and_its_jobs(self):
         lead = S.settings_tab_lead("rules")
-        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app. Queue rules sort the Queue "
-                      "page right away; removals and Leaving Soon act once their job is on.", lead)
+        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.</span><span class=ln>Queue rules "
+                      "sort the Queue page right away.</span><span class=ln>Removals and Leaving Soon act once their job "
+                      "is on.", lead)
         self.assertNotIn("Saving changes nothing", lead)
         h = S.render_integration_forms({"blocks": {}}, rules=True)
         self.assertIn(f"<a href='{S.schedule_href('queue-clean')}'>Queue cleaning</a>", h)
@@ -410,7 +411,7 @@ class Words(unittest.TestCase):
         cfg = {"service": {"jobs": jobs}}
         v = {"jobs": S.service_config(cfg)["jobs"], "blocks": blocks, "sweep": {}}
         h = S.render_config_tab("schedule", v, True)
-        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", h))
+        return dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'[^>]*>([^<]*)</span>", h))
 
     def test_writers_count_what_changes_things(self):
         blocks = {k: {"url": "http://x:1"} for k in ("qbit", "sab", "plex", "bazarr", "tautulli", "seerr")}
@@ -426,7 +427,7 @@ class Words(unittest.TestCase):
     def test_needs_an_app_counts_every_job(self):
         got = self.schedule({}, {})
         w = got["Needs an app first"]
-        self.assertRegex(w, r"^\d+ of \d+ ticked, none running \(app not set up\)|^0 of \d+ ticked; each needs an app first")
+        self.assertRegex(w, r"^\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up|^0 of \d+ ticked. Each needs an app first")
         self.assertNotRegex(w, r"\d+ running")         # never claims a job in it runs
 
     def test_4k_rows_say_none_on_a_4k_library(self):
@@ -499,9 +500,9 @@ class BigDemo(unittest.TestCase):
         self.assertIn("Defaults, removals off", page)
         self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.", page)
         st, page = get(DEMO.port, "/settings?tab=schedule")
-        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'>([^<]*)</span>", page))
+        summ = dict(re.findall(r"<summary><b>([^<]*)</b> <span class='mut scnt'[^>]*>([^<]*)</span>", page))
         self.assertRegex(summ[S.SCHEDULE_WRITERS_GROUP], r"^\d+ of \d+ on · \d+ can change your apps")
-        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ ticked, none running \(app not set up\)")
+        self.assertRegex(summ["Needs an app first"], r"^\d+ of \d+ jobs are ticked but wait for an app you haven(?:'|&#x27;)t set up")
 
 
 if __name__ == "__main__":

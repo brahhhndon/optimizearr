@@ -7,7 +7,7 @@
    "rename": true,
    "url": "http://radarr4k:7878",
    "api_key_env": "RADARR4K_API_KEY",
-   "_why": "Rename-only library: formats, profiles and scores stay read-only; the tool may only set its naming format, send rename commands and relabel the groups listed under group_relabel. Names add the HDR type so 4K HDR/DV formats can score files. For one 4K Radarr pick this or radarr-4k-pack below, never both: they point at the same server.",
+   "_why": "Rename-only library: formats, profiles and scores stay Read only; the tool may only set its naming format, send rename commands and relabel the groups listed under group_relabel. Names add the HDR type so 4K HDR/DV formats can score files. For one 4K Radarr pick this or radarr-4k-pack below, never both: they point at the same server.",
    "naming": {
     "radarr_movie": "{Movie Title} ({Release Year}) {edition-{Edition Tags}} [{Quality Full}]{[MediaInfo VideoDynamicRangeType]}[{MediaInfo VideoCodec}]{-Release Group}"
    },
@@ -54,7 +54,7 @@
    "mode": "protect",
    "url": "http://radarr-archive:7878",
    "api_key_env": "RADARR_ARCHIVE_API_KEY",
-   "_why": "example of a fully read-only instance: the tool can never write to it, not even names"
+   "_why": "example of a fully Read only instance: the tool can never write to it, not even names"
   },
   "sonarr-4k": {
    "app": "sonarr",

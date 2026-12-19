@@ -71,8 +71,7 @@ class VendoredCopy(unittest.TestCase):
 
     def test_never_fetched_at_run_time(self):
         for fn in ("arrtool.py", "service.py"):
-            with open(os.path.join(ROOT, fn), encoding="utf-8") as fh:
-                src = fh.read()
+            src = _testenv.source_text(os.path.join(ROOT, fn))
             self.assertNotRegex(src, r"https?://[^\s'\"]*(cf-groups|conflicts\.json|quality-size)")
         with mock.patch.object(T, "fetch_url", side_effect=AssertionError("fetched")):
             T._TRASH_CACHE.clear()

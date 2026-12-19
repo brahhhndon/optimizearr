@@ -36,7 +36,7 @@ class Base(RV.Base):
         for mem in (self.radarr, self.sonarr, self.disney):
             for verb in ("post", "put", "delete"):
                 setattr(mem, verb, lambda *a, _v=verb, **k: self.writes.append((_v, a)))
-        self.addCleanup(lambda: self.assertEqual(self.writes, [], "read-only commands must not write"))
+        self.addCleanup(lambda: self.assertEqual(self.writes, [], "Read only commands must not write"))
 
 
 # ---------------------------------------------------------------- sub-audit
@@ -414,10 +414,6 @@ class UsenetAudit(unittest.TestCase):
         self.assertIsNone(T.sab_guard(type("M", (), {"c": {}})(), {}, paused))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RedirectSafety(unittest.TestCase):
     def test_no_https_downgrade(self):
         for cls in (T._SideRedirect, T._PlexRedirect):
@@ -513,3 +509,7 @@ class SeerrPaging(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             T.ls_seerr_index(sc, max_pages=5)
         self.assertEqual(len(sc.calls), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

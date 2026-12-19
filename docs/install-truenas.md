@@ -12,6 +12,8 @@ There are two ways in. **Install via YAML** is shorter and keeps the stop timeou
 - **A dataset for its config.** Make one, for example `tank/apps/optimizearr` (mounted at
   `/mnt/tank/apps/optimizearr`). It holds `instances.json`, `overlay.json`, keys saved on the page (`secrets.json`,
   mode 0600) and the state and history. Nothing else on the pool is needed.
+- **Keep the dataset local.** Use a dataset on the NAS itself, not an NFS or SMB mount of another machine. The state
+  database needs a local disk for WAL ([the state database](safety.md#the-state-database)).
 - **The addresses of your Radarr and Sonarr.** Each TrueNAS app runs in its own Docker network, so Optimizearr can't
   reach `http://radarr:7878` by name. Use the TrueNAS server's LAN IP and the port the arr app publishes (shown on its
   card under Apps; catalog apps often use a port other than 7878 and 8989). Open that address from a browser to check.
@@ -28,7 +30,7 @@ with your dataset path and time zone:
 ```yaml
 services:
   optimizearr:
-    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.0.10
+    image: ghcr.io/brahhhndon/optimizearr:latest     # or pin a version, e.g. :v1.1.0
     restart: unless-stopped
     stop_grace_period: 70s          # lets the upgrade search end its batch on a stop or update
     environment:
@@ -53,7 +55,7 @@ Apps → **Discover Apps** → **Custom App**:
 |---|---|---|
 | Application Name | Application Name | `optimizearr` |
 | Image Configuration | Repository | `ghcr.io/brahhhndon/optimizearr` |
-| | Tag | `latest`, or a version such as `v1.0.10` to update on purpose |
+| | Tag | `latest`, or a version such as `v1.1.0` to update on purpose |
 | Container Configuration | Timezone | yours: job times are local to it |
 | | Environment Variables | `PUID` = `568`, `PGID` = `568` |
 | | Restart Policy | Unless Stopped |

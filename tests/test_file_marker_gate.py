@@ -203,7 +203,7 @@ class TwoRounds(Base):
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 1, out)
         self.assertIn("VERIFY FAILED - the sweep is locked", out)
-        self.assertIn("radarr: between the rollout's rounds verify sees only round 1, and the arr's formats, profiles "
+        self.assertIn("radarr: between the rollout's rounds verify sees only round 1, and Radarr/Sonarr's formats, profiles "
                       "or settings are not what the last Apply left: plan and Apply round 2", out)
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
         # put back: verify passes again with the ROLLOUT warning
@@ -246,6 +246,52 @@ class TwoRounds(Base):
             self.assertNotIn("rollout_pending", json.load(fh))
         rc, out = self.run_cmd(T.cmd_drift)
         self.assertNotIn("rollout", out)
+
+    def test_an_update_with_new_marker_formats_says_so(self):
+        """code review 1.1.0 (arrtool 3): a library past round 2 whose update adds a format that relies on the marker
+        (1.1.0's x264 size rules) is held like round 2 and fails verify closed, but the words name the update's new
+        formats, not round 1's Apply or a half-done 1.0.9 rollout"""
+        self.round_one()
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        R = T.Builder(self.model, "radarr").build()
+        new = next(n for n in T.marker_formats(R) if n != KEPT)      # stands in for a format the update adds
+        self.mem.cfs = [c for c in self.mem.cfs if c["name"] != new]
+        for p in self.mem.profiles:
+            p["formatItems"] = [fi for fi in p["formatItems"] if fi["name"] != new]
+        live = T.read_live(self.mem, "radarr")
+        self.assertTrue(T.marker_update_pending(R, live["cfs"]))
+        ops, _ = T.plan_instance(self.model, "radarr", "radarr", live)
+        self.assertEqual(ops["rollout"], dict(ops["rollout"], stage="P1", held=True, update=True))
+        self.assertEqual(T.rollout_words(ops), " (new formats in this update rely on the file marker: plan and Apply)")
+        self.assertTrue(any(x.startswith("new formats in this update rely on the file marker: held") for x in ops["notes"]))
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("radarr: new formats in this update rely on the file marker ('File on disk'), and Radarr/Sonarr doesn't "
+                      "have them yet: plan and Apply them (plan checks the marker first), then verify again", out)
+        self.assertNotIn("no record of round 1's Apply", out)
+        self.assertIn("ROLLOUT: new formats in this update rely on the file marker on radarr: plan and Apply", out)
+        # code review 2 (new 2): drift says the same, not "rollout round 2 pending"
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("radarr: new formats in this update rely on the file marker: plan and Apply", out)
+        self.assertNotIn("rollout round", out)
+        # plan and Apply puts them back; verify passes again
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(new, [b["name"] for b in self.plan_ops(out)["cf_create"]])
+        # the checked plan is the update's too (the wizard's map reads it), and its note says so
+        ops = self.plan_ops(out)
+        self.assertEqual(ops["rollout"], {"stage": "P1", "held": False, "update": True})
+        self.assertTrue(any(x.startswith("new formats in this update rely on the file marker: the file marker was checked")
+                            for x in ops["notes"]))
+        self.assertFalse(any("round 2" in x for x in ops["notes"]))
+        rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
+        self.assertIn("APPLY OK", out)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 0, out)
+        # before round 2 (round 1 only, no marker format live yet) it is not an update
+        self.assertFalse(T.marker_update_pending(R, [c for c in self.mem.cfs if c["name"] not in T.marker_formats(R)]))
 
     def test_x9_fails_closed_when_a_file_loses_the_marker_after_round_two(self):
         self.round_one()

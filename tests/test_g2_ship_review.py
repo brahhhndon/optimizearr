@@ -381,7 +381,7 @@ class RelabelRealCommand(LR.Command):
         self.assertEqual(rc, 1)
         self.assertFalse(res["ok"])
         self.assertEqual(sorted(r.get("result") for r in res["rows"]), ["error", "set"])
-        self.assertIn("stopped: the arr refused a change", " ".join(res["summary"]))
+        self.assertIn("stopped: Radarr/Sonarr refused a change", " ".join(res["summary"]))
         phases = [(r["file"], r["phase"]) for r in self.journal_rows(res["journal"])]
         first = calls[0].rsplit("/", 1)[1]
         second = calls[1].rsplit("/", 1)[1]
@@ -406,7 +406,7 @@ class RelabelRealCommand(LR.Command):
         n = len(self.radarr.writes)
         rc, out = self.run_cmd(T.cmd_relabel_real, **self.args(undo=j, apply=True, understood=True))
         u = self.last(out)
-        self.assertIn("left as they are (the library is read-only now)", " ".join(u["summary"]))
+        self.assertIn("left as they are (the library is Read only now)", " ".join(u["summary"]))
         self.assertEqual(len(self.radarr.writes), n)
         self.assertEqual(self.file(12)["releaseGroup"], LR.LABEL)
 
@@ -533,7 +533,7 @@ class R5ProfilesUnits(unittest.TestCase):
     def test_both_pages_say_what_they_count(self):
         lead = S.profiles_lead([P18.scored_lib()])
         self.assertIn("2 settings in 1 library will change on the next Apply", lead)
-        self.assertIn("They are in 1 profile: Changes counts each profile once", lead)
+        self.assertNotIn("Changes counts", lead)          # review 4 (A1): each page names its own unit instead
         self.assertIn("counts each profile once, however many of its settings", S.PLAN_PROFILES_UNIT)
         self.assertIn("Profiles lists each setting", S.PLAN_PROFILES_UNIT)
 

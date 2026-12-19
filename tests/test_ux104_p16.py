@@ -25,7 +25,7 @@ import service as S  # noqa: E402
 from _bigdemo import big_demo, get, text  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
-SRC = open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8").read()
+SRC = _testenv.service_source()
 VERIFY = "verify failed (VERIFY FAILED - the sweep is locked. Why: radarr: Some.Movie (and 2 more))"
 ACT = {"days": 30, "libraries": {"radarr": {"searches": 50, "grabbed": 10}}}
 MOVER_UNSET = {"guard": "mover", "state": "wait",
@@ -168,7 +168,7 @@ class Safety(unittest.TestCase):
         guards.append({"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)",
                        "checked": "12:00:00"})
         h = S.render_safety(guards, {})
-        self.assertIn("<span class=ok>Queue OK (9 of 25)</span> <span class=mut>· 3 need Unraid</span>", h)
+        self.assertIn("<span class=ok>Queue OK (9 of 25)</span> <span class=mut>· 3 not running (cache, mover, parity): a static connection can't run them</span>", h)
         self.assertNotIn("of 1 OK", h)
         self.assertNotIn("mover runs", h)                     # no cache tip: the cache check isn't in use
         self.assertNotIn("<code>sweep.disk_guards</code>", h)
@@ -240,7 +240,7 @@ class PageWords(unittest.TestCase):
         self.assertNotIn("Give up?", page)
 
     def test_result_words(self):
-        self.assertEqual(S.SEARCH_RESULT_WORDS, {"searched": "asked the arr to search",
+        self.assertEqual(S.SEARCH_RESULT_WORDS, {"searched": "asked Radarr/Sonarr to search",
                                                  "grabbed": "grabbed a better copy",
                                                  "nothing": "nothing good enough found"})
         h = S.render_recent_searches([{"title": "T", "instance": "radarr", "item": 1, "result": "nothing",
@@ -305,7 +305,7 @@ class WhyNot(unittest.TestCase):
     def test_off_the_list_says_why_in_words(self):
         cases = [("a protected library in sweep.protected_libraries: the sweep searches only its Missing and Cutoff "
                   "Unmet lists", "Read only"),
-                 ("a protected library: the sweep never searches it (read-only here)", "never searches it"),
+                 ("a protected library: the sweep never searches it (Read only here)", "never searches it"),
                  ("the sweep only searches tiered and add-on libraries; this one is in protect mode", "Read only"),
                  ("not a sweep target: nothing to upgrade or fetch under the current rules", "nothing to search for"),
                  ("not a sweep target: its profile 'HD' is a Keep variant, and sweep.skip_keep leaves Keep titles "
@@ -389,9 +389,9 @@ class ReviewFixes(unittest.TestCase):
 
     def test_held_what_to_do_follows_the_cause(self):
         cases = [
-            (VERIFY, "/changes#plan", "Open Changes", "a format or score in the arr differs"),
+            (VERIFY, "/changes#plan", "Open Changes", "a format or score in Radarr/Sonarr differs"),
             ("verify failed (VERIFY FAILED - the sweep is locked.)", "/changes#plan", "Open Changes",
-             "a format or score in the arr differs"),
+             "a format or score in Radarr/Sonarr differs"),
             ("verify failed after Apply (radarr: configured but not reachable)", "/apps", "Open Apps",
              "a library didn't answer"),
             ("verify failed (STOP: environment variable RADARR_API_KEY not set)", "/settings?tab=keys",
@@ -404,7 +404,7 @@ class ReviewFixes(unittest.TestCase):
             self.assertIn(f"<a class='btn small' href='{href}'>{S._e(S.nav_words(label))}</a>", b, reason)
             self.assertIn(words, b, reason)
             if href != "/changes#plan":
-                self.assertNotIn("a format or score in the arr differs", b, reason)
+                self.assertNotIn("a format or score in Radarr/Sonarr differs", b, reason)
                 self.assertIn("href='/changes#plan'>Changes → Run plan</a>", b, reason)   # the second link
 
     def test_held_fold_has_only_the_line(self):
@@ -479,7 +479,7 @@ class ReviewFixes(unittest.TestCase):
                                 "snoozed": [{"key": "radarr:2:", "lane": "missing", "next": 9999999999}]})
         for bad in ("<th>lane</th>", "<th>what</th><th>searched", "Cutoff lane"):
             self.assertNotIn(bad, page)
-        self.assertIn("<th>kind</th><th>what it looks for</th><th>searched in 24 h</th>", page)
+        self.assertIn("<th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>", page)
         self.assertNotIn("<th>search</th>", SRC[SRC.index("def why_not_card"):SRC.index("def why_not_card") + 6000])
 
     def test_small_words(self):

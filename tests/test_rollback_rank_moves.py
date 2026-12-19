@@ -102,11 +102,11 @@ class UndoWords(unittest.TestCase):
         self.assertIn("the nightly config check fails and the upgrade search waits", t)
 
     def test_rollback_warning_says_modes_take_effect_at_once(self):
-        t = S.rollback_change_html(["sonarr-anime: mode: read only → managed"], True)
-        self.assertIn("sonarr-anime: mode: read only → managed", t)
+        t = S.rollback_change_html(["sonarr-anime: mode: Read only → managed"], True)
+        self.assertIn("sonarr-anime: mode: Read only → managed", t)
         self.assertIn("class=bad", t)
         self.assertIn("until you plan and Apply", t)
-        self.assertIn("takes effect at once, read only → managed too", t)
+        self.assertIn("takes effect at once, Read only → managed too", t)
 
 
 class WriterSwitches(VR.Base):
@@ -120,7 +120,10 @@ class WriterSwitches(VR.Base):
             return json.load(fh)
 
     def post(self, **f):
-        return self.req("POST", S.CONFIG_POST, self.html(self.ck), dict({"section": "writer_switch"}, **f))
+        form = dict({"section": "writer_switch"}, **f)
+        if f.get("understood") == "1":       # the danger confirm page's own form (its single-use token, 1.1.0)
+            form = _testenv.with_ctok(self.req, S.CONFIG_POST, self.html(self.ck), form)
+        return self.req("POST", S.CONFIG_POST, self.html(self.ck), form)
 
     def test_qbit_buttons_on_is_a_danger_confirm_the_service_checks(self):
         page = self.req("GET", "/settings?tab=integrations", self.html(self.ck))[1].decode()
@@ -189,8 +192,7 @@ class WriterSwitches(VR.Base):
         self.assertIn("remove_from_client", T.IMPORT_NEVER)
 
     def test_every_page_says_one_place_for_the_qbit_buttons(self):
-        with open(os.path.join(ROOT, "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("turned on in the config file", src)
         self.assertNotIn("qbit_writes.enabled in the config", src)
         self.assertIn("Settings → Integrations → qBittorrent (Turn qBittorrent buttons on…)", S.QBIT_SWITCH_WHERE)

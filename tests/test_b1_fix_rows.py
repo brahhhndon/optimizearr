@@ -93,8 +93,7 @@ class StableIds(Base):
         self.assertEqual(keys["setting"], "direct_unpack")
 
     def test_the_rule_is_written_down(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("Never from words this page writes", fh.read())
+        self.assertIn("Never from words this page writes", _testenv.service_source())
         with open(os.path.join(os.path.dirname(S.__file__), "docs", "status-page.md"), encoding="utf-8") as fh:
             self.assertIn("A row's id", fh.read())
 
@@ -287,7 +286,7 @@ class BulkBar(Base):
         miss = next(i for i in items if i["id"] == "language:radarr:t:70:audio")
         tag = next(i for i in items if i["id"] == "language:radarr:t:80:tag")
         self.assertNotEqual(miss["gkey"], tag["gkey"])
-        self.assertIn(f"select_all=language%3A{miss['gkey']}#language'>Select all 2 in this group</a>", h)
+        self.assertIn(f"select_all=language%3A{miss['gkey']}#language'>Select these 2</a>", h)
         h2 = S.render_fix(items, area="language", select_all=f"language:{miss['gkey']}")
         ticked = re.findall(r"value='([^']+)' class=bsel[^>]* checked>", h2)
         self.assertEqual(sorted(ticked), ["language:radarr:t:70:audio", "language:radarr:t:71:audio"])
@@ -337,7 +336,7 @@ class LoopsAndFiled(Base):
         h = S.render_upgrades(rep, q={})
         self.assertIn("replaced a legacy label</span>", h)
         self.assertLess(h.index("Made Up Real"), h.index("Made Up Old"))   # real downgrades first
-        self.assertIn("Real downgrades (1)", h)
+        self.assertIn("Really worse (1)", h)
         self.assertIn("Replaced a legacy label (1)", h)
         only = S.render_upgrades(rep, q={"kind": "real"})
         self.assertIn("Made Up Real", only)

@@ -11,7 +11,7 @@ import service as S  # noqa: E402
 import test_access_and_bundle as AB  # noqa: E402
 import test_container as C  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+SRC = _testenv.service_source()
 
 
 def lum(h):
@@ -172,10 +172,6 @@ class RunNowBack(AB.PageBase):
             self.assertRegex(h["Location"], r"^/system/tasks\?error=[0-9a-f]{12}#msg\Z")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OldDecisionAndAreaLinks(C.ServiceBase):
     def test_an_old_decision_name_is_not_offered_on_changes(self):
         # survivor_pack_fix is an old name: a config that still has it loads, but it switches nothing, so the
@@ -195,7 +191,7 @@ class OldDecisionAndAreaLinks(C.ServiceBase):
         row = re.search(r"<div class=sidx role=navigation aria-label='Problems: sections'>(.*?)</div>", html, re.S)
         self.assertIsNotNone(row, "no pill row of the areas")
         pills = re.findall(r"<a class='sp[^']*' href='([^']*)'>([^<]*)", row.group(1))
-        self.assertEqual([t for _, t in pills], ["Broken now ", "Edits in the arrs ", "Audio language ", "Top ↑"])
+        self.assertEqual([t for _, t in pills], ["Broken now ", "Edits in Radarr or Sonarr ", "Audio language ", "Top ↑"])
         self.assertTrue(all(h.startswith(("/fix?tab=problems", "#top")) for h, _ in pills))
         for _, t in pills:
             self.assertNotIn("\n", t)
@@ -305,3 +301,7 @@ class ImportCheckAccuracy(C.ServiceBase):
         sein = next(i for i in items if "Sitcom" in i["what"])
         self.assertIn("--set language=eng", S.FIX_AREA_CMD["language"][1])
         self.assertIn("only its label is wrong", sein["fix"])
+
+
+if __name__ == "__main__":
+    unittest.main()

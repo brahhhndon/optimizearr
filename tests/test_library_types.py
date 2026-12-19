@@ -192,7 +192,7 @@ class Wizard(unittest.TestCase):
         self.assertEqual(new["instances"]["sonarr-anime"]["pack"], "anime")
         loads(new)
         words = " ".join(S.wizard_words(d, cfg))
-        self.assertIn("radarr-4k: Managed (4K) (nothing is written to it until you review a plan", words)
+        self.assertIn("radarr-4k: Managed (4K) (nothing is changed in it until you review a plan", words)
         self.assertIn("Dolby Vision without an HDR10 layer is refused", words)
         self.assertIn("set each anime series' type to Anime", words)
         g = S.wizard_groups(d, cfg)
@@ -316,7 +316,7 @@ class PlanNotes(unittest.TestCase):
         mv = html[html.index("ts-radarr-movie"):html.index("ts-radarr-sqp-streaming")]
         self.assertIn("can&#x27;t be staged: it refuses small x265 encodes", mv)        # said once, on the header
         self.assertEqual(mv.count("refuses small x265 encodes"), 1)
-        self.assertNotIn("<button>Stage</button>", mv)
+        self.assertNotIn("<button class=stg>Stage</button>", mv)
 
     def test_x264_text_losses_from_the_audit(self):
         m = T.Model(config_path=W.FIXTURE, need_overlay=False)
@@ -354,7 +354,7 @@ class ScheduleWriteTicks(unittest.TestCase):
         f = {"section": "schedule", "en_qbit-tag": "on", "kind_qbit-tag": "every", "every_qbit-tag": "6",
              "apshown_qbit-tag": "1", "ap_qbit-tag": "on"}
         on = S.schedule_turning_on(f, cfg)
-        self.assertIn(("qbit_tag_apply", "Tag torrents: write the tags"), on)
+        self.assertIn(("qbit_tag_apply", "Tag torrents: set the tags"), on)
         self.assertIn("tags torrents in the torrent clients", S.schedule_danger_text(on))
         m, _w = S.config_mutation(f, cfg)
         work = copy.deepcopy(cfg)
@@ -387,7 +387,7 @@ class RulesWords(unittest.TestCase):
         self.assertIn("for each library its media server (Plex, Jellyfin or Emby), its library there and the rules "
                       "that put a title in. Exclusions and the other rules are set in the config file", html)
         self.assertNotIn("which titles go in", html)
-        self.assertIn("An executable inside the download; at once", html)              # each category says what (K16: capital)
+        self.assertIn("An executable inside the download. At once", html)              # each category says what (K16: capital)
         self.assertIs(S.INTEGRATION_DEFAULTS["leaving_soon"]["efficient_first"]["enabled"], False)
 
     def test_internal_names_left_the_page_words(self):
@@ -406,10 +406,6 @@ class RulesWords(unittest.TestCase):
         self.assertIn("qbit_writes.mover_pause with enabled: true", html)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SchedulePostersPerNight(unittest.TestCase):
     def test_saved_blank_and_refused(self):
         cfg = W.fixture(service={"jobs": {"posters": {"enabled": True, "at": "03:20"}}})
@@ -426,3 +422,7 @@ class SchedulePostersPerNight(unittest.TestCase):
                 S.config_mutation(dict(base, po_per_night=bad), cfg)
         with self.assertRaises(ValueError):
             S.service_config({"service": {"jobs": {"verify": {"per_night": 5}}}})
+
+
+if __name__ == "__main__":
+    unittest.main()

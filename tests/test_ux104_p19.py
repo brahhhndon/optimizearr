@@ -62,12 +62,13 @@ class RanksLead(unittest.TestCase):
         lead = S.tiers_lead(ladder(), "radarr", ["Keep"])
         t = text(lead)
         self.assertNotIn("rung", lead)
-        self.assertIn("# is the order", t)
+        self.assertIn("Higher rows win", t)                                 # E32: no "Top = …; # is the order"
+        self.assertNotIn("# is the order", t)
         self.assertIn("at least the profile's minimum upgrade step more", t)
         self.assertNotIn("a higher rung appears", t)
         self.assertNotIn("the rank's name says which", t)          # untrue for a group on two x265 ranks
         self.assertIn("Titles on 1080p use the Standard column", t)
-        self.assertEqual(t.strip().count(". "), 1)                         # two sentences: the rest is in the bullets
+        self.assertEqual(t.strip().count(". "), 2)                         # three short sentences: the rest is in the bullets
         notes = " ".join(S.tiers_notes(ladder(), ["Keep"]))
         self.assertIn("“x265 Tier 5 (TAoE)” is the format's name", notes)   # a name on this ladder, not a fixed one
         self.assertIn("Keep for titles on 1080p · Keep", notes)
@@ -113,16 +114,18 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertIn("Keep <br><span class='mut nw'>1080p · Keep</span>", head)
-        self.assertIn("Standard <br><span class='mut nw'>1080p</span>", head)
+        # review 8 (7): "1080p · Keep" under Keep shows its base only (the whole name on hover)
+        self.assertIn("<th class=num title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
+        self.assertIn("Standard <br><span class=mut>1080p</span>", head)
         self.assertNotIn("Efficient", head)
         self.assertNotIn("Lossless", head)
         fold = h[h.index("<details class=hfold><summary>Copies radarr"):]
         fold = fold[:fold.index("</details>")]
         self.assertIn("doesn't use: Efficient, Lossless</summary>", fold)
         self.assertIn("Per-title copies on <a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
-        self.assertIn("1 rank scores differently: x265 Tier 8 compact: 2,200.", fold)   # Efficient's
-        self.assertIn("2 ranks score differently: x265 Tier 5 (TAoE): 0; x265 Tier 8 compact: 0.", fold)  # Lossless's
+        self.assertIn("1 rank scores differently:<ul class=alist><li>x265 Tier 8 compact: 2,200</li></ul>", fold)
+        self.assertIn("2 ranks score differently:<ul class=alist><li>x265 Tier 5 (TAoE): 0</li><li>x265 Tier 8 compact: "
+                      "0</li></ul>", fold)  # Lossless's (one rank a line)
         # the notes above the table are the library's own copies only
         notes = h[h.index("<ul class=mut>"):]
         notes = notes[:notes.index("</ul>")]
@@ -133,7 +136,7 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         labels = set(re.findall(r"data-label='([^']*)'", h))
         self.assertIn("Standard 1080p", labels)
-        self.assertIn("Keep 1080p · Keep", labels)
+        self.assertIn("Keep 1080p", labels)          # review 8 (7): the copy's base profile under its kind
         self.assertFalse([x for x in labels if "Standard1080p" in x or "Keep1080p" in x], labels)
 
     def test_no_copies_no_columns(self):
@@ -415,13 +418,19 @@ class BigDemo(unittest.TestCase):
 
     def test_ranks_shows_only_the_library_copies(self):
         from _bigdemo import get
-        st, h = get(self.demo.port, "/tiers")
+        # review 6 (F1-9): the demo's radarr has an Efficient copy now (Keep, Lossless, Efficient); sonarr has Keep
+        # and Efficient, not Lossless: its ladder has no Lossless column and folds Lossless under the table
+        st, h = get(self.demo.port, "/tiers?lib=sonarr")
         self.assertEqual(st, 200)
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertNotIn(">Efficient <br>", head)                             # 5.17
-        self.assertIn("· Keep</span>", head)
-        self.assertIn("doesn't use: Efficient</summary>", h)
+        self.assertNotIn(">Lossless <br>", head)                              # 5.17
+        # review 8 (7): the copy's whole name on hover, its base profile under the kind
+        self.assertIn("title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
+        self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
+        self.assertIn("doesn't use: Lossless</summary>", h)
+        st, h = get(self.demo.port, "/tiers")
+        self.assertEqual(st, 200)
         t = text(h)
         self.assertIn("Kira / KIRA", t)                                      # 7.4+ext
         self.assertIn("Kira and KIRA are 2 spellings of one name", t)

@@ -91,10 +91,6 @@ class ServicePages(C.ServiceBase):
         self.assertIn("backup-20261205-010000", S.backup_dirs(self.state))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Alerts(C.ServiceBase):
     """alert levels, reminders, resolved pushes, quiet hours, digest; alert targets."""
 
@@ -329,7 +325,7 @@ class Weekly(C.ServiceBase):
         self.assertTrue(lib["cutoff_eta_days"] > 0)
         self.assertIn("+20.0 pts in 4 weeks", w["headline"])
         self.assertIn("7 upgrades", w["headline"])
-        self.assertIn("Downloads waiting for you: 2", w["needs_you"])     # the one queue cleaning would remove too
+        self.assertIn("Downloads that need you: 2", w["needs_you"])     # the one queue cleaning would remove too
         self.assertEqual(w["to_fix"].get("loops"), 1)
         self.assertTrue(any("would remove" in x and "stalled 1" in x for x in w["robots"]))
         html = S.render_weekly(w)
@@ -381,3 +377,7 @@ class Routes(C.ServiceBase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

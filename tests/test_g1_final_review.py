@@ -53,7 +53,7 @@ class NoPythonListOnAConfirm(unittest.TestCase):
                                                    "why": ["the video was encoded with x265 (a Remux is never "
                                                            "re-encoded)", "TAoE is an x265 encoder (x265 Tier 5)"]}],
                                          "ids": ["mislabeled-remux:radarr:1"]})
-        self.assertIn("Why: The video was encoded with x265 (a Remux is never re-encoded); TAoE is an x265 encoder "
+        self.assertIn("Why: The video was encoded with x265 (a Remux is never re-encoded). TAoE is an x265 encoder "
                       "(x265 Tier 5).", h)
         self.assertNotIn("[&#x27;", h)
         self.assertNotIn("['", h)
@@ -80,7 +80,7 @@ class NoPythonListOnAConfirm(unittest.TestCase):
         self.assertGreaterEqual(done, 4)
 
     def test_why_sentence(self):
-        self.assertEqual(S.why_sentence(["a", "b."]), "Why: A; b.")
+        self.assertEqual(S.why_sentence(["a", "b."]), "Why: A. B.")
         self.assertEqual(S.why_sentence("one."), "Why: One.")
         self.assertEqual(S.why_sentence([]), "")
 
@@ -90,7 +90,7 @@ class TasksBadge(unittest.TestCase):
         off = {"service": {"jobs": {"queue-clean": {"enabled": True}}}}
         on = {"service": {"jobs": {"queue-clean": {"enabled": True, "apply": True}}}}
         self.assertEqual(S.job_write_state("audit", on), (None, ""))
-        self.assertEqual(S.job_write_state("queue-clean", off), (False, "its writing switch is off"))
+        self.assertEqual(S.job_write_state("queue-clean", off), (False, "its switch for changes is off"))
         self.assertEqual(S.job_write_state("queue-clean", on), (True, ""))
         self.assertEqual(S.job_write_state("queue-clean", dict(on, report_only={"enabled": True})),
                          (False, "Report only is on"))
@@ -100,15 +100,20 @@ class TasksBadge(unittest.TestCase):
 
     def test_badge(self):
         self.assertIn("p-warn jbadge'>Changes things<", S.job_badge_html("sweep", {"writes": True}))
-        b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its writing switch is off"})
-        self.assertIn("p-mut jbadge'>Reads only (its writing switch is off)<", b)
-        self.assertIn("p-mut jbadge'>Reads only<", S.job_badge_html("audit", {}))
+        b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": "its switch for changes is off"})
+        # review 4 (B8): the pill is short; why is its hover text (and More's first line, and on a phone the pill)
+        # review 5 (A2): a writer in report mode never wears "Only reads"
+        self.assertIn("p-off jbadge' title='Reports only for now: its switch for changes is off.' "
+                      "data-why='its switch for changes is off'>Reports only for now<", b)
+        self.assertIn("p-mut jbadge'>Only reads<", S.job_badge_html("audit", {}))
 
     def test_tasks_page(self):
         _, h = get(DEMO.port, "/system/tasks")
         row = h[h.index("id='job-queue-clean'"):]
         row = row[:row.index("</tr>")]
-        self.assertIn("Reads only (its writing switch is off)", row)
+        self.assertIn(">Reports only for now</span>", row)
+        self.assertNotIn(">Only reads</span>", row)
+        self.assertIn("<div class=mut>Reports only for now: its switch for changes is off.</div>", row)
         self.assertNotIn(">Changes things<", row)
         # a job's own "Changes things:" lead-in is gone where the badge says it
         self.assertNotRegex(h, r"jdesc'>Changes things:")
@@ -137,7 +142,7 @@ class NumbersAgree(unittest.TestCase):
     def test_cutoff_unmet_on_trends_and_wanted(self):
         _, tr = get(DEMO.port, "/trends")
         _, wa = get(DEMO.port, "/wanted")
-        t_ = re.search(r"Cutoff unmet ([\d,]+) left to upgrade", text(tr))
+        t_ = re.search(r"Below your quality ([\d,]+) (?:below the quality cutoff|titles to upgrade|[+\u2212-]\d+ since last week)", text(tr))
         w_ = re.search(r"and ([\d,]+) below the quality you set", text(wa))
         self.assertTrue(t_ and w_)
         self.assertEqual(t_.group(1), w_.group(1))
@@ -210,7 +215,8 @@ class SmallerFindings(unittest.TestCase):
 
     def test_one_band_kind_per_section(self):
         _, h = get(DEMO.port, "/fix?tab=storage")
-        self.assertNotRegex(h, r"Select all 1 in this group")
+        self.assertNotRegex(h, r"Select these 1<")
+        self.assertNotRegex(h, r"Select all 1 in this group")      # code review 2 (10): the old shape stays guarded
         sec = h[h.index("id='storage'"):]
         sec = sec[:sec.index("</section>")]
         self.assertNotIn("class=fxone", sec)               # a row alone gets the band too, not its own box
@@ -225,7 +231,7 @@ class SmallerFindings(unittest.TestCase):
 
     def test_badge_and_review_button(self):
         h = S.fix_split_html((11, 11))
-        self.assertIn("title='11 more problems'>+11<", h)
+        self.assertIn("title='11 more problems'>+11 more<", h)       # "more" in words (owner, 2026-12-19)
         st = {"jobs": {}, "to_fix": {}}
         self.assertNotIn("Review 0", S.needs_you_html(st))
 

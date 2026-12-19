@@ -1,0 +1,57 @@
+/** Optimizearr's stylesheet, part 31: the 1.1.0 fourth screenshot review's phone, light and small fixes
+    (review4-fix-2: A2, C1-C7, B10). Every rule here works with script off too, unless it is under html.js (a part
+    only the page script draws: the Trends chart, Organize's Place ▾ button) */
+/** A2: a short tab row (three tabs or fewer) wraps a tab's words between words, never inside one: main's
+    overflow-wrap:break-word split Setup's "Steps" as "Step / s" on a 375 px phone. A tab is never narrower than
+    its longest word, so a row too narrow for them scrolls, as a long tab row does. Activity's kind grid the same */
+@media (max-width:760px){:is(div.tabs,div.hub):not(:has(>a:nth-child(4)))>a{min-width:min-content;overflow-wrap:normal;word-break:normal;hyphens:none}
+div.qf.kinds>a{overflow-wrap:normal;word-break:normal;hyphens:none}}
+/** C1: a fold title that wraps starts its second line under its first word, not under the chevron (Storage's "Why
+    rows in … have no Stage: Efficient button", Trends' "The other 3: …"): a hanging indent the chevron's width
+    (a 6 px box with 1 px before it and 9 px after it, 01-base.css). A pill or other box inside keeps no indent */
+:is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)>summary:not(:has(h2,h3)){padding-left:16px;text-indent:-16px}
+:is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)>summary:not(:has(h2,h3))>*{text-indent:0}
+details.pfold+details:not([class])>summary:not(:has(h2,h3)){padding-left:16px}
+/** C2: Tasks' filter is one row that scrolls sideways with a fade, as the sort bar under it does (it wrapped into
+    three rows of different widths); the filter showing now comes first when it would start off screen */
+@media (max-width:760px){div.qf:not(.sortp):not(.kinds):has(>a[href^='/system/tasks']){flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 40px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 40px),transparent)}
+div.qf:not(.sortp):not(.kinds):has(>a[href^='/system/tasks'])::-webkit-scrollbar{display:none}
+div.qf:not(.sortp):not(.kinds):has(>a[href^='/system/tasks'])>*{flex:none}
+div.qf:not(.sortp):not(.kinds):has(>a[href^='/system/tasks'])>a[aria-current]:nth-child(n+4){order:-1}}
+/** C3: Organize on a phone: a legacy label's Down and Place ▾ sit on its "legacy label · 0 files" line, at the
+    right after the files count (the row was about 130 px tall with them on a line of their own). Only while Place ▾
+    is folded and the row has no Edit ↓ link: the open place list, and a rank of your own (Up, Down, Place ▾ and
+    Edit ↓), keep the line of their own */
+@media (max-width:760px){html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded):not(:has(td.act a)){grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:'name name score' 'kind files act'}
+html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded):not(:has(td.act a))>td.act{margin-top:0;align-self:center}
+html.js section.ladder.organize table.cards tr[data-move]:not(.cutrow):has(form.lgpick.folded):not(:has(td.act a))>td.act .btnrow{flex-wrap:nowrap;justify-content:flex-end}}
+/** C4: Trends' chart on a phone: the three metric buttons share one row (a long name wraps inside its button, never
+    "Free space" alone on a second row), and the library key's rows sit close (32 px buttons, still past 24 px) */
+@media (max-width:760px){html.js .tchart .tcbar:not(.tclegs){flex-wrap:nowrap}
+html.js .tchart .tcbar:not(.tclegs)>button{flex:1 1 0;min-width:0;white-space:normal;line-height:1.2;text-align:center;justify-content:center;padding-inline:6px}
+html.js .tchart .tcbar.tclegs{gap:0 10px}
+html.js .tchart .tcbar.tclegs>button.tcleg{height:auto;min-height:32px;padding-block:2px}}
+/** C5: tap targets on a phone. A tick box (To fix's rows) is 24 px, the WCAG 2.5.8 minimum (it was 22); the on/off
+    switches keep their own size. Two links set close together ("log · schedule", "Upgrade search · log", "CSV ·
+    JSON", Trends' "radarr: 1 mis-scored file") get padding: a taller box to press, the same line */
+@media (pointer:coarse),(max-width:760px){input:is([type=checkbox],[type=radio]):not(.sw){width:24px;height:24px}}
+@media (max-width:760px){div.jlog a,section#job-sweep td.nw>a,span.nw>a[href^='/system/logs'],p.mut>a[aria-label^='Download this list'],ul.alist a{padding:6px 3px}}
+/** B10: an inline word between two fields keeps room on both sides ("season" on Upgrade search's lookup, "move
+    release group" and "to" on What if); on a phone What if's words are lines of their own (02-flows-confirms.css) */
+form.whyf>span.wlab{margin-inline:4px}
+@media (min-width:761px){form.whatif>span.wlab{margin-right:4px}
+form.whatif>span.wto{margin-inline:4px}}
+/** B10: Queue's private-trackers question: its button and the link beside it are the same size (two equal ways) */
+@media (min-width:761px){div.btnrow:has(>a.nw[href='/setup'])>a,section#trackers p>a{font-size:13px}}
+/** B10: To fix's section pills stay one row while they stick under the toolbar (at 1280 px "Replaced with worse, or
+    back and forth" dropped to a second row, the sticky strip twice as tall); the row scrolls sideways */
+@media (min-width:1024px) and (min-height:501px){div.sidx{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+div.sidx>a.sp{flex:none}}
+/** B10: Copies side by side's summary is a card, as every other list is. A phone shows the folds instead (the
+    summary table is hidden there, 05-to-fix-layout.css), so no empty card */
+section.cpsumc>table.cpsum{margin:0}
+@media (max-width:760px){section.cpsumc{display:none}}
+/** B10: Organize's cutoff line that the next Apply moves wears a gray "today" pill, the pair of the amber "after
+    Apply" one on its ghost line */
+section.organize tr.cutrow:not(.ghost) .pill{margin-left:4px;vertical-align:1px}
+/*@light review4*/

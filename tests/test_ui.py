@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 
@@ -127,7 +128,7 @@ class Layout(unittest.TestCase):
         self.assertEqual(S.nav_section("/find"), None)
         self.assertNotIn(" open>", S.nav_html("/find"))                    # a page outside the sidebar: all closed
         warn_bad = S.nav_html("/", 0, {"/apps": (1, "warn"), "/system/tasks": (2, "bad")})
-        self.assertIn("System <span class='n bad' title='3 in System to look at: ", warn_bad)   # worst color, sum
+        self.assertIn("System <span class='n bad' title='2 in System to look at: ", warn_bad)   # worst color, its sum
 
     def test_settings_is_a_sidebar_group(self):
         """1.0.7: Settings folds like System, one link a tab, open on a Settings page with its tab marked"""
@@ -189,11 +190,13 @@ class Pills(unittest.TestCase):
 
     def test_three_results(self):
         self.assertEqual(self.kind("audit", rc=0), "ok")
-        k, pill = S.job_pill("plex-check", {"rc": 1, "fails": 0})
+        k, pill = S.job_pill("plex-check", {"rc": 1, "fails": 0, "summary": "PLEX CHECK: 2 titles missing"})
         self.assertEqual(k, "findings")
         self.assertIn("href='/fix?area=plex'", pill)          # the check's rows are on To fix
         for n in ("drift", "groups-report", "trash-watch"):
-            self.assertEqual(self.kind(n, rc=1, fails=0), "findings", n)
+            self.assertEqual(self.kind(n, rc=1, fails=0, summary=S.REPORT_HEADS[n] + " 2 found"), "findings", n)
+            # code review 2 (H2): rc 1 without the job's own headline (a tool that can't start) is a failure
+            self.assertEqual(self.kind(n, rc=1, fails=0, summary="STOP: Optimizearr can't start: x"), "failed", n)
         self.assertEqual(self.kind("audit", rc=1, fails=1), "failed")        # not a report job
         self.assertEqual(self.kind("drift", rc=2, fails=1), "failed")
         k, pill = S.job_pill("fleet", {"rc": 124, "fails": 3})
@@ -222,9 +225,9 @@ class StatusPage(C.ServiceBase):
         self.assertIn("<nav aria-label=Main>", html)
         self.assertIn("<title>Status · Optimizearr</title>", html)
         self.assertIn("Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … asks first</a>", html)   # footer
-        self.assertNotIn("Read-only towards", html)                             # outdated since Apply (audit #3)
+        self.assertNotIn("Read only towards", html)                             # outdated since Apply (audit #3)
         self.assertEqual(html.count(S.access_note()), 1)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_jobs_panel(self):
         svc = self.svc()
@@ -238,7 +241,7 @@ class StatusPage(C.ServiceBase):
         self.assertEqual(order[0], "drift")                                      # failing first
         self.assertLess(order.index("plex-check"), order.index("verify"))          # findings before OK
         self.assertIn("(exit code 2); its log has the details'>failed", jobs)
-        self.assertIn("<a class='pill p-note' href='/fix?area=plex'>Findings</a>", jobs)
+        self.assertIn("<a class='pill p-warn' href='/fix?area=plex'>Findings</a>", jobs)
         self.assertIn("<span class='pill p-ok'>OK</span>", jobs)
         # the log is in its own row
         row = re.search(r"<tr id='job-drift'.*?</tr>", jobs, re.S).group(0)
@@ -320,7 +323,7 @@ class Pages(C.ServiceBase):
                 # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)
                 self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
                               "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)
-                self.assertNotIn("<script", body, u)
+                assert_scripts_ok(self, body, u)
         finally:
             srv.close()
 
@@ -430,7 +433,7 @@ class PlexPage(C.ServiceBase):
         self.assertEqual(html.count("method=post"), 2)
         self.assertEqual(html.count(f"action='{S.UNDO_POST}'"), 1)
         self.assertIn("name='job' value='plex-check'", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         cmds = re.findall(r"<code class=cmd>(.*?)</code>", html)
         self.assertEqual(len(cmds), 2)                                           # a dry run and the undo dry run
         self.assertFalse([c for c in cmds if "--apply" in c])
@@ -450,7 +453,7 @@ class PlexPage(C.ServiceBase):
         html = S.render_plex(d, self.svc.cli_line)
         self.assertIn("No snapshot yet", html)
         self.assertIn("No run recorded yet", html)
-        self.assertIn("Nothing has been written to Plex yet, so there is nothing to undo", html)
+        self.assertIn("Nothing has been changed in Plex yet, so there is nothing to undo", html)
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_REPORT), ["not", "a", "report"])
         wj(os.path.join(self.sd, S.arrtool.ADDEDAT_SNAPSHOT), {"sections": "junk"})
         self.assertIsNone(self.svc.plex_page()["last_run"])
@@ -561,7 +564,7 @@ class WhyNot(C.ServiceBase):
 
     def test_page_escapes_everything(self):
         html = S.render_why_not(WHY, EVIL, "2")
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
         for raw in ("<b>401</b>", "<i>", "<check>", "<HD>", "<x264>", "<u>one</u>", "<file>", "<2 d>", "<found>",
                     "R<1>", "<2160p>", "<big>", "t<1>", "<searched>", "<a>"):
             self.assertNotIn(raw, html, raw)
@@ -587,7 +590,7 @@ class WhyNot(C.ServiceBase):
             self.assertEqual(self.seen, [])
             code, body = srv.req("GET", "/why-not?" + urllib.parse.urlencode({"title": EVIL, "season": "1"}))
             self.assertEqual(code, 200)
-            self.assertNotIn("<script", body)
+            assert_scripts_ok(self, body)
             self.assertIn("--season", self.seen[-1])
             code, body = srv.req("GET", "/api/why-not?title=Heat")
             self.assertEqual(code, 200)
@@ -617,10 +620,6 @@ class WhyNot(C.ServiceBase):
             srv.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AuditFindingsAreNotFailures(C.ServiceBase):
     def test_rc1_with_headline_is_findings(self):
         jobs = {j: {"enabled": True, "at": "05:00"} for j in S.AUDIT_HEADLINES}
@@ -636,3 +635,7 @@ class AuditFindingsAreNotFailures(C.ServiceBase):
         svc.runner.rcs = {"usenet-audit": 1}
         svc.run_job("usenet-audit")
         self.assertEqual(svc.jobs["usenet-audit"]["fails"], 1)       # rc 1 without the headline is still a failure
+
+
+if __name__ == "__main__":
+    unittest.main()

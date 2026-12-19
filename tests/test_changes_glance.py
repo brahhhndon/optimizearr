@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 import test_changes_summary as CS  # noqa: E402
 import test_format_choices_clear as FC  # noqa: E402
@@ -34,7 +35,7 @@ def top(h):
 
 
 def answers(h):
-    return re.findall(r"<h2 class='answer[^']*'>(?:<span class=anstick aria-hidden=true>✓</span>)?(.*?)</h2>", top(h))
+    return re.findall(r"<h2 class='answer[^']*'[^>]*>(?:<span class=anstick aria-hidden=true>✓</span>)?(.*?)</h2>", top(h))
 
 
 def nothing_page(notes=(), **kw):
@@ -55,17 +56,17 @@ class OneAnswer(unittest.TestCase):
     def test_each_state_has_one_answer_at_the_top(self):
         states = {
             "everything applied": (nothing_page(apply=dict(GOOD_APPLY)), S.NOTHING_TO_APPLY),
-            "changes ready": (CS.page(), "52 changes ready in 2 libraries: review them, then Apply."),
+            "changes ready": (CS.page(), "Apply will make 52 changes in 2 libraries: review them, then press Apply."),
             "no plan yet": (render(), "No plan yet: run plan to see what Optimizearr would change in Radarr and "
-                                      "Sonarr (read-only)."),
+                                      "Sonarr (only reads)."),
             "plan failed": (render(plan={"at": PL["at"], "rc": 1, "edits": []}),
                             "The last plan failed: read what it printed under 2. Plan, then run it again."),
             "plan running": (render(plan=dict(PL, running=True), plan_details=CS.PD),
-                             f"Planning (read-only on Radarr and Sonarr): this page refreshes every "
+                             f"Planning (only reads Radarr and Sonarr): this page refreshes every "
                              f"{S.REFRESH_EVERY} s."),
             "out of date": (render(plan=dict(PL, stale=True, config_moved=True), plan_details=CS.PD,
                                    apply_command="a"), "Plan is out of date: the settings changed after this plan. "
-                                                       "Run plan again; Apply waits for a plan that holds them."),
+                                                       "Run plan again. Apply waits for a plan that holds them."),
             "apply running": (FC.page(apply={"running": True, "started": PL["at"]}),
                               f"Apply is running: this page refreshes every {S.REFRESH_EVERY} s.")}
         for name, (h, want) in states.items():
@@ -163,7 +164,8 @@ class OptionalFormats(unittest.TestCase):
         self.assertEqual(len(cells), 4)
         self.assertIn("<b>PMTP - Islanders</b><span class=fkrec>It only applies to titles matching", cells[0])
         self.assertIn(">lib-c<", cells[1])
-        self.assertIn("+2,800", cells[2])
+        self.assertIn("2,800", cells[2])
+        self.assertNotIn("+2,800", cells[2])
         self.assertIn("<details class=fkdet><summary>Details</summary>", cells[0])
         self.assertLess(cells[0].index("<summary>Details</summary>"), cells[0].index("title matches Islanders"))
 
@@ -229,7 +231,7 @@ class Steps(unittest.TestCase):
                       "</li>", h)                           # the names as chips (1.0.10)
         # with a table at the top, its last line says how many are left out and links to the note
         h = CS.page(read_only=["binhex-radarr-4k", "binhex-sonarr-4k"])
-        self.assertIn("<p class=mut>2 read-only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))
+        self.assertIn("<p class=mut>2 Read only libraries are left out: <a href='#readonly'>why ↓</a></p>", top(h))
         self.assertEqual(h.count("id=readonly"), 1)
 
     def test_steps_that_need_the_owner_stay_open(self):
@@ -281,7 +283,7 @@ class SameForms(unittest.TestCase):
     def test_no_script_and_every_answer_escaped(self):
         h = S.answer_html("<b>x</b> & y", "warn")
         self.assertIn("&lt;b&gt;x&lt;/b&gt; &amp; y", h)
-        self.assertNotIn("<script", CS.page())
+        assert_scripts_ok(self, CS.page())
 
 
 if __name__ == "__main__":

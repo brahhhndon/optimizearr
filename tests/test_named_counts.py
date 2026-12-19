@@ -46,8 +46,9 @@ class Sidebar(unittest.TestCase):
         self.assertIn("title='2 jobs failing: Library audit, Config check'", nav)
         self.assertIn("<span class=sr>1 thing to look at on Apps: radarr4k</span>", nav)
         # the closed System group's sum says which pages it adds up
-        self.assertIn("title='3 in System to look at: 1 thing to look at on Apps: radarr4k; 2 jobs failing: "
-                      "Library audit, Config check'", nav)
+        # owner, 2026-12-19: the red sum is the red pages only; the amber one follows "Also:"
+        self.assertIn("title='2 in System to look at: 2 jobs failing: Library audit, Config check. Also: 1 thing to "
+                      "look at on Apps: radarr4k'", nav)
 
     def test_plain_words_without_names(self):
         nav = S.nav_html("/", 0, {"/system/tasks": (1, "bad")})
@@ -59,17 +60,18 @@ class StatusTasksTile(unittest.TestCase):
         jobs = {"audit": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
                 "verify": {"enabled": True, "rc": 0, "last": "2026-12-10T03:00:00", "summary": "ok"},
                 "fleet": {"enabled": False}}
-        h = S.status_tiles({"jobs": jobs, "strip": {}})
-        want = f"2 reports scheduled: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
+        h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
+        want = f"2 reports on: {S.job_label('audit')[0]}, {S.job_label('verify')[0]}"
         self.assertIn(S._e(want), h)
         self.assertNotIn(S.job_label("fleet")[0] + "<", h)
 
     def test_more_than_three_failing_named_on_hover(self):
         names = ["audit", "verify", "fleet", "drift"]
         jobs = {n: {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00", "summary": "x"} for n in names}
-        h = S.status_tiles({"jobs": jobs, "strip": {}})
+        h = S.status_tiles({"jobs": jobs, "strip": {}}).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         self.assertIn("4 failing", h)
-        self.assertIn("+1 more", h)
+        # whole names, then the rest counted (code review 2, 10: the exact line, two names and "+2 more")
+        self.assertIn("<span>" + S._e(f"{S.job_label('audit')[0]}, {S.job_label('drift')[0]} +2 more") + "</span>", h)
         self.assertIn(S._e("Failing: " + ", ".join(S.job_label(n)[0] for n in sorted(names))), h)
 
 

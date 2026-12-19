@@ -16,7 +16,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
-SERVICE = os.path.join(HERE, "..", "service.py")
 
 # why a join is not a page wall (one reason a kind)
 REFUSAL = "a refusal (ValueError) said in one flash line, at most three items"
@@ -30,9 +29,8 @@ PARSE = "an internal key or a value parsed back later, never shown as it is"
 WORDS = "a short phrase of one setting or item (a few values), inside its own line"
 
 ALLOWED = {
-    "<module>": (1, WORDS + " (SWEEP_LANE_WORDS in the help text: four fixed lanes)"),
     "Handler._bulk_rename_post": (1, REFUSAL),
-    "Handler._change_post": (3, FLASH),
+    "Handler._change_post": (4, FLASH),        # 4: the legacy Up/Down flash says what it staged, as Place does
     "Handler._fix_bulk_act_post": (1, REFUSAL),
     "Handler._settings_post": (6, FLASH),
     "Service._ctier_edit": (1, REFUSAL),
@@ -46,7 +44,7 @@ ALLOWED = {
     "Service.custom_tier_request": (1, REFUSAL),
     "Service.disk_check": (1, ALERT + " (problem_lines)"),
     "Service.fix_bulk_send": (1, FLASH),
-    "Service.fix_items": (3, FIX_DETAIL),
+    "Service._fix_items_build": (2, FIX_DETAIL),
     "Service.fix_scan": (2, ALERT),
     "Service.keep_fixed_after": (1, ALERT),
     "Service.keep_fixed_date_fix": (2, JOURNAL),
@@ -77,18 +75,13 @@ ALLOWED = {
     "hdr_fix_groups": (1, PARSE + " (a grouping key)"),
     "host_guards_mutation": (1, JOURNAL),
     "journal_change_words": (1, JOURNAL),
-    "ladder_other_variants": (1, CELL),
-    "lanes_recommended_words": (1, WORDS),
-    "lang_form_words": (1, WORDS),
     "list_text": (1, CELL),
     "loop_verdict": (1, CELL),
     "ls_keep_servers": (1, JOURNAL),
     "ls_libraries_mutation": (2, JOURNAL),
     "naming_undo_html": (1, FLASH + " (inline=True; the page's own Undo block is a <ul>)"),
-    "nav_html.group": (1, HOVER),
     "new_group_detail": (1, FIX_DETAIL),
     "nothing_to_undo_words": (1, FLASH),
-    "own_replaced_html": (1, CELL),
     "plan_note_counts": (1, WORDS),
     "plan_rows": (3, CELL),
     "qp_want_text": (1, CELL),
@@ -96,27 +89,22 @@ ALLOWED = {
     "recommend_apply": (1, JOURNAL),
     "render_backup_check": (1, CELL),
     "render_changes": (1, WORDS),
-    "render_fleet_indexers": (1, WORDS),
     "render_format_deletes": (1, CELL),
     "render_plan_summary": (1, CELL),
     "render_profiles": (1, CELL),
     "render_queue_bulk_confirm": (1, CELL),
     "render_search_caps": (1, CELL),
-    "render_simulate": (2, WORDS),
+    "render_simulate": (1, WORDS),
     "render_templates": (2, CELL),
     "render_title": (1, CELL),
     "render_trash_formats": (1, CELL),
     "render_wizard_done": (1, WORDS),
     "ro_exceptions_mutation": (1, JOURNAL),
-    "search_summary_html": (1, WORDS),
     "settings_change_plain": (2, JOURNAL),
     "storage_folders_mutation": (1, JOURNAL),
     "summary_of": (1, PARSE + " (a job's summary line, said again in words)"),
-    "tiers_notes": (1, WORDS),
-    "tool_sets_cell": (1, CELL),
     "variant_notes": (1, CELL),
     "verify_reason": (1, ALERT + " (verify_list_html and verify_lines split it on the page)"),
-    "why_sentence": (1, WORDS),
     "why_words_html": (1, HOVER),
     "wiz_folder_note": (1, WORDS),
     "wizard_groups_summary": (1, WORDS),
@@ -143,15 +131,13 @@ def semicolon_joins(src):
 
 class NoSemicolonWalls(unittest.TestCase):
     def test_every_semicolon_join_is_allowed_with_a_reason(self):
-        with open(SERVICE, encoding="utf-8") as fh:
-            found = semicolon_joins(fh.read())
+        found = semicolon_joins(_testenv.service_source())
         new = {f: n for f, n in found.items() if n > ALLOWED.get(f, (0, ""))[0]}
         self.assertEqual(new, {}, "a list joined with '; ' in page text: show it one item a line (sc_chips, a <ul>, "
                                   "problem_lines), or add the function to ALLOWED with its reason")
 
     def test_allowlist_has_no_stale_entries(self):
-        with open(SERVICE, encoding="utf-8") as fh:
-            found = semicolon_joins(fh.read())
+        found = semicolon_joins(_testenv.service_source())
         stale = {f: (n, found.get(f, 0)) for f, (n, _) in ALLOWED.items() if found.get(f, 0) < n}
         self.assertEqual(stale, {}, "lower or remove these ALLOWED counts: the joins are gone")
         self.assertTrue(all(isinstance(r, str) and r for _, r in ALLOWED.values()))
@@ -160,6 +146,80 @@ class NoSemicolonWalls(unittest.TestCase):
         self.assertEqual(semicolon_joins("def f(x):\n    return '; '.join(x)\n"), {"f": 1})
         self.assertEqual(semicolon_joins("class A:\n    def g(self):\n        return f\"{'; '.join(y)}\"\n"),
                          {"A.g": 1})
+
+
+
+# ---- review 5: the rendered text of every main demo page (normal and big demo) ------------------------------------
+# The source check above only sees `"; ".join`; a sentence written with "; " in a string, an arrtool line shown as it
+# is, or a list a helper joins slips past it. This reads the pages as a person does (tags out, the text a screen
+# reader hears too) and counts "; ". Text inside <code> and <pre> is machine text shown verbatim (the plan's own
+# output, an exact error, a command line, a config value): it is never counted.
+from _bigdemo import big_demo, get, text  # noqa: E402
+
+DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None)}
+
+
+def demo_pages():
+    """every page the sidebar reaches, every To fix area and tab, every Settings tab, and the title, media, ranks and
+    system pages the demo fills"""
+    import service as S
+    ps = sorted(S.NAV_PAGES - {"/explain"})
+    ps += ["/fix?area=" + a for a in S.FIX_AREAS] + ["/fix?tab=suggestions", "/fix?tab=problems"]
+    ps += ["/settings?tab=" + t for t, _ in S.SETTINGS_TABS]
+    ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/tiers/organize?lib=radarr",
+           "/wizard", "/why-not?title=Severance&season=1", "/system/about", "/system/tasks", "/system/logs",
+           # code review 2 (9): live pages only (bare /why-not moved to Upgrade search, /system/activity is /activity)
+           "/activity?kind=overnight"]
+    return list(dict.fromkeys(ps))
+
+
+# machine text shown as it is, outside <code>/<pre>: (a piece of the text around the "; ", why it stays). Each must
+# still be found, so a fixed one is taken off the list.
+RENDERED_ALLOWED = ()
+
+
+def visible_text(page):
+    """a page's text without <code> and <pre> (verbatim machine text)"""
+    import re
+    return text(re.sub(r"<(code|pre)\b.*?</\1>", " ", page or "", flags=re.S | re.I))
+
+
+class RenderedPagesHaveNoSemicolonJoins(unittest.TestCase):
+    """review 5: one fact a line on every page: no "; " in what a person reads"""
+    @classmethod
+    def setUpClass(cls):
+        cls.hits, cls.pages, cls.missing = [], {}, []
+        for name, kw in DEMOS.items():
+            d = big_demo(**kw)
+            try:
+                for p in demo_pages():
+                    st, h = get(d.port, p)
+                    if st != 200:
+                        cls.missing.append((name, p, st))
+                        continue
+                    t = visible_text(h)
+                    cls.pages[(name, p)] = t
+                    for i in range(len(t)):
+                        if t.startswith("; ", i):
+                            cls.hits.append((name, p, t[max(0, i - 60):i + 40]))
+            finally:
+                d.close()
+
+    def test_the_demos_rendered_their_pages(self):
+        # code review 2 (9): every listed page, not 70 of them: a page that stops rendering is seen
+        self.assertEqual(self.missing, [])
+        self.assertGreaterEqual(len(demo_pages()), 80)
+        for name in DEMOS:
+            self.assertEqual(sum(1 for (n, _p) in self.pages if n == name), len(demo_pages()), name)
+
+    def test_no_semicolon_in_page_text(self):
+        bad = [h for h in self.hits if not any(a in h[2] for a, _ in RENDERED_ALLOWED)]
+        self.assertEqual(bad, [], "a '; ' in page text: say it one fact a line (span.ln, <br>, a <ul class=alist>) "
+                                  "or as separate sentences; machine text shown verbatim goes in <code>/<pre>")
+
+    def test_rendered_allowlist_has_no_stale_entries(self):
+        stale = [a for a, _ in RENDERED_ALLOWED if not any(a in h[2] for h in self.hits)]
+        self.assertEqual(stale, [], "take these off RENDERED_ALLOWED: the text is gone")
 
 
 if __name__ == "__main__":

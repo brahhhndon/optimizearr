@@ -34,7 +34,7 @@ def page_posts():
 
 def bg_kinds():
     """the slow buttons' kinds act_start runs (job_f = {"do": ...})"""
-    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', inspect.getsource(S.Handler)))
+    return set(re.findall(r'job_f(?:, fn)? = \{"do": "([a-z-]+)"[,}]', _testenv.getsource(S.Handler)))
 
 
 def sections():
@@ -54,7 +54,7 @@ class Table(unittest.TestCase):
             return
         self.assertIsInstance(jobs, tuple, f"{where} {key}")
         for n in jobs:
-            self.assertTrue(S.recheck_ok_job(n), f"{where} {key}: {n} is not a read-only check Run now allows")
+            self.assertTrue(S.recheck_ok_job(n), f"{where} {key}: {n} is not a check that only reads Run now allows")
         if not jobs:
             self.assertTrue(isinstance(why, str) and len(why) > 8, f"{where} {key}: no re-check needs a reason")
 
@@ -85,7 +85,7 @@ class Table(unittest.TestCase):
             self.check_entry("page-write", k, v)
 
     def test_page_write_kinds_covered(self):
-        kinds = set(re.findall(r'kind (?:==|in) \(?"(rename-[a-z]+|restore)"', inspect.getsource(S.Service)))
+        kinds = set(re.findall(r'kind (?:==|in) \(?"(rename-[a-z]+|restore)"', _testenv.getsource(S.Service)))
         kinds |= set(re.findall(r'"(rename-[a-z]+)"', inspect.getsource(S.Service.page_write_refusal)))
         self.assertTrue(kinds)
         self.assertEqual(sorted(k for k in kinds if k not in S.RECHECK_PAGE_WRITES), [])
@@ -322,6 +322,18 @@ class AfterApplyAndUpdate(Base):
         svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
         self.assertFalse((svc.after_update() or {}).get("plan"))
 
+    def test_notice_title_names_its_cause(self):
+        # review 6 (F2 2): "Updated to" only while the update is a cause; after an Apply it is checks to run again
+        up = S.after_update_html({"version": "1.1.0", "plan": False, "old": 1, "new": [],
+                                  "old_jobs": [["audit", "update"]], "writers": []})
+        self.assertIn("<h3>Updated to 1.1.0</h3>", up)
+        ap = S.after_update_html({"version": "1.1.0", "plan": False, "old": 2, "new": [],
+                                  "old_jobs": [["audit", "apply"], ["fleet", "settings"]], "writers": []})
+        self.assertIn(f"<h3>{S.AFTER_UPDATE_RERUN_TITLE}</h3>", ap)
+        self.assertNotIn("Updated to", ap)
+        self.assertIn("<p class=mut>These checks only read.</p>", ap)
+        self.assertNotIn("that only read are new", ap)
+
 
 class RunAll(Base):
     def test_run_all_checks_skips_busy_and_writers(self):
@@ -361,8 +373,10 @@ class RunAll(Base):
         self.assertGreater(c["checks"], 0)
         row = S.run_all_row(dict(c, old=2, minutes=6, new=[]))
         self.assertIn("Run all out of date (2)", row)
-        self.assertIn(f"Run all read-only checks ({c['checks']})", row)
-        self.assertIn("about 6 minutes", row)
+        self.assertIn(f"Run all checks ({c['checks']})", row)
+        # E34: the time is an estimate, and the button's number is said in words
+        self.assertIn("About 6 minutes in all. That is an estimate from their last runs.", row)
+        self.assertIn(f"runs the {c['checks']} jobs that are on and only read", row)
         # checks that never ran (an update added them): the update bar's button, set and words, as on Status
         self.assertEqual(c["new"], self.svc.new_jobs())
         row = S.run_all_row(dict(c, minutes=6, old_jobs=[("audit", "apply")], new=["arr-settings"]))
@@ -372,7 +386,7 @@ class RunAll(Base):
         self.assertIn("new: it has not run yet", row)
         self.assertIn("out of date: from before the last Apply", row)
         self.assertIn("<h2>Run checks now</h2>", row)
-        self.assertIn("<b>Arr connections snapshot</b>", row)
+        self.assertIn("<b>Radarr and Sonarr settings snapshot</b>", row)
 
     def test_update_bar_quiet_beside_other_warnings(self):
         src = inspect.getsource(S.render)
@@ -436,10 +450,6 @@ class Pages(Base):
         self.assertNotIn("action='/jobs/run'", save)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class QueueView(Base):
     """1.0.9 items 6, 11, 13, 14: out of date marking, the Running and queued section, the update bar's button"""
 
@@ -473,7 +483,7 @@ class QueueView(Base):
         live = self.svc.run_queue_view()
         self.assertEqual(live[0]["job"], "plan")
         self.assertEqual(live[0]["pos"], 1)
-        self.assertEqual(live[1]["src"], "Run all read-only checks")
+        self.assertEqual(live[1]["src"], "Run all checks")
         rb = self.svc.run_batch_view()
         self.assertTrue(rb["pending"])
         self.assertTrue(all(r["state"] == "waiting" for r in rb["jobs"]))
@@ -491,7 +501,7 @@ class QueueView(Base):
         self.svc.queue.remove(first)
         self.svc.running = first
         self.svc.running_at = self.clock()
-        self.svc.running_src = "Run all read-only checks"
+        self.svc.running_src = "Run all checks"
         self.assertEqual(self.svc.run_queue_view()[0]["state"], "running")
         self.svc.running = None
         self.svc.jobs[first] = {"last": S.iso(self.clock()), "rc": 1, "summary": "boom", "duration": 3}
@@ -509,9 +519,15 @@ class QueueView(Base):
         html = S.after_update_html(au)
         self.assertIn("Run new and out of date checks (1)", html)
         self.assertIn("run-all-update", html)
-        self.assertIn("Run by you from their own page", html)
+        self.assertIn("Not run by this button, because they change things: ", html)
+        self.assertIn("Nothing here needs you to run them.", html)
+        self.assertNotIn("Run by you", html)                       # review 6 (F2 2): never reads as a to-do
         self.assertNotIn("name=job value=queue-clean", html)
         msg = self.svc.run_all(S.RUN_ALL_UPDATE)
         self.assertIn("Queued", msg)
         for n in self.svc.queue:
             self.assertTrue(S.recheck_ok_job(n), n)
+
+
+if __name__ == "__main__":
+    unittest.main()

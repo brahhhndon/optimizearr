@@ -100,7 +100,9 @@ class OneList(unittest.TestCase):
         self.assertIn("Failed because of it too: <span class=chip>Queue cleaning</span>", broken)
         self.assertNotIn("<b>Queue cleaning failed</b>", broken)                         # said once
         self.assertIn("<b>Apply failed</b>: <span class=errp>1 of 5 changes failed", broken)
-        self.assertIn("href='/changes#plan'>Run plan again →</a>", broken)
+        # review 6 (F2 5): To fix's pair, a button that acts, then a link that goes
+        self.assertIn("action='/changes/plan'><button class='small'>Run plan again</button></form> <a class='btn small' "
+                      "href='/changes#plan'>Changes →</a>", broken)
         self.assertIn("cache is 96% full", broken)
         page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
         self.assertIn("The upgrade search is waiting since", page)
@@ -147,7 +149,8 @@ class Tiles(unittest.TestCase):
         self.assertTrue(bad)
         self.assertEqual(ix, S.indexers_to_look(rep))
         h = S.status_tiles(st(fleet=S.fleet_summary(rep), apps_look=(probs, bad, ix)))
-        self.assertIn(f"<b>{len(probs)} to look at</b>", h)
+        # review 6 (F1-7): and the flagged indexer its line names, as System's badge counts it
+        self.assertIn(f"<b>{len(probs) + ix} to look at</b>", h)
         self.assertEqual(S.summary_look(S.fleet_summary(rep))[2], ix)       # the same indexer count without the report
         if ix:
             self.assertIn("1 indexer to look at", h)

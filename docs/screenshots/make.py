@@ -9,12 +9,13 @@ indexer and release group pairing is invented.
     python3 docs/screenshots/make.py 8800                     # another port
     python3 docs/screenshots/make.py --shoot docs/screenshots # write the PNGs with headless Chrome, then exit
     python3 docs/screenshots/make.py --broken                 # the same demo, with things failing (for review shots)
+    python3 docs/screenshots/make.py --empty                  # the same demo, nothing to fix (review shots)
     python3 docs/screenshots/make.py --unraid --big           # a real-sized Unraid install, just applied (review)
     python3 docs/screenshots/make.py --unraid --big --state staged   # the same, mid-review on Changes
     python3 docs/screenshots/make.py --unraid --big --out-of-step    # every library out of step, long error lists
 """
 import argparse, collections, csv, datetime, gzip, http.server, json, os, random, shutil, subprocess, sys, tempfile, threading
-import base64, hashlib, html, re, time, urllib.parse, urllib.request
+import base64, hashlib, re, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
@@ -68,6 +69,11 @@ MOVIES = [(1, "Heat", 1995, 949, 170), (2, "The Matrix", 1999, 603, 136), (3, "I
           (27, "Prisoners", 2013, 146233, 153), (28, "John Wick", 2014, 245891, 101),
           (29, "Spirited Away", 2001, 129, 125), (30, "The Grand Budapest Hotel", 2014, 120467, 99)]
 MOVIE = {m[0]: m for m in MOVIES}
+# review 7 (17): titles the libraries hold no file of, so Wanted's Missing lists them and no other page shows a file
+# for them (made-up titles, as the demo's groups are): radarr's 2 missing films, sonarr's new show (8 of its 9 missing
+# episodes; Severance S01E07 is the 9th)
+MISSING_MOVIES = {31: (31, "Northlight", 2025, 990031, 118), 32: (32, "The Quiet Harbor", 2024, 990032, 104)}
+MISSING_SHOWS = {113: (113, "The Lantern Keepers", 2025, 990113, 1, 8, 50)}
 # (arr id, title, year, tvdb id, seasons, episodes a season, runtime)
 SERIES = [(101, "Breaking Bad", 2008, 81189, 5, 13, 47), (102, "The Expanse", 2015, 280619, 6, 10, 44),
           (103, "Severance", 2022, 371980, 2, 10, 50), (104, "The Bear", 2022, 403245, 3, 9, 30),
@@ -187,9 +193,12 @@ def rescore_files(rows):
     for r in rows:
         by[r["lib"]].append(r)
     for lib, rs in by.items():
-        new = demo_scores(lib, [(os.path.basename(r["path"]), r["size"],
+        # review 8 (6): a row with a "score_as" name is scored by that name (the arr reads the file as another
+        # format: Mis-scored's Gladiator scores as x264 Tier 1, so Storage shows that score, not the x265 one)
+        new = demo_scores(lib, [(r.get("score_as") or os.path.basename(r["path"]), r["size"],
                                  2160 if str(r.get("res", "")).startswith("3840") else 1080) for r in rs])
         for r, v in zip(rs, new):
+            r.pop("score_as", None)
             if v is not None:
                 r["score"] = v
 
@@ -232,7 +241,8 @@ def demo_config(tmp):
     cfg["instances"]["sonarr"]["delay_profiles"] = [{"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                                                      "torrent_delay": 60, "bypass_if_highest_quality": True}]
     # radarr takes Keep this copy too, so Leaving Soon's rows show Keep this copy, not Hold out (this run only)
-    cfg["instances"]["radarr"].setdefault("features", {})["variants"] = ["Keep", "Lossless"]
+    # review 6 (F1-9): and Efficient, the copy it has (Profiles lists it, Ranks gives it its column)
+    cfg["instances"]["radarr"].setdefault("features", {})["variants"] = ["Keep", "Lossless", "Efficient"]
     cfg["instances"]["radarr"]["quality_profiles"] = {"1080p": {"cutoff": "Bluray-1080p", "upgrade_allowed": True}}
     cfg["instances"]["radarr"]["delay_profiles"] = [{"tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                                                      "torrent_delay": 120, "bypass_if_highest_quality": True}]
@@ -253,6 +263,16 @@ def demo_config(tmp):
 
 
 # ------------------------------------------------------------------------------------------------ files on disk
+# review 7 (17): radarr files whose story another page tells, as that page tells it: (file name, codec, quality, the
+# score the arr gives it, GB). Gladiator is Mis-scored's x265 file whose name lacks x265 (it scores as x264); Edge of
+# Tomorrow is the back-and-forth title, its copy now the x264 CtrlHD import of 6 days ago (Upgrades)
+FILE_STORY = {12: ("Gladiator.2000.Extended.1080p.BluRay.10bit-TAoE.mkv", "x265", "Bluray-1080p", 1800, 6.9),
+              25: ("Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD.mkv", "x264", "Bluray-1080p", 1800, 13.2)}
+# review 8 (6): the name a story file is scored by, where the arr reads it as another format: Gladiator's x265 file
+# scores as x264 Tier 1 (Mis-scored says so), so Storage shows an x264 Tier 1 score for it, as for the other x264 files
+FILE_SCORED_AS = {12: "Gladiator.2000.Extended.1080p.BluRay.x264-CtrlHD.mkv"}
+
+
 def movie_files():
     """radarr and radarr-4k: one file a movie, as storage-audit lists them"""
     groups = [("Prof", "x265", "Bluray-1080p", 5200, 0.045), ("SEV", "x265", "Bluray-1080p", 4700, 0.05),
@@ -266,11 +286,18 @@ def movie_files():
         size = int(rt * gbm * GB * (0.9 + 0.2 * rnd.random()))
         src = "BluRay" if q.startswith("Bluray") else "WEB-DL"
         name = f"{dotted(title)}.{year}.1080p.{src}.{'DDP5.1.' if src == 'WEB-DL' else ''}{codec}-{g}.mkv"
+        score_as = None
+        if mid in FILE_STORY:
+            # review 7 (17): the file the other pages tell of (Mis-scored's Gladiator, Upgrades' Edge of Tomorrow)
+            name, codec, q, score, size = FILE_STORY[mid]
+            size, src = int(size * GB), "BluRay" if q.startswith("Bluray") else "WEB-DL"
+            score_as = FILE_SCORED_AS.get(mid)
         rows.append({"lib": "radarr", "app": "radarr", "item": mid, "file": 1000 + mid, "title": title, "year": year,
                      "season": None, "tmdb": tmdb, "tvdb": None, "size": size, "hours": round(rt / 60, 3),
                      "codec": codec, "video": "HEVC" if codec == "x265" else "AVC", "res": "1920x800",
                      "hdr": "", "audio": "EAC3 5.1" if src == "WEB-DL" else "DTS 5.1", "score": score, "quality": q,
-                     "path": f"/data/media/movies/{title.replace(':', '')} ({year})/{name}"})
+                     "path": f"/data/media/movies/{title.replace(':', '')} ({year})/{name}",
+                     **({"score_as": score_as} if score_as else {})})
     for mid in (1, 3, 4, 5, 7, 9, 13, 18, 19, 25):
         _, title, year, tmdb, rt = MOVIE[mid]
         remux = mid in (5, 9, 18)
@@ -596,6 +623,21 @@ def old_release(rel, old_tier):
 def write_upgrades(sd):
     def up(title, rel, days, tier, old_tier, score, old_score, size, old_size, codec="x265", old_codec="x264",
            change="up", lib="radarr"):
+        # review 7 (17): a film's new copy is the file the library holds now (Storage, Organize and the title page
+        # list that one), so its release, rank, codec and size are that file's
+        # (a series' season or episode: its files, a season pack named for the season)
+        m_ = re.fullmatch(r"(.+) S(\d\d)(?:E(\d\d))?", title)
+        fs = [r for r in ALL_FILES if r["lib"] == lib == "radarr" and f"{r['title']} ({r['year']})" == title] or \
+            ([r for r in ALL_FILES if r["lib"] == lib and m_ and r["title"] == m_.group(1)
+              and r["season"] == int(m_.group(2))
+              and (not m_.group(3) or f"E{m_.group(3)}." in os.path.basename(r["path"]))] if lib != "radarr" else [])
+        if fs:
+            f = fs[0]
+            rel, size = os.path.basename(f["path"])[:-4], sum(r["size"] for r in fs) / GB
+            if m_ and not m_.group(3):
+                rel = re.sub(r"(\.S\d\d)E\d\d\.", r"\1.", rel)
+            tier, codec = tier_format(os.path.basename(f["path"])), f["codec"]
+            tier, score = re.sub(r" \(.*\)\Z", "", tier), f["score"]
         # the scores the arr's history holds for the two imports, worked out as arrtool scores a release
         score = demo_score(lib, rel, size * GB, score, release=True)
         if old_tier and old_size:
@@ -607,34 +649,35 @@ def write_upgrades(sd):
     radarr_recent = [
         up("Arrival (2016)", "Arrival.2016.1080p.BluRay.x265-Prof", 0.1, "x265 Prof", "x264 Tier 1", 5200, 1800,
            5.4, 11.8),
-        up("Interstellar (2014)", "Interstellar.2014.IMAX.1080p.BluRay.x265-SEV", 0.4, "x265 SEV", "x265 QxR", 4700,
-           3700, 8.6, 11.2, old_codec="x265"),
+        up("Mad Max: Fury Road (2015)", "Mad.Max.Fury.Road.2015.1080p.BluRay.x265-SEV", 1.3, "x265 SEV", "x265 QxR",
+           4700, 3700, 5.8, 7.4, old_codec="x265"),
         up("Whiplash (2014)", "Whiplash.2014.1080p.BluRay.x265-Prof", 1.2, "x265 Prof", "x264 Tier 1", 5200, 1800,
            4.1, 9.7),
         up("Sicario (2015)", "Sicario.2015.1080p.BluRay.x265-QxR", 2.3, "x265 QxR", "x264 Tier 1", 3700, 1800, 6.9,
            12.4),
-        up("Ex Machina (2014)", "Ex.Machina.2014.1080p.BluRay.x265-Prof", 3.6, "x265 Prof", "x265 Tier 6", 5200,
-           2700, 4.9, 5.6, old_codec="x265"),
-        up("Oppenheimer (2023)", "Oppenheimer.2023.IMAX.1080p.BluRay.x265-SEV", 5.1, "x265 SEV", "x264 Tier 1",
-           4700, 1800, 11.3, 18.9),
+        up("Dune (2021)", "Dune.2021.1080p.BluRay.x265-Prof", 3.6, "x265 Prof", "x265 Tier 6", 5200,
+           2700, 6.3, 7.0, old_codec="x265"),
+        # Heat's old x264 copy is the leftover file Storage finds in its folder
+        up("Heat (1995)", "Heat.1995.1080p.BluRay.x265-Prof", 5.1, "x265 Prof", "x264 Tier 1",
+           5200, 1800, 7.4, 18.2),
         up("Edge of Tomorrow (2014)", "Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD", 6.0, "x264 Tier 1",
            "x265 QxR", 1800, 3700, 13.2, 6.1, codec="x264", old_codec="x265", change="down"),
         up("The Grand Budapest Hotel (2014)", "The.Grand.Budapest.Hotel.2014.1080p.BluRay.x265-Prof", 8.0,
            "x265 Prof", None, 5200, None, 3.8, None, old_codec="", change="new"),
     ]
     sonarr_recent = [
-        up("Slow Horses S04E06", "Slow.Horses.S04E06.1080p.ATVP.WEB-DL.DDP5.1.H.264-FLUX", 0.2, "x264 Tier 1", None,
+        up("Ted Lasso S03E11", "Ted.Lasso.S03E11.1080p.WEB-DL.x264-NTb", 0.2, "x264 Tier 1", None,
            1800, None, 2.9, None, codec="x264", old_codec="", change="new", lib="sonarr"),
         up("The Bear S03", "The.Bear.S03.1080p.BluRay.x265-SEV", 0.9, "x265 SEV", "x264 Tier 1", 4700, 1800, 11.6,
            24.5, lib="sonarr"),
-        up("Andor S01", "Andor.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200, 1800, 19.8, 41.2,
-           lib="sonarr"),
-        up("Chernobyl S01", "Chernobyl.S01.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 7.4,
-           9.1, old_codec="x265", lib="sonarr"),
+        up("Better Call Saul S01", "Better.Call.Saul.S01.1080p.BluRay.x265-Prof", 2.8, "x265 Prof", "x264 Tier 1", 5200,
+           1800, 5.6, 13.2, lib="sonarr"),
+        up("The Expanse S04", "The.Expanse.S04.1080p.BluRay.x265-Prof", 4.4, "x265 Prof", "x265 QxR", 5200, 3700, 5.3,
+           7.0, old_codec="x265", lib="sonarr"),
     ]
     anime_recent = [
-        up("Frieren: Beyond Journey's End S01", "Sousou.no.Frieren.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
-           "x264 Tier 1", 5200, 1800, 13.1, 31.0, lib="sonarr-anime"),
+        up("Cowboy Bebop S01", "Cowboy.Bebop.S01.1080p.BluRay.x265-Prof", 1.7, "x265 Prof",
+           "x264 Tier 1", 5200, 1800, 6.2, 15.0, lib="sonarr-anime"),
     ]
 
     def space(s7, s30, n7, n30, grew=0):
@@ -683,7 +726,9 @@ def write_queue(sd):
     rows = [
         {"instance": "radarr", "downloadId": "4C2E9A71B0D35F68E1A2", "title": "Arrival", "movieId": 8, "queue_id": 329,
          "release": "Arrival.2016.1080p.BluRay.x265-SEV", "category": "needs_you", "force_import": True,
-         "detail": "Sample (the file is 5.4 GB)",
+         # review 8 (6): the download's own size (the hardlink check lists the same file at 6.1 GB), not the 5.4 GB
+         # Upgrades' imported Arrival saved
+         "detail": "Sample (the file is 6.1 GB)",
          "protocol": "torrent", "status": "completed"},
         {"instance": "radarr", "downloadId": "SABnzbd_nzo_k2v9q1", "title": "Prisoners", "movieId": 27, "queue_id": 311,
          "release": "Prisoners.2013.1080p.BluRay.x265.10bit-PixelForge", "category": "needs_you",
@@ -766,7 +811,9 @@ def write_storage(sd, files):
 
 def write_fleet(sd):
     def matrix(n, **kw):
-        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": 0, "until_score": 5600,
+        # review 6 (F1-1): a scored 1080p profile has the min score an earlier Apply set (-1,000); a 4K one (Read
+        # only) keeps Radarr/Sonarr's 0
+        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": -1000, "until_score": 5600,
                 "min_upgrade": 100, "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 3, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 2}
@@ -779,9 +826,11 @@ def write_fleet(sd):
     insts = {
         "radarr": inst("radarr", "5.28.0.10274", [T.finding("info", "unused-tag", "tag 'old-import' is used by nothing",
                                                              "Delete it: Settings → Tags")]),
-        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000),
+        "radarr-4k": inst("radarr-4k", "5.28.0.10274", profile="2160p", cutoff="Remux-2160p", until_score=10000,
+                          min_score=0),
         "sonarr": inst("sonarr", "4.0.16.2944", cutoff="WEB 1080p"),
-        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000),
+        "sonarr-4k": inst("sonarr-4k", "4.0.16.2944", profile="2160p", cutoff="WEB 2160p", until_score=10000,
+                          min_score=0),
         "sonarr-anime": inst("sonarr-anime", "4.0.16.2944", [T.finding(
             "warn", "propers", "Propers and Repacks is 'Prefer and Upgrade' while a Repack/Proper format carries a "
                                "score: a proper can replace a better-ranked encode",
@@ -812,6 +861,18 @@ def write_fleet(sd):
                       "only_hd_titles": ["Alien (1979)", "Arrival (2016)", "Drive (2011)"]}]})
 
 
+DEMO_SCORED = 44             # formats scored in a profile an earlier Apply scored (the Apps check's "scored")
+
+
+def scored_copies(q):
+    """r6 checks: the profiles an earlier Apply scored (a library's 1080p and the copies it made of it) carry their
+    format scores in the Apps check's read, as they do in the plan: Settings → Libraries then doesn't warn that a
+    copy has no scores yet"""
+    for p in q:
+        if p["name"].startswith("1080p"):
+            p["scored"] = DEMO_SCORED
+
+
 def profiles(n):
     if APP[n] == "radarr":
         uhd = n.endswith("4k")
@@ -819,21 +880,38 @@ def profiles(n):
               "upgrades": True, "allowed": [["Remux-2160p", None], ["Bluray-2160p", None],
                                             ["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-              "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100, "language": "Original"}]
+              "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+              "language": "Original"}]
         if not uhd:
             # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
-            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=4800,
+            # review 6 (F1-1): its cutoff the next Apply sets (4,800 → 2,200, Organize's "after Apply" line);
+            # once applied (the applied and big demos), the 2,200 Apply set
+            applied = VARIANT.get("big") or VARIANT.get("state") == "applied"
+            q.append(dict(q[0], id=2, name="1080p · Efficient", until_score=2200 if applied else 4800,
                           allowed=[["Bluray-1080p", None], ["WEB", ["WEBDL-1080p", "WEBRip-1080p", "WEBDL-720p"]]]))
+        if n == "radarr":
+            # review 6 (F1-9): the copies its config asks for (features.variants: Keep, Lossless), as an earlier
+            # Apply made them (the language Any, a Keep copy's upgrades off), so Ranks' columns are profiles here
+            q[1:1] = [dict(q[0], id=3, name="1080p · Keep", upgrades=False, language="Any"),
+                      dict(q[0], id=4, name="1080p · Lossless", language="Any")]
+            scored_copies(q)
         return {"quality": q, "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet",
                                          "usenet_delay": 0, "torrent_delay": 60, "enable_usenet": True,
                                          "enable_torrent": True, "bypass_if_highest_quality": True}],
                 "release": []}
     uhd = n.endswith("4k")
-    return {"quality": [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
-                         "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
-                         [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-                         "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
-                         "language": "Original"}],
+    q = [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
+          "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
+          [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
+          "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+          "language": "Original"}]
+    if n == "sonarr":
+        # review 6 (F1-9): the copies its config asks for (features.variants: Keep, Efficient), as an earlier Apply
+        # made them (a Keep copy's upgrades off, an Efficient copy's cutoff its own), the ones the plan's lines name
+        q += [dict(q[0], id=2, name="1080p · Keep", upgrades=False),
+              dict(q[0], id=3, name="1080p · Efficient", until_score=2200)]
+        scored_copies(q)
+    return {"quality": q,
             "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                        "torrent_delay": 120, "enable_usenet": True, "enable_torrent": True,
                        "bypass_if_highest_quality": True}],
@@ -848,8 +926,8 @@ def write_plex_check(sd):
         "sections": [{"key": "1", "title": "Movies", "type": "movie", "roots": ["/data/media/movies"]},
                      {"key": "2", "title": "TV Shows", "type": "show", "roots": ["/data/media/tv"]},
                      {"key": "3", "title": "Home Videos", "type": "movie", "roots": ["/data/media/home"]}],
-        "instances": {"radarr": {"files": 412, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/movies"]},
-                      "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
+        "instances": {"radarr": {"files": 30, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/movies"]},
+                      "sonarr": {"files": 411, "missing": 0, "in_plex_roots": True, "roots": ["/data/media/tv"]}}})
 
 
 def write_keep_fixed(sd):
@@ -938,9 +1016,10 @@ def write_leaving_soon(sd):
                              "phase": "ok", "what": "add The Grand Budapest Hotel to Leaving Soon"}) + "\n")
 
 
-def write_quality_run(sd, n=96):
+def write_quality_run(sd, n=12):
     """a quality repair run three hours ago: n file writes, each an attempt row then its ok row, as the Activity log
-    reads a real run (one folded line with its count; the run and its Undo at the top)"""
+    reads a real run (one folded line with its count; the run and its Undo at the top). Review 7 (17): n of radarr's
+    own Bluray files, each a different film (the library holds 30, so the run can't change more files than that)"""
     t0 = NOW - datetime.timedelta(hours=3)
     jd = os.path.join(sd, "journals")
     os.makedirs(jd, exist_ok=True)
@@ -948,14 +1027,15 @@ def write_quality_run(sd, n=96):
     old = {"quality": {"id": 3, "name": "Remux-1080p"}, "revision": {"version": 1}}
     new = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
     with open(os.path.join(jd, f"quality-{t0:%Y%m%d-%H%M%S}.jsonl"), "w") as fh:
-        for i in range(n):
-            m = MOVIES[i % len(MOVIES)]
+        mine = [r for r in ALL_FILES if r["lib"] == "radarr" and r["quality"] == "Bluray-1080p"][:n] or \
+            [{"file": 1000 + m[0], "item": m[0], "title": m[1]} for m in MOVIES[:n]]
+        for i, r in enumerate(mine):
             when = (t0 + datetime.timedelta(seconds=2 * i)).isoformat(timespec="seconds")
-            body = {key: [5000 + i], "quality": new}
+            body = {key: [r["file"]], "quality": new}
             for phase in ("attempt", "ok"):
                 fh.write(json.dumps({"at": when, "instance": "radarr", "method": "PUT", "path": path, "body": body,
-                                     "old": {"quality": old}, "phase": phase, "file": 5000 + i, "item": m[0],
-                                     "title": m[1]}) + "\n")
+                                     "old": {"quality": old}, "phase": phase, "file": r["file"], "item": r["item"],
+                                     "title": r["title"]}) + "\n")
 
 
 def write_sweep(sd, files):
@@ -1050,7 +1130,7 @@ def guards():
     why = ("static connection: this safety check can't run here (a free-space floor works with any connection: "
            "sweep.disk_guards in the config)")
     return [{"guard": g, "state": "n/a", "detail": why} for g in T.HOST_GUARDS] + \
-        [{"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
+        [{"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
 
 
 SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
@@ -1064,7 +1144,8 @@ def write_search_report(sd):
     # page's wording for a title it can't name
     snoozed = [{"key": f"sonarr:{sid}:{sn}", "lane": "cf_score", "streak": 3 + i % 3, "next": t + (2 + i) * 86400,
                 "near": [], "manual": False} for i, (sid, sn) in enumerate(SNOOZED)]
-    give = [{"key": "radarr:25:", "lane": "x264", "streak": 7, "next": t + 5 * 86400,
+    # review 7 (17): not Edge of Tomorrow (Upgrades' back-and-forth title, with a story of its own)
+    give = [{"key": "radarr:23:", "lane": "x264", "streak": 7, "next": t + 5 * 86400,
              "near": [["x264 below the lowest rank this profile takes", 9]], "manual": False}]
     wj(os.path.join(sd, "search-report.json"), {
         "at": at(0, 5), "lanes": {"x264": {"per_day": 20, "today": 14}, "cf_score": {"per_day": 10, "today": 8},
@@ -1198,7 +1279,7 @@ def _title_info(lib, item):
     if APP.get(lib) == "radarr":
         mid = item if lib == "radarr" else item - 500
         _, title, year, tmdb, rt = (0, meta["title"], meta["year"], meta["id"], meta["rt"]) if meta else \
-            MOVIE.get(mid, MOVIE[1])
+            MOVIE.get(mid) or MISSING_MOVIES.get(mid) or MOVIE[1]
         files = []
         for r in sf:
             name = os.path.basename(r["path"])
@@ -1227,7 +1308,7 @@ def _title_info(lib, item):
                 "seasons": [], "files": files, "files_total": len(files), "history": hist}
     sid = item if lib != "sonarr-4k" else item - 600
     _, title, year, tvdb, seasons, eps, rt = (0, meta["title"], meta["year"], meta["id"], meta["seasons"], meta["eps"],
-                                              meta["rt"]) if meta else SHOW.get(sid, SHOW[103])
+                                              meta["rt"]) if meta else SHOW.get(sid) or MISSING_SHOWS.get(sid) or SHOW[103]
     files, episodes = [], []
     by_ep = {}
     for r in sf:
@@ -1290,7 +1371,9 @@ def wanted(lib, page_n=1, sort="newest"):
     # the counts Trends' last point holds (write_history's cut and missing), so the two pages agree
     n_miss, n_cut = {"radarr": 2, "sonarr": 9}.get(lib, 0), {"radarr": 7, "sonarr": 46, "sonarr-anime": 3}.get(lib, 0)
     if app == "radarr":
-        miss = [{"item": 29, "title": "Spirited Away", "year": 2001, "date": "2002-09-20", "kind": "digital"}]
+        # review 7 (17): every missing title the count says (2), none of them a film the library has a file of
+        miss = [{"item": m[0], "title": m[1], "year": m[2], "monitored": True, "has_file": False,
+                 "date": f"{m[2]}-0{k + 3}-14", "kind": "digital"} for k, m in enumerate(MISSING_MOVIES.values())]
         cut = [{"item": 7, "title": "The Dark Knight", "year": 2008, "date": "2008-12-09"}]
     else:
         # a series library lists episodes (arrtool's own row): Severance S01E07, the episode its title page shows
@@ -1299,6 +1382,14 @@ def wanted(lib, page_n=1, sort="newest"):
                                          "title": SEVERANCE_EPS[6], "monitored": True, "hasFile": False,
                                          "airDateUtc": "2022-04-01T02:00:00Z",
                                          "series": {"title": "Severance", "year": 2022}})]
+        # review 7 (17): and the rest of the 9 the count says: a new show none of whose episodes is here yet
+        _, nt, ny, _tv, _sn, n_eps, _rt = MISSING_SHOWS[113]
+        miss += [T._wanted_row("sonarr", {"id": 113100 + e, "seriesId": 113, "seasonNumber": 1, "episodeNumber": e,
+                                          "title": f"Episode {e}", "monitored": True, "hasFile": False,
+                                          "airDateUtc": (datetime.date(ny, 3, 6) + datetime.timedelta(days=7 * (e - 1))
+                                                         ).isoformat() + "T02:00:00Z",
+                                          "series": {"title": nt, "year": ny}}) for e in range(1, n_eps + 1)]
+        miss = miss if lib == "sonarr" else []
         cut = []
         mine = [r for r in ALL_FILES if r["lib"] == lib]
         r = next((r for r in mine if r["codec"] == "x264"), mine[0] if mine else None)
@@ -1349,6 +1440,76 @@ def estimate(svc):
     return SIM_MEMO[key]
 
 
+DEMO_PLAN_SCORE = re.compile(r"score '(.+)': (-?\d+) -> (-?\d+)\Z")
+
+
+def demo_ladder_map(model, ops):
+    """the setup wizard's formats-and-ladder map (/wizard?map=1) for one library's demo plan ops, made by arrtool's
+    own ladder_map from the library the ops imply: the ladder applied before (each format under its old name where
+    the plan renames it), the owner's own scored formats (foreign_scored) and the score changes the plan makes. A
+    plan without it reads as made by an older version ("made before this page could read it")"""
+    n = ops["instance"]
+    R = T.Builder(model, n).build()
+    renames = {u["old_name"]: (u.get("body") or {}).get("name") for u in ops["cf_update"]
+               if u.get("old_name") and (u.get("body") or {}).get("name") not in (None, u["old_name"])}
+    names = [old for old in renames] + [c for c in R["cfs"] if c not in renames.values()]
+    names += [f["name"] for f in ops.get("foreign_scored") or [] if f.get("name") not in names]
+    ids = {nm: i for i, nm in enumerate(names, 1)}
+    cfs = [{"id": ids[nm], "name": nm} for nm in names]
+    profs = list(dict.fromkeys([p for f in ops.get("foreign_scored") or [] for p, _ in f.get("profiles") or []]
+                               + [u.get("name") for u in ops["profile_update"]])) or ["1080p"]
+    moved = {}                                  # (profile, format) -> (now, after) from the plan's score lines
+    for u in ops["profile_update"]:
+        for ch in u.get("changes") or []:
+            m = DEMO_PLAN_SCORE.match(str(ch))
+            if m:
+                moved[(u.get("name"), m.group(1))] = (int(m.group(2)), int(m.group(3)))
+    scored, after_sc = [], {}
+    for p in profs:
+        own = {f["name"]: s for f in ops.get("foreign_scored") or [] for q, s in f.get("profiles") or [] if q == p}
+        items, after = [], {}
+        for nm in names:
+            target = renames.get(nm, nm)
+            now = own.get(nm, R["scores"].get(target, 0) or 0)
+            now, aft = moved.get((p, target), (now, now))
+            items.append({"name": nm, "score": now})
+            after[target] = aft
+        scored.append({"id": len(scored) + 1, "name": p, "formatItems": items})
+        after_sc[p] = after
+    by_name = {c["name"]: c["id"] for c in cfs}
+    plan_ops = dict(ops, cf_update=[dict(u, id=by_name.get(u.get("old_name"))) for u in ops["cf_update"]],
+                    cf_delete=[dict(c, id=by_name.get(c.get("name"))) for c in ops["cf_delete"]])
+    return T.ladder_map(plan_ops, R, cfs, scored, after_sc, renames, {"keep": [], "off": [], "shape": []}, set(),
+                        set(R["cfs"]) | set(R.get("managed_extra") or ()), set())
+
+
+def demo_settings_ops(svc, plan):
+    """review 4 (A1): the profile settings Profiles lists as differing (the Apps check's read against the config) go
+    into the staged plan too, as `arrtool plan` puts them there: a quality profile's in its profile_update, a delay or
+    release profile's as its own op. So Changes' Profiles and Other columns and the Profiles page count one set of
+    changes, each in its own unit"""
+    libs = svc.profiles_page().get("libraries") or []
+    for n, (what, label, field, now, after) in S.profile_diffs(libs):
+        v = plan["instances"].get(n)
+        if not v:
+            continue
+        ops, line = v["ops"], f"{field}: {now} -> {after}"
+        if what == "Quality profile":
+            pu = next((u for u in ops["profile_update"] if u.get("name") == label), None)
+            if pu is None:
+                pu = {"name": label, "changes": []}
+                ops["profile_update"].append(pu)
+            pu["changes"].append(line)
+            continue
+        key = "delay_profiles" if what == "Delay profile" else "release_profiles"
+        ent = next((d for d in ops.setdefault(key, []) if d.get("label", d.get("name")) == label), None)
+        if ent is None:
+            ent = ({"id": 1, "label": label, "body": {}, "changes": []} if key == "delay_profiles" else
+                   {"id": 1, "name": label, "body": {}, "changes": []})
+            ops[key].append(ent)
+        ent["changes"].append(line)
+
+
 def stage_changes(svc):
     """two staged edits and a plan for them, as the Changes page shows mid-review"""
     svc.stage({"kind": "move", "group": "PixelForge", "tier": "t2"})
@@ -1369,8 +1530,11 @@ def stage_changes(svc):
              "moves": [], "notes": []}
         o.update(kw)
         return o
-    upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "PixelForge added to its names"}]
-    three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
+    upd = [{"old_name": "x264 Tier 2", "body": {"name": "x264 Tier 2"}, "why": "the group PixelForge joins it"}]
+    # review 6 (F1-9): the scored profiles each library has (Profiles lists them): radarr's 1080p and its Keep,
+    # Lossless and Efficient copies; sonarr's 1080p and its Keep and Efficient copies
+    three = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Lossless", 0], ["1080p · Efficient", 0]]
+    son = [["1080p", 0], ["1080p · Keep", 0], ["1080p · Efficient", 0]]
 
     def sc(v, ps=None):
         return [[p, v] for p, _ in (ps or three)]
@@ -1396,12 +1560,12 @@ def stage_changes(svc):
                 fs("HD Bluray Tier 01", sc(1700), "groups", ["release group Lumenfall", "release group Northlight",
                                                              "release group Quietbay", "release group Tidewater"])])},
         "sonarr": {"ops": ops("sonarr", "sonarr", "tiered", cf_update=upd, profile_update=[
-            {"name": "1080p", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]},
-            {"name": "1080p · Efficient", "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}],
+            {"name": p, "changes": ["score 'x265 Tier 8 compact (Edge2020, Vyndros)': 600 -> 800"]}
+            for p, _ in son],
             foreign_scored=[
-                fs("PMTP - Islanders", sc(2800), "scoped",
+                fs("PMTP - Islanders", sc(2800, son), "scoped",
                    ["title matches Islanders (required)", "title matches PMTP (required)"]),
-                fs("x265 (Harbor) - Islanders", sc(2000), "scoped",
+                fs("x265 (Harbor) - Islanders", sc(2000, son), "scoped",
                    ["title matches Islanders (required)", "codec x265 (required)", "release group Harbor (required)"]),
                 fs("1080", sc(300, three[:1]), "other", ["resolution 1080p"])])},
         "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
@@ -1414,6 +1578,9 @@ def stage_changes(svc):
         if c.get("mode") == "tiered" and n not in plan["instances"]:
             plan["instances"][n] = {"ops": ops(n, c.get("app") or APP.get(n, "radarr"), "tiered",
                                                cf_update=[dict(u) for u in upd])}
+    demo_settings_ops(svc, plan)
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     plan["desired_hash"] = T.desired_hash(model)
     pf = os.path.join(svc.state_dir, "plans", f"plan-{NOW:%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
@@ -1450,7 +1617,7 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
     model = T.Model(data_path=data, config_path=config, overlay_path=overlay, moves_path=moves)
     tiered = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"]
     upd = [{"old_name": f"x264 {str(e.get('tier')).upper()}", "body": {"name": f"x264 {str(e.get('tier')).upper()}"},
-            "why": f"{e.get('group')} added to its names"} for e in edits if e.get("kind") == "move"]
+            "why": f"the group {e.get('group')} joins it"} for e in edits if e.get("kind") == "move"]
     prof = {}
     for e in edits:
         if e.get("kind") == "score":
@@ -1459,6 +1626,8 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
     plan = {"made": svc.clock().isoformat(), "tool": model.tool_info(), "desired_hash": T.desired_hash(model),
             "instances": {n: {"ops": ops(n, model.c["instances"][n]["app"], cf_update=list(upd),
                                          profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": []}
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(svc.state_dir, "plans", f"plan-{svc.clock():%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
     n = sum(len(v["ops"]["cf_update"]) + len(v["ops"]["profile_update"]) for v in plan["instances"].values())
@@ -2099,7 +2268,7 @@ def make_broken(svc):
         svc.note_delivery(target, key, level, result)
     # a flash on load, by the page's normal flash path (its id is fixed, so a shot can name it)
     svc.flash[BROKEN_FLASH_ID] = S.flash_text(
-        "Check again didn't finish: radarr-4k refused the connection, sonarr-4k refused its key, sonarr-anime "
+        "Check apps again didn't finish: radarr-4k refused the connection, sonarr-4k refused its key, sonarr-anime "
         "answered HTTP 500.", "apps")
     svc.broken_demo = True
     svc.save()
@@ -2345,7 +2514,7 @@ def unraid_guards():
     return [{"guard": "cache", "state": "ok", "detail": f"cache is 41% full, {S.int_text(1123)} GB free", "free_bytes": int(1123 * GB)},
             mover,
             {"guard": "parity", "state": "ok", "detail": "idle"},
-            {"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)"}]
+            {"guard": "queue", "state": "ok", "detail": "8 downloads in the queues (limit 25)"}]
 
 
 BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)
@@ -2433,7 +2602,7 @@ def big_fleet(svc, sd):
     def matrix(n):
         uhd = n.endswith("4k")
         return {"profile": "2160p" if uhd else "1080p", "cutoff": "Remux-2160p" if uhd else "Bluray-1080p",
-                "upgrades": True, "min_score": 0, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                "upgrades": True, "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
                 "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 7, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 1}
@@ -2487,7 +2656,7 @@ def big_fleet_findings(sd):
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     for n, free in (("radarr", 61), ("sonarr", 61), ("sonarr-daily", 61)):
         insts[n]["findings"].append(T.finding(
-            "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB the arr soon refuses "
+            "warn", "root-free", f"root folder /data/media/{n}/ has {free} GB free: below 100 GB Radarr/Sonarr soon refuses "
             f"imports (minimum free space when importing is {T.mb_words(10000)})",
             "Free space on the array, or lower Minimum Free Space: Settings → Media Management"))
     for a, b in (("radarr-kids", "radarr-anime"), ("radarr-anime", "radarr-kids")):
@@ -2841,10 +3010,10 @@ def big_tasks(svc, sd):
     sab = ('usenet-audit needs a sab block: {"url": "http://sabnzbd:8080", "api_key_env": "SAB_API_KEY"} '
            '(SABnzbd > Config > General > API Key), or an nzbget block: {"url": "http://nzbget:6789", '
            '"user_env": "NZBGET_USER", "pass_env": "NZBGET_PASSWORD"}. Optional: path_map to check complete/ '
-           'folders, read-only.')
+           'folders, only reads.')
     _job(svc, "usenet-audit", 7, 0, S.summary_of([sab]), 2, log_lines=[sab])
     # the scan ran before Folders (storage.path_map) was filled in on Settings: it still says to set it
-    integ = "INTEGRITY SCAN: needs storage.path_map (the arrs' paths as this machine sees them); nothing scanned"
+    integ = "INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned"
     _job(svc, "integrity-scan", 30, 2, integ, 1)
     wj(os.path.join(sd, "integrity-scan.json"), {"at": at(0, 30), "ffprobe": True, "skipped": "no storage.path_map",
                                                  "failures": []})
@@ -3523,10 +3692,10 @@ def big_media(svc, sd):
     if not VARIANT["jellyfin"]:
         return
     f = T.ms_files("jellyfin")
-    movies = {str(3000 + k): {"added": ts(400 + k)} for k in range(412)}
+    movies = {str(3000 + k): {"added": ts(400 + k)} for k in range(28)}
     shows = {str(5000 + k): {"added": ts(500 + k)} for k in range(190)}
     wj(os.path.join(sd, f["snapshot"]), {"at": at(0, 9), "sections": {
-        "1": {"title": "Movies", "type": "movie", "seen": 412, "items": movies},
+        "1": {"title": "Movies", "type": "movie", "seen": 28, "items": movies},
         "2": {"title": "Shows", "type": "show", "seen": 190, "items": shows}}})
     wj(os.path.join(sd, f["state"]), {"last_ok": None, "undone": {}})
     rows = []
@@ -3545,20 +3714,20 @@ def big_media(svc, sd):
     missing = [{"title": f"{MOVIE[mid][1]}", "year": MOVIE[mid][2], "path": f"/movies/{MOVIE[mid][1]}"}
                for mid in (21, 27)]
     rep = {"at": at(1, 3), "sections": [], "instances": {
-        "radarr": {"files": 414, "missing": 2, "in_plex_roots": True},
-        "sonarr": {"files": 1873, "missing": 0, "in_plex_roots": True}},
+        "radarr": {"files": 30, "missing": 2, "in_plex_roots": True},
+        "sonarr": {"files": 411, "missing": 0, "in_plex_roots": True}},
         "missing": missing, "stale": [], "duplicates": [], "unmatched": [], "watched_lost": [], "label": "Jellyfin",
         "shared_ids": [], "watch_read": True}
     rep["counts"] = {k: len(rep[k]) for k in ("missing", "stale", "duplicates", "unmatched", "watched_lost",
                                               "shared_ids")}
     wj(os.path.join(sd, T.MS_CHECK_REPORT), {"at": at(1, 3), "servers": {"jellyfin": rep}})
-    # the Jobs fold and Tasks tell the same story: the snapshot ran last night (Movies 412 items, Shows 190), the
+    # the Jobs fold and Tasks tell the same story: the snapshot ran last night (Movies 28 items, Shows 190), the
     # weekly check yesterday (its findings exit 1, as arrtool's), in arrtool's own summary lines. The date fix stays
     # off and never ran on the schedule: its dry run above was typed by hand
-    seen = 412 + 190
+    seen = 28 + 190
     _job(svc, "media-snapshot", 9, 0, S.summary_of([f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)",
                                                     "MEDIA SNAPSHOT: done"]), 12,
-         log_lines=["  Movies                         movie 412 item(s) now, 412 remembered",
+         log_lines=["  Movies                         movie 28 item(s) now, 28 remembered",
                     "  Shows                          show  190 item(s) now, 190 remembered",
                     f"JELLYFIN SNAPSHOT: {seen} item(s) in 2 library(ies)", "MEDIA SNAPSHOT: done"])
     found = ", ".join(f"jellyfin {k.replace('_', ' ')} {v}" for k, v in rep["counts"].items() if v)
@@ -3606,6 +3775,29 @@ def big_settings(svc, sd):
         d.setdefault("keys", {})["TAUTULLI_OLD_API_KEY"] = {"value": "demo-placeholder-not-a-real-key",
                                                           "urls": ["http://tautulli-old:8181"], "saved": at(60)}
         svc._save_store(d)
+
+
+def applied_before(sd):
+    """review 7 (17): the README demo's ladder was applied before (its config check passed, the formats map says "A
+    plan was applied before", the map's formats are the ladder's), so Activity lists that Apply and Backups the backup
+    taken before it: 12 days ago, the ladder into radarr and sonarr"""
+    t = NOW - datetime.timedelta(days=12, hours=3)
+    d = os.path.join(sd, f"pre-apply-{t:%Y%m%d-%H%M%S}")
+    os.makedirs(d, exist_ok=True)
+    for n in ("radarr", "sonarr"):
+        wj(os.path.join(d, f"{n}.json"), {
+            "instance": n, "app": APP[n], "version": "5.26.2.10099" if n == "radarr" else "4.0.11",
+            "customformat": [], "qualityprofile": [{"id": 1, "name": "1080p", "upgradeAllowed": False,
+                                                    "formatItems": []}],
+            "qualitydefinition": [], "config/naming": {}, "config/mediamanagement": {}, "delayprofile": [], "tag": [],
+            "profile_map": {}})
+    with open(os.path.join(d, "apply.log"), "w") as fh:
+        fh.write("--- applying radarr (64 changes)\n--- applying sonarr (61 changes)\n")
+    with open(os.path.join(d, "journal.jsonl"), "w") as fh:
+        for n in ("radarr", "sonarr"):
+            fh.write(json.dumps({"at": t.isoformat(timespec="seconds"), "instance": n, "method": "PUT",
+                                 "path": "/qualityprofile/1", "phase": "ok",
+                                 "what": "1080p: Upgrades Allowed off -> on"}) + "\n")
 
 
 def big_changes(svc, sd):
@@ -3673,6 +3865,8 @@ def big_changes(svc, sd):
     plan = {"made": t_plan.isoformat(timespec="seconds"), "tool": model.tool_info(),
             "desired_hash": T.desired_hash(model), "instances": {n: {"ops": ops(n)} for n in tiered},
             "scored_deletes": []}
+    for v in plan["instances"].values():
+        v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(sd, "plans", f"plan-{t_plan:%Y%m%d-%H%M%S}.json")
     wj(pf, plan)
     svc.plan_result = {"at": t_plan.isoformat(timespec="seconds"), "rc": 0, "file": pf, "pending": False, "edits": [],
@@ -3763,19 +3957,19 @@ def big_agree(svc, sd):
             "groups-report": f"GROUPS REPORT: {len(rd('groups-report.json')['new'])} new group(s): "
                              + ", ".join(rd("groups-report.json")["new"]),
             "requests-audit": f"REQUESTS AUDIT: {len(rd('requests-audit.json')['requests'])} open request(s) from "
-                              "the last 60 days. Read-only.",
+                              "the last 60 days. It only reads.",
             "sub-audit": "SUB AUDIT: " + str(sum(x["files"] for v in rd("sub-audit.json")["instances"].values()
                                                  for x in v["missing"]))
-                         + " file(s) with no subtitle in a wanted language; 0 Bazarr finding(s). Read-only.",
+                         + " file(s) with no subtitle in a wanted language; 0 Bazarr finding(s). It only reads.",
             "watch-audit": f"WATCH AUDIT: 0 Efficient (0 GB reclaimable), {rd('watch-audit.json')['totals']['keep']} "
                            "Keep, 0 transcoded 4K suggestion(s). Suggestions only: no file, profile or list was "
                            "changed.",
-            "group-audit": "GROUP AUDIT: 0 file(s) with a known group the arr didn't store",
+            "group-audit": "GROUP AUDIT: 0 file(s) with a known group Radarr/Sonarr didn't store",
             "storage-audit": f"STORAGE AUDIT: {len(st['duplicates'])} duplicate(s), {len(st['copies_4k'])} 4K copies, "
                              f"{len(fs_['untracked'])} untracked file(s) "
                              f"({sum(x['gb'] for x in fs_['untracked']):.1f} GB), {len(fs_['not_linked'])} not "
                              f"hardlinked ({sum(x['gb'] for x in fs_['not_linked']):.1f} GB on disk twice). "
-                             "Read-only: nothing was deleted, moved or renamed.",
+                             "It only reads: nothing was deleted, moved or renamed.",
             "upgrade-report": f"UPGRADE REPORT: {loops} title(s) looping or downgraded, 0 new"}
     hours = {"audit": BIG_AUDIT_H, "import-check": 3, "groups-report": 9, "requests-audit": 7, "sub-audit": 11,
              "watch-audit": 13, "group-audit": 26, "storage-audit": 27, "upgrade-report": 2}
@@ -3882,7 +4076,8 @@ def many_queue(sd):
     wj(p, q)
 
 
-def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False):
+def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False, many=False, out_of_step=False,
+          empty=False):
     """the demo's Service over made-up files in tmp. unraid, big, state: the --unraid, --big and --state variants
     (state "applied" or "staged"; default "applied" with big, else "staged", the README's). With no flags the demo
     is the README's, unchanged"""
@@ -3963,8 +4158,12 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         make_big(svc)
     elif VARIANT["state"] == "applied":
         big_changes(svc, sd)
+        # review 6 (F1-8): the Apply put the README's staged move in use (PixelForge into x264 Tier 2), as a real
+        # Apply copies the staged rank moves into the config
+        wj(svc.moves_path, {"schema": 1, "moves": {"PixelForge": {"to": "t2", "shipped": []}}})
     else:
         stage_changes(svc)
+        applied_before(sd)
     svc.import_preview("decluttarr", DEMO_IMPORT, {})
     SCRUB[:] = ([(os.path.join(tmp, "appdata"), "/host/appdata")] if unraid else []) + [(tmp, "/config"),
                                                                                           (ROOT, "/app")]
@@ -3975,8 +4174,39 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
         if not big:
             raise ValueError("out_of_step needs big (its libraries are the big demo's)")
         make_out_of_step(svc)
+    if empty:
+        make_empty(svc)
     fill_job_logs(svc)
     return svc
+
+
+def make_empty(svc):
+    """`--empty` (review shots): the demo with nothing to fix: To fix and Status's problems list nothing, the queue
+    holds nothing that needs a look. Everything else (libraries, jobs, reports) is the demo's own, so the pages show
+    their all-clear states, not a fresh install"""
+    svc._fix_items_build = lambda: []
+    qp = os.path.join(svc.state_dir, "queue-clean.json")
+    q = T.read_json_quiet(qp) or {}
+    q.update(rows=[], delayed=[], grab_loops=[])
+    wj(qp, q)
+    # review 7 (17): nothing to look at anywhere either: Apps' warnings and flagged indexers, and the jobs whose last
+    # run found something (their findings are To fix's rows, which list nothing here), so Status's Apps and Tasks
+    # tiles agree with "Nothing is broken"
+    fp = os.path.join(svc.state_dir, "fleet.json")
+    fl = T.read_json_quiet(fp)
+    if isinstance(fl, dict):
+        for r in (fl.get("instances") or {}).values():
+            if isinstance(r, dict):
+                r.update(health=[], findings=[f for f in r.get("findings") or [] if f.get("sev") == "info"])
+                if r.get("matrix", {}).get("downloadPropersAndRepacks"):
+                    r["matrix"]["downloadPropersAndRepacks"] = "doNotPrefer"
+        for r in ((fl.get("prowlarr") or {}).get("indexer_health") or {}).get("rows") or []:
+            r.update(flags=[], disabled_till=None)
+        fl["unreachable"] = []
+        wj(fp, fl)
+    for n, j in list(svc.jobs.items()):
+        if isinstance(j, dict) and j.get("rc") is not None and S.job_pill(n, j)[0] in ("findings", "old"):
+            j.update(rc=0, summary="nothing to look at", fails=0)
 
 
 def fill_job_logs(svc):
@@ -4001,11 +4231,18 @@ def fill_job_logs(svc):
 SCRUB = []        # (this machine's temp and repo folders, what a container would show)
 
 
+# folds a page's shots show open with no ?__open= (review 5, B8): Mis-scored files' "No stored release name" cause
+# (class mmcause), so its lead can be reviewed in the review shots' desk-mismatches.png
+DEMO_OPEN_DEFAULT = {"/mismatches": ("mmcause",)}
+
+
 def demo_open(body, path):
     """?__open=<class> (a README shot only): the page's <details class=<class>> folds drawn open, as a click would
-    leave them (the page has no script to open one, and the real page ignores the parameter)"""
-    q = urllib.parse.parse_qs(urllib.parse.urlparse(str(path or "")).query)
-    for cls in q.get("__open", []):
+    leave them (the page has no script to open one, and the real page ignores the parameter); DEMO_OPEN_DEFAULT's
+    folds too"""
+    u = urllib.parse.urlparse(str(path or ""))
+    q = urllib.parse.parse_qs(u.query)
+    for cls in q.get("__open", []) + list(DEMO_OPEN_DEFAULT.get(u.path, ())):
         if re.fullmatch(r"[\w-]{1,40}", cls):
             body = body.replace(f"<details class={cls}>", f"<details class={cls} open>")
     return body
@@ -4016,13 +4253,9 @@ class DemoHandler(S.Handler):
         return "admin"
 
     def send_header(self, k, v):
-        # the phone shot frames the page at 390 px (headless Chrome's window is never that narrow): same-site only
-        if k == "X-Frame-Options":
-            v = "SAMEORIGIN"
-        elif k == "Content-Security-Policy":
+        if k == "Content-Security-Policy":
             # the icons are inlined as data: URLs in the demo (inline_icons), so a shot never waits for them
-            v = v.replace("frame-ancestors 'none'", "frame-ancestors 'self'").replace("img-src 'self'",
-                                                                                     "img-src 'self' data:")
+            v = v.replace("img-src 'self'", "img-src 'self' data:")
         return super().send_header(k, v)
 
     def do_GET(self):
@@ -4031,33 +4264,9 @@ class DemoHandler(S.Handler):
         if self.path.startswith("/__theme"):         # the review scripts' theme switch: /__theme?t=light
             t = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("t", [""])[0]
             if t in S.UI_THEMES:
-                self.service.svc["ui_theme"] = t
+                set_theme(self.service, t)
             self.send_response(204)
             self.end_headers()
-            return None
-        if self.path.startswith("/__phone"):
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            src, h = q.get("u", ["/"])[0], int(q.get("h", ["1700"])[0])
-            page = (f'<!DOCTYPE html><html><body style="margin:0;background:#1e1e1e"><iframe src="{html.escape(src)}" '
-                    f'style="border:0;width:390px;height:{h}px;display:block"></iframe></body></html>').encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
-            return None
-        if self.path.startswith("/__at"):
-            # one section of a long page: the page in a full-window frame opened at the section's #id (the browser
-            # scrolls a frame to its fragment as it loads; no script, the page's CSP covers this wrapper too)
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            src, at_id = q.get("u", ["/"])[0], re.sub(r"[^\w-]", "", q.get("id", [""])[0])
-            page = (f'<!DOCTYPE html><html><body style="margin:0;overflow:hidden"><iframe src="{html.escape(src)}#'
-                    f'{at_id}" style="border:0;width:100vw;height:100vh;display:block"></iframe></body></html>').encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
             return None
         return super().do_GET()
 
@@ -4087,23 +4296,34 @@ def serve(svc, port):
     return http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Bound", (DemoHandler,), {"service": svc}))
 
 
-# (file, path, window height, theme, width)
+# the Organize row the README's drag shot holds: a rank of the owner's own (it has a grip with script on)
+ORGANIZE_DRAG = "table[data-oa=organize] tr[data-move] .grip"
+
+# (file, path, window height, theme, width, steps...): every shot is taken over the DevTools protocol (Chrome driven
+# as tools/layout_check.py drives it) with the page script on: the page loads, each step runs (drive()), then the
+# window is captured. A width under PHONE_MAX is emulated as a phone
 SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("status-light.png", "/", 1160, "light", 1440),
-         ("mobile.png", "/__phone?u=/fix&h=800", 800, "dark", 390),
+         # a phone: the page itself at 390 px with mobile emulation (overlay scroll bars), no frame (review 4, A5)
+         ("mobile.png", "/fix", 800, "dark", 390),
          # the README tour's six: 1100 wide at 2x, so a half-width cell on GitHub stays readable
-         ("fix.png", "/fix", 895, "dark", 1100),
+         # 1280 wide (review 3, C20): at 1100 the Prisoners row's More dropped under its two buttons
+         ("fix.png", "/fix", 895, "dark", 1280),
          ("queue.png", "/queue", 1175, "dark", 1100),
          ("upgrades.png", "/upgrades", 1150, "dark", 1100),
          ("title-series.png", "/title?lib=sonarr&id=103", 1000, "dark", 1200),
-         ("storage.png", "/storage?show=holdouts", 1180, "dark", 1440),
-         ("leaving-soon.png", "/leaving-soon", 925, "dark", 1100),
-         # the rules fold shown open (demo_open: the page itself has no way to open it without a click)
-         ("leaving-soon-rules.png", "/__at?u=/leaving-soon%3F__open%3Dlsrules&id=rules", 820, "dark", 1440),
+         # one library, by GB per hour (the README's caption): its rows have their Stage: Efficient buttons, so the
+         # table's button column isn't an empty strip beside the first screen's rows
+         ("storage.png", "/storage?show=holdouts&lib=sonarr&sort=gbh&dir=desc", 1180, "dark", 1440),
+         # 1280 wide (review 5, B7): at 1100 a title and its Why wrapped to two and three lines
+         ("leaving-soon.png", "/leaving-soon", 925, "dark", 1280),
+         # the rules fold shown open (demo_open: the page itself has no way to open it without a click), scrolled
+         # to the rules (a shot with steps is taken over DevTools, below)
+         ("leaving-soon-rules.png", "/leaving-soon?__open=lsrules", 820, "dark", 1440, ("at", "#rules")),
          ("title-movie.png", "/title?lib=radarr&id=5", 1150, "dark", 1440),
          ("title-movie-light.png", "/title?lib=radarr&id=5", 1150, "light", 1440),
          ("tiers.png", "/tiers", 1390, "dark", 1440),
-         ("tiers-suggested.png", "/__at?u=/tiers&id=suggested-ranks", 590, "dark", 1440),
+         ("tiers-suggested.png", "/tiers", 700, "dark", 1440, ("at", "#suggested-ranks")),
          ("storage-copies.png", "/storage?view=copies&show4k=1", 1130, "dark", 1440),
          ("fix-storage.png", "/fix?tab=storage", 1455, "dark", 1440),
          ("apps.png", "/apps", 1110, "dark", 1440),
@@ -4116,7 +4336,17 @@ SHOTS = [("status.png", "/", 1160, "dark", 1440),
          ("trends.png", "/trends", 1270, "dark", 1440),
          # 1.0.9: Organize (your own ranks and the cutoff lines on one ladder) and Apps' Recommendations card
          ("organize.png", "/tiers/organize", 1150, "dark", 1440),
-         ("apps-recommendations.png", "/__at?u=/apps&id=recommendations", 830, "dark", 1440)]
+         ("apps-recommendations.png", "/apps", 830, "dark", 1440, ("at", "#recommendations")),
+         # 1.1.0's page script at work: the Jump to box with what it found for a typed word, an Organize row held
+         # mid-drag with the cutoff lines' live note, and Trends' chart with the pointer on a day
+         ("jump-to.png", "/", 620, "dark", 1100, ("type", "header.top form.find input[name=q]", "in"),
+          ("wait", 1.0), ("key", "header.top form.find input[name=q]", "ArrowDown", 2)),
+         # each from its card's top edge (review 3, C20): the Organize card, and the Per library card the chart is
+         # in (from the chart itself the shot began with half a line of that card's words under the head)
+         ("organize-drag.png", "/tiers/organize", 900, "dark", 1100, ("at", "section.ladder.organize"),
+          ("drag", ORGANIZE_DRAG, 4)),
+         ("trends-chart.png", "/trends", 760, "dark", 1100, ("at", "section:has(> section.tchart)"),
+          ("hover", "svg.tcsvg", 0.62))]
 
 
 # shots only cut from, never kept: rendered into a temp folder (same fields as SHOTS). The Upgrades page tall enough
@@ -4156,42 +4386,176 @@ def steady(sizes, tol=0.01):
     return abs(a - b) <= tol * max(a, b, 1)
 
 
+# what a driven shot waits for after load, besides the page script (layout_check's settle): the bundled font and
+# every picture on the page
+READY_JS = ("Promise.all([document.fonts.ready].concat(Array.from(document.images, i => i.decode().catch(() => 0))))"
+            ".then(() => true)")
+
+
+def _center(chrome, sel):
+    """the middle of the first element sel finds, in the window's pixels (scrolled into view only when it is not)"""
+    r = chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; "
+                        "e.scrollIntoView({block: 'nearest'}); const r = e.getBoundingClientRect(); "
+                        "return [r.left, r.top, r.width, r.height]; })()")
+    if not r:
+        raise RuntimeError(f"no element {sel!r} on the page")
+    return r
+
+
+def _mouse(chrome, kind, x, y, buttons=0):
+    chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left" if kind != "mouseMoved"
+                                             or buttons else "none", "buttons": buttons, "clickCount": 1
+                                             if kind != "mouseMoved" else 0, "pointerType": "mouse"}, session=True)
+
+
+def drive(chrome, steps):
+    """a driven shot's steps, in order, as a person would do them (nothing is pressed that sends anything):
+    ("at", sel)              scroll the element to the top of the window, as a link to it would
+    ("type", sel, text)      focus a text box and type text
+    ("key", sel, key, n)     press a key n times in the element (ArrowDown, ArrowUp)
+    ("drag", sel, rows)      press the mouse on the element and move it rows table rows down (up when negative),
+                             without letting go
+    ("hover", sel, fx)       rest the pointer on the element, fx of its width from its left edge
+    ("wait", seconds)"""
+    for st in steps:
+        kind, args = st[0], st[1:]
+        if kind == "at":
+            # then down from under the sticky header and page head, so nothing the shot is of sits beneath them
+            ok = chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(args[0])}); "
+                                 "if (!e) return false; e.scrollIntoView({block: 'start'}); "
+                                 "const top = Math.max(0, ...Array.from(document.querySelectorAll('header.top, "
+                                 "main>.toolbar'), x => getComputedStyle(x).position === 'sticky' ? "
+                                 "x.getBoundingClientRect().bottom : 0)); "
+                                 "const gap = e.getBoundingClientRect().top - top - 12; "
+                                 "if (gap < 0) window.scrollBy(0, gap); return true; })()")
+            if not ok:
+                raise RuntimeError(f"no element {args[0]!r} on the page")
+        elif kind == "type":
+            if not chrome.evaluate(f"(() => {{ const e = document.querySelector({json.dumps(args[0])}); "
+                                   "if (e) e.focus(); return document.activeElement === e; })()"):
+                raise RuntimeError(f"cannot focus {args[0]!r}")
+            for ch in args[1]:
+                chrome.call("Input.insertText", {"text": ch}, session=True)
+        elif kind == "key":
+            sel, key, n = args
+            chrome.evaluate(f"document.querySelector({json.dumps(sel)})?.focus()")
+            for _ in range(n):
+                for t in ("rawKeyDown", "keyUp"):
+                    chrome.call("Input.dispatchKeyEvent", {"type": t, "key": key, "code": key,
+                                                           "windowsVirtualKeyCode": {"ArrowDown": 40, "ArrowUp": 38}
+                                                           .get(key, 0)}, session=True)
+        elif kind == "drag":
+            x, y, w, h = _center(chrome, args[0])
+            x, y = x + w / 2, y + h / 2
+            row = chrome.evaluate(f"document.querySelector({json.dumps(args[0])}).closest('tr')"
+                                  ".getBoundingClientRect().height") or 40
+            _mouse(chrome, "mouseMoved", x, y)
+            _mouse(chrome, "mousePressed", x, y, 1)
+            to = y + args[1] * row
+            for k in range(1, 9):
+                _mouse(chrome, "mouseMoved", x, y + (to - y) * k / 8, 1)
+                time.sleep(0.03)
+        elif kind == "hover":
+            x, y, w, h = _center(chrome, args[0])
+            _mouse(chrome, "mouseMoved", x + w * args[1], y + h / 2)
+        elif kind == "wait":
+            time.sleep(args[0])
+        else:
+            raise ValueError(f"unknown step {kind!r}")
+    time.sleep(0.3)                     # the page's own answer to the last step (a list drawn, a note written)
+
+
+# a shot narrower than this is a phone: the page's phone layout starts at 760 px (ui/css: max-width:760px)
+PHONE_MAX = 761
+
+
+def shoot_driven(port, out, path, h, w, steps, tries=3):
+    """one shot with the page script on (steps: none, or drive()'s), over DevTools (tools/layout_check.py's Chrome: a private profile, every
+    host but 127.0.0.1 resolving to nothing, the main frame's scrollbars hidden). Captured until two captures in a
+    row agree (at most tries) -> the PNG sizes"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import layout_check as L
+    chrome = L.Chrome(CHROME)
+    try:
+        # a phone width is emulated as a phone (tools/layout_check.py's 390 px pass does the same): its scroll bars
+        # overlay the page, so it lays out at the full 390 px
+        chrome.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "mobile": w < PHONE_MAX,
+                                                           "deviceScaleFactor": 2 if w <= 1200 else 1}, session=True)
+        chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion",
+                                                                 "value": "reduce"}]}, session=True)
+        # a headless window never has the focus: without this a focused box loses it (and its list) at once
+        chrome.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=True)
+        # loaded again once when the page script didn't start (a busy machine: seen once in a run of 30 shots)
+        for again in (True, False):
+            status, err = chrome.load(f"http://127.0.0.1:{port}{path}")
+            if err or status != 200:
+                raise RuntimeError(f"{path}: {err or status}")
+            st = chrome.settle(20)
+            if not st.get("script") or st.get("js"):
+                break
+            if not again:
+                raise RuntimeError(f"{path}: the page script did not start")
+        # the page keeps a scroll bar's room (html{scrollbar-gutter:stable}), which a window without scroll bars
+        # (--hide-scrollbars) still leaves as an empty 15 px strip on the right: given back for the picture (demo only)
+        chrome.evaluate("document.documentElement.style.scrollbarGutter = 'auto'")
+        chrome.evaluate(READY_JS)
+        drive(chrome, steps)
+        sizes, data = [], b""
+        # the window's own part of the page, as a clip: a plain capture (with the emulated scale and reduced motion)
+        # sends the page a made-up pointer move at half the coordinates, which ended a hover or moved a drag
+        # before the picture was taken
+        sx, sy = chrome.evaluate("[window.scrollX, window.scrollY]") or (0, 0)
+        clip = {"x": sx, "y": sy, "width": w, "height": h, "scale": 1}
+        for _ in range(tries):
+            data = base64.b64decode(chrome.call("Page.captureScreenshot", {"format": "png", "clip": clip},
+                                                session=True)["data"])
+            sizes.append(len(data))
+            if len(sizes) >= 2 and steady(sizes):
+                break
+            time.sleep(0.4)
+        with open(out, "wb") as fh:
+            fh.write(data)
+        return sizes
+    finally:
+        chrome.close()
+
+
+def set_theme(svc, theme):
+    """a shot's theme as a saved Settings choice (review 3, A5): the header's theme word reads the running settings
+    (svc.svc) and Settings → General's Theme field the config the page holds (svc.cfg), so both are set; setting
+    only the first made a light shot's header say "Theme: Light (Settings)" over a Theme field saying Dark. In memory
+    only: the config file is left as it is (a changed file would read as an edit since the config check)"""
+    svc.svc["ui_theme"] = theme
+    sv = svc.cfg.get("service") if isinstance(svc.cfg.get("service"), dict) else None
+    if sv is None:
+        sv = svc.cfg["service"] = {}
+    if theme == "dark":
+        sv.pop("ui_theme", None)            # the default, not written (as a Settings save leaves it)
+    else:
+        sv["ui_theme"] = theme
+
+
 def shoot(svc, port, outdir, only=None, tries=3, shots=None):
     """each shot is rendered until two renders in a row agree (at most tries), keeping the largest: a render that
     lost icons or rows is smaller. A page that never settles is named, so it is checked by eye before a commit."""
     os.makedirs(outdir, exist_ok=True)
     unsteady = []
-    for name, path, h, theme, w in shots or SHOTS:
+    for name, path, h, theme, w, *steps in shots or SHOTS:
         if only and name not in only:
             continue
-        svc.svc["ui_theme"] = theme
+        set_theme(svc, theme)
         out = os.path.abspath(os.path.join(outdir, name))
-        best, sizes = None, []
-        for i in range(tries):
-            tmp = f"{out}.{i}.png"
-            subprocess.run([CHROME, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--disable-gpu", "--hide-scrollbars", f"--window-size={w},{h}",
-                            "--virtual-time-budget=10000",
-                            # the page's own reduced-motion rules: no fold fade or chevron turn caught mid-way
-                            "--force-prefers-reduced-motion",
-                            "--run-all-compositor-stages-before-draw",
-                            "--force-device-scale-factor=" + ("2" if w <= 1200 else "1"), f"--screenshot={tmp}",
-                            f"http://127.0.0.1:{port}{path}"], check=True, capture_output=True, timeout=120)
-            sizes.append(os.path.getsize(tmp))
-            if best is None or sizes[-1] > os.path.getsize(best):
-                if best:
-                    os.remove(best)
-                best = tmp
-            else:
-                os.remove(tmp)
-            if len(sizes) >= 2 and steady(sizes):
-                break
-        os.replace(best, out)
+        # every shot is taken over DevTools, with the page script on and started: Chrome's own --screenshot could
+        # catch a page before its script ran (the header box's old words) and left a scroll bar's gutter on a long
+        # page (the header 15 px short, the sidebar's names wrapped). The phone shot too (review 4, A5): it was a
+        # 390 px iframe, whose page kept a 15 px scroll bar strip and laid out at about 375 px
+        sizes = shoot_driven(port, out, path, h, w, steps, tries)
         if not steady(sizes):
             unsteady.append(f"{name} ({', '.join(str(x) for x in sizes)} bytes)")
         if os.path.getsize(out) > 600 * 1024:            # README weight: a palette-free re-encode keeps text sharp
             subprocess.run(["sips", "-s", "format", "png", "-s", "formatOptions", "low", out], capture_output=True)
         print(f"{name}: {os.path.getsize(out) // 1024} KB", flush=True)
-    svc.svc["ui_theme"] = "dark"
+    set_theme(svc, "dark")
     if unsteady:
         print("check these by eye: their renders differed (a dropped icon or row?): " + "; ".join(unsteady),
               file=sys.stderr, flush=True)
@@ -4209,7 +4573,7 @@ def main():
                     help="the local connection (Unraid): apps found in a made-up appdata folder, the cache, mover and "
                          "parity checks, the clock on UTC (for review shots)")
     ap.add_argument("--big", action="store_true",
-                    help="twelve libraries (four read-only, two 4K pairs), a Lidarr, an archived copy, current arr "
+                    help="twelve libraries (four Read only, two 4K pairs), a Lidarr, an archived copy, current arr "
                          "versions, optional features off, results from an older version (for review shots)")
     ap.add_argument("--state", choices=("applied", "staged"),
                     help="applied: just applied, nothing staged (the --big default); staged: mid-review Changes "
@@ -4217,8 +4581,11 @@ def main():
     ap.add_argument("--jellyfin", action="store_true",
                     help="with --big: a connected Jellyfin beside Plex (its snapshot, a dry run, the weekly check)")
     ap.add_argument("--out-of-step", action="store_true",
-                    help="with --big: every Managed library out of step with the plan, two read-only ones down and "
+                    help="with --big: every Managed library out of step with the plan, two Read only ones down and "
                          "a job stopped by a long exact error (Status, Tasks and To fix with long per-library lists)")
+    ap.add_argument("--empty", action="store_true",
+                    help="nothing to fix: To fix, Status's problems and the queue's flagged downloads empty (for the "
+                         "review shots' all-clear states)")
     ap.add_argument("--many", action="store_true",
                     help="two Bazarrs and two qBittorrents, for reviews of Settings → Integrations' several-servers "
                          "cards and the Queue naming the qBittorrent")
@@ -4230,7 +4597,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="optimizearr-demo-")
     try:
         svc = build(tmp, broken=a.broken, unraid=a.unraid, big=a.big, state=a.state, jellyfin=a.jellyfin,
-                    many=a.many, out_of_step=a.out_of_step)
+                    many=a.many, out_of_step=a.out_of_step, empty=a.empty)
         srv = serve(svc, a.port)
         stop = threading.Event()
         threading.Thread(target=demo_worker, args=(svc, stop), daemon=True, name="demo-worker").start()

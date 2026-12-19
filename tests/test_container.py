@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_integration as I  # noqa: E402
@@ -671,7 +672,9 @@ class StatusServer(ServiceBase):
         self.assertEqual(code, 200)
         self.assertIn(b">Stop upgrade search</button>", page)
         self.assertNotIn(b">Stop upgrade search</button>", self.req("GET", "/")[1])   # Status: a summary
-        self.assertNotIn(b"<script", page)
+        # E33: that Stop is a pause is said before the button
+        self.assertLess(page.index(b"is a pause:</b> it starts again by itself"), page.index(b">Stop upgrade search</button>"))
+        assert_scripts_ok(self, page)
         self.assertNotIn(b"http", page.split(b"<body>")[1].replace(b"http-equiv", b""))   # no external assets
 
     def test_stop_sweep_needs_post_and_same_origin(self):
@@ -732,7 +735,10 @@ class StatusServer(ServiceBase):
             csp = r.getheader("Content-Security-Policy") or ""
             self.assertIn("default-src 'none'", csp, path)
             self.assertIn("frame-ancestors 'none'", csp, path)
-            self.assertNotIn("script-src", csp)                  # the page runs no script at all
+            # 1.1.0: one of the two fixed CSPs; script-src 'self' only, and only on a page that loads the page script
+            self.assertIn(csp, (S.CSP, S.CSP_SCRIPT), path)
+            self.assertNotIn("unsafe-eval", csp)
+            self.assertNotIn("'unsafe-inline'", csp.split("script-src")[1].split(";")[0] if "script-src" in csp else "")
             self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
             self.assertEqual(r.getheader("Referrer-Policy"), "same-origin")
             self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))

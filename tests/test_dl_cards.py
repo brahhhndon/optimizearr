@@ -13,6 +13,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -116,7 +117,7 @@ class Cards(unittest.TestCase):
         self.assertEqual(re.findall(r"name='(\w+)'", tests[0]), ["client"])
         self.assertIn("value='deluge'", tests[0])
         self.assertIn("Test the connection", tests[0])
-        self.assertNotIn("<script", card)
+        assert_scripts_ok(self, card)
         self.assertNotIn("/settings/test", S._integration_card("deluge", None, None, None))   # not set up: no Test
         self.assertNotIn("/settings/test", S._integration_card("qbit", {"url": "http://q"}, None, None))
         rt = S._integration_card("rtorrent", {"url": "scgi://r:5000"}, None, None)
@@ -290,7 +291,7 @@ class Wizard(unittest.TestCase):
         html = S._wiz_apps(d, W.ctx(cfg))
         for k in KINDS:
             self.assertNotIn(f"name='appurl~{k}'", html)
-        self.assertIn("it shows here once Radarr or Sonarr lists it as a download client", html)
+        self.assertIn("It shows here once Radarr or Sonarr lists it as a download client", html)
         html = S._wiz_apps(d, W.ctx(cfg, arr_dl_kinds=["deluge", "qbit"], arr_dl_read=True))
         self.assertIn("name='appurl~deluge'", html)
         self.assertIn("e.g. http://192.168.1.10:8112", html)

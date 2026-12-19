@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_settings as ST  # noqa: E402
@@ -300,7 +301,7 @@ class Steps(unittest.TestCase):
             html = S.render_wizard(i, d, ctx(cfg, staged=False, indexers=["TorrentLeech"]))
             self.assertIn(f"Step {i} of 7", html)
             self.assertIn("aria-current=step", html)
-            self.assertNotIn("<script", html)
+            assert_scripts_ok(self, html)
         self.assertIn("Step 1 of 7", S.render_wizard(5, d, ctx(cfg, auth=False)))      # password first
 
     def test_review_holds_save_while_changes_are_staged(self):
@@ -545,7 +546,7 @@ class StepWords(unittest.TestCase):
         tabs = [t for _h, _n, sub in S.HUB_TABS for t in sub]
         self.assertIn(("/wizard", "Setup wizard"), tabs)
         self.assertNotIn("Guided setup", repr(S.HUB_TABS))
-        self.assertNotIn("<th>mode</th>", _testenv.read(S.__file__, encoding="utf-8"))
+        self.assertNotIn("<th>mode</th>", _testenv.service_source())
 
 
 if __name__ == "__main__":

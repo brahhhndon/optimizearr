@@ -125,7 +125,12 @@ class PhoneRules(unittest.TestCase):
         st, h = get(DEMO.port, "/wanted")
         self.assertEqual(st, 200)
         self.assertLess(h.index("<form class=wsel"), h.index("class='mut wzero'"))
+        self.assertLess(h.index(" id=missing"), h.index("class='mut wzero'"))   # review 3: under the list
         self.assertIn("form.wsel+p.wzero", css())
+        # E36: the empty libraries said plainly, and the date column says which dates it holds
+        self.assertIn("<p class='mut wzero'>No missing titles in ", h)
+        self.assertNotIn("Nothing on this list in", h)
+        self.assertIn(">release or air date</th>", h)
 
 
 class EmptyStates(unittest.TestCase):
@@ -149,7 +154,7 @@ class EmptyStates(unittest.TestCase):
         top, _, fold = h.partition("<details")
         self.assertIn("radarr: <a", top)
         self.assertNotIn("none mis-scored", top)
-        self.assertIn("The other 3: 2 with none mis-scored, 1 not checked", fold)
+        self.assertIn("3 more libraries: sonarr and radarr-kids with none mis-scored, radarr-4k not checked", fold)
         self.assertIn("radarr-4k", fold)
 
 

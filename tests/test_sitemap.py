@@ -175,7 +175,7 @@ class OldAddresses(AB.PageBase):
                         ("APPLY_POST", "/changes/apply"), ("LS_DELETE_POST", "/leaving-soon/delete"),
                         ("SETUP_HIDE_POST", "/status/hide-setup"), ("WIZARD_POST", "/wizard")):
             self.assertEqual(getattr(S, name), p, name)
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+        src = _testenv.service_source()
         for p in ("/jobs/run", "/api/stop-sweep"):
             self.assertIn(f'"{p}"', src, p)
 

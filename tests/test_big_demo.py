@@ -275,7 +275,7 @@ class TheBigInstall(unittest.TestCase):
         for n in managed:
             self.assertIn(f"===== {n} (", log)
         words = text(get(STAGED.port, "/changes")[1])
-        self.assertIn(f"{total} changes ready in {len(managed)} libraries", words)
+        self.assertIn(f"Apply will make {total} changes in {len(managed)} libraries", words)
         # step 2 counts it the same way (round 26 E/F: plan_total_words, "planned in")
         # 1.0.9 item 17: the result and the count each on a line of their own
         self.assertIn(f"{total} changes planned in {len(managed)} libraries.", words)
@@ -343,7 +343,7 @@ class ReadOnlyLibrariesSaid(unittest.TestCase):
             self.assertIn(f"<li><span class=chip>{n}</span></li>", page)
         # the fix buttons write to these libraries too: the line never says they aren't written
         note = text(re.search(r"<div class=sc-block id=readonly-count>.*?</div>", page, re.S).group(0))
-        self.assertNotIn("never written", note)
+        self.assertNotIn("never changed", note)
 
     def test_the_note_in_words(self):
         self.assertEqual(S.readonly_note_html([]), "")
@@ -426,8 +426,8 @@ class SkippedTitlesHaveNames(unittest.TestCase):
     def test_to_fix_names_it_the_same(self):
         # the upgrade search's give-ups on To fix: the same words as /search for the title the audit doesn't list
         fix = SERVED["fix"]
-        self.assertEqual(fix["search:-:sonarr:950:1"], "a title not in the last audit (sonarr, id 950) S1")
-        self.assertEqual(fix["search:-:sonarr:101:4"], "Breaking Bad (2008) S4")
+        self.assertEqual(fix["search:-:sonarr:950:1"], "a title not in the last audit (sonarr, id 950) S01")
+        self.assertEqual(fix["search:-:sonarr:101:4"], "Breaking Bad (2008) S04")
         self.assertEqual(S.unknown_title_name("sonarr", 950), "a title not in the last audit (sonarr, id 950)")
         self.assertTrue(S.search_key_label("sonarr:950:1").startswith(S.unknown_title_name("sonarr", "950")))
 
@@ -635,7 +635,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertNotIn("Filed as fine (3)", t)
         # language names, repeats collapsed (1.0.4, 7.24)
         self.assertIn("the first audio track is Spanish (tracks: Spanish, English)", t)
-        self.assertIn("audio is French, German, Italian, +9 more; wanted English", t)
+        self.assertIn("audio is French, German, Italian, +9 more: no English track", t)
         t = area("dubbed")
         # the radarr title Audio language lists too is a note here, not counted twice (1.0.4, 1.F40)
         self.assertIn("Dubbed: not in the original language (2 to do, 1 note)", t)
@@ -657,10 +657,10 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         # 169 Keep ideas in two libraries with no Keep: one line each (1.0.4, 4.11)
         self.assertIn("Often-watched titles to protect (0 to do, 2 notes)", area("keep"))
         # one of the 18 was replaced by a newer import since the scan: said apart, never in the count (P0, A8)
-        self.assertIn("Looping titles: replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
+        self.assertIn("Replaced with worse, or back and forth (17 to do, 1 resolved since the scan)",
                       area("loops"))
         t = area("mislabeled-remux")
-        self.assertIn("Encodes the arr holds as Remux (2)", t)
+        self.assertIn("Encodes Radarr/Sonarr holds as Remux (2)", t)
 
     def test_suggested_ranks_eighteen_seventeen_never_grabbed(self):
         rows = APPLIED.svc.rank_suggestions()
@@ -695,10 +695,10 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertTrue(all(r["old_size"] > r["size"] for v in up.values() for r in v["recent"]
                             if r.get("old_size") and r["change"] == "up"))
         t = text(get(APPLIED.port, "/upgrades")[1])
-        self.assertIn("2,888 upgrades; replacements saved 7.16 TB", t)
+        self.assertIn("2,888 upgrades. Replacements saved 7.16 TB", t)
         self.assertIn("3,147 in 30 days", t)
         # the Downgrades filter lists the downgrades among the kept newest imports
-        self.assertIn("Downgrades (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
+        self.assertIn("Replaced with worse (3)", text(get(APPLIED.port, "/upgrades?show=down")[1]))
         self.assertNotIn("of them grew a file", t)
         sr = _rd("search-report.json")
         self.assertEqual(len(sr["budget"]["indexers"]), 8)
@@ -716,7 +716,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual(len(st["duplicates"]), 2)
         self.assertEqual(min(c["gb"] for d in st["duplicates"] for c in d["copies"]), 1.8)
         st_page = get(APPLIED.port, "/storage")[1]
-        self.assertIn("files in read-only libraries hidden", text(st_page))
+        self.assertIn("files in Read only libraries hidden", text(st_page))
         self.assertIn("radarr-classics", text(st_page))
     def test_backups_compare_with_hard_cases(self):
         svc = APPLIED.svc
@@ -748,8 +748,8 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         md = [f for f in os.listdir(APPLIED.svc.state_dir) if re.match(r"^audit-\d{8}-\d{6}\.md\Z", f)]
         self.assertEqual(md, [f"audit-{last:%Y%m%d-%H%M%S}.md"])
         t = text(get(APPLIED.port, "/trends")[1])
-        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 of the 8 libraries it read", t)
-        self.assertIn("Files 9,355 across libraries", t)
+        self.assertIn("Library audit 10 h ago : 349 mis-scored files in 3 libraries", t)
+        self.assertIn("Files 9,355 in the scored libraries", t)
 
     def test_wizard_profiles_step_answers(self):
         svc = APPLIED.svc
@@ -933,7 +933,7 @@ class HeadlineNumbersAgree(unittest.TestCase):
         status, up = self.page("/"), self.page("/upgrades")
         m = re.search(r"Space saved (\S+ \S+) in the last 30 days", text(status))
         self.assertTrue(m)
-        self.assertIn(f"replacements saved {m.group(1)}", text(up))
+        self.assertIn(f"Replacements saved {m.group(1)}", text(up))
 
     def test_upgrades_headline_is_its_section(self):
         up = self.page("/upgrades")
@@ -942,7 +942,7 @@ class HeadlineNumbersAgree(unittest.TestCase):
 
     def test_status_tasks_are_the_tasks_page(self):
         status, tasks = self.page("/"), self.page("/system/tasks")
-        self.assertEqual(first_number(status, "{n} reports scheduled"), first_number(tasks, "{n} jobs on"))
+        self.assertEqual(first_number(status, "{n} reports on"), first_number(tasks, "{n} jobs on"))
 
 
 if __name__ == "__main__":

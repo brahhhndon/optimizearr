@@ -125,8 +125,7 @@ class Signals(C.ServiceBase):
         self.assertIsNotNone(seen[0])
 
     def test_main_installs_flag_only_handlers(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn('signal.signal(signal.SIGTERM, lambda *_: setattr(svc, "signaled", True))', src)
         self.assertNotIn("signal.signal(signal.SIGTERM, lambda *_: svc.begin_shutdown())", src)
 
@@ -328,8 +327,11 @@ class ArrtoolSigterm(unittest.TestCase):
     def test_the_handler_is_installed_for_the_process_only(self):
         with open(T.__file__, encoding="utf-8") as fh:
             src = fh.read()
-        i = src.index('if __name__ == "__main__":')
-        self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[i:i + 300])
+        # the script's entry (run_script, 1.1.0: arrtool_main.py calls it too) installs it; importing arrtool doesn't
+        i = src.rindex('\nif __name__ == "__main__":')         # the module's own entry (the loader has one inside)
+        self.assertIn("run_script()", src[i:i + 100])
+        j = src.index("def run_script():")
+        self.assertIn("signal.signal(signal.SIGTERM, _on_sigterm)", src[j:j + 600])
 
 
 class SweepBatch(RV.Base):

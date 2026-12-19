@@ -41,7 +41,7 @@ class StorageCounts(unittest.TestCase):
         files = [f("radarr", 1, 961e9), f("radarr-ro", 2, 409e9)]
         h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": libs, "ov": {}}, {})
         t = text(h)
-        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB); 1 file in read-only libraries hidden: show them. "
+        self.assertIn("Showing 1 of 2 files (961 GB of 1.37 TB). 1 file in Read only libraries hidden: show them. "
                       "From the storage report,", t)
 
 
@@ -170,7 +170,7 @@ class Trends(unittest.TestCase):
 
     def test_tiles_and_one_age(self):
         h = S.render_trends({"radarr": self.lib(), "sonarr": self.lib()}, [], read_only=["radarr-4k"])
-        self.assertIn("<b>2</b><small>scored · 1 read only</small>", h)
+        self.assertIn("<b>2</b><small>scored · 1 Read only</small>", h)
         self.assertEqual(h.count("as of "), 1)                                # once, in the Per library heading
         self.assertRegex(h, r"<h2>Per library <span class=mut>\([^)]*as of [^)]*\)</span></h2>")
 
@@ -188,7 +188,10 @@ class Trends(unittest.TestCase):
         t = text(S.render_status_audit(a, unchecked={"sonarr-4k": "not_audited"}))
         self.assertIn("sonarr-4k (not in the last audit)", t)
         self.assertNotIn("sonarr-4k: none mis-scored", t)
-        self.assertIn("3 mis-scored files in 2 of the 3 libraries it read", t)
+        self.assertIn("3 mis-scored files in 2 libraries", t)
+        # code review 2 (10): the libraries read with none, and the one not read, are said apart (was "of the 3
+        # libraries it read")
+        self.assertIn("2 more libraries: radarr-b with none mis-scored, sonarr-4k not checked", t)
 
 
 class Wanted(unittest.TestCase):
@@ -211,7 +214,7 @@ class Wanted(unittest.TestCase):
     def test_one_freshness_sentence(self):
         at = (datetime.datetime.now() - datetime.timedelta(minutes=4)).isoformat(timespec="seconds")
         h = S.wanted_fresh_html(at, "/wanted?lib=radarr&fresh=1")
-        self.assertIn("Read ", text(h))
+        self.assertIn("Checked ", text(h))
         self.assertIn("(Check again).", text(h))
         self.assertNotIn("Nothing here changes anything", h)
         self.assertNotIn("reused for", text(h))
@@ -225,17 +228,13 @@ class Search(unittest.TestCase):
             {"guard": g, "state": "n/a", "detail": "static connection: can't run here"} for g in ("cache", "mover",
                                                                                                   "parity")]
         h = S.render_safety(guards, {})
-        self.assertIn("<span class=mut>· 3 need Unraid</span>", h)
-        self.assertNotIn("need Unraid</span>", h.split("<span class=ok>")[1].split("</span>")[0] + "</span>")
+        self.assertIn("<span class=mut>· 3 not running (cache, mover, parity): a static connection can't run them</span>", h)   # review 6 (F1-15)
+        self.assertNotIn("not running", h.split("<span class=ok>")[1].split("</span>")[0] + "</span>")
 
     def test_time_left_once(self):
         sw = {"targets": 147, "done": 101, "remaining": 46}
         self.assertIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}))
         self.assertNotIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}, eta=False))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CheckLibrary(unittest.TestCase):
@@ -332,3 +331,7 @@ class CheckLibrary(unittest.TestCase):
         h = S._storage_hogs({"files": {"at": "x", "files": [f("radarr", 1, 9e9)]}, "libs": LIBS, "ov": {}}, {})
         self.assertIn("class='filters hogf'", h)
         self.assertNotIn("num m-hide", h)                       # Hours and GB/h show in the phone cards too
+
+
+if __name__ == "__main__":
+    unittest.main()

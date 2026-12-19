@@ -17,6 +17,9 @@ covers Kubernetes, with a Helm chart (`deploy/helm/optimizearr`) and plain manif
 - **Media.** storage-audit, torrent-audit and integrity-scan read media at `media.mountPath` (default `/host/media`). Mount the same media
   volume your arrs use, read-only. Quarantine moves files, so it needs the mount read/write; leave it read-only
   unless you turn quarantine on.
+- **State volume.** Use local or block storage for `/config`. The state database (`optimizearr.db`) uses WAL, which a
+  shared (RWX) or network volume can't give it, so it falls back to a slower mode and the page says "Local storage is
+  recommended". See [the state database](safety.md#the-state-database).
 - **One replica.** The scheduler runs in the pod. Two replicas would run every job twice. Both the chart and the
   manifests use `replicas: 1` and the `Recreate` strategy.
 

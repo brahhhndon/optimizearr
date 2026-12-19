@@ -138,10 +138,10 @@ class NoRankSplit(unittest.TestCase):
         mm = no_rank_report()
         h = S.render_mismatches(mm, lambda n, c, r: [], None, "", {}, P.LIBS, full=mm)
         t = text(h)
-        self.assertIn("1 of these names already carry the codec and the release group (renaming won't help those); "
-                      "the rest lack the codec in the name: Rename… on the row adds it.", t)
-        self.assertNotIn("Renaming won't change that", t)
-        self.assertIn("2 files matched no rank: 1 of them already carry the codec and the group; the rest lack the "
+        self.assertIn("1 of them already carry the codec and the release group: renaming won't help those.", t)
+        self.assertIn("The rest lack the codec in the name: Rename… on the row adds it.", t)
+        self.assertNotIn("renaming won't change that", t)
+        self.assertIn("2 files matched no rank: 1 of them already carry the codec and the group. The rest lack the "
                       "codec in the name (Rename… adds it)", t)
         nc = h[h.index(">No Codec</a>"):]
         self.assertIn(">Rename…</button>", nc[:nc.index("</tr>")])      # lacks the codec: Rename… on its row
@@ -151,7 +151,7 @@ class NoRankSplit(unittest.TestCase):
         mm["instances"]["radarr"]["rows"] = mm["instances"]["radarr"]["rows"][:1]
         mm["instances"]["radarr"]["counts"] = {"no_tier_match": 1}
         t = text(S.render_mismatches(mm, lambda n, c, r: [], None, "", {}, P.LIBS, full=mm))
-        self.assertIn("Renaming won't change that", t)
+        self.assertIn("They already carry the codec and the release group, so renaming won't change that.", t)
         self.assertIn("1 file already carries the codec and the group but matched no rank", t)
 
 

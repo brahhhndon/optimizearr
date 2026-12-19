@@ -1,0 +1,2624 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= storage-audit (read-only: arr API and the file system)
+STORAGE_KEYS = {"path_map", "torrent_roots", "video_ext", "max_files"}
+STORAGE_VIDEO_EXT = (".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".mpg", ".mpeg", ".webm", ".iso")
+STORAGE_MAX_FILES = 500000
+STORAGE_MIN_BYTES = 50 * 1000 * 1000          # untracked video files under 50 MB are samples or junk: not reported
+# sample folders and Plex/Kodi local-extras folders: their files are never "untracked"
+STORAGE_SKIP_DIRS = {"sample", "samples", "trailer", "trailers", "extra", "extras", "featurette", "featurettes",
+                     "behind the scenes", "behindthescenes", "deleted scenes", "deletedscenes", "interview",
+                     "interviews", "scene", "scenes", "short", "shorts", "other", "others", "bonus"}
+_STORAGE_EXTRA_NAME = re.compile(r"(^|[-._ ])(sample|trailer|featurette|behindthescenes|deleted|interview|scene|short"
+                                 r"|other|extra)$", re.I)
+# the Usenet download folders' names: never entered from a library root or a recycle bin (owner's hard rule)
+_USENET_DIR_NAMES = {"complete", "incomplete"}
+
+
+def storage_set(sc):
+    """the storage block says something: a dict with a key other than "_" comments (one holding only comments, which
+    Settings → General → Folders leaves when its field is blanked, is as good as none)"""
+    return isinstance(sc, dict) and any(not str(k).startswith("_") for k in sc)
+
+
+def storage_conf_errors(c):
+    """config problems in the storage block ([] when fine)"""
+    sc = c.get("storage")
+    if sc is None or isinstance(sc, dict) and sc and not storage_set(sc):
+        return []                                    # only "_" notes: as good as no block
+    if not isinstance(sc, dict):
+        return ['storage must be {"path_map": {"/data": "/mnt/user/data"}} plus optional torrent_roots, '
+                'video_ext and max_files']
+    errs = []
+    bad = [k for k in sc if not k.startswith("_") and k not in STORAGE_KEYS]
+    if bad:
+        errs.append(f"unknown storage key(s) {sorted(bad)}")
+    pm = sc.get("path_map")
+    if not isinstance(pm, dict) or not [k for k in pm if not k.startswith("_")] or not all(
+            isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+            for k, v in pm.items() if not k.startswith("_")):
+        errs.append('storage.path_map maps Radarr\'s and Sonarr\'s paths to the same folders here (mounted read-only), e.g. '
+                    '{"/data": "/mnt/user/data"}')
+    tr = sc.get("torrent_roots")
+    if tr is not None and not (isinstance(tr, list) and all(isinstance(x, str) and x.strip() for x in tr)):
+        errs.append('storage.torrent_roots is a list of folders here, e.g. ["/mnt/user/data/torrents"]')
+    ve = sc.get("video_ext")
+    if ve is not None and not (isinstance(ve, list) and ve and all(
+            isinstance(x, str) and re.match(r"^\.?[A-Za-z0-9]{1,6}\Z", x) for x in ve)):
+        errs.append('storage.video_ext is a list of extensions, e.g. [".mkv", ".mp4"]')
+    mf = sc.get("max_files")
+    if mf is not None and (isinstance(mf, bool) or not isinstance(mf, int) or mf < 1):
+        errs.append("storage.max_files is a whole number above 0 (default 500000)")
+    return errs
+
+
+def _storage_conf(model):
+    sc = model.c.get("storage")
+    if not storage_set(sc):
+        return None
+    ext = tuple(("." + x.lstrip(".")).lower() for x in (sc.get("video_ext") or STORAGE_VIDEO_EXT))
+    return {"path_map": {k: v for k, v in sc["path_map"].items() if not k.startswith("_")},
+            "torrent_roots": list(sc.get("torrent_roots") or []), "video_ext": ext,
+            "max_files": sc.get("max_files") or STORAGE_MAX_FILES}
+
+
+def usenet_forbidden(path, extra=()):
+    """True for a path inside a Usenet download folder: any 'usenet' path component, or a folder that sab.path_map
+    points at. storage-audit never walks, lists or stats anything there."""
+    np_ = os.path.normpath(str(path))
+    # the path as given too: normpath folds "usenet/.." away, and such a path is refused all the same
+    if "usenet" in (x.lower() for x in np_.split(os.sep)) or "usenet" in (x.lower() for x in str(path).split(os.sep)):
+        return True
+    low = np_.lower()                  # case-insensitive like the component check (SMB/CIFS and macOS mounts)
+    for e in extra:
+        e = os.path.normpath(str(e)).lower()
+        if low == e or low.startswith(e.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+class StorageWalker:
+    """os.walk with one file budget (max_files) for the whole run, and the Usenet folders pruned before they are
+    entered. Reads only (lstat); symlinks are not followed."""
+
+    def __init__(self, max_files, forbid=()):
+        self.max_files, self.seen, self.stopped = max_files, 0, False
+        self.forbid = [os.path.normpath(x) for x in forbid]
+        self.entered = []                  # every folder walked, for the tests
+
+    def forbidden(self, path):
+        return usenet_forbidden(path, self.forbid) or \
+            usenet_forbidden(path, [os.path.realpath(x) for x in self.forbid])
+
+    def files(self, root, skip_dir=None, prune=()):
+        """yield (path, stat) for each regular file under root. prune: folders not to enter (with all below them).
+        A root that is a symlink is not walked (os.walk would follow it), and the Usenet check also runs on the
+        root's real path."""
+        if self.stopped or os.path.islink(root) or self.forbidden(root) or \
+                self.forbidden(os.path.realpath(root)) or not os.path.isdir(root):
+            return
+        prune = {os.path.normpath(x) for x in prune}
+        for d, dirs, files in os.walk(root, followlinks=False):
+            self.entered.append(d)
+            dirs[:] = sorted(x for x in dirs if not self.forbidden(os.path.join(d, x))
+                             and os.path.normpath(os.path.join(d, x)) not in prune
+                             and not (skip_dir and skip_dir(x)))
+            for f in sorted(files):
+                if self.seen >= self.max_files:
+                    self.stopped = True
+                    return
+                self.seen += 1
+                p = os.path.join(d, f)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                if (st.st_mode & 0o170000) == 0o100000:
+                    yield p, st
+
+
+def storage_parity_running(model):
+    """why disk-walking jobs hold off: "parity check running", or "parity state unknown (...)" when the parity guard
+    can't be evaluated (walking every disk during a check is what this avoids, so unknown holds off too); "" to go.
+    A parity guard that is n/a (static connection, or sweep.skip_guards) never holds them off."""
+    try:
+        par = [g for g in host_guards(model, dict({"max_cache_pct": 101}, **(model.c.get("sweep") or {})))
+               if g["guard"] == "parity"]
+    except Exception as e:
+        return f"parity state unknown ({type(e).__name__})"
+    if not par or par[0]["state"] != "wait":
+        return ""
+    return f"parity state unknown ({par[0]['detail']})" if str(par[0]["detail"]).startswith("cannot") else \
+        "parity check running"
+
+
+UHD_NAME_RX = re.compile(r"4k|uhd|2160p?", re.I)
+
+
+TIERED_4K_MSG = ('config: instance {inst} is a 4K library and can\'t be "mode": "tiered": the 1080p ladder blocks '
+                 'every HDR/DV release (-20000). For 4K use "mode": "addon" (Language guards only), optionally with '
+                 '"pack": "uhd", or "mode": "protect". A library named 4K that is really 1080p: set "uhd": false')
+
+
+UHD_PACK_1080_MSG = ('config: instance {inst} names "pack": "uhd" but is not a 4K library: the 4K pack refuses SDR '
+                     'Blu-ray encodes and ranks HDR/DV, which is wrong for a 1080p library. A library that really is '
+                     '4K: put 4K, UHD or 2160p in its name or set "uhd": true. A 1080p library: use "mode": "tiered" '
+                     '(Managed) instead')
+
+
+def uhd_pack_fits(name, cfg):
+    """the uhd pack may go on this library: it says it is 4K by "uhd": true, or by its name, ladder or scored
+    profiles (is_4k_conf) with no "uhd": false. The pack itself doesn't count (is_4k counts it, so a 1080p library
+    would turn "4K" everywhere)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return is_4k_conf(name, {k: v for k, v in cfg.items() if k != "pack"})
+
+
+UHD_PROFILE_RX = re.compile(r"(?i)4k|uhd|2160p?|ultra[- ]?hd")
+
+
+def is_4k_conf(name, cfg):
+    """the one 4K rule (the config check, plan, every command and the page's types all use it): "uhd" true/false
+    wins, then the uhd pack, then the name (4k, uhd, 2160p), then its ladder's name, then the quality profiles it
+    scores when every one of them is a 4K one (Ultra-HD, 2160p, 4K: a 1080p library that also scores Radarr's stock
+    Ultra-HD profile stays 1080p). A library this rule calls 4K that is really 1080p sets "uhd": false"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if isinstance(cfg.get("uhd"), bool):
+        return cfg["uhd"]
+    if cfg.get("pack") == "uhd" or UHD_NAME_RX.search(str(name)):
+        return True
+    profs = [p for p in cfg.get("score_profiles") if isinstance(p, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    lad = cfg.get("ladder") if isinstance(cfg.get("ladder"), str) else ""
+    if lad and UHD_PROFILE_RX.search(lad):
+        return True
+    return bool(profs) and all(UHD_PROFILE_RX.search(x) for x in profs)
+
+
+def is_4k(name, model=None):
+    """a 4K library, by is_4k_conf on its config"""
+    return is_4k_conf(name, (model.inst(name) or {}) if hasattr(model, "inst") else {})
+
+
+def _arr_file_path(it, f):
+    if f.get("path"):
+        return f["path"]
+    if it and it.get("path") and f.get("relativePath"):
+        return it["path"].rstrip("/") + "/" + f["relativePath"]
+    return None
+
+
+STORAGE_ITEM_DROP = ("images", "alternateTitles", "overview", "ratings", "genres", "seasons", "movieFile",
+                     "collection", "keywords", "certification", "remotePoster", "addOptions")
+STORAGE_FILE_DROP = ("customFormats", "languages", "qualityCutoffNotMet")
+STORAGE_MEDIAINFO_DROP = ("subtitles", "audioLanguages")
+
+
+def _storage_slim(rec, drop, mi_drop=()):
+    """the record without the fields no storage reader uses (images, alternate titles, format lists, subtitle
+    lists): a 150,000-file library held every full record for the whole run"""
+    if not isinstance(rec, dict):
+        return rec
+    out = {k: v for k, v in rec.items() if k not in drop}
+    if mi_drop and isinstance(out.get("mediaInfo"), dict):
+        out["mediaInfo"] = {k: v for k, v in out["mediaInfo"].items() if k not in mi_drop}
+    return out
+
+
+def storage_read(cli, app, chunk=200):
+    """-> (items, [(item, file)], {profileId: name}, root folder paths, recycle bin or None). GET only. Records are
+    slimmed as they are read (_storage_slim)."""
+    raw = cli.get("/movie" if app == "radarr" else "/series") or []
+    # which movies have a file, before movieFile is dropped
+    with_file = {it.get("id") for it in raw if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
+    items = [_storage_slim(it, STORAGE_ITEM_DROP) for it in raw]
+    raw = None
+    profs = {p.get("id"): p.get("name") or "" for p in cli.get("/qualityprofile") or []}
+    by_id = {it.get("id"): it for it in items}
+    files = []
+    if app == "radarr":
+        ids = [it["id"] for it in items if it.get("id") is not None and it.get("id") in with_file]
+        for i in range(0, len(ids), chunk):
+            part = ids[i:i + chunk]
+            for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in part)) or []:
+                files.append((by_id.get(f.get("movieId")), _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
+    else:
+        for it in items:
+            if (it.get("statistics") or {}).get("episodeFileCount", 1) == 0:
+                continue                         # no files: one request per empty series saved
+            for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+                files.append((it, _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
+    roots = [r.get("path") for r in cli.get("/rootfolder") or [] if r.get("path")]
+    rb = (cli.get("/config/mediamanagement") or {}).get("recycleBin") or None
+    return items, files, profs, roots, rb
+
+
+def storage_duplicates(per, model=None):
+    """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
+    (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate. A 4K instance (is_4k) next to a
+    non-4K one is expected: a 4K copy."""
+    groups = collections.defaultdict(list)
+    for n, d in sorted(per.items()):
+        key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
+        size, fids = collections.Counter(), collections.defaultdict(list)
+        for it, f in d["files"]:
+            if it:
+                size[it.get("id")] += f.get("size") or 0
+                fids[it.get("id")].append(f.get("id"))
+        for it in d["items"]:
+            k = it.get(key)
+            if not k or not size.get(it.get("id")):
+                continue
+            groups[(d["app"], k)].append({"instance": n, "title": it.get("title"), "year": it.get("year"),
+                                          "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
+                                          "item": it.get("id"),
+                                          "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
+    dups, copies = [], []
+    for (app, k), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
+        if len(rows) < 2:
+            continue
+        hd = [r for r in rows if not is_4k(r["instance"], model)]
+        uhd = [r for r in rows if is_4k(r["instance"], model)]
+        base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
+        for side in (hd, uhd):
+            if len(side) >= 2:
+                dups.append(dict(base, copies=side, gb=round(sum(r["gb"] for r in side), 2)))
+        if hd and uhd:
+            copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
+    return dups, copies
+
+
+def storage_space(app, files, profs, items):
+    """GB by codec (file_codec) and by profile variant (Keep / Efficient / Lossless / Standard)"""
+    prof_of = {it.get("id"): profs.get(it.get("qualityProfileId"), "") for it in items}
+    by_codec, by_var, total = collections.Counter(), collections.Counter(), 0
+    for it, f in files:
+        s = f.get("size") or 0
+        total += s
+        by_codec[file_codec(f)] += s
+        by_var[variant_of(prof_of.get((it or {}).get("id"), "")) or "Standard"] += s
+    gb = lambda c: {k: round(v / 1e9, 2) for k, v in sorted(c.items(), key=lambda kv: -kv[1])}
+    return {"app": app, "files": len(files), "gb": round(total / 1e9, 2), "by_codec": gb(by_codec),
+            "by_variant": gb(by_var)}
+
+
+def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untracked_share=0.5, walker=None):
+    """the file-system half: untracked video files under the root folders, library files with one link while a
+    torrent file of the same name and size exists, and the recycle bins.
+    per: {instance: {"app", "files", "roots", "recycle_bin", "error"}}. Reads only; never deletes, moves or renames."""
+    now_ts = now_ts or time.time()
+    pm, exts = conf["path_map"], conf["video_ext"]
+    w = walker or StorageWalker(conf["max_files"], forbid)
+    rep = {"untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [], "stopped": None, "files_seen": 0,
+           "roots": []}
+    tracked = {}                           # local path -> (instance, item, file)
+    for n, d in sorted(per.items()):
+        for it, f in d["files"]:
+            ap = _arr_file_path(it, f)
+            lp = _map_path(ap, pm) if ap else None
+            if lp:
+                tracked[os.path.normpath(lp)] = (n, it, f)
+    # the roots to walk: mapped, existing, not Usenet; a root inside another is covered by the outer walk
+    roots = {}
+    for n, d in sorted(per.items()):
+        if d.get("error"):
+            rep["notes"].append(f"{n}: not read, so its root folders were not walked")
+            continue
+        for r in d["roots"]:
+            lr = _map_path(r, pm)
+            if not lr:
+                rep["notes"].append(f"{n}: root folder {r} is not in storage.path_map: not walked")
+            elif w.forbidden(lr):
+                rep["notes"].append(f"{n}: root folder {r} is inside the Usenet folders: never walked")
+            elif not os.path.isdir(lr):
+                rep["notes"].append(f"{n}: root folder {r} ({lr} here) is not a folder: not walked")
+            else:
+                roots.setdefault(os.path.normpath(lr), []).append(n)
+    unread = sorted(n for n, d in per.items() if d.get("error"))
+    if unread:
+        rep["notes"].append(f"untracked files not reported: {', '.join(unread)} not read, so a file it tracks could "
+                            "look untracked")
+    walk_roots = []
+    for lr in sorted(roots):
+        if not any(lr.startswith(x + os.sep) for x in walk_roots):
+            walk_roots.append(lr)
+    rep["roots"] = walk_roots
+    skip = lambda name: name.lower() in STORAGE_SKIP_DIRS or name.lower() in _USENET_DIR_NAMES or \
+        name in QUARANTINE_DIRS                       # files already quarantined are not "untracked" again
+    lib_stat = {}
+    for lr in walk_roots:
+        owners = sorted({n for r, ns in roots.items() if r == lr or r.startswith(lr + os.sep) for n in ns})
+        found, n_video = [], 0
+        for p, st in w.files(lr, skip):
+            if not p.lower().endswith(exts):
+                continue
+            n_video += 1
+            np_ = os.path.normpath(p)
+            if np_ in tracked:
+                lib_stat[np_] = st
+                continue
+            if st.st_size < STORAGE_MIN_BYTES or _STORAGE_EXTRA_NAME.search(os.path.splitext(os.path.basename(p))[0]):
+                continue
+            found.append({"path": p, "instances": owners, "gb": round(st.st_size / 1e9, 2),
+                          "age_days": round((now_ts - st.st_mtime) / 86400)})
+        if len(found) > 10 and len(found) / max(n_video, 1) > max_untracked_share:
+            rep["notes"].append(f"{lr}: {len(found)} of {n_video} video files look untracked, so storage.path_map is "
+                                "probably wrong for this folder. None of them reported.")
+            continue
+        if not unread:
+            rep["untracked"].extend(found)
+    # not hardlinked: a library file with one link, and a torrent file with one link of the same name and size
+    cands = {}
+    for p, st in lib_stat.items():
+        if st.st_nlink != 1:
+            continue
+        n, it, f = tracked[p]
+        names = {os.path.basename(p).lower()}
+        if f.get("originalFilePath"):
+            names.add(os.path.basename(str(f["originalFilePath"]).replace("\\", "/")).lower())
+        if f.get("sceneName"):
+            names.add((f["sceneName"] + os.path.splitext(p)[1]).lower())
+        for nm in names:
+            cands.setdefault((nm, st.st_size), []).append((n, p, (st.st_dev, st.st_ino)))
+    troots = []
+    for x in sorted({os.path.normpath(x) for x in (conf["torrent_roots"] or qbit_roots)}):
+        if not any(x == t or x.startswith(t + os.sep) for t in troots):      # a root inside another: walked once
+            troots.append(x)
+    if cands and not troots:
+        rep["notes"].append("no storage.torrent_roots or qbit.path_map: the hardlink check did not run")
+    elif cands:
+        sizes = {s for _, s in cands}
+        seen = set()
+        for tr in troots:
+            if w.forbidden(tr):
+                rep["notes"].append(f"torrent root {tr} is inside the Usenet folders: never walked")
+                continue
+            if not os.path.isdir(tr):
+                rep["notes"].append(f"torrent root {tr} is not a folder here: not walked")
+                continue
+            # a torrent root above the library (one /data mount): the library folders aren't entered at all, so they
+            # don't use up max_files
+            for p, st in w.files(tr, lambda name: name.lower() in _USENET_DIR_NAMES, prune=walk_roots):
+                if st.st_size not in sizes or st.st_nlink != 1:
+                    continue
+                np_ = os.path.normpath(p)
+                # a torrent root that holds the library (a /data or /data mount): the library's own files are not
+                # torrent copies of themselves
+                if np_ in tracked or any(np_.startswith(lr + os.sep) for lr in walk_roots):
+                    continue
+                for n, lp, ino in cands.get((os.path.basename(p).lower(), st.st_size), []):
+                    if lp not in seen and ino != (st.st_dev, st.st_ino) and lp != np_:
+                        seen.add(lp)
+                        rep["not_linked"].append({"instance": n, "path": lp, "torrent": p,
+                                                  "gb": round(st.st_size / 1e9, 2)})
+    # recycle bins
+    for n, d in sorted(per.items()):
+        rb = d.get("recycle_bin")
+        if not rb or d.get("error"):
+            continue
+        lr = _map_path(rb, pm)
+        if not lr:
+            rep["recycle_bins"][n] = {"path": rb, "note": "not in storage.path_map: not measured"}
+            continue
+        if w.forbidden(lr):
+            rep["recycle_bins"][n] = {"path": rb, "note": "inside the Usenet folders: never walked"}
+            continue
+        if not os.path.isdir(lr):
+            rep["recycle_bins"][n] = {"path": rb, "note": f"{lr} is not a folder here: not measured"}
+            continue
+        size, count, oldest = 0, 0, None
+        for p, st in w.files(lr, lambda name: name.lower() in _USENET_DIR_NAMES):
+            size += st.st_size
+            count += 1
+            oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
+        rep["recycle_bins"][n] = {"path": rb, "gb": round(size / 1e9, 2), "files": count,
+                                  "oldest_days": round((now_ts - oldest) / 86400) if oldest is not None else None}
+    rep["files_seen"] = w.seen
+    if w.stopped:
+        rep["stopped"] = (f"stopped walking after storage.max_files ({conf['max_files']}) files: the results are "
+                          "partial. Raise max_files to see everything.")
+    return rep
+
+
+# "Why isn't this hardlinked?": for each of storage-audit's not-linked rows, the likeliest reason, from what this tool
+# already reads (the two files' stat, each arr's media-management setting, its recent import history). Read-only.
+HARDLINK_WHY = {
+    "fs": "the library file and the torrent copy are on different file systems here (another disk, pool or share): "
+          "a hardlink can't cross them. Keep downloads and the library on one share or pool.",
+    "copy_mode": "this app copies instead of hardlinking: Settings → Media Management → Use Hardlinks instead of Copy "
+                 "is off.",
+    "mounts": "Radarr/Sonarr sees the downloads and the library as two mounts ({dropped} and {imported}): to Docker those are "
+              "separate file systems, even on one disk. Map one parent folder (such as /data) for both, in Radarr/Sonarr and "
+              "in the download client.",
+    "usenet": "Radarr/Sonarr imported this file from a Usenet download. The torrent is a second copy of the same release "
+              "(a cross-seed or a second grab).",
+    "other_download": "Radarr/Sonarr imported it from another download ({dropped}), not this torrent's copy: a cross-seed "
+                      "client's copy or a second grab.",
+    "rewritten": "the library file was changed after the import (a remux, a tag edit or a tool such as Tdarr or Unmanic "
+                 "replaced it), which ends a hardlink.",
+    "torrent_rewritten": "the torrent's copy was changed after the import (qBittorrent moved it across file systems, or "
+                         "downloaded it again), which ends a hardlink.",
+    "no_history": "Radarr/Sonarr's recent history has no download import for it: imported by hand, a disk scan or a script, "
+                  "any of which may copy.",
+    "unknown": "same file system, hardlinks on and an ordinary import: the reason can't be told from here.",
+}
+HARDLINK_HISTORY = 1000              # import events read per library
+HARDLINK_SLACK = 3600                # seconds of mtime past the import that still count as "at import"
+
+
+def _top(path):
+    parts = [x for x in str(path or "").replace("\\", "/").split("/") if x]
+    return "/" + parts[0] if parts else ""
+
+
+def _tail(path, n=2):
+    return "/".join([x for x in str(path or "").replace("\\", "/").split("/") if x][-n:]).lower()
+
+
+def _hl_ts(v):
+    try:
+        return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def hardlink_reason(row, arr_path, imp, copy_on, lst=os.lstat):
+    """-> (code, words) for one not-linked row. arr_path: the library file as the arr names it; imp: its import event
+    ({"droppedPath", "importedPath", "date"}) or None; copy_on: the arr's copyUsingHardlinks (None: unread)"""
+    try:
+        a, b = lst(row["path"]), lst(row["torrent"])
+    except (OSError, KeyError, TypeError):
+        a = b = None
+    if a is not None and a.st_dev != b.st_dev:
+        return "fs", HARDLINK_WHY["fs"]
+    if copy_on is False:
+        return "copy_mode", HARDLINK_WHY["copy_mode"]
+    d = (imp or {}).get("data") if isinstance((imp or {}).get("data"), dict) else {}
+    dropped, imported = str(d.get("droppedPath") or ""), str(d.get("importedPath") or arr_path or "")
+    if dropped:
+        if _top(dropped) and _top(imported) and _top(dropped) != _top(imported):
+            return "mounts", HARDLINK_WHY["mounts"].format(dropped=_top(dropped), imported=_top(imported))
+        if "usenet" in [x.lower() for x in dropped.replace("\\", "/").split("/")]:
+            return "usenet", HARDLINK_WHY["usenet"]
+        if _tail(dropped) != _tail(row.get("torrent")):
+            return "other_download", HARDLINK_WHY["other_download"].format(dropped=_tail(dropped, 3) or dropped[:80])
+    at = _hl_ts((imp or {}).get("date"))
+    if a is not None and at is not None:
+        if a.st_mtime > at + HARDLINK_SLACK:
+            return "rewritten", HARDLINK_WHY["rewritten"]
+        if b.st_mtime > at + HARDLINK_SLACK:
+            return "torrent_rewritten", HARDLINK_WHY["torrent_rewritten"]
+    if imp is None:
+        return "no_history", HARDLINK_WHY["no_history"]
+    return "unknown", HARDLINK_WHY["unknown"]
+
+
+def hardlink_reasons(rows, per, clients, pm, lst=os.lstat):
+    """add "why" and "why_code" to each not-linked row (in place). Reads each arr with rows once: its
+    media-management setting and its last HARDLINK_HISTORY download imports. A read that fails leaves that clue out."""
+    by_inst = collections.defaultdict(list)
+    for r in rows:
+        by_inst[r.get("instance")].append(r)
+    for n, rs in by_inst.items():
+        d = per.get(n) or {}
+        arr_of = {}
+        for it, f in d.get("files") or []:
+            ap = _arr_file_path(it, f)
+            lp = _map_path(ap, pm) if ap else None
+            if lp:
+                arr_of[os.path.normpath(lp)] = ap
+        cli = ((clients or {}).get(n) or (None,))[0]
+        copy_on, imports = None, {}
+        if cli is not None:
+            try:
+                mm = cli.get("/config/mediamanagement") or {}
+                copy_on = mm.get("copyUsingHardlinks") if isinstance(mm.get("copyUsingHardlinks"), bool) else None
+            except Exception:                    # noqa: BLE001  a clue, not a reason to stop
+                copy_on = None
+            try:
+                h = cli.get(f"/history?page=1&pageSize={HARDLINK_HISTORY}&sortKey=date&sortDirection=descending"
+                            "&eventType=3") or {}
+                recs = h.get("records") if isinstance(h, dict) else h
+                for e in recs if isinstance(recs, list) else []:
+                    ip = ((e or {}).get("data") or {}).get("importedPath") if isinstance(e, dict) else None
+                    if ip and ip not in imports:
+                        imports[ip] = e
+            except Exception:                    # noqa: BLE001
+                imports = None
+        for r in rs:
+            ap = arr_of.get(os.path.normpath(r["path"]))
+            imp = (imports or {}).get(ap) if ap else None
+            code, why = hardlink_reason(r, ap, imp, copy_on, lst)
+            if imports is None and code in ("no_history", "unknown"):
+                code, why = "unknown", "Radarr/Sonarr's import history couldn't be read: " + HARDLINK_WHY["unknown"]
+            r["why_code"], r["why"] = code, why
+    return rows
+
+
+# every library file storage-audit read, slim, for the page's Storage explorer
+# (largest files, GB per hour, non-x265 holdouts) and its side-by-side copies. No extra arr call: the same /moviefile
+# and /episodefile reads. Titles, paths, sizes and media info only: no keys, no URLs.
+STORAGE_FILES = "storage-files.json.gz"
+STORAGE_FILES_MAX = 300000
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def storage_file_row(n, app, it, f, durations=None, pm=None):
+    """one arr file -> the explorer's row. hours: MediaInfo's run time, else ffprobe's duration from integrity-scan's
+    cache (by local path), else the title's runtime in minutes"""
+    it = it if isinstance(it, dict) else {}
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    q = ((f.get("quality") or {}).get("quality") or {}) if isinstance(f.get("quality"), dict) else {}
+    path = _arr_file_path(it, f) or ""
+    hours = runtime_hours(mi, 0)
+    if hours <= 0 and durations and pm and path:
+        lp = _map_path(path, pm)
+        d = durations.get(os.path.normpath(lp)) if lp else None
+        hours = d / 3600 if isinstance(d, (int, float)) and not isinstance(d, bool) and d > 0 else 0
+    if hours <= 0:
+        rt = _num(it.get("runtime")) or 0
+        hours = rt / 60 if rt > 0 else 0
+    ac, ch = str(mi.get("audioCodec") or ""), _num(mi.get("audioChannels"))
+    res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
+    return {"lib": n, "app": app, "item": it.get("id") if _plain_int(it.get("id")) else None,
+            "file": f.get("id") if _plain_int(f.get("id")) else None,
+            "title": str(it.get("title") or "?")[:200], "year": it.get("year") if _plain_int(it.get("year")) else None,
+            "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
+            "tmdb": it.get("tmdbId") if _plain_int(it.get("tmdbId")) else None,
+            "tvdb": it.get("tvdbId") if _plain_int(it.get("tvdbId")) else None,
+            "size": _num(f.get("size")) or 0, "hours": round(hours, 3), "codec": file_codec(f),
+            "video": str(mi.get("videoCodec") or "")[:30], "res": res[:20],
+            "hdr": str(mi.get("videoDynamicRangeType") or mi.get("videoDynamicRange") or "")[:30],
+            "audio": (ac + (f" {ch:g}" if ch is not None else "")).strip()[:40],
+            "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
+            not isinstance(f.get("customFormatScore"), bool) else None,
+            "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
+            **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
+               and re.match(r"^[a-z0-9-]{1,200}\Z", it["titleSlug"]) else {})}
+
+
+def storage_files_rows(per, durations=None, pm=None):
+    """per: {instance: {"app", "files", "error"}} -> the explorer's rows (at most STORAGE_FILES_MAX)"""
+    rows = []
+    for n, d in sorted(per.items()):
+        if d.get("error"):
+            continue
+        for it, f in d["files"]:
+            if len(rows) >= STORAGE_FILES_MAX:
+                return rows
+            if isinstance(f, dict):
+                rows.append(storage_file_row(n, d["app"], it, f, durations, pm))
+    return rows
+
+
+# a 2160p file, by its resolution or quality name: the one 4K rule the storage log and Storage → Copies count by
+STORAGE_UHD_RX = re.compile(r"2160|3840|4k|uhd", re.I)
+
+
+def storage_rows_uhd(rows):
+    """does any of these explorer rows (one library's files of a title) hold a 2160p copy? By the files' resolution
+    or quality name; when no row knows either, by the library's own 4K setting (is_4k, kept on the row as "lib_4k"
+    by storage-audit)"""
+    rs = [r for r in rows or () if isinstance(r, dict)]
+    # 1.0.5: a measured frame (MediaInfo's WxH) decides first: a 1920x800 file Radarr labels Bluray-2160p is an HD
+    # copy, so it and a real 4K copy are a pair, not two copies at the same resolution
+    frames = [re.match(r"^\s*(\d+)x(\d+)\s*\Z", str(r.get("res") or "")) for r in rs]
+    if any(frames):
+        return any(m and measured_res({"resolution": f"{m.group(1)}x{m.group(2)}"}) >= 2160 for m in frames)
+    if any(STORAGE_UHD_RX.search(f"{r.get('res') or ''} {r.get('quality') or ''}") for r in rs):
+        return True
+    if any(r.get("res") or r.get("quality") for r in rs):
+        return False
+    return any(r.get("lib_4k") is True for r in rs)
+
+
+def storage_4k_pairs(rows):
+    """the titles kept once in 4K and once in HD: exactly two libraries hold the same TMDB (Radarr) or TVDB (Sonarr)
+    id, one of them with a 2160p file (storage_rows_uhd) and one without. The storage log's "4K copies" and Storage →
+    Copies' "pairs of an HD and a 4K copy" are both this list -> [{"app", "id", "title", "year", "copies": {library:
+    bytes}, "uhd": library}]"""
+    groups = collections.OrderedDict()
+    for r in rows or ():
+        if not isinstance(r, dict):
+            continue
+        app = r.get("app")
+        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
+        if not _plain_int(k) or k <= 0:
+            continue
+        groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
+    out = []
+    for (app, k), by in groups.items():
+        if len(by) != 2:
+            continue
+        marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
+        if sorted(marks.values()) != [False, True]:
+            continue
+        first = next(iter(by.values()))[0]
+        out.append({"app": app, "id": k, "title": first.get("title"), "year": first.get("year"),
+                    "copies": {n: sum(_num(r.get("size")) or 0 for r in rs) for n, rs in by.items()},
+                    "uhd": next(n for n, m in marks.items() if m)})
+    return out
+
+
+def write_storage_files(model, rows):
+    path = state_path(model, STORAGE_FILES)
+    tmp = path + ".tmp"
+    blob = json.dumps({"at": now().isoformat(timespec="seconds"), "files": rows}).encode("utf-8")
+    with gzip.open(tmp, "wb") as fh:               # one write, as write_snapshot
+        fh.write(blob)
+    os.replace(tmp, path)
+    statedb.put_snapshot(os.path.dirname(path), STORAGE_FILES)        # 1.1.0 dual write (quiet on a database error)
+
+
+def read_storage_files(state_dir):
+    """-> {"at", "files": [rows]} or None"""
+    d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
+        else None
+    try:
+        if d is None:
+            with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
+                d = json.load(fh)
+    except (OSError, ValueError, EOFError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("files"), list):
+        return None
+    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)]}
+
+
+def integrity_durations(model):
+    """{local path: seconds} from integrity-scan's cache (ffprobe's duration of files it read cleanly)"""
+    c = read_json_quiet(state_path(model, INTEGRITY_CACHE))
+    if not isinstance(c, dict):
+        return {}
+    return {k: v["duration"] for k, v in c.items() if isinstance(v, dict) and v.get("ok") and
+            isinstance(v.get("duration"), (int, float)) and not isinstance(v.get("duration"), bool)}
+
+
+def cmd_storage_audit(model, args):
+    """read-only: duplicates across instances, space by codec and profile variant and, with a storage block, the
+    untracked and not-hardlinked files and the recycle bins. Never deletes, moves or renames anything."""
+    banner(model, "storage-audit")
+    conf = _storage_conf(model)
+    clients = connect(model, args.only)
+    per = {}
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            items, files, profs, roots, rb = storage_read(cli, app)
+        except Exception as e:
+            print(f"  note: {n} not read ({redact(str(e))[:80]}): left out")
+            per[n] = {"app": app, "items": [], "files": [], "profiles": {}, "roots": [], "recycle_bin": None,
+                      "error": str(e)[:80]}
+            continue
+        per[n] = {"app": app, "items": items, "files": files, "profiles": profs, "roots": roots,
+                  "recycle_bin": rb, "error": None}
+    for n in getattr(model, "unreachable", None) or []:
+        if n not in per and model.inst(n):
+            per[n] = {"app": model.inst(n)["app"], "items": [], "files": [], "profiles": {}, "roots": [],
+                      "recycle_bin": None, "error": "not reachable"}
+    dups, copies = storage_duplicates(per, model)
+    space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
+             if not d["error"]}
+    fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
+          "stopped": None, "files_seen": 0, "roots": []}
+    par_why = storage_parity_running(model) if conf else ""
+    if not conf:
+        fs["skipped"] = "no storage block, so no folder was walked"
+    elif par_why:
+        fs["skipped"] = f"{par_why}: no folder was walked (it would spin up every disk)"
+    else:
+        forbid = usenet_client_dirs(model.c)
+        qroots = []
+        for _cid, qc in torrent_block_confs(model):     # every qBittorrent's folders, and any other client's
+            qpm = qc.get("path_map") or {}
+            qroots += list(qc.get("torrent_roots") or []) or \
+                sorted({v for k, v in qpm.items() if not k.startswith("_") and isinstance(v, str)})
+        fs.update(storage_fs_audit(per, conf, forbid, qroots), ran=True)
+        try:
+            hardlink_reasons(fs["not_linked"][:2000], per, clients, conf["path_map"])
+        except Exception as e:                   # noqa: BLE001  the reasons are a side product
+            print(f"  note: not-hardlinked reasons not read ({redact(str(e))[:80]})")
+    f = dict(fs, untracked=fs["untracked"][:2000], not_linked=fs["not_linked"][:2000],
+             untracked_count=len(fs["untracked"]), untracked_gb=round(sum(x["gb"] for x in fs["untracked"]), 2),
+             not_linked_count=len(fs["not_linked"]), not_linked_gb=round(sum(x["gb"] for x in fs["not_linked"]), 2))
+    rep = {"at": now().isoformat(timespec="seconds"), "duplicates": dups, "copies_4k": copies, "space": space,
+           "fs": f}
+    write_json_atomic(state_path(model, "storage-audit.json"), rep)
+    frows = None
+    try:                                 # the Storage page's explorer: a side product, never stops the audit
+        frows = storage_files_rows(per, integrity_durations(model), (conf or {}).get("path_map"))
+        k4 = {n: is_4k(n, model) for n in per}
+        for r in frows:                  # the 4K rule's fallback for a file whose resolution is unknown
+            if k4.get(r.get("lib")):
+                r["lib_4k"] = True
+        write_storage_files(model, frows)
+    except OSError as e:
+        print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
+    # the 4K copies counted as Storage → Copies counts them (storage_4k_pairs: one rule for both)
+    pairs = storage_4k_pairs(frows) if frows is not None else None
+    n4k = len(pairs) if pairs is not None else len(copies)
+    for n, s in sorted(space.items()):
+        print(f"\n===== {n}: {s['files']} file(s), {s['gb']:.1f} GB")
+        print("  by codec:   " + (", ".join(f"{k} {v:.1f} GB" for k, v in s["by_codec"].items()) or "-"))
+        print("  by variant: " + (", ".join(f"{k} {v:.1f} GB" for k, v in s["by_variant"].items()) or "-"))
+    if dups:
+        print(f"\nDUPLICATES ({len(dups)}): the same title with files in two libraries")
+        for d in dups[:40]:
+            print(f"  {d['title']} ({d['year']}) [{d['app']} {d['id']}], {d['gb']:.1f} GB: " +
+                  "; ".join(f"{c['instance']} {c['gb']:.1f} GB {c['path']}" for c in d["copies"]))
+    if pairs:
+        print(f"\n4K COPIES ({n4k}, expected): {sum(c['copies'][c['uhd']] for c in pairs) / 1e9:.1f} GB in the 4K "
+              "copies")
+        for c in pairs[:10]:
+            print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{n} {b / 1e9:.1f} GB" for n, b in c["copies"].items()))
+    elif copies and pairs is None:
+        print(f"\n4K COPIES ({len(copies)}, expected): {sum(c['gb_4k'] for c in copies):.1f} GB in the 4K libraries")
+        for c in copies[:10]:
+            print(f"  {c['title']} ({c['year']}): " + ", ".join(f"{x['instance']} {x['gb']:.1f} GB" for x in c["copies"]))
+    if fs["skipped"]:
+        print(f"\nfile-system checks skipped: {fs['skipped']}")
+    else:
+        print()
+        for x in f["untracked"][:40]:
+            print(f"  UNTRACKED   {x['gb']:7.2f} GB {x['age_days']:5} d  {x['path']}")
+        for x in f["not_linked"][:40]:
+            print(f"  NO HARDLINK {x['gb']:7.2f} GB  {x['path']}  (torrent copy: {x['torrent']})")
+            if x.get("why"):
+                print(f"              why: {x['why'][:200]}")
+        for n, b in sorted(f["recycle_bins"].items()):
+            if "note" in b:
+                print(f"  RECYCLE BIN {n}: {b['path']} {b['note']}")
+            else:
+                print(f"  RECYCLE BIN {n}: {b['gb']:.1f} GB in {b['files']} file(s)"
+                      + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else ""))
+        for note in f["notes"]:
+            print(f"  note: {note}")
+        if f["stopped"]:
+            print(f"  STOPPED WALKING: {f['stopped']}")
+        print(f"  {f['files_seen']} file(s) looked at")
+    found = bool(dups or f["untracked_count"] or f["not_linked_count"])
+    print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
+          + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
+             f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
+          + ". It only reads: nothing was deleted, moved or renamed.")
+    return 1 if found else 0
+
+
+# ================================================================= quarantine
+# storage-audit's untracked files and torrent-audit's orphaned files may be MOVED (a link + unlink on the same file
+# system: never a copy and a delete) into <root>/.optimizearr-quarantine/<YYYYMMDD>/<the path below the root>, after a
+# danger confirm, capped, journaled (source, destination, size, mtime), and moved back by Undo. The mover itself
+# refuses Usenet folders, anything outside the media roots, anything a torrent or an arr still uses, folders and
+# symlinks. Off until quarantine.enabled. Never scheduled.
+QUARANTINE_DIR = ".optimizearr-quarantine"
+# an older folder name: files already moved there are still listed, kept out of the
+# walks, moved back and expired the same way; new moves go to QUARANTINE_DIR
+QUARANTINE_DIRS = (QUARANTINE_DIR, ".optimize-arr-quarantine")
+
+
+def _in_quarantine_dir(path, root):
+    """the quarantine folder (either name) of this root that path is under, or None"""
+    return next((d for d in QUARANTINE_DIRS if _path_under(path, os.path.join(root, d))), None)
+QUARANTINE_DEFAULTS = {"enabled": False, "max_per_confirm": 20, "roots": None,
+                       # Empty expired… permanently deletes quarantined files whose
+                       # dated folder is older than expire_days. Off until cleanup_enabled; a page button only
+                       "cleanup_enabled": False, "expire_days": 30}
+QUARANTINE_HARD_MAX = 100
+QUARANTINE_EXPIRE_MIN, QUARANTINE_EXPIRE_MAX = 7, 3650
+QUARANTINE_ACTIONS = ("quarantine", "quarantine-undo", "quarantine-expire")
+QUARANTINE_BATCH_RX = re.compile(r"^qr\d{14}[0-9a-f]{4}\Z")
+QUARANTINE_ID_RX = re.compile(r"^[0-9a-f]{16}\Z")
+# the page's buttons for both: confirm pages with a read-only --preview; a danger confirm with
+# a required tick box where torrent files are deleted or files are moved out of the library
+CLIENT_ACTIONS = QBIT_ACTIONS + QUARANTINE_ACTIONS
+CLIENT_DANGER_ACTIONS = QBIT_DANGER_ACTIONS + ("quarantine", "quarantine-expire")
+# Replace corrupt file… (integrity-scan's failing file: delete it through the arr, then search): a danger confirm
+REPLACE_ACTIONS = ("replace-corrupt",)
+DANGER_ACTIONS = FIX_DANGER_ACTIONS + CLIENT_DANGER_ACTIONS + REPLACE_ACTIONS + FORCE_IMPORT_ACTIONS
+SAFE_ACTIONS += CLIENT_ACTIONS + REPLACE_ACTIONS + FORCE_IMPORT_ACTIONS
+CONFIRM_ACTIONS += CLIENT_ACTIONS + REPLACE_ACTIONS + FORCE_IMPORT_ACTIONS
+PREVIEW_ACTIONS += CLIENT_ACTIONS + REPLACE_ACTIONS + FORCE_IMPORT_ACTIONS
+
+
+def quarantine_conf_errors(c):
+    q = c.get("quarantine")
+    if q is None:
+        return []
+    if not isinstance(q, dict):
+        return ['quarantine must be {"enabled": false, "max_per_confirm": 20}']
+    errs = []
+    bad = [k for k in q if not k.startswith("_") and k not in QUARANTINE_DEFAULTS]
+    if bad:
+        errs.append(f"unknown quarantine key(s) {sorted(bad)}")
+    if "enabled" in q and not isinstance(q["enabled"], bool):
+        errs.append("quarantine.enabled must be true or false")
+    m = q.get("max_per_confirm")
+    if m is not None and (isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= QUARANTINE_HARD_MAX):
+        errs.append(f"quarantine.max_per_confirm is a whole number from 1 to {QUARANTINE_HARD_MAX}")
+    r = q.get("roots")
+    if r is not None and not (isinstance(r, list) and r and all(isinstance(x, str) and x.startswith("/") and
+                                                               x.strip("/") for x in r)):
+        errs.append('quarantine.roots is a list of media folders here, e.g. ["/host/media"]')
+    if "cleanup_enabled" in q and not isinstance(q["cleanup_enabled"], bool):
+        errs.append("quarantine.cleanup_enabled must be true or false")
+    d = q.get("expire_days")
+    if d is not None and (isinstance(d, bool) or not isinstance(d, int) or
+                          not QUARANTINE_EXPIRE_MIN <= d <= QUARANTINE_EXPIRE_MAX):
+        errs.append(f"quarantine.expire_days is a whole number from {QUARANTINE_EXPIRE_MIN} to "
+                    f"{QUARANTINE_EXPIRE_MAX} (days a file stays in the quarantine before Empty expired… may delete it)")
+    return errs
+
+
+def quarantine_conf(model_or_c):
+    c = model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {})
+    q = c.get("quarantine") if isinstance(c.get("quarantine"), dict) else {}
+    out = dict(QUARANTINE_DEFAULTS, **{k: v for k, v in q.items() if not k.startswith("_")})
+    m = out.get("max_per_confirm")
+    out["max_per_confirm"] = max(1, min(QUARANTINE_HARD_MAX, m if _plain_int(m) else 20))
+    out["enabled"] = out.get("enabled") is True
+    out["cleanup_enabled"] = out.get("cleanup_enabled") is True
+    d = out.get("expire_days")
+    out["expire_days"] = max(QUARANTINE_EXPIRE_MIN, min(QUARANTINE_EXPIRE_MAX, d if _plain_int(d) else 30))
+    out["roots"] = quarantine_roots(c)
+    return out
+
+
+def quarantine_roots(c):
+    """the media roots files may be quarantined in (and only below): quarantine.roots, else the local side of
+    storage.path_map and of every torrent client's path_map. Outermost only, Usenet folders never."""
+    q = c.get("quarantine") if isinstance(c.get("quarantine"), dict) else {}
+    cand = list(q.get("roots") or [])
+    if not cand:
+        for b in [c.get("storage") if isinstance(c.get("storage"), dict) else {}] + \
+                [x for _i, x in torrent_block_confs(c)]:
+            cand += [v for k, v in (b.get("path_map") or {}).items() if not k.startswith("_") and isinstance(v, str)]
+    roots = sorted({os.path.normpath(x) for x in cand if isinstance(x, str) and x.startswith("/") and x.strip("/")})
+    roots = [r for r in roots if not usenet_forbidden(r)]
+    return [r for r in roots if not any(o != r and _path_under(r, o) for o in roots)]
+
+
+def quarantine_writable(root):
+    """True when this process may create the quarantine folder in root (the container's mount is read/write)"""
+    return os.path.isdir(root) and os.access(root, os.W_OK)
+
+
+def quarantine_refusal(path, roots, referenced=frozenset(), forbid=()):
+    """the mover's own checks for one file -> (root, real path, lstat, "") or (None, None, None, why). Refuses: a
+    Usenet folder (any case, the real path too), a symlink or a symlinked folder on the way, anything but a regular
+    file, anything outside the roots or already in the quarantine, and anything a torrent or an arr references."""
+    p = str(path or "")
+    if not p.startswith("/"):
+        return None, None, None, "not an absolute path"
+    np_ = os.path.normpath(p)
+    real = os.path.realpath(np_)
+    if usenet_forbidden(np_, forbid) or usenet_forbidden(real, forbid) or \
+            usenet_forbidden(real, [os.path.realpath(x) for x in forbid]):
+        return None, None, None, "inside a Usenet download folder: never moved"
+    if os.path.islink(np_):
+        return None, None, None, "a symlink: never moved"
+    if real != np_:
+        return None, None, None, "a folder on its path is a symlink: never moved"
+    try:
+        st = os.lstat(np_)
+    except OSError:
+        return None, None, None, "not there any more"
+    if (st.st_mode & 0o170000) != 0o100000:
+        return None, None, None, "not a file (folders are never moved)"
+    rr = [os.path.realpath(r) for r in roots]
+    root = next((r for r in sorted(rr, key=len, reverse=True) if real != r and _path_under(real, r)), None)
+    if root is None:
+        return None, None, None, "outside the media roots (quarantine.roots)"
+    if _in_quarantine_dir(real, root):
+        return None, None, None, "already in the quarantine"
+    for a in [real, np_] + list(_ancestors(real)):
+        if a in referenced:
+            return None, None, None, ("still used by a torrent or an app" if a in (real, np_) else
+                                      f"inside {a}, which a torrent still uses")
+    return root, real, st, ""
+
+
+def _existing_parent(p):
+    p = os.path.dirname(p)
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p)
+    return p or "/"
+
+
+def quarantine_dest(root, real, day):
+    return os.path.join(root, QUARANTINE_DIR, day, os.path.relpath(real, root))
+
+
+def quarantine_row(path, roots, referenced, day, forbid=()):
+    """one file -> the confirm page's row: {"src", "dst", "size", "mtime", "ok", "why"}"""
+    root, real, st, why = quarantine_refusal(path, roots, referenced, forbid)
+    row = {"src": str(path), "dst": None, "size": None, "mtime": None, "ok": False, "why": why}
+    if why:
+        return row
+    dst = quarantine_dest(root, real, day)
+    row.update(src=real, dst=dst, size=st.st_size, mtime=int(st.st_mtime))
+    if not quarantine_writable(root):
+        row["why"] = f"{root} is mounted read-only in this container (see the To fix page for the mount change)"
+    elif os.path.lexists(dst):
+        row["why"] = "something is already at its place in the quarantine"
+    else:
+        try:
+            same = os.stat(_existing_parent(dst)).st_dev == st.st_dev
+        except OSError:
+            same = False
+        row["why"] = "" if same else "the quarantine folder is on another file system: never copied, so not moved"
+    row["ok"] = not row["why"]
+    return row
+
+
+def quarantine_candidates(model):
+    """{id: {"path", "gb", "source"}}: storage-audit's untracked files and torrent-audit's orphaned files (files only:
+    a folder is never moved). id: sha1 of the path, 16 hex"""
+    out = {}
+    inq = lambda p: bool(set(QUARANTINE_DIRS) & set(str(p).split("/")))     # already quarantined: never offered again
+    st = read_json_quiet(state_path(model, "storage-audit.json")) or {}
+    fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
+    for r in fs.get("untracked") or [] if isinstance(fs.get("untracked"), list) else []:
+        if isinstance(r, dict) and isinstance(r.get("path"), str) and not inq(r["path"]):
+            out[quarantine_id(r["path"])] = {"path": r["path"], "gb": r.get("gb"), "source": "storage-audit"}
+    ta = read_json_quiet(state_path(model, "torrent-audit.json")) or {}
+    for r in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
+        if isinstance(r, dict) and isinstance(r.get("path"), str) and not inq(r["path"]):
+            out.setdefault(quarantine_id(r["path"]), {"path": r["path"], "gb": r.get("gb"), "source": "torrent-audit"})
+    return out
+
+
+def quarantine_id(path):
+    return hashlib.sha1(str(path).encode()).hexdigest()[:16]
+
+
+# Add to Radarr/Sonarr… for an untracked title folder of storage-audit. One POST /movie or /series with
+# a fixed set of fields, searching nothing; refused on protected libraries, under the Usenet folders, for a folder no
+# root folder of that library holds, and for a title (or a folder) the library already has. Undo: by hand, remove it
+# in the arr without ticking "delete files".
+_TITLE_SEASON_DIR_RX = re.compile(r"^(season ?\d+|specials|s\d{1,3}|extras|featurettes|subs)\Z", re.I)
+ADD_TITLE_PATH = {"radarr": "/movie", "sonarr": "/series"}
+ADD_TITLE_IDK = {"radarr": "tmdbId", "sonarr": "tvdbId"}
+ADD_TITLE_KEY_RX = {"radarr": re.compile(r"^tmdb:(\d{1,10})\Z"), "sonarr": re.compile(r"^tvdb:(\d{1,10})\Z")}
+ADD_TITLE_FIELDS = {
+    "radarr": {"title", "tmdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored",
+               "minimumAvailability", "addOptions", "titleSlug"},
+    "sonarr": {"title", "tvdbId", "year", "qualityProfileId", "rootFolderPath", "path", "monitored", "seasonFolder",
+               "seriesType", "seasons", "addOptions", "titleSlug"},
+}
+ADD_TITLE_OPTIONS = {"radarr": {"searchForMovie": False},
+                     "sonarr": {"searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}}
+ADD_TITLE_MATCHES = 10
+ADD_TITLE_UNDO = "remove it in Radarr/Sonarr (the title → Delete), and don't tick Delete files"
+
+
+def title_folder(path):
+    """the folder a file belongs to as a title: /tv/Show/Season 1/x.mkv -> /tv/Show (the page's title_folder)"""
+    d = os.path.dirname(str(path).rstrip("/"))
+    while _TITLE_SEASON_DIR_RX.match(os.path.basename(d)) and os.path.dirname(d) not in ("", "/"):
+        d = os.path.dirname(d)
+    return d
+
+
+def add_title_candidates(model):
+    """{id: {"folder", "instances", "files", "gb"}}: the title folders of storage-audit's untracked files (id: sha1 of
+    the folder, 16 hex). Quarantined files are not offered."""
+    out = {}
+    inq = lambda p: bool(set(QUARANTINE_DIRS) & set(str(p).split("/")))     # noqa: E731
+    st = read_json_quiet(state_path(model, "storage-audit.json")) or {}
+    fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
+    for r in fs.get("untracked") or [] if isinstance(fs.get("untracked"), list) else []:
+        if not (isinstance(r, dict) and isinstance(r.get("path"), str) and r["path"].startswith("/")) or inq(r["path"]):
+            continue
+        folder = title_folder(r["path"])
+        c = out.setdefault(quarantine_id(folder), {"folder": folder, "instances": [], "files": 0, "gb": 0.0})
+        c["files"] += 1
+        c["gb"] = round(c["gb"] + (r.get("gb") if isinstance(r.get("gb"), (int, float)) else 0), 2)
+        for n in r.get("instances") or [] if isinstance(r.get("instances"), list) else []:
+            if isinstance(n, str) and n not in c["instances"]:
+                c["instances"].append(n)
+    return out
+
+
+def add_title_body_ok(app, body):
+    """the one shape an add may send: ADD_TITLE_FIELDS, plain types, the search options all off"""
+    if app not in ADD_TITLE_FIELDS or not isinstance(body, dict) or not set(body) <= ADD_TITLE_FIELDS[app]:
+        return False
+    need = ADD_TITLE_FIELDS[app] - {"titleSlug"}
+    if not need <= set(body):
+        return False
+    ao = body.get("addOptions")
+    if not isinstance(ao, dict) or any(ao.get(k) is not v for k, v in ADD_TITLE_OPTIONS[app].items()):
+        return False
+    if set(ao) - set(ADD_TITLE_OPTIONS[app]) - ({"monitor"} if app == "sonarr" else set()):
+        return False
+    if app == "sonarr" and ao.get("monitor") not in ("all", "none"):
+        return False
+    strs = ("title", "rootFolderPath", "path") + (("minimumAvailability",) if app == "radarr" else ("seriesType",))
+    if not all(isinstance(body[k], str) and 0 < len(body[k]) <= 1000 for k in strs):
+        return False
+    if "titleSlug" in body and not (isinstance(body["titleSlug"], str) and len(body["titleSlug"]) <= 300):
+        return False
+    if not (_plain_int(body[ADD_TITLE_IDK[app]]) and body[ADD_TITLE_IDK[app]] > 0 and
+            _plain_int(body["qualityProfileId"]) and _plain_int(body["year"]) and isinstance(body["monitored"], bool)):
+        return False
+    root, path_ = body["rootFolderPath"].rstrip("/"), body["path"]
+    if not path_.startswith(root + "/") or usenet_forbidden(path_) or ".." in path_.split("/"):
+        return False
+    if app == "radarr":
+        return body["minimumAvailability"] == "released"
+    return body["seasonFolder"] is True and body["seriesType"] in ("standard", "daily", "anime") and \
+        isinstance(body["seasons"], list) and len(body["seasons"]) <= 300 and \
+        all(isinstance(x, dict) and set(x) == {"seasonNumber", "monitored"} and _plain_int(x["seasonNumber"]) and
+            isinstance(x["monitored"], bool) for x in body["seasons"])
+
+
+def _add_title_term(name):
+    """a folder's name -> (lookup term, year or None): an id in the name ({tmdb-603}, [tvdbid-81189]) is looked up
+    as tmdb:603 / tvdb:81189; otherwise the name without its year and bracketed tags"""
+    m = re.search(r"[\[{](tmdb|tvdb|imdb)(?:id)?[-=](tt\d{1,10}|\d{1,10})[\]}]", name, re.I)
+    ym = re.search(r"\((\d{4})\)", name)
+    year = int(ym.group(1)) if ym else None
+    if m:
+        return f"{m.group(1).lower()}:{m.group(2)}", year
+    t = re.sub(r"[\[{][^\]}]*[\]}]", " ", name)
+    t = re.sub(r"\(\d{4}\)", " ", t)
+    return re.sub(r"\s+", " ", t.replace(".", " ").replace("_", " ")).strip()[:200], year
+
+
+def act_add_title(model, args, jpath, out):
+    """Add to Radarr/Sonarr… for one untracked title folder of the last storage-audit. --preview reads only: the
+    folder, the root folder it is under, the arr's own lookup of its name, the quality profiles. Without it: the
+    owner's pick (--key tmdb:N / tvdb:N, --profile, --monitored) is looked up again and added with search off."""
+    n = args.instance
+    cfg = model.inst(n) if n else None
+    if not cfg:
+        die(f"{n}: not a library in the config")
+    app = cfg.get("app")
+    if app not in ADD_TITLE_PATH:
+        die(f"{n}: only a Radarr or Sonarr library takes a title from here")
+    if cfg.get("mode") == "protect":
+        die(f"{n} is protected: add the title in Radarr/Sonarr itself")
+    tgt = str(getattr(args, "target", None) or "")
+    if not QUARANTINE_ID_RX.match(tgt):
+        die("--target: the id of an untracked folder from the last storage-audit")
+    c = add_title_candidates(model).get(tgt)
+    if not c:
+        die("that folder is not in the last storage-audit's untracked files (run storage-audit again)")
+    if n not in c["instances"]:
+        die(f"that folder is not under one of {n}'s root folders")
+    local = os.path.normpath(c["folder"])
+    forbid = _sab_forbid(model)
+    if usenet_forbidden(local, forbid) or usenet_forbidden(os.path.realpath(local), forbid):
+        die("that folder is inside the Usenet download folders: never added from here")
+    if not os.path.isdir(local) or os.path.islink(local):
+        die("that folder is not there any more (or is a link)")
+    conf = _storage_conf(model)
+    if not conf:
+        die("no storage.path_map in the config, so the folder can't be matched to a root folder")
+    found = connect(model, only=[n])
+    if n not in found:
+        die(f"{n} could not be read")
+    cli, ver = found[n][0], str(found[n][2] if len(found[n]) > 2 else "")
+    if app == "sonarr" and ver.split(".")[0] == "3":
+        die("Sonarr 3 needs a language profile for a new series: add it in Sonarr")
+    cli.safe_actions = True
+    cli.retry_waits = []
+    root = arr_folder = None
+    for r in cli.get("/rootfolder") or []:
+        rp = str((r or {}).get("path") or "").rstrip("/") if isinstance(r, dict) else ""
+        lr = _map_path(rp, conf["path_map"]) if rp else None
+        if not lr:
+            continue
+        lr = os.path.normpath(lr)
+        if local.startswith(lr.rstrip("/") + "/"):
+            if root is None or len(rp) > len(root):
+                root, arr_folder = rp, rp + "/" + os.path.relpath(local, lr).replace(os.sep, "/")
+    if not root:
+        die(f"that folder is not inside any of {n}'s root folders")
+    if usenet_forbidden(arr_folder) or ".." in arr_folder.split("/"):
+        die("that folder is inside the Usenet download folders: never added from here")
+    idk = ADD_TITLE_IDK[app]
+    have = [x for x in cli.get(ADD_TITLE_PATH[app]) or [] if isinstance(x, dict)]
+    norm = lambda p: str(p or "").rstrip("/").lower()          # noqa: E731
+    af = norm(arr_folder)
+    for x in have:
+        xp = norm(x.get("path"))
+        if xp and (xp == af or af.startswith(xp + "/") or xp.startswith(af + "/")):
+            die(f"{n} already has {x.get('title')} in that folder")
+    have_ids = {x.get(idk) for x in have}
+    name = os.path.basename(local)
+    kind = "movie" if app == "radarr" else "series"
+    profiles = [{"id": p.get("id"), "name": str(p.get("name") or "")[:100]} for p in cli.get("/qualityprofile") or []
+                if isinstance(p, dict) and _plain_int(p.get("id"))]
+
+    def row(x):
+        return {"key": f"{idk[:4]}:{x.get(idk)}", "title": str(x.get("title") or "")[:200],
+                "year": x.get("year") if _plain_int(x.get("year")) else None,
+                "in_library": x.get(idk) in have_ids, "overview": str(x.get("overview") or "")[:240]}
+
+    if getattr(args, "preview", False):
+        term, year = _add_title_term(name)
+        found_ = [x for x in cli.get(f"/{kind}/lookup?" + urllib.parse.urlencode({"term": term})) or []
+                  if isinstance(x, dict) and _plain_int(x.get(idk)) and x.get(idk) > 0]
+        found_.sort(key=lambda x: 0 if year and x.get("year") == year else 1)        # the folder's year first
+        return out(ok=True, preview={
+            "folder": local, "arr_path": arr_folder, "root": root, "term": term, "files": c["files"], "gb": c["gb"],
+            "matches": [row(x) for x in found_[:ADD_TITLE_MATCHES]], "profiles": profiles,
+            "app": app, "undo": ADD_TITLE_UNDO})
+    m = ADD_TITLE_KEY_RX[app].match(str(getattr(args, "key", None) or ""))
+    if not m:
+        die(f"--key: {idk[:4]}:<id>, one of the matches the confirm page listed")
+    tid = int(m.group(1))
+    if not _plain_int(getattr(args, "profile", None)) or args.profile not in {p["id"] for p in profiles}:
+        die(f"--profile: one of {n}'s quality profiles")
+    if getattr(args, "monitored", None) not in ("yes", "no"):
+        die("--monitored: yes or no")
+    if tid in have_ids:
+        die(f"{n} already has that title")
+    look = cli.get(f"/{kind}/lookup?" + urllib.parse.urlencode({"term": f"{idk[:4]}:{tid}"})) or []
+    it = next((x for x in look if isinstance(x, dict) and x.get(idk) == tid), None)
+    if not it or not isinstance(it.get("title"), str) or not it["title"]:
+        die(f"{app.capitalize()}'s lookup does not know {idk[:4]}:{tid}")
+    mon = args.monitored == "yes"
+    body = {"title": it["title"][:300], idk: tid, "year": it.get("year") if _plain_int(it.get("year")) else 0,
+            "qualityProfileId": args.profile, "rootFolderPath": root, "path": arr_folder, "monitored": mon}
+    if isinstance(it.get("titleSlug"), str) and it["titleSlug"]:
+        body["titleSlug"] = it["titleSlug"][:300]
+    if app == "radarr":
+        body.update(minimumAvailability="released", addOptions=dict(ADD_TITLE_OPTIONS["radarr"]))
+    else:
+        st = it.get("seriesType") if it.get("seriesType") in ("standard", "daily", "anime") else "standard"
+        seasons = [{"seasonNumber": x["seasonNumber"], "monitored": mon and x["seasonNumber"] > 0}
+                   for x in it.get("seasons") or [] if isinstance(x, dict) and _plain_int(x.get("seasonNumber"))]
+        body.update(seasonFolder=True, seriesType=st, seasons=seasons[:300],
+                    addOptions=dict(ADD_TITLE_OPTIONS["sonarr"], monitor="all" if mon else "none"))
+    if not add_title_body_ok(app, body):
+        die("Radarr/Sonarr's lookup gave something this button can't send: add it in Radarr/Sonarr")
+    if not os.path.isdir(local):                       # checked again right before the send
+        die("that folder is not there any more")
+    label = f"{body['title']} ({body['year']})" if body["year"] else body["title"]
+    cli.journal = _ActJournal(jpath, f"Add to {n}: {label}")
+    cli.add_title = body
+    try:
+        res = cli.post(ADD_TITLE_PATH[app], body) or {}
+    finally:
+        cli.add_title = None
+    new_id = res.get("id") if isinstance(res, dict) and _plain_int(res.get("id")) else None
+    return out(ok=True, item=new_id, message=f"{n}: added {label} in {arr_folder}, "
+               f"{'monitored' if mon else 'not monitored'}, nothing searched. Refresh it there to import the files. "
+               "Undo: " + ADD_TITLE_UNDO)
+
+
+def quarantine_references(model, clients, snap):
+    """(every local path a torrent or an arr references, "") or (None, why): fails closed when an arr or the torrent
+    clients can't be read in full, or a path can't be mapped here"""
+    refs = set()
+    conf = _storage_conf(model)
+    if not conf:
+        return None, "no storage.path_map, so Radarr and Sonarr's files can't be checked"
+    for n, ic in sorted((model.c.get("instances") or {}).items()):
+        if ic.get("app") not in ("radarr", "sonarr"):
+            continue
+        if n not in clients:
+            return None, f"{n} could not be read, so a file it uses can't be ruled out"
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            items, files, _, _, _ = storage_read(cli, app)
+        except Exception as e:
+            return None, f"{n} could not be read ({redact(str(e))[:60]})"
+        for it, f in files:
+            ap = _arr_file_path(it, f)
+            lp = _map_path(ap, conf["path_map"]) if ap else None
+            if not lp:
+                return None, (f"{n} has a file whose path " + ("isn't given" if not ap else "is outside "
+                              "storage.path_map") + ", so a file it uses can't be ruled out")
+            refs.add(os.path.normpath(lp))
+            refs.add(os.path.realpath(lp))
+    if snap.get("configured"):
+        if not snap.get("ok"):
+            return None, f"{snap.get('label') or 'the torrent client'} not readable, so a torrent using it can't be " \
+                         "ruled out"
+        pms = snap.get("path_maps") or {}
+        for h, t in torrent_rows_all(snap):          # every client's copy of a torrent in several clients
+            lp = _local_payload(t, pms.get(tid(t)))
+            if not lp:
+                return None, f"torrent {str(t.get('name') or h)[:60]} is outside the path_map, so it can't be ruled out"
+            refs.add(os.path.normpath(lp))
+            refs.add(os.path.realpath(lp))
+            refs.add(os.path.normpath(lp) + ".!qB")
+    return refs, ""
+
+
+def _move_no_replace(src, dst):
+    """move one file on the same file system without ever replacing what is at dst: os.link (fails when dst exists,
+    and across file systems: EXDEV) then os.unlink(src). Never a copy. Raises OSError; if the second step fails, the
+    new link is taken away again so the file stays where it was."""
+    report_only_gate("a quarantine move")
+    os.link(src, dst, follow_symlinks=False)
+    try:
+        os.unlink(src)
+    except OSError:
+        try:
+            os.unlink(dst)
+        except OSError:
+            pass
+        raise
+
+
+def quarantine_move(row, journal, batch):
+    """one checked row -> moved (True) or why not. A link + unlink on the same file system (_move_no_replace): never
+    a copy, never over something already at dst"""
+    report_only_gate("a quarantine move")
+    src, dst = row["src"], row["dst"]
+    if os.path.lexists(dst):
+        return "something is already at its place in the quarantine"
+    try:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+    except OSError as e:
+        return f"not moved ({e.strerror or type(e).__name__})"
+    summ = {"batch": batch, "src": src, "dst": dst, "size": row["size"], "mtime": row["mtime"]}
+    journal.write("quarantine", "MOVE", "rename", None, phase="attempt", quarantine=summ)
+    try:
+        _move_no_replace(src, dst)
+    except OSError as e:
+        journal.write("quarantine", "MOVE", "rename", None, phase="error", error=type(e).__name__, quarantine=summ)
+        return f"not moved ({e.strerror or type(e).__name__})"
+    journal.write("quarantine", "MOVE", "rename", None, phase="ok", quarantine=summ)
+    return True
+
+
+def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
+    rows_j = journal_rows(os.path.dirname(jpath), "quarantine", interrupted=True)
+    rows_j = [(e, q) for e, q in rows_j if e.get("phase") == "ok" or (not q.get("undo_of") and quarantine_moved(q))]
+    done = [q for _, q in rows_j if q.get("batch") == b and not q.get("undo_of")]
+    if not done:
+        die("no quarantine move with that id in the journals: nothing to undo")
+    back = {str(q.get("src") or "") for _, q in rows_j if q.get("undo_of") == b}    # moved back already
+    done = [q for q in done if str(q.get("dst") or "") not in back]
+    if not done:
+        die("that quarantine was undone already")
+    rows = []                          # a part-done undo (a file was in the way) can be pressed again for the rest
+    for q in done[:QUARANTINE_HARD_MAX]:
+        src, dst = str(q.get("src") or ""), str(q.get("dst") or "")
+        row = {"src": dst, "dst": src, "size": q.get("size"), "mtime": q.get("mtime"), "ok": False, "why": ""}
+        rr = [os.path.realpath(r) for r in roots]
+        # the real path is checked against the Usenet folders' real paths too (a symlinked download folder)
+        fr = list(forbid) + [os.path.realpath(x) for x in forbid]
+        if not src.startswith("/") or usenet_forbidden(src, forbid) or usenet_forbidden(os.path.realpath(
+                os.path.dirname(src)), fr) or not any(_path_under(os.path.realpath(os.path.dirname(src)), r)
+                                                          for r in rr):
+            row["why"] = "its old place is outside the media roots now: not moved back"
+        elif os.path.lexists(src):
+            row["why"] = "a file is at its old place again: not moved back over it"
+        elif os.path.islink(dst) or not os.path.isfile(dst):
+            row["why"] = "not in the quarantine any more"
+        elif not any(_in_quarantine_dir(os.path.realpath(dst), r) for r in rr):
+            row["why"] = "not in a quarantine folder"
+        else:
+            row["ok"] = True
+        rows.append(row)
+    if preview:
+        return out(ok=True, preview={"do": "quarantine-undo", "rows": rows, "batch": b})
+    report_only_gate("a quarantine move back")
+    j = _ActJournal(jpath, f"Quarantine undo {b}: {plural_n(sum(r['ok'] for r in rows), 'file')}")
+    moved, failed = 0, []
+    for r in [x for x in rows if x["ok"]]:
+        if os.path.lexists(r["dst"]):
+            failed.append(f"{os.path.basename(r['dst'])}: a file is at its old place again")
+            continue
+        summ = {"batch": batch, "undo_of": b, "src": r["src"], "dst": r["dst"], "size": r["size"], "mtime": r["mtime"]}
+        try:
+            os.makedirs(os.path.dirname(r["dst"]), exist_ok=True)
+        except OSError as e:
+            failed.append(f"{os.path.basename(r['dst'])}: {e.strerror or type(e).__name__}")
+            continue
+        j.write("quarantine", "MOVE", "rename", None, phase="attempt", quarantine=summ)
+        try:
+            _move_no_replace(r["src"], r["dst"])
+        except OSError as e:
+            j.write("quarantine", "MOVE", "rename", None, phase="error", error=type(e).__name__, quarantine=summ)
+            failed.append(f"{os.path.basename(r['dst'])}: {e.strerror or type(e).__name__}")
+            continue
+        j.write("quarantine", "MOVE", "rename", None, phase="ok", quarantine=summ)
+        moved += 1
+    return out(ok=True, message=f"Moved {plural_n(moved, 'file')} back from the quarantine" +
+               (f"; not moved: {'; '.join(failed[:3])}" if failed else ""))
+
+
+# subtitle files that belong to a video beside it (Movie.srt, Movie.en.srt, Movie.en.forced.srt): a quarantined video
+# takes them along, so no subtitle is left behind without its video (Bazarr writes them next to the file)
+QUARANTINE_SIDECAR_EXT = (".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".smi")
+QUARANTINE_SIDECARS_MAX = 30            # per video
+
+
+def quarantine_sidecars(src):
+    """the subtitle sidecars of one video file: regular files in its folder named the video's name (without its
+    extension), then nothing or "." and more, with a subtitle extension. Symlinks are left out (the mover refuses
+    them anyway). [] for a file that isn't a video, or a folder that can't be read."""
+    if not str(src).lower().endswith(STORAGE_VIDEO_EXT):
+        return []
+    d, me = os.path.dirname(src), os.path.basename(src)
+    base = os.path.splitext(me)[0]
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    out = []
+    for nm in names:
+        if nm == me or not nm.lower().endswith(QUARANTINE_SIDECAR_EXT):
+            continue
+        stem = os.path.splitext(nm)[0]
+        if stem != base and not stem.startswith(base + "."):
+            continue
+        p = os.path.join(d, nm)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        out.append(p)
+        if len(out) >= QUARANTINE_SIDECARS_MAX:
+            break
+    return out
+
+
+def quarantine_with_sidecars(rows, roots, refs, day, forbid=()):
+    """each video row that may move, followed by its subtitle sidecars (quarantine_sidecars), each checked by
+    quarantine_row like any file (a sidecar an arr or a torrent still uses stays). A sidecar already in the list is
+    not added twice; a video that may not move takes none along."""
+    seen = {r.get("src") for r in rows}
+    out = []
+    for r in rows:
+        out.append(r)
+        if not r.get("ok"):
+            continue
+        for p in quarantine_sidecars(r["src"]):
+            sr = dict(quarantine_row(p, roots, refs, day, forbid), source=r.get("source"), sidecar_of=r["src"])
+            if sr.get("src") in seen:
+                continue
+            seen.add(sr.get("src"))
+            out.append(sr)
+    return out
+
+
+def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
+    """Quarantine (move untracked/orphaned files into the quarantine folder) or its Undo. --preview reads only"""
+    do = args.do
+    if do == "quarantine-expire":
+        return act_quarantine_expire(model, args, jpath, out)
+    preview = bool(getattr(args, "preview", False))
+    conf = quarantine_conf(model)
+    if not conf["enabled"]:
+        die("quarantine is off (quarantine.enabled in the config): nothing was moved")
+    if not conf["roots"]:
+        die("no media roots: set quarantine.roots (or storage.path_map): nothing was moved")
+    forbid = usenet_client_dirs(model.c)
+    raw = str(getattr(args, "target", None) or "")
+    batch = f"qr{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
+    if do == "quarantine-undo":
+        if not QUARANTINE_BATCH_RX.match(raw):
+            die("--target: the id of a quarantine move (qr…)")
+        return _quarantine_undo(model, jpath, raw, preview, out, batch, conf["roots"], forbid)
+    if not preview and not getattr(args, "understood", False):
+        die("tick \"I understand these files leave the library folders\" first: nothing was moved")
+    ids = [x.strip() for x in raw.split(",") if x.strip()]
+    if not ids or len(set(ids)) != len(ids) or not all(QUARANTINE_ID_RX.match(x) for x in ids):
+        die("--target: the ids of files from the last storage-audit or torrent-audit")
+    if len(ids) > conf["max_per_confirm"]:
+        die(f"--target: {len(ids)} files, more than one confirm takes (quarantine.max_per_confirm "
+            f"{conf['max_per_confirm']})")
+    cands = quarantine_candidates(model)
+    missing = [x for x in ids if x not in cands]
+    if missing:
+        die(f"{plural_n(len(missing), 'file')} not in the last storage-audit or torrent-audit: look at the page again")
+    if clients is None:
+        clients = connect(model)
+    if snap is None:
+        snap = qbit_snapshot(model, clients)
+    refs, why = quarantine_references(model, clients, snap)
+    if refs is None:
+        die(f"{why}: nothing was moved")
+    day = day or f"{now():%Y%m%d}"
+    rows = [dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), source=cands[x]["source"])
+            for x in ids]
+    rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
+    if preview:
+        return out(ok=True, preview={"do": do, "rows": rows, "cap": conf["max_per_confirm"]})
+    go = [r for r in rows if r["ok"]]
+    if not go:
+        die("none of them may be moved: " + "; ".join(f"{os.path.basename(r['src'])}: {r['why']}" for r in rows[:3]))
+    j = _ActJournal(jpath, f"Quarantine: {plural_n(len(go), 'file')}")
+    moved, failed, subs, done = 0, [], 0, set()
+    for r in go:
+        if r.get("sidecar_of") and r["sidecar_of"] not in done:
+            continue                                   # its video stayed: so does its subtitle
+        res = quarantine_move(r, j, batch)
+        if res is True:
+            moved += 1
+            subs += bool(r.get("sidecar_of"))
+            done.add(r["src"])
+        else:
+            failed.append(f"{os.path.basename(r['src'])}: {res}")
+    return out(ok=True, batch=batch, message=f"Moved {plural_n(moved, 'file')} into the quarantine ({QUARANTINE_DIR}/"
+               f"{day})" + (f", {plural_n(subs, 'subtitle')} among them" if subs else "") +
+               f". Undo id: {batch}" + (f"; not moved: {'; '.join(failed[:3])}" if failed else "") +
+               (f"; {len(rows) - len(go)} refused" if len(rows) > len(go) else ""))
+
+
+# ---------------------------------------------------------------- quarantine browser and Empty expired…
+# The page lists each <root>/.optimizearr-quarantine/<YYYYMMDD>/ folder (read-only), and
+# Empty expired… PERMANENTLY deletes the files of folders older than quarantine.expire_days (30, at least 7). Off until
+# quarantine.cleanup_enabled; a page button behind a danger confirm with a tick box (the service and this code both
+# check it); at most quarantine.max_per_confirm files a confirm; every file re-checked right before its unlink;
+# journaled (attempt, then ok / error) before each; never scheduled, never Run now or a webhook. No undo.
+QUARANTINE_DAY_RX = re.compile(r"^\d{8}\Z")
+QUARANTINE_LIST_MAX = 5000                 # files the browser lists (the folders' counts and sizes stay exact past it)
+QUARANTINE_EXPIRE_UNDERSTOOD = "I understand these files are deleted for good: this can't be undone"
+
+
+def quarantine_day(name):
+    """a dated folder's name (YYYYMMDD) -> datetime.date, or None"""
+    if not QUARANTINE_DAY_RX.match(str(name or "")):
+        return None
+    try:
+        return datetime.date(int(name[:4]), int(name[4:6]), int(name[6:8]))
+    except ValueError:
+        return None
+
+
+def quarantine_forbid(model_or_c):
+    """the Usenet clients' local folders (sab and nzbget path_map): never walked, moved or deleted in"""
+    return usenet_client_dirs(model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {}))
+
+
+def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX):
+    """read-only: every dated quarantine folder under the media roots -> [{"root", "day", "date", "age_days",
+    "expired", "files", "bytes", "rows": [{"id", "path", "rel", "size", "mtime"}], "listed_all"}], oldest first.
+    Symlinked folders are not entered, symlinks are not listed, Usenet folders are never walked."""
+    today = today or datetime.date.today()
+    out, listed = [], 0
+    for root, qname in [(r, d) for r in sorted({os.path.realpath(x) for x in roots}) for d in QUARANTINE_DIRS]:
+        qd = os.path.join(root, qname)
+        if os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
+            continue
+        try:
+            days = sorted(os.listdir(qd))
+        except OSError:
+            continue
+        for day in days:
+            dd = os.path.join(qd, day)
+            dt = quarantine_day(day)
+            if dt is None or os.path.islink(dd) or not os.path.isdir(dd):
+                continue
+            age = (today - dt).days
+            f = {"root": root, "dir": qname, "day": day, "date": dt.isoformat(), "age_days": age,
+                 "expired": age > expire_days,
+                 "files": 0, "bytes": 0, "rows": [], "listed_all": True}
+            w = StorageWalker(10 ** 9, forbid)
+            for p, st in w.files(dd):
+                f["files"] += 1
+                f["bytes"] += st.st_size
+                if listed < list_max:
+                    listed += 1
+                    f["rows"].append({"id": quarantine_id(p), "path": p, "rel": os.path.relpath(p, dd),
+                                      "size": st.st_size, "mtime": int(st.st_mtime)})
+                else:
+                    f["listed_all"] = False
+            out.append(f)
+    out.sort(key=lambda x: (x["day"], x["root"]))
+    return out
+
+
+def quarantine_expire_refusal(path, roots, forbid=(), today=None, expire_days=30):
+    """the delete's own checks for one file, run at the confirm page and again right before its unlink -> (day, lstat,
+    "") or (None, None, why). Only a regular file (not a symlink, no symlink on its path) inside
+    <a media root>/.optimizearr-quarantine/<YYYYMMDD>/, that dated folder older than expire_days; never in a Usenet or
+    sab.path_map folder."""
+    today = today or datetime.date.today()
+    p = str(path or "")
+    if not p.startswith("/"):
+        return None, None, "not an absolute path"
+    np_ = os.path.normpath(p)
+    real = os.path.realpath(np_)
+    if usenet_forbidden(np_, forbid) or usenet_forbidden(real, forbid) or \
+            usenet_forbidden(real, [os.path.realpath(x) for x in forbid]):
+        return None, None, "inside a Usenet download folder: never deleted"
+    if os.path.islink(np_):
+        return None, None, "a symlink: never deleted"
+    if real != np_:
+        return None, None, "a folder on its path is a symlink: never deleted"
+    day = None
+    for r, qname in [(r, d) for r in sorted({os.path.realpath(x) for x in roots}, key=len, reverse=True)
+                     for d in QUARANTINE_DIRS]:
+        qd = os.path.join(r, qname)
+        if real == qd or not _path_under(real, qd):
+            continue
+        parts = os.path.relpath(real, qd).split(os.sep)
+        if len(parts) >= 2 and ".." not in parts and quarantine_day(parts[0]):
+            day = parts[0]
+            break
+    if day is None:
+        return None, None, f"not inside a {QUARANTINE_DIR}/<date> folder of a media root: never deleted"
+    try:
+        st = os.lstat(np_)
+    except OSError:
+        return None, None, "not there any more"
+    if (st.st_mode & 0o170000) != 0o100000:
+        return None, None, "not a file (folders are never deleted)"
+    age = (today - quarantine_day(day)).days
+    if age <= expire_days:
+        return None, None, f"in the quarantine {age} day(s): not past quarantine.expire_days ({expire_days}) yet"
+    return day, st, ""
+
+
+def _unlink_checked(path, st):
+    """unlink one file through its folder opened without following a symlink, only while it is still the same file
+    (device and inode) as checked a moment ago"""
+    report_only_gate("a quarantine delete")
+    parent, name = os.path.split(path)
+    if os.unlink not in os.supports_dir_fd or os.lstat not in os.supports_dir_fd:
+        cur = os.lstat(path)
+        if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino) or (cur.st_mode & 0o170000) != 0o100000:
+            raise OSError(errno.ESTALE, "the file changed since it was checked")
+        os.unlink(path)
+        return
+    fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        cur = os.lstat(name, dir_fd=fd)
+        if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino) or (cur.st_mode & 0o170000) != 0o100000:
+            raise OSError(errno.ESTALE, "the file changed since it was checked")
+        os.unlink(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _rmdir_empty_up_to(start, stop):
+    """remove start and its parents while each is an empty folder (os.rmdir refuses one that isn't), up to and
+    including stop (the dated quarantine folder), never above it and never a symlink"""
+    d, stop = os.path.normpath(start), os.path.normpath(stop)
+    while d == stop or _path_under(d, stop):
+        if os.path.islink(d):
+            return
+        try:
+            os.rmdir(d)
+        except OSError:
+            return
+        if d == stop:
+            return
+        d = os.path.dirname(d)
+
+
+def act_quarantine_expire(model, args, jpath, out, today=None):
+    """Empty expired…: permanently delete quarantined files whose dated folder is past quarantine.expire_days.
+    --preview reads only (each file with its age and what happens); without it, needs --understood."""
+    preview = bool(getattr(args, "preview", False))
+    conf = quarantine_conf(model)
+    if not conf["cleanup_enabled"]:
+        die("Empty expired is off (quarantine.cleanup_enabled in the config): nothing was deleted")
+    if not conf["roots"]:
+        die("no media roots: set quarantine.roots (or storage.path_map): nothing was deleted")
+    if not preview and not getattr(args, "understood", False):
+        die(f"tick \"{QUARANTINE_EXPIRE_UNDERSTOOD}\" first: nothing was deleted")
+    raw = str(getattr(args, "target", None) or "")
+    ids = [x.strip() for x in raw.split(",") if x.strip()]
+    if not ids or len(set(ids)) != len(ids) or not all(QUARANTINE_ID_RX.match(x) for x in ids):
+        die("--target: the ids of expired files in the quarantine, from the Storage page")
+    if len(ids) > conf["max_per_confirm"]:
+        die(f"--target: {len(ids)} files, more than one confirm takes (quarantine.max_per_confirm "
+            f"{conf['max_per_confirm']})")
+    forbid, exp = quarantine_forbid(model), conf["expire_days"]
+    found = {}
+    for fo in quarantine_inventory(conf["roots"], forbid, today, exp, list_max=10 ** 9):
+        if fo["expired"]:
+            for r in fo["rows"]:
+                found.setdefault(r["id"], dict(r, day=fo["day"], age_days=fo["age_days"]))
+    missing = [x for x in ids if x not in found]
+    if missing:
+        die(f"{plural_n(len(missing), 'file')} not an expired file in the quarantine now: look at the page again")
+    rows = []
+    for x in ids:
+        day, st, why = quarantine_expire_refusal(found[x]["path"], conf["roots"], forbid, today, exp)
+        rows.append({"id": x, "path": found[x]["path"], "day": found[x]["day"], "age_days": found[x]["age_days"],
+                     "size": st.st_size if st else found[x]["size"], "links": st.st_nlink if st else None,
+                     "ok": not why, "why": why})
+    if preview:
+        return out(ok=True, preview={"do": "quarantine-expire", "rows": rows, "cap": conf["max_per_confirm"],
+                                     "expire_days": exp})
+    if not any(r["ok"] for r in rows):
+        die("none of them may be deleted: " + "; ".join(f"{os.path.basename(r['path'])}: {r['why']}" for r in rows[:3]))
+    batch = f"qx{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
+    report_only_gate("a quarantine delete")
+    j = _ActJournal(jpath, f"Quarantine: emptied {plural_n(sum(r['ok'] for r in rows), 'expired file')}")
+    qroots = sorted({os.path.realpath(x) for x in conf["roots"]}, key=len, reverse=True)
+    deleted, freed, failed, refused = 0, 0, [], 0
+    for r in rows:
+        if not r["ok"]:
+            refused += 1
+            continue
+        day, st, why = quarantine_expire_refusal(r["path"], conf["roots"], forbid, today, exp)  # again, right before
+        if why:
+            failed.append(f"{os.path.basename(r['path'])}: {why}")
+            continue
+        summ = {"batch": batch, "path": r["path"], "day": day, "size": st.st_size, "mtime": int(st.st_mtime)}
+        j.write("quarantine", "DELETE", "unlink", None, phase="attempt", quarantine_delete=summ)
+        try:
+            _unlink_checked(r["path"], st)
+        except OSError as e:
+            j.write("quarantine", "DELETE", "unlink", None, phase="error", error=type(e).__name__,
+                    quarantine_delete=summ)
+            failed.append(f"{os.path.basename(r['path'])}: {e.strerror or type(e).__name__}")
+            continue
+        j.write("quarantine", "DELETE", "unlink", None, phase="ok", quarantine_delete=summ)
+        deleted += 1
+        freed += st.st_size if st.st_nlink <= 1 else 0
+        root = next((rt for rt in qroots if _in_quarantine_dir(r["path"], rt)), None)
+        if root:
+            _rmdir_empty_up_to(os.path.dirname(r["path"]), os.path.join(root, _in_quarantine_dir(r["path"], root), day))
+    return out(ok=True, batch=batch, message=f"Deleted {plural_n(deleted, 'expired file')} from the quarantine for "
+               f"good ({freed / 1e9:.1f} GB freed)" + (f"; not deleted: {'; '.join(failed[:3])}" if failed else "") +
+               (f"; {refused} refused" if refused else ""))
+
+
+# ================================================================= integrity-scan (ffprobe, read-only; Checkrr's idea)
+# The one allowed exception to "standard library only": ffprobe, an external binary, run as a
+# subprocess with a timeout on library files the arrs list. Results are cached by path, size and mtime, so a file is
+# probed once. Read-only: a failure goes to To fix ("Files that won't play") with the usual Replace file… (delete the file,
+# then search) button. Off until service.jobs.integrity-scan.enabled; Run now may run it.
+INTEGRITY_DEFAULTS = {"files_per_run": 200, "timeout": 60, "count_packets_every": 0, "max_minutes": None,
+                      # decode this many seconds at the start and at the end of each file with ffmpeg (0 = off):
+                      # the end catches a copy cut short by an interrupted move or download
+                      "decode_seconds": 0,
+                      # also probe Lidarr's track files (read-only; Lidarr found by discovery, as queue-clean finds it)
+                      "lidarr": False,
+                      # Replace corrupt file… on To fix: delete one failing file through the arr and search for it
+                      # (a danger confirm, one file a confirm). Off until the owner turns it on
+                      "replace_corrupt": False}
+# stderr lines that say nothing about a broken file (Dolby Vision and HDR side data, subtitle streams ffmpeg can't
+# size, chapter quirks): never a failure on their own. Matched case-insensitively against each line.
+INTEGRITY_HARMLESS = (r"dovi|dolby vision|side data|rpu", r"could not find codec parameters for stream \d+ \(subtitle",
+                      r"referenced qt chapter track not found", r"timescale not set", r"last message repeated",
+                      r"invalid frame dimensions 0x0", r"unknown (?:cuvid|hwaccel)", r"estimating duration from bitrate",
+                      r"no accelerated colorspace conversion", r"stream #\d+:\d+.*hdmv_pgs_subtitle")
+_INTEGRITY_HARMLESS_RX = re.compile("|".join(f"(?:{x})" for x in INTEGRITY_HARMLESS), re.I)
+IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
+# only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
+# file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
+INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
+INTEGRITY_SAVE_EVERY = 20              # the cache is written every this many probes, so a killed run keeps its work
+INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
+INTEGRITY_CACHE = "integrity-scan-cache.json"
+
+
+def integrity_conf_errors(c):
+    q = c.get("integrity_scan")
+    if q is None:
+        return []
+    if not isinstance(q, dict):
+        return ['integrity_scan must be {"files_per_run": 200, "timeout": 60}']
+    bad = sorted(k for k in q if not k.startswith("_") and k not in INTEGRITY_DEFAULTS)
+    errs = [f"unknown integrity_scan key(s) {bad}"] if bad else []
+    for k, lo, hi in (("files_per_run", 1, 100000), ("timeout", 5, 3600), ("count_packets_every", 0, 100000),
+                      ("max_minutes", 1, 1440), ("decode_seconds", 0, 600)):
+        v = q.get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi):
+            errs.append(f"integrity_scan.{k} is a whole number from {lo} to {hi}")
+    for k in ("lidarr", "replace_corrupt"):
+        if k in q and not isinstance(q[k], bool):
+            errs.append(f"integrity_scan.{k} must be true or false")
+    return errs
+
+
+def lidarr_files(cli):
+    """[(artist, track file)] for integrity-scan: every Lidarr track file with its path. GETs only: /artist, then
+    /trackfile per artist that has files (Lidarr's /trackfile needs an artistId)."""
+    arts = cli.get("/artist") or []
+    out = []
+    for a in arts if isinstance(arts, list) else []:
+        if not isinstance(a, dict) or not _plain_int(a.get("id")):
+            continue
+        st = a.get("statistics") if isinstance(a.get("statistics"), dict) else {}
+        if st.get("trackFileCount", 1) == 0:
+            continue                                # no files: one request per empty artist saved
+        it = {"id": a["id"], "title": str(a.get("artistName") or "?")[:200], "path": a.get("path")}
+        fs = cli.get(f"/trackfile?artistId={int(a['id'])}") or []
+        for f in fs if isinstance(fs, list) else []:
+            if isinstance(f, dict) and isinstance(f.get("path"), str) and f["path"]:
+                out.append((it, {"id": f.get("id"), "path": f["path"], "size": f.get("size"),
+                                 "dateAdded": f.get("dateAdded")}))
+    return out
+
+
+INTEGRITY_JOB_TIMEOUT_MIN = 120           # service.py's JOB_TIMEOUT_MIN["integrity-scan"]
+
+
+def integrity_conf(model):
+    q = model.c.get("integrity_scan") if isinstance(model.c.get("integrity_scan"), dict) else {}
+    return dict(INTEGRITY_DEFAULTS, **{k: v for k, v in q.items() if not k.startswith("_") and v is not None})
+
+
+def ffprobe_env():
+    """the environment ffprobe runs with: PATH, the locale and the time zone only"""
+    return {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HOME")}
+
+
+def real_errors(err):
+    """stderr lines left once the harmless ones (INTEGRITY_HARMLESS) are dropped"""
+    return [x for x in (err or "").splitlines() if x.strip() and not _INTEGRITY_HARMLESS_RX.search(x)]
+
+
+def stream_tracks(d):
+    """the per-track facts import-check and To fix use, from ffprobe's -show_streams: each audio track's language and
+    default flag, each subtitle's codec, language and flags (image_only for PGS/VobSub/DVB), and the Dolby Vision
+    profile and enhancement layer. Compact: no titles, no paths."""
+    out = {"audio": [], "subs": [], "dv": None}
+    for s in (d.get("streams") or []) if isinstance(d, dict) else []:
+        if not isinstance(s, dict):
+            continue
+        disp = s.get("disposition") if isinstance(s.get("disposition"), dict) else {}
+        lang = str((s.get("tags") or {}).get("language") or "und")[:8] if isinstance(s.get("tags"), dict) else "und"
+        kind = s.get("codec_type")
+        if kind == "audio":
+            out["audio"].append({"lang": lang, "default": disp.get("default") == 1})
+        elif kind == "subtitle":
+            codec = str(s.get("codec_name") or "")[:40]
+            out["subs"].append({"lang": lang, "codec": codec, "image_only": codec in IMAGE_SUB_CODECS,
+                                "default": disp.get("default") == 1, "forced": disp.get("forced") == 1})
+        elif kind == "video":
+            for sd in s.get("side_data_list") or []:
+                if isinstance(sd, dict) and sd.get("dv_profile") is not None:
+                    out["dv"] = {"profile": sd.get("dv_profile"), "el": sd.get("el_present_flag") == 1,
+                                 "bl_compat": sd.get("dv_bl_signal_compatibility_id")}
+    return out
+
+
+def default_audio_lang(tracks):
+    """the language of the audio track flagged default (what a player picks), or None"""
+    for a in (tracks or {}).get("audio") or []:
+        if a.get("default"):
+            return a.get("lang")
+    return None
+
+
+def ffmpeg_decode(exe, path, seconds, timeout, run=subprocess.run):
+    """decode the first and the last `seconds` of a file (ffmpeg -t / -sseof, output thrown away) -> ("" | "timeout" |
+    "probe_failed" | "decode_errors", first real error line)"""
+    for where, pos in (("start", ["-t", str(seconds)]), ("end", ["-sseof", f"-{seconds}"])):
+        args = [exe, "-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file"] + \
+            (pos if where == "end" else []) + ["-i", path] + (pos if where == "start" else []) + ["-f", "null", "-"]
+        try:
+            r = run(args, capture_output=True, text=True, errors="replace", timeout=timeout, env=ffprobe_env())
+        except subprocess.TimeoutExpired:
+            return "timeout", f"ffmpeg took longer than {timeout} s decoding the {where}"
+        except OSError as e:
+            return "probe_failed", f"ffmpeg could not run ({type(e).__name__})"
+        bad = real_errors(r.stderr)
+        if bad:
+            return "decode_errors", f"the {where} fails to decode: {bad[0][:180]}"
+        if r.returncode != 0:
+            return "probe_failed", f"ffmpeg exit {r.returncode} at the {where}"
+    return "", ""
+
+
+def ffprobe_file(exe, path, timeout, count_packets=False, run=subprocess.run):
+    """-> {"ok", "kind" ("" | "probe_failed" | "zero_duration" | "decode_errors" | "timeout"), "error", "duration",
+    "tracks"}"""
+    args = [exe, "-v", "error", "-protocol_whitelist", "file"] + (["-count_packets"] if count_packets else []) + \
+        ["-show_entries", "format=duration", "-show_streams", "-of", "json", path]
+    try:
+        # a minimal environment: ffprobe parses untrusted media and never needs the API keys or the page token
+        r = run(args, capture_output=True, text=True, errors="replace", timeout=timeout, env=ffprobe_env())
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "kind": "timeout", "error": f"ffprobe took longer than {timeout} s", "duration": None}
+    except OSError as e:
+        return {"ok": False, "kind": "probe_failed", "error": f"ffprobe could not run ({type(e).__name__})",
+                "duration": None}
+    err = (r.stderr or "").strip()
+    if r.returncode != 0:
+        return {"ok": False, "kind": "probe_failed", "error": (err.splitlines() or [f"exit {r.returncode}"])[0][:200],
+                "duration": None}
+    try:
+        d = json.loads(r.stdout or "{}")
+        dur = float(((d.get("format") or {}).get("duration")) or 0)
+    except (ValueError, TypeError, AttributeError):
+        d, dur = {}, 0.0
+    if not dur > 0:
+        return {"ok": False, "kind": "zero_duration", "error": "no duration (zero or missing)", "duration": dur}
+    tracks = stream_tracks(d)
+    if count_packets:
+        pk = [s.get("nb_read_packets") for s in d.get("streams") or [] if isinstance(s, dict)]
+        if pk and all(str(x or "0") in ("0", "") for x in pk):
+            return {"ok": False, "kind": "decode_errors", "error": "no packet could be read", "duration": dur,
+                    "tracks": tracks}
+    bad = real_errors(err)
+    if bad:
+        return {"ok": False, "kind": "decode_errors", "error": bad[0][:200], "duration": dur, "tracks": tracks}
+    return {"ok": True, "kind": "", "error": "", "duration": dur, "tracks": tracks}
+
+
+def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now_ts=None, save=None, deadline=None,
+                   clock=time.monotonic, followups=None, index=None):
+    """per: {instance: {"app", "files": [(item, file)]}}. Probes at most files_per_run files not in the cache (keyed
+    by local path; a changed size or mtime probes again). Only INTEGRITY_FAIL_KINDS are failures (cached); a timeout
+    or probe_failed is "unchecked" (not cached, tried again). save(cache): called every INTEGRITY_SAVE_EVERY probes;
+    deadline (clock() value): the run stops before it. -> (report, new cache)"""
+    now_ts = now_ts or time.time()
+    new_cache, todo, failures, notes, unchecked = {}, [], [], [], []
+    budget = conf["files_per_run"]
+    n_files = 0
+    follow = dict(followups or {})            # {"inst|item|season": a failed file deleted since (Delete & search)}
+    # coverage per library: its files this run could see, and how many of them have a cached result
+    lib_cov = {n: {"files": 0, "checked": 0} for n in sorted(per)}
+    for n, d in sorted(per.items()):
+        for it, f in d["files"]:
+            ap = _arr_file_path(it, f)
+            lp = _map_path(ap, pm) if ap else None
+            if not lp:
+                continue
+            lp = os.path.normpath(lp)
+            if usenet_forbidden(lp, forbid):
+                continue
+            n_files += 1
+            lib_cov[n]["files"] += 1
+            try:
+                st = os.stat(lp)
+            except OSError:
+                continue
+            key = f"{st.st_size}:{int(st.st_mtime)}"
+            ref = {"instance": n, "item": (it or {}).get("id"), "file": f.get("id"), "app": d["app"],
+                   "title": str((it or {}).get("title") or "?")[:200], "year": (it or {}).get("year"),
+                   "season": f.get("seasonNumber"), "path": lp}
+            added = _iso_ts(f.get("dateAdded")) or st.st_mtime
+            if index is not None:
+                index[lp] = _integrity_follow_key(ref)
+            c = cache.get(lp)
+            redecode = bool(conf.get("decode_seconds") and conf.get("_ffmpeg") and isinstance(c, dict) and c.get("ok")
+                            and (c.get("decoded") or 0) < conf["decode_seconds"])
+            if isinstance(c, dict) and c.get("key") == key and not redecode and \
+                    (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
+                new_cache[lp] = c
+                lib_cov[n]["checked"] += 1
+                if not c.get("ok"):
+                    failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
+                continue
+            todo.append((lp, key, ref, added))
+    # what to probe first: the new copy of a file that failed and was deleted (Delete & search), then the newest
+    # imports, then the rest of the library, newest first (a scan that never ends still checks what just arrived)
+    todo.sort(key=lambda x: (0 if _integrity_follow_key(x[2]) in follow else 1, -x[3], x[0]))
+    todo = [(lp, key, ref) for lp, key, ref, _ in todo]
+    scanned, cached_new, stopped = 0, 0, False
+    every = conf.get("count_packets_every") or 0
+    dsec = conf.get("decode_seconds") or 0
+    fexe = conf.get("_ffmpeg") if dsec else None
+    if dsec and not fexe:
+        notes.append("decode_seconds is set but ffmpeg is not installed: files are only probed")
+    for lp, key, ref in todo[:budget]:
+        if deadline is not None and clock() >= deadline:
+            stopped = True
+            notes.append("stopped early to finish before the job's time limit; the rest is probed next run")
+            break
+        cp = bool(every) and int(hashlib.sha1(lp.encode()).hexdigest()[:8], 16) % every == 0
+        # a Lidarr FLAC is small and cheap to read through: every one is probed with -count_packets, so a
+        # truncated or garbled track (headers fine, frames unreadable) shows up, not only a broken header
+        cp = cp or (ref.get("app") == "lidarr" and lp.lower().endswith(".flac"))
+        res = ffprobe_file(exe, lp, conf["timeout"], cp, run)
+        if res["ok"] and fexe:
+            k2, e2 = ffmpeg_decode(fexe, lp, dsec, conf["timeout"], run)
+            if k2:
+                res = dict(res, ok=False, kind=k2, error=e2)
+            else:
+                res["decoded"] = dsec
+        scanned += 1
+        if res["ok"] or res["kind"] in INTEGRITY_FAIL_KINDS:
+            new_cache[lp] = dict(res, key=key, at=int(now_ts))
+            if not res["ok"]:                  # who it belonged to, so its replacement can be followed
+                new_cache[lp]["ref"] = {k: ref.get(k) for k in ("instance", "item", "season", "title")}
+            cached_new += 1
+            if ref["instance"] in lib_cov:
+                lib_cov[ref["instance"]]["checked"] += 1
+            if not res["ok"]:
+                failures.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
+        else:
+            unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
+        if save is not None and scanned % INTEGRITY_SAVE_EVERY == 0:
+            save(new_cache)
+    # what the probes saw per track (report only): files whose only subtitles are images (PGS, VobSub: a player
+    # must burn them in, often a transcode), and Dolby Vision profiles (5: no HDR10 base layer to fall back to)
+    tsum = {"probed": 0, "image_subs_only": 0, "dv_profiles": {}, "dv_no_fallback": []}
+    for lp, c in new_cache.items():
+        t = c.get("tracks") if isinstance(c, dict) else None
+        if not isinstance(t, dict):
+            continue
+        tsum["probed"] += 1
+        subs = t.get("subs") or []
+        if subs and all(s.get("image_only") for s in subs):
+            tsum["image_subs_only"] += 1
+        dv = t.get("dv") if isinstance(t.get("dv"), dict) else None
+        if dv and dv.get("profile") is not None:
+            p = str(dv["profile"])
+            tsum["dv_profiles"][p] = tsum["dv_profiles"].get(p, 0) + 1
+            if p == "5" and len(tsum["dv_no_fallback"]) < 500:
+                tsum["dv_no_fallback"].append(lp)
+    rep = {"files": n_files, "scanned": scanned, "cached": len(new_cache) - cached_new,
+           "left": max(0, len(todo) - scanned), "failures": failures[:5000], "unchecked": unchecked[:5000],
+           "notes": notes, "stopped_early": stopped, "per_library": lib_cov, "tracks": tsum}
+    return rep, new_cache
+
+
+INTEGRITY_FOLLOW = "integrity-followups.json"
+INTEGRITY_FOLLOW_DAYS = 30            # a deleted bad file whose replacement never arrives is dropped after this
+INTEGRITY_FOLLOW_KEEP_DAYS = 14       # how long a follow-up's result stays in the report
+
+
+def _integrity_follow_key(ref):
+    return f"{ref.get('instance')}|{ref.get('item')}|{ref.get('season') if ref.get('season') is not None else ''}"
+
+
+def integrity_followups(old_cache, new_cache, keys, read, prev, now_ts, exists=os.path.exists):
+    """follow the replacement of a file that failed to decode and has since left the library (Delete the file and
+    search). keys: {local path: follow key} of every file the libraries list now; read: the libraries read this run;
+    prev: the last run's {key: entry}. -> (follow-ups still waiting, results to report this run).
+    A failed file in the old cache that is gone from disk and from the libraries starts a follow-up for its title (its
+    season for Sonarr); a file of that title probed since then resolves it: "ok" or "fails too". Libraries not read
+    this run keep their follow-ups as they are."""
+    out = {k: v for k, v in (prev or {}).items() if isinstance(v, dict)}
+    for path, c in (old_cache or {}).items():
+        if not isinstance(c, dict) or c.get("ok") or not isinstance(c.get("ref"), dict) or path in keys:
+            continue
+        ref = c["ref"]
+        if ref.get("instance") not in read or not _plain_int(ref.get("item")) or exists(path):
+            continue
+        out.setdefault(_integrity_follow_key(ref), {
+            "instance": ref.get("instance"), "item": ref.get("item"), "season": ref.get("season"),
+            "title": str(ref.get("title") or "?")[:200], "old_path": path, "kind": c.get("kind"),
+            "since": int(now_ts)})
+    results = []
+    for k, e in list(out.items()):
+        if e.get("instance") not in read:
+            continue
+        hits = [c for p, c in new_cache.items() if keys.get(p) == k and p != e.get("old_path") and isinstance(c, dict)
+                and int(c.get("at") or 0) >= int(e.get("since") or 0)]
+        if hits:
+            results.append(dict(e, result="ok" if all(h.get("ok") for h in hits) else "fails too", at=int(now_ts)))
+            del out[k]
+        elif now_ts - int(e.get("since") or now_ts) > INTEGRITY_FOLLOW_DAYS * 86400:
+            results.append(dict(e, result="no replacement arrived", at=int(now_ts)))
+            del out[k]
+    return out, results
+
+
+def cmd_integrity_scan(model, args, run=subprocess.run):
+    """read-only: ffprobe each library file once (files_per_run a run) and list the ones that fail to decode"""
+    import shutil
+    banner(model, "integrity-scan")
+    rp = state_path(model, "integrity-scan.json")
+    exe = shutil.which("ffprobe")
+    base = {"at": now().isoformat(timespec="seconds"), "ffprobe": bool(exe)}
+    if not exe:
+        write_json_atomic(rp, dict(base, skipped="ffprobe not installed", failures=[]))
+        print("INTEGRITY SCAN: ffprobe not installed; nothing scanned (the container image has it; on another machine "
+              "install ffmpeg)")
+        return 0                                # not a failed run: a scheduled job just has nothing to do
+    conf, sc = integrity_conf(model), _storage_conf(model)
+    conf["_ffmpeg"] = shutil.which("ffmpeg") if conf.get("decode_seconds") else None
+    if not sc:
+        write_json_atomic(rp, dict(base, skipped="no storage.path_map", failures=[]))
+        print("INTEGRITY SCAN: needs storage.path_map (Radarr and Sonarr's paths as this machine sees them); nothing scanned")
+        return 2
+    par_why = storage_parity_running(model)
+    if par_why:
+        write_json_atomic(rp, dict(base, skipped=par_why, failures=[]))
+        print(f"INTEGRITY SCAN: {par_why}; nothing scanned (it would spin up every disk)")
+        return 0
+    clients = connect(model, args.only)
+    per = {}
+    for n, (cli, app, ver) in sorted(clients.items()):
+        try:
+            items, files, _, _, _ = storage_read(cli, app)
+        except Exception as e:
+            print(f"  note: {n} not read ({redact(str(e))[:80]})")
+            continue
+        per[n] = {"app": app, "files": files}
+    if conf.get("lidarr"):
+        # Lidarr is never written to: these clients only GET, and a failure gets no Delete button (fix it in Lidarr)
+        missed = []
+        lid = connect_lidarr(model, args.only, missed=missed)
+        if not lid and not missed and (model.c.get("connection") or {}).get("method") not in ("local", "ssh-discovery"):
+            print("  note: integrity_scan.lidarr needs a local or ssh-discovery connection to find Lidarr")
+        for n in missed:
+            print(f"  note: Lidarr {n} not read; its files are not probed this run")
+        for n, (cli, app, ver) in sorted(lid.items()):
+            try:
+                per[n] = {"app": "lidarr", "files": lidarr_files(cli)}
+            except Exception as e:                  # noqa: BLE001  one library not read: the others still run
+                print(f"  note: {n} not read ({redact(str(e))[:80]})")
+    cp = state_path(model, INTEGRITY_CACHE)
+    cache = read_json_quiet(cp)
+    cache = cache if isinstance(cache, dict) else {}
+    forbid = usenet_client_dirs(model.c)
+    only = bool(getattr(args, "only", None))
+    # a library not read this run (unreachable: connect() leaves it out, or its files couldn't be listed) keeps its
+    # cached results too, so it isn't probed again from the start
+    partial = only or any(isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and nm not in per
+                          for nm, ic in (model.c.get("instances") or {}).items())
+
+    def save(nc):
+        nc = dict(nc)
+        if partial:                            # a --only or partial run keeps the other libraries' cached results
+            nc.update({k: v for k, v in cache.items() if k not in nc})
+        write_json_atomic(cp, nc)
+    jt = ((((model.c.get("service") or {}).get("jobs") or {}).get("integrity-scan") or {}).get("timeout_min")
+          if isinstance(model.c.get("service"), dict) else None)
+    jt = jt if isinstance(jt, (int, float)) and not isinstance(jt, bool) and jt > 0 else INTEGRITY_JOB_TIMEOUT_MIN
+    minutes = conf.get("max_minutes") or jt * INTEGRITY_JOB_SHARE
+    fp = state_path(model, INTEGRITY_FOLLOW)
+    fol = read_json_quiet(fp)
+    fol = fol if isinstance(fol, dict) else {}
+    waiting = fol.get("waiting") if isinstance(fol.get("waiting"), dict) else {}
+    index = {}
+    rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save,
+                                    deadline=time.monotonic() + minutes * 60, followups=waiting, index=index)
+    save(new_cache)
+    now_ts = time.time()
+    waiting, done = integrity_followups(cache, new_cache, index, set(per), waiting, now_ts)
+    recent = [r for r in (fol.get("results") or []) if isinstance(r, dict)
+              and now_ts - int(r.get("at") or 0) < INTEGRITY_FOLLOW_KEEP_DAYS * 86400]
+    recent = (done + recent)[:200]
+    write_json_atomic(fp, {"waiting": waiting, "results": recent})
+    rep["replacements"] = recent
+    rep["replacements_waiting"] = len(waiting)
+    write_json_atomic(rp, dict(base, **rep))
+    for x in done:
+        print(f"  REPLACEMENT {x['result'].upper()}  {x['instance']} {x['title']}"
+              + (f" season {x['season']}" if x.get("season") is not None else "")
+              + f" (the copy that failed was {x['old_path']})")
+    for x in rep["failures"][:60]:
+        print(f"  FAILS  [{x['kind']}] {x['instance']} {x['title']}: {x['error'][:90]}\n         {x['path']}")
+    ts = rep["tracks"]
+    if ts["probed"]:
+        print(f"  tracks: {ts['image_subs_only']} of {ts['probed']} probed file(s) have only image subtitles (PGS, "
+              f"VobSub); Dolby Vision profiles {ts['dv_profiles'] or 'none'}"
+              + (f"; {len(ts['dv_no_fallback'])} profile 5 (no HDR10 fallback)" if ts["dv_no_fallback"] else ""))
+    for x in rep["unchecked"][:20]:
+        print(f"  NOT CHECKED  [{x['kind']}] {x['instance']} {x['title']}: {x['error'][:90]}")
+    print(f"\nINTEGRITY SCAN: {rep['scanned']} file(s) probed now, {rep['cached']} known from earlier runs, "
+          f"{rep['left']} left for later runs; {len(rep['failures'])} fail to decode, {len(rep['unchecked'])} couldn't "
+          f"be checked (tried again next run)" + ("; stopped early before the job's time limit" if rep["stopped_early"]
+                                                 else "") +
+          (f"; {plural_n(len(done), 'replacement')} of a deleted bad file checked" if done else "") +
+          (f"; {rep['replacements_waiting']} waiting for a new copy" if rep["replacements_waiting"] else "") +
+          ". New imports are probed first. It only reads: nothing was changed.")
+    return 1 if rep["failures"] else 0
+
+
+# ---------------------------------------------------------------- Replace corrupt file… (Checkrr's loop, one file)
+# From a To fix "Files that won't play" row: delete that one file through the arr, then search for its title (a
+# movie) or its season (a series), as one confirmed action. Off until integrity_scan.replace_corrupt; a danger
+# confirm (the service and this code both check its tick box); one file a confirm; the finding, the file and the arr's
+# record checked again right before the delete; refused for a protected library and anything in a Usenet folder;
+# journaled step by step (the delete, then the search). Undo: the arr's Recycle Bin when one is set, else none.
+REPLACE_CORRUPT_UNDERSTOOD = "I understand the file is deleted, then a new copy is searched for"
+REPLACE_CORRUPT_MAX = 1               # files one confirm may replace
+
+
+def replace_corrupt_finding(model, n, item, file_id):
+    """integrity-scan's finding for one arr file, checked again now -> (finding, local path, os.stat). Refuses
+    (Abort) unless the last report lists this file as failing to decode (INTEGRITY_FAIL_KINDS, never a "couldn't
+    check"), the cache holds the same failure, and the file on disk is still the one probed (size and mtime)."""
+    rep = read_json_quiet(state_path(model, "integrity-scan.json"))
+    rep = rep if isinstance(rep, dict) else {}
+    hits = [r for r in rep.get("failures") or [] if isinstance(r, dict) and r.get("instance") == n and
+            r.get("item") == item and r.get("file") == file_id and r.get("kind") in INTEGRITY_FAIL_KINDS and
+            r.get("app") in ("radarr", "sonarr")]
+    if len(hits) != 1:
+        die("that file is not one the last integrity scan found failing to decode: run integrity-scan again and "
+            "look at To fix. Nothing was deleted")
+    lp = os.path.normpath(str(hits[0].get("path") or ""))
+    if not lp.startswith("/"):
+        die("the integrity scan gave no path for that file: nothing was deleted")
+    cache = read_json_quiet(state_path(model, INTEGRITY_CACHE))
+    c = cache.get(lp) if isinstance(cache, dict) else None
+    if not isinstance(c, dict) or c.get("ok") or c.get("kind") not in INTEGRITY_FAIL_KINDS:
+        die("the integrity scan's cache no longer lists that file as failing: run integrity-scan again. Nothing was "
+            "deleted")
+    try:
+        st = os.stat(lp)
+    except OSError:
+        die("the file is not there any more (already replaced or moved?): nothing was deleted")
+    if c.get("key") != f"{st.st_size}:{int(st.st_mtime)}":
+        die("the file changed since the integrity scan probed it: run integrity-scan again. Nothing was deleted")
+    return hits[0], lp, st
+
+
+def act_replace_corrupt(model, args, jpath, out):
+    """Replace corrupt file…: --preview reads only (the confirm page); without it, the one file is deleted through
+    the arr and a search for its title (its season, Sonarr) is sent. Both are journaled, each its own row."""
+    n = args.instance
+    cfg = model.inst(n) if n else None
+    preview = bool(getattr(args, "preview", False))
+    if not integrity_conf(model).get("replace_corrupt"):
+        die("Replace corrupt file is off (integrity_scan.replace_corrupt in the config): nothing was deleted. Delete "
+            "the file and search… still works as before")
+    if not cfg:
+        die(f"{n}: not a library in the config")
+    if cfg.get("mode") == "protect":
+        die(f"{n} is protected: its files are not replaced from here (delete the file in Radarr/Sonarr). Nothing was deleted")
+    if cfg.get("app") not in ("radarr", "sonarr"):
+        die("only a Radarr or Sonarr library's file can be replaced")
+    if not _plain_int(args.item) or not _plain_int(args.file) or getattr(args, "after", None) not in (None, "search"):
+        die("--item and --file: Radarr/Sonarr's ids for the title and its file")
+    if not preview and not getattr(args, "understood", False):
+        die(f"tick \"{REPLACE_CORRUPT_UNDERSTOOD}\" first: nothing was deleted")
+    finding, lp, st = replace_corrupt_finding(model, n, args.item, args.file)
+    forbid = list(usenet_client_dirs(model.c))
+    real = os.path.realpath(lp)
+    if usenet_forbidden(lp, forbid) or usenet_forbidden(real, forbid + [os.path.realpath(x) for x in forbid]):
+        die("that file is inside a Usenet download folder: never deleted from here")
+    sc = _storage_conf(model)
+    if not sc:
+        die("needs storage.path_map (Radarr and Sonarr's paths as this machine sees them): nothing was deleted")
+    found = connect(model, only=[n])
+    if n not in found:
+        die(f"{n} could not be read: nothing was deleted")
+    cli, app = found[n][0], found[n][1]
+    cli.safe_actions = True
+    cli.retry_waits = []
+    if app != cfg.get("app"):
+        die("only a Radarr or Sonarr library's file can be replaced")
+    fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
+    f = cli.get(fpath) or {}
+    if not isinstance(f, dict) or f.get("id") != args.file or \
+            f.get("movieId" if app == "radarr" else "seriesId") != args.item:
+        die("that file is not this title's any more; check again. Nothing was deleted")
+    it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    it = it if isinstance(it, dict) else {}
+    ap = _arr_file_path(it, f)
+    if not ap or usenet_forbidden(ap, forbid):
+        die("Radarr/Sonarr gives no usable path for that file (or it is in a Usenet folder): nothing was deleted")
+    mapped = _map_path(ap, sc["path_map"])
+    if not mapped or os.path.normpath(mapped) != lp:
+        die("Radarr/Sonarr's file is not the one the integrity scan probed any more: run integrity-scan again. Nothing was "
+            "deleted")
+    if _plain_int(f.get("size")) and f["size"] != st.st_size:
+        die("Radarr/Sonarr lists another size for that file than the one on disk: refresh the title, then run "
+            "integrity-scan again. Nothing was deleted")
+    season = f.get("seasonNumber") if app == "sonarr" else None
+    if app == "sonarr" and not _plain_int(season):
+        die("that file has no season number in Radarr/Sonarr, so the search after it can't be one season: nothing was "
+            "deleted")
+    search = safe_command_body(app, "search", args.item, season)
+    mm = cli.get("/config/mediamanagement") or {}
+    recycle = str(mm.get("recycleBin") or "").strip() if isinstance(mm, dict) else ""
+    name = os.path.basename(str(f.get("relativePath") or ap))[:200]
+    label = (getattr(args, "title", None) or str(it.get("title") or "") or f"#{args.item}")[:120]
+    if preview:
+        pv = {"file": name, "path": lp, "kind": str(finding.get("kind") or ""),
+              "error": str(finding.get("error") or "")[:300], "size": st.st_size, "recycle": recycle[:300],
+              "cap": REPLACE_CORRUPT_MAX, "season": season}
+        if isinstance(mm, dict) and _plain_int(mm.get("recycleBinCleanupDays")):
+            pv["recycle_days"] = mm["recycleBinCleanupDays"]
+        pv["freed"] = space_freed(model, [ap])
+        pv["freed_words"] = space_freed_words(pv["freed"], recycle or None)
+        return out(ok=True, preview=pv)
+    cli.replace_corrupt = {"delete": fpath, "search": search, "step": 0}
+    cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 1 of 2 (delete the file): {label}: {name}",
+                              {"replace": "delete", "kind": str(finding.get("kind") or "")[:40]})
+    cli.delete(fpath)
+    cli.journal = _ActJournal(jpath, f"Replace corrupt file, step 2 of 2 (search): {label}" +
+                              (f" season {season}" if season is not None else ""), {"replace": "search"})
+    try:
+        cli.post("/command", search)
+    except (RuntimeError, OSError) as e:
+        return out(ok=False, message=f"{n}: deleted the corrupt file of {label}, but the search was not sent "
+                                     f"({redact(str(e))[:120]}): search for it from its page")
+    return out(ok=True, message=f"{n}: deleted the corrupt file of {label} ("
+                                + ("Radarr/Sonarr's Recycle Bin keeps it" if recycle else "no Recycle Bin: gone for good")
+                                + ") and searched for a new copy"
+                                + (f" of season {season}" if season is not None else "")
+                                + ". The next integrity scan checks the new copy first.")
+
+
+# ---------------------------------------------------------------- watch-audit (Tautulli watch history, suggestions only)
+WATCH_AUDIT_DEFAULTS = {"unwatched_days": 730, "min_gbh": 4, "efficient_gbh": 1.5, "rewatch_plays": 3}
+WATCH_AUDIT_KEYS = set(WATCH_AUDIT_DEFAULTS)
+WATCH_ID = {"radarr": "tmdbId", "sonarr": "tvdbId"}
+
+
+def watch_audit_conf(model):
+    wa = {k: v for k, v in (model.c.get("watch_audit") or {}).items() if not k.startswith("_")}
+    return dict(WATCH_AUDIT_DEFAULTS, **{k: v for k, v in wa.items() if v is not None})
+
+
+# watch_audit.variant_rules: the owner's own "when this, suggest that" rules. watch-audit only lists the titles a rule
+# matches; the page offers to stage them (into the pending overlay.json, at most VARIANT_RULE_STAGE_MAX a press)
+VARIANT_RULES_MAX = 20
+VARIANT_RULE_STAGE_MAX = 50
+VARIANT_RULE_STAGES = {"efficient": "Efficient", "keep": "Keep"}
+# condition -> (whole number?, lowest allowed, lowest is allowed itself?). unwatched_days: no finished play for that
+# long (and in the library that long); min_gbh / max_gbh: GB per hour of the copy; min_gb: its size; plays_min /
+# plays_max: finished plays in watch-audit's window
+VARIANT_RULE_WHEN = {"unwatched_days": (True, 1, True), "min_gbh": (False, 0, False), "max_gbh": (False, 0, False),
+                     "min_gb": (False, 0, False), "plays_min": (True, 1, True), "plays_max": (True, 0, True)}
+
+
+def variant_rules_errors(rules, instances):
+    """-> config errors in watch_audit.variant_rules (a list of {"name", "when": {...}, "stage", "libraries"})"""
+    if rules is None:
+        return []
+    shape = ('watch_audit.variant_rules is a list of rules like {"name": "big and unwatched", "when": '
+             '{"unwatched_days": 730, "min_gbh": 4}, "stage": "efficient"}')
+    if not isinstance(rules, list):
+        return [shape]
+    if len(rules) > VARIANT_RULES_MAX:
+        return [f"watch_audit.variant_rules has at most {VARIANT_RULES_MAX} rules"]
+    errs, names = [], set()
+    for i, r in enumerate(rules):
+        at = f"watch_audit.variant_rules[{i}]"
+        if not isinstance(r, dict):
+            errs.append(shape)
+            continue
+        bad = sorted(k for k in r if not k.startswith("_") and k not in ("name", "when", "stage", "libraries"))
+        if bad:
+            errs.append(f"{at}: unknown key(s) {bad}")
+        nm = r.get("name")
+        if nm is not None:
+            if not (isinstance(nm, str) and re.match(r"^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,59}\Z", nm)):
+                errs.append(f"{at}.name is a short label (letters, digits, space . _ + -, up to 60 characters)")
+            elif nm in names:
+                errs.append(f"{at}.name {nm!r} is used twice")
+            names.add(nm)
+        if r.get("stage") not in VARIANT_RULE_STAGES:
+            errs.append(f'{at}.stage is "efficient" or "keep"')
+        w = r.get("when")
+        if not isinstance(w, dict) or not [k for k in w if not str(k).startswith("_")]:
+            errs.append(f"{at}.when needs at least one of {sorted(VARIANT_RULE_WHEN)}")
+            continue
+        for k, v in w.items():
+            if str(k).startswith("_"):
+                continue
+            if k not in VARIANT_RULE_WHEN:
+                errs.append(f"{at}.when: unknown condition {k!r} (one of {sorted(VARIANT_RULE_WHEN)})")
+                continue
+            whole, lo, incl = VARIANT_RULE_WHEN[k]
+            num = _plain_int(v) if whole else (isinstance(v, (int, float)) and not isinstance(v, bool))
+            if not (num and (v >= lo if incl else v > lo) and v < 10 ** 6):
+                errs.append(f"{at}.when.{k} is " + ("a whole number" if whole else "a number") +
+                            (f" of at least {lo}" if incl else f" above {lo}"))
+        pmin, pmax = w.get("plays_min"), w.get("plays_max")
+        if _plain_int(pmin) and _plain_int(pmax) and pmin > pmax:
+            errs.append(f"{at}.when: plays_min is above plays_max")
+        if _plain_int(pmin) and "unwatched_days" in w:
+            errs.append(f"{at}.when: plays_min and unwatched_days can't both hold (a play in the window is a recent "
+                        "play)")
+        libs = r.get("libraries")
+        if libs is not None:
+            if not (isinstance(libs, list) and libs and all(isinstance(x, str) for x in libs)):
+                errs.append(f"{at}.libraries is a list of library names")
+            else:
+                unknown = sorted(set(libs) - set(instances))
+                off = sorted(x for x in libs if x in instances and (instances.get(x) or {}).get("mode") != "tiered")
+                if unknown:
+                    errs.append(f"{at}.libraries names {unknown}, not in the config's instances")
+                if off:
+                    errs.append(f"{at}.libraries: {off} not tiered (only tiered libraries take Keep or Efficient)")
+    return errs
+
+
+def variant_rule_match(rule, w, gb, gbh, added, now_ts):
+    """does one title meet every condition of a variant rule? w: its watch stats (None: no play in the window)"""
+    cond = {k: v for k, v in (rule.get("when") or {}).items() if not str(k).startswith("_")}
+    plays = (w or {}).get("plays", 0) or 0
+    if "unwatched_days" in cond:
+        cut = now_ts - float(cond["unwatched_days"]) * 86400
+        if (w and (w.get("last") or 0) >= cut) or added is None or added >= cut:
+            return False
+    if "min_gbh" in cond and not (gbh and gbh > cond["min_gbh"]):
+        return False
+    if "max_gbh" in cond and not (gbh and gbh <= cond["max_gbh"]):
+        return False
+    if "min_gb" in cond and not gb >= cond["min_gb"]:
+        return False
+    if "plays_min" in cond and plays < cond["plays_min"]:
+        return False
+    if "plays_max" in cond and plays > cond["plays_max"]:
+        return False
+    return True
+
+
+def _counts_as_play(h):
+    """a finished viewing: Tautulli's watched_status 1 (past its watched threshold). Rows without it count when at
+    least half was played; a row with neither counts."""
+    ws = h.get("watched_status")
+    if isinstance(ws, (int, float)) and not isinstance(ws, bool):
+        return ws >= 1
+    pc = h.get("percent_complete")
+    if isinstance(pc, (int, float)) and not isinstance(pc, bool):
+        return pc >= 50
+    return True
+
+
+def tautulli_watch_stats(conf, days, now_ts=None):
+    """{watch key: {"last": epoch, "plays": n, "transcodes": n}} over the last `days`. Same hashed keys as
+    tautulli_history. A movie's plays are its finished viewings; a show's are the finished plays of its episodes
+    divided by the episodes played (about how many times the part that was watched was seen). transcodes: rows whose
+    transcode_decision is "transcode" ("copy" and "direct play" are not)."""
+    now_ts = now_ts or time.time()
+    out, eps = {}, collections.defaultdict(set)
+    # grouping=1: a viewing paused and resumed later is one row, not two plays
+    for rows in _tautulli_rows(conf, days, now_ts, {"grouping": 1}):
+        for h in rows:
+            k = _history_key(h)
+            if k is None:
+                continue
+            s = out.setdefault(k, {"last": 0, "plays": 0, "transcodes": 0})
+            s["last"] = max(s["last"], int(h.get("date") or h.get("stopped") or 0))
+            if str(h.get("transcode_decision") or "").strip().lower() == "transcode":
+                s["transcodes"] += 1
+            if _counts_as_play(h):
+                s["plays"] += 1
+                if h.get("media_type") == "episode":
+                    eps[k].add((h.get("parent_media_index"), h.get("media_index"))
+                               if h.get("media_index") not in (None, "") else ("rk", h.get("rating_key")))
+    for k, e in eps.items():
+        out[k]["plays"] = out[k]["plays"] // max(1, len(e))
+    return out
+
+
+def watch_stats(model, days, now_ts=None):
+    """the cached stats (refreshed every 6 h, or when the window changes). Raises RuntimeError when Tautulli can't
+    be read. The cache holds hashed keys and numbers only: no titles, no users."""
+    now_ts = now_ts or time.time()
+    p = state_path(model, "tautulli-watch-stats.json")
+    try:
+        with open(p) as fh:
+            cache = json.load(fh)
+        if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
+                isinstance(cache.get("at"), (int, float)) and cache.get("days") == days and \
+                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict):
+            return cache["stats"]
+    except (OSError, ValueError):
+        pass
+    stats = tautulli_watch_stats(model.c["tautulli"], days, now_ts)
+    write_json_atomic(p, {"at": now_ts, "kv": WATCH_KEY_VERSION, "days": days, "stats": stats})
+    return stats
+
+
+def _watch_lookup(stats, app, title, year):
+    kind = "movie" if app == "radarr" else "show"
+    w = stats.get(_watch_key(kind, title, year if kind == "movie" else None))
+    if w is None and kind == "show" and _SHOW_YEAR.search(title or ""):     # Sonarr "Show (2018)", Plex "Show"
+        w = stats.get(_watch_key(kind, _SHOW_YEAR.sub("", title)))
+    if w is None and kind == "movie" and year:
+        near = [stats.get(_watch_key(kind, title, int(year) + d)) for d in (-1, 1)]
+        near = [x for x in near if x]
+        w = max(near, key=lambda x: x.get("last") or 0) if near else None
+    return w
+
+
+def _overlay_variant(model, name, app, it):
+    """the Keep/Efficient list overlay.json puts this title in (None: neither)"""
+    block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
+    idk = WATCH_ID[app]
+    for v, lst in block.items() if isinstance(block, dict) else []:
+        for e in lst if isinstance(lst, list) else []:
+            if not isinstance(e, dict):
+                continue
+            if e.get(idk) and it.get(idk):
+                if e[idk] == it[idk]:
+                    return v
+                continue
+            if str(e.get("title") or "").lower() == str(it.get("title") or "").lower() and \
+                    (e.get("year") is None or e.get("year") == it.get("year")):
+                return v
+    return None
+
+
+def _has_copy(app, it):
+    if app == "radarr":
+        return bool(it.get("hasFile") or it.get("movieFile"))
+    st = it.get("statistics")
+    return True if not isinstance(st, dict) else (st.get("episodeFileCount") or 0) > 0
+
+
+def watch_audit(model, clients, stats, now_ts=None):
+    """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
+    are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library."""
+    now_ts = now_ts or time.time()
+    wa = watch_audit_conf(model)
+    cut = now_ts - float(wa["unwatched_days"]) * 86400
+    rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
+    lists, skipped = {}, []
+    for n, (cli, app, ver) in sorted(clients.items()):
+        cfg = model.inst(n) or {}
+        is4k = is_4k(n, model)
+        tiered = cfg.get("mode") == "tiered"
+        try:
+            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            profiles = {p["id"]: p["name"] for p in (cli.get("/qualityprofile") or [])} if tiered or is4k else {}
+        except Exception as e:
+            skipped.append(f"{n}: not read ({redact(str(e))[:80]})")
+            continue
+        lists[n] = (app, items, profiles, cfg, is4k, tiered)
+    rows = []
+
+    def row(kind, n, app, it, profile, w, gb, reclaim, **extra):
+        r = {"kind": kind, "instance": n, "app": app, "id": it.get("id"), "title": it.get("title"),
+             "year": it.get("year"), "tmdbId": it.get("tmdbId"), "tvdbId": it.get("tvdbId"),
+             "gb": round(gb, 2), "gb_reclaimable": round(reclaim, 2),
+             "last_watched": utc_from_ts(w["last"]).strftime("%Y-%m-%d")
+             if w and w.get("last") else None,
+             "plays": (w or {}).get("plays", 0), "transcodes": (w or {}).get("transcodes", 0), "profile": profile}
+        r.update(extra)
+        rows.append(r)
+
+    for n, (app, items, profiles, cfg, is4k, tiered) in lists.items():
+        if not tiered:
+            if not is4k:
+                skipped.append(f"{n}: {cfg.get('mode') or 'not in the config'} (only tiered libraries get suggestions)")
+            continue
+        cli = clients[n][0]
+        vars_on = set((cfg.get("features") or {}).get("variants") or [])
+        unread = 0
+        for it in items:
+            if app == "radarr":
+                mf = it.get("movieFile")
+                if not mf:
+                    continue
+                gb = (mf.get("size") or 0) / 1e9
+                hrs = runtime_hours(mf.get("mediaInfo"), it.get("runtime"))
+            else:
+                if not _has_copy(app, it):
+                    continue
+                try:
+                    fs = cli.get(f"/episodefile?seriesId={it['id']}") or []
+                except Exception:
+                    unread += 1
+                    continue
+                if not fs:
+                    continue
+                gb = sum(f.get("size") or 0 for f in fs) / 1e9
+                hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs)
+            profile = profiles.get(it.get("qualityProfileId"), "")
+            variant = variant_of(profile)
+            listed = _overlay_variant(model, n, app, it)
+            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            gbh = gb / hrs if hrs else 0
+            added = _iso_ts(it.get("added"))
+            # unwatched for the whole window, and in the library that long: a title added last week isn't
+            # "not watched in 730 days"
+            if variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
+                    (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
+                    gbh > wa["min_gbh"]:
+                reclaim = gb - hrs * wa["efficient_gbh"]
+                if reclaim > 0:
+                    row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
+                        stageable="Efficient" in vars_on)
+            if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep":
+                row("keep", n, app, it, profile, w, gb, 0, gbh=round(gbh, 2), variant="Keep",
+                    stageable="Keep" in vars_on)
+            for ri, rule in enumerate(rules):
+                target = VARIANT_RULE_STAGES[rule["stage"]]
+                if rule.get("libraries") and n not in rule["libraries"]:
+                    continue
+                # already there, or (for Efficient) kept by the owner: a Keep title is never suggested as Efficient
+                if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
+                    continue
+                if variant_rule_match(rule, w, gb, gbh, added, now_ts):
+                    reclaim = max(0.0, gb - hrs * wa["efficient_gbh"]) if target == "Efficient" and hrs else 0
+                    row("rule", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant=target,
+                        stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
+        if unread:
+            skipped.append(f"{n}: {unread} series whose files could not be read (left out)")
+    # 4K titles Plex had to transcode that have no 1080p copy: suggest one in the tiered 1080p library of that app
+    for n, (app, items, profiles, cfg, is4k, tiered) in lists.items():
+        if not is4k:
+            continue
+        others = [(m, x) for m, x in lists.items() if x[0] == app and not x[4]]
+        targets = [m for m, x in others if x[5]]
+        unread_peers = [m for m, (_c, a, _v) in clients.items() if a == app and not is_4k(m, model) and m not in lists]
+        if not targets or unread_peers:
+            if unread_peers:
+                skipped.append(f"{n}: transcoded-4K check skipped ({', '.join(sorted(unread_peers))} not read)")
+            continue
+        idk = WATCH_ID[app]
+        have = {it.get(idk) for _, x in others for it in x[1] if it.get(idk) and _has_copy(app, it)}
+        # a 1080p copy the arr holds under another entry (another id, the same folder, IMDb id, or title and year)
+        # is a copy too: the 4K and 1080p coverage lookup
+        elsewhere = _CovIndex(app, [it for _, x in others for it in x[1]], _has_copy)
+        for it in items:
+            if not _has_copy(app, it) or (it.get(idk) and it[idk] in have):
+                continue
+            if elsewhere.find(it)[0] is not None:
+                continue
+            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            if not w or (w.get("transcodes") or 0) < 1:
+                continue
+            size = (it.get("movieFile") or {}).get("size") if app == "radarr" else \
+                (it.get("statistics") or {}).get("sizeOnDisk")
+            row("transcoded_4k", n, app, it, profiles.get(it.get("qualityProfileId"), ""), w,
+                (size or it.get("sizeOnDisk") or 0) / 1e9, 0, suggest_in=targets)
+    order = {"efficient": 0, "keep": 1, "rule": 2, "transcoded_4k": 3}
+    rows.sort(key=lambda r: (order[r["kind"]], -r["gb_reclaimable"], -r["plays"], -r["transcodes"], -r["gb"],
+                             str(r["title"] or "")))
+    return {"rows": rows, "skipped": skipped}
+
+
+def cmd_watch_audit(model, args):
+    banner(model, "watch-audit")
+    conf = model.c.get("tautulli")
+    if not conf and not ms_watch_sources(model):
+        print('watch-audit needs a tautulli block: {"url": "http://tautulli:8181", "api_key_env": "TAUTULLI_API_KEY"} '
+              "(Tautulli > Settings > Web Interface > API key, exported in that variable), or a jellyfin or emby "
+              "block (their own play data). An optional watch_audit block sets unwatched_days, min_gbh, "
+              "efficient_gbh and rewatch_plays.")
+        return 0
+    wa = watch_audit_conf(model)
+    days = max(float((conf or {}).get("days", 365)), float(wa["unwatched_days"]))
+    now_ts = time.time()
+    unread = []
+    try:
+        stats = all_watch_stats(model, days, now_ts, errors=unread)
+    except RuntimeError as e:
+        print(f"STOP: {e}")
+        return 2
+    for src, why in unread:
+        print(f"  NOT READ: {src}: {redact(why)} (its plays are left out of this audit)")
+    clients = connect(model, args.only)
+    rep = watch_audit(model, clients, stats, now_ts)
+    rows = rep["rows"]
+    eff = [r for r in rows if r["kind"] == "efficient"]
+    keep = [r for r in rows if r["kind"] == "keep"]
+    k4 = [r for r in rows if r["kind"] == "transcoded_4k"]
+    ruled = [r for r in rows if r["kind"] == "rule"]
+    gb = sum(r["gb_reclaimable"] for r in eff)
+    out = {"at": now().isoformat(timespec="seconds"), "window_days": days, "settings": wa,
+           "totals": {"efficient": len(eff), "keep": len(keep), "transcoded_4k": len(k4), "rules": len(ruled),
+                      "gb_reclaimable": round(gb, 1)},
+           "skipped": rep["skipped"], "rows": rows}
+    write_json_atomic(state_path(model, "watch-audit.json"), out)
+    for s in rep["skipped"]:
+        print(f"  skipped {s}")
+
+    def what(r):
+        t = r.get("title") or "?"
+        return t + (f" ({r['year']})" if r.get("year") and not _SHOW_YEAR.search(t) else "")
+
+    def seen(r):
+        return f"last watched {r['last_watched']}" if r["last_watched"] else f"not watched in {days:g} days"
+    show = max(0, getattr(args, "show", 25))
+    if eff:
+        print(f"\n## EFFICIENT: {len(eff)} title(s) not watched in {wa['unwatched_days']:g} days and above "
+              f"{wa['min_gbh']:g} GB/h; about {gb:.0f} GB back at {wa['efficient_gbh']:g} GB/h")
+        for r in eff[:show]:
+            print(f"  {r['gb_reclaimable']:7.1f} GB  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB, {r['gbh']:.1f} "
+                  f"GB/h, {seen(r)} [{r['profile'] or '?'}]" +
+                  ("" if r["stageable"] else " (this library has no Efficient variant)"))
+    if keep:
+        print(f"\n## KEEP: {len(keep)} title(s) played {wa['rewatch_plays']:g}+ times and not in Keep")
+        for r in keep[:show]:
+            print(f"  {r['plays']:3} plays  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB, {seen(r)} "
+                  f"[{r['profile'] or '?'}]" + ("" if r["stageable"] else " (this library has no Keep variant)"))
+    if k4:
+        print(f"\n## TRANSCODED 4K: {len(k4)} 4K title(s) Plex had to transcode, with no 1080p copy")
+        for r in k4[:show]:
+            print(f"  {r['transcodes']:3} transcodes  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB; a 1080p copy "
+                  f"in {' or '.join(r['suggest_in'])} could spare the transcode")
+    by_rule = collections.OrderedDict()
+    for r in ruled:
+        by_rule.setdefault((r["rule_index"], r["rule"], r["variant"]), []).append(r)
+    for (_i, name, variant), rs in by_rule.items():
+        print(f"\n## RULE {name}: {len(rs)} title(s) to stage as {variant} (nothing is staged until you press Stage "
+              f"on To fix, at most {VARIANT_RULE_STAGE_MAX} a press)")
+        for r in rs[:show]:
+            print(f"  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB, {r['gbh']:.1f} GB/h, {r['plays']} plays, "
+                  f"{seen(r)} [{r['profile'] or '?'}]" +
+                  ("" if r["stageable"] else f" (this library has no {variant} variant)"))
+    more = len(rows) - min(len(eff), show) - min(len(keep), show) - min(len(k4), show) - \
+        sum(min(len(rs), show) for rs in by_rule.values())
+    if more > 0:
+        print(f"\n  ... {more} more in watch-audit.json")
+    print(f"\nWATCH AUDIT: {len(eff)} Efficient ({gb:.0f} GB reclaimable), {len(keep)} Keep, {len(k4)} transcoded 4K "
+          "suggestion(s). Suggestions only: no file, profile or list was changed."
+          + (f" {len(unread)} play source(s) could not be read." if unread else ""))
+    return 1 if rows or unread else 0
+
+

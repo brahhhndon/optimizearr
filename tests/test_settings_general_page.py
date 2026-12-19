@@ -11,6 +11,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
@@ -93,7 +94,7 @@ class Instances(unittest.TestCase):
         i = c["instances"]["radarr_uhd"]
         self.assertEqual((i["app"], i["mode"], i["url"], i["api_key_env"]),
                          ("radarr", "protect", "http://10.0.0.5:7879", "RADARR_UHD_API_KEY"))
-        self.assertIn("read only", what)
+        self.assertIn("Read only", what)
         self.assertIn("features", i)
 
     def test_add_refusals(self):
@@ -142,7 +143,7 @@ class Instances(unittest.TestCase):
         html = S.render_instance_forms(v)
         self.assertIn("value=instance_add", html)
         self.assertIn("name='instance' value='sonarr'", html)
-        self.assertNotIn("<script", html)
+        assert_scripts_ok(self, html)
 
     def test_sections_land_on_libraries(self):
         self.assertEqual(S.SETTINGS_SECTION_TAB["instance_add"], "libraries")

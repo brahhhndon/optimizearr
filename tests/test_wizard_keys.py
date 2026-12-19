@@ -14,7 +14,7 @@ import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 import test_page_routes as PR  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8")
+SRC = _testenv.service_source()
 TYPED = "http://10.0.0.5:7878"
 
 
@@ -279,8 +279,7 @@ class Words(unittest.TestCase):
         self.assertIn("and 2 more", line)
 
     def test_language_any_in_words(self):
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         self.assertNotIn("(features.profile_language_any, so", src)
 
     def test_apply_ok_without_the_command_line(self):

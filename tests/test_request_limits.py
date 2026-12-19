@@ -297,7 +297,7 @@ class Words(unittest.TestCase):
         self.assertIn("If it is a torrent", both)
         self.assertIn("Undo:</b> none", both)
         bl = S.confirm_flat(S.act_confirm_text(dict(f, blocklist="1"), {"protocol": "torrent"}))
-        self.assertIn("blocklisted so the arr won't grab it again", bl.replace("&#x27;", "'"))
+        self.assertIn("blocklisted so Radarr/Sonarr won't grab it again", bl.replace("&#x27;", "'"))
 
     def test_queue_protocol_from_the_report(self):
         svc = S.Service.__new__(S.Service)
@@ -330,7 +330,7 @@ class Words(unittest.TestCase):
         self.assertEqual(S.want_value("tags", ["a", "b"]), "a, b")
 
     def test_stale_step_3_wording_gone(self):
-        src = _testenv.read(os.path.join(os.path.dirname(HERE), "service.py"))
+        src = _testenv.service_source()
         self.assertNotIn("run the command in step 3", src)
 
     def test_contrast(self):

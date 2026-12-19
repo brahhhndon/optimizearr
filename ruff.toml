@@ -1,0 +1,23 @@
+# ruff: a dev-only check, never a runtime dependency (CI installs a pinned version; see .github/workflows/image.yml).
+# Syntax errors (E9) and pyflakes (F: undefined names, unused imports and variables, a name bound twice) only.
+# It never formats: `ruff check .`, never `ruff format`.
+target-version = "py39"
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# the tests: an unused import, variable or f-string there costs nothing at run time; the rest of F applies
+"tests/*" = ["F401", "F541", "F841"]
+# arrtool is one module in several files (arrtool.py runs arrtool_parts/*.py into its own namespace): each file uses
+# names the others define, which F821 can't see, and arrtool.py's imports are used in the parts (F401). Both are
+# checked on the joined source instead: tests/test_arrtool_parts.py, Names
+"arrtool_parts/*" = ["F821"]
+"arrtool.py" = ["F401", "F821"]
+# service.py and its parts (service_parts/, 1.1.0) are one module, split in files: service.py's imports serve the parts,
+# and each file uses names the others define. tests/test_service_parts.py checks the joined module for both instead
+# (an unused import, a name defined nowhere), the way pyflakes would; tests/test_module_names.py checks the joined
+# module for a name bound twice. F811 on service.py: its imports look unused there, so a function's own local of the
+# same name in a part would read as a rebinding while the split moves code out. Every other F rule applies per file
+"service.py" = ["F401", "F811", "F821"]
+"service_parts/*" = ["F821"]

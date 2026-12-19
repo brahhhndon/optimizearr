@@ -1,0 +1,447 @@
+// @ts-check
+// The arithmetic behind PR 8's power features, with no page in it (dev/js/test/power-calc.test.mjs runs it in Node):
+// where a dragged rank lands, how the cutoff lines' counts move, which rows of a long list are on screen, which
+// sidebar pages match what is typed, and where a pointer sits on a chart.
+
+/** @typedef {{ token: string, score: number }} Place a place a rank can go (the Place list's option) */
+/** @typedef {{ score: number, cut?: boolean }} Edge the row just above or below a drop: a rank, or a cutoff line */
+/** @typedef {{ at: number, below: number }} Cut a cutoff line: its score and the files under it */
+
+/**
+ * The place a rank dropped between two rows takes: a score above the row below and under the row above. A cutoff
+ * line sits under every row that scores at least its score, so a rank dropped just above a line may take the line's
+ * own score ("at the cutoff"). Under a row: the highest place that fits (just below it); at the top: the lowest.
+ * @param {Place[]} places
+ * @param {Edge | null} above null at the top of the ladder
+ * @param {Edge | null} below null at the bottom
+ * @returns {Place | null} null when no place fits between the two
+ */
+export function placeBetween(places, above, below) {
+  const fits = places.filter(
+    (p) =>
+      Number.isFinite(p.score) &&
+      (below === null || p.score > below.score || (below.cut === true && p.score === below.score)) &&
+      (above === null || p.score < above.score),
+  );
+  if (!fits.length) {
+    return null;
+  }
+  return fits.reduce((best, p) => ((above !== null ? p.score > best.score : p.score < best.score) ? p : best));
+}
+
+/**
+ * The files under each cutoff line once a rank's files move from one score to another.
+ * @param {Cut[]} cuts
+ * @param {number} from the rank's score now
+ * @param {number} to its score after the move
+ * @param {number} files its files
+ * @returns {Cut[]} the same lines, their counts moved
+ */
+export function cutsAfter(cuts, from, to, files) {
+  return cuts.map((c) => {
+    const d = (to < c.at ? 1 : 0) - (from < c.at ? 1 : 0);
+    return { at: c.at, below: Math.max(0, c.below + d * files) };
+  });
+}
+
+/**
+ * The rows of a long list to draw, from where the list's top is on screen: the top edge of the empty row above the
+ * drawn ones (power-virt.mjs's spacer), which stays where the list starts however tall the spacer is. (Its bottom edge
+ * moves with the spacer's height, and a window measured from it jumped back to the list's start every other draw.)
+ * @param {number[]} heights each row's height
+ * @param {number} listTop the list's top relative to the view (getBoundingClientRect().top of the spacer)
+ * @param {number} viewHeight
+ * @param {number} extra
+ */
+export function windowAt(heights, listTop, viewHeight, extra) {
+  return visibleRange(heights, -listTop, viewHeight, extra);
+}
+
+/**
+ * The rows of a long list to draw: those within the view, and `extra` pixels above and below it.
+ * @param {number[]} heights each row's height (measured, or a guess)
+ * @param {number} viewTop the view's top, measured from the list's top (negative while the list is below the view)
+ * @param {number} viewHeight
+ * @param {number} extra
+ * @returns {{ start: number, end: number, padTop: number, padBottom: number }} rows start..end-1, and the space the
+ * rows not drawn take above and below them
+ */
+export function visibleRange(heights, viewTop, viewHeight, extra) {
+  const lo = viewTop - extra;
+  const hi = viewTop + viewHeight + extra;
+  let y = 0;
+  let start = heights.length;
+  let padTop = 0;
+  for (let i = 0; i < heights.length; i += 1) {
+    if (y + heights[i] > lo) {
+      start = i;
+      padTop = y;
+      break;
+    }
+    y += heights[i];
+  }
+  if (start === heights.length) {
+    padTop = y;
+  }
+  let end = start;
+  y = padTop;
+  while (end < heights.length && y < hi) {
+    y += heights[end];
+    end += 1;
+  }
+  let rest = 0;
+  for (let i = end; i < heights.length; i += 1) {
+    rest += heights[i];
+  }
+  return { start, end, padTop, padBottom: rest };
+}
+
+/**
+ * The words of a filter or a search, lowercased, accents dropped.
+ * @param {string} q
+ * @returns {string[]}
+ */
+export function words(q) {
+  return String(q || "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Does a row's text hold every word of the filter?
+ * @param {string} text
+ * @param {string[]} want words()
+ * @returns {boolean}
+ */
+export function holdsAll(text, want) {
+  if (!want.length) {
+    return true;
+  }
+  const have = words(text).join(" ");
+  return want.every((w) => have.includes(w));
+}
+
+/** @typedef {{ label: string, href: string }} PageLink */
+
+/**
+ * The sidebar's pages that match what is typed: a page whose name starts with it first, then one with a word that
+ * starts with it, then one that holds it; at most `max`.
+ * @param {PageLink[]} pages
+ * @param {string} q
+ * @param {number} max
+ * @returns {PageLink[]}
+ */
+export function matchPages(pages, q, max) {
+  const w = words(q);
+  if (!w.length) {
+    return [];
+  }
+  const joined = w.join(" ");
+  /** @type {[number, number, PageLink][]} */
+  const hits = [];
+  pages.forEach((p, i) => {
+    const name = words(p.label).join(" ");
+    let rank = -1;
+    if (name.startsWith(joined)) {
+      rank = 0;
+    } else if (w.every((x) => name.split(" ").some((n) => n.startsWith(x)))) {
+      rank = 1;
+    } else if (w.every((x) => name.includes(x))) {
+      rank = 2;
+    }
+    if (rank >= 0) {
+      hits.push([rank, i, p]);
+    }
+  });
+  hits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const seen = new Set();
+  /** @type {PageLink[]} */
+  const out = [];
+  for (const [, , p] of hits) {
+    if (!seen.has(p.href) && out.length < max) {
+      seen.add(p.href);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * The point of a series nearest a pointer across a chart.
+ * @param {number} n the series' points
+ * @param {number} width the chart's width
+ * @param {number} x the pointer, from the chart's left
+ * @returns {number} the point's index (-1 with no points)
+ */
+export function nearestIndex(n, width, x) {
+  if (n < 1) {
+    return -1;
+  }
+  if (n === 1 || width <= 0) {
+    return 0;
+  }
+  return Math.min(n - 1, Math.max(0, Math.round((x / width) * (n - 1))));
+}
+
+/**
+ * A spark's numbers from its data-vals ("1,2.5,3"): numbers only, anything else dropped.
+ * @param {string | null} text
+ * @returns {number[]}
+ */
+export function parseVals(text) {
+  return String(text || "")
+    .split(",")
+    .filter((x) => x.trim() !== "")
+    .map(Number)
+    .filter(Number.isFinite);
+}
+
+/**
+ * Points for an SVG polyline: the series scaled into a box, one x step a point of the longest series.
+ * @param {number[]} vals
+ * @param {number} lo the smallest value of every shown series
+ * @param {number} hi the largest
+ * @param {number} w
+ * @param {number} h
+ * @param {number} n the longest series' points
+ * @returns {string}
+ */
+export function polyPoints(vals, lo, hi, w, h, n) {
+  const off = n - vals.length;
+  return vals
+    .map((v, i) => {
+      const x = n > 1 ? ((i + off) / (n - 1)) * w : w / 2;
+      const y = hi > lo ? h - ((v - lo) / (hi - lo)) * h : h / 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+/**
+ * The Trends chart's value range (its y axis): a count starts at 0, so a line's height reads as its size; free space
+ * spans its own values. A flat range is widened, so the axis's two labels never say the same number.
+ * @param {number[]} vals every shown series' values
+ * @param {string} series misscored, cutoff or free
+ * @returns {{ lo: number, hi: number }}
+ */
+export function chartRange(vals, series) {
+  const ok = vals.filter(Number.isFinite);
+  if (!ok.length) {
+    return { lo: 0, hi: 1 };
+  }
+  let lo = Math.min(...ok);
+  let hi = Math.max(...ok);
+  if (series !== "free") {
+    lo = Math.min(0, lo);
+  }
+  if (hi <= lo) {
+    hi = lo + (series === "free" ? Math.max(1e9, Math.abs(lo) * 0.01) : 1);
+  }
+  return { lo, hi };
+}
+
+// the Trends chart's name for a line drawn from the one share every library is on (its free space)
+export const EVERY_LIBRARY = "every library";
+
+/**
+ * The Trends chart's key for one series (B1, review 2): the libraries with a line for it (each a toggle with a
+ * swatch), and the libraries the page lists that have no line for it yet (named once as "no data yet", never drawn
+ * as a 0 line). The line for every library at once (one share's free space) leaves none missing. A library keeps its own color whichever series is shown: its place in libs.
+ * @param {{ lib: string, series: string }[]} lines
+ * @param {string} kind
+ * @param {string[]} libs every library the page lists, in order
+ * @returns {{ drawn: string[], none: string[] }}
+ */
+export function chartKey(lines, kind, libs) {
+  const has = new Set(lines.filter((l) => l.series === kind).map((l) => l.lib));
+  const drawn = [...new Set([...lines.map((l) => l.lib), ...libs])].filter((n) => has.has(n));
+  // one line for every library (one share's free space) covers them all: none is missing
+  return { drawn, none: has.has(EVERY_LIBRARY) ? [] : [...new Set(libs)].filter((n) => !has.has(n)) };
+}
+
+/**
+ * The value at the chart's middle grid line, for its label: halfway between the bottom and the top
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number}
+ */
+export function midValue(lo, hi) {
+  return lo + (hi - lo) / 2;
+}
+
+/**
+ * Lines drawn on top of each other: the libraries whose shown values are all the same, in groups of two or more.
+ * @param {{ lib: string, vals: number[] }[]} lines
+ * @returns {string[][]}
+ */
+export function sameLines(lines) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
+  for (const l of lines) {
+    const k = l.vals.join(",");
+    by.set(k, [...(by.get(k) || []), l.lib]);
+  }
+  return [...by.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * Libraries named in a sentence: "a", "a and b", "a, b and c".
+ * @param {string[]} names
+ * @returns {string}
+ */
+export function andList(names) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * A number as the page writes it: 1,234; a size in bytes as TB or GB.
+ * @param {number} v
+ * @param {string} series
+ * @returns {string}
+ */
+export function valueText(v, series) {
+  if (series === "free") {
+    return v >= 1e12 ? `${(v / 1e12).toFixed(2)} TB` : `${(v / 1e9).toFixed(1)} GB`;
+  }
+  return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toFixed(1);
+}
+
+/**
+ * @typedef {{ files_up?: number, files_down?: number, files_checked?: number, grabs_up?: number,
+ *   grabs_down?: number, grabs_checked?: number }} WhatIfCounts
+ */
+
+/**
+ * one library's What if counts, in plain words
+ * @param {string} lib
+ * @param {WhatIfCounts} c
+ * @returns {string}
+ */
+export function whatIfLine(lib, c) {
+  const n = (/** @type {number | undefined} */ v) => (Number.isFinite(v) ? Number(v) : 0).toLocaleString("en-US");
+  return (
+    `${lib}: ${n(c.files_up)} files would score up and ${n(c.files_down)} down (of ${n(c.files_checked)}). ` +
+    `Recent grabs: ${n(c.grabs_up)} up, ${n(c.grabs_down)} down.`
+  );
+}
+
+// The server lets one login run one What if at a time, about 30 a minute (decision 10, 1.1.0). The preview sends
+// one at a time and at most one every WHATIF_GAP_MS (24 a minute), so typing never meets that limit.
+export const WHATIF_GAP_MS = 2500;
+export const WHATIF_BUSY = "Busy, try again in a moment.";
+
+/**
+ * how long the preview waits before it may send its next What if
+ * @param {number} now
+ * @param {number} last when the last one was sent (-Infinity: none yet)
+ * @param {number} [gap]
+ * @returns {number} milliseconds, 0 to send now
+ */
+export function whatIfWait(now, last, gap = WHATIF_GAP_MS) {
+  return Number.isFinite(last) ? Math.max(0, last + gap - now) : 0;
+}
+
+/**
+ * the preview's words for a What if that failed: the server's 429 (too many at once) says to wait
+ * @param {unknown} e the error getJSON threw
+ * @returns {string}
+ */
+export function whatIfFailWords(e) {
+  const msg = e instanceof Error ? e.message : "";
+  if (/\bHTTP 429$/.test(msg)) {
+    return WHATIF_BUSY;
+  }
+  return `Can't show this here (${msg || "the read failed"}). What if says why.`;
+}
+
+/**
+ * The #fragment's id, decoded: a fragment that isn't valid percent-encoding ("#100%") is taken as it is, never thrown
+ * (a throw would stop the rest of the page's long lists from starting).
+ * @param {string} hash location.hash
+ */
+export function hashId(hash) {
+  const raw = String(hash || "").replace(/^#/, "");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Jump to's next picked entry for an arrow key: from nothing picked, Down picks the first and Up the last; then they
+ * wrap. -1 when the list is empty.
+ * @param {number} active the picked entry, -1 for none
+ * @param {"ArrowDown" | "ArrowUp"} key
+ * @param {number} n the entries
+ */
+export function stepPick(active, key, n) {
+  if (n <= 0) {
+    return -1;
+  }
+  if (active < 0) {
+    return key === "ArrowDown" ? 0 : n - 1;
+  }
+  return (active + (key === "ArrowDown" ? 1 : -1) + n) % n;
+}
+
+/**
+ * Each entry's aria-selected: only the picked one is "true"; with nothing picked (-1, a list just drawn) none is.
+ * @param {number} active
+ * @param {number} n
+ * @returns {("true" | "false")[]}
+ */
+export function selectedFlags(active, n) {
+  return Array.from({ length: n }, (_, k) => (k === active ? "true" : "false"));
+}
+
+/**
+ * Whether the keys (power-keys.mjs) take a key. Never while a dialog is open (the confirm dialog, the keys' own help):
+ * a key there is the dialog's, Escape included, so the dialog closes on its own Escape and the page behind it stays.
+ * @param {{ mods: boolean, composing: boolean, prevented: boolean, inField: boolean, dialogOpen: boolean }} k
+ */
+export function keyIsOurs(k) {
+  return !(k.mods || k.composing || k.prevented || k.inField || k.dialogOpen);
+}
+
+/**
+ * The To fix row the keys act on: the focused row, else the one marked kfocus while it is still on the list (an
+ * in-place Hide or the filter takes a row off; the keys then start again from the top).
+ * @template T
+ * @param {T | null} focused
+ * @param {T | null} marked
+ * @param {(r: T) => boolean} shown
+ * @returns {T | null}
+ */
+export function keyRow(focused, marked, shown) {
+  if (focused) {
+    return focused;
+  }
+  return marked && shown(marked) ? marked : null;
+}
+
+/**
+ * One timer at a time: setting it again first clears the one before (Jump to's close after leaving the box is
+ * dropped when the focus comes back).
+ * @returns {{ set(fn: () => void, ms: number): void, clear(): void }}
+ */
+export function oneTimer() {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let t;
+  return {
+    set(fn, ms) {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        t = undefined;
+        fn();
+      }, ms);
+    },
+    clear() {
+      clearTimeout(t);
+      t = undefined;
+    },
+  };
+}

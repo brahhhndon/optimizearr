@@ -13,8 +13,7 @@ pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, T
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
 the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block. The page's
 **What gets sent** list names every kind of message (high and low alerts, the 24 h and 72 h reminders, the "fixed"
-message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, read
-only: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
+message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, not editable: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
 messages carry no links, and the page says so. The target table says "Everything" or "High alerts only" in its Sends
 column. **Add target…** opens its confirm page, which asks for the URL (and the token, for the types that take one):
 paste it there and the target is added with it saved, in one step. Left blank, the page says "Added. Next: paste your
@@ -89,7 +88,7 @@ Older configs may have `notify.ntfy_url`; it still works, as a private topic tha
 | Level | What | Push |
 |---|---|---|
 | high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
-| low | new release groups, upgrade loops, grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
+| low | new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure, a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; held for the digest in quiet hours |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).

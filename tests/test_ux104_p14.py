@@ -139,7 +139,7 @@ class TurnedOffIndexers(unittest.TestCase):
         rows = S.prowlarr_display_rows(rep["prowlarr"])
         # one row for the indexer, a note; Prowlarr's own message about it is left out
         self.assertEqual([(r["check"], r["sev"]) for r in rows], [("prowlarr-definition", "info")])
-        self.assertIn("it can be deleted", rows[0]["msg"])
+        self.assertIn("It can be deleted", rows[0]["msg"])
         h = S.render_fleet(rep)
         self.assertIn("Delete…", h)                                    # still behind its red confirm
         # 1.0.8 C14: a note's Delete… is the outline button; the red fill is on its confirm page
@@ -516,7 +516,7 @@ class NameLists(unittest.TestCase):
     def test_cut_list_says_so(self):
         names = [f"F{i}" for i in range(8)]
         h = S.finding_msg_html("9 folders in the root folders that no title owns: " + ", ".join(names) + " …", names)
-        self.assertIn("Showing the first 8; the rest are in the app.", h)
+        self.assertIn("Showing the first 8. The rest are in the app.", h)
 
     def test_names_then_reason(self):
         names = ["A", "B", "C", "Uindex"]

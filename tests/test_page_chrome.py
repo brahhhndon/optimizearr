@@ -175,8 +175,8 @@ class Badges(C.ServiceBase):
         self.assertEqual(nav.count("class='n "), 5)       # To fix, Queue, Changes to apply; System's total + Apps
         html = S.nav_fill(S.page("Status", ""), "/", 0, None, "verify")
         # a scheduled job's pill opens its own row on Tasks
-        self.assertIn("<a class='pill p-run runpill' href='/system/tasks#job-verify' title='Running now: verify'>"
-                      "Running: verify</a><div class=hl>", html)
+        self.assertIn("<a class='pill p-run runpill rp-job' href='/system/tasks#job-verify' title='Running now: verify' "
+                      "aria-label='Running: verify'>Running: verify</a><div class=hl>", html)
         self.assertIn("<span class=runbar aria-hidden=true></span>", html)
         self.assertNotIn("Running:", S.nav_fill(S.page("Status", ""), "/", 0))
         self.assertIn("@keyframes runbar", S.CSS)
@@ -372,7 +372,8 @@ class Tables(unittest.TestCase):
         ev = [{"at": f"2026-12-0{i}T10:00:00", "kind": k, "what": f"w{i}", "result": "ok", "bad": False}
               for i, k in ((3, "write"), (2, "backup"), (1, "write"))]
         html = S.render_history(ev)
-        self.assertLess(html.index("w3"), html.index("w1"))                     # newest first by default
+        main = html[html.index("<main"):]                  # the head's script integrity value is base64: any letters
+        self.assertLess(main.index("w3"), main.index("w1"))                     # newest first by default
         self.assertIn("<th aria-sort=descending><a class='srt desc' href='/activity?sort=when&amp;dir=asc'", html)
         html = S.render_history(ev, sort="when", d="asc")
         self.assertLess(html.index("w1"), html.index("w3"))
@@ -415,12 +416,12 @@ class Tables(unittest.TestCase):
         self.assertIn("<span class='pill p-usenet'>Usenet</span>", html)
         self.assertIn("<span class='pill q-bluray'>Bluray-1080p</span>", html)
         self.assertIn("<span class='pill q-web'>WEBDL-1080p</span>", html)
-        self.assertIn("<span class='pill lab spos'>+4,700</span>", html)
+        self.assertIn("<span class='pill lab spos'>4,700</span>", html)
         self.assertIn("<span class='pill lab sneg'>-10,000</span>", html)
         self.assertIn("<details class=pop><summary title='Rejected'", html)
         self.assertIn("<li>Size &lt;x&gt;</li>", html)
         self.assertIn("href='/explain?title=Movie.2019.1080p.BluRay.x265-GRP&amp;instance=radarr'", html)
-        self.assertIn("class=num><div class=v><span title='31 seeders; leechers not reported'>31</span></div></td>", html)
+        self.assertIn("class=num><div class=v><span title='31 seeders. Leechers not reported'>31</span></div></td>", html)
         self.assertIn(">Grab</button>", html)
         self.assertIn(">Grab anyway</button>", html)
 

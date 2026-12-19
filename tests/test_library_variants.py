@@ -173,6 +173,166 @@ class HighBitrateX264(RV.Base):
         # Fast Five (14 GB) is Large already; Hacksaw Ridge is x265; Barbershop is low bitrate.
         self.assertEqual([r[0]["title"] for r in rows], ["Heat"])
 
+    def add_movie(self, mid, title, runtime, size, group, rt):
+        self.radarr.items.append({"id": mid, "title": title, "year": 2014, "qualityProfileId": 1, "monitored": True,
+                                  "runtime": runtime})
+        self.radarr.files.append({"id": mid + 100, "movieId": mid, "size": size, "releaseGroup": group,
+                                  "relativePath": f"{title} (2014) [Bluray-1080p][DTS][x264]-{group}.mkv",
+                                  "mediaInfo": I.mi("x264", "DTS", rt),
+                                  "quality": {"quality": {"name": "Bluray-1080p", "resolution": 1080,
+                                                          "modifier": "none"}}})
+
+    def test_hq_takes_a_file_above_the_large_size(self):
+        """1.1.0 (owner's call 22B): relabel-hq has no "under the Large x264 size" cap any more: a big listed x264
+        file at or above hq_gbh is a candidate (Interstellar CtrlHD 15.8 GiB over 2:49, 6.0 GB/h); a big one under
+        hq_gbh still isn't"""
+        self.add_movie(20, "Interstellar", 169, 17.0e9, "CtrlHD", "2:49:00")
+        self.add_movie(21, "Long Night", 240, 8.0e9, "CtrlHD", "4:00:00")            # 2.0 GB/h: no
+        titles = [r[0]["title"] for r in T.hq_candidates(self.model, RADARR, self.radarr, "radarr")]
+        self.assertIn("Interstellar", titles)
+        self.assertNotIn("Long Night", titles)
+
+    def test_lo_twin_labels_a_starved_large_file(self):
+        """1.1.0 (owner's call 22B twin): relabel-lo also takes a named group's x264 1080p file the arr scores Large x264
+        (other group) by size but that is under lo_gbh for its runtime; a dry run writes nothing, --apply journals
+        the old group, undo-labels puts it back. A listed group's file, a file under the Large size and a high
+        bitrate one are left alone"""
+        self.add_movie(30, "Starved", 240, 7.0e9, "RANDOLONG", "4:00:00")             # 6.5 GiB, 1.75 GB/h: yes
+        self.add_movie(31, "Listed", 240, 7.0e9, "DON", "4:00:00")                    # a listed group: no Large
+        self.add_movie(32, "Small", 240, 5.0e9, "RANDOSMALL", "4:00:00")              # under the Large size
+        self.add_movie(33, "Fine", 120, 8.0e9, "RANDOFINE", "2:00:00")                # 4 GB/h
+        before = len(self.radarr.writes)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.radarr.writes[before:], [])
+        self.assertIn("radarr: 1 x264 files scoring Large x264 by size but under 2.0 GB/h in 1 titles (dry run)", out)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        grp = {f["id"]: f["releaseGroup"] for f in self.radarr.files}
+        self.assertEqual((grp[130], grp[131], grp[132], grp[133]), ("LEGACY264LO", "DON", "RANDOSMALL", "RANDOFINE"))
+        jdir = os.path.join(self.model.state_dir, "journals")
+        js = sorted(os.path.join(jdir, f) for f in os.listdir(jdir) if f.startswith("labels-"))
+        with open(js[-1]) as fh:
+            rows = [json.loads(x) for x in fh if x.strip()]
+        self.assertTrue(any(r.get("old") == {"releaseGroup": "RANDOLONG"} and r["path"] == "/moviefile/130"
+                            for r in rows))
+        rc, out = self.run_cmd(T.cmd_undo_labels, journal=js[-1], apply=True)
+        self.assertEqual(next(f for f in self.radarr.files if f["id"] == 130)["releaseGroup"], "RANDOLONG")
+
+    def test_lo_twin_skips_a_bluray_file_inside_the_lift(self):
+        """code review 1.1.0 (arrtool 2): an unknown-group Bluray file inside the Bluray lift range (Radarr over 7 GiB),
+        labeled LEGACY264LO, would score 1125 while its own release scores 1305 (tests/fixtures.json): the arr would
+        grab it again and the next run label it again. relabel-lo leaves it alone. A WEB-DL file of the same size
+        keeps its service tag (no such loop), and a Bluray file under the lift is still labeled"""
+        self.add_movie(60, "Long Cut", 270, 7.5 * 1024 ** 3, "RANDOLIFT", "4:30:00")      # 7.5 GiB, 1.79 GB/h
+        self.add_movie(61, "Long Web", 270, 7.5 * 1024 ** 3, "RANDOWEB", "4:30:00")
+        f61 = next(f for f in self.radarr.files if f["id"] == 161)
+        f61["quality"] = {"quality": {"name": "WEBDL-1080p", "source": "webdl", "resolution": 1080, "modifier": "none"}}
+        f61["relativePath"] = "Long Web (2014) [WEBDL-1080p][DTS][x264]-RANDOWEB.mkv"
+        self.add_movie(62, "Under Lift", 240, 6.5 * 1024 ** 3, "RANDOUNDER", "4:00:00")   # 6.5 GiB: under 7
+        for f in self.radarr.files:
+            if f["id"] in (160, 162):
+                f["quality"]["quality"]["source"] = "bluray"
+        self.assertTrue(T.in_bluray_lift(self.model, "radarr", next(f for f in self.radarr.files if f["id"] == 160)))
+        self.assertFalse(T.in_bluray_lift(self.model, "radarr", f61))
+        self.assertFalse(T.in_bluray_lift(self.model, "radarr", next(f for f in self.radarr.files if f["id"] == 162)))
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        grp = {f["id"]: f["releaseGroup"] for f in self.radarr.files}
+        self.assertEqual((grp[160], grp[161], grp[162]), ("RANDOLIFT", "LEGACY264LO", "LEGACY264LO"))
+
+    def test_lo_twin_reads_no_candidate_past_the_cap(self):
+        """code review 1.1.0 (arrtool 8): past the cap a candidate is counted without reading its scored record"""
+        self.model.c["instances"][RADARR]["lo_label_cap"] = 2
+        self.starved(5)
+        reads = []
+        real = self.radarr.get
+
+        def get(path):
+            if path.startswith("/moviefile/"):
+                reads.append(path)
+            return real(path)
+        self.radarr.get = get
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(reads), 2, reads)
+        self.assertIn("radarr: up to 3 more wait past the cap of 2", out)
+
+    def starved(self, k, start=40):
+        for i in range(k):
+            self.add_movie(start + i, f"Starved {i:03d}", 240, 7.0e9, f"RANDO{i:03d}", "4:00:00")
+
+    def lo_labeled(self):
+        return [f for f in self.radarr.files if f["id"] >= 140 and f["releaseGroup"] == "LEGACY264LO"]
+
+    def test_lo_twin_labels_at_most_50_a_run(self):
+        """owner's call: the widened relabel-lo labels at most lo_label_cap (50) Large-sized starved files a run in a
+        library, enforced in arrtool; the dry run and the run say how many more wait"""
+        self.assertEqual(self.model.lo_label_cap(RADARR), 50)
+        self.starved(53)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=False)
+        self.assertIn("radarr: 50 x264 files scoring Large x264 by size but under 2.0 GB/h in 50 titles (dry run) "
+                      "(at most 50 a run)", out)
+        self.assertIn("radarr: up to 3 more wait past the cap of 50: run relabel-lo again for them", out)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.lo_labeled()), 50)
+        self.assertIn("radarr: up to 3 more wait past the cap of 50", out)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)          # the next run takes the rest
+        self.assertEqual(len(self.lo_labeled()), 53)
+        self.assertNotIn("more wait past the cap", out)
+
+    def test_lo_twin_a_smaller_configured_cap(self):
+        self.model.c["instances"][RADARR]["lo_label_cap"] = 2
+        self.starved(5)
+        rc, out = self.run_cmd(T.cmd_relabel_lo, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.lo_labeled()), 2)
+        self.assertIn("radarr: up to 3 more wait past the cap of 2", out)
+
+    def test_lo_label_cap_bad_values_refused(self):
+        for bad in (0, -1, 501, 2.5, "50", True):
+            cfg = json.loads(json.dumps(REAL))
+            cfg["instances"][RADARR]["lo_label_cap"] = bad
+            path = os.path.join(self.model.state_dir, "bad.json")
+            with open(path, "w") as fh:
+                json.dump(cfg, fh)
+            with self.assertRaises(T.Abort, msg=repr(bad)) as cm:
+                T.Model(config_path=path, need_overlay=False)
+            self.assertIn("lo_label_cap must be a whole number from 1 to 500", str(cm.exception))
+        cfg = json.loads(json.dumps(REAL))
+        cfg["instances"][RADARR]["lo_label_cap"] = 500
+        path = os.path.join(self.model.state_dir, "ok.json")
+        with open(path, "w") as fh:
+            json.dump(cfg, fh)
+        self.assertEqual(T.Model(config_path=path, need_overlay=False).lo_label_cap(RADARR), 500)
+
+    def test_relabel_size_counts_for_audit(self):
+        """the read-only audit line: unknown-group files sized like Large under lo_gbh, listed files over the HQ rate
+        at or above the Large size"""
+        files = [{"item": 1, "group": "RANDOLONG", "size": 7.0e9, "res": 1080, "codec": "x264"},
+                 {"item": 2, "group": "CtrlHD", "size": 17.0e9, "res": 1080, "codec": "x264"},
+                 {"item": 3, "group": "DON", "size": 7.0e9, "res": 1080, "codec": "x264"},
+                 {"item": 1, "group": "RANDOX265", "size": 7.0e9, "res": 1080, "codec": "x265"}]
+        items = [{"id": 1, "runtime": 240}, {"id": 2, "runtime": 169}, {"id": 3, "runtime": 240}]
+        self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (1, 1))
+        # code review 1.1.0 (arrtool 7): the commands' own filters. A Keep title, a Remux, a label already and a
+        # Bluray file inside the lift are left out; relabel-hq takes any group (not only listed ones) at any size
+        files += [{"item": 1, "group": "RANDOKEEP", "size": 7.0e9, "res": 1080, "codec": "x264",
+                   "profile": "HD-1080p" + T.SEP + "Keep"},
+                  {"item": 1, "group": "RANDOREMUX", "size": 7.0e9, "res": 1080, "codec": "x264", "remux": True},
+                  {"item": 1, "group": "LEGACY264LO", "size": 7.0e9, "res": 1080, "codec": "x264"},
+                  {"item": 4, "group": "RANDOLIFT", "size": 7.5 * 1024 ** 3, "res": 1080, "codec": "x264",
+                   "src": "bluray"},
+                  {"item": 5, "group": "RANDOHQ", "size": 5.0e9, "res": 1080, "codec": "x264"},
+                  {"item": 5, "group": "LEGACY264HQ", "size": 5.0e9, "res": 1080, "codec": "x264"}]
+        items += [{"id": 4, "runtime": 270}, {"id": 5, "runtime": 60}]
+        self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (1, 2))
+        # a switch that is off: no count (the command does nothing there)
+        feats = self.model.c["instances"][RADARR]["features"]
+        feats["lo_label"], feats["hq_label"] = False, False
+        self.assertEqual(T.relabel_size_counts(self.model, RADARR, "radarr", files, items), (None, None))
+
     def test_relabel_then_x264_cannot_replace_it_but_tier6_x265_can(self):
         rc, out = self.run_cmd(T.cmd_relabel_hq, apply=True)
         self.assertEqual(rc, 0, out)
@@ -346,8 +506,11 @@ class ServiceAndSourceOrder(unittest.TestCase):
             br, web = (self.score(n, "Movie.2020.1080p.BluRay.DTS.5.1.x264-DON"),
                        self.score(n, "Movie.2020.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX"))
             self.assertGreater(br, web, n)
-            lbr, lweb = (self.score(n, "Movie.2020.1080p.BluRay.TrueHD.7.1.x264-DON", 11),
-                         self.score(n, "Movie.2020.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX", 11))
+            # a large release: 11 GiB a movie, 8 an episode (1.1.0: an episode over 9 GiB is "too big", -30, so a
+            # same-tier top-service WEB-DL ties or edges it, on purpose: the owner's call 26)
+            big = 11 if n == RADARR else 8
+            lbr, lweb = (self.score(n, "Movie.2020.1080p.BluRay.TrueHD.7.1.x264-DON", big),
+                         self.score(n, "Movie.2020.1080p.AMZN.WEB-DL.DDP5.1.H.264-FLUX", big))
             self.assertGreater(lbr, lweb, n)
             protected = self.m.d["scores"]["large264"]          # Large legacy / high-bitrate file: no name bonuses
             self.assertLess(lbr, protected + self.m.d["thresholds"]["minUpgradeFormatScore"], n)

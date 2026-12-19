@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_fixhub as H  # noqa: E402
@@ -158,7 +159,7 @@ class PageBulk(H.Hub):
         self.assertFalse(any(" checked" in b.split(">")[0] for b in page.split("<input type=checkbox form=bh-")[1:]))
         on = S.render_fix(svc.fix_items(), tab="suggestions", select_all=True)
         self.assertIn("Clear the ticks", on)
-        self.assertNotIn("<script", on)
+        assert_scripts_ok(self, on)
         boxes = [x for x in on.split("<input type=checkbox form=bh-")[1:]]
         self.assertTrue(boxes and all(" checked" in b.split(">")[0] for b in boxes))
         # Select all is per section: ?select_all=<area> ticks only that section's rows
@@ -178,7 +179,7 @@ class PageBulk(H.Hub):
              "kind": "timeout", "error": "y"}]})
         rows = [i for i in svc.fix_items() if i["area"] == "decode"]
         self.assertEqual(len(rows), 2)
-        self.assertTrue(any("Lidarr is read-only here" in r["fix"] for r in rows))
+        self.assertTrue(any("Lidarr is only read here" in r["fix"] for r in rows))
         self.assertFalse(any(r.get("acts") for r in rows))
 
 

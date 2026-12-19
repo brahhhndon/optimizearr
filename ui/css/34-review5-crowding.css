@@ -1,0 +1,26 @@
+/** Optimizearr's stylesheet, part 34: the layout check's crowding rules (midword, pill, tall) after round 5
+    (review5-crowding). The names break only between their parts in the page code (wrap_path, wb_text, the <code> keys);
+    these rules give the squeezed columns their room back. Every rule works with script off too */
+/** Tasks at 1280-1399: Took leaves (as it does under 1280) and Job gives width, so Result holds a job's one-line
+    report in three lines or fewer (it had 184 px: four and five lines) */
+@media (min-width:1280px) and (max-width:1399px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}
+table.tasks:not(.toff) th:nth-child(1){width:26%}table.tasks:not(.toff) th:nth-child(2){width:34%}}
+/** Tasks' Upgrade search row: Next holds "after the config check passes" on two lines (it had 86 px); the two
+    counts' headings take two lines ("searches / (24 h)") so State keeps its width */
+@media (min-width:761px){section#job-sweep th:nth-child(5){width:9.5em}
+section#job-sweep th:is(:nth-child(3),:nth-child(4)){width:6.5em;white-space:normal}}
+/** Apps' findings table: Finding gets the room its sentence needs at 1280 (four lines in 236 px) */
+@media (min-width:761px) and (max-width:1399px){.ftab col.c-mean{width:22%}}
+/** Ranks: the bar's legend is its own line under the scores' one */
+p.ladleg:has(+p.ladbar){margin-bottom:2px}
+/** Queue at 1280-1399: Download and Why ran to four lines (166 and 241 px) while Actions kept 300 px for its widest
+    row. Actions gives 36 px: the rows whose buttons need 237 px or less keep them on one line; the one with Open in
+    Radarr ↗ (277 px) puts Explain on a second line, under the others. State keeps its 13em ("held by the delay
+    profile", 164 px) */
+@media (min-width:1280px) and (max-width:1399px){col.qc-act{width:264px}col.qc-dl{width:18%}
+table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}}
+/** Storage's Space hogs: a file's video and audio line breaks only between its parts (each part is whole in the
+    page code); at 1400-1439 it may take two lines, as one line it pushed the table 3 px past the window */
+@media (min-width:1400px) and (max-width:1439px){table.hogs td[data-label=Quality] div.mut{white-space:normal}}
+/** Indexers: the suggestions Set the suggested priorities… leaves out, named on their own line under it */
+div#suggested>div.ixleft{flex-basis:100%;margin-top:4px}

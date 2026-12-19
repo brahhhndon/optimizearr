@@ -1,4 +1,4 @@
-"""1.0.9 item 12: Ranks → Organize. One Managed library's ladder (this version's ranks, legacy labels and the owner's
+"""1.0.9 item 12: Ranks → Organize. One Managed library's ladder (this tool's ranks, legacy labels and the owner's
 own ranks) by score, the cutoff lines from the Apps check, file counts now and with the staged changes, and the
 owner's own ranks (custom_tiers): built as "Your rank: NAME" formats, staged through POST /changes/custom-tier (a
 confirm page for add, change and remove; journaled; never an arr call). Offline: the test config (made-up names)."""
@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
@@ -266,7 +267,7 @@ class Staging(CH.Base):
         self.assertIn(f"action='{S.CTIER_POST}'", h)
         self.assertIn("Upgrades stop at", h)
         self.assertIn("staged.</b>", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
 
     def test_cutoff_lines(self):
         fleet = {"instances": {"radarr": {"profiles": {"quality": [
@@ -308,7 +309,8 @@ class Staging(CH.Base):
         self.assertEqual([(c["at"], bool(c.get("ghost"))) for c in lines], [(10000, False), (5600, True), (2200, False)])
         g = S._org_cut_html(lines[1])
         self.assertIn("class='cutrow ghost'", g)
-        self.assertIn("After the next Apply, upgrades stop at 5,600", g)
+        self.assertIn("<b>Upgrades stop at 5,600</b></span> <span class='pill p-warn'>after Apply</span>", g)
+        self.assertNotIn("data-cut", g)                                  # the drag preview reads live lines only
         self.assertIn("Radarr/Sonarr has 10,000 today.", g)
         # not read yet: no ghost (the config's own number is the line)
         self.assertEqual(len(S._org_cut_lines([dict(cuts[0], read=False)])), 1)
@@ -336,7 +338,7 @@ class Pages(CH.Base):
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)
         self.assertIn("href='/tiers/organize'", h)                       # the Ranks hub's tab
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
         self.assertIn(S.CTIER_POST, S.CHANGE_POSTS)
         form = {"do": "add", "instance": "radarr", "name": "Fav", "groups": "ZZTOP", "codec": "any",
                 "place": "above:qxr"}

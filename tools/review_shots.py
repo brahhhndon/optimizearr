@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""The review shots: every page a screenshot review looks at, in the states a review has to see, from the demo.
+
+    python3 tools/review_shots.py                       # into private/planning-1.1.0/review-shots/ (kept ones skipped)
+    python3 tools/review_shots.py --out /tmp/shots      # somewhere else
+    python3 tools/review_shots.py --force               # shoot again what is there
+    python3 tools/review_shots.py --only 'desk-status*' '*--empty'   # just these names (globs, without .png)
+    python3 tools/review_shots.py --list                # the shot list, shooting nothing
+
+SHOTS below is the list: each shot's page, width, theme and state. A state is what the page is shown in:
+
+  (none)       the README demo as it is (changes staged on Changes, a few problems)
+  folds-open   every closed fold in the page opened (the fixed text folds hide: Mis-scored's "No stored release
+               name", About's and Help's folds)
+  script-off   the page with Chrome's script execution off: what a reader with JavaScript off sees
+  empty        make.py --empty: nothing to fix (the all-clear states)
+  broken       make.py --broken: libraries down, failed jobs (Status's Broken now)
+  applied      make.py --state applied: just applied, nothing staged
+
+A file's name says its state: desk-mismatches--folds-open.png, desk-status--broken.png, phone-fix--script-off.png
+(no state: no suffix, the names the earlier rounds used, so tools/shot_diff.py compares round to round). Next to the
+shots it writes shots.json, the manifest: each shot's file, page, width, height, theme, state and demo
+(tools/shot_diff.py reads it to give box positions in CSS pixels).
+
+One demo server and one Chrome at a time (the demos one after another, each shot in the same Chrome), both on
+127.0.0.1 only. The demo is docs/screenshots/make.py; nothing here sends anything anywhere else."""
+import argparse, base64, fnmatch, json, os, socket, subprocess, sys, time, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "private", "planning-1.1.0", "review-shots")
+
+DESK, PHONE = (1440, 1800), (390, 1700)
+# the demos, by state: make.py's flags
+DEMOS = {"normal": [], "empty": ["--empty", "--state", "applied"], "broken": ["--broken"],
+         "applied": ["--state", "applied"]}
+STATES = {"": "normal", "folds-open": "normal", "script-off": "normal", "empty": "empty", "broken": "broken",
+          "applied": "applied"}
+
+_DESK_PAGES = ["/", "/fix", "/fix?tab=suggestions", "/queue", "/changes", "/wanted", "/upgrades", "/mismatches",
+               "/storage", "/trends", "/tiers", "/tiers/organize?lib=radarr", "/what-if", "/profiles", "/media",
+               "/leaving-soon", "/setup", "/wizard?map=1", "/apps", "/indexers", "/system/tasks", "/activity",
+               "/settings?tab=general", "/settings?tab=schedule", "/settings?tab=rules", "/system/about", "/search",
+               "/help"]
+_PHONE_PAGES = ["/", "/fix", "/queue", "/changes", "/upgrades", "/storage", "/trends", "/tiers/organize?lib=radarr",
+                "/profiles", "/setup", "/system/tasks", "/settings?tab=general"]
+_LIGHT_PAGES = ["/", "/fix", "/changes", "/tiers/organize?lib=radarr", "/profiles", "/trends", "/storage",
+                "/settings?tab=general"]
+# the states beyond the plain page: (tag, page, state)
+_STATE_SHOTS = [
+    ("desk", "/mismatches", "folds-open"), ("desk", "/system/about", "folds-open"), ("desk", "/help", "folds-open"),
+    ("desk", "/fix", "folds-open"),
+    ("phone", "/", "script-off"), ("phone", "/fix", "script-off"), ("desk", "/queue", "script-off"),
+    ("desk", "/changes", "script-off"),
+    ("desk", "/", "empty"), ("desk", "/fix", "empty"), ("desk", "/queue", "empty"), ("phone", "/", "empty"),
+    ("desk", "/", "broken"), ("desk", "/fix", "broken"), ("desk", "/system/tasks", "broken"), ("phone", "/", "broken"),
+    ("desk", "/", "applied"), ("desk", "/changes", "applied"),
+]
+SIZE = {"desk": DESK, "light": DESK, "phone": PHONE}
+THEME = {"desk": "dark", "light": "light", "phone": "dark"}
+
+
+def page_name(path):
+    """the page part of a shot's file name: "/" status, "/fix?tab=suggestions" fix_tab-suggestions"""
+    return path.strip("/").replace("/", "_").replace("?", "_").replace("=", "-").replace("&", "_") or "status"
+
+
+def shot(tag, path, state=""):
+    w, h = SIZE[tag]
+    return {"file": f"{tag}-{page_name(path)}" + (f"--{state}" if state else "") + ".png", "page": path,
+            "width": w, "height": h, "theme": THEME[tag], "state": state, "demo": STATES[state]}
+
+
+SHOTS = ([shot("desk", p) for p in _DESK_PAGES] + [shot("phone", p) for p in _PHONE_PAGES]
+         + [shot("light", p) for p in _LIGHT_PAGES] + [shot(t, p, s) for t, p, s in _STATE_SHOTS])
+
+
+def pick(shots, only=None):
+    """the shots whose name (with or without .png) matches one of only's globs; all of them when only is empty"""
+    if not only:
+        return list(shots)
+    return [s for s in shots if any(fnmatch.fnmatch(s["file"], g) or fnmatch.fnmatch(s["file"][:-4], g)
+                                    for g in only)]
+
+
+def by_demo(shots):
+    """[(demo, [shots])] in DEMOS' order: one demo server at a time"""
+    return [(d, [s for s in shots if s["demo"] == d]) for d in DEMOS if any(s["demo"] == d for s in shots)]
+
+
+def write_manifest(out, shots):
+    """shots.json beside the shots: every shot in the list that is on disk, with its page, width, height, theme,
+    state and demo (kept from an earlier run too)"""
+    have = [dict(s) for s in SHOTS if os.path.exists(os.path.join(out, s["file"]))]
+    with open(os.path.join(out, "shots.json"), "w") as fh:
+        json.dump({"shots": have}, fh, indent=1)
+    return have
+
+
+# --- shooting ------------------------------------------------------------------------------------------------------
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def start_demo(demo):
+    port = free_port()
+    proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "docs", "screenshots", "make.py"), str(port)]
+                            + DEMOS[demo], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(600):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=2).read()
+            return proc, port
+        except Exception:  # noqa: BLE001  not up yet
+            if proc.poll() is not None:
+                break
+            time.sleep(0.5)
+    proc.terminate()
+    raise RuntimeError(f"the {demo} demo did not start")
+
+
+OPEN_JS = ("(() => { let n = 0; for (const d of document.querySelectorAll('main details:not([open])')) "
+           "{ d.open = true; n++; } return n; })()")
+
+
+def capture(chrome, make, port, s, out, tries=3):
+    """one shot in the Chrome given (tools/layout_check.py's), as make.py's shoot_driven takes it, plus the state"""
+    w, h = s["width"], s["height"]
+    urllib.request.urlopen(f"http://127.0.0.1:{port}/__theme?t={s['theme']}", timeout=10).read()
+    chrome.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "mobile": w < make.PHONE_MAX,
+                                                       "deviceScaleFactor": 2 if w <= 1200 else 1}, session=True)
+    chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
+                session=True)
+    chrome.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=True)
+    off = s["state"] == "script-off"
+    chrome.script(not off)
+    try:
+        status, err = chrome.load(f"http://127.0.0.1:{port}{s['page']}")
+        if err or status != 200:
+            raise RuntimeError(f"{s['page']}: {err or status}")
+        if not off:
+            st = chrome.settle(20)
+            if st.get("script") and not st.get("js"):
+                raise RuntimeError(f"{s['page']}: the page script did not start")
+        chrome.evaluate("document.documentElement.style.scrollbarGutter = 'auto'")
+        chrome.evaluate(make.READY_JS)
+        if s["state"] == "folds-open":
+            chrome.evaluate(OPEN_JS)
+            time.sleep(0.3)
+        sizes, data = [], b""
+        clip = {"x": 0, "y": 0, "width": w, "height": h, "scale": 1}
+        for _ in range(tries):
+            data = base64.b64decode(chrome.call("Page.captureScreenshot", {"format": "png", "clip": clip},
+                                                session=True)["data"])
+            sizes.append(len(data))
+            if len(sizes) >= 2 and make.steady(sizes):
+                break
+            time.sleep(0.4)
+        with open(out, "wb") as fh:
+            fh.write(data)
+    finally:
+        chrome.script(True)
+
+
+def shoot(shots, out, force=False, log=print):
+    sys.path.insert(0, os.path.join(ROOT, "docs", "screenshots"))
+    sys.path.insert(0, HERE)
+    import layout_check as L
+    import make                     # noqa: E402  the screenshots' Chrome path, READY_JS, steady
+    os.makedirs(out, exist_ok=True)
+    todo = [s for s in shots if force or not os.path.exists(os.path.join(out, s["file"]))]
+    for demo, group in by_demo(todo):
+        proc, port = start_demo(demo)
+        chrome = L.Chrome(make.CHROME)
+        try:
+            for s in group:
+                capture(chrome, make, port, s, os.path.join(out, s["file"]))
+                log(s["file"])
+        finally:
+            chrome.close()
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    return todo
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default=OUT, help="where the shots go (default %(default)s)")
+    ap.add_argument("--force", action="store_true", help="shoot again the shots already there")
+    ap.add_argument("--only", nargs="+", metavar="NAME", help="just these shots (file names or globs)")
+    ap.add_argument("--list", action="store_true", help="print the shot list and shoot nothing")
+    a = ap.parse_args(argv)
+    shots = pick(SHOTS, a.only)
+    if a.list:
+        for s in shots:
+            print(f"{s['file']:<48} {s['page']:<28} {s['width']}px {s['theme']:<5} {s['state'] or '-'} ({s['demo']})")
+        print(f"{len(shots)} shots")
+        return 0
+    if not shots:
+        ap.error("no shot matches --only")
+    shoot(shots, a.out, a.force)
+    write_manifest(a.out, shots)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

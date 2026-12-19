@@ -132,7 +132,7 @@ class RulesLeavingSoon(unittest.TestCase):
     def test_steps_link_only_while_off(self):
         on = S.render_integration_forms({"rules_on": {"leaving_soon": "on"}}, rules=True)
         self.assertNotIn("#ls-steps", on)
-        self.assertIn("Leaving Soon is on; Turn off… is at the foot of its card.", on)        # B31 (1.0.8)
+        self.assertIn("Leaving Soon is on. Turn off… is at the foot of its card.", on)        # B31 (1.0.8)
         off = S.render_integration_forms({"rules_on": {"leaving_soon": "off"}}, rules=True)
         self.assertIn("href='/leaving-soon#ls-steps'", off)
         self.assertNotIn("Leaving Soon is on;", off)

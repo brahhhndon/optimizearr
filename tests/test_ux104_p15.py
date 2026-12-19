@@ -106,11 +106,11 @@ class Sources(unittest.TestCase):
     def test_each_table_names_its_source_and_time_in_the_big_demo(self):
         t = text(get(DEMO.port, "/indexers")[1])
         self.assertRegex(t, r"From the Apps check, \d+ h ago: Prowlarr's own counts for the last 30 days")
-        self.assertIn("From the scorecard, counted 19 h ago:", t)
-        self.assertRegex(t, r"\d+ grabs the arrs recorded in the last 30 days")
+        self.assertIn("From the last Indexers report, counted 19 h ago:", t)
+        self.assertRegex(t, r"\d+ grabs Radarr and Sonarr recorded in the last 30 days")
         self.assertNotIn("30.0 days", t)
         self.assertIn("grabs Prowlarr counted", t)
-        self.assertIn("queries (incl. RSS)", t)
+        self.assertIn("queries (including RSS)", t)
         # the fold's flags and backoff are left to the newer Apps check's table: one source for them
         self.assertIn("Flags and backoffs are in the table above, from the newer Apps check.", t)
         self.assertNotRegex(t, r"until \d{4}-\d\d-\d\dT")
@@ -208,8 +208,7 @@ class Look(unittest.TestCase):
         self.assertIn("25 <b class=sugp>→ 10</b>", page)
         self.assertNotIn("<b class=warn>→", page)
         self.assertIn(">Priority (lower is tried first)<", page)
-        with open(S.__file__, encoding="utf-8") as fh:
-            self.assertIn("b.sugp{color:var(--info)", fh.read())
+        self.assertIn("b.sugp{color:var(--info)", S.CSS)
 
     def test_group_ok_is_colored_and_named_like_the_indexer_table(self):
         rep = {"days": 30, "grabs": 10, "indexers": [{"indexer": "X", "success": 90}],
@@ -278,7 +277,7 @@ class ReviewFixes(unittest.TestCase):
     def test_buttons_sentence_agrees_in_number_and_a_true_share_is_not_printed(self):
         rows = [dict(ON, name="Aa", id=1, flags=["FAILING"]), dict(ON, name="Bb", id=2, flags=["FAILING"])]
         lead = S.indexers_lead({"indexers": [{"indexer": "Aa", "success": True}]}, fleet(rows))
-        self.assertIn("<b>Aa</b> fails many of its searches. <b>Bb</b> fails many of its searches.", lead)
+        self.assertIn("<b>Aa</b> fails many of its searches.</span><span class=ln><b>Bb</b> fails many of its searches.", lead)
         self.assertNotIn("True%", lead)
         # the lead names the indexers; the rows' buttons explain themselves, so no sentence about them
         self.assertNotIn("buttons", lead)

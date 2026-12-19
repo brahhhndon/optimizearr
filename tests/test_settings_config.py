@@ -30,6 +30,9 @@ class Base(TS.D.HttpBase):
 
     def save(self, form, confirmed=True):
         form = dict(form, confirmed="1") if confirmed else dict(form)
+        if confirmed and form.get("understood") == "1":
+            # a save with a danger tick: its confirm page's own form (with the page's single-use token, 1.1.0)
+            form = _testenv.with_ctok(self.req, "/settings/config", self.html(self.ck), form)
         return self.req("POST", "/settings/config", self.html(self.ck), form)
 
     def schedule_form(self, **over):
@@ -189,7 +192,7 @@ class Setup(Base):
         html = S.render_setup(st)
         self.assertIn("Tell it about your libraries", html)
         self.assertIn("name='back' value='/setup'", S.setup_action("first audit done", st))  # Run now comes back here
-        self.assertIn("<span class=mut>after step ", html)            # only the next step has a button
+        self.assertIn("<span class=mut>after the next step</span>", html)            # only the next step has a button
         status = S.render(st)
         if not all(x[1] for x in st["checklist"]):
             self.assertIn("href='/setup'", status)

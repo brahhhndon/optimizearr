@@ -527,7 +527,7 @@ class TemplatesWords(unittest.TestCase):
         anime = h[h.index("ts-radarr-anime"):]
         anime = anime[:anime.index("</section>")]
         self.assertIn("Made for anime. radarr is not an anime library", anime)
-        self.assertIn("<button>Stage</button>", anime)
+        self.assertIn("<button class=stg>Stage</button>", anime)
         h = S.render_trash_sizes(cat, {"radarr": [], "sonarr": ["sonarr-anime"]}, {}, "", "",
                                  {"sonarr-anime": {"app": "sonarr", "mode": "addon", "pack": "anime"}})
         anime = h[h.index("ts-sonarr-anime"):]

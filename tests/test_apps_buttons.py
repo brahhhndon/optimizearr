@@ -389,7 +389,7 @@ class Page(SC.Page):
         form = {"do": "indexer-delete", "target": "7", "back": "/apps#prowlarr"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("This can't be undone.", page)
-        self.assertIn("it can't be added back because Prowlarr no longer has its definition", page)
+        self.assertIn("It can't be added back because Prowlarr no longer has its definition.", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertIn("I understand the indexer is deleted from Prowlarr and can&#x27;t be added back", page)
         self.assertIn("class='danger'", page)
@@ -496,7 +496,7 @@ class Render(unittest.TestCase):
 
     def test_viewer_back_link_lands_on_its_section(self):
         self.assertIn("href='/settings?tab=login#viewer'", S.render_viewer_token("t"))
-        self.assertNotIn("/settings#webhooks", _testenv.read(S.__file__))      # /settings opens Login with no password
+        self.assertNotIn("/settings#webhooks", _testenv.service_source())      # /settings opens Login with no password
 
     def test_unknown_library_gets_no_button_and_bad_ui_no_link(self):
         rep = fleet_rep()

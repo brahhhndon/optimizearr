@@ -1,0 +1,2202 @@
+# Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
+# every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# ================================================================= search reports (read-only)
+def cmd_search_report(model, args):
+    """what the sweep planner knows, with no indexer call: lane sizes and today's use, snoozed titles, the give-up
+    list (searched again and again with nothing found), near misses, and Prowlarr's budget"""
+    banner(model, "search-report")
+    sw = dict(model.c.get("sweep") or {})
+    meta = load_meta(model, lenient=True)
+    try:
+        with open(state_path(model, "near-misses.json")) as fh:
+            near = json.load(fh)
+    except (OSError, ValueError):
+        near = {}
+    t = time.time()
+    lanes = sweep_lanes(sw)
+    give_after = sw.get("snooze_after", 3) + 2
+    snoozed, give = [], []
+    for k, v in meta.items():
+        if not isinstance(v, dict):
+            continue
+        row = {"key": k, "lane": v.get("lane"), "streak": v.get("streak") or 0, "next": v.get("next"),
+               "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
+        if v.get("loop_rest"):
+            row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
+        if (v.get("next") or 0) > t:
+            snoozed.append(row)
+        if row["streak"] >= give_after:
+            give.append(row)
+    try:
+        pcli = prowlarr_client(model, discover(model))[0]
+        used = None
+        if isinstance(pcli, Client):
+            # the indexers the libraries searched use, as the sweep's own budget check counts them: the others
+            # never hold the search. Read only (each arr's indexer list); unknown → every indexer counts
+            try:
+                used = prowlarr_ids_used(pcli, connect(model))[0]
+            except (Abort, Exception):
+                used = None
+        budget = (prowlarr_budget(pcli, sw.get("budget_stop_share", 0.8), used_ids=used)
+                  if isinstance(pcli, Client) else None)
+    except (Abort, Exception) as e:
+        budget = {"wait": f"Prowlarr not read ({str(e)[:80]})", "indexers": []}
+    reasons = collections.Counter()
+    for v in near.values():
+        for r, c in v.get("reasons") or []:
+            reasons[r] += c
+    out = {"at": now().isoformat(timespec="seconds"),
+           "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
+           "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:300],
+           "give_up": sorted(give, key=lambda r: -r["streak"])[:200],
+           "near_miss_reasons": reasons.most_common(15), "budget": budget,
+           "caps": sweep_caps(model, _read_sweep_state(model), meta, t)}
+    out["fix_lanes"] = fix_lane_report(model, sw, meta, t)
+    write_json_atomic(state_path(model, "search-report.json"), out)
+    print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
+                                     for L, v in out["lanes"].items()))
+    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times with nothing found)")
+    for r in out["give_up"][:20]:
+        print(f"  GIVE UP? {r['key']} [{r['lane']}] {r['streak']} empty searches"
+              + (f"; rejected for: {r['near'][0][0][:70]}" if r["near"] else ""))
+    if out["give_up"]:
+        print("  for each: move it to a · Keep variant, add a sweep skip, or unmonitor it in Radarr/Sonarr")
+    for r, c in out["near_miss_reasons"][:8]:
+        print(f"  near misses x{c}: {r[:100]}")
+    if budget:
+        lim = [i for i in budget["indexers"] if i["limit"]]
+        print(f"Prowlarr budget: {len(lim)} indexer(s) with a query limit" + (f"; WAIT: {budget['wait']}"
+                                                                           if budget.get("wait") else ""))
+        for i in budget["indexers"]:
+            if i["failed_share"] and i["failed_share"] >= 0.2:
+                print(f"  {i['name']}: {int(i['failed_share'] * 100)}% of queries failed in 24 h")
+    fx = out["fix_lanes"]
+    if fx.get("error"):
+        print(f"fix lanes not read: {fx['error']}")
+    for L in FIX_LANES:
+        v = fx.get(L) or {}
+        if not v:
+            continue
+        cap = v.get("per_day")
+        print(f"fix lane {L}: {v.get('targets', 0)} to search, {v.get('cant_n', 0)} a search can't fix"
+              + (f" ({LANE_OFF_WORDS.format(lane=L)})" if cap == 0 else ""))
+        for x in (v.get("cant") or [])[:5]:
+            print(f"  [{L}] {x.get('instance')} {x.get('title')}: {x.get('reason')}")
+    print(f"\nSEARCH REPORT: {len(snoozed)} snoozed, {len(give)} to give up on")
+    return 0
+
+
+FIX_REPORT_ROWS, FIX_REPORT_CANT = 50, 200
+
+
+def fix_lane_report(model, sw, meta, now_ts=None):
+    """the search report's fix lanes, whether on or off: per lane its daily share, how many titles it would search
+    (each with its reason and why it waits) and the files a search can't fix, each with its reason (the page links
+    them to their title's Replace file…). Read-only: no search, no write; meta is not saved."""
+    now_ts = now_ts or time.time()
+    lanes = sweep_lanes(sw)
+    try:
+        clients = connect(model)
+        rows, listed = fix_lane_targets(model, clients, sw, meta, FIX_LANES, now_ts)
+        blocked = naming_blocked(model, clients, sw)
+    except (Abort, Exception) as e:            # noqa: BLE001  a report: say it, never stop the rest
+        return {"error": redact(str(e))[:160]}
+    state = _read_sweep_state(model)
+    out = {}
+    for L in FIX_LANES:
+        mine = rank_lane([r for r in rows if r["lane"] == L], L)
+        cant = [x for x in listed if x["lane"] == L]
+        out[L] = {"per_day": lanes.get(L), "targets": len(mine), "cant_n": len(cant),
+                  "rows": [{"instance": r["instance"], "id": r["id"], "season": r["season"], "title": r["title"],
+                            "year": r.get("year"), "reason": str(r["reason"])[:300],
+                            "episodes": len(r.get("episodes") or []),
+                            "skip": LANE_OFF_WORDS.format(lane=L) if lanes.get(L) == 0 else
+                            plan_skip(r, meta, state, None, blocked, sw, now_ts)}
+                           for r in mine[:FIX_REPORT_ROWS]],
+                  "cant": [{k: x.get(k) for k in ("instance", "id", "season", "title", "year", "file", "file_id",
+                                                  "reason", "rested", "until")} for x in cant[:FIX_REPORT_CANT]]}
+    return out
+
+
+# ================================================================= why-not (read-only)
+WHY_NOT_MAX = 10
+
+
+def _title_key(s):
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def match_titles(items, query):
+    """the movies or series a --title names: "Title" or "Title (2011)". Exact title first (any punctuation or case),
+    then every title that contains it"""
+    m = re.match(r"^(.*?)\s*\((\d{4})\)\s*\Z", query.strip())
+    name, year = (m.group(1), int(m.group(2))) if m else (query.strip(), None)
+    q = _title_key(name)
+    if not q:
+        return []
+    fit = [it for it in items if year is None or it.get("year") == year]
+    # Sonarr's "Show (2018)" is an exact match for "Show" and for "Show (2018)"
+    exact = [it for it in fit if q in (_title_key(it.get("title")), _title_key(it.get("sortTitle")),
+                                       _title_key(_SHOW_YEAR.sub("", str(it.get("title") or ""))))]
+    return exact or [it for it in fit if q in _title_key(it.get("title"))]
+
+
+def item_wanted(n, cli, app, it, ctx, notes, now_ts):
+    """missing and cutoff lane rows for one title, read from the title itself (the sweep reads /wanted, which lists
+    the same monitored, released items)"""
+    rows, sw = [], ctx["sw"]
+    noup = (ctx["pfull"].get(it.get("qualityProfileId")) or {}).get("upgradeAllowed") is False
+    if not it.get("monitored"):
+        return rows
+    if "tags" in ctx:
+        why = ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read" if ctx["tags"] is None
+               else tag_skip(it.get("tags"), ctx["tags"]))
+        if why:
+            if why not in notes:                     # item_targets may have said it already
+                notes.append(why)
+            return rows
+    grace = float(sw.get("release_grace_days") or 0)
+
+    def too_new(rec):
+        rt = release_ts(rec, app) if grace else None
+        return bool(rt and now_ts - rt < grace * 86400)
+    if app == "radarr":
+        mf = it.get("movieFile") or {}
+        base = {"instance": n, "app": app, "id": it["id"], "title": it["title"], "year": it.get("year"), "season": "",
+                "gbh": 0, "gain": 0, "score": mf.get("customFormatScore"), "last_search": it.get("lastSearchTime"),
+                "path": mf.get("path")}
+        if not it.get("hasFile"):
+            if it.get("isAvailable") is False:
+                notes.append(f"not released yet as Radarr counts it (minimum availability: "
+                             f"{it.get('minimumAvailability') or '?'})")
+            elif too_new(it):
+                notes.append(f"released in the last {grace:g} day(s): left to RSS (sweep.release_grace_days)")
+            else:
+                rows.append(dict(base, lane="missing", reason=LANE_WHY["missing"]))
+        elif mf.get("qualityCutoffNotMet") and not noup:
+            rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"]))
+        return rows
+    files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
+    now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
+    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": []})
+    unaired = young = 0
+    for e in cli.get(f"/episode?seriesId={it['id']}") or []:
+        sn = e.get("seasonNumber")
+        if not e.get("monitored") or (sw.get("skip_specials") and sn == 0):
+            continue
+        if e.get("hasFile"):
+            f = files.get(e.get("episodeFileId")) or {}
+            if f.get("qualityCutoffNotMet") and not noup:
+                by[sn]["cutoff"].append(e["id"])
+                by[sn]["last"].append(e.get("lastSearchTime") or "")
+        elif e.get("airDateUtc") and e["airDateUtc"] <= now_iso:
+            if too_new(e):
+                young += 1
+                continue
+            by[sn]["missing"].append(e["id"])
+            by[sn]["last"].append(e.get("lastSearchTime") or "")
+        else:
+            unaired += 1
+    if unaired:
+        notes.append(f"{unaired} monitored episode(s) not aired yet (or with no air date), so not searched")
+    if young:
+        notes.append(f"{young} episode(s) aired in the last {grace:g} day(s): left to RSS (sweep.release_grace_days)")
+    for sn, d in sorted(by.items()):
+        for lane in ("cutoff", "missing"):
+            if d[lane]:
+                rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn, "gbh": 0,
+                             "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
+                             "episodes": sorted(d[lane]), "path": None,
+                             "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
+    return rows
+
+
+def _file_line(app, it, files, R):
+    """the current file(s) in a few words"""
+    if app == "radarr":
+        f = files[0] if files else None
+        if not f:
+            return "no file"
+        names = {c["name"] for c in f.get("customFormats") or []}
+        h = runtime_hours(f.get("mediaInfo"), it.get("runtime")) or 2
+        return (f"{file_codec(f)}, group {f.get('releaseGroup') or '?'}, score {f.get('customFormatScore') if isinstance(f.get('customFormatScore'), int) else '?'} "
+                f"[{_label(names, R)}], {(f.get('size') or 0) / 1e9 / h:.1f} GB/h")
+    if not files:
+        return "no episode files"
+    out = []
+    by = collections.defaultdict(list)
+    for f in files:
+        by[f.get("seasonNumber")].append(f)
+    for sn, fs in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0])):
+        codecs = collections.Counter(file_codec(f) for f in fs)
+        groups = collections.Counter(f.get("releaseGroup") or "?" for f in fs)
+        sc = [f.get("customFormatScore") for f in fs if isinstance(f.get("customFormatScore"), int)]
+        out.append(f"S{sn}: {len(fs)} file(s), " + ", ".join(f"{c} {k}" for k, c in codecs.most_common()) +
+                   "; groups " + ", ".join(g for g, _ in groups.most_common(3)) + ("..." if len(groups) > 3 else "") +
+                   (f"; lowest score {min(sc)}" if sc else ""))
+    return out
+
+
+def _read_sweep_state(model):
+    """sweep-state.json as it is (load_sweep_state may convert or move it; this command changes nothing)"""
+    try:
+        with open(state_path(model, "sweep-state.json")) as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if isinstance(raw, dict):
+        return {k: v for k, v in raw.items() if isinstance(v, (int, float))}
+    return {}
+
+
+def _last_plan(model):
+    """(rows of the last sweep-targets.csv, its time) or ([], None)"""
+    p = state_path(model, "sweep-targets.csv")
+    try:
+        with open(p, newline="") as fh:
+            return list(csv.DictReader(fh)), os.path.getmtime(p)
+    except (OSError, csv.Error):
+        return [], None
+
+
+def why_not(model, clients, query, season=None, now_ts=None, picks=None):
+    """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
+    write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
+    (requests-audit)"""
+    now_ts = now_ts or time.time()
+    sw = dict(model.c.get("sweep") or {})
+    meta = load_meta(model, lenient=True)
+    state = _read_sweep_state(model)
+    try:
+        with open(state_path(model, "near-misses.json")) as fh:
+            near = json.load(fh)
+        near = near if isinstance(near, dict) else {}
+    except (OSError, ValueError):
+        near = {}
+    hist = load_sweep_history(state_path(model, "sweep-history.jsonl"))
+    plan_rows, plan_at = _last_plan(model)
+    lanes = sweep_lanes(sw)
+    fo = file_only_skip_list(model, sw, now_ts)          # sweep.skip_file_only: the same skip as sweep_plan
+    ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
+    min_tier = model.dec.get("sweep_min_tier")
+    found, errors = [], []
+    for n, it in picks or []:
+        cli, app, ver = clients[n]
+        found.append((n, cli, app, model.inst(n), it))
+    for n, (cli, app, ver) in ([] if picks is not None else sorted(clients.items())):
+        cfg = model.inst(n)
+        try:
+            items = cli.get("/movie" if app == "radarr" else "/series") or []
+        except Exception as e:
+            errors.append(f"{n}: not read ({str(e)[:80]})")
+            continue
+        for it in match_titles(items, query):
+            found.append((n, cli, app, cfg, it))
+    if len(found) > WHY_NOT_MAX and picks is None:
+        names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
+        die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
+            + "; ".join(names[:15]) + ("; ..." if len(names) > 15 else ""))
+    blocked, recent, queued = None, {}, {}
+    out = []
+    for n, cli, app, cfg, it in found:
+        res = {"instance": n, "app": app, "id": it["id"], "title": it.get("title"), "year": it.get("year"),
+               "monitored": it.get("monitored"), "notes": [], "targets": [], "mode": (cfg or {}).get("mode")}
+        out.append(res)
+        if model.protected(n) and n in sweep_protected(model, sw):
+            res["verdict"] = ("a protected library in sweep.protected_libraries: the sweep searches only its Missing "
+                              "and Cutoff Unmet lists, with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
+                              "tier lanes don't apply here)")
+            continue
+        if model.protected(n):
+            res["verdict"] = "a protected library: the sweep never searches it (Read only here)"
+            continue
+        if cfg["mode"] not in ("tiered", "addon"):
+            res["verdict"] = f"the sweep only searches tiered and add-on libraries; this one is in {cfg['mode']} mode"
+            continue
+        ctx = sweep_context(model, n, cli, app, sw, score_ids=[])
+        res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
+        res["policy"] = variant_of(res["profile"]) or "Standard"
+        if app == "radarr":
+            files = cli.get(f"/moviefile?movieId={it['id']}") or []
+            if files and isinstance(files[0].get("customFormatScore"), int):
+                ctx["mscore"][it["id"]] = files[0]["customFormatScore"]
+        else:
+            files = cli.get(f"/episodefile?seriesId={it['id']}") or []
+            if season is not None:
+                files = [f for f in files if f.get("seasonNumber") == season]
+        res["file"] = _file_line(app, it, files, ctx["R"])
+        try:
+            res["file_only"] = file_only_for_item(model, n, cli, app, it, files)
+        except Exception as e:                       # a side check (reading only): never stops why-not
+            res["notes"].append(f"the file-only format check could not read ({str(e)[:80]})")
+        best = ctx["best"].get(it.get("qualityProfileId"))
+        res["profile_best"] = best
+        # an add-on library has only the missing and cutoff lanes (no tier formats to upgrade towards)
+        rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
+        rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
+        # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
+        fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta, FIX_LANES, now_ts, only=(n, it["id"]))
+        rows += fr
+        for x in fl:
+            res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
+                                f"the {x['lane']} lane won't search it: {x['reason']}")
+        if season is not None:
+            rows = [r for r in rows if r["season"] == season]
+            res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
+        seen = set()
+        if blocked is None:
+            blocked = naming_blocked(model, clients, sw)
+        if n not in recent:
+            recent[n] = recent_grabs({n: clients[n]}, sw.get("skip_recent_grab_days", 3))
+            queued[n] = queued_targets({n: clients[n]})
+        for lane in LANE_ORDER:
+            for r in (x for x in rows if x["lane"] == lane):
+                k = target_key(r)
+                if k in seen:
+                    continue
+                seen.add(k)
+                if lanes.get(lane) == 0:
+                    res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
+                                        f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
+                    continue
+                t = {"lane": lane, "season": r["season"], "reason": r["reason"],
+                     "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
+                if not t["skip"] and fo:
+                    t["skip"] = file_only_apply(fo, r, cli, ep_cache)
+                    if r.get("pack_first") and not t["skip"]:
+                        t["pack_first"] = pack_first_words(r)
+                if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
+                        (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
+                    t["queued"] = True
+                m = meta.get(k) if isinstance(meta.get(k), dict) else {}
+                t["streak"] = m.get("streak") or 0
+                if (m.get("next") or 0) > now_ts:
+                    t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
+                if state.get(k):
+                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).strftime("%Y-%m-%d")
+                t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release")}
+                                for h in hist if h.get("instance") == n and h.get("id") == r["id"]
+                                and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
+                nm = near.get(k) or {}
+                if nm:
+                    t["near_miss"] = {"at": nm.get("at"), "top": (nm.get("top") or [])[:3],
+                                      "reasons": (nm.get("reasons") or [])[:3]}
+                if lane in ("x264", "cf_score") and min_tier:
+                    t["min_tier"] = min_tier
+                if plan_at:
+                    same = [p for p in plan_rows if p.get("lane") == lane and not p.get("skip")]
+                    pos = next((i for i, p in enumerate(same, 1) if p.get("instance") == n and
+                                p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
+                    t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
+                                 "position": pos, "eligible": len(same)}
+                t["lane_today"] = lane_count_today(meta, lane, now_ts)
+                t["lane_per_day"] = lanes.get(lane)
+                res["targets"].append(t)
+        res["notes"].sort(key=lambda x: int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1)
+        res["verdict"] = _why_verdict(res)
+    waits = [h for h in hist if h.get("wait")]
+    last = hist[-1] if hist else None
+    return {"query": query, "season": season, "titles": out, "errors": errors,
+            "unreachable": list(getattr(model, "unreachable", []) or []),
+            "sweep_waiting": (last or {}).get("wait") if last and last.get("wait") else None,
+            "sweep_waiting_at": last.get("at") if last and last.get("wait") else None,
+            "last_wait": waits[-1].get("wait") if waits else None}
+
+
+def _why_verdict(res):
+    """the first thing that stops this title from being searched now, in one line"""
+    ts = res["targets"]
+    if not ts:
+        if res["notes"]:
+            return "not a sweep target: " + res["notes"][0]
+        return "not a sweep target: nothing to upgrade or fetch under the current rules"
+    if any(t.get("queued") for t in ts):
+        return "downloading now (in Radarr/Sonarr's queue)"
+    free = [t for t in ts if not t["skip"]]
+    if not free:
+        return "waiting: " + ts[0]["skip"]
+    t = free[0]
+    where = f"S{t['season']} " if t["season"] != "" else ""
+    p = t.get("plan") or {}
+    if p.get("position"):
+        return (f"{where}due in the {t['lane']} lane: number {p['position']} of {p['eligible']} in the last plan "
+                f"({p['at']})")
+    return f"{where}due in the {t['lane']} lane (not in the last saved plan; it is newer than that plan or ranks lower)"
+
+
+def cmd_why_not(model, args):
+    q = (args.title or "").strip()
+    if not q or len(q) > 200:
+        die("why-not: give --title (a movie or series name, optionally with its year: 'Title (2011)')")
+    clients = connect(model, args.only)
+    r = why_not(model, clients, q, args.season)
+    if args.json:
+        print(json.dumps(r, indent=1))
+        return 0 if r["titles"] else 1
+    banner(model, "why-not")
+    for e in r["errors"]:
+        print(f"  note: {e}")
+    if r["unreachable"]:
+        print(f"  note: not reachable, so not looked in: {', '.join(r['unreachable'])}")
+    if not r["titles"]:
+        print(f"\nWHY NOT: no movie or series matches '{q}'" + (" (with that year)" if "(" in q else ""))
+        return 1
+    for t in r["titles"]:
+        print(f"\n## {t['instance']}  {t['title']}" + ("" if _SHOW_YEAR.search(str(t['title'] or "")) or not t['year']
+                                                        else f" ({t['year']})") +
+              (f"  profile '{t['profile']}' ({t['policy']})" if t.get("profile") else "") +
+              ("" if t["monitored"] else "  [not monitored]"))
+        f = t.get("file")
+        if isinstance(f, list):
+            for x in f[:12]:
+                print(f"  files     {x}")
+            if len(f) > 12:
+                print(f"  files     ... {len(f) - 12} more season(s)")
+        elif f:
+            print(f"  file      {f}" + (f"; best tier in its profile scores {t['profile_best']}"
+                                       if t.get("profile_best") is not None else ""))
+        for row in (t.get("file_only") or [])[:5]:
+            sn = f"S{row['season']:02d} " if _cf_int(row.get("season")) else ""
+            print(f"  file-only {sn}{row.get('file') or ''}")
+            for w in file_only_words(t["app"], row):
+                print(f"            {w}")
+        for x in t["notes"]:
+            print(f"  note      {x}")
+        for x in t["targets"]:
+            where = f"S{x['season']} " if x["season"] != "" else ""
+            cap = "no daily cap" if x["lane_per_day"] is None else f"{x['lane_today']}/{x['lane_per_day']} today"
+            print(f"  target    {where}{x['lane']} lane ({cap}): {x['reason']}")
+            if x.get("queued"):
+                print("            in the queue now")
+            if x["skip"]:
+                print(f"            skipped now: {x['skip']}")
+            if x.get("last_search"):
+                print(f"            last searched by the sweep {x['last_search']}"
+                      + (f"; {x['streak']} empty search(es) in a row" if x["streak"] else ""))
+            for h in x["history"]:
+                print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
+            nm = x.get("near_miss")
+            if nm:
+                print(f"            near misses ({str(nm['at'])[:10]}): releases Radarr/Sonarr rejected")
+                for rel in nm["top"]:
+                    print(f"              {rel.get('score')!s:>6} {str(rel.get('title'))[:80]}")
+                    for rj in rel.get("rejections") or []:
+                        print(f"                     {rj[:100]}")
+            if x.get("min_tier"):
+                print(f"            grabs only a release at tier {x['min_tier']} or better (decisions: sweep_min_tier)")
+            if x.get("pack_first"):
+                print(f"            {x['pack_first']}")
+            elif t.get("file_only") and x["lane"] in ("x264", "cf_score"):
+                print("            flagged: scored down by a file-only format (above), so this search can't fix it")
+        print(f"  WHY NOT   {t['verdict']}")
+    if r["sweep_waiting"]:
+        print(f"\nThe sweep's last entry ({str(r['sweep_waiting_at'])[:16]}) says it is waiting: {r['sweep_waiting']}")
+    print("\nwhy-not only reads: nothing was searched or changed. sweep --preview shows the whole plan.")
+    return 0
+
+
+# ================================================================= title-info (read-only: the page's /title)
+TITLE_FILES_MAX = 400
+TITLE_HISTORY_MAX = 15
+
+
+def _mi_list(v):
+    """MediaInfo's "English/Japanese" (or a list) -> ["English", "Japanese"]"""
+    parts = v if isinstance(v, list) else str(v or "").split("/")
+    return [str(x).strip()[:40] for x in parts if str(x).strip()][:12]
+
+
+def title_file_row(f):
+    """one movie or episode file as the /title page shows it: known fields only, plain values"""
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    q = ((f.get("quality") or {}).get("quality") or {}) if isinstance(f.get("quality"), dict) else {}
+    rel = str(f.get("relativePath") or "")
+    path = str(f.get("path") or rel)
+    size = f.get("size") if isinstance(f.get("size"), (int, float)) and not isinstance(f.get("size"), bool) else None
+    res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
+    ac, ch = str(mi.get("audioCodec") or ""), mi.get("audioChannels")
+    return {"id": f.get("id") if _plain_int(f.get("id")) else None,
+            "name": os.path.basename(path.replace("\\", "/"))[:300], "relative": rel[:400], "path": path[:600],
+            "scene": str(f.get("sceneName") or "")[:300],
+            "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
+            "size": size, "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
+            "codec": file_codec(f), "video": str(mi.get("videoCodec") or "")[:30],
+            "hdr": str(mi.get("videoDynamicRangeType") or "")[:30],
+            "audio": (ac + (f" {ch}" if isinstance(ch, (int, float)) and not isinstance(ch, bool) else "")).strip()[:40],
+            "audio_langs": _mi_list(mi.get("audioLanguages")), "subs": _mi_list(mi.get("subtitles")),
+            "group": str(f.get("releaseGroup") or "")[:80],
+            "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
+            not isinstance(f.get("customFormatScore"), bool) else None,
+            "formats": [str(c.get("name"))[:80] for c in f.get("customFormats") or [] if isinstance(c, dict)][:20]}
+
+
+def title_profile_best(model, n, prof):
+    """(best, top) for a title page: the best score a rank format gives in this profile, and the most any release
+    could score there (that rank plus every other format with a positive score, as if one release had them all).
+    None when the profile has no rank format or the library's ranks can't be built here. A target above top can't be
+    reached by any release"""
+    try:
+        if (model.inst(n) or {}).get("mode") != "tiered" or not isinstance(prof, dict):
+            return None
+        tier_names = set(Builder(model, n).build()["tier_cf"].values())
+    except Exception:                        # noqa: BLE001  the page shows the title without the warning
+        return None
+    best = _tier_best(prof, tier_names)
+    if best is None:
+        return None
+    extra = sum(fi.get("score") for fi in prof.get("formatItems") or [] if isinstance(fi, dict)
+                and fi.get("name") not in tier_names and isinstance(fi.get("score"), int)
+                and not isinstance(fi.get("score"), bool) and fi.get("score") > 0)
+    return best, best + extra
+
+
+def title_info(model, n, cli, app, item_id, why=False, ver=None):
+    """one movie or series for the page's /title: the title, its profile, files with MediaInfo, seasons and the arr's
+    recent history. Read-only (GETs only). why: also the why-not result for exactly this title"""
+    kind = "movie" if app == "radarr" else "series"
+    try:
+        it = cli.get(f"/{kind}/{item_id}")
+    except Exception as e:                   # the arr answers 404 for an id it doesn't have
+        die(f"{n}: no {kind} with id {item_id} ({str(e)[:120]})")
+    if not isinstance(it, dict) or it.get("id") != item_id:
+        die(f"{n}: no {kind} with id {item_id}")
+    profs = {p.get("id"): p for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+    prof = profs.get(it.get("qualityProfileId")) or {}
+    raw = cli.get(f"/moviefile?movieId={item_id}" if app == "radarr" else f"/episodefile?seriesId={item_id}") or []
+    raw = [f for f in raw if isinstance(f, dict)]
+    raw.sort(key=lambda f: (_int0(f.get("seasonNumber")), str(f.get("relativePath") or f.get("path") or "")))
+    files = [title_file_row(f) for f in raw[:TITLE_FILES_MAX]]
+    st = it.get("statistics") if isinstance(it.get("statistics"), dict) else {}
+    size = it.get("sizeOnDisk") if app == "radarr" else st.get("sizeOnDisk")
+    if not isinstance(size, (int, float)) or isinstance(size, bool):
+        size = sum(f["size"] or 0 for f in files)
+    seasons = []
+    for s in it.get("seasons") or [] if app == "sonarr" else []:
+        if isinstance(s, dict) and _plain_int(s.get("seasonNumber")):
+            ss = s.get("statistics") if isinstance(s.get("statistics"), dict) else {}
+            seasons.append({"season": s["seasonNumber"], "monitored": bool(s.get("monitored")),
+                            "files": _int0(ss.get("episodeFileCount")),
+                            "episodes": _int0(ss.get("episodeCount") or ss.get("totalEpisodeCount")),
+                            "size": ss.get("sizeOnDisk") if isinstance(ss.get("sizeOnDisk"), (int, float)) else None})
+    hist = []
+    try:
+        h = cli.get(f"/history/movie?movieId={item_id}" if app == "radarr" else f"/history/series?seriesId={item_id}")
+        h = h.get("records") if isinstance(h, dict) else h
+        for r in sorted([x for x in h or [] if isinstance(x, dict)], key=lambda x: str(x.get("date") or ""),
+                        reverse=True)[:TITLE_HISTORY_MAX]:
+            q = ((r.get("quality") or {}).get("quality") or {}) if isinstance(r.get("quality"), dict) else {}
+            data = r.get("data") if isinstance(r.get("data"), dict) else {}
+            row = {"date": str(r.get("date") or "")[:25], "event": str(r.get("eventType") or "")[:40],
+                   "release": str(r.get("sourceTitle") or "")[:300], "quality": str(q.get("name") or "")[:60],
+                   "score": r.get("customFormatScore") if isinstance(r.get("customFormatScore"), int) else None}
+            # a deleted file's reason (an upgrade replaced it, or it went missing) and, for a series, which episode:
+            # the page says "upgraded" only for the same episode with a higher score
+            if str(data.get("reason") or ""):
+                row["reason"] = str(data["reason"])[:40]
+            if app == "sonarr" and _plain_int(r.get("episodeId")):
+                row["ep_id"] = r["episodeId"]
+            hist.append(row)
+    except Exception as e:                   # an older arr without the per-title history: the page says so
+        hist = None
+        print(f"  note: history not read: {str(e)[:120]}", file=sys.stderr)
+    name = str(prof.get("name") or "")
+    cfg = model.inst(n) or {}
+    out = {"instance": n, "app": app, "id": item_id, "title": str(it.get("title") or "")[:300],
+           "year": it.get("year") if _plain_int(it.get("year")) else None,
+           "monitored": it.get("monitored") if isinstance(it.get("monitored"), bool) else None,
+           "status": str(it.get("status") or "")[:40], "path": str(it.get("path") or "")[:600],
+           "size": size, "slug": str(it.get("titleSlug") or "")[:200],
+           "tmdbId": it.get("tmdbId") if _plain_int(it.get("tmdbId")) else None,
+           "tvdbId": it.get("tvdbId") if _plain_int(it.get("tvdbId")) else None,
+           "imdbId": str(it.get("imdbId") or "")[:20],
+           "profile": name[:120], "variant": variant_of(name) or "Standard",
+           "cutoff": str(cutoff_name(prof) or "")[:80] if prof else "",
+           "cutoff_score": prof.get("cutoffFormatScore") if _plain_int(prof.get("cutoffFormatScore")) else None,
+           "upgrades": prof.get("upgradeAllowed") if isinstance(prof.get("upgradeAllowed"), bool) else None,
+           "mode": cfg.get("mode"), "protected": model.protected(n), "seasons": seasons, "files": files,
+           "files_total": len(raw), "history": hist}
+    if app == "radarr":
+        # when it comes out (digital, physical, in cinemas) and whether Radarr counts it as out: an announced film is
+        # "not out yet" on its page, not a title the upgrade search works on
+        out["release"] = {k: str(it[f])[:25] for k, f in (("digital", "digitalRelease"), ("physical", "physicalRelease"),
+                                                           ("cinemas", "inCinemas")) if it.get(f)}
+        if isinstance(it.get("isAvailable"), bool):
+            out["available"] = it["isAvailable"]
+    best = title_profile_best(model, n, prof)
+    if best:
+        out["profile_best"], out["profile_top"] = best
+    if app == "sonarr":
+        out["episodes"] = title_episodes(cli, item_id, raw)
+        eps = {e["id"]: f"S{e['season']:02d}E{e['episode']:02d}" for e in out["episodes"]
+               if e.get("episode") is not None}
+        for h in hist or []:
+            if h.get("ep_id") in eps:
+                h["ep"] = eps[h["ep_id"]]
+    if why:
+        if app == "radarr" and not it.get("movieFile") and raw:
+            it = dict(it, movieFile=raw[0], hasFile=True)
+        out["why_not"] = why_not(model, {n: (cli, app, ver)}, "", picks=[(n, it)])
+    return out
+
+
+def cmd_title_info(model, args):
+    """read-only: one title for the page's /title page, printed as one JSON line (with --why-not, why-not for it)"""
+    n = args.instance
+    if not model.inst(n):
+        die(f"{n}: not a library in the config")
+    if not _plain_int(args.item) or args.item <= 0:
+        die("--item: Radarr/Sonarr's id for the title")
+    found = connect(model, only=[n])
+    if n not in found:
+        die(f"{n}: not reachable")
+    cli, app, ver = found[n][0], found[n][1], found[n][2] if len(found[n]) > 2 else None
+    if app not in ("radarr", "sonarr"):
+        die(f"{n}: not a Radarr or Sonarr")
+    cli.write_block = "title-info only reads"         # nothing here may write, whatever the library's mode
+    res = title_info(model, n, cli, app, args.item, getattr(args, "why_not", False), ver)
+    res["poster"] = cache_poster(model, n, cli, args.item)
+    print(json.dumps(res), flush=True)
+    return 0
+
+
+# ================================================================= UI and extras: read-only helpers for the page
+# Episodes on a series' /title page, poster caching, Wanted / Calendar / collection gaps, Plex now playing and the arr
+# backup integrity check. Every one only reads (GETs; write_block set on the arr clients) and runs as a subprocess of
+# the page, so the keys never enter the service process.
+TITLE_EPISODES_MAX = 3000
+POSTER_MAX = 2 * 1024 * 1024          # bytes: a poster bigger than this is not cached
+POSTER_MAX_AGE = 30 * 86400           # seconds a cached poster is used before it is fetched again (1.0.5: was 7 days)
+POSTER_DIR = "posters"
+POSTER_LIB_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")
+POSTER_FILES = ("poster-250.jpg", "poster.jpg")
+POSTER_RUN_MAX = 5000                 # missing posters one run fetches at most (1.0.5: was 300 in all)
+POSTER_REFRESH_MAX = 300              # posters past POSTER_MAX_AGE one run fetches again, at most
+POSTER_RUN_CAP = 5000                 # the most --max may ask for
+WANTED_PAGE = 50
+WANTED_PAGES_MAX = 1000
+CALENDAR_DAYS = 14
+# the Wanted lists' orders, as the arrs' own sortKey/sortDirection (checked in Sonarr's and Radarr's
+# Wanted/MissingController.cs and CutoffController.cs: the keys each accepts), so paging follows the order.
+# Radarr has no single release date: "newest" goes by the cinema date, the one most movies have.
+WANTED_SORTS = ("newest", "oldest", "title")
+WANTED_SORT_KEYS = {
+    "sonarr": {"newest": ("episodes.airDateUtc", "descending"), "oldest": ("episodes.airDateUtc", "ascending"),
+               "title": ("series.sortTitle", "ascending")},
+    "radarr": {"newest": ("movieMetadata.inCinemas", "descending"), "oldest": ("movieMetadata.inCinemas", "ascending"),
+               "title": ("movieMetadata.sortTitle", "ascending")}}
+COLLECTIONS_MAX = 100
+COLLECTION_GAPS_MAX = 20
+NOW_PLAYING_MAX = 50
+BACKUP_CHECK_REPORT = "backup-check.json"
+BACKUP_DB_MAX = 2 * 1024 ** 3         # bytes: a database inside a backup bigger than this is not copied out
+BACKUP_DB_RX = re.compile(r"^[A-Za-z0-9_-]{1,60}\.db\Z")
+
+
+def title_episodes(cli, item_id, raw_files):
+    """a series' episodes for its /title page: number, title, air date, monitored, has a file, below the cutoff (from
+    the episode file's qualityCutoffNotMet) and the file's score. Plain values only; [] when Sonarr can't list
+    them."""
+    cut = {f.get("id"): bool(f.get("qualityCutoffNotMet")) for f in raw_files or [] if isinstance(f, dict)}
+    # the file's score as the arr gives it now: the page counts an episode at its target only when its quality and
+    # its score both are
+    score = {f.get("id"): f.get("customFormatScore") for f in raw_files or [] if isinstance(f, dict)
+             and isinstance(f.get("customFormatScore"), int) and not isinstance(f.get("customFormatScore"), bool)}
+    try:
+        eps = cli.get(f"/episode?seriesId={int(item_id)}") or []
+    except Exception as e:                   # noqa: BLE001  the page shows the files without the grid
+        print(f"  note: episodes not read: {redact(str(e))[:120]}", file=sys.stderr)
+        return []
+    out = []
+    for e in eps if isinstance(eps, list) else []:
+        if not isinstance(e, dict) or not _plain_int(e.get("id")) or not _plain_int(e.get("seasonNumber")):
+            continue
+        fid = e.get("episodeFileId") if _plain_int(e.get("episodeFileId")) and e.get("episodeFileId") > 0 else None
+        has = bool(e.get("hasFile")) or fid is not None
+        out.append({"id": e["id"], "season": e["seasonNumber"],
+                    "episode": e.get("episodeNumber") if _plain_int(e.get("episodeNumber")) else None,
+                    "title": str(e.get("title") or "")[:200],
+                    "air": str(e.get("airDateUtc") or e.get("airDate") or "")[:25],
+                    "monitored": bool(e.get("monitored")), "has_file": has,
+                    "cutoff_unmet": bool(has and fid is not None and cut.get(fid)),
+                    "score": score.get(fid) if has and fid is not None else None})
+    out.sort(key=lambda x: (x["season"], x["episode"] if x["episode"] is not None else 10 ** 6, x["id"]))
+    return out[:TITLE_EPISODES_MAX]
+
+
+def poster_kind(data):
+    """'image/jpeg', 'image/png' or 'image/webp' from the first bytes, else None: nothing else is ever cached or
+    served"""
+    if not isinstance(data, (bytes, bytearray)):
+        return None
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def poster_path(state_dir, lib, item):
+    """state/posters/<lib>/<id>.jpg for a plain library name and a positive id, else None"""
+    if not POSTER_LIB_RX.match(str(lib or "")) or not _plain_int(item) or item <= 0 or item > 10 ** 9:
+        return None
+    return os.path.join(state_dir, POSTER_DIR, str(lib), f"{int(item)}.jpg")
+
+
+def _poster_get(cli, item):
+    """the arr's own poster for one title (its /mediacover, with the key in a header): GET only, the redirect-checking
+    opener, a size cap. A test double may answer through poster_bytes(item)."""
+    fake = getattr(cli, "poster_bytes", None)
+    if callable(fake):
+        return fake(item)
+    base, key = getattr(cli, "base", None), getattr(cli, "key", None)
+    if not base or not key:
+        return None
+    for fn in POSTER_FILES:
+        req = urllib.request.Request(f"{base}/mediacover/{int(item)}/{fn}", method="GET", headers={"X-Api-Key": key})
+        try:
+            with _OPENER.open(req, timeout=20) as r:
+                data = r.read(POSTER_MAX + 1)
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
+            continue
+        if data and len(data) <= POSTER_MAX and poster_kind(data):
+            return data
+    return None
+
+
+def cache_poster(model, n, cli, item, max_age=POSTER_MAX_AGE):
+    """keep the arr's poster of one title in state/posters/<lib>/<id>.jpg (only JPEG, PNG or WebP bytes, at most
+    POSTER_MAX). -> True when a poster is there to show"""
+    path = poster_path(model.state_dir, n, item)
+    if not path:
+        return False
+    try:
+        if time.time() - os.path.getmtime(path) < max_age:
+            return True
+    except OSError:
+        pass
+    try:
+        data = _poster_get(cli, item)
+    except Exception:                        # noqa: BLE001  a poster is decoration: never stop the page over it
+        data = None
+    if not data or len(data) > POSTER_MAX or not poster_kind(data):
+        return os.path.exists(path)
+    tmp = f"{path}.tmp{os.getpid()}"
+    try:                                     # a full or read-only disk must not stop title-info either
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "wb") as fh:
+            fh.write(bytes(data))
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return os.path.exists(path)
+    return True
+
+
+def _posters_wanted(model, only=None):
+    """{library: [ids]} whose posters the page shows: the Leaving Soon titles first, then every title of the last
+    audit's file list (the lists, Find and title pages draw from it). Libraries in the config only, plain ids only."""
+    want = collections.OrderedDict()
+
+    def add(n, i):
+        if model.inst(n) and (not only or n in only) and _plain_int(i) and 0 < i <= 10 ** 9:
+            want.setdefault(n, collections.OrderedDict())[i] = None
+    try:
+        with open(state_path(model, LEAVING_SOON_REPORT)) as fh:
+            rep = json.load(fh)
+    except (OSError, ValueError):
+        rep = {}
+    for lb in rep.get("libraries") or [] if isinstance(rep, dict) and isinstance(rep.get("libraries"), list) else []:
+        if not isinstance(lb, dict):
+            continue
+        for k in ("in", "added"):
+            for x in lb.get(k) or [] if isinstance(lb.get(k), list) else []:
+                if isinstance(x, dict):
+                    add(str(lb.get("instance") or ""), x.get("id"))
+    try:
+        snap = read_snapshot(model.state_dir, "snapshot-files.json.gz") or {}
+    except (OSError, ValueError, EOFError):
+        snap = {}
+    insts = snap.get("instances") if isinstance(snap, dict) else None
+    for n, d in sorted((insts or {}).items()) if isinstance(insts, dict) else []:
+        if isinstance(d, dict) and d.get("app") in ("radarr", "sonarr"):
+            for f in d.get("files") or [] if isinstance(d.get("files"), list) else []:
+                if isinstance(f, dict):
+                    add(str(n), f.get("item"))
+    return collections.OrderedDict((n, list(ids)) for n, ids in want.items())
+
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+def _touch_quietly(path):
+    """mark a poster tried now (its file, or a <id>.jpg.miss beside it); a full or read-only disk is no error"""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "ab"):
+            pass
+        os.utime(path, None)
+    except OSError:
+        pass
+
+
+def cmd_posters(model, args):
+    """read-only: cache the arr posters of the titles the page lists (Leaving Soon first, then every title of the
+    last audit): at most --max missing posters a run, then at most POSTER_REFRESH_MAX (and never past --max in all)
+    of the oldest past POSTER_MAX_AGE. A big library fills in a night or two; a refresh stays small"""
+    want = _posters_wanted(model, getattr(args, "only", None))
+    try:
+        cap = int(getattr(args, "max", None) or POSTER_RUN_MAX)
+    except (TypeError, ValueError):
+        cap = POSTER_RUN_MAX
+    cap = max(1, min(cap, POSTER_RUN_CAP))
+    due, fresh, missing, now_t = [], 0, 0, time.time()
+    for n, ids in want.items():
+        for i in ids:
+            path = poster_path(model.state_dir, n, i)
+            if not path:
+                continue
+            try:
+                mt = os.path.getmtime(path)
+            except OSError:
+                try:                                   # the arr had none lately: don't spend the run on it again
+                    if now_t - os.path.getmtime(path + ".miss") < POSTER_MAX_AGE:
+                        missing += 1
+                        continue
+                except OSError:
+                    pass
+                due.append(((0, 0.0), n, i))           # missing: first, in the order above
+                continue
+            if now_t - mt < POSTER_MAX_AGE:
+                fresh += 1
+            else:
+                due.append(((1, mt), n, i))            # stale: the oldest first
+    due.sort(key=lambda x: x[0])                       # stable: Leaving Soon stays ahead among the missing
+    new = [x for x in due if x[0][0] == 0][:cap]
+    todo = new + [x for x in due if x[0][0] == 1][:max(0, min(POSTER_REFRESH_MAX, cap - len(new)))]
+    got = failed = 0
+    if todo:
+        found = {}
+        for n in sorted({n for _, n, _ in todo}):       # one library down or its key rotated: the rest still go
+            try:
+                found.update(connect(model, [n]))
+            except Abort as e:
+                print(f"  {n}: {e}; its posters wait for the next run", flush=True)
+        for _, n, i in todo:
+            if n not in found:
+                failed += 1
+                continue
+            cli = found[n][0]
+            cli.write_block = "posters only reads"
+            path = poster_path(model.state_dir, n, i)
+            before = _mtime(path)
+            ok = cache_poster(model, n, cli, i)
+            if ok and _mtime(path) != before:
+                got += 1
+                continue
+            failed += 1
+            _touch_quietly(path if ok else path + ".miss")   # kept the old one, or none: try again after max age
+    total = sum(len(v) for v in want.values())
+    print(f"POSTERS: {got} fetched, {failed + missing} not available, {fresh} already fresh, "
+          f"{len(due) - len(todo)} left for the next run, of {total} title(s)")
+    return 0
+
+
+def _wanted_row(app, r, window=None):
+    """one /wanted or /calendar record as the page shows it. window: (first, last) day, ISO dates, of a calendar read:
+    a Radarr row then takes the earliest of its release dates inside it (the calendar lists a movie when any of its
+    dates falls in the window, and the digital date may be months before)"""
+    if app == "radarr":
+        date, kind = "", ""
+        dates = [(str(r[k])[:25], lbl) for k, lbl in (("digitalRelease", "digital"), ("physicalRelease", "physical"),
+                                                      ("inCinemas", "in cinemas")) if r.get(k)]
+        if window:
+            inside = sorted((d, lbl) for d, lbl in dates if window[0] <= d[:10] <= window[1])
+            dates = inside[:1] or dates
+        if dates:
+            date, kind = dates[0]
+        return {"item": r.get("id") if _plain_int(r.get("id")) else None, "title": str(r.get("title") or "")[:200],
+                "year": r.get("year") if _plain_int(r.get("year")) else None, "monitored": bool(r.get("monitored")),
+                "has_file": bool(r.get("hasFile")), "date": date, "kind": kind,
+                **({"available": r["isAvailable"]} if isinstance(r.get("isAvailable"), bool) else {})}
+    s = r.get("series") if isinstance(r.get("series"), dict) else {}
+    return {"item": r.get("seriesId") if _plain_int(r.get("seriesId")) else None,
+            "title": str(s.get("title") or "")[:200], "year": s.get("year") if _plain_int(s.get("year")) else None,
+            "season": r.get("seasonNumber") if _plain_int(r.get("seasonNumber")) else None,
+            "episode": r.get("episodeNumber") if _plain_int(r.get("episodeNumber")) else None,
+            "ep_id": r.get("id") if _plain_int(r.get("id")) else None, "ep_title": str(r.get("title") or "")[:200],
+            "monitored": bool(r.get("monitored")), "has_file": bool(r.get("hasFile")),
+            "date": str(r.get("airDateUtc") or r.get("airDate") or "")[:25]}
+
+
+def _wanted_list(cli, app, which, page, sort="newest"):
+    extra = "&includeSeries=true" if app == "sonarr" else ""
+    key, direction = WANTED_SORT_KEYS[app][sort if sort in WANTED_SORTS else "newest"]
+    d = cli.get(f"/wanted/{which}?page={page}&pageSize={WANTED_PAGE}&monitored=true&sortKey={key}"
+                f"&sortDirection={direction}{extra}") or {}
+    recs = d.get("records") if isinstance(d, dict) else d
+    total = d.get("totalRecords") if isinstance(d, dict) and _plain_int(d.get("totalRecords")) else None
+    rows = [_wanted_row(app, r) for r in recs or [] if isinstance(r, dict)]
+    return {"total": total if total is not None else len(rows), "rows": rows[:WANTED_PAGE]}
+
+
+def collection_gaps(cli, every=False):
+    """Radarr: movies in a collection you have part of, that you don't have. -> [{collection, have, missing,
+    missing_total}]: the first COLLECTIONS_MAX collections (every: all of them), each list cut at
+    COLLECTION_GAPS_MAX (missing_total counts the whole list)"""
+    cols = cli.get("/collection") or []
+    have = {m.get("tmdbId") for m in cli.get("/movie") or [] if isinstance(m, dict) and _plain_int(m.get("tmdbId"))}
+    out = []
+    for c in cols if isinstance(cols, list) else []:
+        if not isinstance(c, dict):
+            continue
+        ms = [m for m in c.get("movies") or [] if isinstance(m, dict) and _plain_int(m.get("tmdbId"))]
+        mine = [m for m in ms if m["tmdbId"] in have]
+        gaps = [m for m in ms if m["tmdbId"] not in have]
+        if not mine or not gaps:
+            continue
+        out.append({"collection": str(c.get("title") or "")[:200], "have": len(mine),
+                    "monitored": bool(c.get("monitored")),
+                    "missing": [{"title": str(m.get("title") or "")[:200], "tmdbId": m["tmdbId"],
+                                 "year": m.get("year") if _plain_int(m.get("year")) else None}
+                                for m in sorted(gaps, key=lambda m: (_int0(m.get("year")), str(m.get("title"))))
+                                ][:COLLECTION_GAPS_MAX], "missing_total": len(gaps)})
+    out.sort(key=lambda c: (-c["missing_total"], c["collection"].lower()))
+    return out if every else out[:COLLECTIONS_MAX]
+
+
+def cmd_wanted(model, args):
+    """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
+    calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted."""
+    n = args.instance
+    if not model.inst(n):
+        die(f"{n}: not a library in the config")
+    page = args.page if _plain_int(args.page) and 1 <= args.page <= WANTED_PAGES_MAX else 1
+    found = connect(model, only=[n])
+    if n not in found:
+        die(f"{n}: not reachable")
+    cli, app = found[n][0], found[n][1]
+    if app not in ("radarr", "sonarr"):
+        die(f"{n}: not a Radarr or Sonarr")
+    cli.write_block = "wanted only reads"
+    sort = getattr(args, "sort", None) or "newest"
+    if sort not in WANTED_SORTS:
+        die(f"--sort: one of {', '.join(WANTED_SORTS)}")
+    out = {"instance": n, "app": app, "page": page, "page_size": WANTED_PAGE, "at": now().isoformat(timespec="seconds"),
+           "sort": sort, "errors": []}
+    for which in ("missing", "cutoff"):
+        try:
+            out[which] = _wanted_list(cli, app, which, page, sort)
+        except Exception as e:               # noqa: BLE001  one list failing still shows the other
+            out[which] = {"total": 0, "rows": []}
+            out["errors"].append(f"{which}: {redact(str(e))[:160]}")
+    start = datetime.date.today()
+    end = start + datetime.timedelta(days=CALENDAR_DAYS)
+    try:
+        cal = cli.get(f"/calendar?start={start.isoformat()}&end={end.isoformat()}&unmonitored=false"
+                      + ("&includeSeries=true" if app == "sonarr" else "")) or []
+        win = (start.isoformat(), end.isoformat())
+        out["calendar"] = sorted([_wanted_row(app, r, win) for r in cal if isinstance(r, dict)],
+                                 key=lambda r: r.get("date") or "")[:200]
+    except Exception as e:                   # noqa: BLE001
+        out["calendar"] = []
+        out["errors"].append(f"calendar: {redact(str(e))[:160]}")
+    out["collections"] = None
+    if app == "radarr" and not getattr(args, "no_collections", False):
+        try:
+            gaps = collection_gaps(cli, every=True)
+            out["collections"], out["collections_total"] = gaps[:COLLECTIONS_MAX], len(gaps)
+        except Exception as e:               # noqa: BLE001  an older Radarr without /collection
+            out["errors"].append(f"collections: {redact(str(e))[:160]}")
+    print(json.dumps(out), flush=True)
+    return 0
+
+
+def _np_plex(conf, users):
+    """Plex's sessions (GET /status/sessions) -> rows; users gets one opaque entry per person"""
+    mc = PlexClient(conf).get("/status/sessions")
+    rows = []
+    for m in (mc.get("Metadata") or [])[:NOW_PLAYING_MAX] if isinstance(mc.get("Metadata"), list) else []:
+        if not isinstance(m, dict):
+            continue
+        u = m.get("User") if isinstance(m.get("User"), dict) else {}
+        users.add("plex:" + str(u.get("id") or u.get("title") or f"#{len(users)}"))
+        ep = m.get("type") == "episode"
+        rows.append({"kind": "episode" if ep else str(m.get("type") or "")[:20],
+                     "title": str((m.get("grandparentTitle") if ep else m.get("title")) or "")[:200],
+                     "episode_title": str(m.get("title") or "")[:200] if ep else "",
+                     "year": m.get("year") if _plain_int(m.get("year")) else None,
+                     "season": m.get("parentIndex") if ep and _plain_int(m.get("parentIndex")) else None,
+                     "episode": m.get("index") if ep and _plain_int(m.get("index")) else None, "server": "Plex"})
+    return rows
+
+
+def _np_media_server(kind, conf, users, make=None):
+    """Jellyfin's or Emby's sessions (GET /Sessions, through MediaServerClient: GETs only, the key in its header and
+    redacted) -> rows of the sessions that play something now; users gets one opaque entry per person"""
+    mc = (make or MediaServerClient)(kind, conf)
+    d = mc.get("/Sessions", activeWithinSeconds=960)
+    rows = []
+    for s in (d if isinstance(d, list) else [])[:NOW_PLAYING_MAX * 4]:
+        m = s.get("NowPlayingItem") if isinstance(s, dict) else None
+        if not isinstance(m, dict) or len(rows) >= NOW_PLAYING_MAX:
+            continue
+        users.add(f"{kind}:" + str(s.get("UserId") or s.get("Id") or f"#{len(users)}"))
+        ep = str(m.get("Type") or "") == "Episode"
+        rows.append({"kind": "episode" if ep else str(m.get("Type") or "").lower()[:20],
+                     "title": str((m.get("SeriesName") if ep else m.get("Name")) or "")[:200],
+                     "episode_title": str(m.get("Name") or "")[:200] if ep else "",
+                     "year": m.get("ProductionYear") if not ep and _plain_int(m.get("ProductionYear")) else None,
+                     "season": m.get("ParentIndexNumber") if ep and _plain_int(m.get("ParentIndexNumber")) else None,
+                     "episode": m.get("IndexNumber") if ep and _plain_int(m.get("IndexNumber")) else None,
+                     "server": MS_LABEL[kind]})
+    return rows
+
+
+def cmd_now_playing(model, args):
+    """read-only: what Plex, Jellyfin and Emby are playing now (Plex GET /status/sessions, Jellyfin/Emby GET
+    /Sessions): titles and how many people, never who or from where (no user names, no addresses). One JSON line for
+    the page: "plex" (Plex is configured), "servers" (each server read, with its error), "sessions", "users"."""
+    conf = model.c.get("plex")
+    plex_on = bool(conf and conf.get("url"))
+    kinds = [k for k in ms_configured(model) if (model.c.get(k) or {}).get("url")]
+    out = {"plex": plex_on, "at": now().isoformat(timespec="seconds"), "sessions": [], "users": 0, "error": None,
+           "servers": []}
+    if not plex_on and not kinds:
+        print(json.dumps({"plex": False, "sessions": [], "users": 0, "servers": []}))
+        return 0
+    users = set()
+    srcs = ([("Plex", lambda: _np_plex(conf, users))] if plex_on else []) + \
+        [(MS_LABEL[k], lambda k=k: _np_media_server(k, model.c[k], users)) for k in kinds]
+    for label, fn in srcs:
+        try:
+            out["sessions"] += fn()
+            out["servers"].append({"server": label, "error": None})
+        except (RuntimeError, Abort, AttributeError, TypeError, KeyError, ValueError) as e:
+            # AttributeError and the like: a server answering in a shape it shouldn't; that server's row says so
+            why = str(e) if isinstance(e, (RuntimeError, Abort)) else f"unexpected answer ({type(e).__name__})"
+            why = redact(why)[:200]
+            out["servers"].append({"server": label, "error": why})
+            if label == "Plex":
+                out["error"] = why
+    out["users"] = len(users)
+    print(json.dumps(out))
+    return 0
+
+
+def backup_dirs_local(con):
+    """{name: the arr's folder} for every arr config folder under a mounted appdata (the names local discovery gives
+    them). Only whether config.xml is there is looked at: it holds the API key and is never opened here."""
+    root = (con.get("appdata") or "").rstrip("/")
+    res = {}
+    if not root or not os.path.isdir(root):
+        return res
+    for d, dirs, files in os.walk(root):
+        rel = os.path.relpath(d, root)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        if depth >= 3:
+            dirs[:] = []
+        dirs.sort()
+        if "config.xml" in files and rel != ".":
+            res[rel.replace(os.sep, "_")] = d
+    return res
+
+
+def backup_integrity(zpath, work):
+    """open one backup zip, copy its database (the one *.db member) to a temp file and run PRAGMA integrity_check
+    on that copy, read-only. config.xml in the zip is never read. -> (ok, db name, result lines)"""
+    import shutil
+    import zipfile
+    tmp = os.path.join(work, "check.db")
+    try:
+        with zipfile.ZipFile(zpath) as zf:
+            dbs = [i for i in zf.infolist() if not i.is_dir() and BACKUP_DB_RX.match(i.filename)]
+            if not dbs:
+                return False, "", ["no database file in the backup"]
+            info = max(dbs, key=lambda i: i.file_size)
+            if info.file_size > BACKUP_DB_MAX:
+                return False, info.filename, [f"database is {info.file_size // 1024 ** 2} MB: too big to check here"]
+            left = BACKUP_DB_MAX
+            with zf.open(info) as src, open(tmp, "wb") as dst:
+                while True:
+                    buf = src.read(1024 * 1024)
+                    if not buf:
+                        break
+                    left -= len(buf)
+                    if left < 0:
+                        return False, info.filename, ["database larger than it says: not checked"]
+                    dst.write(buf)
+        try:
+            con = sqlite3.connect(f"file:{tmp}?mode=ro", uri=True, timeout=5)
+            try:
+                rows = [str(r[0])[:200] for r in con.execute("PRAGMA integrity_check(20)").fetchall()]
+            finally:
+                con.close()
+        except sqlite3.Error as e:
+            return False, info.filename, [f"not a readable database: {str(e)[:160]}"]
+        return rows == ["ok"], info.filename, rows[:5]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(work, exist_ok=True)
+
+
+def cmd_backup_check(model, args):
+    """read-only: each arr's newest backup zip (Backups/scheduled or Backups/manual in its appdata folder, through the
+    container's appdata mount) opened and its database checked with sqlite's integrity_check on a temp copy. Exit 1
+    when one fails the check."""
+    import glob as _glob
+    import shutil
+    import tempfile
+    con = model.c.get("connection") or {}
+    out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "note": None}
+    if con.get("method") != "local":
+        out["note"] = ("needs the appdata folder mounted (connection method local): the backups are read from each "
+                       "app's Backups folder there")
+        write_json_atomic(state_path(model, BACKUP_CHECK_REPORT), out, indent=1)
+        print("BACKUP CHECK: not run (" + out["note"] + ")")
+        return 0
+    dirs = backup_dirs_local(con)
+    bad = 0
+    os.makedirs(model.state_dir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="backup-check-", dir=model.state_dir)
+    try:
+        for name, d in sorted(dirs.items()):
+            if not os.path.isdir(os.path.join(d, "Backups")):
+                continue
+            zips = [p for sub in ("scheduled", "manual") for p in _glob.glob(os.path.join(d, "Backups", sub, "*.zip"))]
+            rec = {"app": other_arr_app(name) or next((a for a in ("radarr", "sonarr", "prowlarr")
+                                                       if a in name.lower()), ""), "backup": None}
+            if not zips:
+                rec.update(ok=False, result=["no backup zip in Backups/scheduled or Backups/manual"])
+                bad += 1
+                out["instances"][name] = rec
+                continue
+            z = max(zips, key=os.path.getmtime)
+            st = os.stat(z)
+            rec.update(backup=os.path.basename(z)[:200], size=st.st_size,
+                       made=datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
+                       age_days=round((time.time() - st.st_mtime) / 86400, 1))
+            try:
+                ok, db, lines = backup_integrity(z, work)
+            except Exception as e:           # noqa: BLE001  a broken zip is the finding
+                ok, db, lines = False, "", [f"can't open the zip: {redact(str(e))[:160]}"]
+            rec.update(ok=ok, db=db, result=lines)
+            bad += 0 if ok else 1
+            out["instances"][name] = rec
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    write_json_atomic(state_path(model, BACKUP_CHECK_REPORT), out, indent=1)
+    for name, r in out["instances"].items():
+        state = "ok" if r.get("ok") else "PROBLEM: " + "; ".join(r.get("result") or [])
+        print(f"  {name}: {r.get('backup') or '-'} {state}")
+    print(f"BACKUP CHECK: {len(out['instances'])} arr backup(s) checked, {bad} with a problem")
+    return 1 if bad else 0
+
+
+DISCOVER_MAX = 60             # discovered folders probed in one run (an appdata share holds far fewer arrs)
+
+
+def _name_app_hint(n):
+    """the app a discovered folder's name suggests, for one that didn't answer"""
+    low = str(n).lower()
+    return other_arr_app(n) or next((a for a in ("prowlarr", "radarr", "sonarr") if a in low), None)
+
+
+def discover_rows(model, disc=None, probe=None):
+    """every arr discovery finds, read-only: [{name, app, version, address, answering, error, configured, archived,
+    duplicate_of, same_address, holyarrs}]. No key is ever in a row. disc: discover()'s answer (tests); probe(base,
+    key, name) -> (base, status) (tests; default: API v3, then v1, with a protected client)."""
+    disc = discover(model) if disc is None else disc
+    probe = probe or _status_v3_or_v1
+    configured = {n for n, ic in (model.c.get("instances") or {}).items() if isinstance(ic, dict)}
+    names = sorted(disc)[:DISCOVER_MAX]
+
+    def one(n):
+        v = disc[n]
+        r = {"name": n, "app": _name_app_hint(n), "version": None, "address": re.sub(r"/api/v\d+/?$", "", str(v[0])),
+             "answering": False, "error": None, "configured": n in configured, "archived": _archived_folder(n),
+             "duplicate_of": None, "same_address": [], "holyarrs": False}
+        try:
+            _base, st = probe(v[0], v[1], n)
+        except Exception as e:                  # noqa: BLE001  one that doesn't answer is listed as such
+            r["error"] = redact(str(e))[:120]
+            return r
+        r["answering"] = True
+        r["app"] = str(st.get("appName") or "").lower()[:20] or r["app"]
+        r["version"] = str(st.get("version") or "")[:30] or None
+        r["holyarrs"] = is_holyarrs(st)
+        return r
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        rows = list(ex.map(one, names))
+    groups = collections.defaultdict(list)
+    for r in rows:
+        groups[_url_key(r["address"])].append(r)
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        lead = sorted(g, key=lambda r: (not r["configured"], not r["answering"], r["archived"], r["name"]))[0]
+        for r in g:
+            r["same_address"] = sorted(x["name"] for x in g if x is not r)
+            if r is not lead:
+                r["duplicate_of"] = lead["name"]
+    return rows
+
+
+def cmd_discover(model, args):
+    """read-only: every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery can see, each asked
+    for its /system/status with a protected client, as one JSON line for the page's Settings → Find libraries. Never
+    a key."""
+    method = (model.c.get("connection") or {}).get("method") or "static"
+    out = {"available": method in ("local", "ssh-discovery"), "method": method,
+           "at": now().isoformat(timespec="seconds"), "found": [], "error": None}
+    if out["available"]:
+        try:
+            out["found"] = discover_rows(model)
+        except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
+            out["error"] = redact(str(e))[:200]
+    print(json.dumps(out), flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------- detect-apps (Settings → Integrations)
+# block: (title, appdata folder-name pattern, the ports it usually answers on). A folder name is only a hint: an
+# address counts only when an unauthenticated GET there identifies the app. No file inside any folder is read (their
+# config files hold keys and passwords), and no credential is ever sent.
+DETECT_APPS = collections.OrderedDict([
+    ("qbit", ("qBittorrent", r"qbit", (8080, 8081, 8090))),
+    ("sab", ("SABnzbd", r"sabnzbd", (8080, 8085, 8090))),
+    ("nzbget", ("NZBGet", r"nzbget", (6789,))),
+    ("transmission", ("Transmission", r"transmission", (9091,))),
+    ("deluge", ("Deluge", r"deluge", (8112,))),
+    # rTorrent has no usual port: an address counts only where an arr's own download client names it
+    ("rtorrent", ("rTorrent", r"rtorrent|rutorrent", ())),
+    ("plex", ("Plex", r"plex", (32400,))),
+    ("jellyfin", ("Jellyfin", r"jellyfin", (8096,))),
+    ("emby", ("Emby", r"emby", (8096, 8097))),
+    ("tautulli", ("Tautulli", r"tautulli", (8181,))),
+    ("seerr", ("Seerr", r"overseerr|jellyseerr|seerr", (5055,))),
+    ("bazarr", ("Bazarr", r"bazarr", (6767,))),
+])
+DETECT_TIMEOUT = 2            # seconds a Look for apps probe or library read waits: an unreachable host costs this once
+
+
+def detect_host_unreachable(e):
+    """does this probe error say the whole host is out of reach (a timeout, no route), not just a closed port? Look for
+    apps then asks that host nothing more, so unreachable apps cost one timeout per host, not one per port and path"""
+    for x in (e, getattr(e, "reason", None), getattr(e, "__cause__", None)):
+        if isinstance(x, (TimeoutError, socket.timeout)):
+            return True
+        if isinstance(x, OSError) and x.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT):
+            return True
+        if isinstance(x, str) and "timed out" in x.lower():
+            return True
+    return "timed out" in str(e).lower()
+DETECT_EXTRA_PORTS = 5        # an app with more folders than answers: its usual ports +1..+5 are asked too
+DETECT_READ_MAX = 65536
+
+
+def _detect_title(body):
+    m = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.I | re.S)
+    return (m.group(1).strip() if m else "")[:200]
+
+
+def _detect_json(body):
+    try:
+        d = json.loads(body or "")
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _detect_ver(v):
+    v = str(v or "").strip()
+    return v[:30] if re.match(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,29}\Z", v) else None
+
+
+def _id_title(word):
+    return lambda st, h, b: (word in _detect_title(b).lower(), None)
+
+
+def _id_sab(st, h, b):
+    d = _detect_json(b)
+    return st == 200 and d is not None and "version" in d and len(d) <= 3, _detect_ver((d or {}).get("version"))
+
+
+def _id_nzbget(st, h, b):
+    realm = str(h.get("WWW-Authenticate") or h.get("www-authenticate") or "").lower()
+    return "nzbget" in realm or "nzbget" in _detect_title(b).lower(), None
+
+
+def _id_transmission(st, h, b):
+    """Transmission's RPC answers a request without its session id with 409 and the id in a header (or 401 with its
+    realm when a login is set): no RPC method is sent"""
+    hl = {str(k).lower(): v for k, v in (h or {}).items()}
+    realm = str(hl.get("www-authenticate") or "").lower()
+    return (st == 409 and "x-transmission-session-id" in hl) or (st == 401 and "transmission" in realm), None
+
+
+def _id_rtorrent(st, h, b):
+    """an XML-RPC endpoint (rTorrent's /RPC2 or ruTorrent's web server): its login realm, ruTorrent's page, or an
+    XML-RPC answer to a plain GET"""
+    realm = str(h.get("WWW-Authenticate") or h.get("www-authenticate") or "").lower()
+    return ("rtorrent" in realm or "rutorrent" in realm or "rutorrent" in _detect_title(b).lower()
+            or "<methodresponse" in str(b or "")[:4096].lower()), None
+
+
+def _id_plex(st, h, b):
+    m = re.search(r"<MediaContainer\b[^>]*>", b or "")
+    if st != 200 or not m or "machineIdentifier=" not in m.group(0):
+        return False, None
+    v = re.search(r'\bversion="([^"]+)"', m.group(0))
+    return True, _detect_ver(v.group(1) if v else None)
+
+
+def _id_jellyfin(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and "jellyfin" in str(d.get("ProductName") or "").lower(), _detect_ver(d.get("Version"))
+
+
+def _id_emby(st, h, b):
+    d = _detect_json(b) or {}
+    ok = st == 200 and bool(d.get("Version")) and bool(d.get("Id")) and \
+        "jellyfin" not in str(d.get("ProductName") or "").lower()
+    return ok, _detect_ver(d.get("Version"))
+
+
+def _id_seerr(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and "version" in d and "commitTag" in d, _detect_ver(d.get("version"))
+
+
+# block: [(path, identify(status, headers, body) -> (matched, version))]. Each path answers without a key or a login
+# in that app: a WebUI's login page, a version or identity endpoint.
+DETECT_PROBES = {
+    "qbit": [("/", _id_title("qbittorrent"))],
+    "sab": [("/api?mode=version&output=json", _id_sab), ("/sabnzbd/api?mode=version&output=json", _id_sab)],
+    "nzbget": [("/", _id_nzbget)],
+    "transmission": [("/transmission/rpc", _id_transmission)],
+    "deluge": [("/", _id_title("deluge"))],
+    "rtorrent": [("", _id_rtorrent)],
+    "plex": [("/identity", _id_plex)],
+    "jellyfin": [("/System/Info/Public", _id_jellyfin)],
+    "emby": [("/emby/System/Info/Public", _id_emby)],
+    "tautulli": [("/auth/login", _id_title("tautulli"))],
+    "seerr": [("/api/v1/status", _id_seerr)],
+    "bazarr": [("/", _id_title("bazarr"))],
+}
+
+
+class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """follow a redirect only to the same scheme, host and port (a login page moving to /login), never elsewhere"""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        a = urllib.parse.urlsplit(req.full_url)
+        newurl = urllib.parse.urljoin(req.full_url, newurl)
+        b = urllib.parse.urlsplit(newurl)
+        if (a.scheme, a.netloc) != (b.scheme, b.netloc):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def detect_get(url, timeout=DETECT_TIMEOUT):
+    """one unauthenticated GET for detect-apps: no proxy, no cookie, no credential, same-origin redirects only, at
+    most DETECT_READ_MAX bytes read. -> (status, headers, body text); a refused or timed-out port raises"""
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginRedirect())
+    req = urllib.request.Request(url, headers={"User-Agent": f"Optimizearr/{VERSION} detect", "Accept": "*/*"})
+    try:
+        r = op.open(req, timeout=timeout)
+    except urllib.error.HTTPError as e:      # a 401 or 403 still names some apps (NZBGet's realm)
+        r = e
+    try:
+        body = r.read(DETECT_READ_MAX).decode("utf-8", "replace")
+    finally:
+        r.close()
+    return getattr(r, "status", None) or r.code, dict(r.headers or {}), body
+
+
+def detect_folders(con):
+    """the top-level folder names in the appdata share: names only, nothing inside them is opened. local: listed on
+    the mount; ssh-discovery: `ls -1` over SSH with a fixed argument list. -> [names]"""
+    root = str(con.get("appdata") or "").rstrip("/")
+    if not root:
+        return []
+    if con.get("method") == "local":
+        try:
+            return sorted(n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n)))[:500]
+        except OSError:
+            return []
+    if not con.get("ssh"):
+        return []
+    try:
+        out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", str(con["ssh"]),
+                              "ls -1 -- " + shlex.quote(root)], capture_output=True, text=True, timeout=30,
+                             check=True).stdout
+    except Exception:                         # noqa: BLE001  no folder hints then; the ports are still probed
+        return []
+    return sorted(x.strip() for x in out.splitlines() if x.strip() and "/" not in x)[:500]
+
+
+# an arr connection's implementation -> the blocks it may be (MediaBrowser is Emby's and Jellyfin's: the probe decides)
+DETECT_ARR_IMPL = {"plex": ("plex",), "plexserver": ("plex",), "mediabrowser": ("jellyfin", "emby"),
+                   "jellyfin": ("jellyfin",), "emby": ("emby",), "qbittorrent": ("qbit",), "sabnzbd": ("sab",),
+                   "nzbget": ("nzbget",), "transmission": ("transmission",), "deluge": ("deluge",),
+                   "rtorrent": ("rtorrent",)}
+DETECT_ARR_FIELDS = ("host", "port", "useSsl", "urlBase")      # the only fields read; every other one is ignored
+_DETECT_HOST_RX = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])\Z")
+_DETECT_URLBASE_RX = re.compile(r"^(?:/[A-Za-z0-9._~-]{1,60}){0,4}\Z")
+DETECT_MAX_CANDIDATES = 40
+
+
+def _detect_local_host(h, con_host):
+    """an arr's host for an app, as reachable from here: localhost, 127.x, ::1, host.docker.internal and a bare
+    container name (one label, no dots) mean the connection's host; anything else stays as it is"""
+    low = h.lower().strip("[]")
+    if low in ("localhost", "::1", "host.docker.internal") or low.startswith("127.") or \
+            (re.match(r"^[a-z0-9][a-z0-9_-]*\Z", low) and not low.isdigit()):
+        return con_host
+    return h
+
+
+def detect_arr_candidates(model, read=None):
+    """addresses the Radarr and Sonarr libraries' own connections name: [(block, base url, library name, {"src":
+    "downloadclient" | "notification", "arr_says": the address as the arr names it})]. Reads /notification and
+    /downloadclient with a protected (read-only) client and keeps only host, port, useSsl and urlBase of Plex,
+    Emby/Jellyfin (MediaBrowser), qBittorrent, Transmission, Deluge, rTorrent, SABnzbd and NZBGet entries: never a key,
+    a user name or a password.
+    A host this container may not reach as the arr names it (localhost, 127.x, a bare container name) gives two
+    addresses: through the connection's host (or, with a static connection, the arr's own address's host) first, then
+    as the arr names it; the identifying GET tells which answers.
+    read(name, path) -> list (tests; default: the libraries discovery reaches). A library that can't be read adds
+    nothing."""
+    con = model.c.get("connection") or {}
+    con_host = url_host(con.get("host") or "") if con.get("host") else ""
+    all_insts = model.c.get("instances") or {}
+    insts = {n for n, i in all_insts.items()
+             if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and not str(n).startswith("_")}
+    if read is None:
+        if con.get("method", "static") == "static":
+            # each library with its key set: one whose key is missing adds nothing (discover would stop on it)
+            arrs = {n: (api_base(all_insts[n]["url"]), os.environ.get(all_insts[n].get("api_key_env") or ""))
+                    for n in insts if all_insts[n].get("url") and os.environ.get(all_insts[n].get("api_key_env") or "")}
+        else:
+            try:
+                arrs = discover(model)
+            except (Abort, Exception):          # noqa: BLE001  no hints then; the default ports are still probed
+                return []
+
+        def read(n, path):
+            if n not in arrs:
+                return []
+            r = Client(arrs[n][0], arrs[n][1], "?", n, True, retry_waits=[], timeout=DETECT_TIMEOUT).get(path)
+            return r if isinstance(r, list) else []
+
+    def read_lib(n):
+        """a library's two lists; one that doesn't answer the first is not asked the second (bounded wait)"""
+        got = {}
+        for path in ("/notification", "/downloadclient"):
+            try:
+                got[path] = read(n, path) or []
+            except Exception:                   # noqa: BLE001  one that doesn't answer adds nothing
+                break
+        return got
+    # the libraries read side by side: unreachable ones wait their timeout together, not one after another
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        lists = dict(zip(sorted(insts), ex.map(read_lib, sorted(insts))))
+    out = []
+    for n in sorted(insts):
+        try:
+            own = urllib.parse.urlsplit(str(all_insts[n].get("url") or all_insts[n].get("discovery_url") or "")).hostname
+        except ValueError:
+            own = None
+        # where a container name or localhost is looked for: the connection's host, else the arr's own host
+        xhost = con_host or (url_host(own) if own and _DETECT_HOST_RX.match(own) and
+                             _detect_local_host(own, "") == own else "")
+        for path in ("/notification", "/downloadclient"):
+            if path not in lists.get(n, {}):
+                continue
+            rows = lists[n][path]
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict):
+                    continue
+                blocks = DETECT_ARR_IMPL.get(str(row.get("implementation") or "").lower())
+                if not blocks:
+                    continue
+                f = {x.get("name"): x.get("value") for x in row.get("fields") or []
+                     if isinstance(x, dict) and x.get("name") in DETECT_ARR_FIELDS}
+                host, port = str(f.get("host") or "").strip(), f.get("port")
+                ub = str(f.get("urlBase") or "").strip().rstrip("/")
+                ub = ("/" + ub.lstrip("/")) if ub else ""
+                if blocks == ("transmission",) and ub.lower().endswith("/transmission"):
+                    ub = ub[:-len("/transmission")]   # the arr's "/transmission/" is the RPC's own folder
+                if not _DETECT_HOST_RX.match(host) or not isinstance(port, int) or not 0 < port < 65536 or \
+                        not _DETECT_URLBASE_RX.match(ub):
+                    continue
+                scheme = "https" if f.get("useSsl") is True else "http"
+                named = f"{scheme}://{url_host(host)}:{port}{ub}"
+                alt = _detect_local_host(host, xhost) if xhost else host
+                meta = {"src": path.strip("/"), "arr_says": named}
+                bases = ([f"{scheme}://{url_host(alt)}:{port}{ub}"] if alt and alt != host else []) + [named]
+                out += [(b, base, n, meta) for base in bases for b in blocks]
+    seen, uniq = set(), []
+    for c in out:
+        if (c[0], c[1]) not in seen:
+            seen.add((c[0], c[1]))
+            uniq.append(c)
+    return uniq[:DETECT_MAX_CANDIDATES]
+
+
+def detect_apps(model, folders=None, get=None, candidates=None):
+    """Settings → Integrations' Look for apps: which download clients, media servers and helpers run on the
+    connection's host or at an address a library's own connections name. -> [{block, title, address, version,
+    found (every address that answered: [{address, version, via}]), folders, found_by, configured}], one per app with
+    a folder named like it or an address that identified it. Read-only: no key, no login, nothing inside a folder.
+    candidates: detect_arr_candidates()'s list (tests)."""
+    con = model.c.get("connection") or {}
+    host = url_host(con.get("host") or "") if con.get("host") else ""
+    folders = detect_folders(con) if folders is None else folders
+    get = get or detect_get
+    cands = detect_arr_candidates(model) if candidates is None else candidates
+    jobs, seen, metas = [], set(), {}
+    for b, base, via, *meta in cands:                       # the arrs' own addresses first, then the usual ports
+        if b in DETECT_PROBES and (b, base) not in seen:
+            seen.add((b, base))
+            jobs.append((b, base, via))
+            if meta and isinstance(meta[0], dict):
+                metas[(b, base)] = meta[0]
+    for b, (_t, _rx, ports) in DETECT_APPS.items():
+        for port in ports if host else ():
+            base = f"http://{host}:{port}"
+            if (b, base) not in seen:
+                seen.add((b, base))
+                jobs.append((b, base, None))
+
+    logins = {}
+    dead, dead_lock = set(), threading.Lock()     # hosts that timed out: asked nothing more (bounded wait)
+
+    def probe(job):
+        b, base, via = job
+        try:
+            hk = (urllib.parse.urlsplit(base).hostname or "").lower()
+        except ValueError:
+            hk = ""
+        for path, ident in DETECT_PROBES[b]:
+            with dead_lock:
+                if hk in dead:
+                    break
+            try:
+                st, hd, body = get(base + path)
+            except Exception as e:            # noqa: BLE001  nothing there
+                if hk and detect_host_unreachable(e):
+                    with dead_lock:
+                        dead.add(hk)
+                    break
+                continue
+            try:
+                ok, ver = ident(st, hd, body)
+            except Exception:                 # noqa: BLE001  not this app
+                continue
+            if ok:
+                if b in DETECT_LOGIN_PROBES:
+                    logins[(b, base)] = detect_login(get, base + DETECT_LOGIN_PROBES[b])
+                return b, base, ver, via
+        return b, None, None, via
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        hits = list(ex.map(probe, jobs))
+    # an app with more folders than addresses that answered (two Bazarrs: bazarr, bazarr-korean) is asked again on
+    # its usual ports +1..+DETECT_EXTRA_PORTS on the connection's host: the same identifying GETs, nothing more
+    more = []
+    for b, (_t, rx, ports) in DETECT_APPS.items():
+        nf = len([f for f in folders if re.search(rx, str(f), re.I)])
+        got = len({a for bb, a, _v, _via in hits if bb == b and a})
+        if host and nf > got and b in DETECT_PROBES:
+            for port in ports:
+                for k in range(1, DETECT_EXTRA_PORTS + 1):
+                    base = f"http://{host}:{port + k}"
+                    if (b, base) not in seen and port + k < 65536:
+                        seen.add((b, base))
+                        more.append((b, base, None))
+    if more:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+            hits += list(ex.map(probe, more[:DETECT_MAX_CANDIDATES]))
+    out = []
+    for b, (title, rx, _ports) in DETECT_APPS.items():
+        fs = [f for f in folders if re.search(rx, str(f), re.I)][:5]
+        found, addrs = [], set()
+        for bb, addr, ver, via in hits:
+            if bb == b and addr and addr not in addrs:
+                addrs.add(addr)
+                m = metas.get((b, addr)) or {}
+                lg = logins.get((b, addr))
+                found.append(dict({"address": addr, "version": ver, "via": via},
+                                  **({"login": lg} if isinstance(lg, bool) else {}),
+                                  **({"src": m["src"]} if via and m.get("src") else {}),
+                                  **({"arr_says": m["arr_says"]} if via and m.get("arr_says") else {})))
+        found = detect_fold(found)
+        if not fs and not found:
+            continue
+        found_by = [f"a folder named {f}" for f in fs] + [
+            f"answered as {title} at {x['address']}" + (f" (named in {x['via']}'s connections)" if x["via"] else "")
+            for x in found]
+        blk = model.c.get(b)
+        out.append({"block": b, "title": title, "address": found[0]["address"] if found else None,
+                    "version": found[0]["version"] if found else None, "found": found[:6], "folders": fs,
+                    "found_by": found_by, "configured": isinstance(blk, (dict, list)) and bool(blk)})
+    return out
+
+
+# 1.0.7: other apps that touch the same libraries, downloads or indexers, looked for by Look for apps the same way
+# (a folder named like it in the appdata share, and an unauthenticated identifying GET on its usual port): they get no
+# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). A tool with
+# no web port (Recyclarr, Configarr, Decluttarr, Unpackerr) is found by its folder only.
+def _id_solver(st, h, b):
+    """FlareSolverr and Byparr answer a plain GET with {"msg": "FlareSolverr is ready!", "version": ...}; Byparr's
+    FastAPI page names it. Optimizearr's own Cloudflare cache ("cf-cache is working") is not a solver"""
+    d = _detect_json(b) or {}
+    msg = str(d.get("msg") or "").lower()
+    name = ("FlareSolverr" if "flaresolverr" in msg else "Byparr" if "byparr" in msg or
+            "byparr" in _detect_title(b).lower() else None)
+    return st == 200 and name is not None, _detect_ver(d.get("version")), name
+
+
+def _id_cfcache(st, h, b):
+    d = _detect_json(b) or {}
+    return st == 200 and str(d.get("msg") or "") == "cf-cache is working", _detect_ver(d.get("version")), None
+
+
+def _id_title3(word):
+    return lambda st, h, b: (word in _detect_title(b).lower(), None, None)
+
+
+def _id_crossseed(st, h, b):
+    """cross-seed's /api/ping answers "OK" without its API key"""
+    return st == 200 and str(b or "").strip().strip('"').lower() in ("ok", "{\"status\":\"ok\"}"), None, None
+
+
+DETECT_HELPERS = collections.OrderedDict([
+    ("solver", ("Byparr or FlareSolverr", r"byparr|flaresolverr", (8191,),
+                [("/", _id_solver), ("/docs", _id_solver)])),
+    ("cfcache", ("A Cloudflare cookie cache", r"cf-?cache|byparr-cache", (8191, 8192), [("/health", _id_cfcache)])),
+    ("recyclarr", ("Recyclarr", r"recyclarr", (), [])),
+    ("configarr", ("Configarr", r"configarr", (), [])),
+    ("profilarr", ("Profilarr", r"profilarr", (6868,), [("/", _id_title3("profilarr"))])),
+    ("notifiarr", ("Notifiarr", r"notifiarr", (5454,), [("/", _id_title3("notifiarr"))])),
+    ("cleanuparr", ("Cleanuparr", r"cleanuparr", (11011,), [("/", _id_title3("cleanuparr"))])),
+    ("huntarr", ("Huntarr", r"huntarr", (9705,), [("/", _id_title3("huntarr"))])),
+    ("decluttarr", ("Decluttarr", r"decluttarr", (), [])),
+    ("unpackerr", ("Unpackerr", r"unpackerr", (), [])),
+    ("cross-seed", ("cross-seed", r"cross-?seed", (2468,), [("/api/ping", _id_crossseed)])),
+    # 1.0.9 (Apps → Recommendations): more tools that search or clean the queue, found by their folder only (no port
+    # is asked: nothing new goes over the network)
+    ("newtarr", ("NewtArr or NeutArr", r"newtarr|neutarr", (), [])),
+    ("houndarr", ("Houndarr", r"houndarr", (), [])),
+    ("nudgarr", ("Nudgarr", r"nudgarr", (), [])),
+    ("rangarr", ("Rangarr", r"rangarr", (), [])),
+    ("upgradinatorr", ("Upgradinatorr", r"upgradinatorr", (), [])),
+    ("swaparr", ("Swaparr", r"swaparr", (), [])),
+    ("qbitrr", ("qBitrr", r"qbitrr", (), [])),
+    ("qbit_manage", ("qbit_manage", r"qbit[_-]?manage", (), [])),
+])
+
+
+def detect_helpers(model, folders, get=None):
+    """the other apps of DETECT_HELPERS on the connection's host: [{key, title, name, folders, found: [{address,
+    version}]}], one per app with a folder named like it or a usual port that identified it. Read-only: the same
+    unauthenticated GETs as detect_apps, no key, no login, nothing inside a folder"""
+    con = model.c.get("connection") or {}
+    host = url_host(con.get("host") or "") if con.get("host") else ""
+    get = get or detect_get
+    jobs = [(k, f"http://{host}:{port}") for k, (_t, _rx, ports, probes) in DETECT_HELPERS.items() if probes
+            for port in (ports if host else ())]
+
+    def probe(job):
+        k, base = job
+        for path, ident in DETECT_HELPERS[k][3]:
+            try:
+                st, hd, body = get(base + path)
+                ok, ver, name = ident(st, hd, body)
+            except Exception:                 # noqa: BLE001  nothing there, or not this app
+                continue
+            if ok:
+                return k, base, ver, name
+        return k, None, None, None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        hits = list(ex.map(probe, jobs))
+    out = []
+    for k, (title, rx, _ports, _probes) in DETECT_HELPERS.items():
+        fs = [f for f in folders or [] if re.search(rx, str(f), re.I)][:5]
+        found = [{"address": a, "version": v} for kk, a, v, _n in hits if kk == k and a]
+        if not fs and not found:
+            continue
+        names = [n for kk, a, _v, n in hits if kk == k and a and n]
+        name = names[0] if names else (
+            "Byparr" if k == "solver" and any("byparr" in f.lower() for f in fs) else
+            "FlareSolverr" if k == "solver" and any("flaresolverr" in f.lower() for f in fs) else title)
+        out.append({"key": k, "title": title, "name": name, "folders": fs, "found": found[:3]})
+    return out
+
+
+# an app whose login, if any, is known from one more unauthenticated GET: qBittorrent answers its version without a
+# login only when its web UI asks for none (LAN bypass), and 401/403 when it asks for one
+DETECT_LOGIN_PROBES = {"qbit": "/api/v2/app/version"}
+
+
+def detect_login(get, url):
+    """True: the app asked for a login (HTTP 401/403); False: it answered without one; None: not known. The same
+    detect GET as the identifying one: no credential, no cookie"""
+    try:
+        st = get(url)[0]
+    except Exception:                         # noqa: BLE001  not known then
+        return None
+    return True if st in (401, 403) else False if st == 200 else None
+
+
+def detect_fold(found):
+    """one server found twice: at the address an arr names (its download client) and on the usual port of the
+    connection's host (the bridge gateway, 127.0.0.1). The same port and version, one named by an arr and one not:
+    one row, the arr's address, with the other as "also". Two servers an arr names stay two rows"""
+    def port(a):
+        try:
+            return urllib.parse.urlsplit(a).port
+        except ValueError:
+            return None
+    out = []
+    for x in found:
+        twin = next((y for y in out if port(y["address"]) == port(x["address"]) and port(x["address"])
+                     and y.get("version") == x.get("version") and
+                     (bool(y.get("via")) != bool(x.get("via")) or
+                      # one arr's entry tried two ways (as it names it, and through the host): one server
+                      (x.get("via") and y.get("via") == x.get("via") and y.get("arr_says") and
+                       y.get("arr_says") == x.get("arr_says")))), None)
+        if twin is None:
+            out.append(dict(x))
+        elif x.get("via") and not twin.get("via"):
+            out[out.index(twin)] = dict(x, also=twin["address"])
+        elif x.get("via") and x["address"] == x.get("arr_says") != twin["address"]:
+            # the address as the arr names it answers from here too: that one is shown, the other is "also"
+            out[out.index(twin)] = dict(x, also=twin["address"])
+        else:
+            twin.setdefault("also", x["address"])
+    return out
+
+
+def cmd_detect_apps(model, args):
+    """read-only: the download clients, media servers and helper apps on the connection's host (appdata folder names
+    and an unauthenticated identifying GET on their usual ports), one JSON line for Settings → Integrations. Never a
+    key, a login or a file inside an app's folder."""
+    con = model.c.get("connection") or {}
+    method = con.get("method") or "static"
+    out = {"available": method in ("local", "ssh-discovery") and bool(con.get("host")), "method": method,
+           "at": now().isoformat(timespec="seconds"), "apps": [], "error": None}
+    if out["available"]:
+        try:
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders)
+            out["helpers"] = detect_helpers(model, folders)
+        except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
+            out["error"] = redact(str(e))[:200]
+    elif method == "static" and any(isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
+                                    for i in (model.c.get("instances") or {}).values()):
+        # no server to look around on, but the arrs' own download clients and connections still name addresses:
+        # those alone are asked (the same identifying GET), never a usual port or a folder
+        out["suggest_only"] = True
+        try:
+            out["apps"] = [a for a in detect_apps(model, folders=[]) if a.get("found")]
+        except (Abort, Exception) as e:         # noqa: BLE001
+            out["error"] = redact(str(e))[:200]
+    elif method == "local" and con.get("appdata"):
+        # no server address yet: the folder half still runs (no port is asked), so the cards can say "a folder
+        # named ... is here: enter its address" rather than "Nothing new found"
+        try:
+            folders = detect_folders(con)
+            out["apps"] = detect_apps(model, folders=folders, candidates=[])
+            out["helpers"] = detect_helpers(model, folders)       # no host: folders only, no port is asked
+        except (Abort, Exception) as e:         # noqa: BLE001
+            out["error"] = redact(str(e))[:200]
+    print(json.dumps(out), flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------- profile-usage (the setup wizard's profiles step)
+PROFILE_USAGE_MAX = 20          # libraries one lookup reads
+PROFILE_USAGE_FORMATS = 40      # format names kept per profile
+
+
+def profile_usage_rows(profiles, items):
+    """[{name, titles, scored, formats}] for one library: every quality profile, how many of its movies or series use
+    it, how many formats it scores and their names (the first PROFILE_USAGE_FORMATS: the wizard says which formats
+    a Managed library would replace), most used first"""
+    used = collections.Counter(i.get("qualityProfileId") for i in items or [] if isinstance(i, dict))
+    rows = []
+    for p in profiles or []:
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        fis = [fi for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")]
+        rows.append({"name": str(p.get("name") or "")[:100], "titles": used.get(p.get("id"), 0), "scored": len(fis),
+                     "formats": [str(fi.get("name") or "")[:100] for fi in fis if fi.get("name")][:PROFILE_USAGE_FORMATS]})
+    return sorted(rows, key=lambda r: (-r["titles"], r["name"].lower()))[:60]
+
+
+def cmd_profile_usage(model, args):
+    """read-only: for each named Radarr/Sonarr (configured, or found by the local or SSH discovery), its quality
+    profiles and how many titles use each, as one JSON line for the setup wizard. Never a key; GETs only, with a
+    client that can't write."""
+    names = [n.strip() for n in (args.names or "").split(",") if n.strip()]
+    if not names or len(names) > PROFILE_USAGE_MAX or len(set(names)) != len(names) or \
+            not all(INSTANCE_NAME_RX.match(n) and ".." not in n for n in names):
+        die(f"--names: 1 to {PROFILE_USAGE_MAX} library names (letters, digits and . _ -), comma separated")
+    out = {"at": now().isoformat(timespec="seconds"), "libraries": {}}
+    try:
+        disc = discover(model)                  # static: the configured addresses and keys; local/SSH: the appdata
+    except (Abort, Exception, SystemExit):      # noqa: BLE001  each library then says it couldn't be read
+        disc = {}
+    for n in names:
+        row = {"app": None, "profiles": [], "error": None}
+        try:
+            if n not in disc:
+                raise RuntimeError("not found: not in the config with an address and key, and not found by discovery")
+            base, st = _status_v3_or_v1(disc[n][0], disc[n][1], n)
+            app = str(st.get("appName") or "").lower()
+            cli = Client(base, disc[n][1], app, n, True, retry_waits=[], timeout=30)
+            if app not in ("radarr", "sonarr"):
+                raise RuntimeError(f"{app or 'this app'} is not a Radarr or Sonarr")
+            row["app"] = app
+            row["profiles"] = profile_usage_rows(cli.get("/qualityprofile"),
+                                                 cli.get("/movie" if app == "radarr" else "/series"))
+        except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
+            row["error"] = redact(str(e))[:160]
+        out["libraries"][n] = row
+    print(json.dumps(out), flush=True)
+    return 0
+
+
+UI_EXTRA_CMDS = {"posters": cmd_posters, "wanted": cmd_wanted, "now-playing": cmd_now_playing,
+                 "backup-check": cmd_backup_check, "discover": cmd_discover, "detect-apps": cmd_detect_apps,
+                 "profile-usage": cmd_profile_usage}
+
+
+def cmd_load_report(model, args):
+    """per library: how much RSS load it puts on the indexers, and whether it is idle enough to turn RSS off"""
+    banner(model, "load-report")
+    clients = connect(model, args.only)
+    since = utc_from_ts(time.time() - 30 * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
+    for n, (cli, app, ver) in clients.items():
+        ic = _safe_get(cli, "/config/indexer", {}) or {}
+        iv = ic.get("rssSyncInterval")
+        rss = [i for i in _safe_get(cli, "/indexer", []) or [] if i.get("enableRss")]
+        items = _safe_get(cli, "/movie" if app == "radarr" else "/series", []) or []
+        mon = sum(1 for i in items if i.get("monitored"))
+        try:
+            grabs = len(history_since(cli, since, ["grabbed"]))
+        except Exception:
+            grabs = None
+        calls = round(1440 / iv * len(rss)) if iv else 0
+        idle = grabs == 0 and iv
+        out["instances"][n] = {"app": app, "monitored": mon, "rss_interval": iv, "rss_indexers": len(rss),
+                               "rss_calls_per_day": calls, "grabs_30d": grabs, "idle": bool(idle)}
+        print(f"  {n}: {mon} monitored, RSS every {iv} min on {len(rss)} indexer(s) = ~{calls} calls/day, "
+              f"{grabs if grabs is not None else '?'} grab(s) in 30 days" +
+              (" -> idle: set Settings → Indexers → RSS Sync Interval to 0 (searches still work)" if idle else ""))
+    try:
+        pcli = prowlarr_client(model, discover(model))[0]
+        if isinstance(pcli, Client):
+            b = prowlarr_budget(pcli)
+            out["prowlarr"] = b["indexers"]
+            tot = sum(i["used"] for i in b["indexers"])
+            print(f"  Prowlarr: {tot} queries (search + RSS) in 24 h across {len(b['indexers'])} indexers")
+    except (Abort, Exception):
+        pass
+    write_json_atomic(state_path(model, "load-report.json"), out)
+    idle = [n for n, v in out["instances"].items() if v["idle"]]
+    print(f"\nLOAD REPORT: {sum(v['rss_calls_per_day'] for v in out['instances'].values())} RSS calls/day; "
+          f"{len(idle)} idle librar{'y' if len(idle) == 1 else 'ies'}")
+    return 0
+
+
+# ================================================================= overlay pin / restore
+def cmd_overlay_pin(model, args):
+    banner(model, "overlay-pin")
+    clients = connect(model, args.only) if getattr(args, "only", None) else connect(model)
+    changed = 0
+    for n, block in (model.o.get("instances") or {}).items():
+        if n not in clients:
+            continue
+        cli, app, ver = clients[n]
+        idk = WATCH_ID.get(app)
+        if not idk:
+            continue
+        items = cli.get("/series" if app == "sonarr" else "/movie") or []
+        by_ty, by_t = collections.defaultdict(list), collections.defaultdict(list)
+        for s in items:
+            by_ty[(s["title"].lower(), s.get("year"))].append(s)
+            by_t[s["title"].lower()].append(s)
+        k, unresolved = 0, []
+        for v, lst in (block.get("variants") or {}).items():
+            for e in lst:
+                if e.get(idk):
+                    continue
+                # the same title + year, then title, lookup as resolve_overlay: each entry pins its own title, and an
+                # ambiguous one (two shows of one name, no year to tell them apart) pins nothing
+                c = by_ty.get((e["title"].lower(), e.get("year"))) or []
+                if len(c) != 1:
+                    c = by_t.get(e["title"].lower()) or []
+                if len(c) != 1:
+                    unresolved.append(f"{e['title']} ({e.get('year')})")
+                    continue
+                if c[0].get(idk):                       # a title with no TVDB/TMDB id pins nothing
+                    e[idk] = c[0][idk]
+                    k += 1
+        changed += k
+        print(f"  {n}: {k} titles pinned; unresolved: {unresolved[:10]}")
+    if args.apply and changed:
+        write_json_atomic(model.overlay_path, model.o, indent=1, ensure_ascii=False)
+        print(f"wrote {model.overlay_path}")
+    elif changed:
+        print("dry run (add --apply to write the overlay file)")
+    return 0
+
+
+def cmd_restore(model, args):
+    banner(model, "restore")
+    files = sorted(glob.glob(os.path.join(args.dir, "*.json")))
+    if not files:
+        die(f"no backup files in {args.dir}")
+    snaps = [load_json(f, "backup") for f in files]
+    for f, s in zip(files, snaps):
+        why = restore_snapshot_problem(s)
+        if why:
+            die(f"{f} is not a backup this can restore ({why}); nothing was restored")
+    only = getattr(args, "only", None)
+    if only:                # --only limits the restore to that library
+        missing = sorted(set(only) - {s["instance"] for s in snaps})
+        if missing:
+            die(f"--only names instance(s) not in this backup: {', '.join(missing)}; nothing was restored")
+        snaps = [s for s in snaps if s["instance"] in only]
+    clients = connect(model, [s["instance"] for s in snaps])
+    lost = sorted(s["instance"] for s in snaps if s["instance"] not in clients)
+    if lost:
+        die(f"not reachable: {', '.join(lost)}; nothing was restored")
+    wrong = [f"{s['instance']} is a {clients[s['instance']][1]}, the backup is of a {s['app']}" for s in snaps
+             if clients[s["instance"]][1] != s["app"]]
+    if wrong:
+        die("; ".join(wrong) + ". Nothing was restored.")
+    gated = [f"{s['instance']}: {clients[s['instance']][0].write_block}" for s in snaps
+             if not model.protected(s["instance"]) and getattr(clients[s["instance"]][0], "write_block", None)]
+    if gated and args.apply:     # before any write, so a restore never stops after the instances listed before it
+        die("BLOCKED before any write: " + "; ".join(gated) + ". Nothing was restored.")
+    if args.apply and not getattr(args, "understood", False):
+        die("restore --apply writes formats, profiles, size limits, naming and settings back to the backup's: read the "
+            "dry run, then add --understood. Nothing was restored.")
+    held = sweep_lock_holder(model) if args.apply else None
+    if held:                     # as apply: never change formats and profiles under a running upgrade search
+        die(f"the upgrade search is running (pid {held}): stop it after its batch, or let it finish, then restore. "
+            "Nothing was restored.")
+    if args.apply:          # a restore is itself a big write: snapshot the current state first, so it can be undone too
+        lock_sweep(model)   # the restored state was never verified: the sweep waits for the next passing verify
+        bdir = backup(model, {s["instance"]: clients[s["instance"]] for s in snaps
+                              if not model.protected(s["instance"])}, "pre-restore")
+        journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
+        for s in snaps:
+            clients[s["instance"]][0].journal = journal
+    for s in snaps:
+        n = s["instance"]
+        cli, app, ver = clients[n]
+        if model.protected(n):
+            print(f"  {n}: protected, skipped")
+            continue
+        live = {c["name"]: c for c in cli.get("/customformat")}
+        want = {c["name"]: c for c in s["customformat"]}
+        acts = [("create", c) for nm, c in want.items() if nm not in live] + \
+               [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \
+               [("delete", c) for nm, c in live.items() if nm not in want]
+        print(f"\n===== {n}: {len(acts)} custom-format change(s) to restore; profiles, size floors, naming, settings"
+              + (", delay/release profiles" if s.get("delayprofile") is not None else ""))
+        why = restore_sizes_note(app, s, ver)
+        if why:
+            print(f"  WARNING: {why}")
+        if not args.apply:
+            print("  " + restore_titles_line(cli, app, s))
+            continue
+        try:
+            restore_instance(cli, app, s, acts, ver)
+        except Exception as e:
+            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
+                  f"before this run")
+            return 1
+        print(f"  {n}: restored")
+    if not args.apply:
+        print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
+    return 0
+
+
+def restore_title_moves(cli, app, s):
+    """the dry run's count of titles a restore puts back in another profile: each title the backup's profile_map
+    names that is still in the arr and whose profile now has another name than the backup's profile had (a profile
+    deleted since comes back under its old name, so its titles count). Reads only. -> int"""
+    pm = s.get("profile_map") if isinstance(s.get("profile_map"), dict) else {}
+    if not pm:
+        return 0
+    was = {p.get("id"): p.get("name") for p in s.get("qualityprofile") or [] if isinstance(p, dict)}
+    now_ = {p.get("id"): p.get("name") for p in cli.get("/qualityprofile") or [] if isinstance(p, dict)}
+    n = 0
+    for it in cli.get("/movie" if app == "radarr" else "/series") or []:
+        if not isinstance(it, dict):
+            continue
+        want = pm.get(str(it.get("id")))
+        if want is None:
+            continue
+        if was.get(want, ("id", want)) != now_.get(it.get("qualityProfileId"), ("id", it.get("qualityProfileId"))):
+            n += 1
+    return n
+
+
+def restore_titles_line(cli, app, s):
+    """the dry run's line about title profiles, in words the page reads back (RESTORE_TITLES_RX in service.py)"""
+    try:
+        n = restore_title_moves(cli, app, s)
+    except (RuntimeError, OSError, ValueError, TypeError) as e:
+        return f"titles: could not count the ones that go back to their old profile ({str(e)[:120]})"
+    if n == 1:
+        return "1 title goes back to the profile it had then"
+    return f"{n} titles go back to the profile they had then"
+
+
+def restore_sizes_note(app, s, ver):
+    """what a restore does with quality sizes when the backup and the live app keep them in different places, or
+    None. Sonarr 5 keeps them per profile; a Sonarr 4 backup has them global."""
+    to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
+    if to5 and not from5:
+        return (f"this backup is from {app.capitalize()} {s.get('version') or '?'}, where quality sizes were global; "
+                f"{app.capitalize()} {ver} keeps them per profile, so each restored profile gets the backup's sizes "
+                "on its qualities (as Sonarr's own v5 migration did). Profiles not in the backup keep theirs.")
+    if from5 and not to5:
+        return (f"this backup is from {app.capitalize()} {s.get('version')}, which keeps quality sizes per profile; "
+                f"{app.capitalize()} {ver} keeps them global and the backup has none: quality sizes are not restored")
+    return None
+
+
+def backup_sizes_into_profile(q, qdefs):
+    """a Sonarr 4 backup's global sizes onto one profile's quality items (in place), like Sonarr migration 207: each
+    item gets its quality's min, max and preferred size"""
+    by_id = {(d.get("quality") or {}).get("id"): d for d in qdefs or [] if (d.get("quality") or {}).get("id") is not None}
+    by_name = {(d.get("quality") or {}).get("name"): d for d in qdefs or []}
+    for it in leaf_items(q):
+        qq = it.get("quality") or {}
+        d = by_id.get(qq.get("id")) if qq.get("id") is not None else None
+        d = d or by_name.get(qq.get("name"))
+        if d:
+            for k in ("minSize", "maxSize", "preferredSize"):
+                it[k] = d.get(k)
+
+
+def restore_extra_profiles(cli, app, s):
+    """a backup's delay profiles and (Sonarr) release profiles go back: each one still there by id is written back
+    if it differs, one deleted since is created again. One made since the backup is left in place and listed (a
+    restore never deletes a profile). Backups made before these were saved have none: nothing is done."""
+    for key, path in (("delayprofile", "/delayprofile"), ("releaseprofile", "/releaseprofile")):
+        want = s.get(key)
+        if want is None or (key == "releaseprofile" and app != "sonarr"):
+            continue
+        live = {x.get("id"): x for x in cli.get(path) or []}
+        k = 0
+        for x in want:
+            cur = live.get(x.get("id"))
+            if cur is None:
+                cli.post(path, {a: b for a, b in x.items() if a != "id"})
+                k += 1
+            elif stable_hash(cur) != stable_hash(x):
+                cli.put(f"{path}/{x['id']}", x)
+                k += 1
+        extra = sorted(str(i) for i in set(live) - {x.get("id") for x in want})
+        print(f"  {key}: {k} restored" + (f"; {len(extra)} made since the backup left in place (ids {', '.join(extra)})"
+                                           if extra else ""))
+
+
+RESTORE_SNAP_SHAPES = {"customformat": list, "qualityprofile": list, "qualitydefinition": list,
+                       "config/naming": dict, "config/mediamanagement": dict}
+
+
+def restore_snapshot_problem(s):
+    """why a backup file can't be restored (None: it can): the keys backup() writes, with their types"""
+    if not isinstance(s, dict):
+        return "not a JSON object"
+    if not isinstance(s.get("instance"), str) or not INSTANCE_NAME_RX.match(s["instance"]) or ".." in s["instance"]:
+        return "no valid instance name"
+    if s.get("app") not in ("radarr", "sonarr"):
+        return f"app {s.get('app')!r} is not radarr or sonarr"
+    bad = sorted(k for k, t in RESTORE_SNAP_SHAPES.items() if not isinstance(s.get(k), t))
+    if bad:
+        return "missing or mistyped: " + ", ".join(bad)
+    if s.get("profile_map") is not None and not isinstance(s["profile_map"], dict):
+        return "profile_map is not an object"
+    return None
+
+
+def restore_instance(cli, app, s, acts, ver=None):
+    """write one instance's backup back: formats, profiles (re-created if deleted), floors, naming, settings, and
+    which profile each title was in. Sonarr 5 (ver): sizes go back inside the profiles, never through
+    /qualitydefinition/update (which would overwrite every profile's sizes there)."""
+    ver = ver if ver is not None else getattr(cli, "version", None)
+    to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
+    for a, c in acts:
+        if a == "create":
+            c = {k: v for k, v in c.items() if k != "id"}
+            cli.post("/customformat", c)
+        elif a == "update":
+            cli.put(f"/customformat/{c['id']}", c)
+        else:
+            cli.delete(f"/customformat/{c['id']}")
+    live_p = {p["name"]: p for p in cli.get("/qualityprofile")}
+    ids = {c["name"]: c["id"] for c in cli.get("/customformat")}
+    new_pid = {}                                # backup profile id -> live id (a deleted profile comes back new)
+    for p in s["qualityprofile"]:
+        q = copy.deepcopy(p)
+        q["formatItems"] = [dict(fi, format=ids[fi["name"]]) for fi in q["formatItems"] if fi["name"] in ids]
+        if to5 and not from5:
+            backup_sizes_into_profile(q, s.get("qualitydefinition"))
+        if p["name"] in live_p:
+            q["id"] = live_p[p["name"]]["id"]
+            cli.put(f"/qualityprofile/{q['id']}", q)
+        else:                                   # deleted since the backup: made again, so its titles aren't lost
+            q.pop("id", None)
+            q = cli.post("/qualityprofile", q) or q
+        new_pid[p.get("id")] = q.get("id")
+    if to5 or from5:
+        why = restore_sizes_note(app, s, ver)
+        print(f"  quality sizes: {why}" if why else "  quality sizes: restored inside the profiles")
+    elif "/qualitydefinition/update" in (getattr(cli, "blocked_paths", None) or {}):
+        # Sonarr 5: sizes live in the profiles (restored above); this call would write unlimited max sizes into every
+        # profile; refusing it must not stop the restore before naming, settings and title assignments
+        print(f"  size floors not restored: {cli.blocked_paths['/qualitydefinition/update']}")
+    else:
+        cli.put("/qualitydefinition/update", s["qualitydefinition"])
+    cli.put(f"/config/naming/{s['config/naming'].get('id', 1)}", s["config/naming"])
+    cli.put(f"/config/mediamanagement/{s['config/mediamanagement'].get('id', 1)}", s["config/mediamanagement"])
+    restore_extra_profiles(cli, app, s)
+    pm = s.get("profile_map") or {}
+    # a title deleted since the backup made the editor refuse its whole batch of 200: only live ids are sent
+    live_ids = {it.get("id") for it in cli.get("/movie" if app == "radarr" else "/series") or []}
+    gone = sorted(int(i) for i in pm if int(i) not in live_ids)
+    if gone:
+        print(f"  {len(gone)} title(s) in the backup no longer exist; their profile is not restored: {gone[:10]}")
+    by_prof = collections.defaultdict(list)
+    for iid, pid in pm.items():
+        if int(iid) in live_ids:
+            by_prof[new_pid.get(pid, pid)].append(int(iid))
+    for pid, iids in by_prof.items():
+        for i in range(0, len(iids), 200):
+            key = "movieIds" if app == "radarr" else "seriesIds"
+            try:
+                cli.put("/movie/editor" if app == "radarr" else "/series/editor", {key: iids[i:i + 200],
+                                                                                  "qualityProfileId": pid})
+            except RuntimeError as e:
+                print(f"  could not restore profile assignment batch: {str(e)[:120]}")
+
+

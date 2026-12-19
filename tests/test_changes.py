@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -307,7 +308,7 @@ class Pages(Base):
         code, body, _ = self.req("GET", "/changes")
         self.assertEqual(code, 200)
         self.assertIn(b"Nothing staged", body)
-        self.assertNotIn(b"<script", body)
+        assert_scripts_ok(self, body)
         code, _, r = self.req("POST", "/changes/move", {"group": "ZZNEW", "tier": "qxr"},
                               dict(self.origin, Accept="text/html"))
         # the result lands in step 1 (the staged list), a refusal back at Add a change: each where it was pressed

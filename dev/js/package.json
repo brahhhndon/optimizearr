@@ -1,0 +1,16 @@
+{
+  "name": "optimizearr-js-dev",
+  "private": true,
+  "description": "Dev and CI only: type check and lint the page script (ui/js). Nothing here ships in the image.",
+  "license": "MIT",
+  "scripts": {
+    "check": "node check.mjs",
+    "test": "node --test --test-concurrency=2 \"test/*.test.mjs\"",
+    "types": "tsc -p tsconfig.json",
+    "lint": "biome ci --config-path=. ../../ui/js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,19 @@
+/** Optimizearr's stylesheet, part 16: 1.1.0 PR 5, the quick wins of the page script (ui/js/lib/quick-*.mjs).
+    Everything here is for what only exists with script: under html.js (app.mjs sets it) or on an element only script
+    makes (qk-*). With script off none of it matches, so the page looks exactly as before. */
+/** Instant filter: a row whose text lacks a word of the filter box; the "Showing N of M rows" line under the box */
+html.js tr.qk-off{display:none}html.js p.qk-count{margin:4px 0 8px;font-size:13px}html.js p.qk-count:empty{display:none}
+/** A list filter with only selects: the choice opens at once, so its Filter / Show button is for script off only */
+html.js form.qk-auto>button{display:none}
+/** A pressed button while its page loads */
+html.js button.qk-busy,html.js input.qk-busy{opacity:.7;cursor:progress}
+/** The bulk bar's live count (it stands in for the CSS "N ticked" count) and the caps a count is past */
+html.js form.bulk span.tkn{display:none!important}html.js form.bulk span.qk-sel{font-weight:650;color:var(--hi)}
+html.js form.bulk span.qk-sel:empty{display:none}html.js form.bulk span.qk-over{flex-basis:100%;display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--warn)}
+html.js form.bulk span.qk-over:empty{display:none}
+/** Page width in the header: beside Help and Settings; a phone is always its full width */
+header.top .hl button.qk-width{height:32px;padding:0 10px;font-size:12.5px;background:transparent;color:var(--sidetext);border:1px solid var(--sideline2);border-radius:4px;margin-right:6px}
+header.top .hl button.qk-width[aria-pressed=true]{color:var(--sideacc);border-color:var(--sideacc)}header.top .hl button.qk-width:hover{background:var(--sideact)}
+@media (max-width:760px){header.top .hl button.qk-width{display:none}}
+/** Copy beside a command or a path */
+button.qk-copy{margin:4px 0 4px 6px;vertical-align:middle}div.path+button.qk-copy{margin-left:0}

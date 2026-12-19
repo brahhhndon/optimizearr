@@ -29,9 +29,9 @@ def order(html, *names):
 
 
 class FixSort(unittest.TestCase):
-    STORE = [it("storage", "a", "Alpha Folder", "1 file, 0.1 GB · not in any arr"),
-             it("storage", "b", "Bravo Folder", "3 files, 10.9 GB · not in any arr"),
-             it("storage", "c", "Charlie Folder", "2 files, 4.0 GB · not in any arr")]
+    STORE = [it("storage", "a", "Alpha Folder", "1 file, 0.1 GB · not in any app"),
+             it("storage", "b", "Bravo Folder", "3 files, 10.9 GB · not in any app"),
+             it("storage", "c", "Charlie Folder", "2 files, 4.0 GB · not in any app")]
 
     def test_storage_ideas_start_at_the_biggest_saving_with_the_bands_kept(self):
         h = S.render_fix(self.STORE, tab="storage", libs=LIBS)
@@ -74,11 +74,11 @@ class FixSort(unittest.TestCase):
         self.assertIsNone(S.fix_row_gb({"id": "x", "detail": "no size here"}))
 
     def test_quarantine_off_said_once_at_the_top(self):
-        rows = [it("storage", k, f"Folder {k}", f"1 file, {n} GB · not in any arr{S.STORAGE_QOFF}")
+        rows = [it("storage", k, f"Folder {k}", f"1 file, {n} GB · not in any app{S.STORAGE_QOFF}")
                 for k, n in (("a", 1), ("b", 2), ("c", 3))]
         h = S.render_fix(rows, tab="storage", libs=LIBS)
         self.assertNotIn("No Quarantine… button", h)
-        self.assertEqual(h.count("Quarantine is off, so files not in any arr"), 1)
+        self.assertEqual(h.count("Quarantine is off, so files not in any app"), 1)
 
     def test_summary_comes_before_review_and_check_all_on_every_tab(self):
         rows = [it("storage", str(k), f"Folder {k}", f"1 file, {k} GB") for k in range(1, 8)]
@@ -100,7 +100,8 @@ class SuggestionsOrder(unittest.TestCase):
                    it("search", "s", "Searched title"), it("plex", "p", "Plex row")])
         lead = S.fix_tab_lead("suggestions", {"hdr": 9, "size": 30, "newgroups": 1, "trash": 1, "tags": 1,
                                               "search": 1, "plex": 1}, S.FIX_TABS["suggestions"][1])
-        self.assertLess(lead.index("encodes far smaller"), lead.index("4K HDR"))
+        # review 6 (F1-10): the lists waiting on a decision first, as the chips and sections are
+        self.assertLess(lead.index("new release groups"), lead.index("encodes far smaller"))
         h = S.render_fix(rows, tab="suggestions", libs=LIBS)
         # the decisions first, and open; the bulk information lists folded
         self.assertLess(h.index("id='newgroups'"), h.index("id='size'"))

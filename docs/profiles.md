@@ -9,9 +9,10 @@ behind its back.
 It is **opt in** per library. By default the tool manages custom formats, their scores, the score thresholds,
 naming, the size floor, the variant profiles (Standard / Efficient / Lossless / Keep) and one profile setting: it
 turns **Upgrades Allowed** on for the profiles a Managed library scores (a scored profile with upgrades off never
-upgrades; Keep copies stay off, and `upgrade_allowed: false` below keeps one off). With Managed's language setting
-(`profile_language_any`) on, it also sets the language of every profile it scores (the named ones and any that already
-carry format scores) to Any (the language formats decide); the Profiles page shows both in its **Set by Optimizearr**
+upgrades). Keep copies stay off. `upgrade_allowed: false` below keeps one off. With Managed's language setting
+(`profile_language_any`) on, it also sets the language of every profile it scores to Any, so the language formats decide.
+That covers the named profiles, their Keep, Efficient and Lossless copies, and any profile that already carries format
+scores. The Profiles page shows both in its **Set by Optimizearr**
 column. It leaves a profile's cutoff,
 qualities and language otherwise, your delay profiles and Sonarr's release profiles alone. A library without
 these blocks is planned, applied and verified exactly as before. They are your settings, not this repo's: an
@@ -77,12 +78,15 @@ here) before you paste this, or the config won't load.
 - `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
   managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
   `PROFILE` line (`Upgrades Allowed: off -> on`): a scored profile with upgrades off never upgrades, and the
-  upgrade search skips its titles. Keep copies stay off; add-on and read-only libraries are never changed.
+  upgrade search skips its titles. Keep copies stay off; add-on and Read only libraries are never changed.
   Set `upgrade_allowed: false` to keep a profile's upgrades off; your value wins.
 - `language` (Radarr only; Sonarr 4+ profiles have none): `"Any"`, `"Original"` or `{"id": N, "name": "..."}` with
   the id from `/api/v3/language`. Not together with `features.profile_language_any`.
 
-A declared profile that carries no format scores gets these settings only, never scores.
+A declared profile that carries no format scores gets these settings only, never scores. A Keep, Efficient or
+Lossless copy of a profile named in `score_profiles` is the exception: the plan scores it with its base, even
+before it carries a score of its own (1.1.0), so it needs no name of its own in `score_profiles`. A copy of a
+profile that is scored only because it already carries scores (not named) is not scored for it.
 
 ## delay_profiles
 
@@ -140,7 +144,19 @@ plan. Plan lists each change as `QUALITY SIZE ...`.
 - **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
   whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
 
-The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. The arr's last tie-break takes the larger release when two score the same, which happens past the bands (a 30 GiB listed Bluray ties a 3-6 GiB one at +0): set a `preferred` size for Bluray-1080p (MB per minute) if you want the arr to lean smaller there. Optimizearr never sets it for you.
+The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)) is a score, not a quality size, so it is not set here. When two releases score the same, the arr's last tie-break takes the one nearer the quality's `preferred` size (the larger one when none is set).
+
+**Suggested (1.1.0): Bluray-1080p `preferred` 95.** The size condition of a custom format is absolute GiB, but a quality size is MB per minute, which the arr multiplies by each title's runtime (a season pack per episode). So `preferred` is the one size setting that knows runtime:
+
+```json
+"quality_sizes": {"Bluray-1080p": {"preferred": 95}}
+```
+
+- 95 MB per minute is about 11 GB for 2 hours, 4.3 GB for 45 minutes and 2.1 GB for 22 minutes: the middle of the x264 sweet spot.
+- It changes no score and no upgrade (upgrades go by quality and format score). It only decides between two releases that score the same, after protocol, indexer priority, seeders and age.
+- Only `preferred`: a `min` high enough to reject a starved x264 would reject small x265 Bluray encodes first (they share the Bluray-1080p quality), and a `max` would reject big encodes outright.
+- Small x265 encodes are not affected in practice: two tied x265 encodes are both under 95, so the nearer one is the bigger one, as the arr picks today.
+- The Profiles page shows it beside the quality sizes of a Managed library, with a link that fills in the quality size form below (you press Stage, then Apply on Changes). The setup wizard proposes it the same way. Neither is offered where your config already sets a Bluray-1080p `preferred`, and Optimizearr never sets it for you.
 
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only

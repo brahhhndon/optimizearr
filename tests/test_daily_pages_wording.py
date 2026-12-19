@@ -36,7 +36,8 @@ class AppsCounts(unittest.TestCase):
         self.assertIn("<a class=warn href='/indexers#health'>1 indexer to look at</a>", h)
         self.assertEqual(len(re.findall(r"<tr><td><a href='[^']+'>[^<]+</a></td><td class=", h)), 3)
         st = {"fleet": S.fleet_summary(rep), "apps_look": (probs, bad, ix), "jobs": {}, "strip": {}}
-        self.assertIn("<b>3 to look at</b>", S.status_tiles(st))
+        # review 6 (F1-7): the tile counts what its line lists, the flagged indexer too, as System's badge does
+        self.assertIn("<b>4 to look at</b>", S.status_tiles(st))
 
     def test_an_answered_error_is_not_called_unreachable(self):
         h = S.fleet_summary_table(S.apps_look(fleet_rep(), {})[0], fleet_rep())
@@ -44,8 +45,13 @@ class AppsCounts(unittest.TestCase):
         self.assertIn("<td class=bad>not answering</td>", h)               # connection refused did not
 
     def test_system_badge_is_the_sum_of_the_badges_under_it(self):
+        # owner, 2026-12-19: the red number adds up the red badges only; the amber one is named after "Also:"
         nav = S.nav_html("/", 0, {"/apps": (3, "bad"), "/indexers": (1, "warn"), "/system/tasks": (5, "bad")})
-        self.assertIn("title='9 in System to look at: ", nav)
+        self.assertIn("title='8 in System to look at: 3 things to look at on Apps. 5 jobs failing. Also: 1 indexer to "
+                      "look at'", nav)
+        self.assertIn("System <span class='n bad' title='8 in", nav)
+        amber = S.nav_html("/", 0, {"/apps": (2, "warn"), "/indexers": (1, "warn")})
+        self.assertIn("System <span class='n warn' title='3 in System to look at: ", amber)
         self.assertIn("title='1 indexer to look at'", nav)  # 1.0.6 M28: Indexers' own amber badge
         self.assertIn("title='3 things to look at on Apps'", nav)
 
@@ -150,8 +156,8 @@ class SmallWords(unittest.TestCase):
             self.assertNotIn("Turn on and run now… waits", h)
             # A7: the button is shown grayed, with why beside it; it sends nothing (no form)
             self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
-            self.assertIn("Only this button waits while <a href='/changes'>Changes to apply</a> has staged changes "
-                          "(apply or discard them first); Settings → Schedule works as usual.", h)    # M25 (1.0.6)
+            self.assertIn("Only this button waits, until the staged changes on <a href='/changes'>Changes to apply</a> "
+                          "are applied or discarded. Settings → Schedule works as usual.", h)    # M25 (1.0.6)
             self.assertNotIn("<form", h)
 
     def test_empty_state_with_staged_edits_says_where_once(self):
@@ -168,14 +174,13 @@ class SmallWords(unittest.TestCase):
         self.assertNotIn("has to wait", h)
         self.assertIn("is off. Turn it on under", h)
         self.assertNotIn("one-press button", h)
-        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Only this button waits while <a "
-                      "href='/changes'>Changes to apply</a> has staged changes (apply or discard them first)", h)
+        self.assertIn("disabled>Turn on and run now…</button> <span class=mut>Only this button waits, until the "
+                      "staged changes on <a href='/changes'>Changes to apply</a> are applied or discarded.", h)
         self.assertEqual(h2.count("/settings?tab=schedule&amp;open=integrity-scan#job-integrity-scan"), 1)
         self.assertIn("Turn on and run now…", h2)
 
     def test_plex_empty_card_and_jobs_fold(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("<section class=fold id=jobs><details><summary><h2>Jobs", src)
         self.assertNotIn("Nothing has run yet:", src)
 

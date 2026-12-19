@@ -7,6 +7,8 @@ in a clean state:
   so later page renders never call a dead Service's methods;
 - arrtool's Report only flag (`REPORT_ONLY`, set when a Model loads a config with report_only on) is put back;
 - environment variables a test set or removed are put back;
+- the state database (statedb.py) is off (`OPTIMIZEARR_STATE_DB=0`) unless a test turns it on, so other tests see
+  the files only;
 - HOME and the temp folder point into one folder of the run's own (removed when it ends), and API keys and tokens
   exported in the shell (`*_API_KEY`, `*_TOKEN`, ...) are dropped, so no test (or arrtool subprocess it starts) can
   write into the real home, leave temp folders behind or reach a real arr;
@@ -14,7 +16,9 @@ in a clean state:
   gate that lets a test reach the network fails the run instead of hanging it for hours.
 
 Helpers: `offline_client()` builds a real arrtool Client that can't send anything (no retries, and a `_send` that
-fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s."""
+fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s.
+`service_source()`, `service_files()` and `getsource()` read the service's code across service.py and its parts in
+service_parts/ (1.1.0 split); tests/test_service_parts.py checks no test reads service.py alone."""
 import faulthandler
 import os
 import sys
@@ -33,6 +37,9 @@ _SECRET_ENV = ("_API_KEY", "_APIKEY", "_TOKEN", "_PASSWORD", "_PASS")
 def _isolate_env():
     """once per process: a private HOME and temp folder (one folder, removed at exit, so a test's mkdtemp that is
     never cleaned up leaves nothing behind) and no exported keys"""
+    # the state database (statedb.py) stays off unless a test turns it on (tests/test_statedb.py does), so every
+    # other test sees the files only, as before 1.1.0. OPTIMIZEARR_STATE_DB=1 runs the suite with it on.
+    os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")
     if os.environ.get("_OPTIMIZEARR_TEST_HOME") and os.environ.get("HOME") == os.environ["_OPTIMIZEARR_TEST_HOME"]:
         return
     import atexit
@@ -146,6 +153,81 @@ def read(path, encoding="utf-8"):
         return fh.read()
 
 
+ARRTOOL_SOURCE = []      # filled once: the files don't change while the tests run
+
+
+def arrtool_files():
+    """arrtool's source files in the order arrtool.py runs them: arrtool.py, then each part in arrtool_parts/
+    (arrtool.PART_FILES). One module in several files: a test that reads arrtool's source reads all of them"""
+    import arrtool
+    return (os.path.join(os.path.dirname(HERE), "arrtool.py"),) + tuple(arrtool.PART_FILES)
+
+
+def arrtool_source():
+    """arrtool's whole source as one text (arrtool_files joined, in order): what arrtool.py alone held up to 1.1.0.
+    A check that scans arrtool's code (a gate before every write, a message's exact words, a name bound once) scans
+    this, never arrtool.py alone"""
+    if not ARRTOOL_SOURCE:
+        ARRTOOL_SOURCE.append("".join(read(p) for p in arrtool_files()))
+    return ARRTOOL_SOURCE[0]
+SERVICE_PY = os.path.join(os.path.dirname(HERE), "service.py")
+SERVICE_PARTS_DIR = os.path.join(os.path.dirname(HERE), "service_parts")
+_PART_LINE = r'^_load_part\("([0-9a-z_]+)"\)\n'
+_SOURCE = {}
+
+
+def service_parts():
+    """the part names service.py loads (its _load_part lines), in order"""
+    import re
+    return re.findall(_PART_LINE, read(SERVICE_PY), re.M)
+
+
+def service_files():
+    """service.py and its part files (1.1.0 split), real paths in load order: for a scan that names file and line"""
+    return [SERVICE_PY] + [os.path.join(SERVICE_PARTS_DIR, n + ".py") for n in service_parts()]
+
+
+def service_source():
+    """service.py's code as one text, as it read before the 1.1.0 split: service.py with each _load_part("x") line
+    replaced by service_parts/x.py. Tests that read the service's source read this, never service.py alone"""
+    import re
+    if "text" not in _SOURCE:
+        _SOURCE["text"] = re.sub(_PART_LINE, lambda m: read(os.path.join(SERVICE_PARTS_DIR, m.group(1) + ".py")),
+                                 read(SERVICE_PY), flags=re.M)
+    return _SOURCE["text"]
+
+
+def source_text(path):
+    """a runtime file's code: the joined source for service.py (service_source) and arrtool.py (arrtool_source), else
+    the file's text"""
+    if os.path.realpath(path) == os.path.realpath(SERVICE_PY):
+        return service_source()
+    if os.path.realpath(path) == os.path.realpath(arrtool_files()[0]):
+        return arrtool_source()
+    return read(path)
+
+
+def getsource(obj):
+    """inspect.getsource, also for the service module (its joined source) and its classes: inspect finds a class by its
+    module's file, and service.py no longer holds them"""
+    import ast
+    import inspect
+    sv = sys.modules.get("service")
+    if sv is not None and obj is sv:
+        return service_source()
+    if inspect.isclass(obj) and obj.__module__ == "service":
+        if "classes" not in _SOURCE:
+            src = service_source()
+            lines = src.splitlines(keepends=True)
+            _SOURCE["classes"] = {
+                n.name: "".join(lines[min([n.lineno] + [d.lineno for d in n.decorator_list]) - 1:n.end_lineno])
+                for n in ast.parse(src).body if isinstance(n, ast.ClassDef)}
+        if obj.__name__ not in _SOURCE["classes"]:
+            raise OSError(f"could not find class definition for {obj.__name__}")
+        return _SOURCE["classes"][obj.__name__]
+    return inspect.getsource(obj)
+
+
 def load_json(path):
     import json
     with open(path, encoding="utf-8") as fh:
@@ -165,3 +247,21 @@ def serve(srv):
     t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": POLL_SECS}, daemon=True)
     t.start()
     return t
+
+
+def ctok(body):
+    """the single-use token a big confirm page carries (1.1.0, decision 2), from its HTML (bytes or text); "" when
+    the page has none. A test that sends a big confirm takes it from the confirm page, as a browser does"""
+    import re
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+    m = re.search(r"<input type=hidden name='ctok' value='([A-Za-z0-9_-]{32})'>", text)
+    return m.group(1) if m else ""
+
+
+def with_ctok(req, path, headers, form, typed=()):
+    """form, plus the token of the confirm page the same form (without confirmed, the danger tick and boxes typed on
+    the confirm page) gets: what a person's press on that page sends. req is an HttpBase-style req(method, path,
+    headers, form). A page with no token (a one-step confirm, or a refusal) adds nothing"""
+    first = {k: v for k, v in form.items() if k not in ("confirmed", "understood", "ctok") and k not in typed}
+    tok = ctok(req("POST", path, dict(headers or {}, Accept="text/html"), first)[1])
+    return dict(form, ctok=tok) if tok else dict(form)

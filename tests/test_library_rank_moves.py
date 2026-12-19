@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
@@ -348,7 +349,7 @@ class PageForms(CH.Pages):
         body = self.req("GET", "/what-if")[1].decode()
         self.assertIn("in every library", body)
         self.assertIn(f">in {LIB} only</option>", body)
-        self.assertNotIn("<script", body)
+        assert_scripts_ok(self, body)
         code, body, _ = self.req("GET", f"/what-if?group=Edge2020&tier=qxr&lib={LIB}")
         body = body.decode()
         self.assertEqual(code, 200, body)

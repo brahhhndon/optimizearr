@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "version": "2026.12.17",
+ "version": "2026.12.18",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
@@ -26,6 +26,7 @@
   "ext": "(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?",
   "file_on_disk": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$",
   "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
+  "multi_episode": "\\bS\\d+E\\d+(?:-?E\\d+|-\\d+)",
   "tracker_suffix": "(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?",
   "extras": "\\b[12]\\d{3}\\b.*\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material)?|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b"
  },
@@ -1390,7 +1391,10 @@
   "x264_size_small": 30,
   "x264_size_sweet": 90,
   "x264_size_big": 20,
-  "unknown_x264_lift": 1200
+  "unknown_x264_lift": 1200,
+  "x264_size_too_big": -30,
+  "x264_size_pack": 90,
+  "unknown_x264_web_lift": 1000
  },
  "_legacyreplace_note": "LEGACYREPLACE: a legacy-labelled file a new copy would fix: its first (or default) audio track is in a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a LEGACY265 file far smaller than the library's other LEGACY265 files (relabel-replace, To fix → Audio language and Encodes far smaller). 100 sits under every ranked tier (Tier 8 compact 600, MeGusta and fallback 650, x264 Tier 3 1700, LEGACY264LO 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; and at the upgrade step (100) above a group the tiers don't know (0), so an unranked release needs 200 points of bonuses to replace it, and an LQ one (-25, -10000) never does.",
  "_x265br_radarr_note": "Movies only. Groups like QxR release a WEB encode first and a Bluray encode about a month later; with x265br at 100 the Bluray scored only 40-50 above a WEB file that carries a service tag (+60), under the 100-point upgrade gap, so it never replaced it. At 160 the same-tier Bluray replaces a top-service WEB file with the same audio (by 100), and Tier 7 with every bonus (160 + edition 40 + REPACK3 110 + lossless and surround audio 30) stays under the 100-point step that would replace a protected Large or LEGACY264HQ file (only Tier 6 and up do). TV keeps 100, so Bluray season packs don't re-download whole WEB seasons. Not given to the WEB-only tier (midweb): its Bluray encodes are the last-resort PiRaTeS ones.",
@@ -1410,10 +1414,14 @@
   }
  },
  "x264_size": {
-  "radarr": {"small": [6, 8], "sweet": [8, 14], "big": [14, 20], "lift": [7, 1000]},
-  "sonarr": {"small": [1.5, 2.5], "sweet": [2.5, 6], "big": [6, 9], "lift": [3, 12]}
+  "radarr": {"small": [6, 8], "sweet": [8, 14], "big": [14, 20], "too_big": [20, 1000], "lift": [7, 1000],
+             "web_lift": [7, 1000]},
+  "sonarr": {"small": [1.5, 2.5], "sweet": [2.5, 6], "big": [6, 9], "too_big": [9, 1000], "lift": [3, 12],
+             "web_lift": [3, 12], "pack": [15, 10000]}
  },
- "_x264_size_note": "Bluray size for a named group's 1080p x264 release: a sweet spot, never higher for bigger. Release-only (negated File on disk). Unknown groups get one lift from lift[0] GiB to lift[1] GiB (at least 1 GiB / 0.5 GiB per episode above large264.min, never above large264.max). Season packs get none (Size sees the whole pack). Files are size-blind: a listed x264 file scores x264_size_sweet ('x264 kept').",
+ "suggested_quality_sizes": {"Bluray-1080p": {"preferred": 95}},
+ "_suggested_quality_sizes_note": "1.1.0 (backlog 22A): a suggestion the owner stages himself (Profiles, first setup), never set for him. The arr multiplies preferred (MB per minute) by each title's runtime, season packs per episode: 95 is about 11 GiB for 2 hours, 4.2 GiB for 45 minutes, 2 GiB for 22 minutes, the middle of the x264 sweet spot. It only breaks ties between releases that score the same (after protocol, indexer priority, seeders and age); no score and no upgrade changes. Only preferred: a min or max that high would reject small x265 Bluray encodes, which share the Bluray-1080p quality.",
+ "_x264_size_note": "Bluray size for a named group's 1080p x264 release: a sweet spot, never higher for bigger, and from 1.1.0 a little lower past the big band (too_big, -30, the one negative band: it only breaks ties between releases, no file scores lower). Release-only (negated File on disk). Unknown groups get one lift from lift[0] GiB to lift[1] GiB (at least 1 GiB / 0.5 GiB per episode above large264.min, never above large264.max), and from 1.1.0 one for an unknown group's x264 WEB-DL (not Hulu) in web_lift, under the same rule. Single-episode bands see a file's size; a season pack gets one band instead (pack: the whole pack at least pack[0] GiB, x264_size_pack), and a multi-episode release gets no too_big. Files are size-blind: a listed x264 file scores x264_size_sweet ('x264 kept').",
  "variants": {
   "Keep": {
    "fields": {
@@ -1471,6 +1479,8 @@
  },
  "lossless_audio_re": "TrueHD|DTS[- ]?HD|DTS[-:]?X|FLAC|PCM",
  "lo_gbh": 2.0,
+ "lo_label_cap": 50,
+ "_lo_label_cap_note": "1.1.0 (owner's call on 22B): relabel-lo labels at most this many files a run in one library that score Large x264 by size but are under lo_gbh (each one becomes replaceable). A library may set its own lo_label_cap in the config, 1 to arrtool.LO_LABEL_CAP_MAX. LEGACY264 files are not counted (as before).",
  "hq_gbh": 3.5,
  "_hq_gbh_note": "x264 files at or above hq_gbh GB/h but under the Large x264 size get the LEGACY264HQ label (relabel-hq), scored like a Large x264 file: no x264 release replaces them (a bigger x264 is not an upgrade), Tier 6 x265 and above still do.",
  "size_floor": {

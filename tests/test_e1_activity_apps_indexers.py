@@ -212,8 +212,10 @@ class IndexersPage(unittest.TestCase):
         h = S.render_fleet_indexers(self.fleet())
         self.assertNotIn("<th>disabled till</th>", h)
         self.assertNotIn("<th>flags</th>", h)
-        self.assertIn("The same for every indexer, so not a column: none backed off by Prowlarr; no failed queries; "
-                      "no answer times; no flags.", h)
+        self.assertIn("The same for every indexer, so not a column:</p><ul class=alist>", h)
+        for line in ("no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)", "no failed queries",
+                     "no answer times", "no flags"):
+            self.assertIn(f"<li>{line}</li>", h)
         self.assertIn("<th>enabled</th>", h)                           # one is off: the column stays
         self.assertIn("<b>Turned off in Prowlarr (1)</b>", h)
 
@@ -264,8 +266,7 @@ class SettingsCards(unittest.TestCase):
 
 class QualityRepairJournalsItsTitle(unittest.TestCase):
     def test_the_write_carries_the_title(self):
-        with open(os.path.join(os.path.dirname(HERE), "arrtool.py")) as fh:
-            src = fh.read()
+        src = _testenv.arrtool_source()
         self.assertIn('file=f["id"], item=r["item"],\n                            title=str(r.get("title") or "")', src)
 
 

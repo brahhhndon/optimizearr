@@ -13,10 +13,8 @@ import service as S  # noqa: E402
 LIBS = {"radarr": {"app": "radarr", "mode": "tiered", "ui": "http://radarr:7878"},
         "sonarr": {"app": "sonarr", "mode": "tiered"}}
 AT = "2026-12-08T03:00:00"
-with open(S.__file__, encoding="utf-8") as _f:
-    SRC = _f.read()
-with open(T.__file__, encoding="utf-8") as _f:
-    TSRC = _f.read()
+SRC = _testenv.service_source()
+TSRC = _testenv.arrtool_source()
 
 
 def qrep(rows, delayed=()):
@@ -104,7 +102,7 @@ class QueueRows(unittest.TestCase):
     def test_e8_a_usenet_row_with_open_in_the_arr_has_no_second_line(self):
         h = S.render_queue(qrep([USENET]), "report only", "cmd", libs=LIBS)
         self.assertNotIn("qnoimp", h)
-        self.assertIn("so import those in the arr (Activity → Queue → Manual Import)", h)
+        self.assertIn("so import those in Radarr/Sonarr (Activity → Queue → Manual Import)", h)
         self.assertIn("title='Import it there: Activity → Queue → Manual Import (opens in a new tab)'>Open in Radarr ↗",
                       h)
         # with no address for the arr, the row still says where to import it
@@ -122,7 +120,7 @@ class FailedApply(unittest.TestCase):
     def test_f3_plain_words_for_a_write_that_failed(self):
         w = S.apply_failed_words(FAILED, "3 h ago")
         self.assertEqual(w[0], "The last Apply failed 3 h ago in radarr: Radarr returned an error (HTTP 500) while "
-                               "saving a format. What was written before the error is still in Radarr. Check Radarr "
+                               "saving a format. What was changed before the error is still in Radarr. Check Radarr "
                                "is running (System → Status), then run plan again and Apply, or put Radarr back with "
                                "Restore… on Undo an apply.")
         self.assertEqual(w[1], FAILED["summary"])
@@ -149,7 +147,7 @@ class FailedApply(unittest.TestCase):
 
 class ChangesPage(unittest.TestCase):
     def test_f1_f2_add_a_change_buttons_and_phone_fields(self):
-        src = SRC
+        src = S.CSS
         self.assertIn("div.addc form.frow{grid-template-columns:170px minmax(0,1fr) minmax(140px,max-content)}", src)
         self.assertIn("div.addc form.frow .ctl>:is(select,input:not([type=checkbox]):not([type=radio])){width:100%;"
                       "min-width:0;max-width:100%}", src)
@@ -161,7 +159,7 @@ class ChangesPage(unittest.TestCase):
                          "7 changes planned in 2 libraries; 1 format delete")
         self.assertEqual(S.plan_total_words({"libraries": [{"instance": "radarr", "changes": 0}]}), "nothing to change")
         self.assertEqual(S.plan_total_words({}), "")
-        self.assertTrue(S.changes_ready_words(PD, {}).startswith("7 changes ready in 2 libraries"))
+        self.assertTrue(S.changes_ready_words(PD, {}).startswith("Apply will make 7 changes in 2 libraries"))
         self.assertEqual(S.apply_confirm_label(PD), "Apply 7 changes")
 
     def test_f5_step_3_has_the_same_apply_form(self):
@@ -171,8 +169,8 @@ class ChangesPage(unittest.TestCase):
         self.assertIn("<form method=post action='/changes/apply' class=applyform>", h)
         self.assertIn("name=plan value='2026-12-08T03:00:00'", h)
         self.assertIn("<button>Apply…</button>", h)        # 1.0.6 V1: secondary; the top holds the filled one
-        self.assertNotIn("backups first", h)
-        self.assertIn("backups first", S.render_apply_form(cs, pl))
+        self.assertNotIn("Backups first", h)
+        self.assertIn("Backups first", S.render_apply_form(cs, pl))
         src = SRC
         self.assertNotIn("↑ Apply… is at the top, under What Apply changes", src)
 
@@ -196,9 +194,9 @@ class ChangesPage(unittest.TestCase):
                              "sonarr-4k": {"mode": "addon"}}}
         h = S.apply_confirm_text({"plan": ""}, PD, cfg)
         self.assertIn("<b>Nothing to change:</b></p>" + S.sc_chips(["radarr-anime", "sonarr-4k (Language guards only)"]), h)
-        self.assertIn("<b>Read only, never written:</b></p>" + S.sc_chips(["radarr-4k"]), h)
+        self.assertIn("<b>Read only, never changed:</b></p>" + S.sc_chips(["radarr-4k"]), h)
         self.assertNotIn("Left alone", h)
-        self.assertGreater(h.index("<summary>Details</summary>"), h.index("Read only, never written"))
+        self.assertGreater(h.index("<summary>Details</summary>"), h.index("Read only, never changed"))
         pd = dict(PD, foreign=[{"instance": "radarr", "name": "MP4"}])
         self.assertIn("1 format you didn't build stays as it is (you can decide them on Changes).",
                       S.render_plan_summary(pd, words=True))
@@ -232,8 +230,9 @@ class WhatIfAndWhyNot(unittest.TestCase):
     def test_f7_why_not_says_what_the_buttons_do(self):
         h = S.why_not_form()
         self.assertNotIn("Nothing is searched or changed", h)
-        self.assertIn("The buttons on the result act: Search now and Rescan files at once, Unmonitor… after a "
-                      "confirm, and the Stage buttons wait on Changes to apply.", h)
+        for line in ("Search now and Rescan files on the result act at once.", "Unmonitor… asks first.",
+                     "Stage buttons wait on Changes to apply."):
+            self.assertIn(f"<span class=ln>{line}</span>", h)       # review 6 (F2 12): one fact a line
 
     def test_f7_buttons_in_two_named_rows_and_a_series_target(self):
         t = {"title": "Severance", "year": 2022, "instance": "sonarr", "id": 103, "app": "sonarr", "monitored": True,
@@ -255,8 +254,8 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<button type=button disabled>Turn on and run now…</button>", h)
         self.assertNotIn("class=pri", h)
         self.assertIn("div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}",
-                      SRC)
-        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", SRC)
+                      S.CSS)
+        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", S.CSS)
 
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
         css = S.css_bytes()[0].decode()
@@ -311,7 +310,7 @@ class Round26Check(unittest.TestCase):
     def test_qc8_staged_rows_and_plan_folds(self):
         e = {"kind": "move", "group": "PixelForge", "tier": "t2"}
         link = S.staged_edit_links(e)
-        self.assertTrue(link.startswith("<span class='mut blk'>An x264 rank scores only x264 releases; <a "))
+        self.assertTrue(link.startswith("<span class='mut blk'>An x264 rank scores only x264 releases. <a "))
         self.assertIn("What if →</a> shows where its x265 files land.</span>", link)
         sim = {"files_at": AT, "instances": {n: {"lanes": {"cf_score": {"files": 18, "size_gb": 40,
                                                                          "est_saved_gb": None, "target_files": 0}}}
@@ -350,7 +349,7 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span>", f)
         self.assertIn("<span class=wto>to</span>", f)
         self.assertNotIn("Each list holds", f)
-        self.assertIn("form.whatif>span.wto{display:none}", SRC)
+        self.assertIn("form.whatif>span.wto{display:none}", S.CSS)
 
 
 if __name__ == "__main__":

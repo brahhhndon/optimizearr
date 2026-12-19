@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
@@ -127,7 +128,7 @@ class ForwardAuth(PageBase):
 # ---------------------------------------------------------------- 2. regex sandbox
 class Sandbox(PageBase):
     def no_arr(self, args):
-        raise AssertionError("the sandbox called an arr")
+        raise AssertionError("the sandbox called an app")
 
     def test_offline_scores_per_variant(self):
         self.start()
@@ -182,7 +183,7 @@ class Sandbox(PageBase):
         self.assertEqual(len(calls), 1)
         self.assertNotIn("--offline", calls[0])
         self.assertIn("Radarr/Sonarr's own parser", body.decode())
-        self.assertNotIn("<script", body.decode())
+        assert_scripts_ok(self, body.decode())
         self.assertEqual(self.req("GET", "/explain?sandbox=1&titles=x&regex=(bad")[0], 400)
         self.assertEqual(self.req("HEAD", f"/explain?sandbox=1&titles={t}")[0], 405)
 
@@ -232,7 +233,9 @@ class Backups(PageBase):
         self.assertEqual(code, 200)
         self.assertIn("New CF", body)
         # the one button: Restore…, to its own confirm flow (the dry run first)
-        self.assertEqual(set(re.findall(r"method=post action='([^']*)'", body)), {"/backups/restore"})
+        # (the header's theme switch is on every page: a cookie for this browser, decision 7)
+        self.assertEqual(set(re.findall(r"method=post action='([^']*)'", body)) - {S.THEME_POST, S.WIDTH_POST},
+                         {"/backups/restore"})
         self.assertEqual(self.req("POST", "/backups", self.origin)[0], 404)
         self.assertIn("<a href='/backups'>Undo an apply</a>",
                       self.req("GET", "/changes")[1].decode())                           # Changes' second tab
@@ -334,6 +337,32 @@ class Bundle(PageBase):
                 self.assertEqual(self.req("POST", path, hdr, {"env": "RADARR_API_KEY", "key": "x"})[0], 403,
                                  (path, hdr))
 
+    def test_bearer_token_alone_never_reaches_a_recommendation(self):
+        """Apps' recommendation Hide / Show again is the owner's browser's, not an API (docs/write-gates.md: a bearer
+        token is for Run now, Stop upgrade search, and To fix's and Setup's Hide only)"""
+        self.start(D.TOKEN)
+        bearer = {"Authorization": f"Bearer {D.TOKEN}"}
+        for hdr in (bearer, dict(bearer, Origin="http://evil.example"), {"X-Optimizearr-Token": D.TOKEN}):
+            self.assertEqual(self.req("POST", S.REC_POST, hdr, {"key": "cleanuparr", "hide": "1"})[0], 403, hdr)
+        self.assertNotIn("rec:cleanuparr", self.svc.ignored)
+        # the owner's own page still hides it: same origin plus the login
+        self.assertEqual(self.req("POST", S.REC_POST, dict(self.origin, **bearer), {"key": "cleanuparr", "hide": "1"})[0],
+                         303)
+        self.assertEqual(self.svc.ignored.get("rec:cleanuparr"), "forever")
+
+    def test_bearer_token_alone_never_logs_out_or_hides_in_bulk(self):
+        """Log out everywhere and To fix's Hide selected are the owner's browser's, not an API (docs/write-gates.md:
+        a bearer token is for Run now, Stop upgrade search, To fix's one-row Hide and Setup's Hide only)"""
+        self.start(D.TOKEN)
+        bearer = {"Authorization": f"Bearer {D.TOKEN}"}
+        for hdr in (bearer, dict(bearer, Origin="http://evil.example"), {"X-Optimizearr-Token": D.TOKEN}):
+            self.assertEqual(self.req("POST", "/logout", hdr, {"confirmed": "1"})[0], 403, hdr)
+            self.assertEqual(self.req("POST", S.BULK_HIDE_POST, hdr, {"key": "x"})[0], 403, hdr)
+        # the owner's own page still reaches both: same origin plus the login
+        ok = dict(self.origin, **bearer)
+        self.assertNotEqual(self.req("POST", S.BULK_HIDE_POST, ok, {"key": "x"})[0], 403)
+        self.assertNotEqual(self.req("POST", "/logout", ok, {"confirmed": "1"})[0], 403)
+
     def test_bearer_token_alone_never_reaches_changes_posts(self):
         """every Changes POST (stage, unstage, Discard, Run plan) is same-origin only too"""
         self.start(D.TOKEN)
@@ -396,7 +425,7 @@ class OtherArrs(unittest.TestCase):
         r = out["readarr"]
         self.assertTrue(r["read_only"])
         self.assertEqual(r["version"], "1.2.3")
-        self.assertIn("read-only", r["writes"])
+        self.assertIn("only read", r["writes"])
         checks = {f["check"] for f in r["findings"]}
         self.assertTrue({"recycle-bin", "hardlinks", "naming"} <= checks, checks)
         self.assertEqual(r["settings"]["naming"]["standardBookFormat"], "{Book Title}")
@@ -418,7 +447,7 @@ class OtherArrs(unittest.TestCase):
     def test_version_gate_refuses_writes_whatever_the_list_says(self):
         self.model.c.setdefault("decisions", {})["allow_untested_arr_versions"] = ["readarr 1", "whisparr 2"]
         for app, ver in (("readarr", "0.4.0"), ("readarr", "1.0"), ("whisparr", "2.0.0")):
-            self.assertIn("read-only", T.version_gate(self.model, app, ver)[0])
+            self.assertIn("only read", T.version_gate(self.model, app, ver)[0])
         self.assertIsNone(T.version_gate(self.model, "lidarr", "3.1.6")[0])
 
     def test_config_accepts_the_new_names_only(self):
@@ -449,7 +478,7 @@ class OtherArrs(unittest.TestCase):
                                                     "settings": {"naming": {"renameBooks": False},
                                                                  "mediamanagement": {"recycleBin": ""}}}}}
         html = S.render_fleet(S.clean_report("fleet", rep))
-        self.assertIn("Read only: never written", html)
+        self.assertIn("Only reads: never changed", html)
         self.assertIn("Lidarr, Readarr and Whisparr", html)
         self.assertIn("renameBooks", html)
 

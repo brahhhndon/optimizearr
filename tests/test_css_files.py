@@ -1,0 +1,83 @@
+"""The stylesheet lives in ui/css/*.css (1.1.0): service.load_css joins the files in name order, drops the reader's
+notes, puts the light theme's rules where a /*@light NAME*/ marker stands and fills ICONCSS from the sidebar. The image
+ships the folder."""
+import os
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+
+LIGHT_DIR = os.path.join(S.CSS_DIR, "light")
+
+
+class CssFiles(unittest.TestCase):
+    def test_files_are_numbered_parts_in_order(self):
+        names = S.css_files()
+        self.assertGreater(len(names), 10)
+        self.assertEqual(names[0], "01-base.css")
+        nums = [n.split("-", 1)[0] for n in names]
+        self.assertTrue(all(re.fullmatch(r"\d\d", x) for x in nums), names)
+        self.assertEqual(len(set(nums)), len(nums), "two parts share a number: their order would be by name")
+
+    def test_served_css_is_the_joined_files(self):
+        font = ("@font-face{font-family:'Optimizearr Sans';src:url(/ui/font.woff2) format('woff2');font-weight:100 "
+                "900;font-style:normal;font-display:swap}\n")
+        self.assertEqual(S.CSS, (font if os.path.isfile(S.FONT_FILE) else "") + S.load_css())
+        self.assertEqual(S.css_bytes()[0], S.CSS.encode())
+
+    def test_nothing_of_the_files_own_syntax_is_served(self):
+        self.assertNotIn("/**", S.CSS)          # a reader's note
+        self.assertNotIn("/*@", S.CSS)          # a light marker
+        self.assertNotIn("ICONCSS", S.CSS)
+        self.assertIn("nav .links a[href='/']{--ic:url(/ui/", S.CSS)
+        self.assertIn("nav .links a[href^='/settings']{--ic:url(/ui/", S.CSS)
+
+    def test_each_file_is_served_in_order(self):
+        at = 0
+        for n in S.css_files():
+            for chunk in re.split(r"/\*@light [a-z0-9]+\*/|ICONCSS", S._css_file(n)):
+                if not chunk:
+                    continue
+                i = S.CSS.find(chunk, at)
+                self.assertGreaterEqual(i, at, f"{n}: a part is missing or out of order")
+                at = i + len(chunk)
+
+    def test_every_light_file_has_one_marker_and_every_marker_a_file(self):
+        markers = re.findall(r"/\*@light ([a-z0-9]+)\*/", "".join(S._css_file(n) for n in S.css_files()))
+        files = sorted(n[:-4] for n in os.listdir(LIGHT_DIR) if n.endswith(".css"))
+        self.assertEqual(sorted(markers), files)
+        self.assertEqual(len(markers), len(set(markers)))
+        for name in files:
+            rules = S._css_file(f"light/{name}.css")
+            self.assertNotIn("@media", rules, name)   # _theme_scope scopes flat rules only
+            self.assertIn("@media (prefers-color-scheme:light){" + S._theme_scope(rules, "auto") + "}\n" +
+                          S._theme_scope(rules, "light"), S.CSS)
+
+    def test_the_base_light_rules_are_scoped_for_both_themes(self):
+        self.assertIn("html[data-theme=light]{color-scheme:light;", S.CSS)
+        self.assertIn("@media (prefers-color-scheme:light){html[data-theme=auto]{color-scheme:light;", S.CSS)
+
+    def test_notes_and_the_last_line_break_are_dropped(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "x.css"), "w", encoding="utf-8") as fh:
+                fh.write("/** a note\n    on two lines */\na{b:c}/** glued */\nd{e:f}\n/* kept */\n")
+            with open(os.path.join(d, "y.css"), "w", encoding="utf-8") as fh:
+                fh.write("g{h:i}\n\n")
+            with mock.patch.object(S, "CSS_DIR", d):
+                self.assertEqual(S._css_file("x.css"), "a{b:c}d{e:f}\n/* kept */")
+                self.assertEqual(S._css_file("y.css"), "g{h:i}\n")
+                self.assertEqual(S.css_files(), ["x.css", "y.css"])
+
+    def test_the_image_copies_the_folder(self):
+        df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))
+        self.assertIn("COPY ui/ ./ui/", df)
+
+
+if __name__ == "__main__":
+    unittest.main()

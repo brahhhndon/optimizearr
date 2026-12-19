@@ -13,7 +13,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 ## Turning it on
 
 1. **Let it walk the folders** (optional, for files stored twice and untracked files): fill in **Settings → General
-   → Folders**, or add a `storage` block by hand. Without one, `storage-audit` reads only the arrs: copies across
+   → Folders**, or add a `storage` block by hand. Without one, `storage-audit` only reads the arrs: copies across
    libraries and space by codec and variant.
 
    ```json
@@ -33,7 +33,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 
 ## The Storage page
 
-`/storage` is read-only. It is built from the weekly `storage-audit` (Sundays 07:15; Run now works) and the reads it
+`/storage` only reads. It is built from the weekly `storage-audit` (Sundays 07:15; Run now works) and the reads it
 already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265

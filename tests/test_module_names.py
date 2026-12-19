@@ -1,29 +1,35 @@
 """Module-level names are bound once: a second `X = ...` (or def/class X) silently replaces the first everywhere,
 as 1.0.9's two _TITLE_YEAR_RX and two WEBHOOK_EVENT_WORDS did. Plus the regressions those two caused. Offline.
-Run: python3 -m unittest tests.test_module_names -v"""
+service.py and its parts (service_parts/, 1.1.0) are one module, read as one text (_testenv.service_source), so a part
+can't rebind a name another part binds. Run: python3 -m unittest tests.test_module_names -v"""
 import ast, collections, os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
-import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 
-MODULES = ("arrtool.py", "service.py", "cfcache.py")
+MODULES = ("arrtool.py", "service.py", "cfcache.py", "statedb.py")
 
 # a name bound more than once on purpose. Each later binding must read the name it replaces (it extends the value,
 # it doesn't start over), unless it is in REBUILT; a name not listed here may be bound once only
 ALLOW = {
     ("service.py", "CSS"): "the page's style sheet is built in steps: the nav icons, the light theme's scopes and the "
                            "bundled font are laid onto the CSS before them",
-    ("service.py", "_CSS_LIGHT"): "split off CSS, then its closing brace trimmed",
     ("service.py", "CATCH_UP_JOBS"): "a job added further down (arr-settings) joins the catch-up set where it is "
                                      "defined, as its JOB_ARGS and RUN_NOW lines do",
     ("service.py", "FIX_CHECK_ALL"): "every check per area, then only the areas more than one check fills",
 }
 # rebuilt from pieces split off the earlier value (CSS = _CSS_BASE + ... after _CSS_BASE, _CSS_LIGHT = CSS.split())
 REBUILT = {("service.py", "CSS")}
+
+
+def module_source(mod):
+    """a module's whole source: arrtool's and service's are the .py and its parts (arrtool_parts/, service_parts/), one
+    module in several files"""
+    return _testenv.source_text(os.path.join(ROOT, mod))
 
 
 def _names(t):
@@ -72,8 +78,7 @@ class OneBindingPerName(unittest.TestCase):
     def test_no_module_level_name_is_bound_twice(self):
         bad = []
         for mod in MODULES:
-            with open(os.path.join(ROOT, mod), encoding="utf-8") as fh:
-                seen = module_bindings(fh.read())
+            seen = module_bindings(module_source(mod))
             for name, where in seen.items():
                 if len(where) < 2:
                     continue
@@ -93,8 +98,7 @@ class OneBindingPerName(unittest.TestCase):
 
     def test_every_allowed_name_is_still_bound_twice(self):
         for mod, name in ALLOW:
-            with open(os.path.join(ROOT, mod), encoding="utf-8") as fh:
-                self.assertGreater(len(module_bindings(fh.read()).get(name, [])), 1, f"{mod}: {name}: drop it")
+            self.assertGreater(len(module_bindings(module_source(mod)).get(name, [])), 1, f"{mod}: {name}: drop it")
 
 
 class TitleYear(unittest.TestCase):

@@ -1,0 +1,12 @@
+/** Optimizearr's stylesheet, part 17: live updates (1.1.0, PR 6), what only the page script shows.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+/** With script on, a page never reloads itself (pulse says "Updated" instead): no Stop auto-refresh link */
+html.js a.norefresh{display:none}
+/** "Updated: reload" beside the heading, quiet until something a page shows has changed */
+.live-upd{font-size:var(--fs-meta);margin-left:8px;white-space:nowrap;color:var(--mut)}
+.live-upd a{color:var(--link)}
+/** the Logs page's live tail and the Working… page's count: one muted line */
+.live-note{font-size:var(--fs-meta);color:var(--mut);margin:6px 0 0}
+.live-upd.live-login{white-space:normal}

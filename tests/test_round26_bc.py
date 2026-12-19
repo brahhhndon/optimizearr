@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
 
-SRC = _testenv.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service.py"))
+SRC = _testenv.service_source()
 
 
 def body(h):
@@ -67,7 +67,7 @@ class RenameConfirm(unittest.TestCase):
         done = [(("radarr", 1, None), "Gladiator", [{"old": "a.mkv", "new": "b.mkv"}])]
         t = S.confirm_flat(S.bulk_rename_confirm_text(done, []))
         self.assertIn("<td class='mut rnow'>a.mkv</td>", t)
-        self.assertIn("The new names come from each arr's own rename preview. Only these files change. Each title is "
+        self.assertIn("The new names come from each app's own rename preview. Only these files change. Each title is "
                       "renamed separately and logged in the Activity log.", t)
         h = S.page("Confirm", t)
         self.assertIn("data-label='Now' class='mut rnow'", h)

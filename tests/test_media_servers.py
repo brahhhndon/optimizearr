@@ -934,7 +934,7 @@ class RecentUpgrades(unittest.TestCase):
         a = rows[1]
         self.assertEqual((a["size_delta_gb"], a["score_delta"], a["old_codec"], a["codec"]), (-6.0, 300, "x264", "x265"))
         html = S.render_recent_upgrades(rows, "2026-12-07T12:00:00")
-        for s in ("Recent downloads and upgrades", "x264 → x265", "(6\u00a0GB smaller)", "(+300)", "(new)",
+        for s in ("Latest imports", "x264 → x265", "(6\u00a0GB smaller)", "(+300)", "(new)",
                   "<span class=nw><span class='tier lt-x2'>T2</span><span class=tarr aria-hidden=true>→</span></span>"
                   "<span class='tier lt-x1'>T1</span>", "<span class='sbar dn' aria-hidden=true><span style='--w:60'>"):
             self.assertIn(s, html)

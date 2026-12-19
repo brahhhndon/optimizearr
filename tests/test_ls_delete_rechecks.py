@@ -40,7 +40,7 @@ class RecheckBeforeSend(F.LsBase):
         def change(r, clients, comps):
             self.radarr.items[0]["tmdbId"] = 999
         rc, msg, _ = self.run_with(change)
-        self.refused(rc, msg, "Alpha: the arr's record changed; not deleted")
+        self.refused(rc, msg, "Alpha: Radarr/Sonarr's record changed; not deleted")
 
     def test_last_play_cannot_be_read_again(self):
         with mock.patch.object(T, "ls_last_played_now", side_effect=RuntimeError("Plex down")):

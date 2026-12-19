@@ -1,0 +1,39 @@
+# The layout check's browser tests (tests/test_layout_check.py: RealPage, RealWalls, RealCrowding, RealBars) and a
+# parse of its page measuring script (MEASURE_JS), which the test job's Python container can't run: it has no Chrome
+# and no Node. GitHub's Ubuntu runner has both, so this job runs on the runner itself, not in a container. Its own file
+# so the image workflow's jobs and needs stay as they are (code review 2, item 3).
+name: layout
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # tests/test_layout_check.py fails, never skips, when this is set and no Chrome is found
+      OPTIMIZEARR_NEED_CHROME: "1"
+      # the runner's Chrome may refuse to start in its sandbox: tools/layout_check.py turns the sandbox off only when this
+      # and GitHub's own GITHUB_ACTIONS=true are both set, so never on your machine
+      OPTIMIZEARR_CHROME_NO_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - name: the page measuring script parses (node --check)
+        run: |
+          node --version
+          python3 -c "import sys; sys.path.insert(0, 'tools'); import layout_check; open('/tmp/measure.js', 'w').write('void ' + layout_check.MEASURE_JS + '(false);\n')"
+          node --check /tmp/measure.js
+      - name: the layout check's tests, with Chrome
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          echo "CHROME=${CHROME}" && "${CHROME}" --version && python3 --version
+          python3 -m unittest tests.test_layout_check -v

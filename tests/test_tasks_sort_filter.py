@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import service as S  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 15, 12, 0)
@@ -95,7 +96,7 @@ class Sorting(unittest.TestCase):
                       "sort=took&amp;dir=desc'", h)
         self.assertEqual(h.count("aria-sort"), 1)
         self.assertIn("href='/system/tasks?show=findings&amp;sort=job&amp;dir=asc'", h)
-        self.assertNotIn("<script", h)
+        assert_scripts_ok(self, h)
 
     def test_off_fold_is_sorted_too(self):
         jobs = {"backup": {"enabled": False}, "backup-check": {"enabled": False}}
@@ -111,7 +112,7 @@ class Filters(unittest.TestCase):
         self.assertIn(">All 6</a>", h)
         self.assertIn(">Findings 1</a>", h)               # audit
         self.assertIn(">Failed or needs a setting 1</a>", h)
-        self.assertIn(">Writers 2</a>", h)                # queue-clean, and the off sweep
+        self.assertIn(">Writers: they change things 2</a>", h)                # queue-clean, and the off sweep
         self.assertIn(">Off 2</a>", h)
         self.assertIn("href='/system/tasks?show=writers'", h)
 
@@ -148,8 +149,8 @@ class Filters(unittest.TestCase):
 class Groups(unittest.TestCase):
     def test_groups_as_schedule_with_counts(self):
         h = html()
-        self.assertIn("<tr class=grp><td colspan=6><b>Core checks</b> <span class=mut>· 3 jobs</span>", h)
-        self.assertIn("<b>Writers: they change things</b> <span class=mut>· 1 job</span>", h)
+        self.assertIn("<tr class=grp><td colspan=6><b>Core checks</b> <span class=mut>· 3 jobs on · 1 more off below</span>", h)
+        self.assertIn("<b>Writers: they change things</b> <span class=mut>· 1 job on · 1 more off below<span class=nw>", h)
         self.assertLess(h.find("<b>Core checks</b>"), h.find("<b>Writers: they change things</b>"))
 
     def test_no_job_lost_or_doubled(self):
@@ -162,14 +163,14 @@ class JobCell(unittest.TestCase):
     def test_badges_and_one_line(self):
         h = html()
         self.assertEqual(h.count("Changes things</span>"), 2)             # queue-clean, and sweep (off)
-        self.assertIn(">Reads only</span>", h)
-        self.assertNotIn("Reads only. ", h)
-        self.assertNotIn("<div class=mut>Reads only. ", h)
+        self.assertIn(">Only reads</span>", h)
+        self.assertNotIn("Only reads. ", h)
+        self.assertNotIn("<div class=mut>Only reads. ", h)
 
     def test_first_line_is_short_and_full_text_kept(self):
-        short, cut = S.tasks_first_line("Reads only. " + "word " * 40)
+        short, cut = S.tasks_first_line("Only reads. " + "word " * 40)
         self.assertTrue(short.endswith("…") and len(short) <= 92 and cut)
-        self.assertEqual(S.tasks_first_line("Reads only. Counts every title that was seen again. Then more.")[0], "Counts every title that was seen again.")
+        self.assertEqual(S.tasks_first_line("Only reads. Counts every title that was seen again. Then more.")[0], "Counts every title that was seen again.")
         h = S.task_name_html("verify", "")
         self.assertIn("<details class=jmore>", h)
 

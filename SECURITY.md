@@ -35,21 +35,77 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   from one address never locks anyone else out. Passwords are hashed with PBKDF2-SHA256 at 600,000 rounds (older
   hashes are moved to that at the next login).
 - At most 64 requests are handled at once, and a client gets 20 seconds to send its request headers.
-- It has no JavaScript. The Content-Security-Policy starts with `default-src 'none'` and allows no script source.
-  Styles come from one stylesheet on the page's own origin (`style-src 'self'`, cached by its hash) and inline
+- Every page works fully without JavaScript. From 1.1.0 most pages also load the page's own script, which only
+  makes them quicker to use. It is first-party: a few modules under `ui/js`, served from the page's own address, with
+  Preact and htm vendored there and pinned by hash. Nothing comes from a CDN, and the image has no Node.
+- Two Content-Security-Policies, both starting with `default-src 'none'`:
+  - A page that loads the script gets `script-src 'self'` and `connect-src 'self'`, with no `unsafe-inline`, no
+    `unsafe-eval`, no nonce and no host. No inline script, no `on…=` attribute and no `eval` can run. Trusted Types
+    are required, with no policy, so where the browser enforces them script can't turn a string into HTML.
+  - Every other page allows no script at all: every confirm page, the login, the setup code, a secret shown once
+    (the viewer token, a webhook URL), and any page with a password or key box.
+- Styles come from one stylesheet on the page's own origin (`style-src 'self'`, cached by its hash) and inline
   `style` attributes; pages are gzipped when the browser asks for it.
 - After a login the page goes back to the page that asked for it only when that is a plain path of its own (no
   scheme, no host, no `//`, no backslash).
 - POSTs must come from the same origin. Unknown `Host` names get a 421, to stop DNS rebinding.
 - Every value on the page is escaped.
-- A read-only viewer login (password or token) can see every page except Settings and press nothing.
+- A viewer login (password or token) can see every page except Settings and press nothing, apart from the theme and
+  page-width switches, which change only that browser's own cookie.
+
+**Security headers:**
+- Every answer carries the Content-Security-Policy (above), `X-Frame-Options: DENY`, `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- One answer is different: the confirm page that the in-page confirm dialog frames (the dialog is off by default). It
+  gets `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`, so only Optimizearr's own page can frame it.
+- Browsers send Fetch Metadata headers (`Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-User`) to HTTPS and
+  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none.
+- Where they are sent, the final POST of a confirm page (`confirmed=1`, or a danger tick box's `understood=1`) must
+  be a navigation a person started: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-User: ?1`, and a same-origin
+  `Sec-Fetch-Site`. A script's `fetch()` or `form.submit()` doesn't pass.
+- `service.fetch_metadata_gate` sets what happens to one that doesn't pass. `"report"`, the default for now, writes
+  a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
+- A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
+  the same-origin check decide.
+- Page script may POST only to a short fixed list of 17 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and
+  the same list in `ui/js/lib/net.mjs`; a test compares them):
+  - the page-width and theme cookies (`/ui/width`, `/ui/theme`);
+  - Hide and Show again on To fix, one row or the ticked rows (`/fix/ignore`, `/fix/ignore-bulk`), and Setup's Hide
+    (`/status/hide-setup`);
+  - Run now, Run all and Check again of jobs that only read (`/jobs/run`), and Stop upgrade search
+    (`/api/stop-sweep`);
+  - Up, Down and Place on Ranks → Organize (`/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step`);
+  - the Changes staging buttons (`/changes/move`, `/changes/format-choice`, `/changes/overlay`,
+    `/changes/overlay-bulk`, `/changes/score`, `/changes/decision`);
+  - Search now (`/act/search-now`).
+- Only the last one writes to an app, and the owner approved that one exception on 2026-12-18. It sends one search
+  for one title, one season or one episode in one library to Radarr or Sonarr, through the same checks, limits and
+  journal as the page's own button. None of the others writes to an app, a download client, a file or the config.
+  A staged change still waits for plan and Apply.
+- Each of those routes takes from script only its one in-place shape (one row, one read-only job, one place). Any
+  other form on them stays a form you press.
+- `service.confirm_dialog` (off by default) opens an `/act` button's confirm in a box on the page, over HTTPS or
+  localhost only. It needs `service.fetch_metadata_gate: "enforce"`. The config check refuses it without. The confirm is the same server page, loaded in a frame, with no script. Its button opens in the
+  whole tab, so the "a person pressed this" check still applies. Only that confirm, asked for by that frame, may be
+  framed, and only by the page itself. When the answer isn't a confirm (the login has ended, a refusal), the frame
+  gets a small fixed page instead: no script, no form, "Nothing was done" and a link that opens in the whole tab.
+  The login page itself is never framed.
+- Script marks its requests with an `X-Optimizearr-Fetch` header. A request with that header, or one the browser
+  says isn't a navigation (`Sec-Fetch-Mode` other than `navigate`), gets a 403 on any other route.
+- Script never confirms: such a request that carries `confirmed=1` or `understood=1` gets a 403 on every route.
+  Every write that needs a confirm stays a form you press.
+- On plain HTTP the browser sends no Fetch Metadata, so the check above sees a script only by its
+  `X-Optimizearr-Fetch` header. There the guard is the Content-Security-Policy: only the page's own script can run,
+  and no page that carries a confirm loads script.
 
 **Writes:**
 - Every write is a fixed shape with its own gate in code. They are listed in
   [docs/write-gates.md](docs/write-gates.md).
 - Format, score, profile and naming changes go plan → apply → verify. `apply` refuses a stale plan.
 - Page buttons that change something show a confirm page first and are journaled before they are sent; the
-  Activity log lists them. What each one can undo: [docs/safety.md](docs/safety.md).
+  Activity log lists them. The big confirms (Apply, a Settings save with a danger tick box, removing a saved key, the
+  viewer token and password, a webhook's Rotate and Remove) also need that confirm page's own single-use token, kept in
+  memory for 10 minutes, so a bare `confirmed=1` POST writes nothing. What each one can undo: [docs/safety.md](docs/safety.md).
 - Destructive buttons are off by default, capped per confirm, re-checked right before each send, and never run on a
   schedule.
 - Some jobs write on a schedule once you turn them on, each off by default: the upgrade search (searches, with

@@ -8,8 +8,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
 
-with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as _fh:
-    SRC = _fh.read()
+SRC = _testenv.service_source()
 
 
 class Labels(unittest.TestCase):
@@ -36,7 +35,7 @@ class Labels(unittest.TestCase):
     def test_one_delete_label_and_area_names(self):
         self.assertNotIn("Delete file and search…", SRC)
         self.assertNotIn('label="Replace corrupt file…"', SRC)
-        self.assertEqual(S.FIX_AREAS["decode"], "Files that won't play (integrity scan)")
+        self.assertEqual(S.FIX_AREAS["decode"], "Files that won't play · integrity scan")
         self.assertEqual(S.FIX_AREAS["problem"], "Broken now")    # the name Status uses (round 26, D6)
         self.assertEqual(S.FIX_TABS["storage"][0], "Storage ideas")
 
@@ -46,10 +45,6 @@ class Labels(unittest.TestCase):
         self.assertEqual(S.mode_words("tiered", "kids"), "Managed (kids ladder)")  # a ladder of the config's own
         self.assertEqual(S.sweep_lane_words("cf_score"), "x265 below its best rank")
         self.assertEqual(S.search_key_label("sonarr:9:2"), "a title not in the last audit (sonarr, id 9) · season 2")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AppsExtraSections(unittest.TestCase):
@@ -63,3 +58,7 @@ class AppsExtraSections(unittest.TestCase):
         h = S.render_fleet(rep, extra=("<section id=xtra><h2>Arr backups</h2><p>EXTRA-SECTION</p></section>",))
         self.assertIn("EXTRA-SECTION", h)
         self.assertEqual(h.count(">1 note ↓</a>"), 1)                 # 1.0.8 C3: the row links its fold once
+
+
+if __name__ == "__main__":
+    unittest.main()

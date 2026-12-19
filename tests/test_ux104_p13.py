@@ -123,11 +123,11 @@ class Zone(unittest.TestCase):
     def test_about_names_the_zone(self):
         with tz("UTC"):
             h = S.render_about({"now": "2026-12-14T02:10:00", "versions": {}}, {})
-            self.assertIn("2026-12-14 02:10 UTC (no zone set, or TZ is not a zone name)", h)
+            self.assertIn("Dec 14 02:10 UTC (no zone set, or TZ is not a zone name)", h)
             self.assertIn("are in UTC", h)
         with tz("America/New_York"):
             h = S.render_about({"now": "2026-12-14T02:10:00", "versions": {}}, {})
-            self.assertRegex(h, r"2026-12-14 02:10 E[SD]T<")
+            self.assertRegex(h, r"Dec 14 02:10 E[SD]T<")
             self.assertNotIn("are in UTC", h)
 
     def test_template_and_install_doc_say_the_same(self):
@@ -394,8 +394,7 @@ class Activity(unittest.TestCase):
         self.assertNotIn("name=lib", c)
 
     def test_changes_link_opens_this_tools_changes(self):
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn('"Changes": (("/what-if", "What if", "what-if"), ("/activity", "Activity log", "activity"))', src)
 
     def test_doubled_prefix_and_call_in_details(self):
@@ -420,7 +419,7 @@ class Activity(unittest.TestCase):
     def test_undo_words(self):
         self.assertIn("stays removed", S.journal_undo_words("queue-20261214-100000.jsonl"))
         self.assertIn("This was an undo", S.journal_undo_words("leaving-soon-undo-20261214-100000.jsonl"))
-        self.assertIn("only asked the arr to look", S.journal_undo_words(
+        self.assertIn("only asked Radarr/Sonarr to look", S.journal_undo_words(
             "actions-20261214.jsonl", [{"jcall": "POST /api/v3/command"}]))
         self.assertIn("title's page", S.journal_undo_words("actions-20261214.jsonl",
                                                            [{"jcall": "PUT /api/v3/movie/7"}]))
@@ -443,7 +442,7 @@ class Activity(unittest.TestCase):
     def test_overnight_says_it_counts_job_runs(self):
         start, end = datetime.datetime(2026, 12, 13, 20), datetime.datetime(2026, 12, 14, 8)
         h = S.render_history([], "overnight", overnight=([], start, end))
-        self.assertIn("So it can count more than This tool's changes", h)
+        self.assertIn("So it can count more than All entries", h)
         self.assertIn("Nothing last night", h)
 
 
@@ -457,10 +456,6 @@ class DemoActivity(unittest.TestCase):
         self.assertNotIn("arr settings saved", t)
         st, h = get(DEMO.port, "/activity?kind=undo")
         self.assertIn("Restore… on Undo an apply", text(h))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ReviewFixes(C.ServiceBase):
@@ -502,7 +497,7 @@ class ReviewFixes(C.ServiceBase):
         self.assertTrue(d["only_read_only"])
         h = S.render_weekly(d, 3)
         self.assertNotIn("No audit history for this week yet", h)
-        self.assertIn("Not checked: sonarr (read-only)", h)
+        self.assertIn("Not checked: sonarr (Read only)", h)
         self.assertEqual(S.history_weeks_back(self.state, now), 3)
 
     def test_no_free_space_reading(self):
@@ -527,11 +522,11 @@ class UndoWordsByResource(unittest.TestCase):
             self.assertNotIn("monitor", w.lower(), call)
         self.assertIn("can't be put back", self.words("DELETE /api/v3/moviefile/12"))
         w = self.words("DELETE /api/v3/movie/7?deleteFiles=true")
-        self.assertIn("A title removed from the arr", w)
+        self.assertIn("A title removed from Radarr/Sonarr", w)
         self.assertIn("Exclusions", self.words("POST /api/v3/importlistexclusion"))
         self.assertIn("Exclusions", self.words("POST /api/v3/exclusions"))
         self.assertIn("blocklist", self.words("POST /api/v3/history/failed/9"))
-        self.assertIn("taken off the arr's blocklist", self.words("DELETE /api/v3/blocklist/9"))
+        self.assertIn("taken off Radarr/Sonarr's blocklist", self.words("DELETE /api/v3/blocklist/9"))
         self.assertIn("held download", self.words("POST /api/v3/queue/grab/4"))
         self.assertIn("stays removed", self.words("DELETE /api/v3/queue/4"))
         self.assertIn("change it back in Prowlarr", self.words("PUT /api/v1/indexer/4"))
@@ -633,3 +628,7 @@ class ArrBackupOneDayCount(unittest.TestCase):
         self.assertIn("The newest backup is 14 days old", h)
         self.assertNotIn("15 days", h)
         self.assertIn("<time title='2026-11-29 12:00 UTC'>", h)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -116,7 +116,7 @@ class AppsTile(unittest.TestCase):
     def test_the_prowlarr_error_is_named_not_lidarrs_warning(self):
         fl = fl_rows(arow("music", "lidarr", health_warnings=1),
                      prowlarr={"health_errors": ["IndexerStatusCheck"], "warn": 0, "indexers": 0, "error": None})
-        h = self.tile(fl, [("i-music", "music: 1 warning")], True)
+        h = self.tile(fl, [("i-music", "music: 1 warning")], True).replace("\xa0", " ")  # no-break spaces in a tile line (review 3, A2) read as spaces
         tile = re.search(r"<a class='tile bad' href='([^']*)'.*?</a>", h, re.S)
         self.assertIsNotNone(tile, h)
         self.assertEqual(tile.group(1), "/apps#prowlarr")
@@ -151,7 +151,7 @@ class ProblemsAndDecide(unittest.TestCase):
         h = self.lists()
         self.assertIn("<li class='th prob'>Problems", h)
         self.assertNotIn("<li class='th bad'>Problems", h)
-        self.assertRegex(h, r"<li class='dec prob'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
+        self.assertRegex(h, r"<li class='dec prob(?: w\d)*'><span class=tdw><span class=dhd><a href='/fix\?area=queue'>")
         self.assertIn("ol.todo>li.prob{border-left-color:var(--violet)}", S.CSS)
         self.assertIn("ol.todo>li.th.prob{color:var(--violet)}", S.CSS)
 
@@ -189,10 +189,10 @@ class ProblemsAndDecide(unittest.TestCase):
 class Toolbar(unittest.TestCase):
     def test_status_toolbar(self):
         tb = S.toolbar_links("Status")
-        self.assertIn(">Check for edits<span class=tbl> made in Radarr/Sonarr</span></span>", tb)   # phone: the short label
+        self.assertIn(">Check for edits<span class=tbl> in Radarr or Sonarr</span></span>", tb)   # phone: the short label
         self.assertNotIn("href='/fix'", tb)
         self.assertIn("<i></i>", tb)                       # jobs, then a divider, then links
-        self.assertLess(tb.index("<i></i>"), tb.index("Overnight"))
+        self.assertLess(tb.index("<i></i>"), tb.index("Last night"))
         self.assertLess(tb.index("Check config"), tb.index("<i></i>"))
 
 
@@ -225,7 +225,7 @@ class SetupPage(unittest.TestCase):
     def test_connect_every_library_leads_with_fixing_addresses(self):
         cl = [["every library reachable", False, ""], ["sweep enabled", False, ""]]
         h = S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {"fleet": {"enabled": True}}})
-        act = h.split("Connect to every library", 1)[1].split("</tr>", 1)[0]
+        act = h.split("class=cur", 1)[1].split("</tr>", 1)[0]   # the step's row (the next step wears no number, review 4)
         self.assertIn(">Fix addresses →</a>", act)                           # Round 26 J6: the place is in the link
         self.assertIn("Wrong key? <a href='/settings?tab=keys'>Settings → Keys</a>", act)
         self.assertIn("href='/settings?tab=libraries'", act)
@@ -251,8 +251,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("class=stc>", S.render_setup({"checklist": cl, "setup_na": {}, "jobs": {}}))
 
     def test_private_trackers_hint_names_the_real_button(self):
-        with open(os.path.join(os.path.dirname(HERE), "service.py"), encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertIn("or press No private trackers", src)
         self.assertNotIn("No private trackers on Setup", src)               # Round 26 J17: it is on Setup
         self.assertNotIn("or answer No\"", src)
@@ -276,10 +275,6 @@ class FixLeadAndGear(unittest.TestCase):
         s, served = get(DEMO.port, "/")
         self.assertIn("<a href='/settings?tab=libraries' title='Settings'", served)
         self.assertRegex(served, r"Settings</summary><div class=sub><a href='/settings\?tab=libraries'")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SetupTableWidths(unittest.TestCase):
@@ -331,4 +326,8 @@ class QueueCleanTickWords(unittest.TestCase):
         for part in ("Unticked, it only lists", "href='/queue'", "Never Usenet files", "cross-seed",
                      "Queue cleaning rules</a>"):
             self.assertIn(part, w)
-        self.assertNotIn("remove downloads its rules allow", _testenv.read(S.__file__))
+        self.assertNotIn("remove downloads its rules allow", _testenv.service_source())
+
+
+if __name__ == "__main__":
+    unittest.main()

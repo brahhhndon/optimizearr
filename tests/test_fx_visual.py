@@ -11,7 +11,7 @@ import service as S  # noqa: E402
 
 class FieldHelpOnPhones(unittest.TestCase):
     def test_help_is_one_column_and_a_circle(self):
-        css = S.CSS if hasattr(S, "CSS") else _testenv.read(S.__file__)
+        css = S.CSS if hasattr(S, "CSS") else _testenv.service_source()
         self.assertIn("@media (max-width:760px){form>label>:is(details.fq,.mut,.fhelp){grid-column:1}}", css)
         self.assertIn("details.fq>summary{width:40px;height:40px;min-height:0}", css)
 
@@ -30,10 +30,11 @@ class GeneralCards(unittest.TestCase):
 
     def test_report_only_help_sits_in_its_line(self):
         h = S.render_report_only_switch({"report_only": False}, True)
-        # a <details> inside a <p> would close the paragraph: the line is a div
         self.assertNotRegex(h, r"<p>[^<]*(<b>[^<]*</b>[^<]*)?<details")
         self.assertIn("<div class=ropara>Report only is <b>off</b>", h)
-        self.assertLess(h.index("details class="), h.index("</div>"))
+        # review 3 (B10): its meaning is the link beside it, never a "?" too; the help is plain lines under it
+        self.assertNotIn("details class=", h)
+        self.assertIn("<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>", h)
 
 
 
@@ -82,7 +83,7 @@ class MoverPauseConfirm(unittest.TestCase):
         self.assertIn("<p class=mut>Would stop 2 seeding torrents", h)
         self.assertIn("hours, whatever the mover says", h)
         self.assertNotIn("dlg-risk", h)
-        self.assertIn(S._e(S.MOVER_SCRIPT_WORDS), h)
+        self.assertIn(S.mover_script_html(), h)
 
 
 class TorrentJobsCard(unittest.TestCase):
@@ -111,7 +112,7 @@ class FiledAsFine(unittest.TestCase):
 
 
 class KeepThisFixedLink(unittest.TestCase):
-    """V14: Keep this fixed is a link beside the bulk button, not a second button"""
+    """V14: Keep it fixed is a link beside the bulk button, not a second button"""
     def test_link(self):
         h = S.with_keep_fixed("<button>Set all</button>", "fake_4k_labels")
         self.assertIn("<a class=kfl href=", h)

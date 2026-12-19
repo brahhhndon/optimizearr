@@ -74,7 +74,7 @@ class Integrity(unittest.TestCase):
         h = S._storage_integrity({"integrity": self.REP, "folders_set": False}, {})
         w = words(h)
         self.assertIn("Nothing checked yet.", w)
-        self.assertIn("didn't know where the arrs' folders are", S.html.unescape(w))
+        self.assertIn("didn't know where Radarr and Sonarr's folders are", S.html.unescape(w))
         self.assertIn("Settings → General", w)
         self.assertNotIn("0 fail", w)
         self.assertNotIn("0 files fail", w)
@@ -163,26 +163,28 @@ class Headline(unittest.TestCase):
 # ---------------------------------------------------------------- 7.F22, 2.F5 reasons
 class NoButtonReasons(unittest.TestCase):
     def test_full_sentences(self):
-        self.assertEqual(S.hog_why_words("read-only library"), ("is a read-only library", "are read-only"))
+        self.assertEqual(S.hog_why_words("Read only library"), ("is a Read only library", "are Read only"))
         self.assertEqual(S.hog_why_words("Efficient isn't turned on")[0], "doesn't have Efficient turned on")
         self.assertEqual(S.hog_why_words("4K library: no Keep or Efficient copy")[1],
                          "are 4K libraries: no Keep or Efficient copy")
         files = [mv(1, lib="radarr-ro")]
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {"ro": "1"})
-        self.assertIn("Why some rows have no button: <b>radarr-ro</b> is a read-only library.", h)
+        self.assertIn("Why some rows have no button: <b>radarr-ro</b> is a Read only library.", h)
 
     def test_big_demo_sentence(self):
         st, h = get(DEMO.port, "/storage?by=season&ro=1")
-        self.assertIn("Why some rows have no button: 2 libraries are read-only", text(h))
-        self.assertNotIn("libraries read-only library", text(h))
+        self.assertIn("Why some rows have no button: 2 libraries are Read only", text(h))
+        self.assertNotIn("libraries Read only library", text(h))
 
     def test_one_muted_line_for_several_libraries(self):
         files = [mv(1), mv(2, lib="radarr-b")]
         h = S._storage_hogs({"files": {"at": "x", "files": files}, "libs": LIBS, "ov": {}}, {})
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
+        self.assertEqual(h.count("Stage: Efficient button<"), 1)
         # A4 (round 26 check): the same "read more" fold as About this list, above the Download line
-        self.assertIn("<details class='hfold effmiss'><summary>Why rows in radarr and radarr-b have no Stage: "
-                      "Efficient button<", h)
+        # review 5: no row on this view has the button, so the title says so; each library stays named inside
+        self.assertIn("<details class='hfold effmiss'><summary>Why no row here has a Stage: Efficient button</summary>", h)
+        self.assertIn("<li><b>radarr</b>: ", h)
+        self.assertIn("<li><b>radarr-b</b>: ", h)
         self.assertLess(h.index("effmiss"), h.index("Download this list"))
         self.assertLess(h.index("About this list"), h.index("effmiss"))
         self.assertNotIn("<p class=warn><b>No Stage", h)
@@ -190,7 +192,7 @@ class NoButtonReasons(unittest.TestCase):
 
     def test_big_demo_one_line(self):
         st, h = get(DEMO.port, "/storage")
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)
+        self.assertEqual(h.count("Stage: Efficient button<"), 1)
         self.assertNotIn("<p class=warn><b>No Stage", h)
 
 
@@ -233,7 +235,7 @@ class Copies(unittest.TestCase):
 
     def test_copies_folder_of_a_series_named_season_folders(self):
         h = S._storage_copies({"files": {"files": self.files(), "at": "x"}, "libs": LIBS, "arrs": {}}, {})
-        self.assertIn("/tv/sonarr/Lantern Bay (2014)</span>", h)
+        self.assertIn("/<wbr>tv/<wbr>sonarr/<wbr>Lantern Bay (2014)</span>", h)
         self.assertNotIn("Lantern Bay Season 1</span>", h)
 
     def test_sonarr_link_promised_only_when_there(self):
@@ -490,8 +492,7 @@ class QuarantineConfirmsAndCard(unittest.TestCase):
     def test_to_fix_row_names_no_key(self):
         self.assertNotIn("quarantine.expire_days", S.quarantine_expire_words(30, False))
         self.assertIn("30 days", S.quarantine_expire_words(30, True))
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("past quarantine.expire_days (asks first)", src)
 
 

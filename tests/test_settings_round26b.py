@@ -93,7 +93,7 @@ class ScheduleRows(unittest.TestCase):
 
     def test_sch_writers_summary(self):
         h = sched({"queue-clean": {"enabled": True}}, blocks={})
-        self.assertRegex(h, r"Writers: they change things</b> <span class='mut scnt'>\d+ of \d+ on · \d+ can change "
+        self.assertRegex(h, r"Writers: they change things</b> <span class='mut scnt'[^>]*>\d+ of \d+ on · \d+ can change "
                             r"your apps( · off: [^<]+)?</span>")
 
 
@@ -113,7 +113,7 @@ class NotificationsTab(unittest.TestCase):
     def test_a17_tick_boxes_capitalized_and_field_wide(self):
         h = self.tab()
         self.assertIn("<input type=checkbox name=details> Include titles and details", h)
-        self.assertIn("><span class=fhelp>Two times like 22:00-07:00;", h)
+        self.assertIn("><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest", h)
         # C5 (1.0.8): the tab has two Save rows, so each says it saves its own card only
         self.assertIn("<div class=saverow><span class='mut cardonly'>Saves this card only</span><button>Add target…"
                       "</button></div></form>", h)
@@ -157,7 +157,7 @@ class GeneralAndLibraries(unittest.TestCase):
         self.assertIn("details.hmore+details.what>summary{padding-left:20px}", S.CSS)
         h = S.render_config_tab("libraries", {"instances": {"radarr": {"app": "radarr", "url": "http://x:1"}},
                                               "modes": {}, "ladders": []}, True)
-        self.assertIn("<p class=help>How saving works:</p><ul class=help><li>Save… writes nothing", h)
+        self.assertIn("<p class=help>How saving works:</p><ul class=help><li>Save… changes nothing", h)
 
 
 if __name__ == "__main__":

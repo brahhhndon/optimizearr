@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
@@ -162,7 +163,7 @@ class WhatIfPage(C.ServiceBase):
         self.assertEqual(code, 200)
         self.assertIn(b"New Group Film", body)
         self.assertIn(b"x265 QxR", body)
-        self.assertNotIn(b"<script", body)
+        assert_scripts_ok(self, body)
         code, body = self.req("GET", "/api/what-if?group=NTb&tier=t3")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["instances"]["radarr"]["counts"]["files_down"], 1)

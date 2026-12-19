@@ -48,14 +48,14 @@ class DemoPagesAgree(unittest.TestCase):
         sec = h[h.index("<section id=broken>"):]
         sec = sec[:sec.index("</section>")]
         for area in ("import", "language"):
-            m = re.search(r"area=%s'>[^<]+</a> on To fix: <b>([\d,]+)</b> to look at" % area, sec)
+            m = re.search(r"area=%s'>[^<]+</a>: <b>([\d,]+)</b> to look at" % area, sec)
             self.assertTrue(m, (area, sec))
             self.assertEqual(int(m.group(1).replace(",", "")), counts.get(area, 0), area)
         # the report's file count is still said, and what it counts
         self.assertIn("The import check's last report lists", sec)
         # Status says the same number for the broken files
         _, st = get(DEMO.port, "/")
-        m = re.search(r"area=import'>Files that look broken \(import check\)</a> <b class=tn>(\d+)</b>", st)
+        m = re.search(r"area=import'>Files that look broken · import check</a> <b class=tn>(\d+)</b>", st)
         self.assertTrue(m)
         self.assertEqual(int(m.group(1)), counts["import"])
 
@@ -102,7 +102,7 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertNotIn("Indexers", [x.strip() for x in heads])
         self.assertIn(S.IX_RESULTS_HEAD + " ", heads)
         self.assertRegex(h, r"<h2>Prowlarr indexer health <span class=mut>\(\d+ indexers?, Prowlarr's own counts\)")
-        self.assertRegex(h, r"<h2>Grab results by indexer <span class=mut>\(\d+ indexers?, from your arrs' grab history\)")
+        self.assertRegex(h, r"<h2>Grab results by indexer <span class=mut>\(\d+ indexers?, from Radarr and Sonarr's grab history\)")
 
 
 class MismatchesLine(unittest.TestCase):
@@ -115,11 +115,11 @@ class MismatchesLine(unittest.TestCase):
         tally = {"import": {"rows": 30, "todo": 10, "hidden": 15, "filed": 5}, "language": {"rows": 4, "todo": 3,
                                                                                            "hidden": 1}}
         h = S.render_import_check(self.IC, None, tally)
-        self.assertIn("on To fix: <b>10</b> to look at", h)
+        self.assertIn("</a>: <b>10</b> to look at", h)
         self.assertIn("lists 85 files that look broken", h)
         # G1 S3: the parts add up to the rows (10 to look at + 15 hidden + 5 filed as fine = 30)
         self.assertIn("To fix has them as 30 rows: 10 to look at, 15 hidden, 5 filed as fine.", h)
-        self.assertIn("on To fix: <b>3</b> to look at", h)
+        self.assertIn("</a>: <b>3</b> to look at", h)
         # the same number Status shows from fix_counts
         st = {"jobs": {}, "to_fix": {"import": 10, "language": 3}}
         probs = S.status_lists(st)[1]
@@ -193,7 +193,7 @@ class SetupFollowsTheSearch(unittest.TestCase):
     def test_finished_checklist_folds_and_numbers_fit(self):
         run = dict(self.STOPPED, state="running", reason="")
         h = S.render_setup(self.st(run, notify_on=True))
-        self.assertIn("<section class=fold><details><summary><h2>11 done", h)
+        self.assertIn("<section class=fold><details><summary><h2>Done (11)", h)
         self.assertIn("<span class=stn aria-hidden=true>11</span>", h)
         rule = re.search(r"td \.stn\{[^}]*\}", S.CSS).group(0)
         self.assertIn("min-width:24px", rule)

@@ -1,0 +1,21 @@
+/** Optimizearr's stylesheet, part 15: the 1.0.9 visual review.
+    service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
+    A note like this one (slash, two stars) and the line break after it are dropped when served.
+    Each file's last line break is dropped too: the parts join with nothing between them. */
+/** 1.0.9 visual review: layout fixes, one block */
+/** Tasks on a phone: Run now on its own line under the row (it sat over the log's dots); the dots wrap */
+
+@media (max-width:760px){table.tasks.cards tr:not(.grp)>td:first-child{padding-right:0}table.tasks.cards tr:not(.grp)>td:last-child{position:static;grid-column:1/-1}table.tasks.cards tr:not(.grp)>td:last-child:has(>.v:empty){display:none}table.tasks.cards span.rdots{white-space:normal;flex-wrap:wrap}}span.rdots{flex-wrap:wrap}/** (1.0.9 review, M9) To fix's Looping rows, Upgrades' finding cards and Changes' optional formats repeat their
+    recommended button on every row: the quiet row primary (pri rowpri), never filled; the facts above Changes'
+    table one a line */
+ul.fmtfacts{margin:4px 0 8px;padding-left:20px}ul.fmtfacts>li{margin:2px 0}/** (1.0.9 screenshots) not filled, but still told apart from Stop scoring it, as the facts above the table say:
+    a green outline and green words (the row primary's own tonal colors), on hover too */
+table.fmttab td button.pri.rowpri.fkrec,table.fmttab td button.pri.rowpri.fkrec:hover{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}/** the Profiles-vs-plan note when the plan is the newer read: neutral (nothing to fix), a line a fact */
+div.note#profiles-vs-plan{border-left:3px solid var(--line2);padding:2px 0 2px 12px;margin:8px 0}div.note#profiles-vs-plan>p{margin:2px 0}/** Apps → coverage on a phone: every cell's label over its count, as radarr's (a bare count put them side by side) */
+@media (max-width:760px){#coverage table.cards td{display:block}#coverage table.cards td::before{display:block}}/** Apps → Recommendations: the bullet list on the labeled blocks' indent; no extra space at a card's foot */
+details.icard[id^=rec-]>ul.alist{padding-left:38px}details.icard[id^=rec-]>:last-child{margin-bottom:0}details.icard[id^=rec-][open]{padding-bottom:10px}p.sclab{margin:10px 0 4px;color:var(--mut)}/** Setup: a step's button and the link beside it, 8px apart on one baseline */
+span.stacts{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:flex-end}@media (min-width:1100px){span.stacts{flex-wrap:nowrap;white-space:nowrap}}/** the UTC note under a page: its lines close together, its steps folded */
+div.zone>p{margin:2px 0}div.zone{margin:10px 0}div.zone ol{margin:4px 0;padding-left:22px}/** To fix: a What to do's first sentence, then its steps one a line */
+ul.fxsteps{margin:4px 0 2px;padding-left:20px}ul.fxsteps>li{margin:2px 0}div.fxp{margin:0 0 8px;max-width:90ch}details.fxmore{margin:2px 0 4px}details.fxmore>summary{display:inline-block;list-style:none;font-size:13px;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer;margin:2px 0}details.fxmore>summary::-webkit-details-marker{display:none}details.fxmore>summary:hover{color:var(--hi)}details.fxmore[open]>summary{display:none}/** To fix: a folded What to do's links, on their own line under Read more */
+div.rmgo{margin:0 0 6px;font-size:13px}label.rml+div.rmgo{margin-top:-2px}/** Status' after-update bar: its heading, then one fact a line */
+section.afterup>h3:first-child{margin:0 0 6px;font-size:15px}section.afterup>p{margin:4px 0}

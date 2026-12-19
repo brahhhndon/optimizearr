@@ -36,7 +36,7 @@ class Helper(unittest.TestCase):
     def test_the_arrs_own_settings_stay_words(self):
         cfg = W.fixture()
         h = S._wiz_libraries(S.wizard_draft_from_config(cfg), W.ctx(cfg, found=None))
-        self.assertIn("in the arr: Settings → General → API Key", h)
+        self.assertIn("in Radarr/Sonarr: Settings → General → API Key", h)
         self.assertNotIn(">Settings → General</a> → API Key", h)
 
 
@@ -112,11 +112,11 @@ class Apps(unittest.TestCase):
 
     def test_backup_check_note_and_failing_row(self):
         h = S.render_backup_check({"at": "2026-12-07T10:00:00", "note": (
-            "needs the appdata folder mounted (connection method local): the backups are read from each arr's "
+            "needs the appdata folder mounted (connection method local): the backups are read from each app's "
             "Backups folder there"), "instances": {"radarr": {"backup": "b.zip", "ok": False,
                                                             "result": ["integrity check failed"]}}})
         self.assertIn("<a href='/settings?tab=general#connection'>Settings → General → Connection</a>", h)
-        self.assertIn("Make a new backup in the arr (System → Backup), then Check again.", h)
+        self.assertIn("Make a new backup in Radarr/Sonarr (System → Backup), then Check again.", h)
 
 
 class Indexers(unittest.TestCase):
@@ -138,8 +138,7 @@ class EmptyStates(unittest.TestCase):
         for h in (S.render_profiles({"libraries": []}),):
             self.assertIn("Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the "
                           "<a href='/wizard'>setup wizard</a>.", h)
-        with open(S.__file__, encoding="utf-8") as fh:
-            src = fh.read()
+        src = _testenv.service_source()
         self.assertNotIn("Add one on Settings → Libraries, or run the setup wizard.", src)
 
     def test_integrity_scan_without_a_folder_map_names_folders(self):

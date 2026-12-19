@@ -62,10 +62,13 @@ class Upgrades(unittest.TestCase):
     def test_minus_signs_and_size_color(self):
         h = self.page()
         self.assertIn("<span class=bad>−1,900</span>", h)
-        self.assertIn("<span class=sgrow>+7.00 GB</span>", h)                   # the file grew (slate, as its bar)
-        self.assertIn("<span class=ok>−6.40 GB</span>", h)                      # smaller is good
+        self.assertIn("<span class=sgrow>+7 GB</span>", h)                   # the file grew (slate, as its bar)
+        self.assertIn("<span class=ok>−6.4 GB</span>", h)                      # smaller is good
         self.assertNotIn(">-1,900<", h)
-        self.assertEqual(S.gb_signed(-1.5), "−1.50 GB")
+        self.assertEqual(S.gb_signed(-1.5), "−1.5 GB")
+        self.assertEqual(S.gb_signed(-6.4), "−6.4 GB")          # review 6: as Status writes it
+        self.assertEqual(S.gb_signed(0.04), "+0.04 GB")
+        self.assertEqual(S.gb_signed(1234.56), "+1,234.6 GB")
         self.assertEqual(S.bytes_signed(-2_000_000_000), "−2.0 GB")
 
     def test_heading_follows_the_filter_and_explains_the_gap(self):
@@ -194,7 +197,7 @@ class NamingFix(unittest.TestCase):
         self.assertIn("<section class='step st-done'>", h)
         self.assertIn("<section class='step st-now'><h2><span class=stn aria-hidden=true>2</span>Set the naming format", h)
         self.assertIn("st-later", h)
-        self.assertNotIn("1. Preview the renames (reads only)", h)            # the intro no longer lists the steps
+        self.assertNotIn("1. Preview the renames (only reads)", h)            # the intro no longer lists the steps
 
     def test_format_set_is_shown_as_done(self):
         h = S.render_naming(naming(run={"kind": "rename-format", "rc": 0, "at": "2026-12-04T11:00:00"}))
@@ -235,8 +238,8 @@ class Storage(unittest.TestCase):
     def test_shared_reason_said_once_and_no_empty_actions_column(self):
         d = {"files": {"at": "2026-12-01T00:00:00", "files": [hog(i) for i in range(1, 6)]}, "libs": LIBS, "ov": {}}
         h = S._storage_hogs(d, {})
-        self.assertEqual(h.count("have no Stage: Efficient button"), 1)               # said once, open
-        self.assertIn("<b>Why radarr rows have no Stage: Efficient button</b>", h)
+        self.assertEqual(h.count("Stage: Efficient button.</b>"), 1)                   # said once, open
+        self.assertIn("<b>No row here has a Stage: Efficient button.</b>", h)       # review 5: none here has one
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Tick Efficient on Settings →</a>", h)
         self.assertIn("is never searched again, however big", h)
         self.assertNotIn("<th class=act>", h)
@@ -288,7 +291,7 @@ class TrendsWeekly(unittest.TestCase):
         self.assertIn("<th>free space</th>", S.render_trends(two, []))
 
     def test_zero_below_cutoff_is_good_news(self):
-        self.assertEqual(S.burn_text({"from": 4, "to": 0, "days": 13}), "<div class=ok>nothing below cutoff ✓</div>")
+        self.assertEqual(S.burn_text({"from": 4, "to": 0, "days": 13}), "<div class=ok>nothing below your quality ✓</div>")
 
     def test_upgrade_search_links_and_hit_rate(self):
         sw = {"days": 30, "libraries": {"radarr": {"searches": 40, "grabbed": 10, "remaining": 5}}}
@@ -322,6 +325,19 @@ class Explain(unittest.TestCase):
         h = S.render_explain(explain_res(), "Glass.Harbor.2019.x264-PixelForge", "radarr", ["radarr"])
         self.assertIn("<p class=verdict>Scores <b class=vscore>+70</b> · no rank matched", h)
         self.assertIn("<span class='pill lab'>x264 Tier 1</span>", h)
+
+    def test_a_format_named_with_its_groups_keeps_the_list_out_of_the_pill(self):
+        # r7-checks-fix: "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)" was a 2-line pill at 390px; the list is plain text
+        long_ = "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)"
+        r = explain_res()
+        r["instances"][0]["live"]["formats"] = [long_]
+        r["instances"][0]["expected"]["scores"] = {long_: 70}
+        h = S.render_explain(r, "Arrival.2016.1080p.BluRay.x265-TAoE", "radarr", ["radarr"])
+        self.assertEqual(h.count("<span class='pill lab'>x265 Tier 5</span> <span class=mut>(TAoE, NAN0, SQS, "
+                                 "Vialle)</span>"), 2)
+        self.assertNotRegex(h, r"class='pill lab'>[^<]*\(")
+        self.assertEqual(S.format_pill("x264 Tier 1"), "<span class='pill lab'>x264 Tier 1</span>")
+        self.assertEqual(S.format_pill("<b> (x)"), "<span class='pill lab'>&lt;b&gt;</span> <span class=mut>(x)</span>")
 
     def test_new_group_links_to_what_if(self):
         h = S.render_explain(explain_res(), "Glass.Harbor.2019.x264-PixelForge", "radarr", ["radarr"])

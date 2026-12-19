@@ -49,7 +49,7 @@ class NamingFormatWhole(unittest.TestCase):
         self.assertGreater(len(new), 160)
         html = S.naming_diff_html({"standardMovieFormat": ["{Movie CleanTitle}", new]})
         self.assertIn("{-Release Group}</ins>", html)
-        self.assertIn("overflow-wrap:anywhere", S.CSS if hasattr(S, "CSS") else _testenv.read(S.__file__))
+        self.assertIn("overflow-wrap:anywhere", S.CSS if hasattr(S, "CSS") else _testenv.service_source())
 
 
 class Base(VR.Base):
@@ -169,7 +169,7 @@ class StagedSaves(Base):
         form = {"section": "general", "tab": "libraries", "mode_radarr": "protect", "mode_sonarr": "tiered:tv"}
         code, body, _ = self.req("POST", S.CONFIG_POST, self.html(ck), form)
         page = body.decode()
-        self.assertIn("radarr becomes read only now: the upgrade search and other writers stop using it at their "
+        self.assertIn("radarr becomes Read only now: the upgrade search and other writers stop using it at their "
                       "next run. Its formats stay in Radarr as they are.", page)
         self.assertNotIn("radarr: mode:", page.split("<details")[0])          # said once, in the lead line
         self.assertNotIn("staged on Changes", page)
@@ -178,7 +178,7 @@ class StagedSaves(Base):
         code, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("msg=", h["Location"])
         flash = str(self.svc.flash[h["Location"].split("msg=")[1][:12]])
-        self.assertIn("radarr is read only now", flash)
+        self.assertIn("radarr is Read only now", flash)
         with open(self.svc.config_path) as fh:
             self.assertEqual(json.load(fh)["instances"]["radarr"]["mode"], "protect")   # written at once
         self.assertEqual(self.svc.pending_edits(), [])
@@ -229,7 +229,7 @@ class StagedSaves(Base):
         self.assertIn("name='paste~api_key_env'", page)
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         flash = str(self.svc.flash[h["Location"].split("msg=")[1][:12]])
-        self.assertIn("Added cleantree (read only). Next: save its key", flash)
+        self.assertIn("Added cleantree (Read only). Next: save its key", flash)
         page = self.req("GET", h["Location"].split("#")[0], self.html(ck))[1].decode()
         self.assertIn("href='/settings?tab=keys'", page)
 
@@ -322,7 +322,8 @@ class Decision4(Base):
         _, _, h = self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1"))
         self.assertIn("error=", h["Location"])                                 # no tick: refused
         self.assertIsNot((self.live().get("quarantine") or {}).get("enabled"), True)
-        self.req("POST", S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1"))
+        self.req("POST", S.CONFIG_POST, self.html(ck), _testenv.with_ctok(
+            self.req, S.CONFIG_POST, self.html(ck), dict(form, confirmed="1", understood="1")))
         self.assertIs(self.live()["quarantine"]["enabled"], True)
         self.assertIsNot(self.live()["quarantine"].get("cleanup_enabled"), True)  # its own switch, untouched
         off = {"section": "quarantine_on", "enabled": "off"}

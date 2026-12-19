@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_media_servers as MS  # noqa: E402
@@ -325,7 +326,7 @@ class LibrariesForm(unittest.TestCase):
         self.assertIn("Add Plex, Jellyfin or Emby", S.ls_libraries_html({"blocks": {}, "ls_libs": []}))
         rules = S.render_integration_forms(dict(v, rules_on={"leaving_soon": False}), rules=True)
         self.assertIn("id=ls-libraries", rules)
-        self.assertNotIn("<script", rules)
+        assert_scripts_ok(self, rules)
 
     def test_known_sections_from_the_checks(self):
         import tempfile, shutil
@@ -520,10 +521,6 @@ class Suggest(unittest.TestCase):
         self.assertIn("detect=fresh", bar)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MediaServerChangesNeverMoveLibraries(unittest.TestCase):
     """adding or removing Plex, Jellyfin or Emby on Integrations: a Leaving Soon library with no "server" of its own
     gets the server it uses now written by the same save, and the confirm words name it"""
@@ -586,3 +583,7 @@ class MediaServerChangesNeverMoveLibraries(unittest.TestCase):
         self.assertNotEqual(T.leaving_soon_rules_hash(jf, "radarr"), old)   # moved to another server: afresh
         self.assertEqual(T.leaving_soon_rules_hash(dict(jf, libraries={"radarr": dict(lib, server="jellyfin")}),
                                                    "radarr"), T.leaving_soon_rules_hash(jf, "radarr"))
+
+
+if __name__ == "__main__":
+    unittest.main()

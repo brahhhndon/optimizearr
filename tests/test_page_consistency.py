@@ -16,7 +16,7 @@ from test_layout_responsive import media  # noqa: E402
 from test_ui import Server, wj  # noqa: E402
 
 CSS = S.css_bytes()[0].decode()
-SRC = _testenv.read(S.__file__, encoding="utf-8")
+SRC = _testenv.service_source()
 
 
 class Look(unittest.TestCase):
@@ -126,17 +126,21 @@ class FindOnce(C.ServiceBase):
 class Words(unittest.TestCase):
     def test_one_name_per_thing(self):
         terms = [t for t, _ in S.GLOSSARY]
-        for t in ("Skip in upgrade search", "Release-group rank", "Looping titles", "Keep this copy and Hold out (Leaving Soon)",
-                  "x265 share", "Overnight", "Interactive Search", "Delay profile", "Remove Failed",
+        for t in ("Skip in upgrade search", "Release-group rank", S.LOOPS_NAME, "Keep this copy and Hold out (Leaving Soon)",
+                  "x265 share", "Last night", "Interactive Search", "Delay profile", "Remove Failed",
                   "Staged changes"):
             self.assertIn(t, terms)
         self.assertFalse([t for t in terms if "snooze" in t.lower() or "(tier)" in t.lower()])
         self.assertNotIn("Tier ladder", SRC)
-        self.assertTrue(S.FIX_AREAS["loops"].startswith("Looping titles"))
+        # E29: one name for this idea on To fix, Status, Upgrades and Help
+        self.assertEqual(S.FIX_AREAS["loops"], S.LOOPS_NAME)
+        self.assertEqual(S.UPGRADE_LOOP_HEAD, S.LOOPS_NAME)
+        self.assertEqual(S.ALERT_FIX["upgrade loops"][0], S.LOOPS_NAME)
+        self.assertNotIn("Looping titles", SRC)
         for page_words in S.PAGE_GLOSS.values():
             for _, gid in page_words:
                 self.assertIn(gid, S.GLOSSARY_IDS)
-        self.assertIn("Before each Apply, a snapshot of each arr&#x27;s settings is saved", S.render_help())
+        self.assertIn("Before each Apply, a snapshot of each app&#x27;s settings is saved", S.render_help())
 
     def test_skip_in_upgrade_search_never_says_snooze_on_the_page(self):
         S.PAGE_AUTH_FN = lambda: "password"
@@ -154,7 +158,7 @@ class OvernightCount(C.ServiceBase):
         svc.jobs["verify"]["runs"] = [{"at": S.iso(start + datetime.timedelta(hours=1)), "kind": "ok", "rc": 0}]
         srv = Server(svc)
         try:
-            counts = [re.search(r"Overnight</span>.*?<span class=c>(\d+)</span>|>Overnight<span class=sr> </span>"
+            counts = [re.search(r"Last night</span>.*?<span class=c>(\d+)</span>|>Last night<span class=sr> </span>"
                                 r"<span class=c>(\d+)</span>", srv.req("GET", p)[1]) for p in
                       ("/activity", "/activity?kind=overnight")]
         finally:
@@ -230,10 +234,12 @@ class LaterNits(unittest.TestCase):
     def test_an_unknown_recycle_bin_says_so(self):
         t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "radarr", "title": "CleanTree", "path": "c.mkv"}, None))
         self.assertIn("Couldn't read radarr's Recycle Bin setting just now.", t)
-        self.assertNotIn("The arr deletes it: into its", t)
+        self.assertNotIn("Radarr/Sonarr deletes it: into its", t)
 
     def test_stop_says_it_comes_back_and_where_to_turn_it_off(self):
-        self.assertIn("To stop it for good, turn it \"\n                   \"off on <a href='/settings?tab=schedule'>", SRC)
+        # E33: the restart said first, then how to keep it off
+        self.assertIn("it starts again by itself after the \"\n                   \"next nightly config check passes.", SRC)
+        self.assertIn("To keep it off, turn it off on <a href='/settings?tab=schedule'>", SRC)
 
     def test_leaving_soon_points_at_its_own_check_not_a_command(self):
         self.assertIn("<a href='#why'>Check one title ↓</a>", SRC)

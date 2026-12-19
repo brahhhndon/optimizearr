@@ -30,7 +30,7 @@ RAW = (
     "radarr is protected: add the title in the arr itself",
     "STOP: kids is protected without \"rename\": true: its files are not renamed from here",
     "STOP: kids is protected: its files are not replaced from here (delete the file in the arr). Nothing was deleted",
-    "STOP: relabel-files: kids is protected (read-only): its files' groups are never changed here",
+    "STOP: relabel-files: kids is protected (Read only): its files' groups are never changed here",
     "STOP: BLOCKED: POST /command on radarr: Radarr 7.0.1 is newer than this tool was tested on (Radarr 6); it writes "
     "nothing there until decisions.allow_untested_arr_versions lists \"radarr 7\"",
     "STOP: BLOCKED: POST /command on protected instance radarr (no code path may write here)",
@@ -85,7 +85,7 @@ class FlashWords(unittest.TestCase):
     def test_the_exact_error_is_not_cut_at_300(self):
         h = S.flash_html("", S.flash_text(LONG_500))
         self.assertIn("The exact error", h)
-        self.assertIn("TrackedDownloadService.cs:line 77", h)
+        self.assertIn("TrackedDownloadService.cs:line 77", h.replace("<wbr>", ""))   # wb_text: break chances only
         self.assertIn("<details class=errd>", h)               # a long one folds
 
     def test_flash_error_keeps_the_whole_message(self):
@@ -131,7 +131,7 @@ class StopWords(unittest.TestCase):
                            ("kids is protected: add the title in the arr itself", "add titles"),
                            ("kids is protected without \"rename\": true: its files are not renamed from here",
                             "rename"),
-                           ("relabel-files: kids is protected (read-only): its files' groups are never changed here",
+                           ("relabel-files: kids is protected (Read only): its files' groups are never changed here",
                             "relabel")):
             w = S.stop_line_words(line)
             self.assertTrue(w.startswith("kids is a Read only library"), w)
@@ -289,7 +289,7 @@ class Leftovers(unittest.TestCase):
         row = next(b for b in S.status_lists(st)[0] if "Apply failed" in b)
         outside = visible_outside_detail(row)
         self.assertNotIn("PUT /customformat", outside)
-        self.assertIn("PUT /customformat/12", row)
+        self.assertIn("PUT /customformat/12", row.replace("<wbr>", ""))
         # the row's button is Run plan again: the words say the same, not "check again"
         self.assertIn("then run plan again.", row)
         self.assertNotIn("then check again", row)
