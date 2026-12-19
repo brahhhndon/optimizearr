@@ -370,7 +370,7 @@ class Http(D.HttpBase):
                 self.assertEqual(code, 409, do)
                 self.assertIn("Report only is on", body.decode())
         self.assertEqual(self.ran, [])
-        # 1.1.1: Hold again only puts the upgrade search's guards back; Let the upgrade search replace this… is refused
+        # 1.1.1: Hold again only puts the upgrade search's guards back; Allow an upgrade… is refused
         self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold"))
         # arrtool agrees: these write sweep-meta.json and the journal only (no connect, no client), and a bulk
         # press of them passes its Report only check

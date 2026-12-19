@@ -15,7 +15,7 @@ SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "
                 "delete-file", "episode-search", "episode-releases", "queue-grab", "unblock", "rename",
                 "plex-refresh", "plex-fix-date", "nzbget-resume", "ls-keep", "snooze", "unsnooze", "ms-fix-date",
                 "ms-refresh", "add-title", "snooze-series", "unsnooze-series", "sweep-allow", "sweep-hold")
-# 1.1.1: Let the upgrade search replace this… (sweep-allow, after an amber confirm with a tick box) and its undo Hold
+# 1.1.1: Allow an upgrade… (sweep-allow, after an amber confirm with a tick box) and its undo Hold
 # again (sweep-hold, one click): one allow per upgrade-search target in sweep-meta.json, this tool's own state, never
 # an arr call. The allow lifts only the hand-picked, score-drift and compact-collection guards (SWEEP_ALLOW_GUARDS), for
 # the files the confirm named (files_fp): once they change, the allow ends by itself.
@@ -430,7 +430,7 @@ def _sweep_key(n, app, item, season):
 
 
 def sweep_allow_preview(model, n, app, item, season):
-    """the confirm page of Let the upgrade search replace this…: why-not for exactly this title (only reads), its
+    """the confirm page of Allow an upgrade…: why-not for exactly this title (only reads), its
     target for this season, every guard that holds it and the files a download could replace. Refused when nothing
     holds it, or when a guard this button can't lift holds it (the until score, a block-scored file, unread history).
     -> {"key": "<files_fp>-<guard.guard>", "holds", "files", "files_n", "title", "season", "lane", "reason"}"""
@@ -466,7 +466,7 @@ def sweep_allow_preview(model, n, app, item, season):
 
 
 def sweep_allow(model, n, app, item, season, allow_key, label, jpath):
-    """Let the upgrade search replace this…: one allow, in sweep-meta.json, for one target: the guards allow_key names
+    """Allow an upgrade…: one allow, in sweep-meta.json, for one target: the guards allow_key names
     (only SWEEP_ALLOW_GUARDS) are lifted while its files are the ones the confirm named (allow_key's fingerprint).
     allow_key None: Hold again (the allow removed). This tool's own state, never an arr call; refused while a sweep
     holds its lock; journaled attempt, then ok or error"""

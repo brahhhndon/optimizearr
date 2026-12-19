@@ -526,8 +526,8 @@ find anything.
   Each row says what holds it and why (hand-picked, scored lower than when it was grabbed, a compact collection, a
   block-scored file, grab history not read), every other guard on it, and the file names a search could replace. A
   file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
-  lift offers **Let the upgrade search replace this…** (an amber confirm that names the files and the guards; its undo,
-  **Hold again**, is on the title page and Why not), and the bar **Let the upgrade search replace the ticked…** (25 a
+  lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
+  **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
   press, amber). A block-scored file is never let through from here.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
   **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
@@ -924,7 +924,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   *Replaced by an upgrade* in a neutral tone) and everything the reports say about it (To fix rows, each with **Open
   on To fix →** filtered to it, queue, upgrade flags, searches, Leaving Soon), with links to Radarr or Sonarr and
   Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
-  the upgrade search's guards hold (the last plan) with the reason, and **Let the upgrade search replace this…** or
+  the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in
   upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** (no button for the choice already in effect,
@@ -1664,7 +1664,7 @@ Without a confirm page (they work on any library in the config, Read only ones t
 | **Grab now** | Queue | Releases one download a delay profile holds |
 | **Refresh in Plex** | Media servers, To fix | Plex rescans one item (no undo needed) |
 | **Skip in upgrade search** (7, 30, 90 days or for good) / **Stop skipping** | Upgrades, Upgrade search, Why not, To fix, title pages | Only this tool's upgrade search state; refused while the search runs |
-| **Hold again** | Why not, title pages (Diagnostics) | Ends **Let the upgrade search replace this…**: the upgrade search's guards hold the title again (this tool's own state only) |
+| **Hold again** | Why not, title pages (Diagnostics) | Ends **Allow an upgrade…**: the upgrade search's guards hold the title again (this tool's own state only) |
 
 With a confirm page that says what will happen:
 
@@ -1676,7 +1676,7 @@ With a confirm page that says what will happen:
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
-| **Let the upgrade search replace this…** / **the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
+| **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Encodes far smaller (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |

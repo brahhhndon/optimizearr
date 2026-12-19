@@ -605,7 +605,7 @@ PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history d
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
-# 1.1.1: the owner's per-title release (Let the upgrade search replace this…, act --do=sweep-allow): an allow in
+# 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
 # sweep-meta.json lifts only these guards for one target, and only while its files are the ones the owner saw
 # (files_fp). Never the until score (arithmetic: nothing to search for), never a block-scored file, never unread
 SWEEP_ALLOW_GUARDS = ("drift", "handpicked", "compact")
@@ -778,7 +778,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     target: the files that make it a target; season_files: every file a search for it could replace (a season search
     replaces the whole season); title_files: every file of the title (the compact-collection guard looks at the whole
     title first). The until score is alone when it holds (plain arithmetic: nothing to lift). Every guard is listed,
-    not only the first, so the owner's Let the upgrade search replace this… (SWEEP_ALLOW_GUARDS) can lift one and the
+    not only the first, so the owner's Allow an upgrade… (SWEEP_ALLOW_GUARDS) can lift one and the
     next still holds"""
     on = sweep_guards_on(ctx.get("sw"))
     cut = (prof or {}).get("cutoffFormatScore")

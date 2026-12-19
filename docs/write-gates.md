@@ -829,7 +829,7 @@ These may act on any library in the config, protect mode included, unless noted.
   sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
   wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
   skipping the series.
-- **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Let the upgrade search replace this…** (below): it
+- **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Allow an upgrade…** (below): it
   removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call, refused while a
   sweep holds its lock, journaled like Skip in upgrade search. It works while Report only is on (it only puts the
   guards back).
@@ -894,7 +894,7 @@ These may act on any library in the config, protect mode included, unless noted.
   for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
   that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
   without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
-- **Let the upgrade search replace this…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
+- **Allow an upgrade…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
   upgrade-search target the guards hold (a movie, or one season: `<library>:<id>:` / `<library>:<seriesId>:<season>`,
   the snooze keys). The one write is an `allow` entry in that key of `sweep-meta.json`: `{"guards": [...], "fp":
   <16 hex>, "at": <time>}`, never an arr call. It lifts only the guards it names, and only `drift`, `handpicked` and
@@ -940,7 +940,7 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
-| **Let the upgrade search replace the ticked…** (1.1.1) | Let the upgrade search replace this… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
+| **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
@@ -983,7 +983,7 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
 - Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
   delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages).
-- **Let the upgrade search replace the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
+- **Allow upgrades for the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
   whose rows come from `state/sweep-preview.json` (the last plan, read by the service). Each row's command carries
   the preview's key (the files' fingerprint and the guards, `bulk_key`, never a form field), and the confirm's `cmd=`
   fingerprint ends in it, so a row whose files changed since the confirm is left out. Its confirm is amber

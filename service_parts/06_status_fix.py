@@ -3150,18 +3150,18 @@ def snooze_menu(t, back, inline=False):
     return row_menu(f"sn|{t['instance']}|{t['item']}|{'*' if whole else t['season']}", t["title"], [[row]], what)
 
 
-# 1.1.1: Let the upgrade search replace this… (sweep-allow) and its undo Hold again (sweep-hold): the owner's release of
+# 1.1.1: Allow an upgrade… (sweep-allow) and its undo Hold again (sweep-hold): the owner's release of
 # one target the upgrade search's guards hold (hand-picked, scored lower than when grabbed, a compact collection;
 # arrtool.SWEEP_ALLOW_GUARDS). Only this tool's sweep-meta.json; the confirm (amber, a tick box) names the files and the
 # guards. The until score and a block-scored file are never lifted, so a target one of them holds gets no button
-SWEEP_ALLOW_LABEL = "Let the upgrade search replace this…"
+SWEEP_ALLOW_LABEL = "Allow an upgrade…"
 SWEEP_ALLOW_CHECK = "I understand the upgrade search may download a copy that replaces the file(s) named above"
 SWEEP_HOLD_LABEL = "Hold again"
 
 
 def sweep_allow_target(n, app, item, season, title, holds, allowed, libs, held=True):
     """the buttons of one held (or released) upgrade-search target -> [act dicts]: Hold again while the owner's allow
-    is set (allowed); Let the upgrade search replace this… while a guard still holds it (held) and every guard on it
+    is set (allowed); Allow an upgrade… while a guard still holds it (held) and every guard on it
     (holds: [[guard, words], ...]) is one the allow lifts. Nothing for a target the until score, a block-scored file
     or unread history holds, or one no guard holds"""
     t = snooze_target(n, app, item, season, title, libs)
@@ -3177,7 +3177,7 @@ def sweep_allow_target(n, app, item, season, title, holds, allowed, libs, held=T
 
 HELD_FIX_MAX = 300           # To fix → Held by the upgrade search's guards: rows shown (sweep-preview.json keeps 2000)
 HELD_FIX = ("The upgrade search never searches these: it guards a file you may have chosen. If you want this one "
-            "upgraded anyway, press Let the upgrade search replace this…: it names the file first, and Hold again "
+            "upgraded anyway, press Allow an upgrade…: it names the file first, and Hold again "
             "undoes it. Otherwise leave it: nothing is sent.")
 HELD_FIX_UNREAD = ("Held until Radarr/Sonarr's grab history can be read (the hand-picked and score-drift guards need "
                    "it): nothing to do here, it clears by itself once the history answers.")
@@ -3490,12 +3490,12 @@ FIX_BULK_ACTS = collections.OrderedDict([
                         "its Skip 30 days button does.",
                 "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
                 "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time. Or wait 30 days."}),
-    ("sweep-allow", {"dos": ("sweep-allow",), "button": "Let the upgrade search replace the ticked…", "tone": "warn",
+    ("sweep-allow", {"dos": ("sweep-allow",), "button": "Allow upgrades for the ticked…", "tone": "warn",
                      "verb": "Let the upgrade search replace", "cap": "let through",
                      "head": "Let the upgrade search replace {n}?", "go": "Let it replace {n}",
                      "check": "let the upgrade search replace {these}; each may download a new copy",
                      "does": "The upgrade search's guards that hold each title (or season) listed are lifted for it, "
-                             "as its Let the upgrade search replace this… button does: the upgrade search may then "
+                             "as its Allow an upgrade… button does: the upgrade search may then "
                              "search for it in its turn, and a better release it finds replaces the files named. Nothing is "
                              "searched right now. Only this tool's own upgrade-search state changes.",
                      "keeps": "Every other guard, and each title's until score. Once a title's files change (an "
@@ -3546,7 +3546,7 @@ def fix_row_bulk_fs(i, kind):
 
 def fix_bulk_key(f):
     """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days, and for
-    Let the upgrade search replace the ticked… |key (the files' fingerprint and the guards: files that changed since
+    Allow upgrades for the ticked… |key (the files' fingerprint and the guards: files that changed since
     the confirm are left out)"""
     return "|".join(str(f.get(k) or "") for k in ("do", "instance", "item", "season", "episode",
                                                                    "rk", "days")) + \
@@ -3646,7 +3646,7 @@ def render_fix_bulk_confirm(p, back, error=None):
     and why, the cap, the three fixed lines (what happens, what stays, undo) and the tick box "I checked the list: …"
     (fix_bulk_check) the go button needs. Blue: each command is one the row sends with one click or after a blue
     confirm; red for a kind marked "danger" (Monitor the ticked…: it turns searching on, so it says how many may
-    download, in a red banner); amber for a kind with "tone": "warn" (Let the upgrade search replace the ticked…: the
+    download, in a red banner); amber for a kind with "tone": "warn" (Allow upgrades for the ticked…: the
     files it may replace are named in each line). error: one line above the list (a press without the tick box comes
     back here with FIX_BULK_UNTICKED)"""
     spec = FIX_BULK_ACTS[p["kind"]]

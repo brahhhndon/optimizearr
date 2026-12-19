@@ -1,4 +1,4 @@
-"""1.1.1: Let the upgrade search replace this… (act --do=sweep-allow) and Hold again (sweep-hold): the owner's release
+"""1.1.1: Allow an upgrade… (act --do=sweep-allow) and Hold again (sweep-hold): the owner's release
 of one target the upgrade search's guards hold. The allow lifts only the guards it names (hand-picked, score drift,
 compact collection), never the until score or a block-scored file, ends by itself once the files change, is refused
 while a sweep holds its lock, is journaled, and its page confirm is amber, names the files and escapes them.

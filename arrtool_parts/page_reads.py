@@ -381,7 +381,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                     continue
                 t = {"lane": lane, "season": r["season"], "reason": r["reason"],
                      "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
-                if r.get("holds"):           # 1.1.1: every guard on it, for Let the upgrade search replace this…
+                if r.get("holds"):           # 1.1.1: every guard on it, for Allow an upgrade…
                     t.update(guard=r.get("guard"), holds=r["holds"], files_fp=r.get("files_fp"),
                              files_n=r.get("files_n"), files_names=r.get("files_names"))
                 if r.get("allowed"):         # released by the owner's allow (Hold again ends it)

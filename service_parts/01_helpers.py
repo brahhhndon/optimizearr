@@ -223,7 +223,7 @@ def short_key_words(slot):
 # the row buttons that only read (a timeout there changed nothing); every other one sent something
 # Report only (owner decision 1.0.9): the Skip family writes only this tool's own state (sweep-meta.json and the
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
-# Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Let the upgrade search replace this… is refused
+# Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
 ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")

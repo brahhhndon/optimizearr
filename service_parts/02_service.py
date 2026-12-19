@@ -6194,7 +6194,7 @@ class Service:
             if isinstance(k, str) and k not in have and key_item(k) == (lib, item) and live_snoozed(k):
                 out["search"].append({"key": k, "lane": m.get("lane"), "next": _int(m.get("next")), "list": "snoozed"})
         # 1.1.1: what the upgrade search's guards hold (the last plan's sweep-preview.json), and the owner's allows
-        # in the live sweep-meta.json (Let the upgrade search replace this… / Hold again show at once)
+        # in the live sweep-meta.json (Allow an upgrade… / Hold again show at once)
         out["held"] = []
         pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         seen_ = set()
@@ -7683,7 +7683,7 @@ class Service:
         """To fix → Held by the upgrade search's guards (1.1.1): the targets the last upgrade-search plan held
         (state/sweep-preview.json, written by the sweep and its preview; only read here), each with every guard's
         reason. The until score is left out (a file at its target is done, not held). A row every guard of which the
-        owner may lift offers Let the upgrade search replace this… (its amber confirm), and the section's bar its bulk
+        owner may lift offers Allow an upgrade… (its amber confirm), and the section's bar its bulk
         form"""
         d = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         rows = d.get("rows") if isinstance(d, dict) and isinstance(d.get("rows"), list) else []
