@@ -3137,8 +3137,8 @@ FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POS
 
 
 def remuxlabel_bulk_button(items):
-    """the Encodes the arr holds as Remux section bar's Fix the ticked labels… (REMUX_POST with the ticked row ids;
-    its confirm lists each file and leaves out any ticked row it can't fix), only when a row of the section offers
+    """the Encodes Radarr/Sonarr holds as Remux section bar's Fix the ticked labels… (REMUX_POST with the ticked row
+    ids; its confirm lists each file and leaves out any ticked row it can't fix), only when a row of the section offers
     Fix the label…; off until a page password is set"""
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REMUX_POST for i in items or ()):
         return ""

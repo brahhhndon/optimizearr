@@ -2303,7 +2303,8 @@ def width_switch_html(wide, back="/"):
 def width_cookie(want, https=False):
     """the Full width cookie's Set-Cookie value for "normal" or "full" (WIDTH_POST and the General card's Save)"""
     secure = "; Secure" if https else ""
-    # HttpOnly like the session cookie: the page has no script, so nothing on it needs to read this one (N3)
+    # HttpOnly like the session cookie: the page script never reads it (it POSTs WIDTH_POST and widens or narrows
+    # the page itself), so nothing on the page needs to (N3)
     return (f"{WIDE_COOKIE}=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}" if want == "full" else
             f"{WIDE_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}")
 
@@ -4091,7 +4092,8 @@ CONN_FIX_HREF = "/settings?tab=general#connection"
 # (the same names as Mis-scored files' cause menu and folds: one name per cause everywhere)
 MISMATCH_CAUSE_SHORT = {"scores_as_x264": "name lacks x265/HEVC", "no_release_name": "no stored release name",
                         "name_lacks_group": "name lacks the release group", "no_tier_match": "x265 file matches no rank"}
-# To fix → Encodes the arr holds as Remux (mismatches.json "remux", from the audit; repair-quality on the command line)
+# To fix → Encodes Radarr/Sonarr holds as Remux (mismatches.json "remux", from the audit; repair-quality on the command
+# line)
 # To fix → broken imports: the advice for each kind of problem (the first one a file has decides its group)
 IMPORT_PROBLEM_FIX = (
     (re.compile(r"^no runtime"), "Unreadable: Radarr/Sonarr couldn't read how long it runs. Play it. If it doesn't play, "

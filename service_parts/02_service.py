@@ -7985,10 +7985,10 @@ class Service:
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
     def remuxlabel_rows(self):
-        """To fix → Encodes the arr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to set)],
-        "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
-        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where
-        it isn't. The request names a row, never a library, a file or a quality."""
+        """To fix → Encodes Radarr/Sonarr holds as Remux rows -> {row id: {"library", "files": [(file id, quality to
+        set)], "ok", "why"}}, from the audit's mismatches report this service read. ok: repair-quality's library rule
+        (arrtool.quality_repair_writable) for a Radarr/Sonarr library in the config; why says how to allow it where it
+        isn't. The request names a row, never a library, a file or a quality."""
         out = {}
         cfg = self.cfg or {}
         insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
@@ -11283,9 +11283,9 @@ class Service:
                 if n else "")
 
     def _settings_fix_items(self, add):
-        """arr-settings' changes of the last recent_days, read-only findings in plain words (1.0.8): a Suggestion
-        each (Arr settings changed); one that touches a safety rule (a Usenet client's Remove Completed/Failed, a
-        root folder, a remote path mapping, who can log in) a Problems row of its own (Arr settings that touch the
+        """arr-settings' changes of the last recent_days, read-only findings in plain words (1.0.8): a Suggestion each
+        (Settings changed in Radarr/Sonarr); one that touches a safety rule (a Usenet client's Remove Completed/Failed,
+        a root folder, a remote path mapping, who can log in) a Problems row of its own (Arr settings that touch the
         safety rules); one the tool made itself (an Apps fix, Keep it fixed) filed as fine. The row's id hashes the
         exact text, as before 1.0.8, in every area: a row hidden before stays hidden"""
         rep = self.report("arr-settings") or {}

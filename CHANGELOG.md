@@ -109,6 +109,12 @@ searches one season or one episode in place.
   and profile templates keep their Run now as a page load.
 - A slow button's result goes only to the owner's login, never to a visitor with no login.
 - Behind a trusted reverse proxy, the live log's 2-per-address limit counts each browser, not the proxy.
+- Open live logs no longer use up the page's own connection limits, so pages and in-place buttons stay quick behind
+  a proxy. Live logs have their own limits: 2 per browser, 4 through one proxy, 8 in all.
+- With a settings file that isn't valid JSON, a second copy of the service now checks for the first one before
+  anything else. It no longer removes the first one's sweep stop file or its unfinished saves.
+- Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
+- Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
 - A page answered "unchanged" always repeats the security header it was first sent with.
 
 **State database**
@@ -125,6 +131,11 @@ searches one season or one episode in place.
 - A busy database at start is no longer taken for a network share: that read uses the files, and WAL mode stays.
 - The rows of a journal whose file is gone are dropped once they are past 60 days (a backup folder's journal, for
   example).
+- On a share without WAL, each new page request no longer tries WAL again (each try could wait 5 seconds).
+- Find no longer shows an older audit's titles after two audits finish close together.
+- A journal file replaced by a shorter copy is copied in again in one step, so a page never reads it as empty.
+- A slow first open of the database no longer holds up other pages.
+- The old snapshot rows an earlier 1.1.0 build stored are removed at start, before the page comes up.
 
 **Quicker pages with script on (everything still works with it off)**
 - Typing in a list's filter box hides the rows that don't match at once. Enter still asks the server.

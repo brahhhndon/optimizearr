@@ -510,11 +510,11 @@ def reslabel_check_words(n):
     return one_file_words(RESLABEL_UNDERSTOOD, n)
 
 
-# To fix → Encodes the arr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
+# To fix → Encodes Radarr/Sonarr holds as Remux → Fix the label… (docs/write-gates.md, "Fix a Remux label from To fix"):
 # owner-pressed only; the rows are named by their To fix ids, mapped back to (library, file, quality to set) from the
-# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`)
-# builds the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a
-# press; journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
+# audit's mismatches report the service read; repair-quality's library rule; a dry run (`repair-quality --page`) builds
+# the confirm, whose tick box is checked here and by arrtool (`--understood`); at most REMUX_LABEL_MAX files a press;
+# journaled first (quality-*.jsonl), undone with Undo this run… (repair-quality --undo JOURNAL --page)
 REMUX_POST = "/fix/remux-label"
 REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
 REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
@@ -2049,10 +2049,10 @@ FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": 
                      "General": "/settings/general", "version": "/system/status"}
 
 
-# ---- 1.0.8: an arr settings change in plain words (To fix → Arr settings changed, Apps → Settings changed). Built
-# from the structured change arr-settings keeps (section, what, name, fields, and since 1.0.8 the record's protocol
-# and kind); the row's id still hashes arrtool._settings_change_words, the exact text, which stays in a fold under
-# the plain words (round 18: plain first, the exact kept), so a row hidden before keeps its id.
+# ---- 1.0.8: an arr settings change in plain words (To fix → Settings changed in Radarr/Sonarr, Apps → Settings
+# changed). Built from the structured change arr-settings keeps (section, what, name, fields, and since 1.0.8 the
+# record's protocol and kind); the row's id still hashes arrtool._settings_change_words, the exact text, which stays in
+# a fold under the plain words (round 18: plain first, the exact kept), so a row hidden before keeps its id.
 SETTINGS_FIELD_WORDS = {
     "enable": "Enabled", "enabled": "Enabled", "enableRss": "RSS", "enableAutomaticSearch": "Automatic Search",
     "enableInteractiveSearch": "Interactive Search", "enableAuto": "Automatic Add",

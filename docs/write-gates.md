@@ -1356,8 +1356,8 @@ stored group, so these score as the wrong group.
 
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 
-To fix → **Encodes the arr holds as Remux** (`area=mislabeled-remux`, from the audit's repair-quality rows): a file
-the arr labels Remux-1080p / Remux-2160p that is an encode.
+To fix → **Encodes Radarr/Sonarr holds as Remux** (`area=mislabeled-remux`, from the audit's repair-quality rows): a
+file the arr labels Remux-1080p / Remux-2160p that is an encode.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|

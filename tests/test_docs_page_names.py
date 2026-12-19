@@ -20,6 +20,8 @@ RETIRED = (
     r"TRaSH page\b", r"\bTier ladder\b", r"\bSearch page\b", r"`/fleet`",
     # the wizard's tab is Setup wizard; Status shows "Config check: passed", never the CLI's VERIFY PASSED
     r"\*\*Guided setup\*\*", r"(?:wait for|Watch for|must say|once|until) `?\*{0,2}VERIFY PASSED",
+    # To fix areas the words sweep renamed (code review round 2, item 10)
+    r"Encodes the arr holds as Remux", r"\bArr settings changed\b",
 )
 
 
@@ -39,6 +41,13 @@ class DocsPageNames(unittest.TestCase):
     def test_docs_use_the_sidebar_names(self):
         bad = [f"{name}: {m.group(0)!r}" for name, text in _docs() for rx in RETIRED for m in re.finditer(rx, text)]
         self.assertEqual(bad, [])
+
+    def test_docs_name_the_to_fix_areas_by_their_page_titles(self):
+        areas = dict(S.FIX_AREAS)
+        for area, docs in (("mislabeled-remux", ("write-gates.md", "status-page.md", "commands.md")),
+                           ("settings", ("status-page.md",))):
+            for d in docs:
+                self.assertIn(areas[area], _read("docs", d), d)
 
     def test_help_and_messages_use_the_sidebar_names(self):
         src = _testenv.service_source()

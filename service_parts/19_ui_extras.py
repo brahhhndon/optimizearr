@@ -3295,7 +3295,8 @@ def run_queue_rows(live, rb):
 def run_queue_html(live, rb, back="/system/tasks", section=True):
     """Tasks' Running and queued section, always shown: every job running or waiting now (what queued it, its place,
     and how long so far or a rough time left), each one the last Run all queued marked "from Run all", then that Run
-    all's finished checks. A job is listed once. A reload or Refresh updates it; the page has no JavaScript"""
+    all's finished checks. A job is listed once. With script on, the page redraws it from pulse (run_queue_rows);
+    with script off, a reload or Refresh updates it"""
     rb = rb if isinstance(rb, dict) and rb.get("jobs") else None
     # the chip tells a Run all's checks from other queued jobs: needed only while something runs or waits
     chip = " <span class='pill p-mut rbchip'>from Run all</span>"

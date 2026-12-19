@@ -2550,9 +2550,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
     def _remuxlabel_post(self):
-        """To fix → Encodes the arr holds as Remux → Fix the label… (one row, or the section's ticked rows): logged in,
-        same origin, a page password set. Without confirmed=1: the confirm page from repair-quality's dry run; with it:
-        repair-quality --page --apply --understood. Both run behind the Working… page."""
+        """To fix → Encodes Radarr/Sonarr holds as Remux → Fix the label… (one row, or the section's ticked rows):
+        logged in, same origin, a page password set. Without confirmed=1: the confirm page from repair-quality's dry
+        run; with it: repair-quality --page --apply --understood. Both run behind the Working… page."""
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
         try:
