@@ -524,7 +524,7 @@ def cmd_plan(model, args):
     plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model),
             "parts": desired_parts(model), "instances": {}}
     fails, total = [], 0
-    all_profiles = {}
+    all_profiles, dem_rows = {}, {}
     unlisted = sorted(n for n in clients if model.inst(n) is None)
     if unlisted:     # found by discovery but not in the config: protected, and with no desired state to plan
         print("  note: not in config, treated as protected and not planned: " + ", ".join(unlisted))
@@ -553,6 +553,7 @@ def cmd_plan(model, args):
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        dem_rows[n] = (app, live, ops, R, cfs2, prof2)
     if fails:
         print("\nINVARIANTS FAIL on the planned state (nothing written; fix data/config first):")
         for f in fails:
@@ -578,9 +579,15 @@ def cmd_plan(model, args):
         n for n in (getattr(model, "connect_errors", None) or {}) if n in model.c["instances"]})
     plan["scored_deletes"] = scored_deletes(plan, all_profiles, unread)
     print(describe_deletes(plan, len(all_profiles)))
+    # 1.1.1 A1: the files on disk this plan would demote into upgrade targets (or that the check couldn't see)
+    snap, snap_err = demotion_snapshot(model) if any(demotion_ops(r[2]) for r in dem_rows.values()) else (None, "")
+    plan["demotions"] = demotions_report(model, dem_rows, snap, snap_err)
+    snap = dem_rows = None
+    print(describe_demotions(plan["demotions"]))
     path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
     write_json_atomic(path, plan, indent=1, default=str)
-    flag = " --confirm-deletes" if plan["scored_deletes"] else ""
+    flag = (" --confirm-deletes" if plan["scored_deletes"] else "") + \
+        (" --confirm-demotions" if plan["demotions"]["needed"] else "")
     print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n"
           f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}")
     return 0
@@ -623,6 +630,225 @@ def describe_deletes(plan, n_read):
         L.append(f"  {len(scored)} of them (!!) still carry a non-zero score somewhere. If that is intended, apply "
                  f"with --confirm-deletes. If not, don't apply: give the format a non-zero score in a profile on that "
                  f"instance (then it counts as used) and re-plan.")
+    return "\n".join(L)
+
+
+# ================================================================= FILES DEMOTED (1.1.1, A1)
+# plan scores every file the last audit saw under today's live formats and scores and under the planned ones. A file
+# whose score drops so that it becomes an upgrade target is listed; apply refuses such a plan without
+# --confirm-demotions. No snapshot (or a library missing from it): the check couldn't run, and apply needs the same
+# flag (fail closed). Only reads: the snapshot and what plan already read.
+DEMOTION_EXAMPLES = 5            # examples shown per cause and library
+DEMOTION_CAUSES = ("format changed", "group moved", "score override", "title moved", "score changed")
+DEMOTION_SCORE_OPS = ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
+                      "moves")
+
+
+def demotion_ops(ops):
+    """the plan changes something a file's score or its profile's until score depends on"""
+    return any((ops or {}).get(k) for k in DEMOTION_SCORE_OPS)
+
+
+def demotion_snapshot(model):
+    """-> (the audit's file snapshot, "") or (None, why the check can't run)"""
+    try:
+        snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+    except (OSError, ValueError, EOFError) as e:
+        return None, f"the audit snapshot can't be read ({redact(str(e))[:80]}): run audit, then plan again"
+    if not isinstance(snap, dict) or not isinstance(snap.get("instances"), dict):
+        return None, "no audit yet, so no list of files on disk: run audit, then plan again"
+    return snap, ""
+
+
+def _demotion_ctx(f):
+    """a snapshot file as the arr scores a file on disk (evaluate's file case), parsed once for every format"""
+    name = str(f.get("name") or "")
+    fn = stored_file_name(f)
+    ctx = _parse_ctx(name) if fn else _parse_ctx(release_title(name))
+    if fn:
+        ctx["filename"] = str(fn)
+    size = f.get("size") if isinstance(f.get("size"), (int, float)) and not isinstance(f.get("size"), bool) else 0
+    res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
+    ctx.update(group=str(f.get("group") or ""), size_gib=size / 1024 ** 3, release_type=1, resolution=res or 1080)
+    return ctx
+
+
+def _demotion_label(ids, scores, names):
+    """the formats that give a file its points in one profile, highest first (two at most)"""
+    got = sorted(((scores.get(i, 0), names.get(i, "?")) for i in ids if scores.get(i)), key=lambda x: (-x[0], x[1]))
+    return " + ".join(nm for _, nm in got[:2]) or "(no score)"
+
+
+def _override_formats(model, n, R):
+    """the format names whose score this library's score_overrides set (their score without the overrides differs)"""
+    cfg = model.inst(n) or {}
+    if not cfg.get("score_overrides"):
+        return set()
+    m2 = copy.copy(model)
+    m2.c = copy.deepcopy(model.c)
+    m2.c["instances"][n].pop("score_overrides", None)
+    m2._lib_d = {}
+    try:
+        R0 = Builder(m2, n).build()
+    except Exception:                  # can't tell which: every scored format counts as an override
+        return set(R.get("scores") or {})
+    return {k for k, v in (R.get("scores") or {}).items() if (R0.get("scores") or {}).get(k) != v}
+
+
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files):
+    """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
+    they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
+    or over (a release of that rank is an upgrade now and wasn't before). A file only counts while it stays under
+    the until score and its profile (after the plan) allows upgrades. -> dict with counts, causes and examples"""
+    by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
+    by_name0 = {p.get("name"): p for p in by_id0.values()}
+    by_id1 = {p.get("id"): p for p in profiles_after or [] if isinstance(p, dict)}
+    by_name1 = {p.get("name"): p for p in by_id1.values()}
+    item_prof = {it.get("id"): it.get("qualityProfileId") for it in live.get("items") or [] if isinstance(it, dict)}
+    moved = {m.get("id"): m.get("to") for m in (ops or {}).get("moves") or [] if isinstance(m, dict)}
+    cfs0 = [c for c in live.get("cfs") or [] if isinstance(c, dict)]
+    cfs1 = [c for c in cfs_after or [] if isinstance(c, dict)]
+    names0 = {c.get("id"): c.get("name") for c in cfs0}
+    names1 = {c.get("id"): c.get("name") for c in cfs1}
+    spec0 = {c.get("id"): stable_hash(c.get("specifications")) for c in cfs0}
+    # a planned format with the same id and the same conditions matches exactly what it did: judged once
+    same = {c.get("id") for c in cfs1 if c.get("id") in spec0 and spec0[c.get("id")] == stable_hash(c.get("specifications"))}
+    fresh = [c for c in cfs1 if c.get("id") not in same]
+    rank_names = set((R.get("tier_cf") or {}).values()) | set(R.get("custom_cf") or ()) | \
+        {k for k in (R.get("cfs") or {}) if str(k).startswith(("x264 Tier", "Large x264"))}
+    rank_ids = {c.get("id") for c in cfs1 if c.get("name") in rank_names}
+    lib_moves = {str(g).lower() for g in (model.library_moves(n) or {})} | \
+        {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
+    overrides = _override_formats(model, n, R)
+    sc_cache = {}
+
+    def scores(p):
+        k = id(p)
+        if k not in sc_cache:
+            sc = {fi.get("format"): fi.get("score") or 0 for fi in p.get("formatItems") or [] if isinstance(fi, dict)}
+            sc_cache[k] = (sc, sorted({v for i, v in sc.items() if i in rank_ids and v > 0}))
+        return sc_cache[k]
+    out = {"files_checked": 0, "demoted": 0, "no_upgrade": 0, "not_scored": 0, "causes": {}}
+    keys = []
+    seen = {}
+    for f in files or []:
+        if not isinstance(f, dict):
+            continue
+        item = f.get("item")
+        p0 = by_id0.get(item_prof.get(item)) or by_name0.get(f.get("profile"))
+        if p0 is None:
+            out["not_scored"] += 1
+            continue
+        p1 = by_name1.get(moved[item]) if item in moved else (by_id1.get(p0.get("id")) or by_name1.get(p0.get("name")))
+        if p1 is None:
+            out["not_scored"] += 1
+            continue
+        out["files_checked"] += 1
+        ctx = _demotion_ctx(f)
+        m0 = {c.get("id") for c in cfs0 if cf_matches(c, ctx, app)}
+        m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if cf_matches(c, ctx, app)}
+        sc0, _ = scores(p0)
+        sc1, ranks1 = scores(p1)
+        s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
+        if s1 >= s0:
+            continue
+        until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
+        if s1 >= until1 or not (s0 >= until0 or any(s1 < t <= s0 for t in ranks1)):
+            continue
+        if p1.get("upgradeAllowed") is False:
+            out["no_upgrade"] += 1               # never replaced: not a target
+            continue
+        if m0 != m1:
+            cause = "group moved" if str(f.get("group") or "").lower() in lib_moves else "format changed"
+        elif item in moved:
+            cause = "title moved"
+        elif any(sc0.get(i, 0) != sc1.get(i, 0) and names1.get(i) in overrides for i in m1):
+            cause = "score override"
+        else:
+            cause = "score changed"
+        out["demoted"] += 1
+        keys.append(f"{item}|{f.get('season')}|{f.get('name')}|{s0}|{s1}|{cause}")
+        c = out["causes"].setdefault(cause, {"count": 0, "examples": []})
+        c["count"] += 1
+        lab0, lab1 = _demotion_label(m0, sc0, names0), _demotion_label(m1, sc1, names1)
+        ek = (cause, item, f.get("season"), lab0, lab1, s0, s1)
+        if ek in seen:
+            seen[ek]["files"] += 1
+        elif len(c["examples"]) < DEMOTION_EXAMPLES:
+            ex = {"title": str(f.get("title") or "?"), "year": f.get("year"), "season": f.get("season"),
+                  "group": str(f.get("group") or ""), "profile": str(p1.get("name") or ""), "until": until1,
+                  "from": lab0, "to": lab1, "score_from": s0, "score_to": s1, "files": 1}
+            c["examples"].append(ex)
+            seen[ek] = ex
+    out["digest"] = stable_hash(sorted(keys))
+    return out
+
+
+def demotions_report(model, rows, snap=None, snap_err=""):
+    """rows: {library: (app, live, ops, R, cfs after, profiles after)} for the libraries planned (protected ones
+    never). -> the plan's "demotions": per library what file_demotions found, the libraries it couldn't check, and
+    whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
+    out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
+           "unchecked": []}
+    for n, (app, live, ops, R, cfs1, profs1) in rows.items():
+        if not demotion_ops(ops):
+            continue
+        if snap is None:
+            out["unchecked"].append({"instance": n, "why": snap_err})
+            continue
+        v = snap["instances"].get(n)
+        if not isinstance(v, dict) or not isinstance(v.get("files"), list):
+            out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
+                                                           "run audit, then plan again"})
+            continue
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"])
+    out["total"] = sum(r["demoted"] for r in out["instances"].values())
+    out["checked"] = not out["unchecked"]
+    out["needed"] = bool(out["total"] or out["unchecked"])
+    out["digest"] = stable_hash({"unchecked": sorted(u["instance"] for u in out["unchecked"]),
+                                 "instances": {n: [r["demoted"], r["digest"]] for n, r in out["instances"].items()}})
+    return out
+
+
+def describe_demotions(dem):
+    if not dem.get("instances") and not dem.get("unchecked"):
+        return "\nFILES DEMOTED: none (nothing in this plan changes a format, a score or a profile)"
+    L = []
+    if dem.get("total") or dem.get("unchecked"):
+        L.append(f"\n{'=' * 22} FILES DEMOTED: read every line before applying {'=' * 22}")
+    else:
+        L.append(f"\nFILES DEMOTED: none ({sum(r['files_checked'] for r in dem['instances'].values())} file(s) checked "
+                 f"against the audit of {dem.get('snapshot_at') or '?'})")
+    for u in dem.get("unchecked") or []:
+        L.append(f"  !! {u['instance']:30} NOT CHECKED: {u['why']}")
+    for n, r in dem.get("instances", {}).items():
+        if not r["demoted"]:
+            continue
+        L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower and become upgrade "
+                 "targets")
+        for cause in DEMOTION_CAUSES:
+            c = r["causes"].get(cause)
+            if not c:
+                continue
+            L.append(f"     {cause}: {c['count']} file(s)")
+            for x in c["examples"]:
+                se = f" S{x['season']}" if x.get("season") not in (None, "") else ""
+                yr = f" ({x['year']})" if x.get("year") else ""
+                L.append(f"        {x['score_from']:>6} -> {x['score_to']:<6} {x['from']} -> {x['to']}  "
+                         f"{x['title']}{yr}{se}" + (f" [{x['files']} files]" if x.get("files", 1) > 1 else "") +
+                         f"  ({x['profile']}, until {x['until']})")
+            if c["count"] > sum(x.get("files", 1) for x in c["examples"]):
+                L.append(f"        ... and {c['count'] - sum(x.get('files', 1) for x in c['examples'])} more")
+        if r.get("no_upgrade"):
+            L.append(f"     ({r['no_upgrade']} more on profiles with Upgrades Allowed off: never replaced)")
+    if dem.get("total") or dem.get("unchecked"):
+        if dem.get("snapshot_at"):
+            L.append(f"  files as the audit of {dem['snapshot_at']} saw them.")
+        L.append("  The upgrade search and RSS would replace these files with releases that score higher under the "
+                 "new scores. If that is intended, apply with --confirm-demotions. If not, don't apply: keep the "
+                 "titles (overlay Keep), change the score with score_overrides, or undo the rank move, and plan again."
+                 if dem.get("total") else
+                 "  Apply needs --confirm-demotions until the check can run (run audit, then plan again).")
     return "\n".join(L)
 
 
@@ -686,7 +912,7 @@ def cmd_apply(model, args):
     if prot:
         die(f"this plan writes to protected instance(s) {', '.join(prot)}; nothing was applied")
     clients = connect(model, names)
-    live_profiles, live_before = {}, {}
+    live_profiles, live_before, dem_rows = {}, {}, {}
     for n in names:
         cli, app, ver = clients[n]
         live = read_live(cli, app)
@@ -699,8 +925,11 @@ def cmd_apply(model, args):
         # execute, every other one must be one plan makes now.
         # round 2 of the file marker's rollout: the same read-only check plan made, again now (a plan made before
         # the marker broke can't write round 2)
-        now_ops = json.loads(json.dumps(plan_instance(model, n, app, live, rollout_check=rollout_gate(
-            model, n, cli, app, live))[0], default=str))
+        ops_raw, R_now = plan_instance(model, n, app, live, rollout_check=rollout_gate(model, n, cli, app, live))
+        now_ops = json.loads(json.dumps(ops_raw, default=str))
+        if demotion_ops(ops_raw):
+            mem = simulate_state(model, n, app, live, ops_raw, R_now)
+            dem_rows[n] = (app, live, ops_raw, R_now, mem.cfs, mem.profiles)
         ops_f = plan["instances"][n]["ops"]
         pname = {p["id"]: p["name"] for p in live["profiles"]}
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
@@ -724,6 +953,22 @@ def cmd_apply(model, args):
         die("this plan deletes format(s) that still carry a non-zero score: " +
             "; ".join(f"{d['instance']} '{d['name']}' ({', '.join(d['scored'][:2])})" for d in risky.values()) +
             ". Read the FORMAT DELETES block of the plan; if intended, re-run apply with --confirm-deletes.")
+    # 1.1.1 A1: the demotion check again, from live and the snapshot as they are now: a plan file edited by hand, or
+    # an audit since the plan that sees other files, can't carry a list the owner didn't read
+    snap, snap_err = demotion_snapshot(model) if dem_rows else (None, "")
+    dem = demotions_report(model, dem_rows, snap, snap_err)
+    snap = dem_rows = None
+    was = plan.get("demotions") if isinstance(plan.get("demotions"), dict) else {}
+    if was.get("digest") != dem["digest"]:
+        die("the files this plan demotes are not what plan finds now (an audit ran since, or the plan file was "
+            "edited). Run plan again and read its FILES DEMOTED block. Nothing was applied.")
+    if (dem["needed"] or was.get("needed")) and not getattr(args, "confirm_demotions", False):
+        die(("this plan demotes " + f"{dem['total']} file(s) on disk into upgrade targets (" + "; ".join(
+            f"{n}: {r['demoted']}" for n, r in dem["instances"].items() if r["demoted"]) + ")"
+             if dem["total"] else "the demotion check couldn't run (" + "; ".join(
+                 u["why"] for u in dem["unchecked"][:2]) + ")") +
+            ". Read the FILES DEMOTED block of the plan; if intended, re-run apply with --confirm-demotions. "
+            "Nothing was applied.")
     # version_gate is checked for every instance before the first write (so it never stops the apply part-way)
     gated = [f"{n}: {w}" for n in names
              for w in [write_refusal(clients[n][0], planned_write_paths(plan["instances"][n]["ops"]))] if w]

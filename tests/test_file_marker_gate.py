@@ -122,6 +122,10 @@ class Base(unittest.TestCase):
         self.assertEqual(self.score(self.model.d["x264_tier_cf"]["t2"]), PRE_109_SCORES["t2"])
 
     def run_cmd(self, fn, **kw):
+        # 1.1.1 A1: these tests write no audit snapshot, so every apply would need --confirm-demotions (the
+        # check fails closed); the tests of the gate itself (test_demotions.py) pass it explicitly
+        if fn is T.cmd_apply:
+            kw.setdefault("confirm_demotions", True)
         # apply takes no --only (it writes what the plan holds); the stubbed connect reads radarr alone anyway
         args = type("A", (), dict({"only": None if fn is T.cmd_apply else ["radarr"]}, **kw))()
         buf = io.StringIO()

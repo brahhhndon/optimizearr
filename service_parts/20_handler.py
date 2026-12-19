@@ -4242,6 +4242,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not html_:
                     return self._send(403, CONFIRM_TOKEN_REFUSAL)
                 f = {k: v for k, v in f.items() if k not in CONFIRM_FIELDS}
+            # 1.1.1 A1: a plan that demotes files on disk (or couldn't check them) gets a red confirm with its own
+            # tick box, bound to the list's digest; arrtool's --confirm-demotions is passed only then
+            dmo = plan_demotions(svc.plan_details())
             if f.get("confirmed") != "1":
                 pl = svc.plan_details() or {}
                 cs_ = svc.changes_status()
@@ -4249,17 +4252,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError(CONFIRM_PAGE_FIRST.replace("nothing was changed", "nothing was applied"))
                 self._readable = True
                 failed = apply_failed_html(cs_.get("apply"), cs_.get("plan"))
-                # a failed last Apply: the amber header, not Apply's green one, over the red line
+                fields = {k: v for k, v in f.items() if k != "demotions"}
+                if dmo:
+                    fields["demotions"] = dmo.get("digest") or "none"
+                # a failed last Apply: the amber header, not Apply's green one, over the red line; files demoted: red
                 return self._send(200, render_confirm(
                     "Confirm", apply_confirm_text(f, pl, svc.cfg, plan_other_config(cs_), cs_.get("edits"),
                                                   failed, (cs_.get("plan") or {}).get("at")),
-                    APPLY_POST, self._ctok(APPLY_POST, f), apply_confirm_label(pl),
-                    "/changes#apply", tone="warn" if failed else None), "text/html; charset=utf-8")
+                    APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
+                    "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
+                    check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
+            if dmo:
+                if f.get("demotions") != (dmo.get("digest") or "none"):
+                    raise ValueError("the files demoted changed since the confirm page: reload Changes and read "
+                                     "them again. Nothing was applied.")
+                if f.get("understood") != "1":
+                    raise ValueError("tick that you read the files demoted: nothing was applied")
             fu = self._forward_user()
             who = f"{'token' if svc.token else 'password'} login, confirmed, {self.client_address[0]}"
             if fu:
                 who += ", proxy user " + re.sub(r"[^A-Za-z0-9@._-]", "_", fu)[:64]
-            svc.queue_apply(f.get("plan", ""), who)
+            svc.queue_apply(f.get("plan", ""), who, demotions=(dmo.get("digest") or "none") if dmo else None)
         except ValueError as e:
             if html_:
                 return self._send(303, "refused", extra={"Location": "/changes?error=" + svc.flash_error(

@@ -541,6 +541,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
+    if plan_demotions(pd):
+        out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
@@ -1812,7 +1814,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     fblock, f_open, f_total = fmt_block(pd, fmtkeep_state(cs), fmt_flash, plan_moved)
     held = held_moves_html(pd)
     dels = pd.get("deletes") or []
-    n_warn = n_note + (1 if dels else 0) + len(notes)
+    dmo = plan_demotions(pd)
+    n_warn = n_note + (1 if dels else 0) + (1 if dmo else 0) + len(notes)
     nothing = plan_has_nothing(pd, pl) and not plan_moved
     ap = cs.get("apply") or {}
     counts = ""
@@ -1875,6 +1878,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     out.append(own_replaced_html(pd, fmtkeep_state(cs), fmt_flash, plan_moved))
     if dels:
         out.append(render_format_deletes(dels))
+    if dmo:
+        out.append(render_demotions(dmo))
     if ap.get("running") or ap.get("queued"):
         # Apply is working: the bar says so (no ⚠ count, no button), the steps are in step 3
         out.append("<div class=applygo>" + job_running_html(
@@ -1939,7 +1944,7 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
              else "Apply changes formats, scores and settings only. Nothing is downloaded or deleted.")
     form = render_apply_form(cs, pl)
     plain = ("<button class=pri>Apply…</button>" in form and not n_warn and not (pd or {}).get("deletes")
-             and "name=ack" not in form)
+             and not plan_demotions(pd) and "name=ack" not in form)
     if plain:
         act = (f"<form method=post action='/changes/apply' class='applyform inline'>"
                f"<input type=hidden name=plan value='{_e(pl.get('at'))}'><button class=pri>Apply…</button></form>"
@@ -1952,6 +1957,85 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
     else:
         act = ""                                                          # Apply is off: the box below says why
     return f"<div class=applystrip><p>{words}</p><div class=stripgo>{act}</div></div>"
+
+
+# 1.1.1 A1: the plan's FILES DEMOTED, as the page reads it from the plan file
+DEMOTION_CAUSE_WORDS = {"format changed": "a format matches it differently", "group moved": "its group moved rank",
+                        "score override": "a score override", "title moved": "the title moves to another profile",
+                        "score changed": "a rank's score changed"}
+
+
+def plan_demotions_of(plan):
+    """the plan file's "demotions" for the page (only plain values), or a fail-closed stand-in: a plan that changes
+    formats, scores or profiles but carries no demotion check needs the red confirm too (apply refuses it anyway)"""
+    dm = plan.get("demotions") if isinstance(plan, dict) else None
+    if not isinstance(dm, dict):
+        insts = (plan or {}).get("instances") if isinstance(plan, dict) else None
+        if any(arrtool.demotion_ops((v or {}).get("ops")) for v in (insts or {}).values() if isinstance(v, dict)):
+            return {"needed": True, "checked": False, "total": 0, "digest": "", "instances": {},
+                    "unchecked": [{"instance": "", "why": "this plan file has no demotion check: run plan again"}]}
+        return None
+    out = {"needed": dm.get("needed") is True, "checked": dm.get("checked") is True, "total": _int(dm.get("total")),
+           "digest": str(dm.get("digest") or ""), "snapshot_at": str(dm.get("snapshot_at") or ""),
+           "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
+                         for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
+    for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
+        if not isinstance(r, dict) or not _int(r.get("demoted")):
+            continue
+        causes = {}
+        for c, v in (r.get("causes") or {}).items() if isinstance(r.get("causes"), dict) else ():
+            if isinstance(v, dict):
+                causes[str(c)] = {"count": _int(v.get("count")),
+                                  "examples": [x for x in v.get("examples") or [] if isinstance(x, dict)][:10]}
+        out["instances"][str(n)] = {"demoted": _int(r.get("demoted")), "files_checked": _int(r.get("files_checked")),
+                                    "causes": causes}
+    return out
+
+
+def plan_demotions(pd):
+    """the plan's FILES DEMOTED when Apply needs the owner's red confirm for it (files demoted, or the check couldn't
+    run), else None. pd: plan_details()"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    return dm if isinstance(dm, dict) and dm.get("needed") else None
+
+
+def demotion_example_words(x):
+    se = x.get("season")
+    return (f"{x.get('title') or '?'}" + (f" ({x['year']})" if x.get("year") else "")
+            + (f" S{se}" if se not in (None, "") else "")
+            + (f", {_int(x.get('files'))} files" if _int(x.get("files")) > 1 else "")
+            + f": {x.get('from')} {_int(x.get('score_from'))} → {x.get('to')} {_int(x.get('score_to'))}"
+            + f" ({x.get('profile')}, until {_int(x.get('until'))})")
+
+
+def render_demotions(dm, short=False):
+    """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read. short: the confirm page's
+    copy (one example per cause)"""
+    total = _int(dm.get("total"))
+    out = [f"<div class=bad id=demoted><b>FILES DEMOTED: {total}</b>. Read every line before applying."
+           if total else "<div class=bad id=demoted><b>FILES DEMOTED: not checked</b>."]
+    out.append("<p>After Apply these files on disk score lower and become upgrade targets: the upgrade search and "
+               "RSS may replace them with releases the new scores rank higher. If that isn't what you want, don't "
+               "apply: keep the titles (Keep), change the score, or undo the rank move, then run plan again.</p>"
+               if total else "")
+    for u in dm.get("unchecked") or []:
+        out.append(f"<p><b>Not checked{': ' + _e(u['instance']) if u.get('instance') else ''}</b>: "
+                   f"{_e(u.get('why'))}. Apply then asks you to confirm anyway.</p>")
+    rows = []
+    for n, r in (dm.get("instances") or {}).items():
+        for c in arrtool.DEMOTION_CAUSES:
+            v = (r.get("causes") or {}).get(c)
+            if not v:
+                continue
+            ex = v.get("examples") or []
+            rows.append(f"<tr><td>{_e(n)}</td><td>{_e(DEMOTION_CAUSE_WORDS.get(c, c))}</td><td>{_int(v.get('count'))}"
+                        "</td><td>" + "<br>".join(_e(demotion_example_words(x)) for x in ex[:1 if short else 5])
+                        + "</td></tr>")
+    if rows:
+        out.append("<table><tr><th>library</th><th>why</th><th>files</th><th>for example</th></tr>" + "".join(rows)
+                   + "</table>")
+    out.append("</div>")
+    return "".join(out)
 
 
 def render_format_deletes(dels):
@@ -2241,6 +2325,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
             dels = pd.get("deletes") or []
             if dels:
                 out.append(render_format_deletes(dels))
+            if plan_demotions(pd):
+                out.append(render_demotions(plan_demotions(pd)))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
         if plibs:
             out.append("<p class=mut>Each library's changes, folded: open one to read them."
@@ -2334,6 +2420,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                 out.append("<p class=bad>This plan deletes formats that still carry a score. Read every <b>!!</b> line in "
                            "the FORMAT DELETES block of the plan output above first. The command includes "
                            "--confirm-deletes.</p>")
+            if plan_demotions(cs.get("plan_details")):
+                out.append("<p class=bad>This plan demotes files on disk into upgrade targets, or couldn't check them. "
+                           "Read the FILES DEMOTED list first. The command includes --confirm-demotions.</p>")
             out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
                        "a check of what it changed" + (", copies the staged files into place" if pl.get("promote") else "") +
                        (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +

@@ -54,14 +54,15 @@ class ApplyPage(D.HttpBase):
     def runner_procs(self):
         return list(getattr(self.svc.runner, "spawned", []))
 
-    def make_plan(self, stage=True, deletes=False):
+    def make_plan(self, stage=True, deletes=False, demotions=None):
         if stage:
             self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
         pf = os.path.join(self.svc.state_dir, "plan-1.json")
         with open(pf, "w") as fh:
-            json.dump({"instances": {}}, fh)
+            json.dump(dict({"instances": {}}, **({"demotions": demotions} if demotions else {})), fh)
         self.plan_lines = ["3 change(s) planned", f"plan file: {pf}",
-                           f"apply with: arrtool.py apply {pf}" + (" --confirm-deletes" if deletes else "")]
+                           f"apply with: arrtool.py apply {pf}" + (" --confirm-deletes" if deletes else "")
+                           + (" --confirm-demotions" if demotions and demotions.get("needed") else "")]
         self.svc.run_plan()
         self.calls.clear()
         return self.svc.plan_result["at"]
@@ -212,6 +213,79 @@ class ApplyPage(D.HttpBase):
         self.assertIn("--confirm-deletes", body)                          # the command, for the server
         self.assertIn("--confirm-deletes", self.error_of(self.apply(ck, pid)[2]))
         self.assertEqual(self.calls, [])
+
+    DEMOTED = {"needed": True, "checked": True, "total": 1, "digest": "d1", "snapshot_at": "2026-12-19T03:00:00",
+               "unchecked": [], "instances": {"radarr": {"demoted": 1, "files_checked": 40, "causes": {
+                   "format changed": {"count": 1, "examples": [
+                       {"title": "Heat", "year": 1995, "season": None, "group": "UTR", "profile": "1080p",
+                        "until": 5600, "from": "x265 Tier 6 (Tigole)", "to": "x265 fallback", "score_from": 3760,
+                        "score_to": 650, "files": 1}]}}}}}
+
+    def test_files_demoted_need_the_red_confirm_and_its_tick(self):
+        # 1.1.1 A1: the list on Changes, a red confirm with its own tick box (checked here and by arrtool's
+        # --confirm-demotions), bound to the list's digest
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(demotions=dict(self.DEMOTED))
+        body = self.req("GET", "/changes", ck)[1].decode()
+        self.assertIn("FILES DEMOTED: 1", body)
+        self.assertIn("Heat (1995): x265 Tier 6 (Tigole) 3760 → x265 fallback 650 (1080p, until 5600)", body)
+        self.assertIn("--confirm-demotions", body)                        # the server command carries it
+        code, page, _ = self.apply(ck, pid, confirmed=False)
+        page = page.decode()
+        self.assertIn("dlg-bad", page)                                    # red
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn(S._e(S.DEMOTIONS_TICK), page)
+        self.assertIn("name='demotions' value='d1'", page)
+        self.assertIn("FILES DEMOTED: 1", page)
+        # confirmed without the tick: refused, nothing queued
+        self.assertIn("tick that you read the files demoted", self.error_of(self.apply(ck, pid, demotions="d1")[2]))
+        self.assertNotIn("apply", self.svc.queue)
+        # a digest that isn't the confirm page's: the token doesn't fit, a browser gets the confirm page again
+        code, page, _ = self.apply(ck, pid, demotions="other", understood="1")
+        self.assertEqual(code, 200)
+        self.assertIn("name='demotions' value='d1'", page.decode())
+        self.assertNotIn("apply", self.svc.queue)
+        # the confirm page's own form, ticked: queued, and apply runs with --confirm-demotions
+        code, page, _ = self.apply(ck, pid, demotions="d1", understood="1")
+        self.assertEqual(code, 303)
+        self.assertIn("apply", self.svc.queue)
+        self.svc.tick()
+        args = self.calls[0][1]
+        self.assertEqual(args[-3:], ["apply", self.svc.plan_result["file"], "--confirm-demotions"])
+
+    def test_a_newer_plan_with_other_files_demoted_is_refused_when_apply_runs(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(demotions=dict(self.DEMOTED))
+        self.apply(ck, pid, demotions="d1", understood="1")
+        self.assertIn("apply", self.svc.queue)
+        with open(self.svc.plan_result["file"], "w") as fh:          # the list now differs from the one ticked
+            json.dump({"instances": {}, "demotions": dict(self.DEMOTED, digest="d2")}, fh)
+        self.svc.tick()
+        self.assertEqual([n for n, _ in self.calls if n == "apply"], [])
+        self.assertIn("not the ones you confirmed", self.svc.apply_result["summary"])
+
+    def test_a_queued_apply_without_the_tick_never_passes_the_flag(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(demotions=dict(self.DEMOTED))
+        with self.assertRaises(ValueError) as cm:
+            self.svc.queue_apply(pid, "test")
+        self.assertIn("FILES DEMOTED", str(cm.exception))
+        self.assertNotIn("apply", self.svc.queue)
+
+    def test_no_demotions_no_flag_and_the_green_confirm(self):
+        self.start()
+        ck = self.set_password()
+        pid = self.make_plan(demotions={"needed": False, "checked": True, "total": 0, "digest": "z",
+                                        "unchecked": [], "instances": {}})
+        code, page, _ = self.apply(ck, pid, confirmed=False)
+        self.assertNotIn("dlg-bad", page.decode())
+        self.assertNotIn("name=understood", page.decode())
+        self.apply(ck, pid)
+        self.svc.tick()
+        self.assertNotIn("--confirm-demotions", self.calls[0][1])
 
     def test_unscored_deletes_need_the_tick(self):
         self.start()
