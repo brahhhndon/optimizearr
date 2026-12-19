@@ -225,6 +225,7 @@ def main(argv=None):
                     help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, or default")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
+    sp.add_argument("--out", metavar="FILE", help="1.1.2: write the estimate as JSON to FILE (the page's own run)")
     p("backup")
     sp = p("queue-review"); sp.add_argument("--apply", action="store_true")
     sp = p("import-as", help="import a stuck download as the title you name, when its only problem is the match")

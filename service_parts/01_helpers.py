@@ -593,6 +593,7 @@ JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watc
                    "media-addedat": 20, "media-snapshot": 30, "torrent-audit": 60, "integrity-scan": 120,
                    "profile-templates": 15}
 JOB_TIMEOUT_DEFAULT = 180
+SIMULATE_LIMIT_MIN = 20       # the Estimate's own arrtool run (1.1.2): about 35 s cold on 45k files; stopped past this
 # detect-deletions, off until the owner turns it on. It sends only the arr's own
 # RefreshMovie / RefreshSeries (the safe command) for titles that lost files since its last run, at most
 # detect_deletions.max_per_run (20) a run; Run now is allowed once it is on. It never deletes anything.

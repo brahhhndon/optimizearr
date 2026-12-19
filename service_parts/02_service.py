@@ -151,6 +151,9 @@ class Service:
         self.whatif_lock = threading.Lock()
         self.simulate_lock = threading.Lock()    # the day-one estimate: its own lock, so /tiers never waits on it
         self.simulate_cache = None               # ([plan file, snapshot mtime], estimate)
+        # 1.1.2: the estimate runs in a thread of its own (compute_simulate_later): one at a time, once more if asked
+        self.simulate_state_lock = threading.Lock()
+        self.simulate_running = self.simulate_again = False
         self.whatif_cache = {}
         self.ladder_cache = {}
         self.explain_lock = threading.Lock()
@@ -1471,7 +1474,7 @@ class Service:
             if name == "audit":
                 self.disk_check()
                 self.housekeep()
-                self.compute_simulate()    # a new snapshot: the estimate for the last plan is made again, here
+                self.compute_simulate_later()    # a new snapshot: the estimate for the last plan is made again
             if name in FIX_SOURCES:
                 try:
                     self.fix_scan(name)
@@ -5378,7 +5381,7 @@ class Service:
                             "changes": next((x.strip() for x in lines if re.search(r"change\(s\) planned", x)), "")}
         self.save()
         if rc == 0:
-            self.compute_simulate()        # here, in the job thread: /changes only reads it
+            self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
         return rc
 
     def _prune_planned(self, keep=5):
@@ -10287,11 +10290,16 @@ class Service:
         pr = self.plan_result or {}
         with self.simulate_lock:
             try:
-                model = arrtool.Model(data_path=pr.get("data") or self.data_path,
-                                      config_path=pr.get("config") or self.config_path,
-                                      overlay_path=pr.get("overlay") or self.overlay_path,
-                                      moves_path=pr.get("moves") or self.moves_path)
-                est = arrtool.day_one_estimate(model, self.state_dir, pr["file"])
+                if type(self.runner) is Runner:
+                    # 1.1.2: an arrtool run of its own, never this process: here it held Python's lock for minutes
+                    # on a big library (104 s on 44,622 files) and every page waited behind it
+                    est = self._simulate_by_arrtool(pr)
+                else:                        # a test's or demo's fake runner: the same function, in this process
+                    model = arrtool.Model(data_path=pr.get("data") or self.data_path,
+                                          config_path=pr.get("config") or self.config_path,
+                                          overlay_path=pr.get("overlay") or self.overlay_path,
+                                          moves_path=pr.get("moves") or self.moves_path)
+                    est = arrtool.day_one_estimate(model, self.state_dir, pr["file"])
             except Exception as e:           # a bad snapshot or plan file: an estimate never fails a job or a page
                 est = {"error": arrtool.redact(e)[:200]}
             if not isinstance(est, dict):
@@ -10302,6 +10310,63 @@ class Service:
             except (OSError, TypeError, ValueError):
                 pass                         # kept in memory; made again after the next plan or audit
             return est
+
+    SIMULATE_NEXT = "day-one-estimate.next.json"       # arrtool's own run writes here; read, then removed
+
+    def _simulate_by_arrtool(self, pr):
+        """the estimate from `arrtool simulate --out`, with the config, tiers, overlay and rank moves the plan used
+        (a fixed argument list: the plan file is the service's own). -> the estimate, or {"error": ...}"""
+        out = os.path.join(self.state_dir, self.SIMULATE_NEXT)
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        args = self.flags(pr.get("config") or self.config_path, pr.get("data") or self.data_path,
+                          pr.get("overlay") or self.overlay_path, pr.get("moves") or self.moves_path)
+        t0 = self.mono()
+        rc, lines = self.runner.run("simulate", args + ["simulate", "--plan", pr["file"], "--out", out],
+                                    self.log("simulate"),
+                                    should_abort=lambda: self.shutdown_at is not None or
+                                    self.mono() - t0 > SIMULATE_LIMIT_MIN * 60)
+        try:
+            est = self._read_json(out) if rc == 0 else None
+        except (OSError, ValueError):
+            est = None
+        finally:
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+        if not isinstance(est, dict):
+            last = next((x.strip() for x in reversed(lines or []) if x.strip()), "")
+            return {"error": arrtool.redact(f"the estimate run stopped (exit {rc}): {last}")[:200]}
+        return est
+
+    def compute_simulate_later(self):
+        """compute_simulate in a thread of its own, so the job that asked (a plan, an audit) and the jobs queued behind
+        it (an Apply) never wait on it; one at a time, and a request while one runs makes it run once more after.
+        A fake runner (tests, demos) computes it right here, as before"""
+        if type(self.runner) is not Runner:
+            return self.compute_simulate()
+        with self.simulate_state_lock:
+            if self.simulate_running:
+                self.simulate_again = True
+                return None
+            self.simulate_running = True
+
+        def run():
+            while True:
+                try:
+                    self.compute_simulate()
+                except Exception as e:       # never takes the service down
+                    self.log("service").write(f"{self.clock():%m-%d %H:%M} estimate failed: {arrtool.redact(e)}\n")
+                with self.simulate_state_lock:
+                    if not self.simulate_again or self.shutdown_at is not None:
+                        self.simulate_running = False
+                        return
+                    self.simulate_again = False
+        threading.Thread(target=run, name="estimate", daemon=True).start()
+        return None
 
     def simulate(self):
         """the kept day-one estimate for the last good plan, read only: None with no good plan, {"pending": True}

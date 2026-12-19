@@ -759,7 +759,7 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     scorer = None
     if (model.inst(n) or {}).get("mode") == "tiered":
         R = Builder(model, n).build()
-        cfs = list(R["cfs"].values())
+        cfs = prepare_cfs(R["cfs"].values())
 
         def scorer(t, filename=None):
             names = evaluate(cfs, t, app, filename=filename)

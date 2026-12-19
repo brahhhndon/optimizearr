@@ -957,7 +957,7 @@ def ladder_file_scores(model, name, files):
     size) is left out"""
     b = Builder(model, name)
     R = b.build()
-    cfs = list(R["cfs"].values())
+    cfs = prepare_cfs(R["cfs"].values())             # one file list, many evaluations (1.1.2)
     app = (model.inst(name) or {}).get("app")
     out = []
     for f in (files or [])[:LADDER_FILES_MAX]:
@@ -1065,7 +1065,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
-        co, cn = list(Ro["cfs"].values()), list(Rn["cfs"].values())
+        co, cn = prepare_cfs(Ro["cfs"].values()), prepare_cfs(Rn["cfs"].values())
         app = cfg["app"]
         # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
         # *_stacked: rows that would match two ranks at once after the move
@@ -1213,7 +1213,44 @@ def ladder_key(label, files, scores):
     return (0, -sc, -files) if isinstance(sc, int) and label != "(no rank)" else (1, 0, -files)
 
 
-def day_one_estimate(model, state_dir=None, plan_path=None):
+# the formats each file matched in the last Estimate, per library, kept while that library's format definitions are
+# unchanged: a score, a place or a new audit then evaluates only the files it hasn't seen (1.1.2: 104 s to seconds)
+ESTIMATE_CACHE = "estimate-cache.json.gz"
+ESTIMATE_CACHE_VERSION = 1
+
+
+def _formats_fingerprint(R, app):
+    """what decides which formats a file matches in a library: its formats' definitions (not their scores)"""
+    blob = json.dumps({"app": app, "v": ESTIMATE_CACHE_VERSION,
+                       "cfs": [[c.get("name"), c.get("specifications")] for c in R["cfs"].values()]},
+                      sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+
+
+def _read_estimate_cache(state_dir):
+    path = os.path.join(state_dir, ESTIMATE_CACHE)
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except SNAPSHOT_READ_ERRORS:
+        return {}
+    libs = doc.get("libraries") if isinstance(doc, dict) and doc.get("v") == ESTIMATE_CACHE_VERSION else None
+    return libs if isinstance(libs, dict) else {}
+
+
+def _write_estimate_cache(state_dir, libs):
+    """one write, then a rename: a cut-off file is never read as the cache (a bad one is only a slower next run)"""
+    path = os.path.join(state_dir, ESTIMATE_CACHE)
+    tmp = path + ".tmp"
+    try:
+        with gzip.open(tmp, "wb") as fh:
+            fh.write(json.dumps({"v": ESTIMATE_CACHE_VERSION, "libraries": libs}).encode("utf-8"))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
     from the owner's own files (median size per tier, per library). An estimate: no arr is called, nothing changes,
@@ -1245,6 +1282,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
     out = {"label": SIMULATE_LABEL, "files_at": files and files.get("at"),
            "plan": os.path.basename(plan_path) if plan is not None and plan_path else None,
            "notes": notes, "instances": {}}
+    cache = _read_estimate_cache(state_dir) if use_cache and files else {}
+    new_cache = {}
     for n in sorted(((files or {}).get("instances") or {})):
         cfg = model.inst(n)
         if not cfg or cfg["mode"] != "tiered":
@@ -1252,7 +1291,13 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
         app = cfg["app"]
         b = Builder(model, n)
         R = b.build()
-        cfs = list(R["cfs"].values())
+        cfs = None                       # prepared only when a file isn't in the cache
+        fp = _formats_fingerprint(R, app)
+        had = cache.get(n) if isinstance(cache.get(n), dict) and cache[n].get("fp") == fp else {}
+        table = list(had.get("names") or []) if isinstance(had.get("names"), list) else []
+        seen = had.get("files") if isinstance(had.get("files"), dict) else {}
+        index = {tuple(x): i for i, x in enumerate(table) if isinstance(x, list)}
+        kept = {}
         cutoff = (R.get("thresholds") or {}).get("cutoffFormatScore")
         moves = {m.get("id"): m.get("to") for m in
                  (((plan or {}).get("instances") or {}).get(n) or {}).get("ops", {}).get("moves") or []}
@@ -1269,7 +1314,21 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
             res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
             kw = {"group": str(f.get("group") or ""), "size_gib": f["size"] / 1024 ** 3, "release_type": 1,
                   "resolution": res or 1080, "filename": stored_file_name(f)}
-            names = evaluate(cfs, str(f.get("name") or ""), app, **kw)
+            sig = "\x1f".join((str(f.get("name") or ""), kw["group"], repr(f["size"]), str(kw["resolution"]),
+                                kw["filename"] or ""))
+            got = seen.get(sig)
+            if isinstance(got, int) and 0 <= got < len(table) and isinstance(table[got], list):
+                names = set(table[got])
+            else:
+                if cfs is None:
+                    cfs = prepare_cfs(R["cfs"].values())
+                names = evaluate(cfs, str(f.get("name") or ""), app, **kw)
+                key = tuple(sorted(names))
+                if key not in index:
+                    index[key] = len(table)
+                    table.append(list(key))
+                got = index[key]
+            kept[sig] = got
             label = _label(names, R)
             score = _whatif_score(b, R, names, prof)
             mix[label] += 1
@@ -1306,12 +1365,25 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
                      "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}
                     for t, c in sorted(mix.items(), key=lambda kv: ladder_key(kv[0], kv[1], R["scores"]))],
             "lanes": lanes}
+        # only the name lists this run used, renumbered: the cache never grows past the library's own files
+        used = sorted(set(kept.values()))
+        renum = {old: i for i, old in enumerate(used)}
+        new_cache[n] = {"fp": fp, "names": [table[i] for i in used], "files": {k: renum[v] for k, v in kept.items()}}
+    if use_cache and files:
+        _write_estimate_cache(state_dir, new_cache)
     return out
 
 
 def cmd_simulate(model, args):
     banner(model, "simulate")
+    t0 = time.monotonic()
     r = day_one_estimate(model, plan_path=getattr(args, "plan", None))
+    if getattr(args, "out", None):
+        # the page's own run (1.1.2): the estimate in a file it reads, never computed in the page's process
+        write_json_atomic(args.out, r)
+        print(f"  estimate written: {sum(x.get('files') or 0 for x in r['instances'].values())} files in "
+              f"{len(r['instances'])} libraries, {time.monotonic() - t0:.1f} s")
+        return 0
     if getattr(args, "json", False):
         print(json.dumps(r, indent=1))
         return 0

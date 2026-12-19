@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import tempfile
 import threading
 import types
@@ -230,6 +231,43 @@ class EstimateInTheBackground(Demo):
         with mock.patch.object(T, "day_one_estimate", side_effect=RuntimeError("odd")):
             self.assertEqual(self.svc.compute_simulate(), {"error": "odd"})
         self.assertIn("No estimate: odd", self.get("/changes")[2])
+
+    def test_the_real_runner_makes_it_in_an_arrtool_run_of_its_own(self):
+        """1.1.2 (60): never in the page's process (it held Python's lock for minutes on a big library), and in a
+        thread of its own, so the plan or audit that asked doesn't wait on it either"""
+        real = S.Runner([sys.executable, S.ARRTOOL])
+        old = self.svc.runner
+        self.svc.runner = real
+        try:
+            want = T.day_one_estimate(T.Model(data_path=self.svc.data_path, config_path=self.svc.config_path,
+                                              overlay_path=self.svc.overlay_path, moves_path=self.svc.moves_path),
+                                      self.sd, self.svc.plan_result["file"], use_cache=False)
+            with mock.patch.object(T, "day_one_estimate", side_effect=AssertionError("in the page's process")):
+                self.svc.simulate_cache = None
+                self.assertIsNone(self.svc.compute_simulate_later())       # returns at once
+                self.assertIsNone(self.svc.compute_simulate_later())       # asked again while it runs: once more
+                for _ in range(600):
+                    with self.svc.simulate_state_lock:
+                        if not self.svc.simulate_running:
+                            break
+                    time.sleep(0.1)
+                est = self.svc.simulate()
+        finally:
+            self.svc.runner = old
+        self.assertNotIn("error", est)
+        self.assertEqual(est["instances"], want["instances"])
+        self.assertFalse(os.path.exists(os.path.join(self.sd, S.Service.SIMULATE_NEXT)))
+
+    def test_a_failed_arrtool_run_is_kept_as_words(self):
+        fake = S.Runner([sys.executable, "-c", "import sys; print('boom'); sys.exit(3)"])
+        old = self.svc.runner
+        self.svc.runner = fake
+        try:
+            est = self.svc.compute_simulate()
+        finally:
+            self.svc.runner = old
+        self.assertIn("exit 3", est["error"])
+        self.assertIn("boom", est["error"])
 
     def test_a_snapshot_of_another_shape_still_estimates(self):
         for snap in ("[]", '"x"', '{"instances": {"radarr": {"files": 5}}}',
