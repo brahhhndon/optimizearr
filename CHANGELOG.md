@@ -115,8 +115,8 @@ also search one season or one episode in place. Queue cleaning's "not an upgrade
   a proxy. Live logs have their own limits: 2 per browser, 4 through one proxy, 8 in all.
 - With a settings file that isn't valid JSON, a second copy of the service now checks for the first one before
   anything else. It no longer removes the first one's sweep stop file or its unfinished saves.
-- A bearer token can no longer reach Apps' Recommendations Hide. It takes a same-origin press only, like the other
-  page writes.
+- A bearer token can no longer reach Apps' Recommendations Hide, Log out everywhere or To fix's Hide selected. They
+  take a same-origin press only, like the other page writes.
 - Safe mode leaves the sweep stop file and unfinished `.tmp` saves alone.
 - Two pages drawing Changes, Activity or /api/backups at once no longer fail with an error page.
 - A page answered "unchanged" always repeats the security header it was first sent with.

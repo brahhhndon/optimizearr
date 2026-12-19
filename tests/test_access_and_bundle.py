@@ -350,6 +350,19 @@ class Bundle(PageBase):
                          303)
         self.assertEqual(self.svc.ignored.get("rec:cleanuparr"), "forever")
 
+    def test_bearer_token_alone_never_logs_out_or_hides_in_bulk(self):
+        """Log out everywhere and To fix's Hide selected are the owner's browser's, not an API (docs/write-gates.md:
+        a bearer token is for Run now, Stop upgrade search, To fix's one-row Hide and Setup's Hide only)"""
+        self.start(D.TOKEN)
+        bearer = {"Authorization": f"Bearer {D.TOKEN}"}
+        for hdr in (bearer, dict(bearer, Origin="http://evil.example"), {"X-Optimizearr-Token": D.TOKEN}):
+            self.assertEqual(self.req("POST", "/logout", hdr, {"confirmed": "1"})[0], 403, hdr)
+            self.assertEqual(self.req("POST", S.BULK_HIDE_POST, hdr, {"key": "x"})[0], 403, hdr)
+        # the owner's own page still reaches both: same origin plus the login
+        ok = dict(self.origin, **bearer)
+        self.assertNotEqual(self.req("POST", S.BULK_HIDE_POST, ok, {"key": "x"})[0], 403)
+        self.assertNotEqual(self.req("POST", "/logout", ok, {"confirmed": "1"})[0], 403)
+
     def test_bearer_token_alone_never_reaches_changes_posts(self):
         """every Changes POST (stage, unstage, Discard, Run plan) is same-origin only too"""
         self.start(D.TOKEN)

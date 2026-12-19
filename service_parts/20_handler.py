@@ -1830,9 +1830,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         # Apply is the page's one write: only from the page itself, never cross-origin with a bearer token. The
         # support bundle, the webhook settings, Settings, Apps' recommendation Hide / Show again and every Changes POST
-        # (stage, unstage, Discard, Run plan) too: they are for the owner's browser, not an API (docs/write-gates.md:
-        # a bearer token is for Run now, Stop upgrade search, and To fix's and Setup's Hide only)
-        if not self._same_origin() and not (path not in ("/login", APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
+        # (stage, unstage, Discard, Run plan), Log out everywhere and To fix's Hide selected too: they are for the
+        # owner's browser, not an API (docs/write-gates.md: a bearer token is for Run now, Stop upgrade search, and To
+        # fix's one-row Hide and Setup's Hide only)
+        if not self._same_origin() and not (path not in ("/login", "/logout", BULK_HIDE_POST, APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
                                                           BUNDLE_POST, WIZARD_POST, REC_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
                                                           NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST,
