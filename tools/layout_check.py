@@ -58,6 +58,11 @@ The rules (each finding names the page, the width, a CSS selector path to the el
              the characters count, since every sentence wraps there. Code, logs and form fields are left out. Lists
              joined into one sentence ("radarr, radarr-anime, radarr-classics ...") are what it finds; break them into
              rows or a fold. Help prose a reader opens on purpose is in ALLOWLIST, each entry with its reason.
+  scroll     At TALL_MIN_VW px and wider (1280 and 1400), a table wider than the box that scrolls it sideways (overflow
+             auto or scroll) by more than SCROLL_MIN_PX px: on a desktop its last columns sit past the card's edge
+             until the reader scrolls the card (round 7: Space hogs' Stage: Efficient buttons cut at "Stage: Effic").
+             The overflow rule leaves out what a scrolling box holds; this one reports the box. A table meant to
+             scroll at desktop widths goes in ALLOWLIST with its reason.
   midword    A release or file name broken across two lines in the middle of a word: in a table cell, a token of
              MIDWORD_MIN_TOKEN+ characters with no space that holds a dot, dash or underscore, wrapped at a place
              where neither side of the break is a space, a separator (. - _ /), a bracket, a comma, a colon or a
@@ -140,6 +145,7 @@ WALL_PHONE_W = 768           # below this viewport width only the characters cou
 MIDWORD_MIN_TOKEN = 16       # characters with no space that make a token name-like (a release or file name)
 TALL_MAX_LINES = 3           # lines one text block in a table cell may wrap to at desktop widths
 TALL_MIN_VW = 1000           # the tall rule runs at this viewport width and up (1280 and 1400/1440, not a phone)
+SCROLL_MIN_PX = 8            # px a table may pass the box that scrolls it sideways at desktop widths (rounding, a border)
 
 # a wide desktop, a 1280 px window with the side menu open (about 1000 px of content: where 1.0.6's Tasks table ran its
 # Next time under Run now) and a phone
@@ -244,6 +250,9 @@ ALLOWLIST = [
      "the upgrade search's fixed notes on where daily limits are set and what a static connection skips"),
     ("wall", r"^/explain", r"section#sandbox > p\.mut" + _N + r"\Z",
      "the sandbox's fixed introduction"),
+    ("tall", r"^/storage", r"details\.mut\.hp > div\.hpfull\Z",
+     "Space hogs: a file's whole path, opened on purpose under its title: a path, not prose, wraps at the Title "
+     "column's width (on one line it pushed the table past its card, round 7)"),
 ]
 
 
@@ -587,7 +596,7 @@ MEASURE_JS_SRC = r"""
                           'inline-flex', 'inline-grid']);
   const out = {vw: VW, sw: D.scrollWidth, title: document.title, squeezed: [], cells: [], overflow: [],
                clipped: [], spill: [], inter: [], links: [], sticky: [], bars: [], cut: [], walls: [],
-               midword: [], pills: [], tall: []};
+               midword: [], pills: [], tall: [], scroll: []};
   const all = document.body ? document.body.querySelectorAll('*') : [];
   const offenders = new Set();
   for (const el of all) {
@@ -622,6 +631,21 @@ MEASURE_JS_SRC = r"""
       const t = words(el);
       if (t) out.clipped.push({sel: sel(el), sw: el.scrollWidth, cw: el.clientWidth,
                                ellipsis: c.textOverflow === 'ellipsis', text: t.slice(0, 80)});
+    }
+  }
+  // tables wider than the box that scrolls them sideways (the overflow rule leaves those boxes out): the box, once
+  const scrollers = new Set();
+  for (const t of document.querySelectorAll('table')) {
+    if (!shown(t)) continue;
+    for (let a = t.parentElement; a && a !== D && a !== document.body; a = a.parentElement) {
+      const ox = cs(a).overflowX;
+      if (ox === 'visible') continue;
+      if ((ox === 'auto' || ox === 'scroll') && !scrollers.has(a) && a.scrollWidth > a.clientWidth) {
+        scrollers.add(a);
+        const th = t.querySelector('tr') || t;
+        out.scroll.push({sel: sel(a), sw: a.scrollWidth, cw: a.clientWidth, text: words(th).slice(0, 80)});
+      }
+      break;
     }
   }
   for (const el of offenders) {
@@ -1177,8 +1201,23 @@ def rule_tall(m):
     return _outermost(out)
 
 
+def rule_scroll(m):
+    """round 7: a table that runs past the card that scrolls it, at desktop widths (a phone's wide tables scroll on
+    purpose, and its cards are checked by the other rules)"""
+    out = []
+    if m.get("vw", 0) < TALL_MIN_VW:
+        return out
+    for c in m.get("scroll", []):
+        over = c["sw"] - c["cw"]
+        if over > SCROLL_MIN_PX:
+            out.append(dict(rule="scroll", sel=c["sel"],
+                            detail=f"a table {c['sw']}px wide in a {c['cw']}px box that scrolls sideways: {over}px "
+                                   f"of its columns past the card's edge: {c['text']!r}"))
+    return _outermost(out)
+
+
 RULES = (rule_squeezed, rule_overflow, rule_overlap, rule_clipped, rule_spill, rule_sticky, rule_bar, rule_cut,
-         rule_wall, rule_midword, rule_pill, rule_tall)
+         rule_wall, rule_midword, rule_pill, rule_tall, rule_scroll)
 
 
 def check(m, overlap=True):

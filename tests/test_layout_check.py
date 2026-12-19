@@ -164,6 +164,19 @@ class Rules(unittest.TestCase):
         self.assertIn("20px into the next column", f[0]["detail"])
         self.assertIn(L.rule_spill, L.RULES)
 
+    def test_scroll_a_table_past_its_card_at_desktop_widths(self):
+        """round 7: Space hogs' Stage: Efficient column ran past its card at 1440 ("Stage: Effic"); the card scrolled
+        sideways, so the overflow rule left it out"""
+        m = {"vw": 1400, "scroll": [
+            {"sel": "main > section", "sw": 1251, "cw": 1173, "text": "Title Library Codec"},
+            {"sel": "main > section > div", "sw": 1251, "cw": 1100, "text": "inner"},      # inside the first: once
+            {"sel": "main > section#b", "sw": 1180, "cw": 1173, "text": "rounding"}]}
+        f = L.rule_scroll(m)
+        self.assertEqual([x["sel"] for x in f], ["main > section"])
+        self.assertIn("78px of its columns past the card's edge", f[0]["detail"])
+        self.assertEqual(L.rule_scroll(dict(m, vw=390)), [])                  # a phone's wide tables scroll on purpose
+        self.assertIn(L.rule_scroll, L.RULES)
+
     def test_sticky_header_below_its_table(self):
         """1.0.8 RC: Ranks' ladder header was sticky inside a card that scrolls, 134 px down over rank 3"""
         f = L.rule_sticky({"sticky": [

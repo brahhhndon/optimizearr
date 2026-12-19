@@ -818,6 +818,18 @@ def write_fleet(sd):
                       "only_hd_titles": ["Alien (1979)", "Arrival (2016)", "Drive (2011)"]}]})
 
 
+DEMO_SCORED = 44             # formats scored in a profile an earlier Apply scored (the Apps check's "scored")
+
+
+def scored_copies(q):
+    """r6 checks: the profiles an earlier Apply scored (a library's 1080p and the copies it made of it) carry their
+    format scores in the Apps check's read, as they do in the plan: Settings → Libraries then doesn't warn that a
+    copy has no scores yet"""
+    for p in q:
+        if p["name"].startswith("1080p"):
+            p["scored"] = DEMO_SCORED
+
+
 def profiles(n):
     if APP[n] == "radarr":
         uhd = n.endswith("4k")
@@ -839,6 +851,7 @@ def profiles(n):
             # Apply made them (the language Any, a Keep copy's upgrades off), so Ranks' columns are profiles here
             q[1:1] = [dict(q[0], id=3, name="1080p · Keep", upgrades=False, language="Any"),
                       dict(q[0], id=4, name="1080p · Lossless", language="Any")]
+            scored_copies(q)
         return {"quality": q, "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet",
                                          "usenet_delay": 0, "torrent_delay": 60, "enable_usenet": True,
                                          "enable_torrent": True, "bypass_if_highest_quality": True}],
@@ -854,6 +867,7 @@ def profiles(n):
         # made them (a Keep copy's upgrades off, an Efficient copy's cutoff its own), the ones the plan's lines name
         q += [dict(q[0], id=2, name="1080p · Keep", upgrades=False),
               dict(q[0], id=3, name="1080p · Efficient", until_score=2200)]
+        scored_copies(q)
     return {"quality": q,
             "delay": [{"id": 1, "order": 1, "tags": [], "preferred_protocol": "usenet", "usenet_delay": 0,
                        "torrent_delay": 120, "enable_usenet": True, "enable_torrent": True,

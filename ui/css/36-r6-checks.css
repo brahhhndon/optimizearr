@@ -1,0 +1,17 @@
+/** r6 checks: Profiles' Language field says what Apply sets one profile a line (a sentence of them was a wall of
+text: five lines on a phone) */
+span.lnls>span.lnl{display:block}
+/** r6 checks: Ranks with three or more copies' columns (radarr: Efficient, Lossless, Keep) at 1280: the rank's
+name gives up some of its room and the groups keep at least 13em (they were squeezed to 115px, 20 lines) */
+@media (min-width:1100px){section.ladder:not(.organize) table:has(tr:first-child>th:nth-child(7)) td:nth-child(2){min-width:14em}section.ladder:not(.organize) table td:nth-child(3){min-width:13em}}
+/** r6 checks: Mis-scored files' button column holds "Open the title →" whole at 1280 and 1400 (at 10% it ran 24px
+into the next column); the scores give up the room */
+@media (min-width:761px){table:has(>colgroup.mmcols) col.mm-act{width:15%}table:has(>colgroup.mmcols) col.mm-sc{width:25%}}
+/** r7 review: Space hogs' table fits its card at desktop widths with the Stage: Efficient column (it ran 40-110 px
+past the card: "Stage: Effic"). The Title column takes what it needs, not a third of the table (its folded path is
+cut with "…" already); the headings may wrap ("Run time / (h)"); a file's video and audio line breaks between its
+parts, each part whole (one line of a 4K file's was 270 px); an opened path keeps the column's width and wraps
+under it (its one-line summary set the column's width to the whole path). At 1280-1399 the Run time column is left
+out, as below 1280 (GB per hour is worked out from it) */
+@media (min-width:1280px) and (max-width:1399px){table.hogs tr>:nth-child(6):not([colspan]){display:none}}
+@media (min-width:1280px){table.hogs :is(th,td):first-child{width:auto}table.hogs td:first-child .mut.hp{max-width:34ch}table.hogs th{white-space:normal}table.hogs td[data-label=Quality] div.mut{white-space:normal}}

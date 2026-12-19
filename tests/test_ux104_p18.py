@@ -249,8 +249,9 @@ class ProfilesPage(unittest.TestCase):
         self.assertEqual(S.profile_lang_words(lb, lb["live"]["quality"][0]), "Original → Any on Apply")
         self.assertEqual(S.profile_lang_words(lb, lb["live"]["quality"][2]), "English")          # not scored
         form = S.profile_forms(lb)
-        self.assertIn("HD: Original now, Apply sets Any. HD · Keep: Any already. Set by Optimizearr in the scored "
-                      "profiles", form)
+        # r6 checks: one profile a line, then the rule (a sentence of them ran to five lines on a phone)
+        self.assertIn("<span class='mut lnls'><span class=lnl>HD: Original now, Apply sets Any</span><span class=lnl>"
+                      "HD · Keep: Any already</span><span class=lnl>Set by Optimizearr in the scored profiles", form)
         self.assertEqual(S.profile_tool_changes(lb), [("HD", "Upgrades", "no", "yes"), ("HD", "Language",
                                                                                          "Original", "Any")])
         self.assertEqual(S.profile_differs(lb), 2)

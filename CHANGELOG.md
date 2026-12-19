@@ -221,6 +221,11 @@ searches one season or one episode in place.
 <details>
 <summary>More small fixes</summary>
 
+- Storage's Space hogs table fits its card on a desktop with the Stage: Efficient column (the buttons were cut at the
+  card's edge). What Efficient does is in About this list, not a line of its own above the table.
+- Profiles' Language field says what Apply sets one profile a line. Ranks keeps room for the groups when a library has
+  three copies' columns. Mis-scored files' Open the title → fits its column. Wanted's Cutoff unmet note is two lines.
+- Apps no longer fails to show when a stored library address isn't text.
 - After the update, drift and the setup wizard's map say "new formats in this update rely on the file marker" for a
   library whose rollout finished long ago, as verify does, not "rollout round 2 pending".
 - A refused key names the library's app ("Radarr refused the key … copy it again from Radarr"). A key test with no
@@ -556,6 +561,7 @@ searches one season or one episode in place.
 - The x264 checks cover the new formats: no WEB-DL lift may match an x265 title, and the WEB-DL lift and season-pack
   ranges must end above where they start. New fixtures sit at each range's exact edges.
 - The page's CSS moved out of Python into `ui/css/`; the served stylesheet was checked byte for byte at the move.
+- The layout check has a `scroll` rule: at desktop widths, a table wider than the card that scrolls it sideways.
 - CI checks Python with ruff (syntax and pyflakes rules) and the script with Node (syntax, types, lint and unit
   tests); Node is used only in CI and development.
 - The release layout check loads every page with script on and with script off, and fails on console errors, CSP

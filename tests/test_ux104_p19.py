@@ -114,8 +114,8 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         head = h[h.index(">#</th>"):]
         head = head[:head.index("</tr>")]
-        self.assertIn("Keep <br><span class='mut nw'>1080p · Keep</span>", head)
-        self.assertIn("Standard <br><span class='mut nw'>1080p</span>", head)
+        self.assertIn("Keep <br><span class=mut>1080p\u00a0· Keep</span>", head)     # r6 checks: breaks after the dot
+        self.assertIn("Standard <br><span class=mut>1080p</span>", head)
         self.assertNotIn("Efficient", head)
         self.assertNotIn("Lossless", head)
         fold = h[h.index("<details class=hfold><summary>Copies radarr"):]
@@ -135,7 +135,7 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=["Keep"]))
         labels = set(re.findall(r"data-label='([^']*)'", h))
         self.assertIn("Standard 1080p", labels)
-        self.assertIn("Keep 1080p · Keep", labels)
+        self.assertIn("Keep 1080p\u00a0· Keep", labels)          # r6 checks: the heading breaks only after the dot
         self.assertFalse([x for x in labels if "Standard1080p" in x or "Keep1080p" in x], labels)
 
     def test_no_copies_no_columns(self):
