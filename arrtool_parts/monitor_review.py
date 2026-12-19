@@ -132,7 +132,8 @@ def monitor_review(model, name, cli, app, items=None, profiles=None, file_lists=
     profiles = profiles if isinstance(profiles, list) else cli.get("/qualityprofile") or []
     profs = {p.get("id"): p for p in profiles if isinstance(p, dict)}
     tiers = _mr_group_tiers(model)
-    file_lists = dict(file_lists or {})
+    # the caller's dict is filled in place: the audit's Efficient check (efficient_refusals) reads the same records
+    file_lists = file_lists if isinstance(file_lists, dict) else {}
     if app == "radarr":
         want = [it["id"] for it in items if isinstance(it, dict) and it.get("hasFile") and
                 _mr_int(it.get("id")) is not None and it["id"] not in file_lists]
@@ -311,3 +312,133 @@ def audit_monitor_review(model, n, cli, app, keep, items=None, profiles=None, fi
         return []
     keep[n] = res
     return monitor_review_lines(n, res)
+
+
+# ================================================================= Efficient would refuse its own file (1.1.1, read only)
+# The Efficient copy scores some formats at -10000 (from data 2026.12.19: AI upscale, extra-language dual audio). A
+# title whose file carries one and that sits in Efficient (its profile, or overlay.json's Efficient list, or staged for
+# it on Changes) then scores about -7,800 on its own file: while it is monitored the arr's own RSS replaces it with
+# almost anything (the upgrade search's guards don't cover RSS). Keep (upgrades off) is the right home. The audit lists
+# every such title of a Managed library that has the Efficient copy (not Keep: settled), from the scored files it
+# reads anyway; the page decides which rows to show (in Efficient, listed or staged; or suggested for it). Only reads.
+EFFICIENT_REFUSE_FILE = "efficient-refuse.json"
+EFFICIENT_REFUSE_AT = -10000          # a format Efficient scores at or below this (and the base doesn't) refuses a file
+EFFICIENT_REFUSE_ROWS_MAX = 300       # rows a library keeps (titles in Efficient first); the count says how many
+
+
+def efficient_refused_formats(model, name, R):
+    """{format name: (base score, Efficient score)}: the formats the library's Efficient copy scores at
+    EFFICIENT_REFUSE_AT or lower while its base profile doesn't. Read from the planned scores (data/tiers.json's
+    variants.Efficient over the library's own scores and overrides), never a fixed list of names"""
+    if "Efficient" not in (R.get("variants") or ()):
+        return {}
+    sc = Builder(model, name).variant_scores(R, "Efficient")[0]
+    base = R.get("scores") or {}
+    out = {}
+    for cf, v in sc.items():
+        b = base.get(cf, 0)
+        if _mr_int(v) is not None and v <= EFFICIENT_REFUSE_AT and _mr_int(b) is not None and b > EFFICIENT_REFUSE_AT:
+            out[cf] = (b, v)
+    return out
+
+
+def _er_scores(f, refused, eff_sc, base, prof_sc):
+    """(now, on Efficient, on Standard, [refused formats]) for one scored file, or None when it carries none of them.
+    now is the arr's score under the title's own profile; the other two move each format Efficient changes from the
+    profile's score to Efficient's (or the base's)"""
+    names = [str((c or {}).get("name") or "") for c in f.get("customFormats") or [] if isinstance(c, dict)]
+    hit = sorted(n for n in names if n in refused)
+    now = _mr_int(f.get("customFormatScore"))
+    if not hit or now is None:
+        return None
+    eff = now + sum(eff_sc[n] - prof_sc.get(n, 0) for n in names if n in eff_sc)
+    std = now + sum(base.get(n, 0) - prof_sc.get(n, 0) for n in names if n in eff_sc and _mr_int(base.get(n, 0)) is not None)
+    return now, eff, std, hit
+
+
+def efficient_refusals(model, name, cli, app, R, items, profiles, file_lists=None):
+    """-> {"app", "refused": {format: [base, efficient]}, "rows": [...], "count", "in_efficient"} for one Managed
+    library with the Efficient copy, or None. A row per title (not in Keep) with a file the Efficient copy refuses:
+    item, title, year, its TMDB/TVDB id, profile, variant, listed (overlay.json), monitored, files (how many carry
+    such a format), file (the lowest on Efficient), formats, now, efficient, standard, seasons (Sonarr). Only reads:
+    the scored files the audit already read; Radarr movies it didn't are read here, 200 a call"""
+    if app not in ("radarr", "sonarr"):
+        return None
+    refused = efficient_refused_formats(model, name, R)
+    if not refused:
+        return None
+    eff_sc = Builder(model, name).variant_scores(R, "Efficient")[0]
+    base = R.get("scores") or {}
+    profs = {p.get("id"): p for p in profiles or [] if isinstance(p, dict)}
+    idk = "tmdbId" if app == "radarr" else "tvdbId"
+    file_lists = file_lists if isinstance(file_lists, dict) else {}
+    if app == "radarr":
+        want = [it["id"] for it in items if isinstance(it, dict) and it.get("hasFile") and
+                _mr_int(it.get("id")) is not None and it["id"] not in file_lists]
+        for i in range(0, len(want), 200):
+            for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in want[i:i + 200])) or []:
+                if isinstance(f, dict) and f.get("movieId") is not None:
+                    file_lists[f["movieId"]] = f
+    rows = []
+    for it in items or []:
+        if not isinstance(it, dict) or _mr_int(it.get("id")) is None:
+            continue
+        p = profs.get(it.get("qualityProfileId")) or {}
+        pname = str(p.get("name") or "")
+        variant = variant_of(pname) or "Standard"
+        listed = _overlay_variant(model, name, app, it) if getattr(model, "o", None) is not None else None
+        if variant == "Keep" or listed == "Keep":
+            continue                                       # settled: upgrades off, nothing replaces its file
+        if app == "radarr":
+            f = file_lists.get(it["id"]) if it.get("hasFile") else None
+            files = [f] if isinstance(f, dict) else []
+        else:
+            if it["id"] not in file_lists:
+                file_lists[it["id"]] = cli.get(f"/episodefile?seriesId={it['id']}") or []
+            files = [f for f in file_lists.get(it["id"]) or [] if isinstance(f, dict)]
+        prof_sc = {str(fi.get("name")): fi.get("score") for fi in p.get("formatItems") or []
+                   if isinstance(fi, dict) and _mr_int(fi.get("score")) is not None}
+        hits = [(f, x) for f in files for x in [_er_scores(f, refused, eff_sc, base, prof_sc)] if x]
+        if not hits:
+            continue
+        f, (now, eff, std, fmts) = min(hits, key=lambda h: h[1][1])
+        rows.append({"item": it["id"], "title": str(it.get("title") or "")[:200], "year": _mr_int(it.get("year")),
+                     idk: _mr_int(it.get(idk)), "profile": pname[:100], "variant": variant, "listed": listed,
+                     "monitored": bool(it.get("monitored")), "files": len(hits),
+                     "file": _base_name(f.get("relativePath") or f.get("path") or "")[:200], "formats": fmts,
+                     "now": now, "efficient": eff, "standard": std,
+                     "seasons": sorted({s for s in (_mr_int(h[0].get("seasonNumber")) for h in hits) if s is not None})
+                     if app == "sonarr" else None})
+    rows.sort(key=lambda r: (not (r["variant"] == "Efficient" or r["listed"] == "Efficient"), r["title"].lower()))
+    return {"app": app, "refused": {k: list(v) for k, v in sorted(refused.items())},
+            "rows": rows[:EFFICIENT_REFUSE_ROWS_MAX], "count": len(rows),
+            "in_efficient": sum(1 for r in rows if r["variant"] == "Efficient" or r["listed"] == "Efficient")}
+
+
+def audit_efficient_refusals(model, n, cli, app, R, keep, items, profiles, file_lists=None):
+    """audit's Efficient check of one library: its report lines; its rows go into keep (efficient-refuse.json). A
+    failed read is said and never stops the audit"""
+    try:
+        res = efficient_refusals(model, n, cli, app, R, items, profiles, file_lists)
+    except Exception as e:                           # a side check: never let it stop the audit
+        keep[n] = {"app": app, "error": redact(str(e))[:200]}
+        return [f"- Efficient check: not checked ({redact(str(e))[:100]})"]
+    if res is None:
+        return []
+    keep[n] = res
+    if not res["count"]:
+        return []
+    return [f"- Efficient would refuse its own file: {res['count']} title(s) whose file carries "
+            f"{', '.join(res['refused'])} (Efficient scores it {EFFICIENT_REFUSE_AT:,} or lower), "
+            f"{res['in_efficient']} of them in Efficient now: put those in Keep"]
+
+
+def efficient_refuse_rows(model, name):
+    """{item id: row} of the last audit's efficient-refuse.json for one library ({} when there is none)"""
+    try:
+        with open(state_path(model, EFFICIENT_REFUSE_FILE)) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    v = ((d.get("instances") or {}).get(name) or {}) if isinstance(d, dict) else {}
+    return {r["item"]: r for r in v.get("rows") or [] if isinstance(r, dict) and _mr_int(r.get("item")) is not None}

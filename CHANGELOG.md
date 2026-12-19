@@ -103,6 +103,15 @@ minor, and 2.0.0 is kept for a major update.
 - With Lossless on too, the lists win: a movie named in Keep or Efficient goes there even with a lossless x264 file
   (and out of Lossless), and the Lossless moves never take a movie out of Keep or Efficient (docs/profiles.md).
 
+**Efficient would refuse its own file (To fix → Problems)**
+- Efficient scores AI upscales and extra-language dual audio at -10,000 (data 2026.12.19). A title in Efficient whose
+  own file carries one scores about -7,800 on it, and while monitored the arr's RSS replaces it with almost anything.
+  The daily audit now lists such titles (`state/efficient-refuse.json`, only reads); To fix shows the ones in
+  Efficient, on your Efficient list or staged for it, each with **Stage: Keep this copy** (the bar: **Stage selected:
+  Keep this copy**), plus the ones watch history suggests for Efficient as a heads-up.
+- The title page, Changes' Keep / Efficient lists and the result of **Stage: Efficient** say so in amber, with **Stage
+  Keep instead**. Staging Efficient is never refused. The plan names such titles it moves into Efficient.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

@@ -2086,6 +2086,21 @@ def staged_edit_links(e):
     return ""
 
 
+def changes_effrefuse_tr(r):
+    """the amber line under a Keep / Efficient lists row staged for Efficient whose file Efficient refuses (the last
+    audit): what it would score, and Stage Keep instead (the same staging as Stage: Keep this copy; it replaces the
+    Efficient edit). Never blocks the staged change"""
+    er = r.get("effrefuse") if isinstance(r.get("effrefuse"), dict) else None
+    if not er or _int(er.get("item")) <= 0:
+        return ""
+    btn = post_form("/changes/overlay", {"instance": r.get("instance") or "", "item": _int(er["item"]),
+                                         "title": str(r.get("title") or "")[:300],
+                                         "year": "" if r.get("year") is None else r["year"], "variant": "Keep"},
+                    "Stage Keep instead", "small")
+    return (f"<tr class=tnote><td colspan=4><p class=warn>{_e(effrefuse_words(er))}</p><p class=mut>"
+            f"{_e(EFFREFUSE_SAFER)}</p>{btn}</td></tr>")
+
+
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
@@ -2217,7 +2232,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                        "<th>now</th><th>staged</th></tr>" + "".join(
                            f"<tr><td>{_e(r['title'])}{' (' + _e(r['year']) + ')' if r.get('year') else ''}</td>"
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
-                           f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" for r in od) +
+                           f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" + changes_effrefuse_tr(r) for r in od) +
                        "</table><p class=mut>The plan moves these titles to the matching profile variant. Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "
                        "above to take it back.</p>")

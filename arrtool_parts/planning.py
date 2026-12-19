@@ -1877,6 +1877,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # ---- title moves between base and variant profiles
     if R["variants"] and live.get("items") is not None:
         ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
+        ops["notes"] += efficient_refuse_notes(model, name, app, ops["moves"])
     # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
     # no empty "Any · Keep" / "SD · Lossless" clutter for every scored base profile
     for to in dict.fromkeys(mv["to"] for mv in ops["moves"]):
@@ -2099,6 +2100,23 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
                             f"overlay.json doesn't list them: the overlay only adds. To move one back, set its "
                             f"profile in {arr}, or list it under \"Standard\" in overlay.json.")
     return moves
+
+
+def efficient_refuse_notes(model, name, app, moves):
+    """a note naming the titles a planned move into Efficient would leave with a file Efficient refuses (the last
+    audit's efficient-refuse.json): their own file would then score -10000 or lower, and the arr's RSS replaces it"""
+    into = [m for m in moves or () if variant_of(m.get("to") or "") == "Efficient"]
+    rows = efficient_refuse_rows(model, name) if into else {}
+    hit = [(m, rows[m["id"]]) for m in into if m.get("id") in rows]
+    if not hit:
+        return []
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    named = "; ".join(f"'{m['title']}' ({', '.join(r.get('formats') or [])}: {r.get('now')} now, "
+                      f"{r.get('efficient')} on Efficient)" for m, r in hit[:8]) + (" ..." if len(hit) > 8 else "")
+    return [f"EFFICIENT WOULD REFUSE ITS OWN FILE: {len(hit)} title(s) this plan moves into Efficient have a file "
+            f"Efficient scores {EFFICIENT_REFUSE_AT:,} or lower (the last audit): {named}. While monitored, {arr}'s "
+            "RSS would replace it with almost anything: put it in Keep instead (Stage: Keep this copy, or "
+            "overlay.json's Keep list), then plan again."]
 
 
 def read_live(cli, app, with_items=True):

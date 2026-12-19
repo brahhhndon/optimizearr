@@ -928,7 +928,7 @@ def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
 
 
 def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
-              caps=(), stage_note=True, n=0):
+              caps=(), stage_note=True, n=0, only=None):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
     Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
@@ -936,7 +936,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10). n: how
     many rows of the section have a tick box here (review 4, B1: "Select all N in this section" counts what it
     ticks, as a group's "Select these N" does)"""
-    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())]
+    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())
+          and (not only or v in only)]
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
     base, frag = (sel_url.split("#", 1) + [""])[:2]
@@ -3778,6 +3779,69 @@ def monitor_done_row(lib, app, r):
             "acts": [act], "link": title_href(lib, item)}
 
 
+# 1.1.1: To fix → Efficient would refuse its own file, from the audit's efficient-refuse.json (arrtool_parts/
+# monitor_review.py). The Efficient copy scores some formats at -10000 (AI upscale, extra-language dual audio); a title
+# in Efficient (its profile, its list, or staged) whose file carries one scores far under the -1000 minimum on its own
+# file, and while it is monitored the arr's own RSS replaces it with almost anything. Each row offers the existing
+# Stage: Keep this copy (pending overlay.json; no new write), and the bar only Stage selected: Keep this copy
+FIX_STAGE_ONLY = {"effrefuse": ("Keep",)}
+EFFREFUSE_HOW = {"profile": "is in Efficient", "listed": "is on your Efficient list",
+                 "staged": "is staged for Efficient on Changes",
+                 "suggested": "is suggested for Efficient (watch history), not moved yet"}
+EFFREFUSE_SAFER = "Keep (upgrades off) is the safer home: in Efficient and monitored, the arr's own RSS would replace it."
+EFFREFUSE_FIX = ("Keep is its home: upgrades off, so nothing replaces the file. In Efficient and monitored, {app}'s own "
+                 "RSS would replace it with almost any release (the upgrade search's guards don't cover RSS).")
+
+
+def effrefuse_words(r):
+    """'Its file carries AI upscale, which Efficient refuses: it scores -7,800 there, 2,200 on Standard.' for one
+    row"""
+    fm = ", ".join(_strs(r.get("formats"))[:4]) or "a format Efficient refuses"
+    eff, std = r.get("efficient"), r.get("standard")
+    if not isinstance(eff, int) or isinstance(eff, bool):
+        return f"Its file carries {fm}, which Efficient refuses."
+    return (f"Its file carries {fm}, which Efficient refuses: it scores {eff:,} there"
+            + (f", {std:,} on Standard." if isinstance(std, int) and not isinstance(std, bool) else "."))
+
+
+def effrefuse_row(lib, app, r, how):
+    """one Efficient would refuse its own file row's add() keywords (ident, what, detail, fix, why, link, overlay), or
+    None. how: EFFREFUSE_HOW's key (why the title is listed)"""
+    item = _int(r.get("item"))
+    if item <= 0 or how not in EFFREFUSE_HOW:
+        return None
+    name = _monitor_name(r)
+    why = []
+    if r.get("file"):
+        more = _int(r.get("files")) - 1
+        why.append(f"File: {str(r['file'])[:200]}" + (f" (and {plural(more, 'more file')})" if more > 0 else ""))
+    seasons = [str(_int(x)) for x in r.get("seasons") or [] if _int(x) > 0]
+    if seasons:
+        why.append(f"Season{'s' if len(seasons) > 1 else ''} {', '.join(seasons[:12])}.")
+    why.append(f"Profile: {str(r.get('profile') or '?')[:100]}. "
+               + ("Monitored." if r.get("monitored") else "Not monitored: RSS leaves it alone until it is monitored."))
+    return {"ident": str(item), "what": name, "detail": f"It {EFFREFUSE_HOW[how]}. {effrefuse_words(r)}",
+            "fix": EFFREFUSE_FIX.format(app=app), "why": why, "link": title_href(lib, item),
+            "overlay": {"instance": lib, "item": item, "title": name[:200], "year": r.get("year"), "only": "Keep"}}
+
+
+def effrefuse_title_html(r, ov, lib, item, name, year, back, staged=(), current=()):
+    """the title page's amber line for a title whose file Efficient refuses: shown while it is in Efficient, listed
+    or staged for it (and as a heads-up beside the Efficient button otherwise), with Stage Keep instead (the existing
+    Stage: Keep this copy) unless Keep is already in effect or staged. Never stages anything by itself"""
+    if not isinstance(r, dict) or "Keep" in set(current or ()) | set(staged or ()):
+        return ""
+    on = "Efficient" in set(current or ()) | set(staged or ())
+    lead = "Efficient would refuse its own file. " if on else "Before you stage Efficient: "
+    btn = ""
+    if "Keep" in ((ov or {}).get(lib) or ()):
+        btn = " " + post_form("/changes/overlay", {"instance": lib, "item": item, "title": name or "",
+                                                   "year": "" if year is None else year, "variant": "Keep",
+                                                   "back": back}, "Stage Keep instead", "small")
+    return (f"<div class=effw><p class=warn>{_e(lead + effrefuse_words(r))}</p><p class=mut>{_e(EFFREFUSE_SAFER)}"
+            f"</p>{btn}</div>")
+
+
 def gate_form(action, fields, label, cls="del"):
     """a button that opens a gate's confirm page (its dry run); off until a page password is set"""
     if not PAGE_AUTH_FN():
@@ -5022,6 +5086,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
+                                 only=FIX_STAGE_ONLY.get(a),
                                  extra=fix_bulk_extra(a, rows, whole=not whole_), caps=fix_bulk_caps(a, rows),
                                  stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it

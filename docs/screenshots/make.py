@@ -456,6 +456,24 @@ def write_monitor_review(sd):
                    "left_out": {}, "history_capped": False}}})
 
 
+def write_efficient_refuse(sd):
+    """the audit's Efficient check (1.1.1): To fix → Efficient would refuse its own file and the title pages' amber
+    line, in the shape arrtool's efficient_refusals writes"""
+    def row(item, title, year, tmdb, variant, listed, fmt, eff, std, file):
+        return {"item": item, "title": title, "year": year, "tmdbId": tmdb, "profile": "1080p" + (
+            T.SEP + variant if variant != "Standard" else ""), "variant": variant, "listed": listed,
+            "monitored": True, "files": 1, "file": file, "formats": [fmt], "now": eff if variant == "Efficient"
+            else std, "efficient": eff, "standard": std, "seasons": None}
+    wj(os.path.join(sd, T.EFFICIENT_REFUSE_FILE), {"at": at(0, 10), "instances": {
+        "radarr": {"app": "radarr", "refused": {"AI upscale": [-2000, -10000],
+                                                "Dual audio (extra language)": [-3000, -10000]},
+                   "count": 2, "in_efficient": 2, "rows": [
+                       row(22, "Zodiac", 2007, 1949, "Efficient", None, "AI upscale", -7800, 600,
+                           "Zodiac (2007) {tmdb-1949} [Bluray-1080p][AAC 2.0][x265]-Edge2020.mkv"),
+                       row(17, "Drive", 2011, 64690, "Standard", "Efficient", "Dual audio (extra language)", -6300,
+                           3700, "Drive (2011) {tmdb-64690} [Bluray-1080p][AC3 5.1][x265]-QxR.mkv")]}}})
+
+
 def write_sweep_preview(sd):
     """the upgrade search's last plan (1.1.1): To fix → Held by the upgrade search's guards and the title pages' held
     rows, in the shape arrtool's write_sweep_preview writes"""
@@ -4181,6 +4199,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_audit_snapshot(sd, ALL_FILES)
     write_mismatches(sd)
     write_monitor_review(sd)
+    write_efficient_refuse(sd)
     write_sweep_preview(sd)
     write_import_check(sd)
     write_hdr(sd)
