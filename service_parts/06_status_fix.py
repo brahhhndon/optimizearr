@@ -4903,7 +4903,10 @@ GLOSSARY = (
     ("Plan and Apply", "A plan lists every change this tool would make in Radarr/Sonarr. Nothing is changed until you "
      "press Apply on it (Changes to apply). A backup is taken first."),
     ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
-     "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library."),
+     "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in "
+     "the profile you set in the arr. The list only adds: a title Sonarr already holds in Keep or Efficient stays "
+     "there when the list doesn't name it. To move one back, set its profile in Sonarr, or list it under "
+     "`Standard` in the overlay file."),
     ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
      "Radarr and Sonarr never see it directly."),
     ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "
