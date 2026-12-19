@@ -57,7 +57,9 @@ function openDialog(label, form, by) {
   frame.name = FRAME_NAME;
   frame.title = "Confirm page";
   frame.addEventListener("load", () => {
-    note.textContent = "Nothing happens until you press the button on the confirm page.";
+    // true of a confirm page and of the server's "Not done" page alike (the login has ended, Report only, a
+    // refusal): this script never reads which one the frame holds
+    note.textContent = "Nothing is done unless you press a button on the page below.";
   });
   dlg.append(bar, frame);
   dlg.addEventListener("close", () => {

@@ -97,6 +97,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         super().finish()
 
     def _send(self, code, body, ctype="text/plain; charset=utf-8", extra=None, cache=None):
+        framed_away = False
+        if self.command == "POST" and code != 304 and self._framed_confirm() and not (
+                isinstance(body, str) and ctype.startswith("text/html") and CONFIRM_PAGE_RX.search(body)):
+            # cr2 M1: the dialog's frame pressed a button and the answer isn't a confirm: a small fixed page the frame
+            # may show says what happened (framed_away_html), never the answer itself, never a redirect (the login)
+            try:
+                theme = THEME_FN()
+            except Exception:                # noqa: BLE001
+                theme = "dark"
+            code, body = framed_away_html(code, (extra or {}).get("Location"), self._referer_back("/"), theme)
+            ctype, extra, cache, framed_away = "text/html; charset=utf-8", None, None, True
         if 400 <= code < 600 and code not in (401, 421) and isinstance(body, str) and ctype.startswith("text/plain"):
             body, ctype = self._error_page(code, body, ctype)
         if isinstance(body, str) and ctype.startswith("text/html"):
@@ -158,7 +169,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if dialog:
                 body = body.replace(tag, tag + DIALOG_META, 1)
                 csp = CSP_SCRIPT_DIALOG
-        elif csp is CSP and tag and self._framed_confirm() and CONFIRM_PAGE_RX.search(body):
+        elif csp is CSP and (framed_away or tag and self._framed_confirm() and CONFIRM_PAGE_RX.search(body)):
             # a confirm page the dialog asked for: the only answer that may be framed, and only by this page itself
             body, csp, xfo = framed_confirm_html(body), CSP_FRAMED, "SAMEORIGIN"
         if csp is not CSP and csp is not CSP_FRAMED and base:

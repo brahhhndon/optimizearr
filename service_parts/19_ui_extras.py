@@ -2355,6 +2355,51 @@ def framed_confirm_html(body):
     return re.sub(r"<html\b", "<html data-in-dialog", body, count=1)
 
 
+# cr2 M1 (the owner's answer of 2026-12-18, "Show it in the dialog"): the dialog's frame asked for a confirm and the
+# answer is something else (the login has ended, Report only, safe mode, too many presses, a refusal). Those pages may
+# not be framed (frame-ancestors 'none'), so the frame would show the browser's "refused to connect". Instead the
+# frame gets this small fixed page (no script, no form, framed by this page only): what happened, whether anything was
+# done, and one link that opens in the whole tab. /login itself is never framed (it has a password box): its link goes
+# there in the whole tab. {status: (heading, what to do)}; "Nothing was done." is said for every one of them
+FRAMED_AWAY_WORDS = {
+    "login": ("Your login has ended", "Log in again in the whole tab, then press the button again."),
+    409: ("Report only is on", "Buttons that change things are off (Settings → General)."),
+    503: ("Safe mode is on", "The settings file can't be read, so buttons that change things are off."),
+    429: ("Too many presses", "Wait a minute, then press the button again."),
+    403: ("This press was refused", "Reload the page, then press the button again."),
+}
+
+
+def framed_away_html(code, location, back, theme="dark"):
+    """the page the dialog's frame gets instead of an answer that isn't a confirm (Handler._send): (status, html).
+    code, location: the answer's status and its Location (a redirect); back: the page the press came from (a
+    same-origin path). The link is a same-origin path only (login_next), opened with target=_top"""
+    back = login_next(back) or "/"
+    loc = str(location or "")
+    if 300 <= code < 400 and loc.split("?")[0] == "/login":
+        kind, href, label = "login", "/login" + ("?next=" + urllib.parse.quote(back, safe="/") if back != "/" else ""), \
+            "Log in →"
+    elif code >= 400:
+        kind, href, label = code, back, "Back to the page →"
+    else:
+        kind, href, label = None, login_next(loc) if 300 <= code < 400 else None, "Open it in the whole tab →"
+        href = href or back
+    if kind is None:
+        head, what, done = "This button opens a page of its own", "It didn't open a confirm page here.", ""
+    else:
+        head, what = FRAMED_AWAY_WORDS.get(kind, ("Not done", f"The page answered HTTP {int(code)}. Reload the page, "
+                                                              "then press the button again."))
+        done = "<p><b>Nothing was done.</b></p>"
+    theme = theme if theme in UI_THEMES else "dark"
+    body = (f"<!doctype html><html lang=en data-theme={theme}><head><meta charset=utf-8><meta name=viewport "
+            f"content='width=device-width,initial-scale=1'>{THEME_COLOR.get(theme, THEME_COLOR['dark'])}"
+            f"<title>{_e(head)} · Optimizearr</title><link rel=stylesheet href='{css_href()}'></head>"
+            + BARE_BODY.format(f"<section class='{'bad' if kind not in (None, 'login') else 'warn'} framed-away' id=msg "
+                               f"role=alert><h2>{_e(head)}</h2>{done}<p>{_e(what)}</p><p><a class=btn target=_top "
+                               f"href='{_e(href)}'>{_e(label)}</a></p></section>"))
+    return (code if code >= 400 else 200), body
+
+
 # ------------------------------------------------------------ profile templates (TRaSH / Dictionarry)
 TEMPLATE_POST = "/changes/template"
 TEMPLATE_ID_RX = re.compile(r"^(trash|dict):(radarr|sonarr):[a-z0-9-]{1,80}\Z")
