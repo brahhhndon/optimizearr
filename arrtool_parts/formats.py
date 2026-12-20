@@ -210,8 +210,10 @@ X264_PACK_BIG_CF = "x264 Bluray season pack: a bit big"
 X264_PACK_TOO_BIG_CF = "x264 Bluray season pack: too big"
 # 1.1.1 (backlog 24): the WEB-DL lift's shape for an unknown group's big x264 WEBRip, a little lower (a re-encode)
 X264_WEBRIP_LIFT_CF = "x264 WEBRip (other group, release)"
+# 1.1.1 (backlog 26): a second step past the too-big band, so two very big copies of one tier don't tie either
+X264_FAR_TOO_BIG_CF = "x264 Bluray size: far too big"
 X264_PACK_CFS = (X264_PACK_CF, X264_PACK_BIG_CF, X264_PACK_TOO_BIG_CF)     # Sonarr only: a movie has no pack
-X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
+X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_FAR_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
                                                      X264_PACK_TOO_BIG_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
                                                      X264_WEBRIP_LIFT_CF,
                                                      X264_KEPT_CF, X264_KEPT_WEB_CF)
@@ -818,6 +820,11 @@ class Builder:
                       required=True)] if app == "sonarr" else []
         out.append((X264_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
                     [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_too_big"]))
+        # 1.1.1 (26): and lower again past far_too_big[0] (movies 30 GiB, episodes 13), the same conditions
+        if "far_too_big" in lims:
+            lo, hi = lims["far_too_big"]
+            out.append((X264_FAR_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
+                        [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_far_too_big"]))
         if app == "sonarr":
             # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
             # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the

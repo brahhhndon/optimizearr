@@ -103,6 +103,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: -30
+  - trash_ids: [47dea7856e376ce3106ba8333c66704e]  # x264 Bluray size: far too big
+    assign_scores_to:
+      - name: 1080p
+        score: -60
   - trash_ids: [897a797f3a78bdc1b2dc62ba0d864fd6]  # x264 Bluray (other group, release)
     assign_scores_to:
       - name: 1080p

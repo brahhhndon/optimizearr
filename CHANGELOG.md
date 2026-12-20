@@ -76,6 +76,10 @@ minor, and 2.0.0 is kept for a major update.
   Hulu), like the WEB-DL lift (1000) but under it: over Tier 8 compact x265, under every listed x264 group. Before it
   scored 0 and lost to a 1.4 GiB compact encode. Releases only; the file it becomes scores Large x264, so it is
   never grabbed again.
+- A second size step past "too big": an x264 Bluray release over 30 GiB (episodes over 13 GiB) scores -60, not -30,
+  so a 40 GiB copy no longer ties a 25 GiB one of the same tier. Releases only, never a repack or a multi-episode
+  release; no file you own scores differently. Ties left inside one band go to the quality's preferred size
+  (docs/profiles.md, the suggested Bluray-1080p preferred).
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping

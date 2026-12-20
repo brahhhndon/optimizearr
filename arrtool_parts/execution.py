@@ -348,6 +348,7 @@ def x264_size_invariants(model, name, R, eff, step):
     kept = S.get(X264_KEPT_CF, 0) if X264_KEPT_CF in R["cfs"] else 0
     pack = S.get(X264_PACK_CF) if X264_PACK_CF in R["cfs"] else None
     too_big = S.get(X264_TOO_BIG_CF) if X264_TOO_BIG_CF in R["cfs"] else None
+    far = S.get(X264_FAR_TOO_BIG_CF) if X264_FAR_TOO_BIG_CF in R["cfs"] else None
     if bands:
         # I2 counts the season-pack band too (1.1.0): one band, alone, never forces an upgrade
         bmax = max(list(bands.values()) + ([pack] if pack is not None else []))
@@ -386,6 +387,14 @@ def x264_size_invariants(model, name, R, eff, step):
             if "big" in bands and not (-step < too_big < bands["big"]):
                 fails.append(f"{name}: '{X264_TOO_BIG_CF}' {too_big} must score under the big band {bands['big']} "
                              f"and above minus the upgrade step ({-step})")
+            # 1.1.1 (26): the second step follows it and scores lower still, never by an upgrade step
+            if far is not None:
+                fb = lims.get("far_too_big") or [0, 0]
+                if fb[0] < tb[1] or fb[0] >= fb[1]:
+                    fails.append(f"{name}: x264_size far_too_big {fb} must start at or past too_big's end {tb[1]}")
+                if not (-step < far < too_big):
+                    fails.append(f"{name}: '{X264_FAR_TOO_BIG_CF}' {far} must score under '{X264_TOO_BIG_CF}' "
+                                 f"{too_big} and above minus the upgrade step ({-step})")
     if pack is not None:
         # I1, the stated exception (1.1.0, owner's call 23): a season pack carries one band for the whole pack, so a
         # pack one tier step higher replaces a listed x264 Bluray episode file by tier alone (tier step + season pack

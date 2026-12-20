@@ -221,7 +221,7 @@ class Scoring110(unittest.TestCase):
     def test_too_big_rows(self):
         self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 30), 1805)
         self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES", 3), 1835)    # the tie goes to 3 GiB
-        self.assertEqual(movie("Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON", 40), 1865)
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DTS-HD.MA.5.1.x264-DON", 40), 1835)   # 1.1.1: far too big
         self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-RANDOBIG", 30), 1255)
         self.assertEqual(score("sonarr", "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES", 10), 1805)
         self.assertEqual(score("sonarr", "Show.S01E01E02.1080p.BluRay.DD5.1.x264-KNiVES", 11), 1835)
@@ -345,6 +345,22 @@ class Scoring111(unittest.TestCase):
             self.assertTrue(any("WEBRip release" in x and "Tier 8" in x
                                 for x in self.fails({"unknown_x264_webrip_lift": 700}, n)), n)
             self.assertTrue(any("over its WEB-DL" in x for x in self.fails({"unknown_x264_webrip_lift": 1100}, n)), n)
+
+    def test_26_far_too_big(self):
+        """a second step past the too-big band: two very big copies of one tier don't tie, releases only"""
+        kn = "Movie.2019.1080p.BluRay.DD5.1.x264-KNiVES"
+        self.assertEqual([movie(kn, g) for g in (10, 25, 30, 30.1, 60)], [1925, 1805, 1805, 1775, 1775])
+        self.assertEqual(movie("Movie.2019.1080p.BluRay.DD5.1.x264-RANDOBIG", 40), 1225)    # still over Tier 8
+        ep = "Show.S01E01.1080p.BluRay.DD5.1.x264-KNiVES"
+        self.assertEqual([score("sonarr", ep, g) for g in (10, 13, 13.1)], [1805, 1805, 1775])
+        self.assertEqual(score("sonarr", "Show.S01E01E02.1080p.BluRay.DD5.1.x264-KNiVES", 15), 1835)
+        self.assertEqual(movie("Movie.2019.REPACK.1080p.BluRay.DD5.1.x264-KNiVES", 40), 2025)  # a repack: no band
+        knives = "Movie (2019) [Bluray-1080p][AC3 5.1][x264]-KNiVES"
+        self.assertEqual(score("radarr", knives, 40, knives + ".mkv", "KNiVES"), 1925)      # a file: unchanged
+        for n in ("radarr", "sonarr"):
+            self.assertTrue(any("far too big" in x for x in self.fails({"x264_size_far_too_big": -20}, n)), n)
+            self.assertTrue(any("far too big" in x for x in self.fails({"x264_size_far_too_big": -100}, n)), n)
+        self.assertEqual(self.fails({"x264_size_far_too_big": -90}), [])
 
     def test_23_pack_ranges_refuse_overlap(self):
         m = model()
