@@ -462,6 +462,11 @@ def write_snapshot(model, fname, data):
     statedb.put_snapshot(os.path.dirname(path), fname)       # 1.1.0 dual write (quiet on a database error)
 
 
+# what reading a snapshot can raise: a missing or bad file (OSError, BadGzipFile among them), bad JSON (ValueError), a
+# cut-off file (EOFError) and a corrupt deflate stream (zlib.error, which is none of those)
+SNAPSHOT_READ_ERRORS = (OSError, ValueError, EOFError, zlib.error)
+
+
 def read_snapshot(state_dir, fname):
     path = os.path.join(state_dir, fname)
     if not os.path.exists(path):
@@ -479,7 +484,7 @@ def x264_text_losses(model, snap=None):
     no audit yet"""
     try:
         snap = read_snapshot(model.state_dir, "snapshot-files.json.gz") if snap is None else snap
-    except (OSError, ValueError, EOFError):
+    except SNAPSHOT_READ_ERRORS:
         snap = None
     rx = re.compile(model.rx("x264"), re.I)
     out = {}
@@ -1217,7 +1222,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None):
     plan, notes, bad_snap = None, [], False
     try:
         files = read_snapshot(state_dir, "snapshot-files.json.gz")
-    except (OSError, ValueError, EOFError) as e:
+    except SNAPSHOT_READ_ERRORS as e:
         files, bad_snap = None, True
         notes.append(f"the audit snapshot is unreadable ({str(e)[:80]}): run audit again")
     if files is not None and not (isinstance(files, dict) and isinstance(files.get("instances"), dict)):

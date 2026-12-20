@@ -72,7 +72,7 @@ Suggestions only (they only read, nothing is changed)
 Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
 """
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata
+    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
@@ -112,7 +112,7 @@ PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "comma
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "7f2d676f7a0f843e4eaceeb9307723cbbadb54d69ca1e4c1469c3293ac09106e"
+PARTS_SHA256 = "25a0a36d98b1c991d848e31329be3436ad3667fcc9b79ad384af7a9da57d6bfc"
 
 
 def parts_sha256():

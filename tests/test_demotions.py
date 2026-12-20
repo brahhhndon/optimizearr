@@ -101,6 +101,25 @@ class Demotions(RV.Base):
             self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertIn("couldn't run", str(cm.exception))
 
+    def test_a_corrupt_snapshot_fails_closed_with_the_message(self):
+        """a snapshot with a good gzip header and a corrupt deflate stream raises zlib.error (not an OSError or a
+        ValueError): the plan still says NOT CHECKED, run audit, instead of a traceback"""
+        import gzip, zlib
+        self.before_the_data_change()
+        self.snapshot()
+        path = os.path.join(self.model.state_dir, "snapshot-files.json.gz")
+        with open(path, "wb") as fh:          # a good 10-byte header, then a deflate block of the invalid type 3
+            fh.write(gzip.compress(b"{}")[:10] + b"\x07" + b"\x00" * 16)
+        with self.assertRaises(zlib.error):
+            with gzip.open(path, "rt") as fh:
+                fh.read()
+        snap, why = T.demotion_snapshot(self.model)
+        self.assertIsNone(snap)
+        self.assertIn("run audit, then plan again", why)
+        _, plan, out = self.plan()
+        self.assertEqual((plan["demotions"]["checked"], plan["demotions"]["needed"]), (False, True))
+        self.assertIn("NOT CHECKED", out)
+
     def test_a_library_missing_from_the_audit_is_not_checked(self):
         self.before_the_data_change()
         T.write_snapshot(self.model, "snapshot-files.json.gz", {"sonarr": {"app": "sonarr", "files": []}})

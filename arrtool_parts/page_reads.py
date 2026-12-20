@@ -844,7 +844,7 @@ def _posters_wanted(model, only=None):
                     add(str(lb.get("instance") or ""), x.get("id"))
     try:
         snap = read_snapshot(model.state_dir, "snapshot-files.json.gz") or {}
-    except (OSError, ValueError, EOFError):
+    except SNAPSHOT_READ_ERRORS:
         snap = {}
     insts = snap.get("instances") if isinstance(snap, dict) else None
     for n, d in sorted((insts or {}).items()) if isinstance(insts, dict) else []:

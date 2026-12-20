@@ -665,7 +665,7 @@ def demotion_snapshot(model):
     """-> (the audit's file snapshot, "") or (None, why the check can't run)"""
     try:
         snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
-    except (OSError, ValueError, EOFError) as e:
+    except SNAPSHOT_READ_ERRORS as e:
         return None, f"the audit snapshot can't be read ({redact(str(e))[:80]}): run audit, then plan again"
     if not isinstance(snap, dict) or not isinstance(snap.get("instances"), dict):
         return None, "no audit yet, so no list of files on disk: run audit, then plan again"
