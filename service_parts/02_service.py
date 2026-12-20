@@ -11180,14 +11180,15 @@ class Service:
             for h in v.get("health") or []:
                 if str(h.get("type")).lower() == "error":
                     src = str(h.get("source") or "")
+                    hm = health_message(h.get("message"))
                     it_ = add("health", n, f"h:{h.get('source')}", src or "health",
-                              str(h.get("message") or ""), f"Open {n} ↗: its System → Status page shows this message. "
+                              hm, f"Open {n} ↗: its System → Status page shows this message. "
                               "Fix the cause there, then check again on Apps.", link="/apps",
                               means=CHECK_MEANS.get(src), arr_path=open_path("arr", src))
                     # 1.1.1: the same message in several apps (a download client down) is one group row, counted
                     # once, its apps listed in its fold
                     it_["gspec"] = {"id": "health:-:same:" + hashlib.sha1(json.dumps(
-                        [src, str(h.get("message") or "")]).encode("utf-8", "replace")).hexdigest()[:16],
+                        [src, hm]).encode("utf-8", "replace")).hexdigest()[:16],
                         "kind": "libraries", "fix": HEALTH_GROUP_FIX}
             for f in v.get("findings") or []:
                 if f.get("sev") == "danger":

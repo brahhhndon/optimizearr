@@ -122,6 +122,18 @@ class Checks(unittest.TestCase):
         self.assertNotIn("integration:sab", ids(T.config_review(c, live=live)))
         self.assertNotIn("integration:jellyfin|emby", ids(T.config_review(c, live=live)))
 
+    def test_prowlarr_found_by_a_discovery_connection_is_connected(self):
+        """live check 2026-12-20: a local connection reads Prowlarr from its appdata folder (no prowlarr.url), and
+        the review said it wasn't connected while Apps read it"""
+        live = {"found": {"prowlarr": ["Radarr's indexers (synced from Prowlarr)", "a folder in the appdata share"]}}
+        c = base_cfg(prowlarr={"api_key_env": "P"}, connection={"method": "local"})
+        self.assertNotIn("integration:prowlarr", ids(T.config_review(c, live=live)))
+        c["connection"] = {"method": "static"}
+        self.assertIn("integration:prowlarr", ids(T.config_review(c, live=live)))
+        c["connection"] = {"method": "local"}
+        live["found"]["prowlarr"] = ["Radarr's indexers (synced from Prowlarr)"]     # no folder: discovery can't
+        self.assertIn("integration:prowlarr", ids(T.config_review(c, live=live)))
+
     def test_notifications_nowhere(self):
         c = base_cfg(notify={"ntfy_url": None, "targets": []})
         self.assertEqual(ids(T.config_review(c)), ["notify-nowhere"])

@@ -3826,7 +3826,10 @@ def _stop_error_words(line, app=None, lib=None):
                           "<a href='/apps'>Open Apps</a>: each library's row says the same." if same else "",
                           t[:ERR_DETAIL_MAX])
     rest = re.sub(r"^BLOCKED:\s*", "", t)
-    nr = re.match(r"^([A-Za-z][\w.-]{0,40}) (?:not read|could not be read): ", rest)
+    nr = (re.match(r"^([A-Za-z][\w.-]{0,40}) (?:not read|could not be read): ", rest)
+          # the qBittorrent jobs' own stop: "the torrent clients not readable (qBittorrent app/version: timed out)"
+          or re.match(r"^(?:the )?(?:torrent|download) clients not readable \(([A-Za-z][\w.-]{0,40}) ", rest)
+          or re.match(r"^([A-Za-z][\w.-]{0,40}) not readable \(", rest))
     if nr and not (app or lib):         # "qBittorrent not read: …": that app's words and card
         app = next((k for k in ERROR_APP_CARD if (_app_word(k) or "").lower() == nr.group(1).lower()), None)
     return error_words(rest, app, lib)
@@ -4226,6 +4229,21 @@ FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips
 # 1.1.1: a health message several apps share (one group row): what to do, for all of them
 HEALTH_GROUP_FIX = ("Open each app ↗ (its row below): System → Status shows this message. One cause usually explains "
                     "them all, such as a download client that is down or paused. Fix it, then check again on Apps.")
+# 1.1.1 (live check 2026-12-20): some Radarr builds send a health check's untranslated message key instead of its
+# words; the words Sonarr sends for the same check, so both apps' rows read the same and group as one
+HEALTH_RAW_MESSAGES = {
+    "DownloadClientStatusCheckAllClientMessage": "All download clients are unavailable due to failures",
+    "IndexerStatusCheckAllClientMessage": "All indexers are unavailable due to failures",
+}
+
+
+def health_message(msg):
+    """a health check's message as words: an untranslated key (HEALTH_RAW_MESSAGES) becomes the sentence it stands
+    for; anything else stays as it is"""
+    m = str(msg or "").strip()
+    return HEALTH_RAW_MESSAGES.get(m, m)
+
+
 # 1.1.1: Replaced with worse's row for a file that only lost to a legacy import label (loop_kind "legacy")
 FILED_LOOP_LEGACY = ("Probably fine: the file it replaced had no release group, so its score came only from the label "
                      "Optimizearr gave it. No real downgrade.")

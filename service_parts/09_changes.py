@@ -336,6 +336,11 @@ def plan_freshness(cs, pl):
         return "none", "", ""
     if pl.get("rc") != 0:
         return "failed", "", ""
+    if plan_applied(cs, pl) and pl.get("tool_moved"):
+        # 1.1.1 (live check 2026-12-20): an update since this Apply (a new image, new rank data) can change formats,
+        # so "live and checked" no longer holds: the config check fails until a new plan is applied
+        return ("stale", "Plan is out of date:", f"{pl['tool_moved']} and applied. Its formats may differ from what "
+                "is live: run plan again to see what the new version changes, then apply it.")
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
         return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
@@ -2406,7 +2411,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     else:
         sum3 = "nothing to apply"
     out.append(line(st2) + opening("apply", 3, st3, "Apply", sum3))
-    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card), libs0))
+    # an update since the Apply: step 3 keeps the plain line, not the all-clear card (plan_freshness says why)
+    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card) or bool(pl0.get("tool_moved")), libs0))
     if busy:
         out.append("<p class=mut>Apply waits for the plan that's running now.</p>")
     elif fresh[0] == "applied":

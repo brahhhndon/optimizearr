@@ -265,6 +265,14 @@ minor, and 2.0.0 is kept for a major update.
   preset says when no library is named anime.
 - The sidebar's disk line and Status' Disk tile read one value. The config review says "no daily cap set", not
   "(null)".
+- After an update (a new image or new rank data), Changes no longer shows "Applied and checked · The config check
+  passed" for the plan applied before it: the plan is out of date until it is run again, as the sidebar and the
+  config check already said.
+- A qBittorrent job that stops because qBittorrent doesn't answer names qBittorrent ("qBittorrent took too long to
+  answer"), not "It took too long to answer". A Radarr health message sent as its untranslated key
+  (`DownloadClientStatusCheckAllClientMessage`) reads as Sonarr's words and joins the same group row.
+- The config review no longer says Prowlarr isn't connected when a local or SSH connection already reads it from its
+  appdata folder.
 
 ## Version 1.1.0 (2026-12-19)
 

@@ -251,11 +251,19 @@ def review_integrations(ctx):
     """4. apps the arrs' own connections or the appdata folders name, with no block in the config"""
     c, out = ctx["c"], []
     found = ctx["live"].get("found") if isinstance(ctx["live"].get("found"), dict) else {}
+    conn = c.get("connection") if isinstance(c.get("connection"), dict) else {}
+    # a discovery connection (local, ssh) reads Prowlarr from its appdata folder with no prowlarr.url
+    # (prowlarr_client): it is connected already (live check 2026-12-20: Apps read it while this said it wasn't)
+    discovers = str(conn.get("method") or "static") != "static"
+
+    def connected(b):
+        if b == "prowlarr":
+            return (isinstance(c.get(b), dict) and bool(c[b].get("url"))) or (
+                discovers and "a folder in the appdata share" in (found.get(b) or []))
+        return _rv_set(c.get(b))
     for key, how in sorted(found.items()):
         blocks = [b for b in str(key).split("|") if b in REVIEW_INTEGRATION_WORDS]
-        if not blocks or not isinstance(how, list) or any(
-                (isinstance(c.get(b), dict) and bool(c[b].get("url"))) if b == "prowlarr" else _rv_set(c.get(b))
-                for b in blocks):
+        if not blocks or not isinstance(how, list) or any(connected(b) for b in blocks):
             continue
         name = " or ".join(REVIEW_INTEGRATION_WORDS[b][0] for b in blocks)
         adds = REVIEW_INTEGRATION_WORDS[blocks[0]][1]
