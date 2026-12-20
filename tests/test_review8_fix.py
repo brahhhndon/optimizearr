@@ -147,10 +147,11 @@ class Empty(Demo):
     def test_2_same_count_on_status_and_to_fix(self):
         st = re.findall(r"Run new and out of date checks \((\d+)\)", self.page("/"))
         fx = re.findall(r"Run new and out of date checks \((\d+)\)", self.page("/fix"))
-        self.assertEqual(st, ["2"])
-        self.assertEqual(fx, ["2"])
-        self.assertIn("2 checks behind this list are out of date or not run yet: Edits in Radarr or Sonarr, Library "
-                      "audit.", text(self.page("/fix")))
+        # 1.1.1: the Apps check too (its profile read is from before the Apply, AFTER_APPLY_JOBS)
+        self.assertEqual(st, ["3"])
+        self.assertEqual(fx, ["3"])
+        self.assertIn("3 checks behind this list are out of date or not run yet: Edits in Radarr or Sonarr, Apps check, "
+                      "Library audit.", text(self.page("/fix")))
         self.assertEqual(self.demo.svc.update_run_count(), len(self.demo.svc.update_jobs()))
 
     def test_2_without_a_service_the_job_views_count(self):

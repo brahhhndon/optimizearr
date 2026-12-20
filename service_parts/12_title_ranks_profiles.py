@@ -631,7 +631,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     elif movie and not _int(res.get("files_total")) and not any(isinstance(f, dict) for f in res.get("files") or []):
         # the verdict says "No file on disk": never "0 GB on disk · 0 files" beside it, only the goal
         facts = [title_goal_words(res)] if res.get("cutoff") else []
-    elif res.get("cutoff"):
+    elif res.get("cutoff") and res.get("upgrades") is not False:
+        # 1.1.1: a profile with upgrades off (a Keep copy) has no goal: "upgrades off" below says it, never
+        # "upgrade until … · 96 of 744 episodes there"
         facts.append(title_goal_words(res))
     if res.get("upgrades") is False and not not_out:
         facts.append("upgrades off")
@@ -1845,7 +1847,9 @@ def profile_compare(lb, count=False):
     if not rows:
         return ""
     n = differ[0]
-    head = (f" <span class='pill p-warn'>{plural(n, 'setting')} differ{'s' if n == 1 else ''}: the next Apply sets "
+    head = (f" <span class='pill p-mut'>{plural(n, 'setting')} differed before the last Apply</span>"
+            if n and lb.get("before_apply") else
+            f" <span class='pill p-warn'>{plural(n, 'setting')} differ{'s' if n == 1 else ''}: the next Apply sets "
             f"{'it' if n == 1 else 'them'}</span>" if n else " <span class='pill p-ok'>in sync ✓</span>")
     # the column says who asks for the value: the config, or (for the upgrades and language it sets on its own in the
     # scored profiles) Optimizearr
@@ -1975,10 +1979,18 @@ def render_profiles(d, note="", err=""):
     """/profiles: per library, the live quality, delay and release profiles (as the fleet job last read them) next to
     what instances.json asks for, and the forms that stage an override into the pending instances.json"""
     out = [flash_html(note, err)]
-    if d.get("at"):
+    if d.get("at") and d.get("before_apply"):
+        # 1.1.1: an Apply passed after this read, so "In Radarr/Sonarr now" is from before it (the Apps check runs
+        # again by itself a few minutes after an Apply)
+        out.append(f"<p class=warn id=profiles-before-apply>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps "
+                   f"check, before the last Apply ({when_text(d['before_apply'])}). The values below are from before "
+                   "that Apply. The Apps check reads them again a few minutes after an Apply, or press Check again "
+                   "(above).</p>")
+    elif d.get("at"):
         out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
                    "reads them again.</p>")
-    out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at"), d.get("plan_profiles")))
+    out.insert(1, profiles_lead(d.get("libraries") or [], d.get("plan"), d.get("at"), d.get("plan_profiles"),
+                                before_apply=bool(d.get("before_apply"))))
     if not d.get("libraries"):
         out.append("<section class=empty><h2>No Radarr or Sonarr library</h2><p>Add one on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or run the <a href='/wizard'>setup wizard</a>.</p></section>")
     libs = d.get("libraries") or []
@@ -2030,8 +2042,9 @@ def render_profiles(d, note="", err=""):
                        # review 8 (7): on a phone the part is a line of its own, its "·" left off (lchg, ldot:
                        # 38-review8.css), so no line starts or ends with a lone "·"
                        + (f" <span class=lchg><span class=nw><span class=ldot>· </span>"
-                          f"{_e(plural(k_, 'setting', 'settings'))}</span> {'changes' if k_ == 1 else 'change'} on the "
-                          "next Apply</span>"
+                          f"{_e(plural(k_, 'setting', 'settings'))}</span> "
+                          + ("differed before the last Apply" if lb.get("before_apply") else
+                             f"{'changes' if k_ == 1 else 'change'} on the next Apply") + "</span>"
                           if k_ else
                           "" if see_ else f" · {_e(', '.join(cnt) or 'not read yet')}, nothing to change")
                        + "</span></h2></summary>")
@@ -2451,6 +2464,8 @@ def fix_group_row(gid, ms, cfg=None):
         g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
         g["detail"] = details[0] if details else ""
         g["members_noun"] = "library"
+        if isinstance(gs.get("fix"), str) and gs["fix"]:
+            g["fix"] = gs["fix"]            # 1.1.1: words for every library of the group, not the first one's
         for k in ("why", "exact", "ext", "means"):
             if ms[0].get(k):
                 g[k] = ms[0][k]

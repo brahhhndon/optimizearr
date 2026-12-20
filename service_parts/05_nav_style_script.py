@@ -886,6 +886,10 @@ def held_html(foot):
             "aria-label='Upgrade search: held'><span class=hpw>Upgrade search: </span>held</a>")
 
 
+# the header pill's word while a run winds down after the upgrade search was turned off (_nav_state_build)
+UPGRADE_SEARCH_STOPPING = "upgrade search stopping"
+
+
 def running_spec(running):
     """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar, "k": what
     runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader, the pill's own
@@ -894,6 +898,10 @@ def running_spec(running):
     if not running:
         return None
     r = str(running)[:40]
+    if r == UPGRADE_SEARCH_STOPPING:
+        return {"t": "Upgrade search: stopping", "h": "/search#sweep", "c": "p-warn", "bar": False, "k": "search",
+                "a": "Upgrade search: stopping",
+                "title": "The upgrade search is turned off: its last run ends after the search it is on"}
     if r == "upgrade search":
         return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False, "k": "search",
                 "a": "Searching for upgrades",
@@ -2720,6 +2728,16 @@ LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label sco
                             "won't replace it: Let the upgrade search replace… gives it a low score, so the upgrade "
                             "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
                             "If the {what} was made in this language, it is fine as it is: Hide it for good.")
+# the sentence those lines end on while a plan or staged change waits; nothing waits once it is applied (1.1.1:
+# drop_applied_first takes it out then)
+APPLIED_FIRST = " The plan must be applied first."
+
+
+def drop_applied_first(text, waiting):
+    """the advice without "The plan must be applied first." when no plan or staged change waits (waiting falsy)"""
+    return str(text) if waiting else str(text).replace(APPLIED_FIRST, "")
+
+
 # Encodes far smaller, a LEGACY265 file (relabel-replace --reason small)
 SIZE_RELABEL_FIX = (" Its legacy import label scores it so high that nothing replaces it: Let the upgrade search "
                     "replace it… gives it a low score instead, so the upgrade search finds a better copy at its "
@@ -2870,7 +2888,16 @@ def lang_name(code):
     c = str(code or "").strip().lower()
     if c in arrtool.UNKNOWN_LANG:
         return "unknown"
-    return _LANG_NAME_OF.get(c) or _LANG_NAME_OF.get(c.split("-")[0]) or str(code).strip()
+    return _LANG_NAME_OF.get(c) or _LANG_NAME_OF.get(c.split("-")[0]) or LANG_COLLECTIVE.get(c) or str(code).strip()
+
+
+# 1.1.1: ISO 639-2 collective codes a file's tag may carry (usually a wrong tag: "cpe" for "eng"), in words
+LANG_COLLECTIVE = {
+    "cpe": "an English-based creole (likely a wrong tag)",
+    "cpf": "a French-based creole (likely a wrong tag)",
+    "cpp": "a Portuguese-based creole (likely a wrong tag)",
+    "crp": "a creole or pidgin (likely a wrong tag)",
+}
 
 
 def lang_words(codes, limit=3):
@@ -4195,6 +4222,12 @@ FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setti
                    "the file, just not first\" in this section says which).")
 FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
                    "yourself if you care (Interactive Search on its title page).")
+# 1.1.1: a health message several apps share (one group row): what to do, for all of them
+HEALTH_GROUP_FIX = ("Open each app ↗ (its row below): System → Status shows this message. One cause usually explains "
+                    "them all, such as a download client that is down or paused. Fix it, then check again on Apps.")
+# 1.1.1: Replaced with worse's row for a file that only lost to a legacy import label (loop_kind "legacy")
+FILED_LOOP_LEGACY = ("Probably fine: the file it replaced had no release group, so its score came only from the label "
+                     "Optimizearr gave it. No real downgrade.")
 _LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
 
 

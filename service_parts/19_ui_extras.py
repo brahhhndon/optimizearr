@@ -852,6 +852,8 @@ def render_seasons(res, back, libs=None, snoozed=()):
     today = None                        # episode_state compares each air time with now, in local time
     # an episode below the profile's target score counts as not at target yet, as on the hero
     target = title_cut(res) if _eps_scored(res) else None
+    # 1.1.1: upgrades off for its profile (a Keep copy): nothing is "not at target yet", every file stays as it is
+    kept = res.get("upgrades") is False
     # the upgrade search works on a monitored episode below its target by itself (a Managed library, upgrades on, the
     # series and its season monitored and not skipped, a target the profile can reach): such a row is calm gray.
     # Amber stays for the rows only a press moves on
@@ -863,7 +865,8 @@ def render_seasons(res, back, libs=None, snoozed=()):
     opened = False
     for sn in keys:
         x, es, fs = seasons.get(sn) or {}, ep_by.get(sn) or [], file_by.get(sn) or []
-        states = [episode_state(dict(e, cutoff_unmet=True) if e.get("has_file") and not ep_at_target(e, target) else e,
+        states = [episode_state(dict(e, cutoff_unmet=False) if kept and e.get("has_file") else
+                                dict(e, cutoff_unmet=True) if e.get("has_file") and not ep_at_target(e, target) else e,
                                 today) for e in es]
         miss = sum(1 for w, _ in states if w == "missing")
         s_cov = covers and f"{lib}:{item}:{sn}" not in snoozed and (x or {}).get("monitored") is not False
@@ -3075,8 +3078,10 @@ UPDATE_STAGGER = 60              # seconds between the re-runs of the reports fr
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
 # while it is on), and the other three are not checks (a backup, posters, the template lists)
 RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
-# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit)
-AFTER_APPLY_JOBS = ("drift", "audit")
+# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit,
+# and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
+# Apply sets" a number the last Apply set)
+AFTER_APPLY_JOBS = ("drift", "audit", "fleet")
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")
 _NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"

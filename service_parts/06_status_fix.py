@@ -3213,6 +3213,21 @@ def sweep_allow_target(n, app, item, season, title, holds, allowed, libs, held=T
 
 
 HELD_FIX_MAX = 300           # To fix → Held by the upgrade search's guards: rows shown (sweep-preview.json keeps 2000)
+
+
+def held_cut_note(shown, total):
+    """1.1.1: Held by the upgrade search's guards past its cap: how many it shows of how many ('' when all show)"""
+    if _int(total) <= _int(shown):
+        return ""
+    return (f"Showing the first {_int(shown):,} of {_int(total):,} held titles, the blocked ones first. The rest show "
+            "here as these are handled.")
+
+
+def section_cut_notes(rows):
+    """the notes of a section whose list was cut before the page (a row's cut_note), each once, in order -> html"""
+    notes = list(dict.fromkeys(str(r.get("cut_note")) for r in rows or [] if isinstance(r, dict)
+                               and r.get("cut_note")))
+    return "".join(f"<p class=mut>{_e(x)}</p>" for x in notes[:20])
 HELD_FIX = ("The upgrade search never searches these: it guards a file you may have chosen. If you want this one "
             "upgraded anyway, press Allow an upgrade…: it names the file first, and Hold again "
             "undoes it. Otherwise leave it: nothing is sent.")
@@ -4388,14 +4403,16 @@ def fix_row_href(i):
     return u + "#" + row_id("fix", i.get("id"))
 
 
-LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", "Skip in upgrade search",
-                   "Stop skipping", "See the grabs")
+# 1.1.1: a Read only library's row: no Keep profile step there (the tool writes no profile to it)
+LOOP_READ_ONLY_STEP = "Read only library"
+LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", LOOP_READ_ONLY_STEP,
+                   "Skip in upgrade search", "Stop skipping", "See the grabs")
 
 
 def loop_steps_once(rows):
     """Replaced with worse's steps said once above the section's rows (A1), not on every row: each kind of step once, in a
     fixed order; the Keep profile step names every library without one; See the grabs is each row's own button"""
-    by, libs = {}, []
+    by, libs, ro = {}, [], []
     for r in rows:
         for st in r.get("steps") or []:
             if not isinstance(st, (list, tuple)) or not st:
@@ -4403,7 +4420,15 @@ def loop_steps_once(rows):
             w = str(st[0])
             if w == "Settings → Libraries" and r.get("library") and r["library"] not in libs:
                 libs.append(r["library"])
+            if w == LOOP_READ_ONLY_STEP and r.get("library") and r["library"] not in ro:
+                ro.append(r["library"])
             by.setdefault(w, tuple(st))
+    if LOOP_READ_ONLY_STEP in by and len(ro) > 1:
+        # 1.1.1: Read only libraries, named apart from the Keep profile step: the tool sets no profile there
+        by[LOOP_READ_ONLY_STEP] = (LOOP_READ_ONLY_STEP, None,
+                                   f": {', '.join(ro[:6])}" + (f" and {len(ro) - 6} more" if len(ro) > 6 else "")
+                                   + " are Read only, so Optimizearr sets no profile there. Set the profile in "
+                                   "Radarr/Sonarr yourself, or make the library Managed.")
     if "Settings → Libraries" in by and len(libs) > 1:
         by["Settings → Libraries"] = ("Settings → Libraries", "/settings?tab=libraries",
                                       f": tick a Keep profile for {', '.join(libs[:6])}"
@@ -4945,6 +4970,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # remove; Queue counts them in groups of their own, so the head's number says how it splits there
         if a == "queue":
             mis_n += fix_queue_split_line(rows)
+        mis_n += section_cut_notes(rows)
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "

@@ -3379,8 +3379,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 draft = wizard_apply_preset(draft, svc.cfg or {}, f.get("preset"))
                 svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
                 name = dict((k, n) for k, n, _w in WIZ_PRESETS)[f.get("preset")]
-                return to(3, f"Filled in from {name}. Check each choice and press Next; nothing is saved until the "
-                             "last step.")
+                na_ = (" " + WIZ_NO_ANIME) if f.get("preset") == "originals" and \
+                    not wiz_anime_libs(draft, svc.cfg or {}) else ""
+                return to(3, f"Filled in from {name}.{na_} Check each choice and press Next; nothing is saved until "
+                             "the last step.")
             if go == "back":
                 lost = ""
                 try:
@@ -3394,6 +3396,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if i == 7:
                     raise ValueError("press Save… to save")
                 draft = wizard_update(i, f, draft, ctx) if i != 1 else dict(draft, started=True)
+                pk = wiz_preset_picked(i, f, draft, svc.cfg or {})
+                if pk:
+                    # 1.1.1: a preset picked on step 3 and Next pressed (not Fill in this preset): filled in here,
+                    # and step 3 shown again so the owner sees what it set, never dropped without a word
+                    draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
+                    svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
+                    name = dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]
+                    return to(3, f"Filled in from {name}, the preset you picked. Check each choice and press Next "
+                                 "again; nothing is saved until the last step.")
                 if i == 2 and _wiz_static(svc.cfg):
                     # each address answers /ping (no key) before step 3, or is said once here; Next again goes on
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
