@@ -42,8 +42,8 @@ class Normal(Demo):
 
     def test_1_problems_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("<p class=pans><b>11 problems need you</b>: downloads that need you (4), replaced with worse or "
-                      "back and forth (1), mis-scored files (3) and 3 more.", h)
+        self.assertIn("<p class=pans><b>13 problems need you</b>: downloads that need you (4), replaced with worse or "
+                      "back and forth (1), mis-scored files (3) and 5 more.", h)
         self.assertNotIn("worse, or back and forth (", h)
 
     def test_3_run_all_checks_names_the_job_left_out(self):
@@ -137,7 +137,7 @@ class Broken(Demo):
     def test_1_broken_headline_names(self):
         h = self.page("/fix")
         self.assertIn("Broken now comes first, as on <a href='/'>Status</a>. Then downloads that need you (4), replaced "
-                      "with worse or back and forth (1), mis-scored files (3) and 3 more.", h)
+                      "with worse or back and forth (1), mis-scored files (3) and 5 more.", h)
         self.assertNotIn("worse, or back and forth (", h)
 
 

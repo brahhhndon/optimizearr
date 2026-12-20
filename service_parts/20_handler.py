@@ -4581,7 +4581,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if er:
                     # 1.1.1: staged anyway (never blocked); the result says what Efficient would do to its file
                     msg = ((msg + "\n") if msg else "") + (
-                        f"Careful: {effrefuse_words(er)} In Efficient and monitored, the arr's own RSS would replace "
+                        f"Careful: {effrefuse_words(er)} In Efficient and monitored, Radarr's or Sonarr's own RSS would replace "
                         "it. Keep (upgrades off) is the safer home: Stage Keep instead, on its title page or on "
                         "Changes.")
                     fixkey = fixkey or "changes_review"

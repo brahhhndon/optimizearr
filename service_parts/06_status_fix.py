@@ -3788,7 +3788,7 @@ FIX_STAGE_ONLY = {"effrefuse": ("Keep",)}
 EFFREFUSE_HOW = {"profile": "is in Efficient", "listed": "is on your Efficient list",
                  "staged": "is staged for Efficient on Changes",
                  "suggested": "is suggested for Efficient (watch history), not moved yet"}
-EFFREFUSE_SAFER = "Keep (upgrades off) is the safer home: in Efficient and monitored, the arr's own RSS would replace it."
+EFFREFUSE_SAFER = "Keep (upgrades off) is the safer home: in Efficient and monitored, Radarr's or Sonarr's own RSS would replace it."
 EFFREFUSE_FIX = ("Keep is its home: upgrades off, so nothing replaces the file. In Efficient and monitored, {app}'s own "
                  "RSS would replace it with almost any release (the upgrade search's guards don't cover RSS).")
 
