@@ -2443,6 +2443,39 @@ def make_out_of_step(svc):
         svc.runner, svc.clock = base, clock
     svc.sweep.update(state="error", reason=svc.sweep.get("blocked"), proc=None)
     svc.save()
+    long_flagged(svc.state_dir)
+
+
+LONG_FLAGGED = 130      # past power-virt.mjs's VIRT_FROM (120): Upgrades' list is windowed, Show every row shown
+
+
+def long_flagged(sd):
+    """(1.1.1) the realistic demo's Upgrades lists LONG_FLAGGED more looping titles (radarr-kids), so the layout
+    check sees a long list as the page script draws it: its filter, row count and Show every row over the window
+    (1.1.1's owner had 74 and the toolbar sat over the first row). One downgrade each, as the big demo's 15"""
+    p = os.path.join(sd, "upgrades.json")
+    rep = T.read_json_quiet(p) or {}
+    lib = (rep.get("instances") or {}).get("radarr-kids")
+    if not isinstance(lib, dict):
+        return
+    titles = _big_titles("radarr-kids")
+    out = []
+    for j in range(LONG_FLAGGED):
+        r = titles[j % len(titles)]
+        key = r["item"] if j < len(titles) else 900000 + j       # never two rows with one key
+        t0 = NOW - datetime.timedelta(days=25 - j % 20, hours=j % 24)
+        up_ = {"date": t0.isoformat(timespec="seconds"), "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay"
+               ".x265-QxR", "score": 3700, "tier": "x265 QxR", "change": "up", "old": "", "old_score": 1800,
+               "old_tier": "x264 Tier 1", "by": "arr"}
+        dn = {"date": (t0 + datetime.timedelta(days=4)).isoformat(timespec="seconds"),
+              "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay.x264-CtrlHD", "score": 1800,
+              "tier": "x264 Tier 1", "change": "down", "old": up_["release"], "old_score": 3700,
+              "old_tier": "x265 QxR", "by": "arr"}
+        out.append({"instance": "radarr-kids", "key": key, "title": r["title"] + ("" if j < len(titles) else f" {j}"),
+                    "flags": ["score went down", "x265 replaced by x264"], "imports": 2, "item": key,
+                    "year": r["year"], "season": None, "chain": [up_, dn]})
+    lib["flagged"] = list(lib.get("flagged") or []) + out
+    wj(p, rep)
 
 
 BASE_JOB_RESULTS = dict(JOB_RESULTS)

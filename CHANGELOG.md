@@ -122,6 +122,11 @@ minor, and 2.0.0 is kept for a major update.
   Organize), the lists titles can follow (Standard, Keep, Efficient, Lossless, your styles) with what each does, where
   its upgrades stop and how many titles are in it, and the upgrade search's guards, on or off (shown, never switched
   here). It only reads; a Place waits on Changes like every staged change.
+- On a phone, Preferences' ladder and lists are one card per row, each rank's Place under it; the wide table had put
+  the Place picker and button off the right edge.
+- Long lists with the page script (Upgrades' flagged titles, Space hogs): the row count and **Show every row** sat on
+  top of the first row, and on a phone the count read one letter a line. The toolbar now sits above the list, and
+  Show every row shows only while the list is drawn a screen at a time.
 
 **Setup wizard presets (backlog 37)**
 - On a new setup, the wizard's step 3 starts with three presets, each listing what it sets: **Smallest good files**
