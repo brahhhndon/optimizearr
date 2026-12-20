@@ -190,17 +190,18 @@ def review_examples(ctx):
         for k in i:
             if isinstance(k, str) and k.startswith("_") and k.endswith("_example"):
                 real = k[1:-len("_example")]
-                rows.append((f"instances.{n}.{k}", real, _rv_set(i.get(real))))
+                rows.append((f"instances.{n}.{k}", f"instances.{n}.{real}", _rv_set(i.get(real))))
     if not rows:
         return []
-    done = [k for k, _r, have in rows if have]
+    done = [r for _k, r, have in rows if have]     # the real blocks, not the template keys
     f = review_finding(
         "example-blocks", "look",
         f"{_rv_n(len(rows), 'template block')} from the example config {'is' if len(rows) == 1 else 'are'} still in "
         "the config",
         "Nothing reads a key that starts with _. "
-        + (f"The real block is set for {_rv_and(done[:6])}{' and more' if len(done) > 6 else ''}, so "
-           f"{'that template is' if len(done) == 1 else 'those templates are'} left over. " if done else "")
+        + (f"The real {'block' if len(done) == 1 else 'blocks'} {_rv_and(done[:6])}{' and more' if len(done) > 6 else ''} "
+           f"{'is' if len(done) == 1 else 'are'} set, so {'its template is' if len(done) == 1 else 'their templates are'} "
+           "left over. " if done else "")
         + "You can delete them, or rename one (drop the leading _ and the _example) to use it.",
         "config/instances.json (by hand: Settings shows only the real blocks)", key=None, link=None)
     f["items"], f["items_noun"] = [k for k, _r, _h in rows][:100], "key"

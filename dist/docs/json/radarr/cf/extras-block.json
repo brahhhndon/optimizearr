@@ -13,7 +13,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "^(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)"
+        "value": "^(?!.*[ \\[]QxR\\]?\\s*$)(?:(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)|.*?\\b(?:480|576|720|1080|2160)[pi]\\b.*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(?:Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Special[ ._-]Features?|Featurettes?)\\b)"
       }
     }
   ]

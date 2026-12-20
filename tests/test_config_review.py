@@ -84,7 +84,8 @@ class Checks(unittest.TestCase):
         f = T.config_review(c)
         self.assertEqual(ids(f), ["example-blocks"])
         self.assertEqual(f[0]["items"], ["_sab_example", "_plex_example", "instances.radarr._quality_profiles_example"])
-        self.assertIn("The real block is set for _plex_example", f[0]["why"])
+        self.assertIn("The real block plex is set, so its template is left over.", f[0]["why"])
+        self.assertNotIn("set for _plex_example", f[0]["why"])     # names the real block, not the template key
         self.assertNotIn("_about", json.dumps(f))
         self.assertNotIn("_score_profiles_why", json.dumps(f))
         self.assertNotIn("http://", json.dumps(f))           # never a value

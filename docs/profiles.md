@@ -59,8 +59,8 @@ page's **Stage: Keep this copy** / **Stage: Efficient**. Radarr has them from 1.
 list them (the example config lists only Lossless for Radarr; add `"Keep", "Efficient"` or tick them on Settings →
 Libraries). The lists only add: a title the arr already holds in Keep or Efficient stays there unless a list names it
 elsewhere, and the `Standard` list is the way back out. An entry that no longer resolves (renamed, deleted, two titles
-of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVES SUPPRESSED`), as does a missing or
-empty list while its copy holds titles.
+of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVES SUPPRESSED`). A missing or empty
+list holds nothing back: with no list, no title leaves its copy, and a title you name under `Standard` leaves it.
 
 **Radarr with Lossless as well.** Lossless goes by the file; Keep and Efficient go by your lists, and the lists win:
 
@@ -88,8 +88,8 @@ own ladder) or `Efficient`, and changes one or more of:
 ```
 
 Its titles go in `overlay.json` under its name, beside Keep and Efficient (`config/examples/styles.overlay.json`),
-and the same rules hold: the lists only add, `Standard` is the way out, an unresolved entry or an empty list while the
-copy holds titles stops every move out of it. The plan creates the copy (`1080p · Cartoons`) the first time a title
+and the same rules hold: the lists only add, `Standard` is the way out, an unresolved entry stops every move out of
+it. The plan creates the copy (`1080p · Cartoons`) the first time a title
 moves into it; Apply scores it; verify checks its scores and until score, and runs the ladder's checks (gaps,
 blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. A style changed so that files
 in its copy score lower is listed under FILES DEMOTED like any change. A style name is letters and digits starting

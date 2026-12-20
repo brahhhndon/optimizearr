@@ -810,7 +810,7 @@ def plan_note_items(notes):
                 why = (f"{plural(k, 'title')} on its Keep / Efficient lists {'was' if k == 1 else 'were'} not found "
                        f"in the library (deleted or renamed): "
                        + (", ".join(names) + (" ..." if cut else "") if names is not None else gone.group(2).strip()))
-            elif "no (or an empty)" in m.group(2):
+            elif "no (or an empty)" in m.group(2):            # a plan written before 1.1.1 stopped saying this
                 why = "this library has no Keep / Efficient list (or an empty one) for a profile that holds titles"
             else:
                 why = m.group(2).strip()

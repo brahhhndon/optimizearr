@@ -9,14 +9,20 @@ minor, and 2.0.0 is kept for a major update.
 - The overlay file only adds now. Before, one title staged into Keep or Efficient (a page button) made the next plan
   move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
   turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
-  Sonarr or list it under `Standard` in overlay.json.
+  Sonarr or list it under `Standard` in overlay.json. That works with no Keep or Efficient list too: a missing or
+  empty list no longer holds a title named under `Standard` (OUTBOUND MOVES SUPPRESSED is now said only for overlay
+  titles that aren't found live).
 - The upgrade search's guards: a target is held (listed, never searched) when its file came from a release picked by
   hand (Interactive Search) or a manual import (`sweep.respect_handpicked`), scores more than one tier step lower than
   when it was grabbed (`sweep.respect_score_drift`: the UTR re-posts of Tigole encodes grabbed at 3,760, 650 now),
   belongs to a title that is mostly one compact group on a Standard profile (`sweep.respect_compact_collections`), or
   carries a block format (`sweep.respect_blocked`). All on by default; turning one off is the owner's. They cover the
   x264, cf_score and cutoff lanes. The grab and import history they read is cached in `state/sweep-provenance.json`
-  (all of it once, then only what is new); with none read, a library's targets are held until it can be.
+  (all of it once, then only what is new); with none read, a library's targets are held until it can be. A movie
+  (or a title or season of one or two files) is "all one compact group" by arithmetic, so the compact guard holds it
+  only when its file may be a choice: picked or imported by hand, or with no automatic grab found in the history.
+  The block guard lets through a file whose block is certain from the arr's own record: an SDTV or DVD quality, or
+  XviD or DivX in its name.
 - Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
   (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
@@ -50,9 +56,11 @@ minor, and 2.0.0 is kept for a major update.
   stays fallback. A re-post from an encoder whose rank takes only one source (Sartre, PiRaTeS, HONE beside the
   untouched HEVC format) stays fallback, so no re-post is left with no rank.
 - Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
-  ("… AAC 5.1 Extras QxR") or right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]").
-  An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block. A bare "Bonus" no longer blocks;
-  Bonus Disc, Features, Material or Content does.
+  ("… AAC 5.1 Extras QxR"), right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]"),
+  or anywhere in a QxR title as Radarr stores it with the brackets dropped ("Enemy Mine 1985 Extras 1080p BluRay x265
+  … r00t QxR"). An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block, Bonus Disc, Special
+  Features and Featurettes after the resolution included. A bare "Bonus" no longer blocks; Bonus Disc, Features,
+  Material or Content does.
 - Foreign dub (RU/UA) needs a Cyrillic word (two letters together), not one stylized letter: "HOMЯ" in an episode
   title no longer scores -10000. It and Audio description no longer match a legacy-labelled file, as the dual-audio
   guards already didn't (a -10000 on top of a legacy label made the upgrade search pick it first).

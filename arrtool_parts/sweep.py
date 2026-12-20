@@ -602,6 +602,9 @@ DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (un
 BLOCK_SCORE = -10000             # a format scored this low (or lower) is a block format
 COMPACT_TIERS = ("compact", "compact2", "megusta")
 COMPACT_SHARE = 0.6              # "mostly one compact group": at least this share of the title's (season's) files
+COMPACT_SMALL = 2                # a set this small (a movie, a 1-2 file season) is "100% one group" by arithmetic:
+                                 # held only when its compact files weren't all grabbed automatically
+COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   # the grabs no one picked by hand
 PROV_FILE = "sweep-provenance.json"
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
@@ -758,6 +761,22 @@ def _file_blocked(f, prof, pscore):
     return ""
 
 
+LQ_SOURCES = ("tv", "television", "dvd")       # the arrs' quality sources that are SDTV or DVD at 576 lines or fewer
+LQ_NAME_RX = re.compile(r"\b(?:xvid|divx)\b", re.I)
+
+
+def certain_lq(f):
+    """True when the arr's own record says the file is low quality, whatever format matched: its stored quality is
+    SDTV or DVD (source tv/television/dvd at 576 lines or fewer), or its scene or file name says XviD or DivX. A
+    block-scored file like that is no false match to check first: the upgrade search may replace it"""
+    q = ((f or {}).get("quality") or {}).get("quality") or {}
+    src, res = str(q.get("source") or "").lower(), q.get("resolution")
+    if src in LQ_SOURCES and isinstance(res, int) and not isinstance(res, bool) and 0 < res <= 576:
+        return True
+    name = " ".join(str((f or {}).get(k) or "") for k in ("sceneName", "relativePath"))
+    return bool(LQ_NAME_RX.search(name.replace("_", " ")))
+
+
 def compact_collection(files, compact_names):
     """(group, share) when at least COMPACT_SHARE of these files are one compact group (a file scored by a compact
     tier format), else None"""
@@ -774,6 +793,21 @@ def compact_collection(files, compact_names):
     g, k = by.most_common(1)[0]
     share = k / len(files)
     return (g, share) if share >= COMPACT_SHARE else None
+
+
+def compact_auto_grabbed(files, compact_names, prov, item_id):
+    """True when every compact file in `files` came from an automatic grab (COMPACT_AUTO_SOURCES, the history says
+    so): for a movie or a 1-2 file season that is the arr's or the upgrade search's own pick, not a choice to keep.
+    False when the history isn't read, a compact file has no matched grab, or one was picked or imported by hand"""
+    if prov is None:
+        return False
+    hits = [f for f in files or () if {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
+            & (compact_names or set())]
+    for f in hits:
+        p = file_provenance(prov, item_id, f)
+        if not p or p[2] not in COMPACT_AUTO_SOURCES:
+            return False
+    return bool(hits)
 
 
 def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
@@ -794,7 +828,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     if on["blocked"]:
         for f in season_files:
             why = _file_blocked(f, prof, pscore)
-            if why:
+            if why and not certain_lq(f):          # an SDTV, DVD or XviD file is a true block: not held
                 out.append(("blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade "
                                         f"search replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")))
                 break
@@ -822,8 +856,15 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
             out += [h for h in (hand, drift) if h]
     if on["compact"] and not variant_of(pname):
         names = ctx.get("compact_names") or set()
-        cc = compact_collection(title_files, names) or (compact_collection(season_files, names)
-                                                         if season_files is not title_files else None)
+
+        def collection(files):
+            cc = compact_collection(files, names)
+            # one movie file (or a season of one or two) is always "100% one group": hold it only when it may be
+            # a choice (picked or imported by hand, or the history can't tell), not when an automatic grab got it
+            if cc and len(files) <= COMPACT_SMALL and compact_auto_grabbed(files, names, ctx.get("prov"), item_id):
+                return None
+            return cc
+        cc = collection(title_files) or (collection(season_files) if season_files is not title_files else None)
         if cc:
             out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
                                     f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))

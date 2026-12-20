@@ -293,9 +293,9 @@ class Model:
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
             die(f"data/config is missing or mistypes a required entry: {e!r}")
         REPORT_ONLY["on"] = report_only_conf_on(self.c)
-        # A missing overlay is an empty one: a fresh install has no per-title choices yet. It stays fail closed
-        # where it matters: plan_moves lets no title leave a live Keep/Efficient profile that holds titles while
-        # its overlay list is missing or empty (OUTBOUND MOVES SUPPRESSED). need_overlay is kept for callers.
+        # A missing overlay is an empty one: a fresh install has no per-title choices yet. Nothing is lost by it:
+        # the overlay only adds, so with no list no title leaves the Keep/Efficient profile the arr holds it in
+        # (plan_moves). need_overlay is kept for callers.
         self.o = {"instances": {}}
         self.overlay_missing = not os.path.exists(self.overlay_path)
         if not self.overlay_missing:

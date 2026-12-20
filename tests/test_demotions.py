@@ -101,6 +101,25 @@ class Demotions(RV.Base):
             self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertIn("couldn't run", str(cm.exception))
 
+    def test_a_corrupt_snapshot_fails_closed_with_the_message(self):
+        """a snapshot with a good gzip header and a corrupt deflate stream raises zlib.error (not an OSError or a
+        ValueError): the plan still says NOT CHECKED, run audit, instead of a traceback"""
+        import gzip, zlib
+        self.before_the_data_change()
+        self.snapshot()
+        path = os.path.join(self.model.state_dir, "snapshot-files.json.gz")
+        with open(path, "wb") as fh:          # a good 10-byte header, then a deflate block of the invalid type 3
+            fh.write(gzip.compress(b"{}")[:10] + b"\x07" + b"\x00" * 16)
+        with self.assertRaises(zlib.error):
+            with gzip.open(path, "rt") as fh:
+                fh.read()
+        snap, why = T.demotion_snapshot(self.model)
+        self.assertIsNone(snap)
+        self.assertIn("run audit, then plan again", why)
+        _, plan, out = self.plan()
+        self.assertEqual((plan["demotions"]["checked"], plan["demotions"]["needed"]), (False, True))
+        self.assertIn("NOT CHECKED", out)
+
     def test_a_library_missing_from_the_audit_is_not_checked(self):
         self.before_the_data_change()
         T.write_snapshot(self.model, "snapshot-files.json.gz", {"sonarr": {"app": "sonarr", "files": []}})
@@ -238,6 +257,38 @@ class DemotionMath(unittest.TestCase):
         self.assertEqual(self.run_(2125, 2110, ranks=(2200, 1800), step=100)["demoted"], 0)   # still under a step
         self.assertEqual(self.run_(2085, 2045, ranks=(2200, 1800), step=100)["demoted"], 0)   # was a target already
         self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800))["demoted"], 0)             # no step: as before
+
+
+class DemotionSource(unittest.TestCase):
+    """the check scores a stored file's source as the arr does: from its stored quality, not from its name"""
+    WEB_DL = T.spec("WEB-DL", "SourceSpecification", 7)        # Radarr's WEBDL source
+    WEBRIP = T.spec("WEBRip", "SourceSpecification", 8)
+
+    def ctx(self, name, **row):
+        return T._demotion_ctx(dict({"name": name, "file": name + ".mkv", "group": "GRP", "size": 4 * 1024 ** 3,
+                                     "res": 1080}, **row))
+
+    def test_a_webdl_file_with_a_webrip_scene_name_scores_as_webdl(self):
+        c = self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="webdl")
+        self.assertEqual(c["source"], "webdl")
+        self.assertTrue(T.spec_matches(self.WEB_DL, c, "radarr"))
+        self.assertFalse(T.spec_matches(self.WEBRIP, c, "radarr"))
+
+    def test_a_cut_off_name_takes_the_stored_source(self):
+        self.assertEqual(self.ctx("Movie 2020 1080p x265-GRP", src="bluray")["source"], "bluray")
+        self.assertEqual(self.ctx("Show S01E01 1080p x265-GRP", src="web")["source"], "webdl")      # Sonarr's name
+
+    def test_a_tv_quality_is_not_bluray(self):
+        self.assertEqual(self.ctx("Movie.2020.1080p.BluRay.x264-GRP", src="tv")["source"], "hdtv")
+
+    def test_a_stored_remux_keeps_its_modifier(self):
+        c = self.ctx("Show S01E01 1080p x264-GRP", src="blurayraw")
+        self.assertEqual((c["source"], c["modifier"]), ("bluray", 5))
+
+    def test_no_stored_source_keeps_the_name(self):
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP")["source"], "webrip")
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="unknown")["source"], "webrip")
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="dvd")["source"], "webrip")
 
 
 if __name__ == "__main__":
