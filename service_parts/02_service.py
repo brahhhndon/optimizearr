@@ -7404,6 +7404,108 @@ class Service:
                 "own": organizer_own(Rs if Rs is not None else R,
                                      (arrtool.Builder(staged, lib) if staged is not None else b).custom_tiers())}
 
+    # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
+    def preferences_view(self, lib=None):
+        """the Preferences page's data, offline (no arr call): every library's type, and for one Managed library its
+        ladder best first (rank places and score overrides marked, the places each x265 rank may take), its until
+        score, its per-title copies and styles with what each does and how many titles each holds (the last audit's
+        profiles) or lists (overlay.json), the upgrade search's guards (on or off, never a switch here) and what is
+        staged. Cached by the files it reads"""
+        model = self.load_model()
+        insts = model.c["instances"]
+        managed = [n for n, c in insts.items() if c.get("mode") == "tiered"]
+        if lib not in managed:
+            lib = managed[0] if managed else None
+        others = [(n, inst_mode_words(c)) for n, c in insts.items() if n not in managed and isinstance(c, dict)
+                  and c.get("app") in OVERLAY_ID]
+        sw = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        guards = [(g, arrtool.SWEEP_GUARD_WORDS.get(g, g), arrtool.SWEEP_GUARD_KEYS[g], on)
+                  for g, on in arrtool.sweep_guards_on(sw).items()]
+        out = {"library": lib, "libraries": managed, "others": others, "guards": guards,
+               "staged_count": len(self.pending_edits())}
+        if lib is None:
+            return out
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
+                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
+                       os.path.join(self.pending_dir, "pending.json")))
+        key = ("preferences", lib, stamp)
+        with self.whatif_lock:
+            got = self.ladder_cache.get(key)
+        if got is None:
+            got = self._preferences_compute(model, lib)
+            with self.whatif_lock:
+                if len(self.ladder_cache) > 10:
+                    self.ladder_cache.clear()
+                self.ladder_cache[key] = got
+        return dict(out, **got)
+
+    def _preferences_compute(self, model, lib):
+        b = arrtool.Builder(model, lib)
+        R = b.build()
+        cfg, d = b.cfg, model.d_for(lib)
+        L = legacy_ladder(model, lib)
+        rows = organizer_rows(d, R, cfg, L)
+        places = arrtool.rank_places_of(cfg)
+        ovr = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+        for r in rows:
+            k = r.get("key")
+            if r["kind"] == "rank" and k in places:
+                p_ = str(places[k])
+                r["place"] = ("at the top: over every rank" if p_ == arrtool.RANK_PLACE_TOP else
+                              "level with " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("with:")
+                              else p_)
+            if isinstance(k, str) and k in ovr:
+                r["own_score"] = True
+            if r["kind"] == "rank" and isinstance(k, str):
+                r["opts"] = rank_place_options(model, lib, k)
+        th = R.get("thresholds") or {}
+        until = th.get("cutoffFormatScore")
+        feats = cfg.get("features") if isinstance(cfg.get("features"), dict) else {}
+        variants = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
+            if isinstance(feats.get("variants"), list) else []
+        # titles per copy, from the last audit's profiles (one title once, by its arr id), and the overlay's lists
+        titles = collections.Counter()
+        seen = set()
+        snapf = self._files_snapshot() or {}
+        for f in ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []:
+            it = _int(f.get("item"))
+            if it <= 0 or it in seen:
+                continue
+            seen.add(it)
+            titles[arrtool.variant_of(str(f.get("profile") or "")) or "Standard"] += 1
+        try:
+            lists = ((self.live_overlay()["instances"].get(lib) or {}).get("variants") or {})
+        except (OSError, ValueError):
+            lists = {}
+        listed = {str(v): len(x) for v, x in lists.items() if isinstance(x, list)} if isinstance(lists, dict) else {}
+
+        def until_of(v):
+            try:
+                return (b.variant_scores(R, v)[1] or {}).get("cutoffFormatScore", until)
+            except (arrtool.Abort, KeyError, TypeError, ValueError):
+                return until
+        copies = [{"name": "Standard", "kind": "base", "until": until}]
+        for v in variants:
+            copies.append({"name": v, "kind": "variant", "until": None if v == "Keep" else until_of(v)})
+        for n_, spec in arrtool.styles_of(cfg).items():
+            sp = {k: x for k, x in (spec.get("places") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("places"), dict) else {}
+            sc = {k: x for k, x in (spec.get("scores") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("scores"), dict) else {}
+            words = [f"{rank_level_name(d, k).split(' (')[0]}: " + ("at the top" if x == arrtool.RANK_PLACE_TOP else
+                                                                   "level with " + rank_level_name(d, str(x)[5:]).split(" (")[0]
+                                                                   if str(x).startswith("with:") else str(x))
+                     for k, x in sp.items()]
+            words += [f"{rank_level_name(d, k).split(' (')[0]}: {fmt_n(x)} points" for k, x in sc.items()]
+            copies.append({"name": n_, "kind": "style", "from": arrtool.style_from(spec), "until": until_of(n_),
+                           "changes": words})
+        for c in copies:
+            c["titles"] = titles.get(c["name"], 0)
+            c["listed"] = listed.get(c["name"], 0)
+        return {"rows": rows, "until": until, "gap": L["gap"], "copies": copies,
+                "files_at": snapf.get("at"), "audited": bool(seen)}
+
     # -- the owner's own ranks (custom_tiers): the Organize page's gate, POST /changes/custom-tier
     def _ctier_live(self, lib):
         """the library's own ranks as the staged config has them (the live ones when nothing is staged)"""

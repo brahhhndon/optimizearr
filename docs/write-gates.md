@@ -140,7 +140,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     rank's own list (`rank_place_options`). The staged config must load (`rank_place_errors`), build and pass the
     ladder invariants. It stages at once, no confirm page (a place, as Rank it like); not a page-script route (not in
     `JS_POSTS`). Undo: Unstage on Changes before Apply; after Apply, Place → this version's own place, or Roll back….
-    The plan's FILES DEMOTED gate lists any file a place lowers.
+    The plan's FILES DEMOTED gate lists any file a place lowers. Preferences (1.1.1) shows the same Place form on
+    each x265 rank, posting the same fields to the same route; it is the page's only form that posts.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an

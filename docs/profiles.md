@@ -97,7 +97,8 @@ with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at
 offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
 fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
 writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
-it is applied.
+it is applied. The **Preferences** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
+styles) with what each changes, where its upgrades stop and how many titles are in it.
 
 ## quality_profiles
 

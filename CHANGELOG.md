@@ -115,6 +115,14 @@ minor, and 2.0.0 is kept for a major update.
   of yours built from Efficient, else Efficient. Every one of these only stages (the pending `overlay.json`); nothing
   moves until you plan and Apply.
 
+**Preferences (backlog 44)**
+- A new page, **Preferences** (Ranks and profiles in the sidebar), shows your taste in plain words, one Managed
+  library at a time: the ladder best first with the until line across it and what you changed (a rank placed at the
+  top or level with another, a score of your own, your own ranks), each x265 rank's **Place** (the same staging as
+  Organize), the lists titles can follow (Standard, Keep, Efficient, Lossless, your styles) with what each does, where
+  its upgrades stop and how many titles are in it, and the upgrade search's guards, on or off (shown, never switched
+  here). It only reads; a Place waits on Changes like every staged change.
+
 **Your config, against this version (a review every install gets)**
 - `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
   version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to

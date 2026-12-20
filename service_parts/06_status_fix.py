@@ -3256,7 +3256,7 @@ def held_intent_words(guards, v):
             "mostly one compact group, as a collection kept on purpose usually is")
     home = ("Keep this copy keeps the file: upgrades off" if v == "Keep" else
             f"{variant_words(v)} settles compact files: they stop being upgrade targets")
-    return f"Looks intentional: {what}. {home} (staged on Changes; nothing moves until you Apply)."
+    return f"Looks intentional: {what}. {home}. It waits on Changes: nothing moves until you Apply."
 
 
 def held_fix_row(lib, libs, r, ov=None, styles_from=None):

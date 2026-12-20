@@ -1345,6 +1345,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+        if path == PREFS_PATH:
+            svc = self.service
+            try:
+                v = svc.preferences_view(q.get("lib") or None)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
+                                                      svc.flash.get(q.get("error", ""), "")),
+                              "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
             return self._send(200, render_lidarr_page(self.service.report("lidarr"),
                                                       self.service.job_brief("lidarr-report")),

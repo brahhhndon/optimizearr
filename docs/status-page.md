@@ -178,7 +178,8 @@ The page has a sidebar like Radarr's. From the top:
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
 - **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
-- **Ranks and profiles**: Ranks (the rank ladder, What if, Explain, TRaSH and Dictionarry) and Profiles.
+- **Ranks and profiles**: Preferences (your taste in one place, 1.1.1), Ranks (the rank ladder, What if, Explain,
+  TRaSH and Dictionarry) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
 - **System**: Setup (your first-run checklist), Apps (health of every arr), Indexers, Tasks and logs, Activity log.
 - **Settings**: keys, login, libraries, schedule, notifications, integrations, rules, general, import settings.
@@ -978,6 +979,17 @@ no key enters the page). It starts with the way back to the page it was opened f
 
 ## Ranks and profiles
 
+- **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
+  there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
+  score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else
+  "as shipped"), and on each x265 rank a **Place** list, the same staging as Organize's (`/changes/rank-place`: it
+  comes back on Organize with the result). The scores in points are in a closed fold. **Titles with a list of their
+  own**: Standard, Keep, Efficient, Lossless and each of your styles, what each does (a style: built from Standard or
+  Efficient, and its own places, scores), where its upgrades stop, and how many titles the last audit found in it and
+  how many `overlay.json` lists. **The upgrade search's guards**: each one on or off, with its config key; the page
+  only shows them, never a switch. **Other libraries**: the ones that aren't Managed, with their type. It reads the
+  config, the tier data and the last audit; nothing calls an arr, and nothing changes until plan and Apply on
+  Changes.
 - **Rank ladder** (`/tiers`): every lane's custom format in score order with its Standard score and the score in each
   copy the library uses (its Per-title copies on Settings → Libraries: Keep, Efficient, Lossless), each column headed
   by its profile's name (`1080p · Keep`); the copies it doesn't use fold under the table with what they would change.
