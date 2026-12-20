@@ -1055,7 +1055,8 @@ def stick_scrollers(body):
 # tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Preferences' ladder (prefl: its Place select and button sat off a phone's right edge) and its lists (prefc)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):

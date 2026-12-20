@@ -157,8 +157,10 @@ DEFAULT_DEMOS = ("normal", "big", "realistic")
 # demos checked on a fixed list of pages, not crawled: the realistic demo is the big one with its Status, Tasks and
 # To fix states changed, so only the pages those states reach are looked at again (about a minute, not three more).
 # --crawl crawls them from / like the others
+# (1.1.1) and Upgrades, whose looping titles are a long list there (make.py's long_flagged: the page script's windowed
+# list, its toolbar over the rows), and Preferences, a library's ladder (its Place forms as phone cards)
 DEMO_PAGES = {"realistic": ["/", "/fix", "/fix?area=problem", "/fix?area=drift", "/system/tasks", "/system/logs",
-                            "/changes", "/apps", "/indexers"]}
+                            "/changes", "/apps", "/indexers", "/upgrades", "/preferences?lib=radarr"]}
 MAX_PAGES = 400              # per demo
 PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
 

@@ -58,6 +58,9 @@ class View(OS_.Base):
         self.assertLessEqual(posts, {S.RANK_PLACE_POST})
         self.assertNotIn("respect_compact_collections=", h)
         self.assertIn("(sweep.respect_compact_collections)", h)
+        # a phone gets one card per rank, the Place form under it (it sat off the right edge as a wide table)
+        self.assertIn("<table class='cards prefl'>", h)
+        self.assertIn("<table class='cards prefc'>", h)
         self.assertNotIn("<script>", h)
         self.assertNotIn(" onclick", h)
 
