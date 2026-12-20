@@ -710,7 +710,8 @@ def _override_formats(model, n, R):
 def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
-    or over (a release of that rank is an upgrade now and wasn't before). A file only counts while it stays under
+    or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
+    that rank is an upgrade now and wasn't before). A file only counts while it stays under
     the until score and its profile (after the plan) allows upgrades. -> dict with counts, causes and examples"""
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
@@ -775,7 +776,11 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         if s1 >= s0:
             continue
         until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
-        if s1 >= until1 or not (s0 >= until0 or any(s1 < t <= s0 for t in ranks1)):
+        # 1.1.1 (scoring 25): a rank's bare release replaces a file only when it is the upgrade step over it, so a
+        # drop that brings a rank within one step (a 2125 file to 2085 under Tier 7's 2200, step 100) makes a target
+        # too, though it passes no rank score
+        step = max(1, p1.get("minUpgradeFormatScore") or 1)
+        if s1 >= until1 or not (s0 >= until0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks1)):
             continue
         if p1.get("upgradeAllowed") is False:
             out["no_upgrade"] += 1               # never replaced: not a target

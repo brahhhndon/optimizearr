@@ -35,7 +35,8 @@ minor, and 2.0.0 is kept for a major update.
   when the 24-hour window frees a search.
 - Plan lists the files a change would demote (`FILES DEMOTED`). It scores every file the last audit saw under
   today's formats and scores and under the planned ones; a file that would drop into an upgrade target (under its
-  profile's until score, or under a rank it was at or over) is counted by cause: a format that matches it
+  profile's until score, under a rank it was at or over, or to one upgrade step under a rank so a bare release of
+  that rank now replaces it) is counted by cause: a format that matches it
   differently, a group moved rank, a score override, a title moving profile, a rank's score. `apply` refuses such a
   plan without `--confirm-demotions`, and so it does when the check couldn't run (no audit yet). On the page the
   list sits on Changes and Apply's confirm turns red with its own tick box. A Tigole encode at 3,760 that a data
