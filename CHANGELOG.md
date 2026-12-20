@@ -163,7 +163,8 @@ minor, and 2.0.0 is kept for a major update.
 **Setup wizard presets (backlog 37)**
 - On a new setup, the wizard's step 3 starts with three presets, each listing what it sets: **Smallest good files**
   (today's default: x265 first, until x265 QxR at 3,700, lossless audio kept, language guards on), **Keep big x264 /
-  lossless** (the same, plus Keep this copy offered on every Managed library, not 4K) and **Anime / foreign
+  lossless** (the same, plus Keep this copy offered on every Managed library, not 4K; other x264 files, big ones
+  too, are still replaced by x265 QxR or better until you keep the title, and the preset says so) and **Anime / foreign
   originals** (language guards on, Managed (anime) for each library whose name says anime). **Fill in this preset**
   only fills the step in; every choice can still be changed, and nothing is saved until Review's Save and its confirm
   page. A config that already has libraries keeps its choices: the presets aren't offered there.

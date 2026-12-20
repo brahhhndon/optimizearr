@@ -1740,7 +1740,8 @@ WIZ_PRESETS = (
         "Language guards on: a title's own language first, dubbed releases refused.")),
     ("keep", "Keep big x264 / lossless", (
         "Movies whose x264 file has lossless audio keep it: x265 never replaces it (their Lossless copy).",
-        "Keep this copy is offered on every Managed library: a title you keep is never replaced, big x264 included.",
+        "Other x264 files, big ones too, are still replaced by x265 QxR or better, unless you press Keep this copy on "
+        "the title: it is offered on every Managed library, and a title you keep is never replaced.",
         "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
     ("originals", "Anime / foreign originals", (
         "Language guards on: a title's own language (Japanese, Korean ...) first, dubbed releases refused.",
@@ -1749,8 +1750,9 @@ WIZ_PRESETS = (
         "language.")),
 )
 WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
-WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays in its Lossless copy, and Keep this copy "
-                  "is offered on every Managed library for any file you want to keep.")
+WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays in its Lossless copy. Any other x264 file "
+                  "is replaced by x265 QxR or better unless you keep it: Keep this copy is offered on every Managed "
+                  "library for any title you want to keep as it is.")
 
 
 def wiz_presets_offered(cfg):

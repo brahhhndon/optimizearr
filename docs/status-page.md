@@ -59,7 +59,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    until Save on Review, behind its confirm page). **Smallest good files** is the default below: the best encoders'
    x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Keep big x264 /
    lossless** keeps lossless audio and also adds **Keep this copy** to every Managed library that lacks it (not 4K),
-   so a big x264 file you want is kept by staging it there; new grabs still follow the ladder. **Anime / foreign
+   so a big x264 file you want is kept by staging it there (any other x264 file, big ones too, is still replaced by
+   x265 QxR or better); new grabs still follow the ladder. **Anime / foreign
    originals** keeps the language guards on (the original language first, dubs refused) and picks **Managed
    (anime)** for each library whose name says anime (dual audio allowed there; in the other Managed libraries a
    dual-audio release still scores under one with only the original language). A config that already has libraries
