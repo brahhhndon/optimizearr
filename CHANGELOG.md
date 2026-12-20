@@ -50,9 +50,11 @@ minor, and 2.0.0 is kept for a major update.
   stays fallback. A re-post from an encoder whose rank takes only one source (Sartre, PiRaTeS, HONE beside the
   untouched HEVC format) stays fallback, so no re-post is left with no rank.
 - Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
-  ("… AAC 5.1 Extras QxR") or right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]").
-  An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block. A bare "Bonus" no longer blocks;
-  Bonus Disc, Features, Material or Content does.
+  ("… AAC 5.1 Extras QxR"), right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]"),
+  or anywhere in a QxR title as Radarr stores it with the brackets dropped ("Enemy Mine 1985 Extras 1080p BluRay x265
+  … r00t QxR"). An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block, Bonus Disc, Special
+  Features and Featurettes after the resolution included. A bare "Bonus" no longer blocks; Bonus Disc, Features,
+  Material or Content does.
 - Foreign dub (RU/UA) needs a Cyrillic word (two letters together), not one stylized letter: "HOMЯ" in an episode
   title no longer scores -10000. It and Audio description no longer match a legacy-labelled file, as the dual-audio
   guards already didn't (a -10000 on top of a legacy label made the upgrade search pick it first).
