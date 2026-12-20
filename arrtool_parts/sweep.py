@@ -761,6 +761,22 @@ def _file_blocked(f, prof, pscore):
     return ""
 
 
+LQ_SOURCES = ("tv", "television", "dvd")       # the arrs' quality sources that are SDTV or DVD at 576 lines or fewer
+LQ_NAME_RX = re.compile(r"\b(?:xvid|divx)\b", re.I)
+
+
+def certain_lq(f):
+    """True when the arr's own record says the file is low quality, whatever format matched: its stored quality is
+    SDTV or DVD (source tv/television/dvd at 576 lines or fewer), or its scene or file name says XviD or DivX. A
+    block-scored file like that is no false match to check first: the upgrade search may replace it"""
+    q = ((f or {}).get("quality") or {}).get("quality") or {}
+    src, res = str(q.get("source") or "").lower(), q.get("resolution")
+    if src in LQ_SOURCES and isinstance(res, int) and not isinstance(res, bool) and 0 < res <= 576:
+        return True
+    name = " ".join(str((f or {}).get(k) or "") for k in ("sceneName", "relativePath"))
+    return bool(LQ_NAME_RX.search(name.replace("_", " ")))
+
+
 def compact_collection(files, compact_names):
     """(group, share) when at least COMPACT_SHARE of these files are one compact group (a file scored by a compact
     tier format), else None"""
@@ -812,7 +828,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     if on["blocked"]:
         for f in season_files:
             why = _file_blocked(f, prof, pscore)
-            if why:
+            if why and not certain_lq(f):          # an SDTV, DVD or XviD file is a true block: not held
                 out.append(("blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade "
                                         f"search replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")))
                 break

@@ -117,6 +117,35 @@ class Guards(_Radarr):
         self.assertEqual(self.row(3)["guard"], "blocked")
         self.assertNotIn("guard", self.row(3, respect_blocked=False))
 
+    def test_a_block_scored_sdtv_dvd_or_xvid_file_is_not_held(self):
+        """live preview 2026-12-19: SDTV/DVD XviD documentaries were held as 'maybe a false match'; the arr's own
+        quality or the codec in the name makes the block certain, so the upgrade search may replace them"""
+        for fi in self.radarr.profiles[0]["formatItems"]:
+            if fi["name"] == "x265 fallback":
+                fi["score"] = -10000
+        f = self.movie_x265(3, 600, ["x265 fallback"])
+        sd = {"quality": {"quality": {"id": 1, "name": "SDTV", "source": "tv", "resolution": 480}}}
+        f.update(sd)
+        self.assertNotIn("guard", self.row(3))
+        f.update(quality={"quality": {"id": 2, "name": "DVD", "source": "dvd", "resolution": 480}})
+        self.assertNotIn("guard", self.row(3))
+        f.update(quality={"quality": {"id": 4, "name": "HDTV-720p", "source": "tv", "resolution": 720}},
+                 relativePath="Katt Williams 9 Lives (2008) [SDTV][XviD].avi")
+        self.assertNotIn("guard", self.row(3))
+        f.update(relativePath="Hypnotic (2021) DVO Sub Rus [HDTV-720p][x264].mkv")   # a name match: maybe false
+        self.assertEqual(self.row(3)["guard"], "blocked")
+
+    def test_certain_lq(self):
+        q = lambda src, res: {"quality": {"quality": {"source": src, "resolution": res}}}  # noqa: E731
+        self.assertTrue(T.certain_lq(q("television", 480)))         # Sonarr's SDTV
+        self.assertFalse(T.certain_lq(q("television", 1080)))       # Sonarr's HDTV-1080p
+        self.assertFalse(T.certain_lq(q("bluray", 576)))
+        self.assertFalse(T.certain_lq(q("dvd", 0)))                 # no resolution: can't tell
+        self.assertTrue(T.certain_lq({"sceneName": "Crude.2009.DVDRip.XviD-GRP"}))
+        self.assertTrue(T.certain_lq({"relativePath": "Show_S01E01_DivX.avi"}))
+        self.assertFalse(T.certain_lq({"relativePath": "Movie.Xvideo.2020.mkv"}))
+        self.assertFalse(T.certain_lq({}))
+
     def test_interactive_search_is_hand_picked(self):
         self.movie_x265(3, 600)
         self.radarr.history = [grab(1, 3, "ABC", 600, "InteractiveSearch"), imported(2, 3, "abc")]

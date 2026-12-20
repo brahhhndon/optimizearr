@@ -21,6 +21,8 @@ minor, and 2.0.0 is kept for a major update.
   (all of it once, then only what is new); with none read, a library's targets are held until it can be. A movie
   (or a title or season of one or two files) is "all one compact group" by arithmetic, so the compact guard holds it
   only when its file may be a choice: picked or imported by hand, or with no automatic grab found in the history.
+  The block guard lets through a file whose block is certain from the arr's own record: an SDTV or DVD quality, or
+  XviD or DivX in its name.
 - Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
   (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
