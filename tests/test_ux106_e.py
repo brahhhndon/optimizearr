@@ -120,7 +120,8 @@ class Profiles(unittest.TestCase):
     def test_p2_4_lead_and_fold(self):
         h = page("/profiles")
         if "details class='hfold pchg'" in h:
-            self.assertRegex(h, r"<summary>What changes \(\d+\)</summary>")
+            # 1.1.1: "What differed" when the profiles were read before the last Apply and no newer plan finds a change
+            self.assertRegex(h, r"<summary>What (changes|differed) \(\d+\)</summary>")
         self.assertNotIn("your settings ✓", h)
         # review 2 (19): how staging works opens each library's Stage a profile setting fold, not a second fold
         self.assertNotIn("How to stage a profile setting", h)

@@ -7715,7 +7715,15 @@ class Service:
         if ap.get("rc") != 0 or ap.get("promote_error") or ap.get("verify_rc") not in (0, None):
             return None
         at, ra = parse_iso(ap.get("at")), parse_iso(read_at)
-        return ap.get("at") if at is not None and ra is not None and ra < at else None
+        if at is None or ra is None or ra >= at:
+            return None
+        # a good plan made after that Apply that still finds something to change reads Radarr/Sonarr itself: the
+        # differences are real again, so "the next Apply sets" stays true
+        pn = self.plan_nothing_state()
+        pat = parse_iso(pn.get("at"))
+        if pat is not None and pat > at and pn.get("nothing") is False:
+            return None
+        return ap.get("at")
 
     # -- /profiles: the live quality, delay and release profiles (the fleet job reads them) next to the config
     def profiles_page(self):

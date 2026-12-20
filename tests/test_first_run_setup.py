@@ -297,6 +297,9 @@ class StaleDrift(C.ServiceBase):
         svc.run_job("drift")
         self.assertIsNotNone(self.drift_row(svc))
         self.clock.advance(minutes=5)
+        cfg = _testenv.load_json(self.cpath)                # 1.1.1: a change drift compares (not only the service block)
+        cfg.setdefault("decisions", {})["stale_drift_probe"] = True
+        I.wjson(self.cpath, cfg)
         os.utime(self.cpath, (1, 2000000000))
         svc._maybe_reload(self.clock())
         self.assertIsNone(self.drift_row(svc))

@@ -236,7 +236,7 @@ class Wording(unittest.TestCase):
         self.assertIn("Probably fine", S.FILED_LOOP_LEGACY)
 
     def test_keep_title_has_no_target_line(self):
-        res = {"app": "sonarr", "instance": "sonarr", "id": 650, "title": "Survivor", "upgrades": False,
+        res = {"app": "sonarr", "instance": "sonarr", "id": 650, "title": "Northwind Harbor", "upgrades": False,
                "cutoff": "HDTV-1080p", "cutoff_score": 3700, "profile_top": 6000,
                "seasons": [{"season": 1, "monitored": True, "episodes": 2, "files": 2}],
                "episodes": [{"id": 1, "season": 1, "episode": 1, "has_file": True, "monitored": True,
