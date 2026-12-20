@@ -111,6 +111,14 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 90
+  - trash_ids: [40eb995e7bdf931a796118ab92678e24]  # x264 Bluray season pack: a bit big
+    assign_scores_to:
+      - name: 1080p
+        score: 20
+  - trash_ids: [5374c9bc0488056ef818370f549804d9]  # x264 Bluray season pack: too big
+    assign_scores_to:
+      - name: 1080p
+        score: -30
   - trash_ids: [195a690e4f0efcd27590fea015bd49ff]  # x264 Bluray (other group, release)
     assign_scores_to:
       - name: 1080p

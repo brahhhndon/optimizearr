@@ -13,7 +13,7 @@ This page lists every rank and every score, and why each sits where it does. The
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
 
-Data version 2026.12.19. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+Data version 2026.12.20. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
 ([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
 
 **Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
@@ -80,6 +80,8 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 
 **Season packs** (1.1.0): Sonarr's Size sees a pack's whole size and a format can't divide it by the episode count, so the per-episode bands never apply to a pack. A named group's x264 Bluray season pack of **15 GiB or more** gets one band instead, `x264 Bluray season pack` +90 (the sweet spot's value; not a repack, which keeps `x264 kept`). A Tier 2 KNiVES Bluray pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under 15 GiB a pack keeps 1885. **The one exception to "a tier alone never swaps one listed x264 file for another"** (the owner's call): a pack one tier higher replaces a listed x264 Bluray episode file by tier alone (Tier 1 pack over a Tier 2 episode file: 50 + 50 + 90 − 90 = 100, the upgrade step). It is packs only: a single release one tier higher still doesn't, and a pack of the same tier never does (`verify` checks both). A multi-episode file reads as its whole size.
 
+**Pack size by what a season could hold** (1.1.1): Sonarr hands a custom format the pack's whole size (the release's size, as it is; no episode count and no runtime reach a format), so a format can't divide it per episode. The pack bands assume a season of 6 to 24 episodes instead. A one-season pack keeps the +90 up to **144 GiB** (24 episodes at the sweet spot's top, 6 GiB); from there to **216 GiB** (24 at the big band's top, 9 GiB) no such season is in the sweet spot, so it gets the big band (+20, `x264 Bluray season pack: a bit big`); past 216 GiB every such season is too big (−30, `x264 Bluray season pack: too big`). A multi-season pack (`S01-S03`, `Seasons 1-3`, `Complete Series`) keeps +90 up to 144 GiB and gets no band past it: its episode count is anyone's guess. The cut is generous on purpose (it assumes 24 episodes; a 10-episode season at 150 GiB is 15 GiB an episode and gets +20, not −30), and like every band it is release-only, so no file you own scores differently. The one size setting that sees each episode is the quality size: Sonarr multiplies a quality's MB per minute by the runtime of every episode in the pack ([profiles.md](profiles.md#quality_sizes)).
+
 **Too big** (1.1.0): the −30 band past the big one is the first negative size band. It is release-only, so no file you own scores lower and nothing is upgraded because of it; it only decides between two offers that otherwise score the same. Before it, a 30 GiB Tier 2 Bluray (1835) tied a 3 GiB one, and on a tie the arr takes the larger file. Now the 30 GiB one is 1805. The bands are in `x264_size` in `data/tiers.json` (GiB, per file on Sonarr); they are not config keys. The Recyclarr, Configarr and Profilarr exports in `dist/` have no rollout gate: whoever imports them gets file-only Large x264 and the size rules straight away, with `File on disk` (the marker) in the same import.
 
 | Key | Score | Notes |
@@ -89,7 +91,8 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 | `x264_size_big` | 20 | `x264 Bluray size: a bit big`: movies 14-20 GiB, episodes 6-9 GiB |
 | `unknown_x264_lift` | 1200 | `x264 Bluray (other group, release)`: one lift for an unknown group's big x264 Bluray release, never for a file |
 | `x264_size_too_big` | −30 | `x264 Bluray size: too big` (1.1.0): movies over 20 GiB, episodes over 9 GiB, not a multi-episode release; releases only, so it breaks ties and never lowers a file |
-| `x264_size_pack` | 90 | `x264 Bluray season pack` (1.1.0, Sonarr): a named group's x264 Bluray season pack, the whole pack 15 GiB or more, not a repack |
+| `x264_size_pack` | 90 | `x264 Bluray season pack` (1.1.0, Sonarr): a named group's x264 Bluray season pack, the whole pack 15 GiB or more (1.1.1: up to 144 GiB), not a repack |
+| `x264_size_big` / `x264_size_too_big` | 20 / −30 | also `x264 Bluray season pack: a bit big` (one season, 144-216 GiB) and `: too big` (one season, over 216 GiB) (1.1.1, Sonarr) |
 | `unknown_x264_web_lift` | 1000 | `x264 WEB-DL (other group, release)` (1.1.0): an unknown group's x264 WEB-DL release, movies over 7 GiB, episodes 3-12 GiB, not Hulu, never a file |
 
 What a release scores now (Radarr, plain DD5.1 unless said):

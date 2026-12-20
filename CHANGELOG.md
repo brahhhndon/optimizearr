@@ -67,6 +67,12 @@ minor, and 2.0.0 is kept for a major update.
   year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
   character, now "-ZigZag".
 
+**Size and repacks (data version 2026.12.20, backlog 22-27)**
+- Season packs are scored by what a season could hold. Sonarr hands a custom format the pack's whole size, never
+  per episode, so the bands assume 6 to 24 episodes: a one-season x264 Bluray pack keeps +90 up to 144 GiB (24
+  episodes at 6 GiB), gets +20 up to 216 GiB (24 at 9 GiB) and -30 past it. A multi-season pack (S01-S03, Complete
+  Series) keeps +90 up to 144 GiB and gets no band past it. Releases only: no file you own scores differently.
+
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
   its address, anchor, scroll position and the folds you opened. Changes said "this page refreshes every 5 s" while a

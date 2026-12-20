@@ -365,9 +365,13 @@ def x264_size_invariants(model, name, R, eff, step):
             fails.append(f"{name}: x264_size bands {[lims[k] for k in ('small', 'sweet', 'big')]} must ascend "
                          "without overlapping")
         # 1.1.0: the WEB-DL lift and the season-pack band are ranges too: one that ends where it starts never matches
-        for k in ("web_lift", "pack"):
+        for k in ("web_lift", "pack", "pack_big", "pack_too_big"):
             if k in lims and not lims[k][0] < lims[k][1]:
                 fails.append(f"{name}: x264_size {k} {lims[k]} must end above where it starts")
+        # 1.1.1 (23): the pack bands follow each other like the episode bands, never overlapping
+        packs = [lims[k] for k in ("pack", "pack_big", "pack_too_big") if k in lims]
+        if any(a[1] > b[0] for a, b in zip(packs, packs[1:])):
+            fails.append(f"{name}: x264_size pack bands {packs} must ascend without overlapping")
         if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
             fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
                          "sweet spot must score more than the bands beside it")

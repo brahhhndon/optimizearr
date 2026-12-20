@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "version": "2026.12.19",
+ "version": "2026.12.20",
  "about": "Server-agnostic tier data. Code (arrtool.py) holds mechanics only. Scores are base values; libraries override them in config. Sources: TRaSH Guides (MIT), Dictionarry database (attribution), owner's picks.",
  "regex": {
   "x265": "[xh][ ._-]?265|\\bHEVC(\\b|\\d)",
@@ -27,6 +27,7 @@
   "file_on_disk": "\\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)$",
   "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
   "multi_episode": "\\bS\\d+E\\d+(?:-?E\\d+|-\\d+)",
+  "multi_season": "\\bS\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*S?\\d{1,4}\\b(?![ ._-]?E\\d)|\\bSeasons?[ ._-]?\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*\\d{1,4}\\b|\\bComplete[ ._-](?:Series|Collection)\\b",
   "tracker_suffix": "(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?",
   "extras": "^(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)"
  },
@@ -1421,11 +1422,11 @@
   "radarr": {"small": [6, 8], "sweet": [8, 14], "big": [14, 20], "too_big": [20, 1000], "lift": [7, 1000],
              "web_lift": [7, 1000]},
   "sonarr": {"small": [1.5, 2.5], "sweet": [2.5, 6], "big": [6, 9], "too_big": [9, 1000], "lift": [3, 12],
-             "web_lift": [3, 12], "pack": [15, 10000]}
+             "web_lift": [3, 12], "pack": [15, 144], "pack_big": [144, 216], "pack_too_big": [216, 10000]}
  },
  "suggested_quality_sizes": {"Bluray-1080p": {"preferred": 95}},
  "_suggested_quality_sizes_note": "1.1.0 (backlog 22A): a suggestion the owner stages himself (Profiles, first setup), never set for him. The arr multiplies preferred (MB per minute) by each title's runtime, season packs per episode: 95 is about 11 GiB for 2 hours, 4.2 GiB for 45 minutes, 2 GiB for 22 minutes, the middle of the x264 sweet spot. It only breaks ties between releases that score the same (after protocol, indexer priority, seeders and age); no score and no upgrade changes. Only preferred: a min or max that high would reject small x265 Bluray encodes, which share the Bluray-1080p quality.",
- "_x264_size_note": "Bluray size for a named group's 1080p x264 release: a sweet spot, never higher for bigger, and from 1.1.0 a little lower past the big band (too_big, -30, the one negative band: it only breaks ties between releases, no file scores lower). Release-only (negated File on disk). Unknown groups get one lift from lift[0] GiB to lift[1] GiB (at least 1 GiB / 0.5 GiB per episode above large264.min, never above large264.max), and from 1.1.0 one for an unknown group's x264 WEB-DL (not Hulu) in web_lift, under the same rule. Single-episode bands see a file's size; a season pack gets one band instead (pack: the whole pack at least pack[0] GiB, x264_size_pack), and a multi-episode release gets no too_big. Files are size-blind: a listed x264 file scores x264_size_sweet ('x264 kept').",
+ "_x264_size_note": "Bluray size for a named group's 1080p x264 release: a sweet spot, never higher for bigger, and from 1.1.0 a little lower past the big band (too_big, -30, the one negative band: it only breaks ties between releases, no file scores lower). Release-only (negated File on disk). Unknown groups get one lift from lift[0] GiB to lift[1] GiB (at least 1 GiB / 0.5 GiB per episode above large264.min, never above large264.max), and from 1.1.0 one for an unknown group's x264 WEB-DL (not Hulu) in web_lift, under the same rule. Single-episode bands see a file's size; a season pack gets one band instead (pack: the whole pack at least pack[0] GiB, x264_size_pack), and a multi-episode release gets no too_big. 1.1.1: Sonarr hands a format the pack's whole size, never per episode, so the pack bands assume a season of 6 to 24 episodes: pack[0] is 6 episodes at the sweet spot's bottom (2.5 GiB), pack[1] 24 at its top (6 GiB), pack_too_big[0] 24 at the big band's top (9 GiB). A one-season pack in pack_big scores x264_size_big, in pack_too_big x264_size_too_big; a multi-season pack (regex multi_season) past pack[1] gets no band. Files are size-blind: a listed x264 file scores x264_size_sweet ('x264 kept').",
  "variants": {
   "Keep": {
    "fields": {

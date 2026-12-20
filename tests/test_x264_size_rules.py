@@ -108,7 +108,7 @@ class Switches(unittest.TestCase):
         for app in ("radarr", "sonarr"):
             _, got = self.names(M, app)
             # the season-pack band is Sonarr's only (1.1.0): a movie has no pack
-            want = set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - ({T.X264_PACK_CF} if app == "radarr" else set())
+            want = set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) - (set(T.X264_PACK_CFS) if app == "radarr" else set())
             self.assertEqual(sorted(got), sorted(want))
             self.assertEqual(R[app]["scores"][T.FILE_MARKER_CF], 0)
             for n in T.LARGE_FILE_ONLY_CFS:
@@ -129,7 +129,7 @@ class Switches(unittest.TestCase):
         m = model(radarr={"large264": False})
         _, got = self.names(m, "radarr")
         self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) -
-                                             {T.X264_LIFT_CF, T.X264_WEB_LIFT_CF, T.X264_PACK_CF}))
+                                             ({T.X264_LIFT_CF, T.X264_WEB_LIFT_CF} | set(T.X264_PACK_CFS))))
 
     def test_large264_off_bands_for_listed_groups_only(self):
         # nothing gives an unknown group's file its band back when Large is off, so its release gets none either (a
@@ -292,6 +292,47 @@ class Scoring110(unittest.TestCase):
             self.assertTrue(any(why in x for x in got), (app, key, got))
 
 
+class Scoring111(unittest.TestCase):
+    """1.1.1 scoring, backlog 22-27. Sonarr hands a custom format a season pack's whole size (DownloadDecisionMaker
+    passes Release.Size; SizeSpecification compares it as is), so a pack's bands assume a season of 6 to 24 episodes"""
+
+    def fails(self, ov, n="sonarr"):
+        m = model(**{n: {"score_overrides": ov}})
+        return T.tiered_score_invariants(m, n, T.Builder(m, n).build())
+
+    def test_23_pack_bands_by_what_a_season_could_hold(self):
+        pk = "Show.S01.1080p.BluRay.DD5.1.x264-KNiVES"
+        # 10 episodes at 4 GiB, 24 at 6: still the sweet spot's +90
+        self.assertEqual([score("sonarr", pk, g) for g in (40, 144)], [1975, 1975])
+        # past 24 x 6 GiB no season of up to 24 episodes is in the sweet spot: the big band (+20)
+        self.assertEqual([score("sonarr", pk, g) for g in (144.1, 216)], [1905, 1905])
+        # past 24 x 9 GiB every one is too big (-30)
+        self.assertEqual(score("sonarr", pk, 250), 1855)
+        # a multi-season pack: its episode count is anyone's guess, so past 144 GiB no band at all
+        self.assertEqual(score("sonarr", "Show.S01-S03.1080p.BluRay.DD5.1.x264-KNiVES", 100), 1975)
+        self.assertEqual(score("sonarr", "Show.S01-S03.1080p.BluRay.DD5.1.x264-KNiVES", 250), 1885)
+        # a big pack still ranks over a Tier 1 WEB pack only while it could be in the sweet spot
+        web = score("sonarr", "Show.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb", 22)
+        self.assertGreater(score("sonarr", pk, 144), web)
+        self.assertLess(score("sonarr", pk, 250), web)
+
+    def test_23_pack_bands_are_release_only(self):
+        """a file is never a pack (Sonarr scores each episode file): no file you own scores differently"""
+        f = "Show - S01E01 - Pilot [Bluray-1080p][AC3 5.1][x264]-KNiVES"
+        got = T.evaluate(list(R["sonarr"]["cfs"].values()), f, "sonarr", filename=f + ".mkv", size_gib=250,
+                         group="KNiVES")
+        self.assertFalse(got & set(T.X264_PACK_CFS))
+        for n in T.X264_PACK_CFS:
+            self.assertIn("Not a file on disk", [s["name"] for s in R["sonarr"]["cfs"][n]["specifications"]])
+
+    def test_23_pack_ranges_refuse_overlap(self):
+        m = model()
+        m.d = copy.deepcopy(m.d)
+        m.d["x264_size"]["sonarr"]["pack_big"] = [100, 216]
+        got = T.tiered_score_invariants(m, "sonarr", T.Builder(m, "sonarr").build())
+        self.assertTrue(any("pack bands" in x for x in got), got)
+
+
 class X265Family(unittest.TestCase):
     def test_the_web_dl_lift_is_in_the_x264_family_check(self):
         """code review 1.1.0 (arrtool 5): "no x264-family format matches an x265 title" covers the WEB-DL lift: the
@@ -333,7 +374,7 @@ class PageWords(unittest.TestCase):
         self.assertIn("x264 Bluray size: a bit big · 20", grp)
         self.assertIn("x264 Bluray, other group (release) · 1,200", grp)
         self.assertIn("x264 Bluray size: too big · -30", grp)
-        self.assertIn("x264 Bluray season pack, 15 GiB or more · 90", grp)
+        self.assertIn("x264 Bluray season pack, 15 to 144 GiB · 90", grp)
         self.assertIn("x264 WEB-DL, other group (release) · 1,000", grp)
         self.assertEqual(S.score_key_word("large264"), "Large x264 file you own (other group)")
 

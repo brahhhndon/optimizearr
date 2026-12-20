@@ -60,7 +60,7 @@
       "required": true,
       "fields": {
         "min": 15,
-        "max": 10000
+        "max": 144
       }
     },
     {
