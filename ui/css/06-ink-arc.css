@@ -78,6 +78,9 @@ nav .n.bad{--c:var(--sbad)}nav .n.warn{--c:var(--swarn)}nav .n.info{--c:var(--ss
 /* To fix's split badge (1.0.5): broken now and the more problems, two pills side by side at the row's end */
 nav .nsp{margin-left:auto;display:inline-flex;gap:4px;flex:none;align-self:center}nav .nspi{display:contents}
 nav .nsp .n{margin-left:0}
+/* 1.1.1: a row with a badge gives the badge the row's right padding, and a wide badge ("176", "+83 more") a little less
+   padding, so a long label keeps to one line and its badge stays inside the sidebar */
+nav .links a:has(>.n,>.nsp){padding-right:10px;gap:8px}nav .links a>.n:not(.zz),nav .nsp .n:not(.zz){padding:2px 5px}
 /* the codec bar and the disk bar: one rounded track */
 .bar,.dbar{height:10px;border-radius:5px;background:var(--line);gap:2px}
 .bar{display:flex}.bar span,.dbar span{border-radius:5px;width:calc(var(--w,0)*1%)}
