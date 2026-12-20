@@ -281,7 +281,8 @@ class AfterASave(Base):
 class AfterApplyAndUpdate(Base):
     def test_apply_that_passed_reruns_drift_and_audit(self):
         self.svc.recheck_after("post", S.APPLY_POST, delay=5)
-        self.assertEqual(sorted(self.svc.recheck_due), ["audit", "drift"])
+        # 1.1.1: the Apps check too, so Organize and Profiles read the cutoff the Apply set
+        self.assertEqual(sorted(self.svc.recheck_due), ["audit", "drift", "fleet"])
         src = inspect.getsource(S.Service.run_apply)
         self.assertIn('self.recheck_after("post", APPLY_POST', src)
         # only on the branch where the Apply passed
@@ -293,7 +294,7 @@ class AfterApplyAndUpdate(Base):
         self.assertEqual(self.svc.out_of_date_jobs(), [])
         self.clock.advance(minutes=5)
         self.svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}
-        self.assertEqual(sorted(self.svc.out_of_date_jobs()), ["audit", "drift"])
+        self.assertEqual(sorted(self.svc.out_of_date_jobs()), ["audit", "drift", "fleet"])
 
     def update_state(self):
         st = {"tool_version": "1.0.0", "jobs": {n: {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x",

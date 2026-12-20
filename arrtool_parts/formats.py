@@ -1593,7 +1593,9 @@ def variant_of(name):
     for v in ("Keep", "Efficient", "Lossless"):
         if name.endswith(SEP + v):
             return v
-    for v in STYLE_NAMES:                       # the owner's own styles (1.1.1): one name can't end another's
+    # the owner's own styles (1.1.1): one name can't end another's. A snapshot: a Model built in another page
+    # thread may add a name while this one reads, and a set that changes size mid-loop raises
+    for v in tuple(STYLE_NAMES):
         if name.endswith(SEP + v):
             return v
     return None

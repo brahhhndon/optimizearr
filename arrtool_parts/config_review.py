@@ -323,7 +323,7 @@ def review_pacing(ctx):
     pause = sw.get("pause") if isinstance(sw.get("pause"), (int, float)) and sw.get("pause") > 0 else 900
     return [review_finding(
         "search-pace", "look", "The upgrade search has no daily ceiling",
-        f"The {_rv_and(open_)} lane{'s have' if len(open_) > 1 else ' has'} no daily cap (null), and "
+        f"The {_rv_and(open_)} lane{'s have' if len(open_) > 1 else ' has'} no daily cap set, and "
         "sweep.max_searches_per_hour and sweep.max_searches_per_day are 0, so at "
         f"{_rv_n(batch, 'title')} a batch every {pause / 60:g} min it may send up to "
         f"{review_day_ceiling(sw):,} searches a day" + ("" if on else " once it is on") + ". Each search asks every "

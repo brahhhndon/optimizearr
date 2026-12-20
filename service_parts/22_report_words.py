@@ -359,10 +359,12 @@ def profiles_score_lines(diffs, plan_profiles):
     return out
 
 
-def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None):
+def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_apply=False):
     """Profiles: the plain answer: how many managed settings the next Apply changes, each in words (now → after),
     and where the scored profiles are chosen. plan: {"at", "nothing"} of the last good plan (profiles_plan_note).
-    plan_profiles: {library: quality profiles the plan changes} (profiles_score_lines)"""
+    plan_profiles: {library: quality profiles the plan changes} (profiles_score_lines). before_apply: the profiles
+    were read before the last Apply that passed (1.1.1): the settings that differed then, never "will change on the
+    next Apply" """
     diffs = profile_diffs(libs)
     where = (" Which profiles get scored is chosen on <a href='/settings?tab=libraries'>Settings → Libraries</a>.")
     if not diffs:
@@ -391,13 +393,18 @@ def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None):
     items = "".join(f"<li>{_e(one(n, x))}</li>" for n, x in diffs[:cap]) + (
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
     # round 2: one fact a line, not one chained sentence
-    return (f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>"
+    # 1.1.1: read before the last Apply that passed: what differed then, never "will change on the next Apply"
+    head = (f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} differed from your config "
+            "when they were read, before the last Apply</b>.</span> <span class=ln>The Apps check reads them again a "
+            "few minutes after an Apply.</span> " if before_apply else
             f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
-            "<span class=ln>Everything else already matches.</span> "
+            "<span class=ln>Everything else already matches.</span> ")
+    return (f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>" + head
             + "".join(f"<span class=ln>{_e(x)}</span> " for x in profiles_score_lines(diffs, plan_profiles))
             + f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
-            + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
+            + f"<details class='hfold pchg'><summary>{'What differed' if before_apply else 'What changes'} "
+            f"({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
 

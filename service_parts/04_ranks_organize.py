@@ -38,7 +38,8 @@ def rank_place_refusal(f):
         return "only Up, Down or Place"
     keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
     if f.get("from", "preferences") != "preferences":
-        return "only back to Organize or Preferences"
+        # no from (Organize, the default) or from=preferences: the words say which value it takes
+        return "only back to Preferences (from=preferences), or to Organize with no from"
     if keys != ({"do", "instance", "key", "place"} if do == "place" else {"do", "instance", "key"}):
         return "only the fields Up, Down and Place send (do, instance, key; place with Place)"
     if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
@@ -500,11 +501,12 @@ def profile_apply_thresholds(th, variants, name):
     return out
 
 
-def organizer_cutoffs(fleet, lib, cfg, R, d):
+def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
     read the profile); apply: what Apply sets there (a Keep or Efficient copy its own). Profiles with the same two
-    numbers share one line"""
+    numbers share one line. before_apply: the Apps check read the profiles before the last Apply that passed, so its
+    numbers are old: each line is the one that Apply set (stale), never "the next Apply sets" (1.1.1)"""
     th = (R.get("thresholds") or {}).get("cutoffFormatScore")
     sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
         if isinstance(cfg.get("score_profiles"), list) else []
@@ -524,7 +526,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
     if matched:
         for p in picked:
             a = p.get("until_score")
-            a = a if isinstance(a, int) and not isinstance(a, bool) else None
+            a = a if isinstance(a, int) and not isinstance(a, bool) and not before_apply else None
             ap = apply_of(p["name"])
             lines.setdefault((a if a is not None else ap, ap, a is not None), []).append(p["name"])
     else:
@@ -532,7 +534,8 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
             lines.setdefault((th, th, False), []).append(n)
         if not sp:                         # no profile named yet: the cutoff Apply sets in every scored profile
             lines[(th, th, False)] = []
-    out = [{"arr": k[0], "apply": k[1], "read": k[2], "profiles": v, "differs": k[0] != k[1], "after": k[1]}
+    out = [{"arr": k[0], "apply": k[1], "read": k[2], "profiles": v, "differs": k[0] != k[1], "after": k[1],
+            "stale": bool(before_apply and matched)}
            for k, v in lines.items() if isinstance(k[0], int)]
     out.sort(key=lambda c: -c["arr"])
     return out
@@ -669,7 +672,11 @@ def _org_cut_row(c, total_cols=5, lib=""):
     head = (f"<span class=cutl><b>Upgrades stop at {_e(fmt_n(c['arr']))}</b></span>{today}"
             f"<span class=cutl> · {_org_who_html(c)}</span>")
     lines = []
-    if not c.get("read"):
+    if c.get("stale"):
+        # 1.1.1: the Apps check read the profile before the last Apply, which set this number
+        lines.append(f"Set by the last Apply. The Apps check reads {arr_word(lib)} again a few minutes after an "
+                     "Apply.")
+    elif not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
     elif c.get("differs"):
         # review 7 (9): the library's own app, not "Radarr/Sonarr", on one library's ladder
@@ -851,7 +858,17 @@ def prefs_copy_words(c):
                 "Built from the library's own ladder.")
         ch = [str(x) for x in c.get("changes") or []]
         return base + (" Its own choices: " + ", ".join(ch) + "." if ch else "")
-    return PREFS_COPY_WORDS.get(c.get("name"), "")
+    if c.get("kind") == "other_base":
+        # 1.1.1: another base profile that holds titles here
+        return ("Another quality profile this library scores, like Standard. Its quality cutoff is its own." if
+                c.get("scored") else
+                "Another quality profile in this library. It isn't in the profiles this library scores, so its "
+                "titles keep their own settings.")
+    w = PREFS_COPY_WORDS.get(c.get("name"), "")
+    if c.get("unlisted"):
+        w += (" Not in this library's per-title copies (Settings → Libraries): the plan scores this copy by name but "
+              "moves no title in or out of it.")
+    return w
 
 
 def _prefs_ladder(v):
@@ -901,13 +918,16 @@ def _prefs_copies(v):
     for c in v.get("copies") or []:
         u = c.get("until")
         stop = ("never: upgrades off" if c.get("name") == "Keep" else
-                f"{fmt_n(u)} points" if isinstance(u, int) and not isinstance(u, bool) else "")
+                f"{fmt_n(u)} points" if isinstance(u, int) and not isinstance(u, bool) else
+                "its own settings" if c.get("kind") == "other_base" else "")
         n_ = plural(_int(c.get("titles")), "title") if v.get("audited") else "not audited yet"
         lst = f" · {_int(c.get('listed'))} listed in overlay.json" if c.get("listed") else ""
-        name = c["name"] if c.get("kind") != "style" else f"Style {c['name']}"
+        name = (f"Style {c['name']}" if c.get("kind") == "style" else
+                f"Standard ({c['profile']})" if c.get("name") == "Standard" and c.get("profile") else c["name"])
         rows.append(f"<tr><td><b>{_e(name)}</b></td><td>{_e(prefs_copy_words(c))}</td><td>{_e(stop)}</td>"
                     f"<td>{_e(n_)}{_e(lst)}</td></tr>")
-    return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles</th></tr>"
+    return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles with a file"
+            "</th></tr>"
             + "".join(rows) + "</table>")
 
 

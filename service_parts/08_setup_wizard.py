@@ -1771,11 +1771,39 @@ def wizard_apply_preset(draft, cfg, key):
     d.update(preset=key, files="keep" if key == "keep" else "small", lossless=True, originals="no", started=True)
     if key == "originals":
         libs = d.setdefault("libs", {})
-        for n, app, here in wizard_libraries(d, cfg):
-            sg = wiz_suggest_here(n, app, here, cfg)
-            if sg and sg[0] == "anime":
-                libs.setdefault(n, {"app": app, "add": False, "profiles": [], "profiles_set": False})["mode"] = "anime"
+        for n, app in wiz_anime_libs(d, cfg):
+            libs.setdefault(n, {"app": app, "add": False, "profiles": [], "profiles_set": False})["mode"] = "anime"
     return d
+
+
+def wiz_anime_libs(draft, cfg):
+    """the libraries step 3 suggests Managed (anime) for (by their name): [(name, app)]. The anime preset sets them;
+    with none, that preset is the same as Smallest good files and step 3 says so (1.1.1)"""
+    out = []
+    try:
+        for n, app, here in wizard_libraries(draft or {}, cfg or {}):
+            sg = wiz_suggest_here(n, app, here, cfg or {})
+            if sg and sg[0] == "anime":
+                out.append((n, app))
+    except Exception:                        # noqa: BLE001  an odd draft: no suggestion, as before
+        return []
+    return out
+
+
+# the anime preset's line when no library here is named anime (wiz_anime_libs found none)
+WIZ_NO_ANIME = ("No library here is named anime, so this preset is the same as Smallest good files. To rank anime "
+                "groups, pick Managed (anime) for that library below.")
+
+
+def wiz_preset_picked(step, f, draft, cfg):
+    """1.1.1: the preset step 3's form picked when Next was pressed, when it isn't the one step 3 holds now (the
+    draft's preset, or Smallest good files, the one ticked at first), else None: Next then fills it in instead of
+    dropping it"""
+    if step != 3 or not wiz_presets_offered(cfg):
+        return None
+    k = (f or {}).get("preset")
+    cur = (draft or {}).get("preset") if (draft or {}).get("preset") in WIZ_PRESET_KEYS else "small"
+    return k if k in WIZ_PRESET_KEYS and k != cur else None
 
 
 def wiz_presets_html(draft, cfg):
@@ -1784,9 +1812,12 @@ def wiz_presets_html(draft, cfg):
     if not wiz_presets_offered(cfg):
         return ""
     cur = draft.get("preset") if draft.get("preset") in WIZ_PRESET_KEYS else "small"
+    no_anime = not wiz_anime_libs(draft, cfg)
     opts = "".join(
         f"<label class=wchoice><input type=radio name=preset value={k}{' checked' if k == cur else ''}> <b>{_e(n)}</b>"
-        + "<ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws) + "</ul></label>" for k, n, ws in WIZ_PRESETS)
+        + "<ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws)
+        + (f"<li><b>{_e(WIZ_NO_ANIME)}</b></li>" if k == "originals" and no_anime else "")
+        + "</ul></label>" for k, n, ws in WIZ_PRESETS)
     said = (f"<p class=mut>Filled in from <b>{_e(dict((k, n) for k, n, _w in WIZ_PRESETS)[draft['preset']])}</b>. "
             "Change anything below before you press Next.</p>" if draft.get("preset") in WIZ_PRESET_KEYS else "")
     return ("<fieldset class=wpreset><legend>Start from a preset</legend><p class=mut>For a new setup. A preset fills "

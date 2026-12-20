@@ -100,6 +100,35 @@ class Page(W.Page):
         body = self.req("GET", "/wizard?step=3", self.h)[1].decode()
         self.assertIn("Filled in from <b>Keep big x264 / lossless</b>", body)
 
+    def test_next_with_another_preset_fills_it_in(self):
+        # 1.1.1: a preset picked and Next pressed (not Fill in this preset) is filled in, and step 3 shown again
+        cfg = seeded()
+        self.start(cfg)
+        c, _, h = self.post({"step": "3", "go": "next", "preset": "keep", "files": "small", "originals": "no"})
+        self.assertEqual(c, 303)
+        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
+        st = self.state()
+        self.assertEqual((st["draft"]["preset"], st["draft"]["files"]), ("keep", "keep"))
+        # the same preset again (or the first one, untouched): Next goes on
+        c, _, h = self.post({"step": "3", "go": "next", "preset": "keep", "files": "keep", "originals": "no"})
+        self.assertTrue(h["Location"].startswith("/wizard?step=4"), h["Location"])
+
+    def test_picked_helper(self):
+        cfg = seeded()
+        d = S.wizard_draft_from_config(cfg)
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "small"}, d, cfg))
+        self.assertEqual(S.wiz_preset_picked(3, {"preset": "keep"}, d, cfg), "keep")
+        self.assertIsNone(S.wiz_preset_picked(4, {"preset": "keep"}, d, cfg))
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "kids"}, d, cfg))
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "keep"}, d, W.local()))     # an existing config
+
+    def test_anime_preset_says_when_no_library_is_anime(self):
+        cfg = W.local(_seeded_by="optimizearr 1.1.1")
+        d = S.wizard_draft_from_config(cfg)
+        self.assertEqual(S.wiz_anime_libs(d, cfg), [])
+        self.assertIn(S._e(S.WIZ_NO_ANIME), S._wiz_taste(d, W.ctx(cfg)))
+        self.assertNotIn(S._e(S.WIZ_NO_ANIME), S._wiz_taste(S.wizard_draft_from_config(seeded()), W.ctx(seeded())))
+
     def test_refused_on_an_existing_config(self):
         self.start(W.local())
         c, _, h = self.post({"step": "3", "go": "preset", "preset": "keep", "files": "small", "originals": "no"})

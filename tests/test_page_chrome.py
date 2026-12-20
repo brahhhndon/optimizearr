@@ -223,6 +223,9 @@ class Badges(C.ServiceBase):
         self.assertEqual(ns["running"], "drift")
         svc.running = None
         svc.sweep["state"] = "running"
+        # 1.1.1: a run winding down after the search was turned off says so; on, it is searching
+        self.assertEqual(svc.nav_state()["running"], S.UPGRADE_SEARCH_STOPPING)
+        svc.sweep["enabled"] = True
         self.assertEqual(svc.nav_state()["running"], "upgrade search")
         wj(os.path.join(svc.state_dir, "fleet.json"), {"at": "x", "instances": {
             "radarr": {"app": "radarr", "findings": [{"sev": "danger", "check": "x", "msg": "y"}]}}})

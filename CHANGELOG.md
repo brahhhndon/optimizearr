@@ -205,6 +205,29 @@ minor, and 2.0.0 is kept for a major update.
   scores the copy, verify checks it, and the ladder's checks run on every style's scores; a style change that lowers
   files is listed under FILES DEMOTED. Examples: `config/examples/styles.json` and `styles.overlay.json`; docs/profiles.md.
 
+**After the first 1.1.1 Apply on a real library (overnight review)**
+- Organize and Profiles no longer say "The next Apply sets 3,700" after that Apply ran: an Apply that passes queues
+  the Apps check too (with drift and the audit), and until it has read the profiles again both pages say the read is
+  from before the last Apply.
+- The upgrade search while it is turned off: the Status tile says off (or stopping while a run winds down), and the
+  header says "Upgrade search: stopping", never "Searching for upgrades". Status' next step to turn it on says "when
+  you're ready" and points to its preview.
+- A Schedule-only save (turning a job or the upgrade search on or off) no longer marks Edits in Radarr or Sonarr out of
+  date; a clean drift result stays current through the config check the save runs.
+- To fix: Replaced with worse no longer asks to tick a Keep profile for a Read only library; a replacement that only
+  lost to a legacy import label is filed as fine (no real downgrade), not counted as a problem; the same health
+  message in several apps (a paused download client) is one group row; Held by the upgrade search's guards and the
+  monitor lists say "Showing the first 300 of N" when they are cut (the blocked titles first); "The plan must be
+  applied first" shows only while something waits; a collective language tag such as `cpe` is said in words; an Audio
+  language row says why its button takes fewer files than the row lists.
+- Preferences lists a Keep, Efficient or Lossless copy that holds titles but isn't in the library's per-title copies,
+  and each other base profile with titles as its own row; the count is "titles with a file".
+- A Keep title's page shows no "upgrade until" goal and no "not at target yet" on its episodes.
+- The setup wizard: a preset picked and Next pressed is filled in (step 3 shows what it set), not dropped; the anime
+  preset says when no library is named anime.
+- The sidebar's disk line and Status' Disk tile read one value. The config review says "no daily cap set", not
+  "(null)".
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

@@ -3291,6 +3291,14 @@ def paths_clash(mine, theirs):
     return next((x for x in mine for y in theirs if touch(x, y)), None)
 
 
+def drift_config_view(cfg):
+    """the config as drift compares it: without the service block (the Schedule, the page's own settings), which
+    changes nothing in Radarr or Sonarr (1.1.1: drift_stale)"""
+    if not isinstance(cfg, dict):
+        return cfg
+    return {k: v for k, v in cfg.items() if k != "service"}
+
+
 def cfg_view(cfg):
     """the config as the pages read it: a known section that isn't an object (null, a list, "x", 5) reads as {}, so a
     hand edit the config check refuses still lets every page show that refusal (and Settings its backups) instead
