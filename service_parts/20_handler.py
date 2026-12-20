@@ -4493,7 +4493,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # Its own exact shape (rank_place_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
+                                lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))

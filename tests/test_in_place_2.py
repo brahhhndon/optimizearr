@@ -383,8 +383,10 @@ class Routes(OX.Base):
         code, a = self.js(S.BULK_POST, [("variant", "Keep"), ("back", "/upgrades")])
         self.assertFalse(a["ok"])                         # nothing ticked: stage_bulk says so
         self.assertIn("tick", a["error"])
+        code, a = self.js(S.BULK_POST, [("variant", "nope"), ("sel", "radarr|1")])
+        self.assertEqual(code, 403)                       # not a list's name at all: the script gate refuses it
         code, a = self.js(S.BULK_POST, [("variant", "Nope"), ("sel", "radarr|1")])
-        self.assertEqual(code, 403)
+        self.assertFalse(a["ok"])                         # 1.1.1: a style's shape, but no such style: the handler
 
     def test_never_a_confirm_on_the_new_routes(self):
         for path, form in ((S.BULK_HIDE_POST, [("days", "30"), ("id", "groups:Z"), ("confirmed", "1")]),

@@ -206,7 +206,7 @@ class Connection(SC.Base):
 class Wizard(unittest.TestCase):
     def test_keep_is_a_note_not_a_choice(self):
         out = S._wiz_taste({}, {"cfg": {}})
-        self.assertNotIn("value=keep", out)
+        self.assertNotRegex(out, r"name=(?!preset\b)\w+ value=keep")   # 1.1.1: the Keep big x264 preset is a preset
         self.assertIn("press <b>Stage: Keep this copy</b> on that title", out)
         self.assertNotIn("Stage: Keep this copy or Lossless", out)             # no Lossless stage exists
         self.assertIn("href='/upgrades'", out)

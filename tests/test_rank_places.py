@@ -157,6 +157,9 @@ class Shape(unittest.TestCase):
         self.assertEqual(S.rank_place_refusal(self.OK), "")
         self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="with:qxr")), "")
         self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="default")), "")
+        # 1.1.1: Preferences' Place says where to land, as a fixed token (never a URL)
+        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="top", **{"from": "preferences"})), "")
+        self.assertTrue(S.rank_place_refusal(dict(self.OK, **{"from": "/elsewhere"})))
         for bad in (dict(self.OK, place="top"), dict(self.OK, do="place"), dict(self.OK, do="place", place="5700"),
                     dict(self.OK, do="place", place="top\n"), dict(self.OK, confirmed="1"), {}, None,
                     dict(self.OK, key="MeGusta"), dict(self.OK, instance="../x"), dict(self.OK, do="UP")):

@@ -232,7 +232,11 @@ class TitleHero(unittest.TestCase):
         self.assertIn("<a class='pill p-find' href='/changes'>Efficient: waiting on Changes →</a>", h)
         self.assertNotIn("Stage: Efficient", h)
         self.assertIn("Keep this copy: the file you have stops being replaced.", h)
-        self.assertEqual(S.overlay_buttons(ov, "radarr", 7, back=back, current={"Keep", "Efficient"}), "")
+        # 1.1.1: a title held in both lists is offered only the way back to Standard
+        h = S.overlay_buttons(ov, "radarr", 7, back=back, current={"Keep", "Efficient"})
+        self.assertNotIn("Stage: Keep this copy", h)
+        self.assertNotIn("Stage: Efficient", h)
+        self.assertIn("Standard", h)
         # the title page passes what is in effect (its profile's variant, the overlay list) and what is staged
         h = S.render_title(movie(variant="Keep"), {"overlay": {"live": [], "staged": ["Efficient"]}}, ov=ov)
         self.assertNotIn("Stage: Keep this copy", h)

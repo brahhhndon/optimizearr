@@ -36,7 +36,10 @@ def rank_place_refusal(f):
     do = f.get("do")
     if do not in RANK_PLACE_DO:
         return "only Up, Down or Place"
-    if set(f) != ({"do", "instance", "key", "place"} if do == "place" else {"do", "instance", "key"}):
+    keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
+    if f.get("from", "preferences") != "preferences":
+        return "only back to Organize or Preferences"
+    if keys != ({"do", "instance", "key", "place"} if do == "place" else {"do", "instance", "key"}):
         return "only the fields Up, Down and Place send (do, instance, key; place with Place)"
     if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
         return "one library"
@@ -873,7 +876,8 @@ def _prefs_ladder(v):
         opts = r.get("opts") or []
         if opts:
             act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
-                   f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
+                   f"value='place'><input type=hidden name='from' value='preferences'><input type=hidden name='instance' "
+                   f"value='{_e(lib)}'><input type=hidden name='key' "
                    f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
