@@ -102,7 +102,8 @@ class OverlayFailClosed(Base):
         _, plan, out = self.plan()
         moves = plan["instances"][self.sonarr_name()]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (KEEP, EFF)], moves)   # Silo stays in Efficient
-        self.assertIn("OUTBOUND MOVES SUPPRESSED", out)
+        self.assertIn("kept as the arr has it", out)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)   # only an empty list: information, nothing to fix
 
     def test_duplicate_titles_resolve_by_year(self):
         self.sonarr.items += [

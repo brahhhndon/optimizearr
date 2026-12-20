@@ -130,7 +130,8 @@ class OnlyAdds(RadarrVariants):
         self.assertEqual(to, {HACK: KEEP})        # out of Lossless into Keep
         self.assertIn("2 titles stay in the Keep/Efficient profile Radarr has them in", out)
         # as on Sonarr: Efficient holds a movie and the overlay has no Efficient list, so nothing may leave it
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        self.assertIn("Efficient kept as the arr has it", out)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
 
     def test_standard_list_is_the_way_out(self):
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)
@@ -141,7 +142,8 @@ class OnlyAdds(RadarrVariants):
                           "Standard": [self.entry(BARB), self.entry(FAST)]})
         # the Efficient list is empty and Efficient holds a movie: nothing leaves Efficient (fail closed)
         _, _, to, out = self.radarr_plan()
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        self.assertIn("Efficient kept as the arr has it", out)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
         self.assertEqual(to, {HACK: KEEP, BARB: BASE})
         # with an Efficient list, Fast Five leaves Efficient for its Lossless copy (its file is lossless x264)
         self.set_overlay({"Keep": [self.entry(HACK)], "Efficient": [{"title": "Somewhere", "year": 1, "tmdbId": 9}],

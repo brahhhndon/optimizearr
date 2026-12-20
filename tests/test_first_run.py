@@ -135,7 +135,7 @@ class MissingOverlay(RV.Base):
         _, plan, out = self.plan()
         moves = plan["instances"]["sonarr"]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (RV.KEEP, RV.EFF)], moves)   # Silo stays in Efficient
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        self.assertIn("Efficient kept as the arr has it", out)
 
     def test_keep_titles_stay_with_an_empty_overlay_too(self):
         I.wjson(self.overlay, {"schema": 1, "instances": {"sonarr": {"variants": {"Keep": [], "Efficient": []}}}})
@@ -146,7 +146,8 @@ class MissingOverlay(RV.Base):
         _, plan, out = self.plan()
         moves = plan["instances"]["sonarr"]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (RV.KEEP, RV.EFF)], moves)
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient/Keep)", out)
+        self.assertIn("Efficient/Keep kept as the arr has it", out)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
 
     def test_no_warning_when_no_title_is_in_a_variant_profile(self):
         self.model_without_overlay()

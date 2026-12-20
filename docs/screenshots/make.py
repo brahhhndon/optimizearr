@@ -435,12 +435,12 @@ def write_monitor_review(sd):
     monitored, in the shape arrtool's monitor_review writes"""
     def low(item, title, year, score, group, tier, hand, auto, season=None, **kw):
         return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
-                     "until": 5600, "score": score, "files": kw.pop("files", 1), "group": group, "tier": tier,
+                     "until": 3700, "score": score, "files": kw.pop("files", 1), "group": group, "tier": tier,
                      "share": 1.0, "hand": hand, "auto": auto, "unknown": 0}, **kw)
 
     def done(item, title, year, season=None, **kw):
         return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
-                     "until": 5600, "score": 5600, "files": kw.pop("files", 1), "quality": "Bluray-1080p",
+                     "until": 3700, "score": 5600, "files": kw.pop("files", 1), "quality": "Bluray-1080p",
                      "cutoff_quality": "Bluray-1080p"}, **kw)
     wj(os.path.join(sd, T.MONITOR_REVIEW_FILE), {"at": at(0, 10), "instances": {
         "radarr": {"app": "radarr", "protected": False, "gap": 500, "low_count": 2, "done_count": 1,
@@ -901,7 +901,7 @@ def write_fleet(sd):
     def matrix(n, **kw):
         # review 6 (F1-1): a scored 1080p profile has the min score an earlier Apply set (-1,000); a 4K one (Read
         # only) keeps Radarr/Sonarr's 0
-        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": -1000, "until_score": 5600,
+        base = {"profile": "1080p", "cutoff": "Bluray-1080p", "upgrades": True, "min_score": -1000, "until_score": 3700,
                 "min_upgrade": 100, "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 3, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 2}
@@ -968,7 +968,7 @@ def profiles(n):
               "upgrades": True, "allowed": [["Remux-2160p", None], ["Bluray-2160p", None],
                                             ["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
               [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-              "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+              "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 3700, "min_upgrade": 100,
               "language": "Original"}]
         if not uhd:
             # 1.0.8: one group of 720p and 1080p, so Profiles shows its "One rank for several resolutions" warning
@@ -991,7 +991,7 @@ def profiles(n):
     q = [{"id": 1, "name": "2160p" if uhd else "1080p", "cutoff": "WEB 2160p" if uhd else "WEB 1080p",
           "upgrades": True, "allowed": [["WEB 2160p", ["WEBDL-2160p", "WEBRip-2160p"]]] if uhd else
           [["Bluray-1080p", None], ["WEB 1080p", ["WEBDL-1080p", "WEBRip-1080p"]]],
-          "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+          "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 3700, "min_upgrade": 100,
           "language": "Original"}]
     if n == "sonarr":
         # review 6 (F1-9): the copies its config asks for (features.variants: Keep, Efficient), as an earlier Apply
@@ -1390,7 +1390,7 @@ def _title_info(lib, item):
         return {"instance": lib, "app": "radarr", "id": item, "title": title, "year": year, "monitored": True,
                 "status": "released", "path": os.path.dirname(sf[0]["path"]) if sf else "", "size": sum(r["size"] for r in sf),
                 "slug": dotted(title).lower(), "tmdbId": tmdb, "tvdbId": None, "imdbId": None,
-                "profile": "1080p" if lib == "radarr" else "2160p", "variant": "Standard", "cutoff": "Bluray-1080p", "cutoff_score": 5600,
+                "profile": "1080p" if lib == "radarr" else "2160p", "variant": "Standard", "cutoff": "Bluray-1080p", "cutoff_score": 3700,
                 "upgrades": True, "mode": lib_mode(lib, "tiered" if lib == "radarr" else "protect"),
                 "protected": lib_mode(lib, "protect" if lib == "radarr-4k" else "tiered") == "protect",
                 "seasons": [], "files": files, "files_total": len(files), "history": hist}
@@ -2696,7 +2696,7 @@ def big_fleet(svc, sd):
     def matrix(n):
         uhd = n.endswith("4k")
         return {"profile": "2160p" if uhd else "1080p", "cutoff": "Remux-2160p" if uhd else "Bluray-1080p",
-                "upgrades": True, "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 5600, "min_upgrade": 100,
+                "upgrades": True, "min_score": 0 if uhd else -1000, "until_score": 10000 if uhd else 3700, "min_upgrade": 100,
                 "naming_codec": True, "naming_group": True, "downloadPropersAndRepacks": "doNotPrefer",
                 "recycleBin set": True, "recycleBinCleanupDays": 7, "rssSyncInterval": 15,
                 "minimumFreeSpaceWhenImporting": 10000, "copyUsingHardlinks": True, "roots": 1, "tags": 1}

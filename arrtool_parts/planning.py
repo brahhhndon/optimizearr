@@ -2048,12 +2048,15 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         if unresolved:
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
-        if suppressed:
-            why = "the overlay has unresolved titles" if unresolved else \
-                f"the overlay has no (or an empty) {'/'.join(sorted(no_list))} list for this instance"
-            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): {why}, so no title "
-                                f"leaves {'/'.join(sorted(suppressed))} this run. Fix overlay.json (or run overlay-pin) "
-                                f"and re-plan.")
+        if suppressed and unresolved:
+            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): the overlay has "
+                                f"unresolved titles, so no title leaves {'/'.join(sorted(suppressed))} this run. "
+                                f"Fix overlay.json (or run overlay-pin) and re-plan.")
+        elif suppressed:
+            # only an empty list: the overlay only adds, so nothing is wrong and nothing needs fixing (information)
+            ops["notes"].append(f"{'/'.join(sorted(suppressed))} kept as the arr has it: the overlay lists no "
+                                f"{'/'.join(sorted(suppressed))} title, so no title leaves it. Nothing to fix; list a "
+                                f"title under Standard to move it out.")
         no_outbound = bool(suppressed)
     elif app == "radarr" and "Lossless" not in R["variants"]:
         return moves

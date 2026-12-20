@@ -188,7 +188,7 @@ class PlanApplyVerify(unittest.TestCase):
         _, plan, out = self.plan()
         moves = {m["title"]: m["to"] for m in plan["instances"]["sonarr"]["ops"]["moves"]}
         self.assertNotIn("Example Sitcom", moves)
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Cartoons)", out)
+        self.assertIn("Cartoons kept as the arr has it", out)
 
     def test_a_style_change_that_lowers_files_reaches_the_demotion_gate(self):
         self.use({"Cartoons": CARTOONS}, [("Example Sitcom", 1999)])

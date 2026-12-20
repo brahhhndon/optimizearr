@@ -104,7 +104,7 @@ tests, regex fixes, pull requests and versions.
   read-only: `version_gate` refuses it before `allow_untested_arr_versions` is read; never work around that.
 - **Plans:** never pass `apply --confirm-deletes` before the owner has read every `!!` line in `FORMAT DELETES`,
   never pass `apply --confirm-demotions` before the owner has read every `!!` line in `FILES DEMOTED` (and never
-  to get past a `NOT CHECKED` line: run `audit`, then plan again), and never work around `OUTBOUND MOVES SUPPRESSED` (fix `config/overlay.json` or run `overlay-pin`, then re-plan).
+  to get past a `NOT CHECKED` line: run `audit`, then plan again), and never work around `OUTBOUND MOVES SUPPRESSED` (printed only for unresolved overlay titles; an empty list prints "kept as the arr has it", nothing to fix) (fix `config/overlay.json` or run `overlay-pin`, then re-plan).
   `import-as --apply` runs only after the owner has read its plan for that download.
 - **Leaving Soon:** never shorten `grace_days`, lift an exclusion (Keep, recent plays or requests,
   `keep_requested_by`, protected libraries) or add an unmonitor to a plan file by hand.
