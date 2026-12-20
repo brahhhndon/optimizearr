@@ -212,14 +212,11 @@ X264_PACK_TOO_BIG_CF = "x264 Bluray season pack: too big"
 X264_WEBRIP_LIFT_CF = "x264 WEBRip (other group, release)"
 # 1.1.1 (backlog 26): a second step past the too-big band, so two very big copies of one tier don't tie either
 X264_FAR_TOO_BIG_CF = "x264 Bluray size: far too big"
-# 1.1.1 (backlog 25): a listed x264 repack FILE that names an edition keeps less of 'x264 kept', so plain x265 Tier 7
-# replaces it again (its repack +100 and edition +40 had lifted it to within 75 of Tier 7's 2200)
-X264_KEPT_EDITION_CF = "x264 kept: less for an edition repack file"
 X264_PACK_CFS = (X264_PACK_CF, X264_PACK_BIG_CF, X264_PACK_TOO_BIG_CF)     # Sonarr only: a movie has no pack
 X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_FAR_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
                                                      X264_PACK_TOO_BIG_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
                                                      X264_WEBRIP_LIFT_CF,
-                                                     X264_KEPT_CF, X264_KEPT_EDITION_CF, X264_KEPT_WEB_CF)
+                                                     X264_KEPT_CF, X264_KEPT_WEB_CF)
 LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
 
 
@@ -1104,14 +1101,6 @@ class Builder:
         out.append((X264_KEPT_CF, enc + x264_text + not_remux +
                     [listed, spec("File on disk or a repack", "ReleaseTitleSpecification", kept_rx, required=True)],
                     S["x264_size_sweet"]))
-        # 1.1.1 (25): a file only (never a release, so a repack release still replaces its own file by 40, under the
-        # step) that is a repack and names an edition: the edition and the repack together had kept it within 75 of
-        # plain x265 Tier 7; it keeps less 'x264 kept'. Lowers those files' scores: plan lists them under FILES
-        # DEMOTED (a bare Tier 7 release is the upgrade step over them now)
-        out.append((X264_KEPT_EDITION_CF, [self.file_marker_spec()] + enc + x264_text + not_remux +
-                    [listed, spec("A repack", "ReleaseTitleSpecification", m.rx("repack_any"), required=True),
-                     spec("An edition", "ReleaseTitleSpecification", m.rx("edition"), required=True)],
-                    S["x264_kept_edition_repack"]))
         # every service's tag, whichever app it is ranked in: a name with any of them keeps its own service bonus
         svc_rx = "(?:" + "|".join(rx for _nm, rx, _only in self.d["streaming"]) + ")"
         out.append((X264_KEPT_WEB_CF, [self.file_marker_spec()] + enc + x264_text +

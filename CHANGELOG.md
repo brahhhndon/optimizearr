@@ -80,11 +80,9 @@ minor, and 2.0.0 is kept for a major update.
   so a 40 GiB copy no longer ties a 25 GiB one of the same tier. Releases only, never a repack or a multi-episode
   release; no file you own scores differently. Ties left inside one band go to the quality's preferred size
   (docs/profiles.md, the suggested Bluray-1080p preferred).
-- Plain x265 Tier 7 replaces a listed x264 repack file that names an edition again (a Tier 1 Director's Cut REPACK
-  DTS-HD MA Bluray: 2125 -> 2085, so Tier 7's 2200 is the upgrade step over it). Such a file keeps 40 less of "x264
-  kept". This lowers files you own: plan lists them under FILES DEMOTED and apply needs `--confirm-demotions`. Its
-  own repack release stays under the step (no re-grab), and no x264 release replaces it. To keep a cut you chose,
-  put the title in Keep.
+- A listed x264 repack file that names an edition (a DON Director's Cut REPACK) keeps its score: a Tier 7 x265
+  release replaces it only when it names the same edition, as in 1.1.0 (a release without the edition is often
+  another cut).
 - The Recyclarr, Configarr and Profilarr exports in `dist/` import with upgrades off in every profile (they turned
   them on before): they can't carry the two-round rollout or the FILES DEMOTED list, so a sync could start upgrades
   at once. The note at the top of each file says to check the new scores first, then turn upgrades on (never on

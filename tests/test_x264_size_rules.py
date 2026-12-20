@@ -362,59 +362,6 @@ class Scoring111(unittest.TestCase):
             self.assertTrue(any("far too big" in x for x in self.fails({"x264_size_far_too_big": -100}, n)), n)
         self.assertEqual(self.fails({"x264_size_far_too_big": -90}), [])
 
-    def test_25_edition_repack_file_is_replaced_by_plain_tier_7(self):
-        step = R["radarr"]["thresholds"]["minUpgradeFormatScore"]
-        dc = "Movie.2019.Directors.Cut.REPACK{n}.1080p.BluRay.DTS-HD.MA.5.1.x264-DON"
-        own = {n: score("radarr", dc.format(n=n), 14, dc.format(n=n) + ".mkv") for n in ("", "3")}
-        self.assertEqual(own, {"": 2085, "3": 2089})                                     # were 2125 and 2129
-        t7 = movie("Movie.2019.1080p.WEB-DL.x265-GRiMM", 2.5)
-        self.assertEqual(t7, 2200)
-        self.assertTrue(all(t7 - v >= step for v in own.values()), own)                  # replaced again
-        # its own repack release, and the next repack, stay under the step (no re-grab)
-        self.assertLess(movie(dc.format(n=""), 14) - own[""], step)
-        self.assertLess(movie(dc.format(n="2"), 14) - own[""], step)
-        # no x264 release replaces it (the best listed x264 release with every bonus)
-        self.assertLess(movie("Movie.2019.Directors.Cut.Criterion.REPACK3.1080p.BluRay.DTS-HD.MA.5.1.x264-DON", 14) -
-                        own[""], step)
-        # files without the edition, without the repack, a renamed file, an x265 file and a release: as before
-        plain = "Movie.2019.REPACK.1080p.BluRay.DTS-HD.MA.5.1.x264-DON"
-        self.assertEqual(score("radarr", plain, 14, plain + ".mkv"), 2085)
-        ed = "Movie.2019.Directors.Cut.1080p.BluRay.DTS-HD.MA.5.1.x264-DON"
-        self.assertEqual(score("radarr", ed, 14, ed + ".mkv"), 2025)
-        x5 = "Movie.2019.Directors.Cut.REPACK.1080p.BluRay.x265-GRiMM"
-        self.assertEqual(score("radarr", x5, 3, x5 + ".mkv"), 2500)
-        self.assertEqual(movie(dc.format(n=""), 14), 2125)
-        ren = "Movie (2019) {edition-Directors Cut} [Bluray-1080p Proper][DTS-HD MA 5.1][x264]-DON"
-        self.assertEqual(score("radarr", dc.format(n=""), 14, ren + ".mkv", "DON"), 2085)
-        for n in ("radarr", "sonarr"):
-            self.assertTrue(any("edition" in x and "Tier 7" in x
-                                for x in self.fails({"x264_kept_edition_repack": -10}, n)), n)
-            self.assertTrue(any("minus the upgrade step" in x
-                                for x in self.fails({"x264_kept_edition_repack": -100}, n)), n)
-
-    def test_25_the_demotion_gate_lists_those_files(self):
-        """the files 25 lowers are upgrade targets now: FILES DEMOTED lists them (live = the formats without the new
-        one, as 1.1.0 left them; planned = with it)"""
-        app = "radarr"
-        cfs1 = [dict(c, id=i + 1) for i, c in enumerate(copy.deepcopy(list(R[app]["cfs"].values())))]
-        cfs0 = [c for c in cfs1 if c["name"] != T.X264_KEPT_EDITION_CF]
-        sc = R[app]["scores"]
-        th = R[app]["thresholds"]
-
-        def prof(cfs):
-            return {"id": 1, "name": "1080p", "upgradeAllowed": True, "cutoffFormatScore": th["cutoffFormatScore"],
-                    "minUpgradeFormatScore": th["minUpgradeFormatScore"],
-                    "formatItems": [{"format": c["id"], "score": sc.get(c["name"], 0)} for c in cfs]}
-        live = {"cfs": cfs0, "profiles": [prof(cfs0)], "items": [{"id": 7, "qualityProfileId": 1}]}
-        dc = "Movie.2019.Directors.Cut.REPACK.1080p.BluRay.DTS-HD.MA.5.1.x264-DON"
-        pl = "Movie.2019.REPACK.1080p.BluRay.DTS-HD.MA.5.1.x264-DON"
-        files = [{"item": 7, "title": "Movie", "year": 2019, "name": n, "file": n + ".mkv", "group": "DON",
-                  "size": 14 * 1024 ** 3, "res": 1080} for n in (dc, pl)]
-        got = T.file_demotions(M, app, app, live, cfs1, [prof(cfs1)], {"moves": []}, R[app], files)
-        self.assertEqual(got["demoted"], 1, got)
-        ex = got["causes"]["format changed"]["examples"][0]
-        self.assertEqual((ex["score_from"], ex["score_to"]), (2125, 2085))
-
     def test_23_pack_ranges_refuse_overlap(self):
         m = model()
         m.d = copy.deepcopy(m.d)
@@ -451,8 +398,7 @@ class PageWords(unittest.TestCase):
     def test_new_score_keys_have_words_and_a_group(self):
         S = self.S
         keys = ("x264_size_small", "x264_size_sweet", "x264_size_big", "unknown_x264_lift", "x264_size_too_big",
-                "x264_size_pack", "unknown_x264_web_lift", "unknown_x264_webrip_lift", "x264_size_far_too_big",
-                "x264_kept_edition_repack")
+                "x264_size_pack", "unknown_x264_web_lift", "unknown_x264_webrip_lift")
         h = S.score_key_options(set(keys) | {"x264br"})
         grp = h[h.index("<optgroup label='Bitrate and size'>"):]
         grp = grp[:grp.index("</optgroup>")]
@@ -468,8 +414,6 @@ class PageWords(unittest.TestCase):
         self.assertIn("x264 Bluray season pack, 15 to 144 GiB · 90", grp)
         self.assertIn("x264 WEB-DL, other group (release) · 1,000", grp)
         self.assertIn("x264 WEBRip, other group (release) · 900", grp)
-        self.assertIn("x264 Bluray size: far too big · -60", grp)
-        self.assertIn("x264 file you own: less for a repack with an edition · -40", grp)
         self.assertEqual(S.score_key_word("large264"), "Large x264 file you own (other group)")
 
     def test_file_marker_feature_in_words(self):

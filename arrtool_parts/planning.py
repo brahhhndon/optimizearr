@@ -1230,10 +1230,8 @@ def cf_spec_diff(mine, ladder, app=None):
 # live arr behaves: stored files list the marker, a test release does not. (FILE_MARKER_CF itself is set above.)
 FILE_MARKER_KEPT_CF = "x264 kept (listed group)"
 FILE_MARKER_LARGE_CF = "Large x264 (other group)"
-# the formats a release must never list (verify X9 d); the file-only penalty warning leaves them out too (1.1.1: the
-# edition repack file's smaller kept is the tool's own, below zero by design)
-FILE_MARKER_FILE_ONLY = (FILE_MARKER_CF, FILE_MARKER_LARGE_CF, "Large x264 Bluray source", FILE_MARKER_KEPT_CF,
-                         X264_KEPT_EDITION_CF)
+# the formats a release must never list (verify X9 d)
+FILE_MARKER_FILE_ONLY = (FILE_MARKER_CF, FILE_MARKER_LARGE_CF, "Large x264 Bluray source", FILE_MARKER_KEPT_CF)
 FILE_MARKER_TEST = {"radarr": "Optimizearr.Marker.Check.2020.1080p.BluRay.x264-NOGRP",
                     "sonarr": "Optimizearr.Marker.Check.S01E01.1080p.BluRay.x264-NOGRP"}
 FILE_MARKER_OFF_WORDS = ("set instances.{name}.features.file_marker: false to keep 1.0.9 without the size rules; "
