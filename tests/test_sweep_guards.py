@@ -181,6 +181,30 @@ class Guards(_Radarr):
         self.assertIn("edge2020", r["guard_why"])
         self.assertNotIn("guard", self.row(3, respect_compact_collections=False))
 
+    def test_a_one_file_compact_movie_grabbed_automatically_is_not_held(self):
+        """live preview 2026-12-19: a movie has one file, so it is always "100% one compact group"; one the arr or the
+        upgrade search grabbed by itself is no choice to keep"""
+        self.movie_x265(3, 600, [self.compact], group="NeoNoir")
+        for src in ("Rss", "UserInvokedSearch"):
+            self.radarr.history = [grab(1, 3, "ABC", 600, src), imported(2, 3, "ABC")]
+            try:
+                os.remove(os.path.join(self.model.state_dir, T.PROV_FILE))      # read again from the start
+            except FileNotFoundError:
+                pass
+            self.assertNotIn("guard", self.row(3), src)
+
+    def test_a_one_file_compact_movie_picked_by_hand_or_unknown_is_held(self):
+        self.movie_x265(3, 600, [self.compact], group="NeoNoir")
+        self.radarr.history = [grab(1, 3, "ABC", 600, "InteractiveSearch"), imported(2, 3, "ABC")]
+        r = self.row(3, respect_handpicked=False)              # the compact guard alone still holds it
+        self.assertEqual(r["guard"], "compact")
+        os.remove(os.path.join(self.model.state_dir, T.PROV_FILE))
+        self.radarr.history = []                               # no grab matched: can't tell, so held
+        self.assertEqual(self.row(3)["guard"], "compact")
+        os.remove(os.path.join(self.model.state_dir, T.PROV_FILE))
+        self.radarr.history = [grab(1, 3, "ABC", 600, "Unknown"), imported(2, 3, "ABC")]
+        self.assertEqual(self.row(3)["guard"], "compact")
+
     def test_compact_on_a_variant_profile_is_not_held(self):
         self.radarr.items[2]["qualityProfileId"] = 2           # Barbershop on '1080p · Lossless'
         self.movie_x265(3, 600, [self.compact], group="Edge2020")
@@ -316,6 +340,17 @@ class SonarrSeasons(unittest.TestCase):
         self.assertEqual({sn: r.get("guard") for sn, r in rows.items()}, {1: "compact", 2: "compact"})
         rows, _ = self.targets(files, respect_compact_collections=False)
         self.assertEqual({sn: r.get("guard") for sn, r in rows.items()}, {1: None, 2: None})
+
+    def test_a_small_season_grabbed_by_the_search_is_not_held(self):
+        """a season of two compact episodes in a series with no other files: the upgrade search's own grab is let
+        go; a manual import of one of them still holds it"""
+        files = [ep(1, 1, 600, "KONTRAST", ["x265 Tier 8 compact"]), ep(2, 1, 600, "KONTRAST", ["x265 Tier 8 compact"])]
+        hist = [grab(1, 7, "A", 600, "UserInvokedSearch", app="sonarr"), imported(2, 7, "A", app="sonarr")]
+        rows, _ = self.targets(files, history=hist)
+        self.assertNotIn("guard", rows[1])
+        hist = [grab(1, 7, "A", 600, "UserInvokedSearch", app="sonarr"), imported(2, 7, None, app="sonarr")]
+        rows, _ = self.targets(files, history=hist, respect_handpicked=False)
+        self.assertEqual(rows[1].get("guard"), "compact")
 
     def test_mixed_compact_groups_are_not_a_collection(self):
         files = [ep(1, 1, 600, "Edge2020", ["x265 Tier 8 compact"]), ep(2, 1, 600, "Vyndros", ["x265 Tier 8 compact"]),

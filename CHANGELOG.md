@@ -18,7 +18,9 @@ minor, and 2.0.0 is kept for a major update.
   belongs to a title that is mostly one compact group on a Standard profile (`sweep.respect_compact_collections`), or
   carries a block format (`sweep.respect_blocked`). All on by default; turning one off is the owner's. They cover the
   x264, cf_score and cutoff lanes. The grab and import history they read is cached in `state/sweep-provenance.json`
-  (all of it once, then only what is new); with none read, a library's targets are held until it can be.
+  (all of it once, then only what is new); with none read, a library's targets are held until it can be. A movie
+  (or a title or season of one or two files) is "all one compact group" by arithmetic, so the compact guard holds it
+  only when its file may be a choice: picked or imported by hand, or with no automatic grab found in the history.
 - Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
   (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
