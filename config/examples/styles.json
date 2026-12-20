@@ -4,9 +4,25 @@
  "instances": {
   "sonarr": {
    "_example": "Cartoons: MeGusta is the house group for animated shows. Built from Efficient, so a compact x265 file settles a title too, and MeGusta goes over every rank: its files are kept and a MeGusta release is grabbed first. Best Only: the shows you want at the very best encode on offer keep upgrading past QxR (until 5600, the line before 1.1.1).",
+   "app": "sonarr",
+   "url": "http://sonarr:8989",
+   "api_key_env": "SONARR_API_KEY",
+   "mode": "tiered",
+   "ladder": "tv",
+   "score_profiles": [
+    "1080p"
+   ],
    "styles": {
-    "Cartoons": {"from": "Efficient", "places": {"megusta": "top"}},
-    "Best Only": {"from": "Standard", "until": 5600}
+    "Cartoons": {
+     "from": "Efficient",
+     "places": {
+      "megusta": "top"
+     }
+    },
+    "Best Only": {
+     "from": "Standard",
+     "until": 5600
+    }
    }
   }
  }

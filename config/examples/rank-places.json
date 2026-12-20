@@ -4,6 +4,14 @@
  "instances": {
   "sonarr-reality": {
    "_example": "A Sonarr library of reality shows where MeGusta is the house group: its MeGusta copies are kept, nothing replaces them, and a MeGusta release is grabbed first.",
+   "app": "sonarr",
+   "url": "http://sonarr-reality:8989",
+   "api_key_env": "SONARR_REALITY_API_KEY",
+   "mode": "tiered",
+   "ladder": "tv",
+   "score_profiles": [
+    "1080p"
+   ],
    "rank_places": {
     "megusta": "top"
    }

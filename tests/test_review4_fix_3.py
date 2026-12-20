@@ -82,12 +82,12 @@ class A1Units(unittest.TestCase):
             self.assertTrue(sm["profiles"] or sm["other"], n)
         h = get(DEMO.port, "/changes")[1]
         row = re.search(r"<b>radarr</b>(.*?)</tr>", h[h.index("applytab"):]).group(1)
-        self.assertIn(">2 profiles<", row)
+        self.assertIn(">4 profiles<", row)            # 1.1.1: the until 3700 line on two more
         self.assertIn(">1 delay profile<", row)
         p = get(DEMO.port, "/profiles")[1]
         # review 6 (F1-1): and the Efficient copy's Upgrade until score the next Apply sets
-        self.assertIn("radarr <span class='pill p-warn'>4 settings</span>", p)
-        self.assertIn("4 settings change on the next Apply", text(p))
+        self.assertIn("radarr <span class='pill p-warn'>7 settings</span>", p)
+        self.assertIn("7 settings change on the next Apply", text(p))
         self.assertNotIn("Changes counts", text(p))
 
     def test_demo_organize_lists_what_it_counts(self):
