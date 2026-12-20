@@ -155,6 +155,33 @@ minor, and 2.0.0 is kept for a major update.
 - The title page, Changes' Keep / Efficient lists and the result of **Stage: Efficient** say so in amber, with **Stage
   Keep instead**. Staging Efficient is never refused. The plan names such titles it moves into Efficient.
 
+**Your ladder, per library (Phase B)**
+- The ladder's checks read each library's own scores: verify and plan compare the ranks where its score overrides
+  put them (a rank scored into another's band is checked there), MeGusta and the compact ranks included, and the
+  fallback (UTR) left out. A gap beside a rank only your `score_overrides` place is still your call, as before.
+- Efficient follows the library's own Tier 7: its until score and its compact and MeGusta scores move with Tier 7's
+  score there (2,200 on the shipped ladder), and a rank the library already scores higher keeps its score in the
+  Efficient copy. Before, verify asked every Efficient copy for 2,200 and the plan pulled a higher MeGusta back down.
+- Upgrades stop at QxR: the until score (`cutoffFormatScore`) drops from 5,600 to 3,700 on every scored profile of
+  a Managed library on the shipped ladders (Radarr's and Sonarr's), unless the library sets its own
+  `thresholds.cutoffFormatScore`. A file at QxR or better is kept (the arr and the upgrade search's cutoff lane leave
+  it alone); everything under QxR still upgrades, and a missing title still takes the best release, Prof first. The
+  plan shows it per profile (`cutoffFormatScore: 5600 -> 3700`) for you to read before Apply; no file scores lower,
+  so FILES DEMOTED stays empty. LEGACY265 (5,600) stays over the line. To keep the old line in a library, set
+  `"thresholds": {"cutoffFormatScore": 5600}` there. Ranks → Legacy labels' "never replaced" is now 3,700, and never
+  lowers a label already over it.
+- Place this version's x265 ranks in one library (`rank_places`): on Ranks → Organize each x265 rank row has Up,
+  Down and Place, staged on Changes like any change. A place is "at the top" (over every rank and never under the
+  library's until score: its files are never replaced, its releases are grabbed first), "with" another rank, or back
+  to this version's place; the tool works out the score, so the ladder keeps its spacing. `what-if --place
+  RANK=PLACE --library NAME` shows what would score differently and how many files reach the until score. A rank
+  scored by hand (`score_overrides`) can't also be placed. Example: `config/examples/rank-places.json`.
+- Styles of your own (`styles`, per Managed library): a profile copy beside Keep, Efficient and Lossless
+  (`1080p · Cartoons`), built from Standard or Efficient with its own rank places, scores and until score, its titles
+  listed in `overlay.json` under its name (the lists only add, as Keep's and Efficient's do). The plan creates and
+  scores the copy, verify checks it, and the ladder's checks run on every style's scores; a style change that lowers
+  files is listed under FILES DEMOTED. Examples: `config/examples/styles.json` and `styles.overlay.json`; docs/profiles.md.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

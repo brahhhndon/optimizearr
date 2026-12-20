@@ -587,7 +587,10 @@ def profile_settings_apply(profile, spec, fields=None):
 def variant_fields(model, R, profile):
     """the fields a profile's variant rules (and profile_language_any) set: they win over a declared setting"""
     v = variant_of(profile.get("name") or "")
-    fields = dict(model.d["variants"][v].get("fields") or {}) if v else {}
+    # one of the owner's styles (1.1.1) takes Efficient's fields when it is built from Efficient, none otherwise
+    vd = model.d["variants"].get(v) or (model.d["variants"].get("Efficient")
+                                        if (R.get("style_from") or {}).get(v) == "Efficient" else None)
+    fields = dict((vd or {}).get("fields") or {}) if v else {}
     if R.get("profile_language_any") and profile.get("language") is not None:
         fields["language"] = {"id": -1, "name": "Any"}
     return fields
@@ -2027,7 +2030,9 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
 
     # the per-title lists (Keep, Efficient; "Standard" the way out): Sonarr always, Radarr when its features list Keep
     # or Efficient (1.1.1). Before, Radarr had the Lossless copy only and read no overlay at all.
-    use_overlay = app == "sonarr" or any(v in R["variants"] for v in ("Keep", "Efficient"))
+    # the copies a title is held in until the owner moves it out: Keep, Efficient and the library's own styles (1.1.1)
+    hv = ("Keep", "Efficient") + tuple(R.get("styles") or ())
+    use_overlay = app == "sonarr" or any(v in R["variants"] for v in hv)
     want, no_outbound, suppressed, held_live = {}, False, set(), []
     if use_overlay:
         want, unresolved = resolve_overlay(model, name, items, app)
@@ -2040,8 +2045,8 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         # Only a live profile that holds titles is at stake: with no title in it nothing could leave it anyway, so a
         # fresh library with an empty (or no) overlay gets no warning to "fix" a list it has no use for yet.
         held = {variant_of((byid.get(s["qualityProfileId"]) or {}).get("name") or "") for s in items}
-        no_list = {v for v in ("Keep", "Efficient") if v in R["variants"] and not ov_block.get(v) and v in held}
-        suppressed = {"Keep", "Efficient"} if unresolved else no_list
+        no_list = {v for v in hv if v in R["variants"] and not ov_block.get(v) and v in held}
+        suppressed = set(hv) if unresolved else no_list
         if unresolved:
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
@@ -2072,11 +2077,11 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
             if app == "sonarr":
                 continue
             v = None                           # Radarr: a list this library doesn't build counts as no list
-        if curv in ("Keep", "Efficient") and v is None:
+        if curv in hv and v is None:
             if use_overlay:
                 held_live.append(label(s))
             continue                           # held: the overlay only adds, and the file never moves it out
-        if v in ("Keep", "Efficient"):
+        if v in hv:
             if curv == "Lossless" and app != "radarr":
                 continue
             tv = v
@@ -2084,14 +2089,14 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
             # named Standard, or not named: the file decides between the base profile and its Lossless copy
             tv = lossless_says(s)
             if tv is False:                    # no evidence: it stays, unless it leaves Keep/Efficient (for the base)
-                tv = None if curv in ("Keep", "Efficient") else curv
+                tv = None if curv in hv else curv
         else:
-            if curv not in (None, "Keep", "Efficient"):
+            if curv is not None and curv not in hv:
                 continue
             tv = None
         # nothing leaves a suppressed list: not to the base (or Lossless), and not out of Keep into Efficient either
         # (that turns upgrades back on, the costly direction). Efficient -> Keep stays allowed: it only stops upgrades.
-        if no_outbound and curv in suppressed and (tv not in ("Keep", "Efficient") or curv == "Keep"):
+        if no_outbound and curv in suppressed and (tv not in hv or curv == "Keep"):
             continue
         tgt = base_of(cur["name"]) + (SEP + tv if tv else "")
         if tgt != cur["name"]:

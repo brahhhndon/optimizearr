@@ -69,8 +69,10 @@ class Thresholds(unittest.TestCase):
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)
-        self.assertIn("<section id='lib-radarr' class=fold data-count-settings='4' data-count-entries='3'>", prof)
-        self.assertIn("radarr Radarr · Managed · 4 settings change on the next Apply", text(prof))
+        # 1.1.1: upgrades stop at QxR, so the demo's 1080p, Keep and Lossless (5,600) move to 3,700 too
+        self.assertIn("radarr 1080p: upgrade until score 5,600 → 3,700", text(prof))
+        self.assertIn("<section id='lib-radarr' class=fold data-count-settings='7' data-count-entries='5'>", prof)
+        self.assertIn("radarr Radarr · Managed · 7 settings change on the next Apply", text(prof))
 
 
 class UpgradeSearchHeld(unittest.TestCase):

@@ -14,7 +14,7 @@ import test_adversarial as RV  # noqa: E402
 
 RADARR = "radarr"
 # the real case: a UTR re-post of a Tigole encode, scored as Tigole (3760 in that profile) until a data change made
-# it match only the UTR fallback rank (650), on a profile whose until score is 5600
+# it match only the UTR fallback rank (650), on a profile whose until score was 5600 (3700 from 1.1.1: still over it)
 TIGOLE_UTR = "Heat (1995) (1080p BluRay x265 10bit Tigole) - UTR"
 TIGOLE_CF = "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"
 FALLBACK_CF = "x265 fallback"
@@ -30,7 +30,7 @@ class Demotions(RV.Base):
         self.hacksaw = next(m for m in self.radarr.items if m["title"] == "Hacksaw Ridge")
         self.prof = next(p for p in self.radarr.profiles if p["id"] == self.hacksaw["qualityProfileId"])
         self.assertEqual(self.prof["name"], "1080p")
-        self.assertEqual(self.prof["cutoffFormatScore"], 5600)
+        self.assertEqual(self.prof["cutoffFormatScore"], 3700)       # 1.1.1: upgrades stop at QxR
 
     def snapshot(self, name=TIGOLE_UTR, group="UTR", **row):
         r = dict({"item": self.hacksaw["id"], "title": "Hacksaw Ridge", "year": 2016, "season": None, "name": name,
@@ -70,7 +70,7 @@ class Demotions(RV.Base):
         r = dem["instances"][RADARR]
         self.assertEqual(r["demoted"], 1)
         ex = r["causes"]["format changed"]["examples"][0]
-        self.assertEqual((ex["score_from"], ex["score_to"], ex["until"]), (3760, 650, 5600))
+        self.assertEqual((ex["score_from"], ex["score_to"], ex["until"]), (3760, 650, 3700))
         self.assertEqual((ex["from"], ex["to"]), (TIGOLE_CF, FALLBACK_CF))
         self.assertIn("FILES DEMOTED: read every line before applying", out)
         self.assertIn("format changed: 1 file(s)", out)

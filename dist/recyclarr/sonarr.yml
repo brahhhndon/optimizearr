@@ -303,4 +303,4 @@ quality_profiles:
     min_upgrade_format_score: 100
     upgrade:
       allowed: false  # the rollout gate: turn on after checking the scores (note above)
-      until_score: 5600
+      until_score: 3700

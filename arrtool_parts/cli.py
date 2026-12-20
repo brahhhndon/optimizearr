@@ -221,6 +221,8 @@ def main(argv=None):
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
+    sp.add_argument("--place", action="append", metavar="RANK=PLACE",
+                    help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, or default")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     p("backup")

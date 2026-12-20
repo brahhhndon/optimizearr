@@ -1,0 +1,12 @@
+{
+ "_about": "A shipped x265 rank placed somewhere else in ONE library (1.1.1). Copy the rank_places block into that library's entry in config/instances.json, or press Up, Down or Place on its row on Ranks -> Organize (it stages the same thing). Then plan, read it (FILES DEMOTED lists any file that would score lower) and Apply. Every other library keeps the shipped ladder. Keys are the rank keys of data/tiers.json x265_tiers (prof, sev, sartre, qxr, taoe, tigole, mid, midweb, trusted265, compact, compact2, megusta); a rank's place is never also set in score_overrides.",
+ "_places": "\"top\": over every rank (by the ladder's 500-point gap) and never under the library's until score, so a file of that rank is never replaced and a new release of it is grabbed first. \"with:<rank>\": the same score as that rank (one level with it). Take the entry out to put the rank back.",
+ "instances": {
+  "sonarr-reality": {
+   "_example": "A Sonarr library of reality shows where MeGusta is the house group: its MeGusta copies are kept, nothing replaces them, and a MeGusta release is grabbed first.",
+   "rank_places": {
+    "megusta": "top"
+   }
+  }
+ }
+}

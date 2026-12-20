@@ -912,6 +912,7 @@
     "quality_sizes": {
      "type": "object"
     },
+    "rank_places": {},
     "release_profiles": {
      "type": "array"
     },
@@ -929,6 +930,7 @@
     "scores": {},
     "set_spec_values": {},
     "streaming": {},
+    "styles": {},
     "thresholds": {},
     "tier_names": {},
     "tiers": {

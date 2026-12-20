@@ -185,7 +185,7 @@ def monitor_review(model, name, cli, app, items=None, profiles=None, file_lists=
             if settled:
                 counts["low_keep"] += 1
                 continue
-            if ov in ("Keep", "Efficient"):
+            if ov not in (None, "Standard", "Lossless"):        # Keep, Efficient or one of the owner's styles
                 counts["low_overlay"] += 1
                 continue
             g, tier, gn = _mr_main_group(files, tiers)

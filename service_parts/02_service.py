@@ -1911,6 +1911,16 @@ class Service:
                 materialize_cformat(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "ctier":
                 materialize_ctier(cfg["instances"][e["instance"]], e)
+            elif e["kind"] == "place":
+                ic = cfg["instances"][e["instance"]]
+                rp = ic.get("rank_places") if isinstance(ic.get("rank_places"), dict) else collections.OrderedDict()
+                rp.pop(e["key"], None)
+                if e["value"] is not None:
+                    rp[e["key"]] = e["value"]
+                if rp:
+                    ic["rank_places"] = rp
+                else:
+                    ic.pop("rank_places", None)
             elif e["kind"] == "mode":
                 set_library_mode(cfg, e["instance"], e["mode"], e.get("ladder"), e.get("pack"))
             elif e["kind"] == "fmtkeep":
@@ -1996,6 +2006,16 @@ class Service:
                 edit["place"] = place
         elif k == "ctier":
             edit = self._ctier_edit(edit, choices)
+        elif k == "place":
+            # a shipped rank's place in one Managed library (rank_places): a place token, never a number; the staged
+            # config's own check (Model, build, the ladder's invariants) has the last word
+            if (self.load_model().inst(edit.get("instance")) or {}).get("mode") != "tiered":
+                raise ValueError("Library: pick one of your Managed libraries. Nothing was staged.")
+            v = edit.get("value")
+            if not LEGACY_KEY_RX.match(str(edit.get("key") or "")) or \
+                    (v is not None and (v == "default" or not RANK_PLACE_VALUE_RX.match(str(v)))):
+                raise ValueError(STALE_FORM)
+            edit = {"kind": "place", "instance": edit["instance"], "key": edit["key"], "value": v}
         elif k == "overlay":
             edit = self._overlay_edit(edit)
         elif k == "profile":
@@ -7140,6 +7160,10 @@ class Service:
                 if instance != "*":
                     raise
                 continue                        # a rank another library's ladder doesn't have: that one is skipped
+            cur = L["scores"].get(key)
+            if place == "never" and isinstance(cur, int) and isinstance(v, int) and cur >= v:
+                v = cur                         # never replaced already (1.1.1: LEGACY265 5,600 over the 3,700
+                                                # cutoff): "never" doesn't lower it
             todo.append((n, v))
         if not todo:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")
@@ -7175,6 +7199,39 @@ class Service:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
             return self.stage_legacy(key, instance, st[0]), sc, st[1]
+
+    def stage_rank_place(self, key, instance, do, place=None):
+        """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
+        (RANK_PLACE_POST): Up and Down step from where the rank sits now, with every change staged so far; Place takes
+        a token from the rank's own list (rank_place_options). Staged as kind "place" (rank_places in the pending
+        instances.json). -> (staged-change words, score it moved from, score it moves to)"""
+        if do not in RANK_PLACE_DO:
+            raise ValueError(STALE_FORM)
+        model = self.load_model()
+        if (model.inst(instance) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores. Nothing was staged.")
+        with self.pending_lock:              # where it sits and the stage that moves it: one step, nothing between
+            edits = self.pending_edits()
+            m = self._staged_model(edits) if edits else model
+            opts = rank_place_options(m, instance, key)
+            if not opts:
+                raise ValueError(f"{tier_word(key)} can't be placed in {instance}: it isn't one of its x265 ranks, it "
+                                 "has a score of yours (score override: change or remove it on Changes), or another "
+                                 "rank is placed with it. Nothing was staged.")
+            cur = arrtool.Builder(m, instance).scores().get(key)
+            if do == "place":
+                st = next(((t, v) for t, _, v in opts if t == place), None)
+                if st is None:
+                    raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
+            else:
+                st = rank_place_step(opts, cur, do == "up")
+                if not st:
+                    raise ValueError(f"{tier_word(key)} is at the {'top' if do == 'up' else 'bottom'} place already: "
+                                     "nothing was staged.")
+            edit = {"kind": "place", "instance": instance, "key": key, "value": None if st[0] == "default" else st[0]}
+            self._stage(edit)
+            return describe_edit(edit), cur, st[1]
 
     def stage_legacy_preset(self, instance):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
@@ -7283,7 +7340,7 @@ class Service:
                 self.ladder_cache[key] = got
         out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
                    staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
-                                and e.get("kind") in ("move", "score", "ctier", "convert")])
+                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")])
         return out
 
     def _organizer_compute(self, model, staged, lib):
@@ -7325,7 +7382,12 @@ class Service:
             c["files"] = sum(1 for _, _, pr in now if pr in c["profiles"])
         L_ = Ls or L
         places = organizer_places(L_)
+        # 1.1.1 (backlog 40): the places each of this version's x265 ranks may take here, on the staged ladder
+        m_ = staged if staged is not None else model
+        rank_opts = {r["key"]: rank_place_options(m_, lib, r["key"]) for r in rows
+                     if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)}
         return {"rows": rows, "cutoffs": cuts, "places": places, "cutoff": L["cutoff"], "gap": L["gap"],
+                "rank_opts": {k: o for k, o in rank_opts.items() if o},
                 "levels": L_["levels"], "files_total": len(now), "files_at": (self._files_snapshot() or {}).get("at"),
                 "fleet_at": (self.report("fleet") or {}).get("at"), "staged": staged is not None,
                 "own": organizer_own(Rs if Rs is not None else R,

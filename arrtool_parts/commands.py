@@ -692,13 +692,15 @@ def _demotion_label(ids, scores, names):
 
 
 def _override_formats(model, n, R):
-    """the format names whose score this library's score_overrides set (their score without the overrides differs)"""
+    """the format names whose score this library's score_overrides or rank_places (1.1.1) set (their score without
+    them differs)"""
     cfg = model.inst(n) or {}
-    if not cfg.get("score_overrides"):
+    if not cfg.get("score_overrides") and not rank_places_of(cfg):
         return set()
     m2 = copy.copy(model)
     m2.c = copy.deepcopy(model.c)
     m2.c["instances"][n].pop("score_overrides", None)
+    m2.c["instances"][n].pop("rank_places", None)
     m2._lib_d = {}
     try:
         R0 = Builder(m2, n).build()

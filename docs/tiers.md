@@ -180,7 +180,9 @@ With every bonus at once (two audio tracks, an edition, a third repack, Criterio
 
 ## Profile thresholds
 
-Radarr and Sonarr stop upgrading at `cutoffFormatScore` 5600, above every tier (the legacy x265 label's score), so a file keeps upgrading until it reaches the best tier on offer; nothing upgrades past a Prof encode. `minFormatScore` -1000, `minUpgradeFormatScore` 100.
+Radarr and Sonarr stop upgrading at `cutoffFormatScore` 3700, QxR's score (from 1.1.1; 5600, over every tier, before). A file at QxR or better (Sartre, SEV, Prof) is kept: the arr and the upgrade search's cutoff lane leave it alone, so a good encode isn't swapped for one a step better. Everything under QxR (Tier 5 to Tier 8, MeGusta, x264, Large x264, the legacy labels under 3700) still upgrades, up to QxR or better, and a missing film or episode still takes the best release on offer, Prof first. `LEGACY265` (5600) stays over the line, never replaced. `minFormatScore` -1000, `minUpgradeFormatScore` 100.
+
+A library that sets its own `thresholds.cutoffFormatScore` in `config/instances.json` keeps it: the plan changes only the profiles that use the shipped value, and shows each one as a PROFILE line (`cutoffFormatScore: 5600 -> 3700`) before Apply. To keep upgrading to the top as before, set `"thresholds": {"cutoffFormatScore": 5600}` on that library. Efficient copies keep their own 2200, Keep copies don't upgrade at all, and `rank_places`' `top` still lands over every rank (and never under the until score).
 
 The floor is -1000, not 0, so a last resort stays a last resort: a release from a group no list knows scores 0, and AV1 (-500), VVC (-900), a stereo-only movie (-20) or a last-resort group (-25) ranks below the same release from such a group, but is still taken when nothing else exists, even with every other last-resort penalty on top (VVC, stereo, a last-resort group and an obfuscated name: -995). The blocks (-10000 and lower) never get near it. The graded penalties are set 1000 lower to keep the line they had at a 0 floor: `ai_upscale` -2000 and `dual_extra` -3000 pass only on a group scoring at least 1000 or 2000 (as -1000 and -2000 did), and `remux_block_new` -3000 with `legacy_remux` 3150 leaves a legacy remux file where it was. An add-on library keeps its own `minFormatScore`, so its `Dual audio (extra language)` gets `dual_extra_addon` (-2000).
 
@@ -204,7 +206,7 @@ Files imported before you had tiers carry no group. `relabel-lo`, `label-imports
 
 - `LEGACY264` scores 1990 (just under plain Tier 7 once the +90 `x264 kept` bonus moved listed x264 files up; a big legacy file still totals 2450 through `Large x264 (legacy import)`, 460).
 - `LEGACY264LO` scores 1050. It's for files under 2.0 GB per hour. From 1.1.0 `relabel-lo` also gives it to a named group's x264 1080p file that the arr scores Large x264 by size but that is under 2.0 GB per hour for its runtime (a 6.5 GiB file over 4 hours): Large x264 kept that starved encode from ever being replaced. Turning this on makes those files replaceable, so run the dry run first; it labels at most 50 of them a run in a library (`lo_label_cap`, 1 to 500, in the library's config), and says up to how many more wait; `audit` counts them (up to N) ("files score Large but are under 2 GB/h").
-- `LEGACY265` scores 5600, so it's never replaced.
+- `LEGACY265` scores 5600, over the until score (3700), so it's never replaced.
 - `LEGACY264` or `LEGACY265` remux files score 3150 (`legacy_remux`), against the −3000 every remux gets (`remux_block_new`), on a Radarr library with `"remux": "replace"`: kept until a new release replaces them, while new remux releases are blocked (`remux_block_new`).
 - `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour), at any size from 1.1.0 (before, only under the Large x264 size), when the instance sets `features.hq_label`. Above the Large size this lifts a big listed file (a 15.8 GiB CtrlHD at 6 GB/h, about 1965) to 2450, so plain Tier 7 x265 no longer replaces it; Tier 6 and up still do. The label replaces the file's real group name (undo-labels puts it back). `audit` counts these files ("listed files are over the HQ rate above the Large size"). No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
 - `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Encodes far smaller: **Let the upgrade search replace…**) gives it to a legacy-labeled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
@@ -219,9 +221,11 @@ that library's ladder in words: which rank's releases replace a file with that l
 **Rank it like** picks the place, and the score is worked out from that library's own ladder (its score overrides
 included):
 
-- **never replaced**: the cutoff (5600). The arr stops upgrading a file there.
+- **never replaced**: the cutoff (3700 from 1.1.1). The arr stops upgrading a file there. A label already over the
+  cutoff (`LEGACY265`, 5600) isn't lowered to it.
 - **just above a rank**: 100 (the upgrade step) under the rank above it, so that rank's releases don't replace the
-  file and the rank above's do. On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+  file and the rank above's do (over the cutoff, from QxR up, the file is never replaced either way; the place still
+  says which ranks it outranks). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
   3600, Tier 6 3100, Large x264 2600, Tier 7 2350, the x264 tiers 2100, Tier 8 1600. The three x264 tiers are 50 apart, less than the upgrade step, so they count as one step on this list.
 - **just below a rank**: 100 under that rank, so its releases replace the file and the rank under it doesn't (the
   same number as just above the rank under it; below Tier 8: 500).
@@ -231,7 +235,8 @@ included):
 its low score is the point of the label, and the preset leaves it alone.
 
 Ranks less than 100 apart (MeGusta and fallback at 650, Tier 8 at 600) count as one step: no release of one replaces
-a file of the other. A place never goes over the cutoff and never lands inside another rank's band. Pick one library
+a file of the other. A place never lands inside another rank's band; from 1.1.1 one over the cutoff (above QxR or
+higher) keeps its own score, so a label placed there still outranks the ranks under it. Pick one library
 or all Managed libraries; Read only and Language guards only libraries keep their own scores and aren't listed.
 
 **Prefer legacy files over low ranks** does it for the common case: LEGACY264, LEGACY264HQ and LEGACY265 that score
@@ -272,8 +277,27 @@ both. Before the first Apps check it shows your config's cutoff and says so.
 Only your own rows move here. A legacy label's **Up**, **Down** and **Place** stage the same score override as
 **Rank it like** (above); your own rank's stage its new score. Each press is staged on Changes at once, with no
 confirm page, and nothing reaches the arr before you plan and Apply. Up and Down move a row one place from where it
-sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page. This version's own ranks don't move here: move
-a group with What if, or override a rank's score on Changes.
+sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page.
+
+### Placing this version's x265 ranks in one library (1.1.1)
+
+An x265 rank of this version's (x265 Prof down to MeGusta and Tier 8 compact, not the fallback) has **Up**, **Down**
+and **Place** on Organize too. They place the whole rank in that library only, and stage its `rank_places` entry in
+`instances.json`: a place, never a number. The tool works the score out, so the ladder keeps its 500-point spacing
+and verify's promises:
+
+- **at the top**: over every rank by the tier gap, and never under the library's until score. A file of that rank is
+  never replaced, and a new release of it is grabbed first. On a Sonarr library of reality shows where MeGusta is the
+  house group: `"rank_places": {"megusta": "top"}` (MeGusta 5,700 there; every other library keeps 650).
+- **with another rank**: the same score as that rank, one level with it (`"with:qxr"`).
+- **this version's own place**: the entry comes out.
+
+Up and Down go to the next of those places from where the rank sits now. A rank whose score you set yourself
+(`score_overrides`) has no buttons: a rank is placed or scored by hand, never both (the config check refuses both).
+The Efficient copy keeps a placed rank where it is if that is higher than Efficient's own line. Before you stage one,
+`arrtool.py what-if --place megusta=top --library NAME` shows the files and grabs that would score differently and
+how many reach the until score; after it, the plan's FILES DEMOTED lists any file a place lowers.
+`config/examples/rank-places.json` has the example. To move a single group instead, use What if.
 
 ### Your own ranks
 
@@ -520,6 +544,7 @@ in three ways. They are not the same, and which one you use is your call:
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
 | **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Place a whole x265 rank in one library:** Up, Down or Place on its row on Ranks → Organize, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
 | **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
