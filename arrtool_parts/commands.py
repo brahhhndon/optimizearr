@@ -682,6 +682,14 @@ def _demotion_ctx(f):
     size = f.get("size") if isinstance(f.get("size"), (int, float)) and not isinstance(f.get("size"), bool) else 0
     res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
     ctx.update(group=str(f.get("group") or ""), size_gib=size / 1024 ** 3, release_type=1, resolution=res or 1080)
+    # the source as the arr scores a file on disk: its stored quality's source (the file marker check's own map), not
+    # what the scene or file name says (a WEBDL file with a WEBRip scene name, a cut-off name). The name's guess stays
+    # when the audit saw no source
+    src = _QUALITY_SOURCE.get(str(f.get("src") or "").lower())
+    if src:
+        ctx["source"] = src
+        if str(f.get("src") or "").lower() == "blurayraw" or f.get("remux"):
+            ctx["modifier"] = 5
     return ctx
 
 

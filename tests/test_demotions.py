@@ -259,5 +259,37 @@ class DemotionMath(unittest.TestCase):
         self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800))["demoted"], 0)             # no step: as before
 
 
+class DemotionSource(unittest.TestCase):
+    """the check scores a stored file's source as the arr does: from its stored quality, not from its name"""
+    WEB_DL = T.spec("WEB-DL", "SourceSpecification", 7)        # Radarr's WEBDL source
+    WEBRIP = T.spec("WEBRip", "SourceSpecification", 8)
+
+    def ctx(self, name, **row):
+        return T._demotion_ctx(dict({"name": name, "file": name + ".mkv", "group": "GRP", "size": 4 * 1024 ** 3,
+                                     "res": 1080}, **row))
+
+    def test_a_webdl_file_with_a_webrip_scene_name_scores_as_webdl(self):
+        c = self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="webdl")
+        self.assertEqual(c["source"], "webdl")
+        self.assertTrue(T.spec_matches(self.WEB_DL, c, "radarr"))
+        self.assertFalse(T.spec_matches(self.WEBRIP, c, "radarr"))
+
+    def test_a_cut_off_name_takes_the_stored_source(self):
+        self.assertEqual(self.ctx("Movie 2020 1080p x265-GRP", src="bluray")["source"], "bluray")
+        self.assertEqual(self.ctx("Show S01E01 1080p x265-GRP", src="web")["source"], "webdl")      # Sonarr's name
+
+    def test_a_tv_quality_is_not_bluray(self):
+        self.assertEqual(self.ctx("Movie.2020.1080p.BluRay.x264-GRP", src="tv")["source"], "hdtv")
+
+    def test_a_stored_remux_keeps_its_modifier(self):
+        c = self.ctx("Show S01E01 1080p x264-GRP", src="blurayraw")
+        self.assertEqual((c["source"], c["modifier"]), ("bluray", 5))
+
+    def test_no_stored_source_keeps_the_name(self):
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP")["source"], "webrip")
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="unknown")["source"], "webrip")
+        self.assertEqual(self.ctx("Movie.2020.1080p.WEBRip.x265-GRP", src="dvd")["source"], "webrip")
+
+
 if __name__ == "__main__":
     unittest.main()
