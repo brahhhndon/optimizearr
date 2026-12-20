@@ -89,6 +89,10 @@ minor, and 2.0.0 is kept for a major update.
   them on before): they can't carry the two-round rollout or the FILES DEMOTED list, so a sync could start upgrades
   at once. The note at the top of each file says to check the new scores first, then turn upgrades on (never on
   Keep).
+- Docs (backlog 22): docs/profiles.md says what can see a title's runtime: a custom format can't (Radarr and Sonarr
+  pass it the release's size, a pack's whole size), a quality size can (MB per minute times the runtime, a pack per
+  episode), and Optimizearr's relabel-lo and relabel-hq can on files you own; and why a quality's `min` is a floor
+  (the size floor's 10 MB per minute), never a way to reject starved x264: it would reject the smaller x265 first.
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
