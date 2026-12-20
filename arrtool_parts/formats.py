@@ -1447,7 +1447,9 @@ def evaluate(cfs, title, app, filename=None, **over):
     """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
     as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
     extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
-    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath))."""
+    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath)).
+    over["size_gib"] is the size the arr hands a Size condition: a release's whole size (a season pack's total:
+    Sonarr's DownloadDecisionMaker passes Release.Size, never per episode) or a file's own size"""
     if filename:
         ctx = _parse_ctx(title)
         ctx["filename"] = str(filename)
