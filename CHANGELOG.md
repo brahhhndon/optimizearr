@@ -85,6 +85,10 @@ minor, and 2.0.0 is kept for a major update.
   kept". This lowers files you own: plan lists them under FILES DEMOTED and apply needs `--confirm-demotions`. Its
   own repack release stays under the step (no re-grab), and no x264 release replaces it. To keep a cut you chose,
   put the title in Keep.
+- The Recyclarr, Configarr and Profilarr exports in `dist/` import with upgrades off in every profile (they turned
+  them on before): they can't carry the two-round rollout or the FILES DEMOTED list, so a sync could start upgrades
+  at once. The note at the top of each file says to check the new scores first, then turn upgrades on (never on
+  Keep).
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
