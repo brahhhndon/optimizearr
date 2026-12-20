@@ -16,6 +16,8 @@ HELP_PAGE_WORDS = {
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
     "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organize (one "
               "library's whole ladder, with your own ranks and the cutoff).",
+    "/preferences": "Your taste in one place: what wins in each library, where upgrades stop, Keep, Efficient and your "
+                    "own styles with their titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
     "/leaving-soon": "Titles your rules say nobody watches, with a grace period before anything is offered.",
@@ -1972,7 +1974,9 @@ def setup_next_line(st):
     nxt = left[0]
     stopped = sweep_stopped_word(st.get("sweep"))
     why = (f"the upgrade search is on but {'stopped on an error' if stopped == 'error' else stopped}: Upgrade search says why" if nxt == "sweep enabled" and stopped else
-           "this one turns the upgrade search on" if nxt == "sweep enabled" else
+           # 1.1.1: never a push to turn it on right away; its preview and the held list come first
+           "this one turns the upgrade search on, when you're ready: Upgrade search's preview lists what it would "
+           "search first" if nxt == "sweep enabled" else
            f"{plural(len(left), 'step')} left before the upgrade search turns on" if "sweep enabled" in left else
            f"{plural(len(left), 'step')} left")
     why = f"<span class=nw>{_e(why)}</span>" if len(why) < 16 else _e(why)    # "3 steps left" never splits (R7)
@@ -2289,8 +2293,11 @@ def status_tiles(st):
     if sw.get("stop_requested") and sw.get("enabled"):
         tile("/search#sweep", "Upgrade search", "stopping", "after this batch", "warn")
     elif not sw.get("enabled"):
-        tile("/search#sweep", "Upgrade search", state, "Setup's last step turns it on" if setup_left(st) else
-             "turn it on under Settings → Schedule", "warn")
+        # 1.1.1: turned off, so "off" whatever its last run's raw state says ("running" while a run winds down:
+        # "stopping"), never "running" next to a sidebar that says off
+        tile("/search#sweep", "Upgrade search", "stopping" if state == "running" else "off",
+             "its last run ends after the search it is on" if state == "running" else
+             "Setup's last step turns it on" if setup_left(st) else "turn it on under Settings → Schedule", "warn")
     elif sweep_report_only_now(sw):
         # Report only first: a check that isn't set up or a failed config check comes after writers are back on
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))

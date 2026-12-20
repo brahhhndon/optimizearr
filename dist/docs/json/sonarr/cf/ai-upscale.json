@@ -3,7 +3,7 @@
   "trash_scores": {
     "default": -2000,
     "keep": -2000,
-    "efficient": -2000
+    "efficient": -10000
   },
   "name": "AI upscale",
   "includeCustomFormatWhenRenaming": false,

@@ -587,7 +587,10 @@ def profile_settings_apply(profile, spec, fields=None):
 def variant_fields(model, R, profile):
     """the fields a profile's variant rules (and profile_language_any) set: they win over a declared setting"""
     v = variant_of(profile.get("name") or "")
-    fields = dict(model.d["variants"][v].get("fields") or {}) if v else {}
+    # one of the owner's styles (1.1.1) takes Efficient's fields when it is built from Efficient, none otherwise
+    vd = model.d["variants"].get(v) or (model.d["variants"].get("Efficient")
+                                        if (R.get("style_from") or {}).get(v) == "Efficient" else None)
+    fields = dict((vd or {}).get("fields") or {}) if v else {}
     if R.get("profile_language_any") and profile.get("language") is not None:
         fields["language"] = {"id": -1, "name": "Any"}
     return fields
@@ -1877,6 +1880,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # ---- title moves between base and variant profiles
     if R["variants"] and live.get("items") is not None:
         ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
+        ops["notes"] += efficient_refuse_notes(model, name, app, ops["moves"])
     # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
     # no empty "Any · Keep" / "SD · Lossless" clutter for every scored base profile
     for to in dict.fromkeys(mv["to"] for mv in ops["moves"]):
@@ -1917,10 +1921,16 @@ def plan_instance(model, name, app, live, rollout_check=None):
     return ops, R
 
 
-def resolve_overlay(model, name, series):
-    """-> {seriesId: variant} for Keep/Efficient lists; fail closed on unresolved titles."""
+# the id an overlay entry pins its title by (overlay-pin writes it; the page stages it from the audit's snapshot)
+OVERLAY_ID_KEY = {"sonarr": "tvdbId", "radarr": "tmdbId"}
+
+
+def resolve_overlay(model, name, series, app="sonarr"):
+    """-> {seriesId or movieId: variant} for the Keep/Efficient/Standard lists (an entry by its tvdbId on Sonarr, its
+    tmdbId on Radarr, else title + year, then title alone); fail closed on unresolved titles."""
     ov = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
-    by_tvdb = {s.get("tvdbId"): s for s in series if s.get("tvdbId")}
+    idk = OVERLAY_ID_KEY.get(app, "tvdbId")
+    by_tvdb = {s.get(idk): s for s in series if s.get(idk)}
     by_ty = collections.defaultdict(list)
     by_t = collections.defaultdict(list)
     for s in series:
@@ -1929,7 +1939,7 @@ def resolve_overlay(model, name, series):
     out, unresolved = {}, []
     for v, lst in ov.items():
         for e in lst:
-            s = by_tvdb.get(e.get("tvdbId")) if e.get("tvdbId") else None
+            s = by_tvdb.get(e.get(idk)) if e.get(idk) else None
             if s is None:
                 c = by_ty.get((e["title"].lower(), e.get("year"))) or []
                 if len(c) != 1:
@@ -2000,67 +2010,113 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
     def scored(p):
         return bool(p) and p["name"] not in gone and (any(fi["score"] for fi in p["formatItems"])
                                                       or scored_by_name(p["name"], want_scored))
-    if app == "sonarr":
-        want, unresolved = resolve_overlay(model, name, items)
-        # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title, or no overlay
-        # block for this instance at all), nothing is moved OUT of Keep/Efficient - an unresolved entry is
-        # indistinguishable from "remove this show from Keep", and turning upgrades back on is the costly direction.
-        ov_block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
-        # per variant: a block that lists Keep but has no (or an empty) Efficient list must not move every
-        # Efficient show back to Standard. A list that is missing or empty never empties its live profile.
-        # Only a live profile that holds titles is at stake: with no title in it nothing could leave it anyway, so a
-        # fresh library with an empty (or no) overlay gets no warning to "fix" a list it has no use for yet.
-        held = {variant_of((byid.get(s["qualityProfileId"]) or {}).get("name") or "") for s in items}
-        no_list = {v for v in ("Keep", "Efficient") if v in R["variants"] and not ov_block.get(v) and v in held}
-        suppressed = {"Keep", "Efficient"} if unresolved else no_list
+    def label(it):
+        return it["title"] if app == "sonarr" else f"{it['title']} ({it.get('year')})"
+
+    # Radarr's Lossless copy goes by the file (evidence): an x264 file with a lossless track. -> "Lossless", None (any
+    # other analyzed file) or False (no file, or not analyzed yet: no evidence either way, so it doesn't move)
+    def lossless_says(it):
+        if app != "radarr" or "Lossless" not in R["variants"]:
+            return False
+        mf = it.get("movieFile")
+        if not mf:
+            return False
+        mi = mf.get("mediaInfo") or {}
+        if not (mi.get("videoCodec") and audio_info(mi)["codec"]):
+            return False
+        return "Lossless" if is_lossless_x264(model, mf) else None
+
+    # the per-title lists (Keep, Efficient; "Standard" the way out): Sonarr always, Radarr when its features list Keep
+    # or Efficient (1.1.1). Before, Radarr had the Lossless copy only and read no overlay at all.
+    # the copies a title is held in until the owner moves it out: Keep, Efficient and the library's own styles (1.1.1)
+    hv = ("Keep", "Efficient") + tuple(R.get("styles") or ())
+    use_overlay = app == "sonarr" or any(v in R["variants"] for v in hv)
+    want, no_outbound, suppressed, held_live = {}, False, set(), []
+    if use_overlay:
+        want, unresolved = resolve_overlay(model, name, items, app)
+        # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title), nothing is
+        # moved OUT of Keep/Efficient (or a style) - an unresolved entry is indistinguishable from "remove this show
+        # from Keep", and turning upgrades back on is the costly direction.
+        # A missing or empty list no longer holds anything back (1.1.1): the overlay only adds, so a title leaves a
+        # held copy only when the overlay names it elsewhere ("Standard" or another copy). Holding that explicit entry
+        # because the copy it leaves has no list of its own only contradicted the note that says "list it under
+        # Standard" (with no list, nothing can be emptied by mistake any more).
+        suppressed = set(hv) if unresolved else set()
         if unresolved:
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:
-            why = "the overlay has unresolved titles" if unresolved else \
-                f"the overlay has no (or an empty) {'/'.join(sorted(no_list))} list for this instance"
-            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): {why}, so no title "
-                                f"leaves {'/'.join(sorted(suppressed))} this run. Fix overlay.json (or run overlay-pin) "
-                                f"and re-plan.")
+            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): the overlay has "
+                                f"unresolved titles, so no title leaves {'/'.join(sorted(suppressed))} this run. Fix "
+                                f"overlay.json (or run overlay-pin) and re-plan.")
         no_outbound = bool(suppressed)
-        for s in items:
-            cur = byid.get(s["qualityProfileId"])
-            if not scored(cur):
+    elif app == "radarr" and "Lossless" not in R["variants"]:
+        return moves
+    # 1.1.1: the overlay only ever ADDS. A title the arr already holds in Keep or Efficient stays there unless the
+    # overlay names it somewhere else (another variant, or its "Standard" list). Before, one entry in a variant's
+    # list made every other title in that profile, set in the arr and never listed, move back to Standard on the
+    # next apply (Keep -> Standard turns upgrades back on): a page's Keep/Efficient button could do that.
+    # Radarr with Lossless as well (docs/profiles.md, "Keep, Efficient and Lossless on Radarr"): a movie named in Keep
+    # or Efficient goes there even with a lossless x264 file, and out of Lossless too; the Lossless moves (by the
+    # file) never take a movie out of Keep or Efficient; a movie named under "Standard" leaves Keep/Efficient for
+    # its Lossless copy when its file is lossless x264, else for the base profile.
+    for s in items:
+        cur = byid.get(s["qualityProfileId"])
+        if not scored(cur):
+            continue
+        curv = variant_of(cur["name"])
+        v = want.get(s["id"])
+        if v is not None and v != "Standard" and v not in R["variants"]:
+            if app == "sonarr":
                 continue
-            v = want.get(s["id"])
-            if v and v not in R["variants"]:
+            v = None                           # Radarr: a list this library doesn't build counts as no list
+        if curv in hv and v is None:
+            if use_overlay:
+                held_live.append(label(s))
+            continue                           # held: the overlay only adds, and the file never moves it out
+        if v in hv:
+            if curv == "Lossless" and app != "radarr":
                 continue
-            tgt = base_of(cur["name"]) + (SEP + v if v else "")
-            if variant_of(cur["name"]) not in (None, "Keep", "Efficient"):
+            tv = v
+        elif app == "radarr":
+            # named Standard, or not named: the file decides between the base profile and its Lossless copy
+            tv = lossless_says(s)
+            if tv is False:                    # no evidence: it stays, unless it leaves Keep/Efficient (for the base)
+                tv = None if curv in hv else curv
+        else:
+            if curv is not None and curv not in hv:
                 continue
-            # nothing leaves a suppressed list: not to the base, and not out of Keep into Efficient either (that turns
-            # upgrades back on, the costly direction). Efficient -> Keep stays allowed: it only stops upgrades.
-            if no_outbound and variant_of(cur["name"]) in suppressed and (v is None or variant_of(cur["name"]) == "Keep"):
-                continue
-            if tgt != cur["name"]:
-                moves.append({"id": s["id"], "title": s["title"], "from": cur["name"], "to": tgt})
-    else:
-        if "Lossless" not in R["variants"]:
-            return moves
-        for mv in items:
-            cur = byid.get(mv["qualityProfileId"])
-            if not scored(cur):
-                continue
-            mf = mv.get("movieFile")
-            if not mf:
-                continue
-            mi = mf.get("mediaInfo") or {}
-            if not (mi.get("videoCodec") and audio_info(mi)["codec"]):
-                continue                  # not analyzed yet: no evidence either way, so don't move it
-            ll = is_lossless_x264(model, mf)
-            v = variant_of(cur["name"])
-            if ll and v is None:
-                moves.append({"id": mv["id"], "title": f"{mv['title']} ({mv.get('year')})", "from": cur["name"],
-                              "to": cur["name"] + SEP + "Lossless"})
-            elif not ll and v == "Lossless":
-                moves.append({"id": mv["id"], "title": f"{mv['title']} ({mv.get('year')})", "from": cur["name"],
-                              "to": base_of(cur["name"])})
+            tv = None
+        # nothing leaves a suppressed list: not to the base (or Lossless), and not out of Keep into Efficient either
+        # (that turns upgrades back on, the costly direction). Efficient -> Keep stays allowed: it only stops upgrades.
+        if no_outbound and curv in suppressed and (tv not in hv or curv == "Keep"):
+            continue
+        tgt = base_of(cur["name"]) + (SEP + tv if tv else "")
+        if tgt != cur["name"]:
+            moves.append({"id": s["id"], "title": label(s), "from": cur["name"], "to": tgt})
+    if held_live:
+        arr = "Sonarr" if app == "sonarr" else "Radarr"
+        ops["notes"].append(f"{len(held_live)} titles stay in the Keep/Efficient profile {arr} has them in, though "
+                            f"overlay.json doesn't list them: the overlay only adds. To move one back, set its "
+                            f"profile in {arr}, or list it under \"Standard\" in overlay.json.")
     return moves
+
+
+def efficient_refuse_notes(model, name, app, moves):
+    """a note naming the titles a planned move into Efficient would leave with a file Efficient refuses (the last
+    audit's efficient-refuse.json): their own file would then score -10000 or lower, and the arr's RSS replaces it"""
+    into = [m for m in moves or () if variant_of(m.get("to") or "") == "Efficient"]
+    rows = efficient_refuse_rows(model, name) if into else {}
+    hit = [(m, rows[m["id"]]) for m in into if m.get("id") in rows]
+    if not hit:
+        return []
+    arr = "Radarr" if app == "radarr" else "Sonarr"
+    named = "; ".join(f"'{m['title']}' ({', '.join(r.get('formats') or [])}: {r.get('now')} now, "
+                      f"{r.get('efficient')} on Efficient)" for m, r in hit[:8]) + (" ..." if len(hit) > 8 else "")
+    return [f"EFFICIENT WOULD REFUSE ITS OWN FILE: {len(hit)} title(s) this plan moves into Efficient have a file "
+            f"Efficient scores {EFFICIENT_REFUSE_AT:,} or lower (the last audit): {named}. While monitored, {arr}'s "
+            "RSS would replace it with almost anything: put it in Keep instead (Stage: Keep this copy, or "
+            "overlay.json's Keep list), then plan again."]
 
 
 def read_live(cli, app, with_items=True):

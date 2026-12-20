@@ -2081,7 +2081,7 @@ def reslabel_undo(model, args):
 #   small        a LEGACY265 file far smaller than the library's other LEGACY265 files at that resolution: group-audit's
 #                own size_outliers rule (under 0.4 x the band's median GB/h, at least 5 files), the x265 counterpart
 #                of relabel-lo.
-# Its legacy label scores it high (LEGACY265 5600, the cutoff), so the upgrade search never replaces it. relabel-replace
+# Its legacy label scores it high (LEGACY265 5600, over the cutoff), so the upgrade search never replaces it. relabel-replace
 # gives it LEGACYREPLACE (data/tiers.json legacy_labels.legacyreplace, scored 100: under every ranked tier), so the
 # upgrade search replaces it at its own pace. The write is write_label's (releaseGroup alone, the record read again
 # right before, the reason checked again), journaled first in its own kind (replace-label-….jsonl, each row with its

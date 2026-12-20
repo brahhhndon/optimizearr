@@ -297,15 +297,6 @@
       }
     },
     {
-      "name": "Telly",
-      "implementation": "ReleaseGroupSpecification",
-      "negate": false,
-      "required": false,
-      "fields": {
-        "value": "^(?:10bit-|8bit-)?(Telly)$"
-      }
-    },
-    {
       "name": "UnKn0wn",
       "implementation": "ReleaseGroupSpecification",
       "negate": false,

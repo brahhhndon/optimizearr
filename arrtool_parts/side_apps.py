@@ -334,6 +334,15 @@ def cmd_act_send(model, args):
         return out(ok=True, message=sweep_snooze_series(model, n, cfg.get("app"), args.item,
                                                         getattr(args, "days", None) if do == "snooze-series" else None,
                                                         label, jpath))
+    if do == "sweep-allow" and getattr(args, "preview", False):
+        return out(ok=True, preview=sweep_allow_preview(model, n, cfg.get("app"), args.item, args.season))
+    if do == "sweep-allow" and not getattr(args, "understood", False):
+        die(SWEEP_ALLOW_UNTICKED)
+    if do in ("sweep-allow", "sweep-hold"):
+        if do == "sweep-allow" and not getattr(args, "key", None):
+            die("--key: the confirm page's fingerprint of the files and the guards it lifts")
+        return out(ok=True, message=sweep_allow(model, n, cfg.get("app"), args.item, args.season,
+                                                args.key if do == "sweep-allow" else None, label, jpath))
     if do in ("snooze", "unsnooze"):
         return out(ok=True, message=sweep_snooze(model, n, cfg.get("app"), args.item, args.season,
                                                  getattr(args, "days", None) if do == "snooze" else None, label, jpath))

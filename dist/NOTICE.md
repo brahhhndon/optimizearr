@@ -7,6 +7,6 @@ MIT License, Copyright (c) 2021 TRaSH. If you copy these files (or snippets of t
 and the license text in [LICENSES/TRaSH-Guides-MIT.txt](../LICENSES/TRaSH-Guides-MIT.txt) with them. The rest of
 the project's attribution is in [NOTICE](../NOTICE).
 
-## Read before you import: no two-round rollout
+## Read before you import: upgrades come off
 
-No two-round rollout outside Optimizearr (1.0.9 size rules): inside Optimizearr the file-only Large x264 formats and the File on disk marker go in over two plan/apply rounds, each checked first. Importing this applies them in one step, so existing files can score differently (Large x264 files-only, the size sweet spot) and can start upgrades. Before you rely on it: keep upgrades off (or sync a copy of the profile) and check the new scores with this tool's preview or dry run first. Import into a test profile, or use Optimizearr's plan to roll it out in two rounds.
+No rollout gate outside Optimizearr: inside it, the file-only formats (Large x264 for files you own, x264 kept and the File on disk marker) go in over two plan/apply rounds, each checked first, and plan lists every file a change would score lower (FILES DEMOTED) before anything is applied. Importing this does all of it in one step with no such list, so files you own can score differently at once (some lower: a listed x264 repack file that names an edition, since 1.1.1) and can start upgrades. So every profile here comes with upgrades OFF, the one gate these formats can carry. Check the new scores first (the file list in Radarr/Sonarr, or a test profile), then turn upgrades on yourself, never on the Keep profile. Or use Optimizearr's plan to roll it out in two rounds.

@@ -42,8 +42,8 @@ class Normal(Demo):
 
     def test_1_problems_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("<p class=pans><b>11 problems need you</b>: downloads that need you (4), replaced with worse or "
-                      "back and forth (1), mis-scored files (3) and 3 more.", h)
+        self.assertIn("<p class=pans><b>13 problems need you</b>: downloads that need you (4), replaced with worse or "
+                      "back and forth (1), mis-scored files (3) and 5 more.", h)
         self.assertNotIn("worse, or back and forth (", h)
 
     def test_3_run_all_checks_names_the_job_left_out(self):
@@ -137,7 +137,7 @@ class Broken(Demo):
     def test_1_broken_headline_names(self):
         h = self.page("/fix")
         self.assertIn("Broken now comes first, as on <a href='/'>Status</a>. Then downloads that need you (4), replaced "
-                      "with worse or back and forth (1), mis-scored files (3) and 3 more.", h)
+                      "with worse or back and forth (1), mis-scored files (3) and 5 more.", h)
         self.assertNotIn("worse, or back and forth (", h)
 
 
@@ -147,10 +147,11 @@ class Empty(Demo):
     def test_2_same_count_on_status_and_to_fix(self):
         st = re.findall(r"Run new and out of date checks \((\d+)\)", self.page("/"))
         fx = re.findall(r"Run new and out of date checks \((\d+)\)", self.page("/fix"))
-        self.assertEqual(st, ["2"])
-        self.assertEqual(fx, ["2"])
-        self.assertIn("2 checks behind this list are out of date or not run yet: Edits in Radarr or Sonarr, Library "
-                      "audit.", text(self.page("/fix")))
+        # 1.1.1: the Apps check too (its profile read is from before the Apply, AFTER_APPLY_JOBS)
+        self.assertEqual(st, ["3"])
+        self.assertEqual(fx, ["3"])
+        self.assertIn("3 checks behind this list are out of date or not run yet: Edits in Radarr or Sonarr, Apps check, "
+                      "Library audit.", text(self.page("/fix")))
         self.assertEqual(self.demo.svc.update_run_count(), len(self.demo.svc.update_jobs()))
 
     def test_2_without_a_service_the_job_views_count(self):

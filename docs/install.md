@@ -19,8 +19,9 @@ The [README](../README.md#install) has the short version. This page has the deta
 3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
    password (with the one-time setup code: on the **Docker** tab click the optimizearr icon → **Logs** and look for the
    line that starts `Optimizearr: the page has no password yet. Setup code`; it is also in
-   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, the quality
-   profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
+   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, what you want (a new setup can
+   start from one of three presets: **Smallest good files**, **Keep big x264 / lossless** or **Anime / foreign
+   originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
    server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
    Libraries** (which
@@ -247,7 +248,8 @@ Each library has a mode. The page and the docs use the page's names; the config 
 Making a library **Read only** on Settings → Libraries is saved at once (nothing to plan; its formats stay in the
 arr). Any other type is staged on **Changes to apply** and takes effect with the next plan and Apply. The setup
 wizard's step 3 offers **Read only**, **Language guards only**, **Managed** (the app's usual ladder; grayed on a 4K
-library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other; its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
+library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other (on a new setup, the **Anime /
+foreign originals** preset picks Managed (anime) for each library whose name says anime); its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
 the config file.
 
 A **Managed, own ladder** library lists its ranks in `tiers`, best first (keys of `cartoon_tiers` in
@@ -268,6 +270,7 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 | `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay Read only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
 | `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
 | `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). It scores that profile's Keep, Efficient and Lossless copies too. The plan turns Upgrades Allowed on for the profile and its Efficient and Lossless copies, and leaves Keep copies off. `plan` says so when no profile would use the formats |
+| `features.variants`: `["Lossless", "Keep", "Efficient"]` | The per-title copies of each scored profile (`1080p · Keep` and so on, made when a title first moves into one). **Keep** turns upgrades off; **Efficient** settles for a compact x265 (until score 2200); **Lossless** (Radarr) moves a movie whose file is x264 with a lossless audio track. Keep and Efficient move only titles you name in `overlay.json` (Sonarr by `tvdbId`, Radarr by `tmdbId`, from 1.1.1) or stage on the page; the example config lists them for Sonarr, and Radarr adds them by hand or on Settings → Libraries. See [profiles.md](profiles.md#keep-efficient-and-lossless-per-title-copies) |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
 | `features.file_marker: false` (default on) | Keeps 1.0.9's re-scored x264 tiers but builds no `File on disk` marker and no size rules: the plan's way out if the round-2 check of the marker refuses. Without it, a file you own and a release from the same group can't be told apart, so big unknown x264 releases are not lowered and listed Bluray releases get no sweet-spot bonus. See [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109) |
@@ -281,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.1.1`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -292,8 +295,18 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 - **Configarr:** paste `dist/configarr/<app>.yml`. The definitions are inline, so you don't need a custom guide repo.
 - **Recyclarr:** add this repo as a custom guide source, then use `dist/recyclarr/<app>.yml`. See [docs/FAQ.md](FAQ.md).
 - **Profilarr:** `dist/profilarr/` is a Profilarr v2 database (pcd.json + ops). Copy it into a repo of its own and add that in Profilarr. See [docs/kubernetes.md](kubernetes.md#profilarr).
-- **No rollout gate here.** Each export says so at the top (a comment, or the description in `pcd.json`), with what to do: keep upgrades off and check the new scores with a preview first. The exports carry the 1.0.9 size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, and nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds).
+- **No rollout gate here, so upgrades come off.** Each export says so at the top (a comment, or the description in `pcd.json`). The exports carry the size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds), and nothing lists the files whose score drops (Optimizearr's plan does, `FILES DEMOTED`). So from 1.1.1 every exported profile imports with **upgrades off** (`allowed: false` in the Recyclarr and Configarr files, `upgrades_allowed` 0 in Profilarr's): check the new scores in Radarr/Sonarr's file list first, then turn upgrades on yourself (never on the Keep profile). Before 1.1.1 the exports turned them on.
 - **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.
+
+## Updating
+
+Pull the new image (pin `:v<VERSION>` to update on purpose), restart the container, then run `doctor`, `audit` and
+`plan` and read the plan before applying it. Updating from 1.1.0 to 1.1.1, the first plan creates four formats
+(the x264 Bluray size and season pack rules and `x264 WEBRip (other group, release)`), updates a few more, moves each
+scored Managed profile's until score from 5600 to 3700 (unless the library sets its own), and lists any file that
+would drop into an upgrade target under `FILES DEMOTED`, which `apply` refuses without `--confirm-demotions`. The
+overlay file only adds, and the upgrade search's guards are on. Nothing is written until you apply. The full list is at
+the top of the [changelog](../CHANGELOG.md).
 
 ## Undoing and uninstalling
 

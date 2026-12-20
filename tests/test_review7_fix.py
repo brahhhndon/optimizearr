@@ -234,7 +234,7 @@ class Nits(unittest.TestCase):
         self.assertIn("<div class=v>60 min<div class=mut>→ 120 min on Apply</div></div>", page("/profiles"))
 
     def test_profiles_heading_dot_kept_with_its_words(self):
-        self.assertIn("Radarr · Managed <span class=lchg><span class=nw><span class=ldot>· </span>4 settings</span> "
+        self.assertIn("Radarr · Managed <span class=lchg><span class=nw><span class=ldot>· </span>7 settings</span> "
                       "change on the next Apply</span>", page("/profiles"))
 
     def test_takeover_second_fact_on_its_own_line(self):

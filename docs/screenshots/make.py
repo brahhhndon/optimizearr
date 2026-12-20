@@ -430,6 +430,94 @@ def write_mismatches(sd):
                          "reencode": []}}})
 
 
+def write_monitor_review(sd):
+    """the audit's monitor review (1.1.1): To fix → Unmonitored but upgradable and At your quality and still
+    monitored, in the shape arrtool's monitor_review writes"""
+    def low(item, title, year, score, group, tier, hand, auto, season=None, **kw):
+        return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
+                     "until": 5600, "score": score, "files": kw.pop("files", 1), "group": group, "tier": tier,
+                     "share": 1.0, "hand": hand, "auto": auto, "unknown": 0}, **kw)
+
+    def done(item, title, year, season=None, **kw):
+        return dict({"item": item, "title": title, "year": year, "season": season, "profile": "1080p",
+                     "until": 5600, "score": 5600, "files": kw.pop("files", 1), "quality": "Bluray-1080p",
+                     "cutoff_quality": "Bluray-1080p"}, **kw)
+    wj(os.path.join(sd, T.MONITOR_REVIEW_FILE), {"at": at(0, 10), "instances": {
+        "radarr": {"app": "radarr", "protected": False, "gap": 500, "low_count": 2, "done_count": 1,
+                   "low": [low(22, "Zodiac", 2007, 650, "MeGusta", "megusta", 0, 1),
+                           low(17, "Drive", 2011, 3700, "QxR", "qxr", 2, 0)],
+                   "done": [done(8, "Arrival", 2016)], "left_out": {"low_handpicked_compact": 1},
+                   "history_capped": False},
+        "sonarr": {"app": "sonarr", "protected": False, "gap": 500, "low_count": 1, "done_count": 2,
+                   "low": [low(106, "Chernobyl", 2019, 3700, "QxR", "qxr", 0, 0, season=1, files=5,
+                               series_on=False, season_on=True, also_on=[])],
+                   "done": [done(101, "Breaking Bad", 2008, whole=True, seasons=5, files=62),
+                            done(104, "The Bear", 2022, season=1, files=8, status="continuing")],
+                   "left_out": {}, "history_capped": False}}})
+
+
+def write_efficient_refuse(sd):
+    """the audit's Efficient check (1.1.1): To fix → Efficient would refuse its own file and the title pages' amber
+    line, in the shape arrtool's efficient_refusals writes"""
+    def row(item, title, year, tmdb, variant, listed, fmt, eff, std, file):
+        return {"item": item, "title": title, "year": year, "tmdbId": tmdb, "profile": "1080p" + (
+            T.SEP + variant if variant != "Standard" else ""), "variant": variant, "listed": listed,
+            "monitored": True, "files": 1, "file": file, "formats": [fmt], "now": eff if variant == "Efficient"
+            else std, "efficient": eff, "standard": std, "seasons": None}
+    wj(os.path.join(sd, T.EFFICIENT_REFUSE_FILE), {"at": at(0, 10), "instances": {
+        "radarr": {"app": "radarr", "refused": {"AI upscale": [-2000, -10000],
+                                                "Dual audio (extra language)": [-3000, -10000]},
+                   "count": 2, "in_efficient": 2, "rows": [
+                       row(22, "Zodiac", 2007, 1949, "Efficient", None, "AI upscale", -7800, 600,
+                           "Zodiac (2007) {tmdb-1949} [Bluray-1080p][AAC 2.0][x265]-Edge2020.mkv"),
+                       row(17, "Drive", 2011, 64690, "Standard", "Efficient", "Dual audio (extra language)", -6300,
+                           3700, "Drive (2011) {tmdb-64690} [Bluray-1080p][AC3 5.1][x265]-QxR.mkv")]}}})
+
+
+def write_sweep_preview(sd):
+    """the upgrade search's last plan (1.1.1): To fix → Held by the upgrade search's guards and the title pages' held
+    rows, in the shape arrtool's write_sweep_preview writes"""
+    W = T.SWEEP_GUARD_WORDS
+
+    def held(inst, app, item, title, year, season, holds, names, n=None):
+        return {"instance": inst, "app": app, "id": item, "title": title, "year": year, "season": season,
+                "lane": "cf_score", "gain": 1200, "score": 650, "reason": "scores 650, its profile reaches 5,200",
+                "skip": "held: " + holds[0][1], "cls": holds[0][0], "guard": holds[0][0], "why": holds[0][1],
+                "holds": holds, "files_fp": f"{item:016x}"[-16:], "files_n": n or len(names), "files_names": names}
+    cpt = ("100% of its files are one compact group (megusta) on '1080p': that looks intentional "
+           "(sweep.respect_compact_collections)")
+    rows = [
+        held("sonarr", "sonarr", 104, "The Bear", 2022, 2, [["compact", cpt]],
+             [f"The Bear - S02E{e:02d} - Episode {e} WEBDL-1080p x265 MeGusta.mkv" for e in range(1, 6)],
+             n=10),
+        held("radarr", "radarr", 17, "Drive", 2011, "",
+             [["handpicked", "its file was picked by hand (Interactive Search); the upgrade search never replaces a "
+                             "hand-picked file (sweep.respect_handpicked)"], ["compact", cpt]],
+             ["Drive (2011) Bluray-1080p x265 MeGusta.mkv"]),
+        held("sonarr", "sonarr", 101, "Breaking Bad", 2008, 3,
+             [["drift", "its file scored 3,760 when it was grabbed and scores 650 now: the scores moved, not the "
+                        "file. Check it before the upgrade search replaces it (sweep.respect_score_drift)"]],
+             ["Breaking Bad - S03E01 - No Mas Bluray-1080p x265 Tigole.mkv"], n=13),
+        held("radarr", "radarr", 8, "Arrival", 2016, "",
+             [["blocked", "its file carries 'Bad Dual Groups' (-10,000): a block format, maybe a false match; check "
+                          "it before the upgrade search replaces it (sweep.respect_blocked)"]],
+             ["Arrival (2016) Bluray-1080p x265 Group.mkv"]),
+    ]
+    wj(os.path.join(sd, T.SWEEP_PREVIEW_FILE), {
+        "schema": 1, "at": at(0, 4), "preview": False, "eligible": 22,
+        "held": {"compact": 1, "handpicked": 1, "drift": 1, "blocked": 1}, "skipped": {},
+        "guards": {g: W[g] for g in T.SWEEP_GUARD_ORDER}, "first": [], "rows": rows, "rows_cut": 0})
+
+
+def write_config_review(sd):
+    """the config review's live facts (1.1.1): To fix → Your config against this version, in the shape doctor and the
+    Config check write (arrtool review_live_facts); the page works the findings out from the demo's own config"""
+    wj(os.path.join(sd, T.CONFIG_REVIEW_FILE), {"at": at(0, 2), "version": T.VERSION, "findings": [], "live": {
+        "instances": {"radarr": {"app": "radarr", "profiles": [
+            {"name": "1080p", "titles": 180, "scored": True}, {"name": "HD-720p", "titles": 40, "scored": False}]}},
+        "found": {"prowlarr": ["Radarr's indexers (synced from Prowlarr)"]}}})
+
+
 def write_import_check(sd):
     wj(os.path.join(sd, "import-check.json"), {"at": at(0, 3), "days": 2, "instances": {
         "radarr": {"checked": 14, "no_mediainfo": 0, "rows": [
@@ -1568,7 +1656,11 @@ def stage_changes(svc):
                 fs("x265 (Harbor) - Islanders", sc(2000, son), "scoped",
                    ["title matches Islanders (required)", "codec x265 (required)", "release group Harbor (required)"]),
                 fs("1080", sc(300, three[:1]), "other", ["resolution 1080p"])])},
-        "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": []}
+        "sonarr-anime": {"ops": ops("sonarr-anime", "sonarr", "tiered", cf_update=upd)}}, "scored_deletes": [],
+        # 1.1.1 A1: the main demo's plan demotes nothing (Apply stays one press); tests/test_demotions.py and
+        # tests/test_apply_page.py show the FILES DEMOTED block and its red confirm
+        "demotions": {"needed": False, "checked": True, "total": 0, "digest": "demo", "unchecked": [],
+                      "instances": {}}}
     # made from the staged files, as `arrtool plan` records it: Changes then calls the plan current
     model = T.Model(data_path=S.IMAGE_TIERS, config_path=files.get("instances.json") or svc.config_path,
                     overlay_path=svc.overlay_path, moves_path=files.get("rank-moves.json") or svc.moves_path)
@@ -1625,7 +1717,9 @@ def write_plan(svc, config, data, overlay, edits, moves=None):
                 {"name": "1080p", "changes": [f"score '{e.get('key')}' -> {e.get('value')}"]})
     plan = {"made": svc.clock().isoformat(), "tool": model.tool_info(), "desired_hash": T.desired_hash(model),
             "instances": {n: {"ops": ops(n, model.c["instances"][n]["app"], cf_update=list(upd),
-                                         profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": []}
+                                         profile_update=prof.get(n, []))} for n in tiered}, "scored_deletes": [],
+            "demotions": {"needed": False, "checked": True, "total": 0, "digest": "demo", "unchecked": [],
+                          "instances": {}}}
     for v in plan["instances"].values():
         v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(svc.state_dir, "plans", f"plan-{svc.clock():%Y%m%d-%H%M%S}.json")
@@ -2349,6 +2443,39 @@ def make_out_of_step(svc):
         svc.runner, svc.clock = base, clock
     svc.sweep.update(state="error", reason=svc.sweep.get("blocked"), proc=None)
     svc.save()
+    long_flagged(svc.state_dir)
+
+
+LONG_FLAGGED = 130      # past power-virt.mjs's VIRT_FROM (120): Upgrades' list is windowed, Show every row shown
+
+
+def long_flagged(sd):
+    """(1.1.1) the realistic demo's Upgrades lists LONG_FLAGGED more looping titles (radarr-kids), so the layout
+    check sees a long list as the page script draws it: its filter, row count and Show every row over the window
+    (1.1.1's owner had 74 and the toolbar sat over the first row). One downgrade each, as the big demo's 15"""
+    p = os.path.join(sd, "upgrades.json")
+    rep = T.read_json_quiet(p) or {}
+    lib = (rep.get("instances") or {}).get("radarr-kids")
+    if not isinstance(lib, dict):
+        return
+    titles = _big_titles("radarr-kids")
+    out = []
+    for j in range(LONG_FLAGGED):
+        r = titles[j % len(titles)]
+        key = r["item"] if j < len(titles) else 900000 + j       # never two rows with one key
+        t0 = NOW - datetime.timedelta(days=25 - j % 20, hours=j % 24)
+        up_ = {"date": t0.isoformat(timespec="seconds"), "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay"
+               ".x265-QxR", "score": 3700, "tier": "x265 QxR", "change": "up", "old": "", "old_score": 1800,
+               "old_tier": "x264 Tier 1", "by": "arr"}
+        dn = {"date": (t0 + datetime.timedelta(days=4)).isoformat(timespec="seconds"),
+              "release": f"{dotted(r['title'])}.{r['year']}.1080p.BluRay.x264-CtrlHD", "score": 1800,
+              "tier": "x264 Tier 1", "change": "down", "old": up_["release"], "old_score": 3700,
+              "old_tier": "x265 QxR", "by": "arr"}
+        out.append({"instance": "radarr-kids", "key": key, "title": r["title"] + ("" if j < len(titles) else f" {j}"),
+                    "flags": ["score went down", "x265 replaced by x264"], "imports": 2, "item": key,
+                    "year": r["year"], "season": None, "chain": [up_, dn]})
+    lib["flagged"] = list(lib.get("flagged") or []) + out
+    wj(p, rep)
 
 
 BASE_JOB_RESULTS = dict(JOB_RESULTS)
@@ -3864,7 +3991,9 @@ def big_changes(svc, sd):
     model = svc.load_model()
     plan = {"made": t_plan.isoformat(timespec="seconds"), "tool": model.tool_info(),
             "desired_hash": T.desired_hash(model), "instances": {n: {"ops": ops(n)} for n in tiered},
-            "scored_deletes": []}
+            "scored_deletes": [],
+            "demotions": {"needed": False, "checked": True, "total": 0, "digest": "demo", "unchecked": [],
+                          "instances": {}}}
     for v in plan["instances"].values():
         v["ops"]["ladder_map"] = demo_ladder_map(model, v["ops"])
     pf = os.path.join(sd, "plans", f"plan-{t_plan:%Y%m%d-%H%M%S}.json")
@@ -4111,6 +4240,10 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_audit(sd)
     write_audit_snapshot(sd, ALL_FILES)
     write_mismatches(sd)
+    write_monitor_review(sd)
+    write_efficient_refuse(sd)
+    write_config_review(sd)
+    write_sweep_preview(sd)
     write_import_check(sd)
     write_hdr(sd)
     write_groups(sd)

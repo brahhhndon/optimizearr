@@ -42,7 +42,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - `arrtool.py plan` / `apply` / `verify` is the only path for custom formats, scores, quality profiles, delay and
   release profiles, quality sizes and Leaving Soon's **UNMONITOR** rows. Naming has a second path: `rename-apply
   --set-format` (CLI writers, below). `apply` refuses a stale, changed or hand-edited plan, protect mode and a held
-  sweep lock. An instance's `custom_formats` (formats the owner writes in the arr's JSON shape, on a tiered or add-on
+  sweep lock. It also refuses a plan whose `FILES DEMOTED` block lists files (or couldn't check them) without
+  `--confirm-demotions`, and one whose list is not what the same check finds at apply time. An instance's `custom_formats` (formats the owner writes in the arr's JSON shape, on a tiered or add-on
   library) go the same way: the config check refuses an unknown key, a condition type outside a fixed list, a regex
   that doesn't compile, a score outside ±10000 and a name the tool builds itself; `plan` lists each create or update
   (a same-named format in the arr is updated to the config's conditions), `verify` fails while a score differs, and
@@ -76,6 +77,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     confirms need their confirm page"), so `confirmed=1` alone never applies;
   - refuse when no password or token is set, since the page is then open to anyone on the LAN;
   - never pass `--confirm-deletes`: a plan with a `FORMAT DELETES` block shows the CLI command instead;
+  - pass `--confirm-demotions` (1.1.1) only after its own danger confirm: a plan whose `FILES DEMOTED` block lists
+    files on disk that would drop into upgrade targets, or says the check couldn't run (no audit, or a library
+    missing from it), shows that list on Changes and gets a red Apply confirm with a tick box ("I read the files
+    demoted…"). The confirm page carries the list's digest as a field, bound into its single-use token; the
+    service refuses without the tick or with another digest, checks the digest again when the Apply job runs, and
+    only then adds `--confirm-demotions`. `apply` itself scores the files again from live and the snapshot and
+    refuses when its list differs from the plan's (run plan again), or when the flag is missing;
   - refuse while the sweep is running or its lock is held;
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
@@ -123,15 +131,32 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Remove… doesn't take back the rank moves to `none` that adding the rank staged: its groups stay on "no rank" in
     that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
     says so.
+  - **A shipped rank's place in one library** (Ranks → Organize, 1.1.1: `POST /changes/rank-place`, `do` = up |
+    down | place, `instance`, `key` (an x265 rank key), and `place` only with `do=place`: `top`, `with:<rank>` or
+    `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field) stages one entry of that
+    library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a rank the
+    library scores by hand (`score_overrides`) or one another rank is placed with is refused. Up and Down step from
+    where the rank sits now (staged changes included), worked out by the server; Place takes only a token from the
+    rank's own list (`rank_place_options`). The staged config must load (`rank_place_errors`), build and pass the
+    ladder invariants. It stages at once, no confirm page (a place, as Rank it like); not a page-script route (not in
+    `JS_POSTS`). Undo: Unstage on Changes before Apply; after Apply, Place → this version's own place, or Roll back….
+    The plan's FILES DEMOTED gate lists any file a place lowers. Preferences (1.1.1) shows the same Place form on
+    each x265 rank, posting the same fields to the same route; it is the page's only form that posts.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
-  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep or Efficient into the pending
-    `overlay.json`; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
+  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
+    the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
+    script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
+    the reason; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
     stages exactly as above (same cap, same checks).
+  - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
+    Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
+    `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
+    that library is refused. No arr call; undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
     (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
@@ -821,6 +846,10 @@ These may act on any library in the config, protect mode included, unless noted.
   sweep holds its lock; journaled like Skip in upgrade search. While it is set `plan_skip` skips every season of the series (series
   wins); each season's own skip is left as it is, so Stop skipping the series wakes only the series key. Undo: Stop
   skipping the series.
+- **Hold again** (`act --do=sweep-hold`, 1.1.1): the undo of **Allow an upgrade…** (below): it
+  removes that one target's allow from `sweep-meta.json`, so its guards hold it again. No arr call, refused while a
+  sweep holds its lock, journaled like Skip in upgrade search. It works while Report only is on (it only puts the
+  guards back).
 - An unreadable `sweep-meta.json` or `leaving-soon-state.json` stops every run that would use it (the sweep, a
   Skip in upgrade search, leaving-soon, ls-keep, plan's unmonitor step); it is never taken as empty and written back, which would lose
   the owner's snoozes and Keep holds. Restore it or move it aside to start fresh.
@@ -882,12 +911,32 @@ These may act on any library in the config, protect mode included, unless noted.
   for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
   that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
   without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
+- **Allow an upgrade…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
+  upgrade-search target the guards hold (a movie, or one season: `<library>:<id>:` / `<library>:<seriesId>:<season>`,
+  the snooze keys). The one write is an `allow` entry in that key of `sweep-meta.json`: `{"guards": [...], "fp":
+  <16 hex>, "at": <time>}`, never an arr call. It lifts only the guards it names, and only `drift`, `handpicked` and
+  `compact` (`SWEEP_ALLOW_GUARDS`): never the until score, a block-scored file or unread history (`unread`). The
+  confirm page is `--preview` (only reads: why-not for exactly that title): every guard that holds it, with its
+  reason, and the file names a download could replace (`files_fp` fingerprints their ids and `dateAdded`); refused
+  when nothing holds it or a guard it can't lift does. The confirm is amber with a tick box (*I understand the upgrade
+  search may download a copy that replaces the file(s) named above*), checked by the service and by arrtool
+  (`SWEEP_ALLOW_UNTICKED`), and carries the preview's key (`--key=<fp>-<guard.guard>`, `SWEEP_ALLOW_KEY_RX`, ending
+  in `\Z`); a key in the first press's form is dropped. The sweep reads the allow under its lock (`plan_skip`,
+  `sweep_allow_apply`): a guard it names is skipped for that key while the target's files have the fingerprint it was
+  made for; the first guard left still holds it. Once the files change (an upgrade, a new hand-pick, a re-import),
+  the allow is void and the apply run drops it, so the new file is guarded again. Refused while a sweep holds its
+  lock; journaled attempt → ok / error (`sweep`, `STATE`, `sweep-meta.json <key>`); refused while Report only is on.
+  Any library in the config, Read only included, as Skip in upgrade search. Where: Why not's target table, the title
+  page's Diagnostics (Upgrade search) and To fix → **Held by the upgrade search's guards**. Never a schedule, Run now
+  or webhook; not in `JS_POSTS`. Undo: **Hold again**, before a download starts; a file already replaced stays
+  replaced.
 - **Put the date back…** for one Plex item (plex-addedat's plan and rules for that item, journaled in a
   `plex-addedat-*.jsonl` journal so `plex-addedat --undo` covers it) or one Jellyfin/Emby item (`ms-fix-date`).
 
 Never add a delete of a title or more than one file, a profile, format, tag, path or settings change (beyond the Apps
-fix buttons), a bulk monitor-on, rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or
-another app to these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
+fix buttons), a bulk monitor-on (it exists only as To fix's capped **Monitor the ticked…** below, approved by the owner
+on 2026-12-19), rename beyond Rename selected… or unblock, a Usenet blocklist or client delete, or another app to
+these lists. Bulk exists only on the dedicated pages below (Leaving Soon delete, qBittorrent,
 quarantine), in Mis-scored files' **Rename selected…** above (10 titles, each its own single Rename), and in To fix's
 bulk forms of the one-title commands below, each with its own cap and confirm. They have no undo apart from the date
 fixes, Stop skipping and the Apps fix buttons.
@@ -906,7 +955,9 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
+| **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
+| **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
@@ -914,7 +965,11 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   have none. A ticked row without that button is listed as left out, with why.
 - **Confirm:** the first press shows a blue confirm page (`render_fix_bulk_confirm`) listing every command (title,
   library, what is sent), the rows left out, the cap and the commands past it, and the three lines (what happens,
-  what stays, undo). It sends nothing. The confirm carries each listed command's fingerprint (`cmd=`,
+  what stays, undo). It sends nothing. **Monitor the ticked…** is the one danger confirm among them (`"danger"` in
+  its `FIX_BULK_ACTS` entry): red, with a red banner that says monitoring turns on Radarr/Sonarr's own searching and
+  RSS and the upgrade search for each title or season listed, and how many may download a new copy, a "What can't be
+  undone" line (the downloads), and the undo (Unmonitor the ticked…). Its tick box reads *I checked the list: monitor
+  these 3 titles; each may download a new copy*. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
 - **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
   go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
@@ -937,14 +992,28 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
 - Refused without a page password (the buttons show, off), for a viewer and cross-origin.
-- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor)
-  and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
+- **Report only:** while it is on, every kind that sends to an app (search, subs, refresh, plex-refresh, unmonitor,
+  monitor) and any kind that isn't one is refused, its confirm page included (409, checked by kind in `_fix_bulk_act_post` and
   `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
   decision, 1.0.9, like the row's own Skip): it only hides rows here, writing this tool's own state and never an app,
   with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
   `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
-- Never a schedule, Run now or webhook. Never a delete, move, removal, grab, import or monitor
-  turned on: those stay one at a time (or on their own bulk pages).
+- Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
+  delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages).
+- **Allow upgrades for the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
+  whose rows come from `state/sweep-preview.json` (the last plan, read by the service). Each row's command carries
+  the preview's key (the files' fingerprint and the guards, `bulk_key`, never a form field), and the confirm's `cmd=`
+  fingerprint ends in it, so a row whose files changed since the confirm is left out. Its confirm is amber
+  (`"tone": "warn"`), and each line names the files and the guards lifted. A row a guard it can't lift holds (the
+  until score is never listed; a block-scored file, unread history) has no command. A monitor turned on
+  only as **Monitor the ticked…** (approved by the owner on 2026-12-19): at most 25 a press, its red confirm and tick
+  box, each title's single Monitor… sent through `Service.act` as above.
+- **Where the rows come from (1.1.1):** To fix → **Unmonitored but upgradable** offers Monitor… (and the bar's Monitor
+  the ticked…), and **At your quality and still monitored** offers Unmonitor… (and Unmonitor the ticked…). Both lists
+  come from the daily audit, which only reads (`arrtool_parts/monitor_review.py`, `monitor-review.json`): titles,
+  quality profiles (`cutoffFormatScore`, the quality cutoff, Upgrades Allowed), scored files and, for the first list,
+  the arr's grab history (`data.releaseSource`). Rows of a protected library are listed too, as the single Monitor… /
+  Unmonitor… act on any library in the config.
 
 ## Apps fix buttons
 
@@ -1133,6 +1202,7 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
   Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
+- To fix's **Monitor the ticked…** (1.1.1, above): at most 25 titles or seasons a press; it turns searching on.
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
   downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's
@@ -2083,6 +2153,14 @@ starting app said it, and the arr may have applied the write.
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
+  - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
+    (listed, never searched) when its file is at its profile's until score, carries a block format, came from a
+    hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
+    is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). Each but the until score
+    is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
+    `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
+    (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
+    `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
   - **The fix lanes** (`language`, `hdr`, `badfile`): the same search commands through `search_target`, nothing
     else (no delete, no `deleteFiles`, no blocklist, no queue change); off (`sweep.lanes.<lane>: 0`) until the owner
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and

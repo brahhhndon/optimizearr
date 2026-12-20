@@ -1,0 +1,12 @@
+{
+ "_about": "The titles of each style, in overlay.json beside Keep and Efficient (Sonarr by tvdbId, Radarr by tmdbId; title and year as the fallback). A list only adds: a title the arr already holds in a style's copy stays there unless a list names it somewhere else (or its \"Standard\" list).",
+ "schema": 1,
+ "instances": {
+  "sonarr": {
+   "variants": {
+    "Cartoons": [{"title": "Example Cartoon", "year": 1999, "tvdbId": null}],
+    "Best Only": [{"title": "Example Drama", "year": 2012, "tvdbId": null}]
+   }
+  }
+ }
+}

@@ -20,6 +20,73 @@ LEGACY_STEP_FIELDS = frozenset({"do", "instance", "key"})
 LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
 
 
+# 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library only. It stages
+# that library's rank_places entry (a place, never a number: arrtool works the score out, Builder._place_ranks) into
+# the pending instances.json, never an arr. Its own exact-shape gate: do, instance, key, and place only with
+# do=place, each checked by a pattern ending in \Z. Up and Down step from where the rank sits now (staged changes
+# included), worked out by the server
+RANK_PLACE_POST = "/changes/rank-place"
+RANK_PLACE_DO = ("up", "down", "place")
+RANK_PLACE_VALUE_RX = re.compile(r"^(?:top|default|with:[a-z0-9_]{1,40})\Z")
+
+
+def rank_place_refusal(f):
+    """why RANK_PLACE_POST may not take this form ("" when it may)"""
+    f = f if isinstance(f, dict) else {}
+    do = f.get("do")
+    if do not in RANK_PLACE_DO:
+        return "only Up, Down or Place"
+    keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
+    if f.get("from", "preferences") != "preferences":
+        # no from (Organize, the default) or from=preferences: the words say which value it takes
+        return "only back to Preferences (from=preferences), or to Organize with no from"
+    if keys != ({"do", "instance", "key", "place"} if do == "place" else {"do", "instance", "key"}):
+        return "only the fields Up, Down and Place send (do, instance, key; place with Place)"
+    if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
+        return "one library"
+    if not LEGACY_KEY_RX.match(str(f.get("key") or "")):
+        return "one rank"
+    if do == "place" and not RANK_PLACE_VALUE_RX.match(str(f.get("place") or "")):
+        return "one place from the list"
+    return ""
+
+
+def rank_place_options(model, lib, key):
+    """[(place token, words, score)] the places shipped x265 rank `key` may take in Managed library lib, best first:
+    at the top (over every rank, never under the until score), with each other rank (one per score; a rank that is
+    placed itself can't be a target), and this version's own score ("default"). [] when the rank can't be placed
+    there: not an x265 rank of its ladder, a score of the owner's own (score_overrides), or another rank placed with it"""
+    b = arrtool.Builder(model, lib)
+    cfg = b.cfg
+    lad = arrtool.placeable_ranks(b.d, b.ladder())
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    places = arrtool.rank_places_of(cfg)
+    if key not in lad or key in ov or any(v == "with:" + key for k, v in places.items() if k != key):
+        return []
+    s = b.scores()
+    default = (b.d.get("scores") or {}).get(key)
+    trial = dict(cfg, rank_places=dict({k: v for k, v in places.items() if k != key}, **{key: arrtool.RANK_PLACE_TOP}))
+    top = arrtool.Builder(model, lib, cfg=trial).scores().get(key)
+    out = [(arrtool.RANK_PLACE_TOP, "top, never replaced", top)]
+    seen = {default, top}
+    for t in lad:
+        if t == key or t in places or s.get(t) in seen or not isinstance(s.get(t), int):
+            continue
+        seen.add(s[t])
+        # the rank's short name in the list ("with x265 Tier 5", not its groups): the row's name has them
+        out.append((f"with:{t}", "with " + rank_level_name(b.d, t).split(" (")[0], s[t]))
+    if isinstance(default, int):
+        out.append(("default", "its own place", default))
+    out = [o for o in out if isinstance(o[2], int) and not isinstance(o[2], bool)]
+    out.sort(key=lambda o: -o[2])
+    return out
+
+
+def rank_place_step(opts, score, up):
+    """the place one step up (or down) from a score among rank_place_options -> (token, score) or None"""
+    return organizer_step(opts, score, up)
+
+
 def legacy_step_refusal(f):
     """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, and
     no other field"""
@@ -132,11 +199,12 @@ def legacy_place_score(levels, place, cutoff, gap):
     "default" (the override comes out). ValueError for a rank that isn't on this ladder or another word.
 
     The arr replaces a file only when a release scores at least the gap (minUpgradeFormatScore, 100) more than the
-    file, and never once the file reaches the cutoff (cutoffFormatScore, 5600). levels: legacy_levels, best first;
+    file, and never once the file reaches the cutoff (cutoffFormatScore, 3700 from 1.1.1). levels: legacy_levels, best first;
     each level's top score is hi and its bottom lo, and the level above starts at least gap above this one's hi.
 
     - never: the cutoff. A file at the cutoff is never upgraded, whatever comes.
-    - above:K (level K, the level U above it; the cutoff stands in for U above the top rank): U.lo - gap. A plain U
+    - above:K (level K, the level U above it; above the top rank the cutoff stands in for U, or four steps over the
+      top rank where the cutoff is lower, 1.1.1): U.lo - gap. A plain U
       release scores exactly gap more, so it replaces the file; a K release scores at most K.hi, less than gap more
       than the file, so it doesn't, nor does one with the small bonuses, which keep it under U (docs/tiers.md:
       a bonus never lifts a release into the rank above). Where levels are at least gap apart the score sits at or
@@ -145,9 +213,11 @@ def legacy_place_score(levels, place, cutoff, gap):
       release to replace it.
     - below:K: K.lo - gap. Every K release scores at least gap more (it replaces the file); the level under K tops
       out under K.lo - gap + gap (it doesn't). It is the same score as "above" the level under K.
-    Never over the cutoff: just above the top rank is cutoff - gap, so only "never" reaches it.
+    1.1.1: the cutoff (3700, QxR) sits inside the ladder, so a place over it is kept as its own score, not pulled
+    down to the cutoff: a file there is never replaced either way, and a rank of the owner's there still outranks the
+    ranks under it when a release is grabbed. Where the cutoff is over every rank (5600 before 1.1.1) nothing changes.
 
-    The default ladder (gap 100, cutoff 5600): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+    The default ladder (gap 100, cutoff 3700): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
     3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, MeGusta /
     Tier 8 1600; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
     if place == "default":
@@ -162,12 +232,14 @@ def legacy_place_score(levels, place, cutoff, gap):
         raise ValueError("that rank isn't on this library's ladder: pick another")
     lv = levels[i]
     if m.group(1) == "below":
-        return min(int(cutoff), lv["lo"] - gap)
-    up = levels[i - 1]["lo"] if i > 0 else cutoff
+        return lv["lo"] - gap
+    # over the top rank: the cutoff, or where the cutoff sat before 1.1.1 (four steps over the top rank: above Prof
+    # stays 5,500) when it is lower now
+    up = levels[i - 1]["lo"] if i > 0 else max(int(cutoff), lv["hi"] + 4 * gap)
     if i > 0 and lv["hi"] > up - gap and set(lv["keys"]) & LEGACY_OWN_LEVEL_KEYS and \
             set(levels[i - 1]["keys"]) & LEGACY_OWN_LEVEL_KEYS:
-        return min(int(cutoff), up - gap)          # two x264 tiers closer than gap: under K, K still doesn't replace it
-    return min(int(cutoff), max(lv["hi"], up - gap))
+        return up - gap                            # two x264 tiers closer than gap: under K, K still doesn't replace it
+    return max(lv["hi"], up - gap)
 
 
 def legacy_where_words(score, levels, cutoff, gap):
@@ -175,7 +247,8 @@ def legacy_where_words(score, levels, cutoff, gap):
     if not isinstance(score, int) or isinstance(score, bool):
         return "not used on this library"
     if isinstance(cutoff, int) and score >= cutoff:
-        return "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading"
+        return ("never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading" if score == cutoff else
+                "never replaced: it is over the cutoff, where Radarr/Sonarr stops upgrading")
     rep = [lv for lv in levels if lv["hi"] >= score + gap]
     peer = [lv for lv in levels if lv["hi"] < score + gap]
     if not rep:
@@ -203,7 +276,7 @@ def legacy_ladder(model, lib):
     R = b.build()
     S, d = R["scores"], model.d
     th = R.get("thresholds") or {}
-    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 5600))
+    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 3700))
     gap = th.get("minUpgradeFormatScore", 1)
     gap = gap if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0 else 1
     raw = [(S[cf], t, rank_level_name(d, t, cf)) for t, cf in R["tier_cf"].items() if cf in S]
@@ -428,11 +501,12 @@ def profile_apply_thresholds(th, variants, name):
     return out
 
 
-def organizer_cutoffs(fleet, lib, cfg, R, d):
+def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
     read the profile); apply: what Apply sets there (a Keep or Efficient copy its own). Profiles with the same two
-    numbers share one line"""
+    numbers share one line. before_apply: the Apps check read the profiles before the last Apply that passed, so its
+    numbers are old: each line is the one that Apply set (stale), never "the next Apply sets" (1.1.1)"""
     th = (R.get("thresholds") or {}).get("cutoffFormatScore")
     sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
         if isinstance(cfg.get("score_profiles"), list) else []
@@ -452,7 +526,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
     if matched:
         for p in picked:
             a = p.get("until_score")
-            a = a if isinstance(a, int) and not isinstance(a, bool) else None
+            a = a if isinstance(a, int) and not isinstance(a, bool) and not before_apply else None
             ap = apply_of(p["name"])
             lines.setdefault((a if a is not None else ap, ap, a is not None), []).append(p["name"])
     else:
@@ -460,7 +534,8 @@ def organizer_cutoffs(fleet, lib, cfg, R, d):
             lines.setdefault((th, th, False), []).append(n)
         if not sp:                         # no profile named yet: the cutoff Apply sets in every scored profile
             lines[(th, th, False)] = []
-    out = [{"arr": k[0], "apply": k[1], "read": k[2], "profiles": v, "differs": k[0] != k[1], "after": k[1]}
+    out = [{"arr": k[0], "apply": k[1], "read": k[2], "profiles": v, "differs": k[0] != k[1], "after": k[1],
+            "stale": bool(before_apply and matched)}
            for k, v in lines.items() if isinstance(k[0], int)]
     out.sort(key=lambda c: -c["arr"])
     return out
@@ -536,8 +611,25 @@ def _org_actions(r, v):
                    f"<button class=small aria-label='Stage the place of {_e(r.get('tag') or r['key'])}'>Place</button>"
                    "</form>")
         return "<div class=btnrow>" + "".join(out) + "</div>"
-    # a rank of this version's (an x265 or x264 rank): its name is the link to its groups on Ranks (B13, 1.1.0 review),
-    # so the row has no button of its own
+    opts = (v.get("rank_opts") or {}).get(r.get("key")) if r["kind"] == "rank" else None
+    if opts:
+        # 1.1.1 (backlog 40): this version's x265 rank, placed in this library only (rank_places): Up, Down and Place
+        # stage a place, never a number. No drag (no data-move): the form works the same with or without script
+        sc = r["after"] if r.get("after") is not None else r["score"]
+        out = []
+        for up in (True, False):
+            if rank_place_step(opts, sc, up):
+                out.append(post_form(RANK_PLACE_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
+                                     "Up" if up else "Down", "small",
+                                     aria=f"Move {r['name']} {'up' if up else 'down'} one place in {lib}"))
+        out.append(f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
+                   f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
+                   "</form>")
+        return "<div class=btnrow>" + "".join(out) + "</div>"
+    # a rank of this version's that can't be placed here (an x264 rank, the fallback, or a score of the owner's own):
+    # its name is the link to its groups on Ranks (B13, 1.1.0 review), so the row has no button of its own
     return ""
 
 
@@ -580,7 +672,11 @@ def _org_cut_row(c, total_cols=5, lib=""):
     head = (f"<span class=cutl><b>Upgrades stop at {_e(fmt_n(c['arr']))}</b></span>{today}"
             f"<span class=cutl> · {_org_who_html(c)}</span>")
     lines = []
-    if not c.get("read"):
+    if c.get("stale"):
+        # 1.1.1: the Apps check read the profile before the last Apply, which set this number
+        lines.append(f"Set by the last Apply. The Apps check reads {arr_word(lib)} again a few minutes after an "
+                     "Apply.")
+    elif not c.get("read"):
         lines.append("From your config: the Apps check hasn't read this profile yet.")
     elif c.get("differs"):
         # review 7 (9): the library's own app, not "Radarr/Sonarr", on one library's ladder
@@ -675,10 +771,13 @@ def render_organizer(v, note="", err=""):
               "each placed by its score."),
          "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
          "replaced. A file below it can still be replaced by a release that scores more.",
-         Html("Move your own rows with Up, Down or Place. Each press is staged on <a href='/changes'>Changes</a>. "
-              "Nothing changes in Radarr or Sonarr until you plan and Apply there.")],
+         Html("Move your own rows with Up, Down or Place, and this version's x265 ranks too, in this library only. "
+              "Each press is staged on <a href='/changes'>Changes</a>. Nothing changes in Radarr or Sonarr until you "
+              "plan and Apply there.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
               "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
+              "An x265 rank moves as a whole: to the top (over every rank and never replaced), level with another "
+              "rank, or back to this version's place. The plan lists any file that would score lower.",
               "A rank's name opens its groups on Ranks.",
               "File counts come from the last library audit"
               + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Cutoffs come from the last Apps check"
@@ -729,6 +828,160 @@ def render_organizer(v, note="", err=""):
     out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
                "if</a> (move one group) · <a href='/changes'>Changes</a> (plan and Apply).</p>")
     return page("Organize ranks", "".join(out))
+
+
+# 1.1.1 (backlog 44): Preferences, the owner's taste in one place. It only reads; its buttons are staging that already
+# exists (a rank's Place: RANK_PLACE_POST), so Changes → plan → Apply makes anything real. The guards are shown, never
+# switched from here
+PREFS_PATH = "/preferences"
+PREFS_COPY_WORDS = {
+    "Standard": "The library's own ladder. Every title is here unless you put it in another list.",
+    "Keep": "Keep this copy: upgrades off, the file you have stays.",
+    "Efficient": "Prefers smaller files: a compact x265 encode settles a title.",
+    "Lossless": "Movies whose x264 file has lossless audio: x265 ranks score nothing, so lossy audio never replaces "
+                "it. It goes by the file, not by a list.",
+}
+
+
+PREFS_GUARD_WORDS = {
+    "blocked": "A file that scores as blocked waits until you check it",
+    "handpicked": "A file picked by hand (Interactive Search or a manual import) is kept",
+    "drift": "A file that scores lower than when it was grabbed waits until you look at it",
+    "compact": "A title that is mostly one compact group on the library's own ladder is kept",
+}
+
+
+def prefs_copy_words(c):
+    """one per-title copy or style's line: what it does"""
+    if c.get("kind") == "style":
+        base = ("Built from Efficient: compact x265 settles a title too." if c.get("from") == "Efficient" else
+                "Built from the library's own ladder.")
+        ch = [str(x) for x in c.get("changes") or []]
+        return base + (" Its own choices: " + ", ".join(ch) + "." if ch else "")
+    if c.get("kind") == "other_base":
+        # 1.1.1: another base profile that holds titles here
+        return ("Another quality profile this library scores, like Standard. Its quality cutoff is its own." if
+                c.get("scored") else
+                "Another quality profile in this library. It isn't in the profiles this library scores, so its "
+                "titles keep their own settings.")
+    w = PREFS_COPY_WORDS.get(c.get("name"), "")
+    if c.get("unlisted"):
+        w += (" Not in this library's per-title copies (Settings → Libraries): the plan scores this copy by name but "
+              "moves no title in or out of it.")
+    return w
+
+
+def _prefs_ladder(v):
+    """the ladder best first, the until line where it falls, each row's own choice in words and (an x265 rank) its
+    Place form: the existing rank-place staging"""
+    lib, until = v["library"], v.get("until")
+    out = ["<table class=prefl><tr><th>rank, best first</th><th>your choice</th>"
+           "<th class=act><span class=sr>Actions</span></th></tr>"]
+    line = isinstance(until, int) and not isinstance(until, bool)
+    for r in v.get("rows") or []:
+        sc = r.get("score")
+        if line and isinstance(sc, int) and sc < until:
+            out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>A file at or above "
+                       f"this line ({_e(fmt_n(until))} points) is never replaced.</span></td></tr>")
+            line = False
+        mine = [w for w in ((f"placed {r['place']}" if r.get("place") else ""),
+                            ("your own score" if r.get("own_score") else ""),
+                            ("your own rank" if r.get("kind") == "own" else "")) if w]
+        choice = "<span class='pill p-find'>" + "</span> <span class='pill p-find'>".join(_e(w) for w in mine) + \
+            "</span>" if mine else "<span class=mut>as shipped</span>"
+        act = ""
+        opts = r.get("opts") or []
+        if opts:
+            act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
+                   f"value='place'><input type=hidden name='from' value='preferences'><input type=hidden name='instance' "
+                   f"value='{_e(lib)}'><input type=hidden name='key' "
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
+                   "</form>")
+        out.append(f"<tr><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
+                   f"</span></td><td>{choice}</td><td class=act>{act}</td></tr>")
+    if line:
+        out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>"
+                   f"({_e(fmt_n(until))} points)</span></td></tr>")
+    out.append("</table>")
+    nums = "".join(f"<tr><td>{_e(r['name'])}</td><td class=num>{_e(fmt_n(r.get('score')))}</td></tr>"
+                   for r in v.get("rows") or [])
+    out.append("<details class=hfold><summary>The scores in points</summary><table class=prefn><tr><th>rank</th>"
+               f"<th class=num>score</th></tr>{nums}</table></details>")
+    return "".join(out)
+
+
+def _prefs_copies(v):
+    """the library's lists: Standard, Keep, Efficient, Lossless, the owner's styles: what each does, where upgrades
+    stop, how many titles hold it"""
+    rows = []
+    for c in v.get("copies") or []:
+        u = c.get("until")
+        stop = ("never: upgrades off" if c.get("name") == "Keep" else
+                f"{fmt_n(u)} points" if isinstance(u, int) and not isinstance(u, bool) else
+                "its own settings" if c.get("kind") == "other_base" else "")
+        n_ = plural(_int(c.get("titles")), "title") if v.get("audited") else "not audited yet"
+        lst = f" · {_int(c.get('listed'))} listed in overlay.json" if c.get("listed") else ""
+        name = (f"Style {c['name']}" if c.get("kind") == "style" else
+                f"Standard ({c['profile']})" if c.get("name") == "Standard" and c.get("profile") else c["name"])
+        rows.append(f"<tr><td><b>{_e(name)}</b></td><td>{_e(prefs_copy_words(c))}</td><td>{_e(stop)}</td>"
+                    f"<td>{_e(n_)}{_e(lst)}</td></tr>")
+    return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles with a file"
+            "</th></tr>"
+            + "".join(rows) + "</table>")
+
+
+def render_preferences(v, note="", err=""):
+    """/preferences: the owner's taste in plain words, one Managed library at a time (backlog 44)"""
+    out = [flash_html(note, err), help_list(
+        ["Your taste in one place: which encodes win, where upgrades stop, and which titles follow a list of their own.",
+         Html("A rank's <b>Place</b> stages a change on <a href='/changes'>Changes</a>. Nothing changes in Radarr or "
+              "Sonarr until you plan and Apply there."),
+         "A title moves to Keep, Efficient or one of your styles from its own page (Stage), or from To fix."],
+        more=["The file counts come from the last library audit"
+              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
+              "A style is a copy of a quality profile with its own ranks and until score. You add one under the "
+              "library's styles in the config file."])]
+    if v.get("staged_count"):
+        out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
+                   "<a href='/changes'>Changes</a>.</p>")
+    lib = v.get("library")
+    libs = v.get("libraries") or []
+    if len(libs) > 1:
+        opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
+        out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"
+                   f"{opts}</select><button>Show</button></form>")
+    if lib is None:
+        out.append("<section class=empty><h2>No Managed library yet</h2><p>Preferences shows a Managed library's "
+                   "taste. Make one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or start "
+                   "with the <a href='/wizard'>Setup wizard</a>.</p></section>")
+    else:
+        until = v.get("until")
+        out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
+                   + (f"<p>Upgrades stop at <b>{_e(fmt_n(until))}</b> points: a file at or above it is never "
+                      "replaced. A release replaces a file only when it scores at least "
+                      f"{_e(fmt_n(v.get('gap')))} more.</p>" if isinstance(until, int) else "")
+                   + _prefs_ladder(v)
+                   + f"<p class=mut>More: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize</a> (your own "
+                     "ranks and legacy labels, with file counts) · <a href='/what-if'>What if</a> (move one group) · "
+                     "<a href='/tiers'>Ranks</a> (each rank's groups).</p></section>")
+        out.append("<section id=lists><h2>Titles with a list of their own</h2>" + _prefs_copies(v)
+                   + "<p class=mut>Add a copy (Keep, Efficient) on <a href='/settings?tab=libraries'>Settings → "
+                     "Libraries</a>. Profile settings are on <a href='/profiles'>Profiles</a>.</p></section>")
+    g = v.get("guards") or []
+    if g:
+        out.append("<section id=guards><h2>The upgrade search's guards</h2><p class=mut>They hold a file you may have "
+                   "chosen, so the upgrade search never replaces it. This page only shows them.</p><ul class=prefg>"
+                   + "".join(f"<li><span class='pill {'p-ok' if on else 'p-off'}'>{'on' if on else 'off'}</span> "
+                             f"{_e(PREFS_GUARD_WORDS.get(g_) or (w[:1].upper() + w[1:]))} <span class=mut>(sweep.{_e(k)})"
+                             "</span></li>" for g_, w, k, on in g) + "</ul></section>")
+    others = v.get("others") or []
+    if others:
+        out.append("<section id=others><h2>Other libraries</h2><ul class=prefg>"
+                   + "".join(f"<li><b>{_e(n)}</b>: {_e(w)}</li>" for n, w in others)
+                   + "</ul><p class=mut>Their ladders aren't managed here: Settings → Libraries changes a library's "
+                     "type.</p></section>")
+    return page("Preferences", "".join(out), current=PREFS_PATH)
 
 
 def organizer_own_html(v):
@@ -988,6 +1241,12 @@ def _describe_edit(e):
             return f"move {e['group']} back to this version's rank (your move is taken out)"
         return f"move {e['group']} to {tier_word(e['tier'])}" + (" (from your old tiers copy)" if e.get("from_copy")
                                                                  else "")
+    if e["kind"] == "place":
+        if e.get("value") is None:
+            return (f"{e['instance']}: {tier_word(e['key'])} back to this version's place, in {e['instance']} only "
+                    "(rank_places, instances.json)")
+        return (f"{e['instance']}: {tier_word(e['key'])} {arrtool.rank_place_words(tiers_data(), e['value'])}, in "
+                f"{e['instance']} only (rank_places, instances.json)")
     if e["kind"] == "score":
         where = legacy_place_words(tiers_data(), e.get("place")) if e["value"] is not None else None
         if where:                     # placed on Ranks → Legacy labels: where it now ranks, then the number
@@ -1082,8 +1341,8 @@ SCORE_KEY_GROUPS = (
                                 "streaming_hulu", "hevc_webdl_untouched", "edition", "criterion", "season_pack",
                                 "repack", "repack2", "repack3", "dual_english", "av1", "vvc")),
     ("Bitrate and size", ("x264br", "x265br", "x265br_radarr", "large264", "x264_size_small", "x264_size_sweet",
-                          "x264_size_big", "x264_size_too_big", "x264_size_pack", "unknown_x264_lift",
-                          "unknown_x264_web_lift")),
+                          "x264_size_big", "x264_size_too_big", "x264_size_far_too_big", "x264_size_pack", "unknown_x264_lift",
+                          "unknown_x264_web_lift", "unknown_x264_webrip_lift")),
     # the legacy labels come from the rank data (legacy_labels), each one, then the remux score that goes with them
     ("Legacy labels (older files)", ("legacy_remux",)),
 )
@@ -1106,8 +1365,9 @@ SCORE_KEY_WORDS = {
     "x264_size_small": "x264 Bluray size: a bit small", "x264_size_big": "x264 Bluray size: a bit big",
     "x264_size_sweet": "x264 Bluray size: sweet spot (and x264 files you own)",
     "unknown_x264_lift": "x264 Bluray, other group (release)",
-    "x264_size_too_big": "x264 Bluray size: too big", "x264_size_pack": "x264 Bluray season pack, 15 GiB or more",
+    "x264_size_too_big": "x264 Bluray size: too big", "x264_size_far_too_big": "x264 Bluray size: far too big", "x264_size_pack": "x264 Bluray season pack, 15 to 144 GiB",
     "unknown_x264_web_lift": "x264 WEB-DL, other group (release)",
+    "unknown_x264_webrip_lift": "x264 WEBRip, other group (release)",
 }
 
 

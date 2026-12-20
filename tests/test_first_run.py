@@ -1,5 +1,5 @@
 """A new owner's first run: the shipped examples load as the docs say to edit them, a missing overlay is an empty
-one (without lifting OUTBOUND MOVES SUPPRESSED where titles are at stake), a fresh arr's "name the profiles to
+one (titles held in Keep or Efficient stay put without it), a fresh arr's "name the profiles to
 score" hint, and the error messages a first run meets."""
 import contextlib, copy, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
@@ -124,7 +124,7 @@ class Seeded(Tmp):
 
 class MissingOverlay(RV.Base):
     """the overlay file is optional now; the guard that matters (no title leaves a live Keep/Efficient profile
-    whose list is missing) holds without it"""
+    unless the overlay names it elsewhere) holds without it"""
 
     def model_without_overlay(self):
         self.model = T.Model(config_path=I.CONFIG, overlay_path=os.path.join(self.tmp, "gone.json"))
@@ -135,7 +135,7 @@ class MissingOverlay(RV.Base):
         _, plan, out = self.plan()
         moves = plan["instances"]["sonarr"]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (RV.KEEP, RV.EFF)], moves)   # Silo stays in Efficient
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        self.assertIn("stay in the Keep/Efficient profile Sonarr has them in", out)
 
     def test_keep_titles_stay_with_an_empty_overlay_too(self):
         I.wjson(self.overlay, {"schema": 1, "instances": {"sonarr": {"variants": {"Keep": [], "Efficient": []}}}})
@@ -146,7 +146,7 @@ class MissingOverlay(RV.Base):
         _, plan, out = self.plan()
         moves = plan["instances"]["sonarr"]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (RV.KEEP, RV.EFF)], moves)
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient/Keep)", out)
+        self.assertIn("2 titles stay in the Keep/Efficient profile Sonarr has them in", out)
 
     def test_no_warning_when_no_title_is_in_a_variant_profile(self):
         self.model_without_overlay()

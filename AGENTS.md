@@ -47,7 +47,9 @@ tests, regex fixes, pull requests and versions.
    `cross_seed.trigger_after_upgrade`, `sub_audit.low_score_real_groups`,
    `qbit_writes.remove_files_to_quarantine`, `queue_clean.change_category`, `queue_clean.remove_from_client`, `quarantine.enabled`, `quarantine.cleanup_enabled`, `integrity_scan.replace_corrupt`, `allow_protected`, `add_import_exclusion`, `service.jobs.sweep.enabled`,
    `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
-   `sweep.repair_quality`, `sweep.skip_file_only`, the upgrade search's fix lanes from 0 to above 0
+   `sweep.repair_quality`, `sweep.skip_file_only`, the upgrade search's guards from on to off (`sweep.respect_handpicked`,
+   `sweep.respect_score_drift`, `sweep.respect_compact_collections`, `sweep.respect_blocked`: on unless set to
+   false; never set one false), the upgrade search's fix lanes from 0 to above 0
    (`sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`), the Keep it fixed switches `keep_fixed.reject_blocklisted`, `keep_fixed.prefer_torrent`,
    `keep_fixed.date_fix_libraries`, `keep_fixed.indexer_priorities`, `keep_fixed.fake_4k_labels`,
    `keep_fixed.audio_language`, ...), never sets the page's security settings (`service.fetch_metadata_gate`: never
@@ -89,7 +91,8 @@ tests, regex fixes, pull requests and versions.
 - **Renames:** never run `rename-apply --affected` before the owner has checked a `--pilot` rename in their media
   server. A batch (`--affected --limit 10|25|50 --apply --understood`) is the Naming fix's red confirm: the owner
   presses **Rename the next batch…** or types the command. Never pass `--understood` for them (nor any other
-  confirm flag: `apply --confirm-deletes`, `restore --understood`, `queue-clean --understood`).
+  confirm flag: `apply --confirm-deletes`, `apply --confirm-demotions`, `restore --understood`,
+  `queue-clean --understood`).
 - **Sweep:** never start `sweep --apply` without a passing `verify` or with guards (queue, disk, mover, parity) off.
   With a `static` connection the cache, mover and parity guards don't run (the queue, indexer, arr-health and
   other guards do, plus any `sweep.disk_guards`); say so first. Never turn the container's sweep on until the page
@@ -99,8 +102,9 @@ tests, regex fixes, pull requests and versions.
   write through. Lidarr, Readarr and Whisparr stay read-only (`version_gate` refuses Readarr and Whisparr
   regardless). The Sonarr 5 `/qualitydefinition/update` refusal stays. HolyArrs (it answers as Radarr/Sonarr) is
   read-only: `version_gate` refuses it before `allow_untested_arr_versions` is read; never work around that.
-- **Plans:** never pass `apply --confirm-deletes` before the owner has read every `!!` line in `FORMAT DELETES`, and
-  never work around `OUTBOUND MOVES SUPPRESSED` (fix `config/overlay.json` or run `overlay-pin`, then re-plan).
+- **Plans:** never pass `apply --confirm-deletes` before the owner has read every `!!` line in `FORMAT DELETES`,
+  never pass `apply --confirm-demotions` before the owner has read every `!!` line in `FILES DEMOTED` (and never
+  to get past a `NOT CHECKED` line: run `audit`, then plan again), and never work around `OUTBOUND MOVES SUPPRESSED` (printed only for overlay titles not found live) (fix `config/overlay.json` or run `overlay-pin`, then re-plan).
   `import-as --apply` runs only after the owner has read its plan for that download.
 - **Leaving Soon:** never shorten `grace_days`, lift an exclusion (Keep, recent plays or requests,
   `keep_requested_by`, protected libraries) or add an unmonitor to a plan file by hand.

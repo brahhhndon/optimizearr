@@ -3,6 +3,284 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.1 (2026-12-20)
+
+Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the
+upgrade search holds hand-picked, drifted, compact and blocked files, and `apply` refuses a plan that would demote a
+file unless you confirm it. Also scoring and size fixes (data version 2026.12.20), a config review for every install,
+pages that reload when they go stale, Titles by style, Preferences, setup wizard presets, Keep and Efficient on
+Radarr, and the per-library ladder. Read "Updating from 1.1.0" below before your first `apply`.
+
+
+**Updating from 1.1.0: what your first plan shows.** Run `doctor`, `audit`, then `plan` and read it before `apply`.
+- New formats are created (`x264 Bluray size: far too big`, `x264 Bluray season pack: a bit big` and `: too big`,
+  `x264 WEBRip (other group, release)`) and some are updated (the UTR, Extras, Foreign dub and Audio description
+  regexes, the Efficient -10,000 refusals), each listed as `CREATE CF` or `UPDATE CF`.
+- Every scored Managed profile shows `cutoffFormatScore: 5600 -> 3700` (the until score) unless the library sets its own
+  `thresholds.cutoffFormatScore` (set 5600 there to keep the old line).
+- `FILES DEMOTED` lists any file the change would drop into an upgrade target. `apply` refuses a plan that has any
+  unless you pass `--confirm-demotions`, and refuses when no audit exists yet ("run audit first, then plan").
+- Without a plan: the overlay file only adds, the upgrade search's guards are on, and the `dist/` exports import with
+  upgrades off.
+
+**Safety first: nothing the tool does makes a library worse than the owner chose**
+- The overlay file only adds now. Before, one title staged into Keep or Efficient (a page button) made the next plan
+  move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
+  turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
+  Sonarr or list it under `Standard` in overlay.json. That works with no Keep or Efficient list too: a missing or
+  empty list no longer holds a title named under `Standard` (OUTBOUND MOVES SUPPRESSED is now said only for overlay
+  titles that aren't found live).
+- The upgrade search's guards: a target is held (listed, never searched) when its file came from a release picked by
+  hand (Interactive Search) or a manual import (`sweep.respect_handpicked`), scores more than one tier step lower than
+  when it was grabbed (`sweep.respect_score_drift`: the UTR re-posts of Tigole encodes grabbed at 3,760, 650 now),
+  belongs to a title that is mostly one compact group on a Standard profile (`sweep.respect_compact_collections`), or
+  carries a block format (`sweep.respect_blocked`). All on by default; turning one off is the owner's. They cover the
+  x264, cf_score and cutoff lanes. The grab and import history they read is cached in `state/sweep-provenance.json`
+  (all of it once, then only what is new); with none read, a library's targets are held until it can be. A movie
+  (or a title or season of one or two files) is "all one compact group" by arithmetic, so the compact guard holds it
+  only when its file may be a choice: picked or imported by hand, or with no automatic grab found in the history.
+  The block guard lets through a file whose block is certain from the arr's own record: an SDTV or DVD quality, or
+  XviD or DivX in its name. It also lets through a file whose every block is a name match (`LQ`, `LQ (Release
+  Title)`, `Foreign dub (RU/UA)`, `Polish voice-over (block)`, `AI dub (block)`, `Audio description`): a low-quality
+  group like alfaHD or a dub tag is replaced. 3D, Extras, HDR/DV, Hi10P, Suspicious release, the language guards and
+  the edition and Efficient refusals still hold a file, since those can be a choice.
+- Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
+  (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
+  fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
+- `sweep --preview` lists what would be searched first and, for every held target, which guard holds it, with counts;
+  the sweep also writes it to `state/sweep-preview.json` for the page. `why-not` names the guard.
+- **Allow an upgrade…** releases one title or season from the hand-picked, score-drift and compact-collection guards
+  (never the until score or a block-scored file), for example a compact file the arr grabbed itself on a live-action
+  title, without turning a guard off for the whole library. On Why not, the title page's
+  Diagnostics and a new To fix section, **Held by the upgrade search's guards** (each held target with every guard's
+  reason, read from `sweep-preview.json`), whose bar has **Allow upgrades for the ticked…** (25 a press).
+  An amber confirm names the files and the guards; only `sweep-meta.json` changes, journaled, refused while the
+  upgrade search runs. The release ends by itself once the title's files change (an upgrade or a new hand-pick is
+  guarded again); **Hold again** ends it sooner. `sweep-preview.json`'s held rows now list every guard and the file
+  names (no folder).
+- A CLI sweep that runs past a day no longer drops a lane whose daily share was spent: its targets wait and come back
+  when the 24-hour window frees a search.
+- Plan lists the files a change would demote (`FILES DEMOTED`). It scores every file the last audit saw under
+  today's formats and scores and under the planned ones; a file that would drop into an upgrade target (under its
+  profile's until score, under a rank it was at or over, or to one upgrade step under a rank so a bare release of
+  that rank now replaces it) is counted by cause: a format that matches it
+  differently, a group moved rank, a score override, a title moving profile, a rank's score. `apply` refuses such a
+  plan without `--confirm-demotions`, and so it does when the check couldn't run (no audit yet). On the page the
+  list sits on Changes and Apply's confirm turns red with its own tick box. A Tigole encode at 3,760 that a data
+  change would score 650 is now said before the apply, not found after the upgrade search replaced it.
+
+**Scoring fixes (data version 2026.12.19)**
+- A UTR re-post that names its encoder the way QxR does, "(1080p Bluray x265 … Tigole) [UTR]", scores as that
+  encoder's rank again, not as x265 fallback (650). Before, a Tigole encode grabbed at 3,760 later scored 650, so any
+  bigger x264 release replaced it. Any other UTR title ("… Tigole-UTR", a REUP) stays fallback. A file renamed by the
+  naming fix ("… [Bluray-1080p][x265]-UTR.mkv") scores from its scene name the same way, and one with no scene name
+  stays fallback. A re-post from an encoder whose rank takes only one source (Sartre, PiRaTeS, HONE beside the
+  untouched HEVC format) stays fallback, so no re-post is left with no rank.
+  A title word that is also an encoder's name ("A Ghost Story", "Kung Fu Panda") no longer counts as that encoder,
+  so such a re-post keeps x265 Bluray source, and an owner's rank move into a split list (QxR) never leaves it with
+  no rank.
+- Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
+  ("… AAC 5.1 Extras QxR"), right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]"),
+  or anywhere in a QxR title as Radarr stores it with the brackets dropped ("Enemy Mine 1985 Extras 1080p BluRay x265
+  … r00t QxR"). An extras-only release ("Movie.2013.Extras.1080p…") and a bonus disc still block, Bonus Disc, Special
+  Features and Featurettes after the resolution included. A bare "Bonus" no longer blocks; Bonus Disc, Features,
+  Material or Content does.
+- Foreign dub (RU/UA) needs a Cyrillic word (two letters together), not one stylized letter: "HOMЯ" in an episode
+  title no longer scores -10000. It and Audio description no longer match a legacy-labelled file, as the dual-audio
+  guards already didn't (a -10000 on top of a legacy label made the upgrade search pick it first).
+- Audio description reads "DVS" only after the year or the episode tag, so a title such as "DVS Skate More" isn't
+  refused.
+- Efficient refuses AI upscales and extra-language dual audio in full (-10000 on Efficient copies). Efficient stops at
+  2200, so their usual -2000 and -3000 left a release at +200 or -800, above the -1000 minimum, and the arr took one
+  when nothing better was on offer. Standard keeps -2000 and -3000. The next plan lists the two score changes on each
+  Efficient profile.
+- Smaller: HLG counts as HDR in the 1080p HDR block; "SBS" counts as 3D only as a 3D tag (H-SBS, Half SBS, Full SBS)
+  or on a Bluray release, not as a broadcaster's name; "Hybrid" and "Extended" earn the edition bonus only after the
+  year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
+  character, now "-ZigZag".
+- Two groups move after a bitrate review: YAWNTiC goes from Tier 6 to Tier 5 (its encodes match Tier 5's bitrate and
+  keep the source audio; still under the until line, so the upgrade search still replaces them with QxR or better), and
+  Telly goes from the LQ block (-10,000) to the last-resort LQ groups (-25), like FGT and LAMA, which are listed for the
+  same reason (retagging): a Telly release can be taken again when nothing else is on offer.
+- A new install starts with `sweep.max_searches_per_day: 150` (the example config), so a first backlog of thousands of
+  upgrade targets clears over weeks instead of asking every indexer thousands of times a day. Existing configs keep
+  what they have; Settings → Schedule → Upgrade search (Pace) changes it.
+
+**Size and repacks (data version 2026.12.20, backlog 22-27)**
+- Season packs are scored by what a season could hold. Sonarr hands a custom format the pack's whole size, never
+  per episode, so the bands assume 6 to 24 episodes: a one-season x264 Bluray pack keeps +90 up to 144 GiB (24
+  episodes at 6 GiB), gets +20 up to 216 GiB (24 at 9 GiB) and -30 past it. A multi-season pack (S01-S03, Complete
+  Series) keeps +90 up to 144 GiB and gets no band past it. Releases only: no file you own scores differently.
+- A big x264 WEBRip from a group the ranks don't know gets a lift of 900 (movies over 7 GiB, episodes 3-12 GiB, not
+  Hulu), like the WEB-DL lift (1000) but under it: over Tier 8 compact x265, under every listed x264 group. Before it
+  scored 0 and lost to a 1.4 GiB compact encode. Releases only; the file it becomes scores Large x264, so it is
+  never grabbed again.
+- A second size step past "too big": an x264 Bluray release over 30 GiB (episodes over 13 GiB) scores -60, not -30,
+  so a 40 GiB copy no longer ties a 25 GiB one of the same tier. Releases only, never a repack or a multi-episode
+  release; no file you own scores differently. Ties left inside one band go to the quality's preferred size
+  (docs/profiles.md, the suggested Bluray-1080p preferred).
+- A listed x264 repack file that names an edition (a DON Director's Cut REPACK) keeps its score: a Tier 7 x265
+  release replaces it only when it names the same edition, as in 1.1.0 (a release without the edition is often
+  another cut).
+- The Recyclarr, Configarr and Profilarr exports in `dist/` import with upgrades off in every profile (they turned
+  them on before): they can't carry the two-round rollout or the FILES DEMOTED list, so a sync could start upgrades
+  at once. The note at the top of each file says to check the new scores first, then turn upgrades on (never on
+  Keep).
+- Docs (backlog 22): docs/profiles.md says what can see a title's runtime: a custom format can't (Radarr and Sonarr
+  pass it the release's size, a pack's whole size), a quality size can (MB per minute times the runtime, a pack per
+  episode), and Optimizearr's relabel-lo and relabel-hq can on files you own; and why a quality's `min` is a floor
+  (the size floor's 10 MB per minute), never a way to reject starved x264: it would reject the smaller x265 first.
+
+**Pages reload themselves when they go stale (with the script)**
+- A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
+  its address, anchor, scroll position and the folds you opened. Changes said "this page refreshes every 5 s" while a
+  plan or an Apply ran but only showed a quiet **Updated: reload** link beside the heading, often off screen. It now
+  says "this page reloads when it is done", and does.
+- It doesn't reload while that would lose something of yours (a field you changed, an open dialog, menu or pop-up, a
+  message with Undo, a button still sending, selected text, the cursor in a text box): the **Updated: reload** link
+  shows beside the heading and beside the running line instead, and the page reloads once that is over. A page that
+  answered a form you sent only shows the link; reloading it would send the form again.
+- A tab in the background reloads when you come back to it. One reload per change; a page that keeps changing reloads
+  more slowly, down to once a minute. **Stop auto-refresh** shows with script on too and stops it.
+- Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
+  with script on or off.
+
+**Titles by style (backlog 45)**
+- A title page offers **Stage: style <name>** for each of its library's own styles, beside Keep this copy and
+  Efficient, and **Stage: Standard** for a title held in Keep, Efficient or a style: the overlay lists only add, so
+  this is the page's way back to the library's own ladder. To fix's bars have **Stage selected: style <name>** too.
+- To fix → Held by the upgrade search's guards: a row that looks intentional (a hand-picked file, a compact
+  collection) says so and offers one Stage: Keep this copy for a hand-picked file; for a compact collection a style
+  of yours built from Efficient, else Efficient. Every one of these only stages (the pending `overlay.json`); nothing
+  moves until you plan and Apply.
+
+**Preferences (backlog 44)**
+- A new page, **Preferences** (Ranks and profiles in the sidebar), shows your taste in plain words, one Managed
+  library at a time: the ladder best first with the until line across it and what you changed (a rank placed at the
+  top or level with another, a score of your own, your own ranks), each x265 rank's **Place** (the same staging as
+  Organize), the lists titles can follow (Standard, Keep, Efficient, Lossless, your styles) with what each does, where
+  its upgrades stop and how many titles are in it, and the upgrade search's guards, on or off (shown, never switched
+  here). It only reads; a Place waits on Changes like every staged change.
+- On a phone, Preferences' ladder and lists are one card per row, each rank's Place under it; the wide table had put
+  the Place picker and button off the right edge.
+- Long lists with the page script (Upgrades' flagged titles, Space hogs): the row count and **Show every row** sat on
+  top of the first row, and on a phone the count read one letter a line. The toolbar now sits above the list, and
+  Show every row shows only while the list is drawn a screen at a time.
+
+**Setup wizard presets (backlog 37)**
+- On a new setup, the wizard's step 3 starts with three presets, each listing what it sets: **Smallest good files**
+  (today's default: x265 first, until x265 QxR at 3,700, lossless audio kept, language guards on), **Keep big x264 /
+  lossless** (the same, plus Keep this copy offered on every Managed library, not 4K; other x264 files, big ones
+  too, are still replaced by x265 QxR or better until you keep the title, and the preset says so) and **Anime / foreign
+  originals** (language guards on, Managed (anime) for each library whose name says anime). **Fill in this preset**
+  only fills the step in; every choice can still be changed, and nothing is saved until Review's Save and its confirm
+  page. A config that already has libraries keeps its choices: the presets aren't offered there.
+
+**Your config, against this version (a review every install gets)**
+- `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
+  version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to
+  change it. To fix → Suggestions has the same list, **Your config against this version**, each row with a pill
+  (problem, worth a look, new option), the Settings field or config key to change, and Hide. It only reads, never
+  changes the config and never alerts.
+- What it finds: overlay.json choices for a variant the library doesn't list (the plan skips them), Keep, Efficient or
+  Lossless copies named or held in the arr whose variant isn't listed, a guard of the upgrade search set to false,
+  template blocks left from the example config (`_sab_example`), keys this version doesn't read, apps the arrs'
+  connections or the appdata folders name but the config doesn't connect (SABnzbd, Prowlarr, Bazarr, Plex, ...),
+  alerts that go nowhere but the page, a lane with no cap and no daily ceiling (with how many searches a day that
+  allows), profiles holding many titles that nothing scores, variants on a Read only library, and options that are
+  off until you set them. Names and keys only: never an address, a key or a password. `doctor` and the Config check
+  write `state/config-review.json`.
+
+**Titles turned off by mistake, and titles already done (To fix → Suggestions)**
+- **Unmonitored but upgradable:** unmonitored titles and seasons whose files score 500 or more under their profile's
+  until score, on a profile that upgrades. Each row says the score, the release group and how it was grabbed, and
+  has **Monitor…**. Keep profiles, your Keep and Efficient lists, and compact groups you picked by hand are left out.
+- **At your quality and still monitored:** monitored titles whose every file is at the until score and the quality
+  cutoff, so nothing would replace them: movies, complete seasons (never a running series' last season) and ended
+  series. Each row has **Unmonitor…**.
+- **Monitor the ticked…** on those section bars: the bulk form of Monitor…, at most 25 a press, behind a red confirm
+  that says monitoring turns the arr's own searching and the upgrade search on and how many titles may download.
+  Undo: Unmonitor the ticked…. Report only refuses it. Unmonitor the ticked… keeps its cap of 10.
+- Both lists come from the daily audit, which only reads (it adds the arr's grab history for the first list).
+
+**Keep and Efficient on Radarr**
+- A Radarr library can use the Keep and Efficient copies Sonarr has, so a movie (a hand-picked compact encode, a kids
+  film) is settled without unmonitoring it. Add `"Keep", "Efficient"` to the library's `features.variants` (or tick
+  them on Settings → Libraries); nothing changes until you do. The copies are built and scored as Sonarr's, and
+  overlay.json's Radarr lists name movies by `tmdbId` (title and year as the fallback; `overlay-pin` fills it in).
+  The lists only add, `Standard` is the way out, and an entry that no longer resolves stops every move out of Keep and
+  Efficient, as on Sonarr. Stage: Keep this copy / Stage: Efficient, bulk staging, the watch-audit rules and Leaving
+  Soon's Keep work for these libraries.
+- With Lossless on too, the lists win: a movie named in Keep or Efficient goes there even with a lossless x264 file
+  (and out of Lossless), and the Lossless moves never take a movie out of Keep or Efficient (docs/profiles.md).
+
+**Efficient would refuse its own file (To fix → Problems)**
+- Efficient scores AI upscales and extra-language dual audio at -10,000 (data 2026.12.19). A title in Efficient whose
+  own file carries one scores about -7,800 on it, and while monitored the arr's RSS replaces it with almost anything.
+  The daily audit now lists such titles (`state/efficient-refuse.json`, only reads); To fix shows the ones in
+  Efficient, on your Efficient list or staged for it, each with **Stage: Keep this copy** (the bar: **Stage selected:
+  Keep this copy**), plus the ones watch history suggests for Efficient as a heads-up.
+- The title page, Changes' Keep / Efficient lists and the result of **Stage: Efficient** say so in amber, with **Stage
+  Keep instead**. Staging Efficient is never refused. The plan names such titles it moves into Efficient.
+
+**Your ladder, per library (Phase B)**
+- The ladder's checks read each library's own scores: verify and plan compare the ranks where its score overrides
+  put them (a rank scored into another's band is checked there), MeGusta and the compact ranks included, and the
+  fallback (UTR) left out. A gap beside a rank only your `score_overrides` place is still your call, as before.
+- Efficient follows the library's own Tier 7: its until score and its compact and MeGusta scores move with Tier 7's
+  score there (2,200 on the shipped ladder), and a rank the library already scores higher keeps its score in the
+  Efficient copy. Before, verify asked every Efficient copy for 2,200 and the plan pulled a higher MeGusta back down.
+- Upgrades stop at QxR: the until score (`cutoffFormatScore`) drops from 5,600 to 3,700 on every scored profile of
+  a Managed library on the shipped ladders (Radarr's and Sonarr's), unless the library sets its own
+  `thresholds.cutoffFormatScore`. A file at QxR or better is kept (the arr and the upgrade search's cutoff lane leave
+  it alone); everything under QxR still upgrades, and a missing title still takes the best release, Prof first. The
+  plan shows it per profile (`cutoffFormatScore: 5600 -> 3700`) for you to read before Apply; no file scores lower,
+  so FILES DEMOTED stays empty. LEGACY265 (5,600) stays over the line. To keep the old line in a library, set
+  `"thresholds": {"cutoffFormatScore": 5600}` there. Ranks → Legacy labels' "never replaced" is now 3,700, and never
+  lowers a label already over it.
+- Place this version's x265 ranks in one library (`rank_places`): on Ranks → Organize each x265 rank row has Up,
+  Down and Place, staged on Changes like any change. A place is "at the top" (over every rank and never under the
+  library's until score: its files are never replaced, its releases are grabbed first), "with" another rank, or back
+  to this version's place; the tool works out the score, so the ladder keeps its spacing. `what-if --place
+  RANK=PLACE --library NAME` shows what would score differently and how many files reach the until score. A rank
+  scored by hand (`score_overrides`) can't also be placed. Example: `config/examples/rank-places.json`.
+- Styles of your own (`styles`, per Managed library): a profile copy beside Keep, Efficient and Lossless
+  (`1080p · Cartoons`), built from Standard or Efficient with its own rank places, scores and until score, its titles
+  listed in `overlay.json` under its name (the lists only add, as Keep's and Efficient's do). The plan creates and
+  scores the copy, verify checks it, and the ladder's checks run on every style's scores; a style change that lowers
+  files is listed under FILES DEMOTED. Examples: `config/examples/styles.json` and `styles.overlay.json`; docs/profiles.md.
+
+**After the first 1.1.1 Apply on a real library (overnight review)**
+- Organize and Profiles no longer say "The next Apply sets 3,700" after that Apply ran: an Apply that passes queues
+  the Apps check too (with drift and the audit), and until it has read the profiles again both pages say the read is
+  from before the last Apply.
+- The upgrade search while it is turned off: the Status tile says off (or stopping while a run winds down), and the
+  header says "Upgrade search: stopping", never "Searching for upgrades". Status' next step to turn it on says "when
+  you're ready" and points to its preview.
+- A Schedule-only save (turning a job or the upgrade search on or off) no longer marks Edits in Radarr or Sonarr out of
+  date; a clean drift result stays current through the config check the save runs.
+- To fix: Replaced with worse no longer asks to tick a Keep profile for a Read only library; a replacement that only
+  lost to a legacy import label is filed as fine (no real downgrade), not counted as a problem; the same health
+  message in several apps (a paused download client) is one group row; Held by the upgrade search's guards and the
+  monitor lists say "Showing the first 300 of N" when they are cut (the blocked titles first); "The plan must be
+  applied first" shows only while something waits; a collective language tag such as `cpe` is said in words; an Audio
+  language row says why its button takes fewer files than the row lists.
+- Preferences lists a Keep, Efficient or Lossless copy that holds titles but isn't in the library's per-title copies,
+  and each other base profile with titles as its own row; the count is "titles with a file".
+- A Keep title's page shows no "upgrade until" goal and no "not at target yet" on its episodes.
+- The setup wizard: a preset picked and Next pressed is filled in (step 3 shows what it set), not dropped; the anime
+  preset says when no library is named anime.
+- The sidebar's disk line and Status' Disk tile read one value. The config review says "no daily cap set", not
+  "(null)".
+- After an update (a new image or new rank data), Changes no longer shows "Applied and checked · The config check
+  passed" for the plan applied before it: the plan is out of date until it is run again, as the sidebar and the
+  config check already said.
+- A qBittorrent job that stops because qBittorrent doesn't answer names qBittorrent ("qBittorrent took too long to
+  answer"), not "It took too long to answer". A Radarr health message sent as its untranslated key
+  (`DownloadClientStatusCheckAllClientMessage`) reads as Sonarr's words and joins the same group row.
+- The config review no longer says Prowlarr isn't connected when a local or SSH connection already reads it from its
+  appdata folder.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

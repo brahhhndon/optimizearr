@@ -157,7 +157,9 @@ JOB_WORDS = {
              "[[apps|Apps]].",
     "audit": "Only reads. Reads every library file's name and checks it scores the way its rank says, then lists the "
              "ones that score wrong, with the cause, on [[mism|Mis-scored files]]. Renaming is a button you press "
-             "there.",
+             "there. It also lists unmonitored titles well under their profile's until score under "
+             "[[fix:unmonitored|To fix → Unmonitored but upgradable]], and monitored ones nothing would replace "
+             "under [[fix:at-quality|To fix → At your quality and still monitored]].",
     "groups-report": "Only reads. Lists release groups in recent grabs that no rank in this app knows yet, so you can "
                      "place them, under [[fix:newgroups|To fix → New release groups to place]].",
     "repair-imports": "Changes things: for recent imports that lost their release group, sets the group in Radarr or "
@@ -850,6 +852,8 @@ def render_seasons(res, back, libs=None, snoozed=()):
     today = None                        # episode_state compares each air time with now, in local time
     # an episode below the profile's target score counts as not at target yet, as on the hero
     target = title_cut(res) if _eps_scored(res) else None
+    # 1.1.1: upgrades off for its profile (a Keep copy): nothing is "not at target yet", every file stays as it is
+    kept = res.get("upgrades") is False
     # the upgrade search works on a monitored episode below its target by itself (a Managed library, upgrades on, the
     # series and its season monitored and not skipped, a target the profile can reach): such a row is calm gray.
     # Amber stays for the rows only a press moves on
@@ -861,7 +865,8 @@ def render_seasons(res, back, libs=None, snoozed=()):
     opened = False
     for sn in keys:
         x, es, fs = seasons.get(sn) or {}, ep_by.get(sn) or [], file_by.get(sn) or []
-        states = [episode_state(dict(e, cutoff_unmet=True) if e.get("has_file") and not ep_at_target(e, target) else e,
+        states = [episode_state(dict(e, cutoff_unmet=False) if kept and e.get("has_file") else
+                                dict(e, cutoff_unmet=True) if e.get("has_file") and not ep_at_target(e, target) else e,
                                 today) for e in es]
         miss = sum(1 for w, _ in states if w == "missing")
         s_cov = covers and f"{lib}:{item}:{sn}" not in snoozed and (x or {}).get("monitored") is not False
@@ -2078,6 +2083,9 @@ PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Fo
                  "CF-Connecting-IP")
 
 APPLY_POST = "/changes/apply"
+# 1.1.1 A1: Apply's red confirm when the plan demotes files on disk (its FILES DEMOTED); the service and arrtool
+# (--confirm-demotions) both check it
+DEMOTIONS_TICK = "I read the files demoted: the upgrade search and RSS may replace them"
 CONFIG_POST = "/settings/config"
 CONFIG_FORM_MAX = 16384          # bytes: Settings → Libraries with its profile tick boxes and library rows
 SETTINGS_POSTS = ("/settings/password", "/settings/key", "/settings/remove", "/settings/test", CONFIG_POST,
@@ -2102,7 +2110,7 @@ FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
-                LEGACY_STEP_POST)
+                LEGACY_STEP_POST, RANK_PLACE_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
@@ -2213,7 +2221,11 @@ def script_form_refusal(path, f):
     if path == BULK_HIDE_POST:
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
-        return "" if f.get("variant", "Keep") in OVERLAY_VARIANTS else "only Stage selected as Keep or Efficient"
+        # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
+        v = f.get("variant", "Keep")
+        return "" if v in OVERLAY_VARIANTS or (isinstance(v, str) and arrtool.STYLE_NAME_RX.match(v) and
+                                               v.lower() not in arrtool.STYLE_RESERVED) else \
+            "only Stage selected as Keep, Efficient or one of your styles"
     if path == "/jobs/run":
         # recheck_ok_job: the read-only checks Run all and a re-check queue. Never detect-deletions (it sends Refresh to
         # the arrs) and never a writer; their Run now stays a form a person submits
@@ -3066,8 +3078,10 @@ UPDATE_STAGGER = 60              # seconds between the re-runs of the reports fr
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
 # while it is on), and the other three are not checks (a backup, posters, the template lists)
 RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
-# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit)
-AFTER_APPLY_JOBS = ("drift", "audit")
+# re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit,
+# and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
+# Apply sets" a number the last Apply set)
+AFTER_APPLY_JOBS = ("drift", "audit", "fleet")
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")
 _NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"
@@ -3093,6 +3107,8 @@ RECHECK_ACTS = {
     "ls-keep": ((), "Leaving Soon shows the Keep at once. Its own job is a writer"),
     "snooze": ((), _NO_ARR_CALL), "unsnooze": ((), _NO_ARR_CALL), "snooze-series": ((), _NO_ARR_CALL),
     "unsnooze-series": ((), _NO_ARR_CALL),
+    # 1.1.1: Allow an upgrade… / Hold again write only sweep-meta.json, as Skip does
+    "sweep-allow": ((), _NO_ARR_CALL), "sweep-hold": ((), _NO_ARR_CALL),
     "add-title": ((), "a new title: there is no finding to clear"),
     # the Apps fix buttons: the Apps check (and the indexer scorecard for Prowlarr's indexers)
     "indexer-disable": (_INDEXER_BUTTONS, ""), "indexer-priority": (_INDEXER_BUTTONS, ""),
@@ -3182,7 +3198,8 @@ RECHECK_POSTS = {
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
            "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
-           "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step"):
+           "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
+           "/changes/rank-place"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)

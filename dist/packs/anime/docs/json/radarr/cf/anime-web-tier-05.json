@@ -147,7 +147,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\[ZigZag\\]|-ZigZab\b"
+        "value": "\\[ZigZag\\]|-ZigZag\\b"
       }
     }
   ]

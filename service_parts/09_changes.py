@@ -141,14 +141,17 @@ def apply_words(summary):
 
 APPLY_STEPS = ("backups", "write", "check what was written", "config check")
 PLAN_STEPS = ("read Radarr and Sonarr", "work out the changes", "write the plan file")
-REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Apply runs
+REFRESH_EVERY = 5           # seconds: Changes looks again while a plan or an Apply runs (with script off)
+# 1.1.1 (item 43): true both ways: with script the page reloads once the job is done; without, it refreshes every
+# REFRESH_EVERY s until then
+RELOADS_WHEN_DONE = "this page reloads when it is done"
 
 
 def job_running_html(what, steps, started=None, queued=False, extra=""):
     """a job that is working, not a warning: a CSS spinner (still under prefers-reduced-motion), the bold line, its
     steps as a muted list, and when it started"""
-    when = (f"waiting to start · this page refreshes every {REFRESH_EVERY} s" if queued else
-            (f"started {when_text(started)} · " if started else "") + f"this page refreshes every {REFRESH_EVERY} s")
+    when = (f"waiting to start · {RELOADS_WHEN_DONE}" if queued else
+            (f"started {when_text(started)} · " if started else "") + RELOADS_WHEN_DONE)
     return (f"<div class=running role=status><span class=spin aria-hidden=true></span><div><p><b>{_e(what)}</b></p>"
             f"<p class='mut runsteps'>{' → '.join(_e(x) for x in steps)}</p><p class=mut>{when}</p>{extra}"
             "</div></div>")
@@ -333,6 +336,11 @@ def plan_freshness(cs, pl):
         return "none", "", ""
     if pl.get("rc") != 0:
         return "failed", "", ""
+    if plan_applied(cs, pl) and pl.get("tool_moved"):
+        # 1.1.1 (live check 2026-12-20): an update since this Apply (a new image, new rank data) can change formats,
+        # so "live and checked" no longer holds: the config check fails until a new plan is applied
+        return ("stale", "Plan is out of date:", f"{pl['tool_moved']} and applied. Its formats may differ from what "
+                "is live: run plan again to see what the new version changes, then apply it.")
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
         return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
@@ -538,6 +546,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
+    if plan_demotions(pd):
+        out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
@@ -805,7 +815,7 @@ def plan_note_items(notes):
                 why = (f"{plural(k, 'title')} on its Keep / Efficient lists {'was' if k == 1 else 'were'} not found "
                        f"in the library (deleted or renamed): "
                        + (", ".join(names) + (" ..." if cut else "") if names is not None else gone.group(2).strip()))
-            elif "no (or an empty)" in m.group(2):
+            elif "no (or an empty)" in m.group(2):            # a plan written before 1.1.1 stopped saying this
                 why = "this library has no Keep / Efficient list (or an empty one) for a profile that holds titles"
             else:
                 why = m.group(2).strip()
@@ -1746,9 +1756,9 @@ def top_answer(cs, pl, pd, fresh, card):
     Apply card says it (or nothing is known yet)"""
     ap = cs.get("apply") or {}
     if ap.get("running") or ap.get("queued"):
-        return "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
+        return "run", f"Apply is running: {RELOADS_WHEN_DONE}."
     if pl.get("running") or pl.get("queued"):
-        return "run", f"Planning (only reads Radarr and Sonarr): this page refreshes every {REFRESH_EVERY} s."
+        return "run", f"Planning (only reads Radarr and Sonarr): {RELOADS_WHEN_DONE}."
     if card:
         return None
     if fresh[0] == "none":
@@ -1809,7 +1819,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     fblock, f_open, f_total = fmt_block(pd, fmtkeep_state(cs), fmt_flash, plan_moved)
     held = held_moves_html(pd)
     dels = pd.get("deletes") or []
-    n_warn = n_note + (1 if dels else 0) + len(notes)
+    dmo = plan_demotions(pd)
+    n_warn = n_note + (1 if dels else 0) + (1 if dmo else 0) + len(notes)
     nothing = plan_has_nothing(pd, pl) and not plan_moved
     ap = cs.get("apply") or {}
     counts = ""
@@ -1817,7 +1828,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = "warn", ("Plan is out of date: you staged format choices after it. Decide the rest, then run "
                               "plan again. Apply waits for that plan.")
     elif ap.get("running") or ap.get("queued"):
-        tone, text = "run", f"Apply is running: this page refreshes every {REFRESH_EVERY} s."
+        tone, text = "run", f"Apply is running: {RELOADS_WHEN_DONE}."
     elif fresh[0] == "stale":
         tone, text = "warn", f"{fresh[1]} {fresh[2]}"
     elif nothing:
@@ -1872,6 +1883,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     out.append(own_replaced_html(pd, fmtkeep_state(cs), fmt_flash, plan_moved))
     if dels:
         out.append(render_format_deletes(dels))
+    if dmo:
+        out.append(render_demotions(dmo))
     if ap.get("running") or ap.get("queued"):
         # Apply is working: the bar says so (no ⚠ count, no button), the steps are in step 3
         out.append("<div class=applygo>" + job_running_html(
@@ -1936,7 +1949,7 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
              else "Apply changes formats, scores and settings only. Nothing is downloaded or deleted.")
     form = render_apply_form(cs, pl)
     plain = ("<button class=pri>Apply…</button>" in form and not n_warn and not (pd or {}).get("deletes")
-             and "name=ack" not in form)
+             and not plan_demotions(pd) and "name=ack" not in form)
     if plain:
         act = (f"<form method=post action='/changes/apply' class='applyform inline'>"
                f"<input type=hidden name=plan value='{_e(pl.get('at'))}'><button class=pri>Apply…</button></form>"
@@ -1949,6 +1962,98 @@ def apply_strip_html(cs, pl, pd, ests, n_warn):
     else:
         act = ""                                                          # Apply is off: the box below says why
     return f"<div class=applystrip><p>{words}</p><div class=stripgo>{act}</div></div>"
+
+
+# 1.1.1 A1: the plan's FILES DEMOTED, as the page reads it from the plan file
+DEMOTION_CAUSE_WORDS = {"format changed": "a format matches it differently", "group moved": "its group moved rank",
+                        "score override": "a score override", "title moved": "the title moves to another profile",
+                        "score changed": "a rank's score changed"}
+
+
+def plan_demotions_of(plan):
+    """the plan file's "demotions" for the page (only plain values), or a fail-closed stand-in: a plan that changes
+    formats, scores or profiles but carries no demotion check needs the red confirm too (apply refuses it anyway)"""
+    dm = plan.get("demotions") if isinstance(plan, dict) else None
+    if not isinstance(dm, dict):
+        insts = (plan or {}).get("instances") if isinstance(plan, dict) else None
+        if any(arrtool.demotion_ops((v or {}).get("ops")) for v in (insts or {}).values() if isinstance(v, dict)):
+            return {"needed": True, "checked": False, "total": 0, "digest": "", "instances": {},
+                    "unchecked": [{"instance": "", "why": "this plan file has no demotion check: run plan again"}]}
+        return None
+    out = {"needed": dm.get("needed") is True, "checked": dm.get("checked") is True, "total": _int(dm.get("total")),
+           "digest": str(dm.get("digest") or ""), "snapshot_at": str(dm.get("snapshot_at") or ""),
+           "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
+                         for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
+    for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
+        if not isinstance(r, dict) or not _int(r.get("demoted")):
+            continue
+        causes = {}
+        for c, v in (r.get("causes") or {}).items() if isinstance(r.get("causes"), dict) else ():
+            if isinstance(v, dict):
+                causes[str(c)] = {"count": _int(v.get("count")),
+                                  "examples": [x for x in v.get("examples") or [] if isinstance(x, dict)][:10]}
+        out["instances"][str(n)] = {"demoted": _int(r.get("demoted")), "files_checked": _int(r.get("files_checked")),
+                                    "causes": causes}
+    return out
+
+
+def plan_demotions(pd):
+    """the plan's FILES DEMOTED when Apply needs the owner's red confirm for it (files demoted, or the check couldn't
+    run), else None. pd: plan_details()"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    return dm if isinstance(dm, dict) and dm.get("needed") else None
+
+
+def demotion_rank_words(name):
+    """a rank format's name without its list of groups: "x265 Tier 6 (Tigole, DarQ, …)" -> "x265 Tier 6" """
+    return re.sub(r"\s*\([^()]*\)\Z", "", str(name or "")) or "?"
+
+
+def demotion_example_words(x):
+    """one example, short: "Heat (1995): 3,760 → 650" (the ranks and the profile are their own columns)"""
+    se = x.get("season")
+    return (f"{x.get('title') or '?'}" + (f" ({x['year']})" if x.get("year") else "")
+            + (f" S{se}" if se not in (None, "") else "")
+            + (f", {_int(x.get('files'))} files" if _int(x.get("files")) > 1 else "")
+            + f": {_int(x.get('score_from')):,} → {_int(x.get('score_to')):,}")
+
+
+def render_demotions(dm, short=False):
+    """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read: one row per example (a
+    cause's count on its first). short: the confirm page's copy (one example per cause)"""
+    total = _int(dm.get("total"))
+    out = [f"<div class=bad id=demoted><p><b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
+           "applying.</p>" if total else "<div class=bad id=demoted><p><b>FILES DEMOTED: not checked</b>.</p>"]
+    if total:
+        out.append("<p>After Apply these files score lower and become upgrade targets.</p>"
+                   "<p>The upgrade search and RSS may replace them with releases the new scores rank higher.</p>"
+                   "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
+                   "then run plan again.</p>")
+    for u in dm.get("unchecked") or []:
+        out.append(f"<p><b>Not checked{': ' + _e(u['instance']) if u.get('instance') else ''}</b>: "
+                   f"{_e(u.get('why'))}.</p>")
+    if dm.get("unchecked"):
+        out.append("<p>Apply asks you to confirm anyway.</p>")
+    rows = []
+    for n, r in (dm.get("instances") or {}).items():
+        for c in arrtool.DEMOTION_CAUSES:
+            v = (r.get("causes") or {}).get(c)
+            if not v:
+                continue
+            ex = (v.get("examples") or [])[:1 if short else 5] or [{}]
+            for i, x in enumerate(ex):
+                first = i == 0
+                head = (f"<td>{_e(n)}</td><td>{_e(DEMOTION_CAUSE_WORDS.get(c, c))}</td><td>{_int(v.get('count'))}</td>"
+                        if first else "<td></td><td></td><td></td>")
+                tail = (f"<td>{_e(demotion_example_words(x))}</td><td>{_e(demotion_rank_words(x.get('from')))} → "
+                        f"{_e(demotion_rank_words(x.get('to')))}</td><td>{_e(x.get('profile'))}, until "
+                        f"{_int(x.get('until')):,}</td>" if x else "<td></td><td></td><td></td>")
+                rows.append(f"<tr>{head}{tail}</tr>")
+    if rows:
+        out.append("<table><tr><th>library</th><th>why</th><th>files</th><th>for example</th><th>rank</th>"
+                   "<th>profile</th></tr>" + "".join(rows) + "</table>")
+    out.append("</div>")
+    return "".join(out)
 
 
 def render_format_deletes(dels):
@@ -1984,6 +2089,21 @@ def staged_edit_links(e):
             return f" <a class=small href='{_e(page_url('/tiers', lib=e['instance']))}#legacy'>Ranks →</a>"
         return f" <a class=small href='{_e(page_url('/tiers', lib=e['instance'], q=e['key']))}'>Ranks →</a>"
     return ""
+
+
+def changes_effrefuse_tr(r):
+    """the amber line under a Keep / Efficient lists row staged for Efficient whose file Efficient refuses (the last
+    audit): what it would score, and Stage Keep instead (the same staging as Stage: Keep this copy; it replaces the
+    Efficient edit). Never blocks the staged change"""
+    er = r.get("effrefuse") if isinstance(r.get("effrefuse"), dict) else None
+    if not er or _int(er.get("item")) <= 0:
+        return ""
+    btn = post_form("/changes/overlay", {"instance": r.get("instance") or "", "item": _int(er["item"]),
+                                         "title": str(r.get("title") or "")[:300],
+                                         "year": "" if r.get("year") is None else r["year"], "variant": "Keep"},
+                    "Stage Keep instead", "small")
+    return (f"<tr class=tnote><td colspan=4><p class=warn>{_e(effrefuse_words(er))}</p><p class=mut>"
+            f"{_e(EFFREFUSE_SAFER)}</p>{btn}</td></tr>")
 
 
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
@@ -2117,7 +2237,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                        "<th>now</th><th>staged</th></tr>" + "".join(
                            f"<tr><td>{_e(r['title'])}{' (' + _e(r['year']) + ')' if r.get('year') else ''}</td>"
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
-                           f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" for r in od) +
+                           f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" + changes_effrefuse_tr(r) for r in od) +
                        "</table><p class=mut>The plan moves these titles to the matching profile variant. Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "
                        "above to take it back.</p>")
@@ -2238,6 +2358,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
             dels = pd.get("deletes") or []
             if dels:
                 out.append(render_format_deletes(dels))
+            if plan_demotions(pd):
+                out.append(render_demotions(plan_demotions(pd)))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
         if plibs:
             out.append("<p class=mut>Each library's changes, folded: open one to read them."
@@ -2289,7 +2411,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     else:
         sum3 = "nothing to apply"
     out.append(line(st2) + opening("apply", 3, st3, "Apply", sum3))
-    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card), libs0))
+    # an update since the Apply: step 3 keeps the plain line, not the all-clear card (plan_freshness says why)
+    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card) or bool(pl0.get("tool_moved")), libs0))
     if busy:
         out.append("<p class=mut>Apply waits for the plan that's running now.</p>")
     elif fresh[0] == "applied":
@@ -2331,6 +2454,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                 out.append("<p class=bad>This plan deletes formats that still carry a score. Read every <b>!!</b> line in "
                            "the FORMAT DELETES block of the plan output above first. The command includes "
                            "--confirm-deletes.</p>")
+            if plan_demotions(cs.get("plan_details")):
+                out.append("<p class=bad>This plan demotes files on disk into upgrade targets, or couldn't check them. "
+                           "Read the FILES DEMOTED list first. The command includes --confirm-demotions.</p>")
             out.append("<p>Run this on the server (Unraid: the terminal, or over ssh). It applies the plan with backups and "
                        "a check of what it changed" + (", copies the staged files into place" if pl.get("promote") else "") +
                        (", moves the old tiers copy to state/config-backups" if pl.get("convert") else "") +

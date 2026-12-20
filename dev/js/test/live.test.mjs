@@ -3,7 +3,18 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { KEEP_LINES, LIVE_WORDS, lineClass, mayReopen, parseLines, trimLines } from "../../../ui/js/lib/live-log.mjs";
-import { asPulse, EVERY_MS, MAX_BACKOFF_MS, nextDelay } from "../../../ui/js/lib/live-pulse.mjs";
+import {
+  asPulse,
+  EVERY_MS,
+  FREE_RELOADS,
+  fieldChanged,
+  MAX_BACKOFF_MS,
+  MIN_AGE_MS,
+  nextDelay,
+  RESET_MS,
+  reloadGap,
+  stopped,
+} from "../../../ui/js/lib/live-pulse.mjs";
 import { fmtSecs, rowTime, workingPage } from "../../../ui/js/lib/live-tasks.mjs";
 import { HttpError } from "../../../ui/js/lib/net.mjs";
 
@@ -155,4 +166,65 @@ test("cr2 L5: the Working… page's count stops when the result is in", () => {
     delete g.document;
     delete g.location;
   }
+});
+
+test("item 43: a page reloads itself soon after a change, slower when it keeps reloading", () => {
+  const now = 1_000_000;
+  // a page opened by hand (no record) or long after its last reload: the first of the count
+  assert.deepEqual(reloadGap(null, now), { n: 1, gap: MIN_AGE_MS });
+  assert.deepEqual(reloadGap({ n: 9, at: now - RESET_MS }, now), { n: 1, gap: MIN_AGE_MS });
+  assert.deepEqual(reloadGap("odd", now), { n: 1, gap: MIN_AGE_MS });
+  assert.deepEqual(reloadGap({ n: 2, at: "x" }, now), { n: 1, gap: MIN_AGE_MS });
+  assert.deepEqual(reloadGap({ n: 2, at: now + 5000 }, now), { n: 1, gap: MIN_AGE_MS }); // a clock that went back
+  // a few in a row are free; past those each waits twice as long, never over a minute
+  assert.equal(reloadGap({ n: FREE_RELOADS - 1, at: now - 5000 }, now).gap, MIN_AGE_MS);
+  assert.equal(reloadGap({ n: FREE_RELOADS, at: now - 5000 }, now).gap, 2 * MIN_AGE_MS);
+  assert.equal(reloadGap({ n: FREE_RELOADS + 1, at: now - 5000 }, now).gap, 4 * MIN_AGE_MS);
+  assert.equal(reloadGap({ n: 500, at: now - 5000 }, now).gap, MAX_BACKOFF_MS);
+  assert.equal(reloadGap({ n: 4, at: now - 5000 }, now).n, 5);
+});
+
+test("item 43: ?norefresh=1 (Stop auto-refresh) stops the reload, nothing else does", () => {
+  assert.equal(stopped("?norefresh=1"), true);
+  assert.equal(stopped("?job=sweep&norefresh=1"), true);
+  assert.equal(stopped("?norefresh=yes"), false);
+  assert.equal(stopped("?at=plan"), false);
+  assert.equal(stopped(""), false);
+});
+
+test("item 43: a field the owner changed holds the reload; the address may carry it", () => {
+  const post = { method: "post" };
+  const get = { method: "get" };
+  const text = (value, defaultValue, form = post, name = "n") => ({ name, type: "text", value, defaultValue, form });
+  assert.equal(fieldChanged(text("a", "a")), false);
+  assert.equal(fieldChanged(text("ab", "a")), true);
+  assert.equal(fieldChanged(text("ab", "a", post, "")), false); // unnamed: never sent
+  assert.equal(fieldChanged({ name: "x", type: "hidden", value: "2", defaultValue: "1" }), false);
+  assert.equal(fieldChanged({ name: "x", type: "submit", value: "2", defaultValue: "1" }), false);
+  // a tick box or a radio, against how the page drew it
+  assert.equal(fieldChanged({ name: "id", type: "checkbox", checked: true, defaultChecked: false }), true);
+  assert.equal(fieldChanged({ name: "id", type: "checkbox", checked: true, defaultChecked: true }), false);
+  assert.equal(fieldChanged({ name: "r", type: "radio", checked: false, defaultChecked: true }), true);
+  // a GET form's field that the address already holds (a filter kept there) comes back with the reload
+  const params = new URLSearchParams("?q=megusta");
+  assert.equal(fieldChanged(text("megusta", "", get, "q"), params), false);
+  assert.equal(fieldChanged(text("megus", "", get, "q"), params), true);
+  assert.equal(fieldChanged(text("megusta", "", post, "q"), params), true); // a POST form's is the owner's input
+  // a select: against its selected option, or the first when none is marked
+  const opt = (selected, defaultSelected) => ({ selected, defaultSelected });
+  const sel = (options, selectedIndex, multiple = false) => ({
+    name: "s",
+    type: "select-one",
+    tagName: "SELECT",
+    options,
+    selectedIndex,
+    multiple,
+  });
+  assert.equal(fieldChanged(sel([opt(true, false), opt(false, false)], 0)), false);
+  assert.equal(fieldChanged(sel([opt(false, false), opt(true, false)], 1)), true);
+  assert.equal(fieldChanged(sel([opt(false, false), opt(true, true)], 1)), false);
+  assert.equal(fieldChanged(sel([opt(true, false), opt(false, true)], 0)), true);
+  assert.equal(fieldChanged({ name: "f", type: "file", files: { length: 1 } }), true);
+  assert.equal(fieldChanged({ name: "f", type: "file", files: { length: 0 } }), false);
+  assert.equal(fieldChanged({ name: "t", type: "textarea", value: "x", defaultValue: "" }), true);
 });

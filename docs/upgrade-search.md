@@ -104,6 +104,25 @@ couldn't replace its file). The plan turns it on for the profiles a Managed libr
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
 Keep copies stay off on purpose.
 
+**What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
+held, listed but never searched, when its file is already at the profile's until score, carries a block format
+(-10000; not when the arr's own quality says SDTV or DVD, or the name says XviD or DivX: that block is certain; nor when every block is a name match, a low-quality group or a dub or audio-description tag), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
+step lower than when it was grabbed (the scores moved, not the file), or belongs to a title that is mostly one compact
+group on a Standard profile. `sweep --preview` lists what would go first and every held target with its guard and the
+counts (also in `state/sweep-preview.json`); `why-not` names the guard for one title. Each guard but the until score
+can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
+`respect_compact_collections`); that is yours alone to do. [commands.md](commands.md#the-upgrade-search-sweep) has the
+details.
+
+To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
+this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,
+where the bar has **Allow upgrades for the ticked…**, 25 a press). Its amber confirm names the file(s) a
+download could replace and the guards it lifts, for that title (or season) only: hand-picked, scored lower than when
+it was grabbed, a compact collection. Never the until score or a block-scored file. Live-action titles the arr
+grabbed in a compact group by itself (a season of Cobra Kai, say) are the usual case. The release lasts until the
+title's files change: an upgrade, a new pick or a re-import is guarded again by itself. **Hold again** ends it sooner.
+Only this tool's own `sweep-meta.json` changes; refused while the upgrade search is running.
+
 ## When it waits
 
 The search waits (and says why on **Upgrade search**) while any safety check holds:
@@ -210,7 +229,8 @@ the page picks up an edit within a minute, with no restart):
   below its best rank*, *Cutoff unmet*, *Missing*, *Wrong audio language*, *4K HDR fix* and *Broken files*, and
   changes nothing itself. The fix lanes are off until you set them, for example `"language": 2, "badfile": 1`, here
   or on Settings → Schedule (which writes only those three keys and keeps the other lanes as written).
-- `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers.
+- `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
+  install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.

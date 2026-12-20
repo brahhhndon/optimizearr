@@ -29,22 +29,16 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
         fails.append(f"{name}: no quality profile carries format scores. " + (
             f"score_profiles names {', '.join(repr(n) for n in named)}: run plan, then apply, to score "
             f"{'it' if len(named) == 1 else 'them'}" if named else score_profiles_hint(name, profiles)))
-    # a one-rank tier move must be an upgrade: the minimum upgrade step stays below the gap between adjacent ranks
-    # (best score of the lower rank -> worst score of the next). A gap <= 0 is a deliberate "not an upgrade".
-    tiers = model.d.get("x265_tiers") or {}
-    per_rank = collections.defaultdict(list)
-    for t, c in (R.get("tier_cf") or {}).items():
-        if t in tiers and isinstance(R["scores"].get(c), int):
-            per_rank[tiers[t]["rank"]].append(R["scores"][c])
+    # a one-rank tier move must be an upgrade: the minimum upgrade step stays below the gap between adjacent levels
+    # (the best score of the lower level -> the worst score of the next). 1.1.1: on the library's effective scores
+    # (its overrides and rank places), MeGusta and the compact ranks included (x265_levels)
     mu = (R.get("thresholds") or {}).get("minUpgradeFormatScore")
-    rks = sorted(per_rank)
-    gaps = [(min(per_rank[b]) - max(per_rank[a]), a, b) for a, b in zip(rks, rks[1:])]
-    gaps = [g for g in gaps if g[0] > 0]
+    gaps = [g for g in x265_level_gaps(x265_levels(model, name, R)) if g["gap"] > 0]
     if isinstance(mu, int) and gaps:
-        gap, a, b = min(gaps)
-        if mu >= gap:
-            fails.append(f"{name}: minUpgradeFormatScore {mu} is not below the tier gap {gap} (rank {a} -> {b}): "
-                         "that one-tier move would not upgrade")
+        g = min(gaps, key=lambda x: x["gap"])
+        if mu >= g["gap"]:
+            fails.append(f"{name}: minUpgradeFormatScore {mu} is not below the tier gap {g['gap']} ({g['lower_name']} "
+                         f"-> {g['upper_name']}): that one-tier move would not upgrade")
     for c in R["cfs"].values():                # Profilarr #1070: a size condition with max 0 never matches
         for sp in c["specifications"]:
             if sp.get("implementation") == "SizeSpecification" and not sp.get("negate") and \
@@ -60,11 +54,23 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
                 if cf and pscore(p, cf) not in (0, None):
                     fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (must be 0)")
         if v == "Efficient":
-            for cf, want in model.d["variants"]["Efficient"]["scores"].items():
+            for cf, want in Builder(model, name).variant_scores(R, "Efficient")[0].items():
                 if cf in by and pscore(p, cf) != want:
                     fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (must be {want})")
-            if p.get("cutoffFormatScore") != model.d["variants"]["Efficient"]["thresholds"]["cutoffFormatScore"]:
-                fails.append(f"{name}: '{p['name']}' cutoff {p.get('cutoffFormatScore')} (must be 2200)")
+            # 1.1.1: the library's own Efficient until (Tier 7's score there), not a fixed 2200
+            want_cut = Builder(model, name).variant_scores(R, "Efficient")[1].get("cutoffFormatScore")
+            if want_cut is not None and p.get("cutoffFormatScore") != want_cut:
+                fails.append(f"{name}: '{p['name']}' cutoff {p.get('cutoffFormatScore')} (must be {want_cut})")
+        if v in (R.get("styles") or ()):
+            # one of the owner's styles (1.1.1): its copy carries the style's scores and until score
+            ssc, sth, _ = Builder(model, name).variant_scores(R, v)
+            for cf, want in ssc.items():
+                if cf in by and pscore(p, cf) != want:
+                    fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (style {v}: must be {want})")
+            want_cut = dict(R.get("thresholds") or {}, **sth).get("cutoffFormatScore")
+            if want_cut is not None and p.get("cutoffFormatScore") != want_cut:
+                fails.append(f"{name}: '{p['name']}' cutoff {p.get('cutoffFormatScore')} (style {v}: must be "
+                             f"{want_cut})")
         if v == "Keep" and p.get("upgradeAllowed") is not False:
             fails.append(f"{name}: '{p['name']}' upgrades are on (Keep must have upgrades off)")
         if plan_turns_upgrades_on(R, p.get("name")) and p.get("upgradeAllowed") is False:
@@ -167,20 +173,17 @@ def cf_score_headroom(model, name, R=None, fmt=None):
         return None
     R = R or Builder(model, name).build()
     S, th, d = R["scores"], R.get("thresholds") or {}, model.d
-    b = Builder(model, name)
-    eff = b.scores()
+    eff = Builder(model, name).scores()
     own = max(S.get(fmt, 0), 0) if fmt and fmt in (R.get("user_cfs") or ()) else 0
     stack = bonus_stack(R) - own
     floor = th.get("minFormatScore", 0)
     x264 = [d["x264_tier_cf"][g] for g in ("t1", "t2", "t3")] + ["Large x264 (other group)"]
     top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] +
               [S[c] for c in R.get("custom_cf") or () if c in S] + [0])
-    lad = [t for t in ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid") if t in b.ladder()]
-    gaps = [eff[a] - eff[b_] for a, b_ in zip(lad, lad[1:])]
-    # a library whose rank scores are overridden on purpose (a compressed ladder) skips the gap rule, as
+    # a gap next to a level the owner scored on purpose (score_overrides: a compressed ladder) skips the gap rule, as
     # tiered_score_invariants does; the block rule still holds there, so its limit still applies
-    compressed = any(t in (cfg.get("score_overrides") or {}) for t in lad)
-    lims = [min(gaps) - 1 - stack] if gaps and not compressed else []
+    gaps = [g["gap"] for g in x265_level_gaps(x265_levels(model, name, R)) if not g["own"]]
+    lims = [min(gaps) - 1 - stack] if gaps else []
     lims += [floor - 1 - eff[k] - top - stack for k, v in d["scores"].items() if v <= -10000 and k in eff]
     # 1.0.9 (I4): every own format together stays under the room between an unknown group's fully stacked x264
     # release and the lowest listed one (Tier 3 Hulu stereo); skipped where I4 is (t1/t2/t3 set by the library)
@@ -251,28 +254,79 @@ def own_room_warnings(name, r):
     return out
 
 
+def x265_levels(model, name, R):
+    """1.1.1: library `name`'s x265 ladder as levels on its effective scores (R: its build, score_overrides and
+    rank_places in): ranks with the same score are one level, and so are ranks of one shipped rank at their shipped
+    scores (MeGusta 650 and Tier 8 600: tie-breakers within a rank, data/tiers.json). A rank the library scores apart
+    from the shipped data stands on its own score. The fallback (UTR) is not a level. Best first:
+    [{keys, lo, hi, own, name}], own: every rank of the level carries an owner's score_overrides score"""
+    model = library_model(model, name)
+    d, cfg = model.d, model.inst(name) or {}
+    S, shipped, tiers = R.get("scores") or {}, d.get("scores") or {}, d.get("x265_tiers") or {}
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    rows = []
+    for t, c in (R.get("tier_cf") or {}).items():
+        k = "tigole" if t == "hone_bluray" else t
+        v = S.get(c)
+        if k == "fallback" or k not in tiers or not isinstance(v, int) or isinstance(v, bool):
+            continue
+        rows.append({"t": t, "s": v, "rank": tiers[k].get("rank"), "shipped": v == shipped.get(k), "own": k in ov,
+                     "cf": c})
+    parent = list(range(len(rows)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i, a in enumerate(rows):
+        for j in range(i):
+            b = rows[j]
+            if a["s"] == b["s"] or (a["shipped"] and b["shipped"] and a["rank"] == b["rank"]):
+                parent[find(i)] = find(j)
+    groups = collections.OrderedDict()
+    for i, r in enumerate(rows):
+        groups.setdefault(find(i), []).append(r)
+    out = []
+    for g in groups.values():
+        names = list(dict.fromkeys(r["cf"] for r in sorted(g, key=lambda r: -r["s"])))
+        out.append({"keys": [r["t"] for r in g], "lo": min(r["s"] for r in g), "hi": max(r["s"] for r in g),
+                    "own": all(r["own"] for r in g), "name": names[0] + (f" (+{len(names) - 1})" if len(names) > 1
+                                                                          else "")})
+    return sorted(out, key=lambda lv: (-lv["hi"], -lv["lo"]))
+
+
+def x265_level_gaps(levels):
+    """[{gap, upper_name, lower_name, own}] between each two neighboring levels (best first): the next level's lowest
+    score less this one's highest. own: a level beside it is only the owner's score_overrides (their call)"""
+    return [{"gap": up["lo"] - lo["hi"], "upper_name": up["name"], "lower_name": lo["name"],
+             "own": up["own"] or lo["own"]} for up, lo in zip(levels, levels[1:])]
+
+
 def tiered_score_invariants(model, name, R):
     """the ladder's promises on the scores a tiered library carries, its score_overrides included (packs have their
     own, pack_invariants): a block stays a block under the best tier plus every bonus, a tie-breaker stays under the
     upgrade step, and no x264 format reaches Tier 6"""
     model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
-    S, th, d, cfg = R["scores"], R.get("thresholds") or {}, model.d, model.inst(name)
-    b = Builder(model, name)
-    eff = b.scores()
+    S, th, d = R["scores"], R.get("thresholds") or {}, model.d
+    eff = Builder(model, name).scores()
     mu, floor = th.get("minUpgradeFormatScore", 1), th.get("minFormatScore", 0)
     stack = bonus_stack(R)
     x264 = [d["x264_tier_cf"][g] for g in ("t1", "t2", "t3")] + ["Large x264 (other group)"]
     top = max([S[c] for c in R["tier_cf"].values() if c in S] + [S[n] for n in x264 if n in S] +
               [S[c] for c in R.get("custom_cf") or () if c in S] + [0])
     fails = []
-    lad = [t for t in ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid") if t in b.ladder()]
-    gaps = [eff[a] - eff[b_] for a, b_ in zip(lad, lad[1:])]
-    compressed = any(t in (cfg.get("score_overrides") or {}) for t in lad)   # e.g. a library with deliberate 10-pt steps
-    if gaps and not compressed and min(gaps) < 500:
-        fails.append(f"{name}: x265 tier gap {min(gaps)} is under 500 (tie-breakers could cross a tier)")
-    if gaps and not compressed and min(gaps) <= stack:
-        fails.append(f"{name}: the bonus stack {stack} reaches the x265 tier gap {min(gaps)}: tie-breakers could "
-                     "lift a release over the tier above")
+    # 1.1.1: every x265 level on the library's effective scores (its rank places count; MeGusta and the compact ranks
+    # too). A gap next to a level only the owner's score_overrides make (e.g. deliberate 10-pt steps) is theirs: skipped
+    gaps = [g for g in x265_level_gaps(x265_levels(model, name, R)) if not g["own"]]
+    if gaps:
+        g = min(gaps, key=lambda x: x["gap"])
+        if g["gap"] < X265_TIER_GAP:
+            fails.append(f"{name}: x265 tier gap {g['gap']} ({g['lower_name']} -> {g['upper_name']}) is under "
+                         f"{X265_TIER_GAP} (tie-breakers could cross a tier)")
+        if g["gap"] <= stack:
+            fails.append(f"{name}: the bonus stack {stack} reaches the x265 tier gap {g['gap']} ({g['lower_name']} -> "
+                         f"{g['upper_name']}): tie-breakers could lift a release over the tier above")
     for k, v in d["scores"].items():
         if v <= -10000 and k in eff and eff[k] + top + stack >= floor:
             fails.append(f"{name}: '{k}' {eff[k]} no longer blocks: the best tier ({top}) with every bonus ({stack}) "
@@ -287,6 +341,18 @@ def tiered_score_invariants(model, name, R):
                 fails.append(f"{name}: '{n}' {S[n]} is not below '{tig}' {S[tig]}: an x264 release would rank with "
                              "Tier 6 or above it")
     fails += x264_size_invariants(model, name, R, eff, mu)
+    # 1.1.1: each of the library's own styles keeps the same promises on its own scores (its places, scores and until
+    # laid on the library's); a style's copy built from Efficient is checked as Efficient is (invariants)
+    b = Builder(model, name)
+    for st in b.styles():
+        try:
+            sb, Rs = b.style_build(st)
+            sm = sb.m
+        except Abort as e:
+            fails.append(f"{name}: style {st} doesn't build: {e}")
+            continue
+        fails += [f"{name}: style {st}: {f[len(name) + 2:] if f.startswith(name + ': ') else f}"
+                  for f in tiered_score_invariants(sm, name, Rs)]
     return fails
 
 
@@ -306,10 +372,11 @@ def x264_unknown_room(model, name, R, eff=None):
     rest = g("Audio lossless") + g("Audio surround") + g("Preferred edition") + g("Criterion Collection")
     ceil = S[X264_LIFT_CF] + S.get("x264 Bluray source", 0) + max([g("Repack/Proper", "Repack v2", "Repack v3")] + bands) \
         + rest
-    if X264_WEB_LIFT_CF in R["cfs"] and X264_WEB_LIFT_CF in S:
-        web = S[X264_WEB_LIFT_CF] + g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
-            g("Streaming service: MA (below 2160p)") + g("Repack/Proper", "Repack v2", "Repack v3") + rest
-        ceil = max(ceil, web)
+    for cf in (X264_WEB_LIFT_CF, X264_WEBRIP_LIFT_CF):          # 1.1.1: the WEBRip lift too
+        if cf in R["cfs"] and cf in S:
+            web = S[cf] + g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
+                g("Streaming service: MA (below 2160p)") + g("Repack/Proper", "Repack v2", "Repack v3") + rest
+            ceil = max(ceil, web)
     low = eff["t3"] + min([S.get("Streaming service: Hulu (penalty)", 0), 0]) + min([S.get("Audio stereo only", 0), 0])
     return ceil, low
 
@@ -347,6 +414,7 @@ def x264_size_invariants(model, name, R, eff, step):
     kept = S.get(X264_KEPT_CF, 0) if X264_KEPT_CF in R["cfs"] else 0
     pack = S.get(X264_PACK_CF) if X264_PACK_CF in R["cfs"] else None
     too_big = S.get(X264_TOO_BIG_CF) if X264_TOO_BIG_CF in R["cfs"] else None
+    far = S.get(X264_FAR_TOO_BIG_CF) if X264_FAR_TOO_BIG_CF in R["cfs"] else None
     if bands:
         # I2 counts the season-pack band too (1.1.0): one band, alone, never forces an upgrade
         bmax = max(list(bands.values()) + ([pack] if pack is not None else []))
@@ -365,9 +433,13 @@ def x264_size_invariants(model, name, R, eff, step):
             fails.append(f"{name}: x264_size bands {[lims[k] for k in ('small', 'sweet', 'big')]} must ascend "
                          "without overlapping")
         # 1.1.0: the WEB-DL lift and the season-pack band are ranges too: one that ends where it starts never matches
-        for k in ("web_lift", "pack"):
+        for k in ("web_lift", "webrip_lift", "pack", "pack_big", "pack_too_big"):
             if k in lims and not lims[k][0] < lims[k][1]:
                 fails.append(f"{name}: x264_size {k} {lims[k]} must end above where it starts")
+        # 1.1.1 (23): the pack bands follow each other like the episode bands, never overlapping
+        packs = [lims[k] for k in ("pack", "pack_big", "pack_too_big") if k in lims]
+        if any(a[1] > b[0] for a, b in zip(packs, packs[1:])):
+            fails.append(f"{name}: x264_size pack bands {packs} must ascend without overlapping")
         if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
             fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
                          "sweet spot must score more than the bands beside it")
@@ -381,6 +453,14 @@ def x264_size_invariants(model, name, R, eff, step):
             if "big" in bands and not (-step < too_big < bands["big"]):
                 fails.append(f"{name}: '{X264_TOO_BIG_CF}' {too_big} must score under the big band {bands['big']} "
                              f"and above minus the upgrade step ({-step})")
+            # 1.1.1 (26): the second step follows it and scores lower still, never by an upgrade step
+            if far is not None:
+                fb = lims.get("far_too_big") or [0, 0]
+                if fb[0] < tb[1] or fb[0] >= fb[1]:
+                    fails.append(f"{name}: x264_size far_too_big {fb} must start at or past too_big's end {tb[1]}")
+                if not (-step < far < too_big):
+                    fails.append(f"{name}: '{X264_FAR_TOO_BIG_CF}' {far} must score under '{X264_TOO_BIG_CF}' "
+                                 f"{too_big} and above minus the upgrade step ({-step})")
     if pack is not None:
         # I1, the stated exception (1.1.0, owner's call 23): a season pack carries one band for the whole pack, so a
         # pack one tier step higher replaces a listed x264 Bluray episode file by tier alone (tier step + season pack
@@ -415,7 +495,7 @@ def x264_size_invariants(model, name, R, eff, step):
         # becomes then scores Large x264, so a release never scores over its own file)
         big = d["large264"][app]
         gap = 1 if app == "radarr" else 0.5
-        for key, cf in (("lift", X264_LIFT_CF), ("web_lift", X264_WEB_LIFT_CF)):
+        for key, cf in (("lift", X264_LIFT_CF), ("web_lift", X264_WEB_LIFT_CF), ("webrip_lift", X264_WEBRIP_LIFT_CF)):
             lims = d["x264_size"][app].get(key)
             if cf not in R["cfs"] or not lims:
                 continue
@@ -429,6 +509,17 @@ def x264_size_invariants(model, name, R, eff, step):
             if S[X264_WEB_LIFT_CF] <= c:
                 fails.append(f"{name}: an unknown group's big x264 WEB-DL release ({S[X264_WEB_LIFT_CF]}) is not over "
                              f"Tier 8 compact x265 ({c})")
+        # 1.1.1 (24): the WEBRip lift the same, and never over the WEB-DL lift (a WEBRip is a re-encode)
+        if X264_WEBRIP_LIFT_CF in R["cfs"] and X264_WEBRIP_LIFT_CF in S:
+            wr = S[X264_WEBRIP_LIFT_CF]
+            if compact and not own & {"compact", "compact2"}:
+                c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+                if wr <= c:
+                    fails.append(f"{name}: an unknown group's big x264 WEBRip release ({wr}) is not over Tier 8 "
+                                 f"compact x265 ({c})")
+            if X264_WEB_LIFT_CF in S and wr > S[X264_WEB_LIFT_CF]:
+                fails.append(f"{name}: an unknown group's big x264 WEBRip release ({wr}) scores over its WEB-DL "
+                             f"({S[X264_WEB_LIFT_CF]})")
     if mid is not None and R["tier_cf"].get("mid") in R["cfs"]:
         # I7: plain Tier 7 replaces every listed x264 file, like for like (edition and Criterion on both sides); a
         # library that sets Tier 1 or Tier 7 itself (score_overrides t1 / mid) placed them on purpose: skipped

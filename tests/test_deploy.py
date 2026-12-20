@@ -162,7 +162,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn('python: ["3.9", "3.12"]\n        statedb: ["0"]\n', test_job)
         self.assertIn('include:\n          - python: "3.12"\n            statedb: "1"\n', test_job)
         self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
-        self.assertIn("timeout-minutes: 45", test_job)                  # per leg: each matrix entry is its own job
+        self.assertIn("timeout-minutes: 75", test_job)                  # per leg: each matrix entry is its own job
         self.assertIn("python3 -m unittest discover -s tests", test_job)
         self.assertIn("if: matrix.python == '3.12' && matrix.statedb == '0'", test_job)    # ruff once
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))

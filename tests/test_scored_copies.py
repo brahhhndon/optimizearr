@@ -98,6 +98,10 @@ class PlanScoresCopies(RV.Base):
         # a copy of a named base is scored by name, but one in delete_profiles is never a move's source (as
         # scored_profiles leaves it out): Silo stays where it is, not moved out of a profile the plan deletes
         self.model.c["instances"]["sonarr"]["score_profiles"] = ["1080p"]
+        # 1.1.1: the overlay only adds, so Silo leaves Efficient only when its Standard list names it
+        silo = next(s for s in self.sonarr.items if s["title"] == "Silo")
+        self.model.o.setdefault("instances", {}).setdefault("sonarr", {}).setdefault("variants", {})["Standard"] = [
+            {"title": "Silo", "year": silo.get("year")}]
         ops, _ = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(self.sonarr, "sonarr"))
         self.assertIn(EFF, [m["from"] for m in ops["moves"]])        # the control: Silo leaves Efficient
         self.model.c["instances"]["sonarr"]["delete_profiles"] = [EFF]

@@ -1845,6 +1845,14 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="")
             held += snooze_menu(snooze_target(str(t.get("instance") or ""), t.get("app"), t.get("id"),
                                               x.get("season"), t.get("title"), libs, bool(x.get("snoozed"))),
                                 back)
+            if x.get("allowed"):
+                held += (f"<div class=mut>You let the upgrade search replace it (lifted: "
+                         f"{_e(sweep_allow_words(_strs(x.get('allowed'))))}) until its files change</div>")
+            for a in sweep_allow_target(str(t.get("instance") or ""), t.get("app"), t.get("id"), x.get("season"),
+                                        t.get("title"), x.get("holds") if isinstance(x.get("holds"), list) else [],
+                                        bool(x.get("allowed")), libs,
+                                        held=str(x.get("skip") or "").startswith("held: ")):
+                held += f"<div>{act_form(a, back, 'small')}</div>"
             hist = [h for h in x.get("history") or [] if isinstance(h, dict)] \
                 if isinstance(x.get("history"), list) else []
             srch = (f"last {_when(x.get('last_search'))}" if x.get("last_search") else "<span class=mut>never by "

@@ -654,6 +654,9 @@ class Service:
             self.log("service").write(f"{now:%m-%d %H:%M} the cloudflare block changed: restart the container to "
                                       "apply it (the Cloudflare cache reads it once, at start)\n")
         old_sweep = self.cfg.get("sweep")
+        # 1.1.1: a save that changed only the service block (the Schedule: jobs on or off, the upgrade search's
+        # switch) changes nothing drift compares, so it leaves drift's result current
+        drift_moved = drift_config_view(self.cfg) != drift_config_view(cfg)
         self.cfg, self.svc = cfg_view(cfg), svc
         self.allowed_hosts = derived["allowed_hosts"]
         self.sweep_pause = derived["sweep_pause"]
@@ -672,7 +675,8 @@ class Service:
             if n not in self.queue and self.running != n:
                 self.next[n] = next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")))
         self.log("service").write(f"{now:%m-%d %H:%M} config reloaded\n")
-        self.cfg_reloaded_at = now          # a drift result from before this read the old config (drift_stale)
+        if drift_moved:
+            self.cfg_reloaded_at = now      # a drift result from before this read the old config (drift_stale)
         self.check_live_config()
 
     def check_live_config(self):
@@ -1708,15 +1712,20 @@ class Service:
                 "tiers": arrtool.whatif_targets(self._read_json(IMAGE_TIERS))}
 
     def overlay_choices(self):
-        """{instance: [Keep, Efficient]}: the overlay lists a page may stage a title into. Only libraries this tool
-        may write (never mode protect) whose features list that variant: elsewhere the entry would do nothing. Not a
-        Language guards only (addon) library either: arrtool builds no variant profile there, whatever it lists."""
+        """{instance: [Keep, Efficient, <its styles>]}: the overlay lists a page may stage a title into. Only libraries
+        this tool may write (never mode protect) whose features list that variant, or (1.1.1) that define that style:
+        elsewhere the entry would do nothing. Not a Language guards only (addon) library either: arrtool builds no
+        variant profile there, whatever it lists. "Standard" (the way back to the library's own ladder) is never
+        listed here: a title page offers it to a title that sits in one of these (_overlay_edit takes it wherever a
+        library has one)."""
         model = self.load_model()
         out = {}
         for n, c in model.c["instances"].items():
             if c.get("mode") in ("protect", "addon") or c.get("app") not in OVERLAY_ID:
                 continue
             vs = [v for v in OVERLAY_VARIANTS if v in ((c.get("features") or {}).get("variants") or [])]
+            # 1.1.1 (backlog 45): the library's own styles too, by name (a Managed library's styles block)
+            vs += [v for v in arrtool.styles_of(c) if v not in vs]
             if vs:
                 out[n] = vs
         return out
@@ -1837,6 +1846,11 @@ class Service:
                 t = b.get(k) or a.get(k)
                 rows.append({"instance": k[0], "title": t[1], "year": t[2], "from": a.get(k, (None,))[0],
                              "to": b.get(k, (None,))[0]})
+                if rows[-1]["to"] == "Efficient" and not isinstance(k[1], str):
+                    # 1.1.1: the last audit says Efficient would refuse this title's file: Changes says so
+                    r_ = self.efficient_refusal(k[0], idv=k[1])
+                    if r_:
+                        rows[-1]["effrefuse"] = r_
         return rows
 
     @staticmethod
@@ -1906,6 +1920,16 @@ class Service:
                 materialize_cformat(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "ctier":
                 materialize_ctier(cfg["instances"][e["instance"]], e)
+            elif e["kind"] == "place":
+                ic = cfg["instances"][e["instance"]]
+                rp = ic.get("rank_places") if isinstance(ic.get("rank_places"), dict) else collections.OrderedDict()
+                rp.pop(e["key"], None)
+                if e["value"] is not None:
+                    rp[e["key"]] = e["value"]
+                if rp:
+                    ic["rank_places"] = rp
+                else:
+                    ic.pop("rank_places", None)
             elif e["kind"] == "mode":
                 set_library_mode(cfg, e["instance"], e["mode"], e.get("ladder"), e.get("pack"))
             elif e["kind"] == "fmtkeep":
@@ -1991,6 +2015,16 @@ class Service:
                 edit["place"] = place
         elif k == "ctier":
             edit = self._ctier_edit(edit, choices)
+        elif k == "place":
+            # a shipped rank's place in one Managed library (rank_places): a place token, never a number; the staged
+            # config's own check (Model, build, the ladder's invariants) has the last word
+            if (self.load_model().inst(edit.get("instance")) or {}).get("mode") != "tiered":
+                raise ValueError("Library: pick one of your Managed libraries. Nothing was staged.")
+            v = edit.get("value")
+            if not LEGACY_KEY_RX.match(str(edit.get("key") or "")) or \
+                    (v is not None and (v == "default" or not RANK_PLACE_VALUE_RX.match(str(v)))):
+                raise ValueError(STALE_FORM)
+            edit = {"kind": "place", "instance": edit["instance"], "key": edit["key"], "value": v}
         elif k == "overlay":
             edit = self._overlay_edit(edit)
         elif k == "profile":
@@ -2267,8 +2301,10 @@ class Service:
         if n not in ov:
             raise ValueError(f"library: Keep/Efficient can be staged only for {', '.join(ov) or 'no library'} "
                              "(not Read only, and it has that variant)")
-        if v not in ov[n]:
-            raise ValueError(f"variant: one of {', '.join(ov[n])}")
+        # 1.1.1: a style of the library's own, or Standard (back to its own ladder: the plan moves the title out of
+        # Keep, Efficient or a style it sits in; an overlay list only adds, so this is the one way out on the page)
+        if v not in ov[n] and v != "Standard":
+            raise ValueError(f"variant: one of {', '.join(list(ov[n]) + ['Standard'])}")
         if len(str(edit.get("title") or "")) > 300:
             raise ValueError("title: up to 300 characters")
         app = (model or self.load_model()).c["instances"][n]["app"]
@@ -2347,13 +2383,17 @@ class Service:
             raise ValueError("tick at least one title first")
         if len(picks) > BULK_MAX:
             raise ValueError(f"at most {BULK_MAX} titles at once (you ticked {len(picks)})")
-        if variant not in OVERLAY_VARIANTS:
-            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)}")
+        if not isinstance(variant, str) or not (variant in OVERLAY_VARIANTS or variant == "Standard"
+                                                or arrtool.STYLE_NAME_RX.match(variant)):
+            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)} or one of your styles")
         with self.pending_lock:
             try:
                 ov, model = self.overlay_choices(), self.load_model()
             except arrtool.Abort as e:
                 raise ValueError(f"the current config doesn't load: {e}")
+            if variant not in OVERLAY_VARIANTS and variant != "Standard" and \
+                    not any(variant in vs for vs in ov.values()):
+                raise ValueError(f"variant: {variant} is not a style of any library you can stage for")
             new, skipped = collections.OrderedDict(), []
             snap = self._overlay_snapshot()
             pend = self.pending_edits() if keep_guard else []
@@ -5332,6 +5372,8 @@ class Service:
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
                             "confirm_deletes": any("--confirm-deletes" in x for x in lines if x.startswith("apply with")),
+                            "confirm_demotions": any("--confirm-demotions" in x for x in lines
+                                                     if x.startswith("apply with")),
                             "summary": summary_of(lines),
                             "changes": next((x.strip() for x in lines if re.search(r"change\(s\) planned", x)), "")}
         self.save()
@@ -5402,7 +5444,9 @@ class Service:
             return None                                   # its copy of the staged files is gone
         py = "python3"
         steps = [[py, ARRTOOL] + self.flags(pr["config"], pr["data"], pr.get("overlay"), pr.get("moves")) +
-                 ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else [])]
+                 ["apply", pr["file"]] + (["--confirm-deletes"] if pr.get("confirm_deletes") else []) +
+                 (["--confirm-demotions"] if pr.get("confirm_demotions") or plan_demotions(self.plan_details())
+                  else [])]
         src = self.plan_sources(pr)
         for n, dst in self.live_files().items():
             if n in promote:
@@ -5494,14 +5538,29 @@ class Service:
                              f"{stale} changed since the plan")
         return None
 
-    def queue_apply(self, plan_id, who):
+    def demotions_refusal(self, ticked):
+        """why Apply may not go ahead with the FILES DEMOTED tick it carries (1.1.1 A1), or None: a plan that demotes
+        files (or whose check couldn't run) needs the tick for that very list, by its digest"""
+        dm = plan_demotions(self.plan_details())
+        if not dm:
+            return None
+        if not ticked:
+            return said_with("this plan demotes files on disk into upgrade targets: tick that you read the FILES "
+                             "DEMOTED list on Apply's confirm page", "apply needs --confirm-demotions")
+        if ticked != (dm.get("digest") or "none"):
+            return ("the files demoted are not the ones you confirmed (a newer plan ran): reload Changes and read "
+                    "them first")
+        return None
+
+    def queue_apply(self, plan_id, who, demotions=None):
+        """demotions: the FILES DEMOTED digest the owner ticked on Apply's red confirm (1.1.1 A1), else None"""
         with self.lock:
             if "apply" in self.queue:
                 raise ValueError("an Apply is already waiting to run")
-            why = self.apply_refusal(plan_id)
+            why = self.apply_refusal(plan_id) or self.demotions_refusal(demotions)
             if why:
                 raise ValueError(why)
-            self.apply_req = (plan_id, who)
+            self.apply_req = (plan_id, who, demotions)
             self.queue.append("apply")
         self.log("service").write(f"{self.clock():%m-%d %H:%M} Apply of the plan from {plan_id} queued from the "
                                   f"status page ({who})\n")
@@ -5573,13 +5632,13 @@ class Service:
         """apply the plan (same files it was made from), copy the staged files into place, verify: what the printed
         command does, as subprocesses so the keys never enter this process."""
         start = self.clock()
-        plan_id, who = self.apply_req or (None, "?")
+        plan_id, who, dm_ok = (tuple(self.apply_req or (None, "?")) + (None,))[:3]
         self.apply_req = None
         res = {"at": iso(start), "plan": plan_id, "by": who, "rc": None, "verify_rc": None, "promoted": []}
         self.running = "apply"            # tick() set it already, under the lock; a direct call sets it here
         self.apply_started = start
         try:
-            why = self.apply_refusal(plan_id, at_run=True)
+            why = self.apply_refusal(plan_id, at_run=True) or self.demotions_refusal(dm_ok)
             if why:
                 p_, d_ = split_said(why)
                 res.update(rc=None, summary="refused: " + p_ + (f" ({d_})" if d_ else ""))
@@ -5588,9 +5647,12 @@ class Service:
                 self.save()
                 return None
             pr = dict(self.plan_result)
+            # --confirm-demotions only for the plan whose FILES DEMOTED the owner ticked on the red confirm (the
+            # digest checked again just above); arrtool checks the list once more against live and the snapshot
+            dm = plan_demotions(self.plan_details())
             rc, lines = self._run_limited("apply", self.flags(pr["config"], pr["data"], pr.get("overlay"),
                                                                     pr.get("moves")) +
-                                          ["apply", pr["file"]])
+                                          ["apply", pr["file"]] + (["--confirm-demotions"] if dm else []))
             res.update(rc=rc, summary=summary_of(lines))
             bk = apply_backup_from(lines)
             if bk:
@@ -5962,9 +6024,10 @@ class Service:
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()
                        for f in inst["ops"].get("foreign_scored") or [] if isinstance(f, dict)]
+            dem = plan_demotions_of(plan)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             return {"error": f"cannot read the plan file: {e}", "deletes": [], "libraries": [], "foreign": []}
-        return {"deletes": deletes, "libraries": libs, "foreign": foreign}
+        return {"deletes": deletes, "libraries": libs, "foreign": foreign, "demotions": dem}
 
     def plan_started_at(self):
         """when the plan running now started (ISO), else None"""
@@ -6119,7 +6182,9 @@ class Service:
         item = _int(item)
         low = str(title or "").lower()
         out = {"fix": [], "queue": [], "commands": [], "upgrades": [], "search": [], "leaving": [], "plex": [],
-               "mismatch": [], "overlay": self.title_overlay(lib, app, ids)}
+               "mismatch": [], "overlay": self.title_overlay(lib, app, ids),
+               # 1.1.1: the last audit says Efficient would refuse its file (efficient-refuse.json)
+               "effrefuse": self.efficient_refusal(lib, item)}
         mm = self.mismatches() if hasattr(self, "mismatches") else None
         r_ = ((mm or {}).get("instances") or {}).get(lib) if isinstance(mm, dict) else None
         if isinstance(r_, dict):
@@ -6170,6 +6235,31 @@ class Service:
         for k, m in sorted((meta or {}).items()):
             if isinstance(k, str) and k not in have and key_item(k) == (lib, item) and live_snoozed(k):
                 out["search"].append({"key": k, "lane": m.get("lane"), "next": _int(m.get("next")), "list": "snoozed"})
+        # 1.1.1: what the upgrade search's guards hold (the last plan's sweep-preview.json), and the owner's allows
+        # in the live sweep-meta.json (Allow an upgrade… / Hold again show at once)
+        out["held"] = []
+        pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+        seen_ = set()
+        for r in (pv.get("rows") if isinstance(pv, dict) and isinstance(pv.get("rows"), list) else []):
+            if not (isinstance(r, dict) and r.get("instance") == lib and _int(r.get("id")) == item and item > 0
+                    and r.get("guard") not in (None, "until")):
+                continue
+            k = f"{lib}:{item}:{'' if r.get('season') in (None, '') else r.get('season')}"
+            if k in seen_:
+                continue
+            seen_.add(k)
+            m = (meta or {}).get(k)
+            al = arrtool.sweep_allow_of(m) if meta is not None else None
+            out["held"].append({"key": k, "season": r.get("season"), "guard": r.get("guard"), "why": r.get("why"),
+                                "holds": r.get("holds") if isinstance(r.get("holds"), list) else
+                                [[r.get("guard"), r.get("why")]], "lane": r.get("lane"),
+                                "allowed": list(al["guards"]) if al and al.get("fp") == r.get("files_fp") else None})
+        for k, m in sorted((meta or {}).items()):
+            al = arrtool.sweep_allow_of(m)
+            if isinstance(k, str) and k not in seen_ and al and key_item(k) == (lib, item):
+                sn = k.rsplit(":", 1)[-1]
+                out["held"].append({"key": k, "season": int(sn) if sn.isdigit() else "", "guard": None, "why": None,
+                                    "holds": [], "lane": m.get("lane"), "allowed": list(al["guards"])})
         ls = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
         try:
             lsc = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
@@ -7085,6 +7175,10 @@ class Service:
                 if instance != "*":
                     raise
                 continue                        # a rank another library's ladder doesn't have: that one is skipped
+            cur = L["scores"].get(key)
+            if place == "never" and isinstance(cur, int) and isinstance(v, int) and cur >= v:
+                v = cur                         # never replaced already (1.1.1: LEGACY265 5,600 over the 3,700
+                                                # cutoff): "never" doesn't lower it
             todo.append((n, v))
         if not todo:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")
@@ -7120,6 +7214,39 @@ class Service:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
             return self.stage_legacy(key, instance, st[0]), sc, st[1]
+
+    def stage_rank_place(self, key, instance, do, place=None):
+        """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
+        (RANK_PLACE_POST): Up and Down step from where the rank sits now, with every change staged so far; Place takes
+        a token from the rank's own list (rank_place_options). Staged as kind "place" (rank_places in the pending
+        instances.json). -> (staged-change words, score it moved from, score it moves to)"""
+        if do not in RANK_PLACE_DO:
+            raise ValueError(STALE_FORM)
+        model = self.load_model()
+        if (model.inst(instance) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores. Nothing was staged.")
+        with self.pending_lock:              # where it sits and the stage that moves it: one step, nothing between
+            edits = self.pending_edits()
+            m = self._staged_model(edits) if edits else model
+            opts = rank_place_options(m, instance, key)
+            if not opts:
+                raise ValueError(f"{tier_word(key)} can't be placed in {instance}: it isn't one of its x265 ranks, it "
+                                 "has a score of yours (score override: change or remove it on Changes), or another "
+                                 "rank is placed with it. Nothing was staged.")
+            cur = arrtool.Builder(m, instance).scores().get(key)
+            if do == "place":
+                st = next(((t, v) for t, _, v in opts if t == place), None)
+                if st is None:
+                    raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
+            else:
+                st = rank_place_step(opts, cur, do == "up")
+                if not st:
+                    raise ValueError(f"{tier_word(key)} is at the {'top' if do == 'up' else 'bottom'} place already: "
+                                     "nothing was staged.")
+            edit = {"kind": "place", "instance": instance, "key": key, "value": None if st[0] == "default" else st[0]}
+            self._stage(edit)
+            return describe_edit(edit), cur, st[1]
 
     def stage_legacy_preset(self, instance):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
@@ -7228,7 +7355,7 @@ class Service:
                 self.ladder_cache[key] = got
         out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
                    staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
-                                and e.get("kind") in ("move", "score", "ctier", "convert")])
+                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")])
         return out
 
     def _organizer_compute(self, model, staged, lib):
@@ -7254,7 +7381,9 @@ class Service:
         # arrows show), else the live one (a row that goes keeps its live place)
         rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
                                   r["score"] if r["score"] is not None else -10 ** 9))
-        cuts = organizer_cutoffs(self.report("fleet"), lib, b.cfg, R, b.d)  # the plan's data
+        fl_ = self.report("fleet")
+        cuts = organizer_cutoffs(fl_, lib, b.cfg, R, b.d,      # the plan's data
+                                 before_apply=bool(self.read_before_apply((fl_ or {}).get("at"))))
         files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
         now = arrtool.ladder_file_scores(model, lib, files) if files else []
         after = arrtool.ladder_file_scores(staged, lib, files) if files and staged is not None else None
@@ -7270,11 +7399,141 @@ class Service:
             c["files"] = sum(1 for _, _, pr in now if pr in c["profiles"])
         L_ = Ls or L
         places = organizer_places(L_)
+        # 1.1.1 (backlog 40): the places each of this version's x265 ranks may take here, on the staged ladder
+        m_ = staged if staged is not None else model
+        rank_opts = {r["key"]: rank_place_options(m_, lib, r["key"]) for r in rows
+                     if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)}
         return {"rows": rows, "cutoffs": cuts, "places": places, "cutoff": L["cutoff"], "gap": L["gap"],
+                "rank_opts": {k: o for k, o in rank_opts.items() if o},
                 "levels": L_["levels"], "files_total": len(now), "files_at": (self._files_snapshot() or {}).get("at"),
                 "fleet_at": (self.report("fleet") or {}).get("at"), "staged": staged is not None,
                 "own": organizer_own(Rs if Rs is not None else R,
                                      (arrtool.Builder(staged, lib) if staged is not None else b).custom_tiers())}
+
+    # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
+    def preferences_view(self, lib=None):
+        """the Preferences page's data, offline (no arr call): every library's type, and for one Managed library its
+        ladder best first (rank places and score overrides marked, the places each x265 rank may take), its until
+        score, its per-title copies and styles with what each does and how many titles each holds (the last audit's
+        profiles) or lists (overlay.json), the upgrade search's guards (on or off, never a switch here) and what is
+        staged. Cached by the files it reads"""
+        model = self.load_model()
+        insts = model.c["instances"]
+        managed = [n for n, c in insts.items() if c.get("mode") == "tiered"]
+        if lib not in managed:
+            lib = managed[0] if managed else None
+        others = [(n, inst_mode_words(c)) for n, c in insts.items() if n not in managed and isinstance(c, dict)
+                  and c.get("app") in OVERLAY_ID]
+        sw = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        guards = [(g, arrtool.SWEEP_GUARD_WORDS.get(g, g), arrtool.SWEEP_GUARD_KEYS[g], on)
+                  for g, on in arrtool.sweep_guards_on(sw).items()]
+        out = {"library": lib, "libraries": managed, "others": others, "guards": guards,
+               "staged_count": len(self.pending_edits())}
+        if lib is None:
+            return out
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
+                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
+                       os.path.join(self.pending_dir, "pending.json")))
+        key = ("preferences", lib, stamp)
+        with self.whatif_lock:
+            got = self.ladder_cache.get(key)
+        if got is None:
+            got = self._preferences_compute(model, lib)
+            with self.whatif_lock:
+                if len(self.ladder_cache) > 10:
+                    self.ladder_cache.clear()
+                self.ladder_cache[key] = got
+        return dict(out, **got)
+
+    def _preferences_compute(self, model, lib):
+        b = arrtool.Builder(model, lib)
+        R = b.build()
+        cfg, d = b.cfg, model.d_for(lib)
+        L = legacy_ladder(model, lib)
+        rows = organizer_rows(d, R, cfg, L)
+        places = arrtool.rank_places_of(cfg)
+        ovr = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+        for r in rows:
+            k = r.get("key")
+            if r["kind"] == "rank" and k in places:
+                p_ = str(places[k])
+                r["place"] = ("at the top: over every rank" if p_ == arrtool.RANK_PLACE_TOP else
+                              "level with " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("with:")
+                              else p_)
+            if isinstance(k, str) and k in ovr:
+                r["own_score"] = True
+            if r["kind"] == "rank" and isinstance(k, str):
+                r["opts"] = rank_place_options(model, lib, k)
+        th = R.get("thresholds") or {}
+        until = th.get("cutoffFormatScore")
+        feats = cfg.get("features") if isinstance(cfg.get("features"), dict) else {}
+        variants = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
+            if isinstance(feats.get("variants"), list) else []
+        # titles per copy, from the last audit's profiles (one title once, by its arr id), and the overlay's lists
+        titles = collections.Counter()
+        bases = collections.Counter()        # 1.1.1: a title with no copy, by its base profile
+        seen = set()
+        snapf = self._files_snapshot() or {}
+        for f in ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []:
+            it = _int(f.get("item"))
+            if it <= 0 or it in seen:
+                continue
+            seen.add(it)
+            pn = str(f.get("profile") or "")
+            v_ = arrtool.variant_of(pn)
+            titles[v_ or "Standard"] += 1
+            if not v_ and pn:
+                bases[pn] += 1
+        try:
+            lists = ((self.live_overlay()["instances"].get(lib) or {}).get("variants") or {})
+        except (OSError, ValueError):
+            lists = {}
+        listed = {str(v): len(x) for v, x in lists.items() if isinstance(x, list)} if isinstance(lists, dict) else {}
+
+        def until_of(v):
+            try:
+                return (b.variant_scores(R, v)[1] or {}).get("cutoffFormatScore", until)
+            except (arrtool.Abort, KeyError, TypeError, ValueError):
+                return until
+        copies = [{"name": "Standard", "kind": "base", "until": until}]
+        for v in variants:
+            copies.append({"name": v, "kind": "variant", "until": None if v == "Keep" else until_of(v)})
+        for n_, spec in arrtool.styles_of(cfg).items():
+            sp = {k: x for k, x in (spec.get("places") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("places"), dict) else {}
+            sc = {k: x for k, x in (spec.get("scores") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("scores"), dict) else {}
+            words = [f"{rank_level_name(d, k).split(' (')[0]}: " + ("at the top" if x == arrtool.RANK_PLACE_TOP else
+                                                                   "level with " + rank_level_name(d, str(x)[5:]).split(" (")[0]
+                                                                   if str(x).startswith("with:") else str(x))
+                     for k, x in sp.items()]
+            words += [f"{rank_level_name(d, k).split(' (')[0]}: {fmt_n(x)} points" for k, x in sc.items()]
+            copies.append({"name": n_, "kind": "style", "from": arrtool.style_from(spec), "until": until_of(n_),
+                           "changes": words})
+        # 1.1.1: a Keep, Efficient or Lossless copy that holds titles but isn't in this library's variants is listed
+        # too, said so (the plan scores it by name and moves no title in or out of it)
+        for v in ("Keep", "Efficient", "Lossless"):
+            if v not in variants and titles.get(v):
+                copies.append({"name": v, "kind": "variant", "unlisted": True,
+                               "until": None if v == "Keep" else until_of(v)})
+        for c in copies:
+            c["titles"] = titles.get(c["name"], 0)
+            c["listed"] = listed.get(c["name"], 0)
+        # 1.1.1: titles in more than one base profile: Standard counts the scored one (the first of score_profiles
+        # that holds titles, else the busiest), each other base profile is a row of its own
+        sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+            if isinstance(cfg.get("score_profiles"), list) else []
+        if len(bases) > 1:
+            main = next((x for x in sp if bases.get(x)), None) or bases.most_common(1)[0][0]
+            copies[0]["titles"] = bases[main]
+            copies[0]["profile"] = main
+            for pn, k_ in sorted(bases.items(), key=lambda x: (-x[1], x[0])):
+                if pn != main:
+                    copies.append({"name": pn, "kind": "other_base", "until": until if pn in sp else None,
+                                   "titles": k_, "listed": 0, "scored": pn in sp})
+        return {"rows": rows, "until": until, "gap": L["gap"], "copies": copies,
+                "files_at": snapf.get("at"), "audited": bool(seen)}
 
     # -- the owner's own ranks (custom_tiers): the Organize page's gate, POST /changes/custom-tier
     def _ctier_live(self, lib):
@@ -7448,6 +7707,24 @@ class Service:
             raise ValueError(STALE_FORM)
         return {"kind": "ctier", "instance": lib, "key": key or str(val["name"]).lower(), "value": val}
 
+    def read_before_apply(self, read_at):
+        """1.1.1 (overnight review): the last Apply that passed, when a report read at read_at (the Apps check's
+        profiles) is older than it -> its iso time, else None. Organize and Profiles then say the values are from
+        before that Apply, never "the next Apply sets" a number the last one already set"""
+        ap = self.apply_result or {}
+        if ap.get("rc") != 0 or ap.get("promote_error") or ap.get("verify_rc") not in (0, None):
+            return None
+        at, ra = parse_iso(ap.get("at")), parse_iso(read_at)
+        if at is None or ra is None or ra >= at:
+            return None
+        # a good plan made after that Apply that still finds something to change reads Radarr/Sonarr itself: the
+        # differences are real again, so "the next Apply sets" stays true
+        pn = self.plan_nothing_state()
+        pat = parse_iso(pn.get("at"))
+        if pat is not None and pat > at and pn.get("nothing") is False:
+            return None
+        return ap.get("at")
+
     # -- /profiles: the live quality, delay and release profiles (the fleet job reads them) next to the config
     def profiles_page(self):
         fl = self.report("fleet") or {}
@@ -7459,7 +7736,8 @@ class Service:
                 pend = (self._read_json(pp).get("instances") or {})
             except (OSError, ValueError, AttributeError):
                 pend = None
-        out = {"at": fl.get("at"), "libraries": [], "plan": self.plan_nothing_state()}
+        out = {"at": fl.get("at"), "libraries": [], "plan": self.plan_nothing_state(),
+               "before_apply": self.read_before_apply(fl.get("at"))}
         for n, c in cfg.items():
             if not isinstance(c, dict) or c.get("app") not in ("radarr", "sonarr"):
                 continue
@@ -7485,7 +7763,8 @@ class Service:
                                      "score_profiles": [x for x in c.get("score_profiles") or [] if isinstance(x, str)]
                                      if c.get("mode") == "tiered" and isinstance(c.get("score_profiles"), list)
                                      else [],
-                                     "live": live if isinstance(live, dict) else None, "want": want, "staged": staged})
+                                     "live": live if isinstance(live, dict) else None, "want": want, "staged": staged,
+                                     "before_apply": bool(out["before_apply"])})
         rooms = self.own_format_rooms([lb["instance"] for lb in out["libraries"] if lb.get("mode") == "tiered"])
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
@@ -7606,6 +7885,166 @@ class Service:
                     f"{str(r.get('title') or '?')[:200]}{yr}{sn}", words[0], " ".join(words[2:]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None,
                     why=words[1:2] + ([f"File: {str(r.get('file'))[:200]}"] if r.get("file") else []))
+
+    def monitor_review_fix_rows(self, add):
+        """To fix → Unmonitored but upgradable and At your quality and still monitored (1.1.1, plan item A9): the lists
+        the last audit wrote (arrtool monitor-review.json). Each row offers the single Monitor… or Unmonitor… (its
+        confirm page, any library in the config); the section's bar has their bulk forms (FIX_BULK_ACTS)"""
+        try:
+            with open(os.path.join(self.state_dir, arrtool.MONITOR_REVIEW_FILE)) as fh:
+                d = json.load(fh)
+        except (OSError, ValueError):
+            return
+        insts = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+        for n, v in sorted(insts.items()):
+            if not isinstance(v, dict) or v.get("error") or not self._act_ok(n) or \
+                    v.get("app") not in ("radarr", "sonarr"):
+                continue
+            app = arr_words(v["app"])
+            for key, area, fn in (("low", "unmonitored", monitor_low_row), ("done", "at-quality", monitor_done_row)):
+                lst = [x for x in v.get(key) or [] if isinstance(x, dict)][:arrtool.MONITOR_REVIEW_ROWS_MAX]
+                # 1.1.1: the audit keeps at most MONITOR_REVIEW_ROWS_MAX rows a library and counts them all
+                # (low_count, done_count): a cut list says so, per library
+                real = _int(v.get(f"{key}_count"))
+                cut = (f"{n}: showing the first {len(lst):,} of {real:,}. The audit lists at most "
+                       f"{arrtool.MONITOR_REVIEW_ROWS_MAX:,} a library.") if real > len(lst) else ""
+                for r in lst:
+                    kw = fn(n, app, r)
+                    if kw:
+                        it_ = add(area, n, kw.pop("ident"), kw.pop("what"), **kw)
+                        if cut and isinstance(it_, dict):
+                            it_["cut_note"] = cut
+
+    def efficient_refuse_report(self):
+        """{library: its part of the last audit's efficient-refuse.json} (a Radarr or Sonarr library in the config,
+        read without an error), {} when there is none"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.EFFICIENT_REFUSE_FILE))
+        insts = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+        return {str(n): v for n, v in insts.items() if isinstance(v, dict) and not v.get("error")
+                and v.get("app") in OVERLAY_ID and self._act_ok(str(n))}
+
+    def efficient_refusal(self, lib, item=None, idv=None):
+        """the last audit's efficient-refuse row of one title, by the arr's id or its TMDB/TVDB id, or None"""
+        v = self.efficient_refuse_report().get(str(lib)) or {}
+        idk = OVERLAY_ID.get(v.get("app"))
+        for r in v.get("rows") or []:
+            if isinstance(r, dict) and ((item is not None and _int(item) > 0 and _int(r.get("item")) == _int(item))
+                                        or (idv is not None and idk and r.get(idk) == idv)):
+                return r
+        return None
+
+    def _staged_overlay_variants(self):
+        """{(library, TMDB/TVDB id): variant} staged on Changes (pending overlay edits)"""
+        out = {}
+        try:
+            for e in self.pending_edits():
+                if isinstance(e, dict) and e.get("kind") == "overlay" and e.get("id") is not None:
+                    out[(e.get("instance"), e.get("id"))] = e.get("variant")
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def efficient_refuse_fix_rows(self, add):
+        """To fix → Efficient would refuse its own file (1.1.1): titles in Efficient (their profile, overlay.json's
+        list, or staged on Changes) whose file carries a format the Efficient copy scores -10000 or lower (the last
+        audit's efficient-refuse.json); titles watch history suggests for Efficient are shown too, not counted. Each
+        offers Stage: Keep this copy (pending overlay.json only); nothing here writes"""
+        rep = self.efficient_refuse_report()
+        if not rep:
+            return
+        staged = self._staged_overlay_variants()
+        sugg = set()
+        wa = self.report("watch") or {}
+        for r in wa.get("rows") or [] if isinstance(wa.get("rows"), list) else []:
+            if isinstance(r, dict) and (r.get("kind") == "efficient" or
+                                        (r.get("kind") == "rule" and r.get("variant") == "Efficient")):
+                sugg.add((str(r.get("instance")), _int(r.get("id"))))
+        choices = self.safe_overlay_choices()
+        libs_cfg = (self.cfg or {}).get("instances") or {}
+        for n, v in sorted(rep.items()):
+            idk = OVERLAY_ID[v["app"]]
+            for r in [x for x in v.get("rows") or [] if isinstance(x, dict)][:arrtool.EFFICIENT_REFUSE_ROWS_MAX]:
+                st = staged.get((n, r.get(idk))) if r.get(idk) else None
+                if st == "Keep" or r.get("listed") in ("Keep", "Standard"):
+                    continue
+                how = ("staged" if st == "Efficient" else "listed" if r.get("listed") == "Efficient" else
+                       "profile" if r.get("variant") == "Efficient" else
+                       "suggested" if (n, _int(r.get("item"))) in sugg else None)
+                kw = effrefuse_row(n, arr_words(v["app"]), r, how) if how else None
+                if not kw:
+                    continue
+                adv = variant_unavailable(n, "Keep", libs_cfg, choices)
+                sv = None
+                if adv:
+                    kw["fix"] += " " + adv[0]
+                    sv = {"variant": "Keep", "href": adv[1], "words": adv[2]} if adv[1] else None
+                    if not adv[1]:
+                        kw["overlay"] = None
+                it = add("effrefuse", n, kw.pop("ident"), kw.pop("what"), setup_variant=sv, **kw)
+                if how == "suggested" and isinstance(it, dict):
+                    it["info"] = True                # a heads-up before a move: shown, not counted
+    def config_review_rows(self, add):
+        """To fix → Your config against this version (1.1.1): arrtool's config review, worked out here from the config
+        as it is now (a fix shows at once) and the live facts the last doctor or Config check (verify) wrote to
+        config-review.json (each library's profiles and the apps its connections name). Shown once that file is
+        there (the first Config check after an update writes it). Only reads: each row says where the owner changes
+        it, and Hide hides it"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.CONFIG_REVIEW_FILE))
+        if not isinstance(d, dict):
+            return
+        live = d.get("live") if isinstance(d.get("live"), dict) else None
+        ov = read_json_or_none(self.overlay_path)
+        try:
+            found = arrtool.config_review(self.cfg, ov if isinstance(ov, dict) else None, live,
+                                          extra_known={"service": SERVICE_KEYS})
+        except Exception:                     # noqa: BLE001  a hand edit it can't read: the config check says why
+            return
+        for f in found:
+            sev = arrtool.REVIEW_SEVERITY_WORDS.get(f.get("severity"), "worth a look")
+            where = str(f.get("where") or "")
+            key = str(f.get("key") or "")
+            fix = f"Change it on {where}" if where.startswith(("Settings", "Setup")) else f"Change it in {where}"
+            fix += f" ({key})." if key and key not in where else "."
+            link = f.get("link") if isinstance(f.get("link"), str) and f["link"].startswith("/") else None
+            # the first sentence on the row, the rest a line each (no wall of text)
+            said = review_sentences(str(f.get("why") or ""))
+            it = add("config", f.get("library") if isinstance(f.get("library"), str) else None, str(f.get("id")),
+                     str(f.get("what") or ""), said[0] if said else "", fix, link=link,
+                     go=("Setup" if link.startswith("/setup") else "Settings") if link else None, kind=sev,
+                     why=said[1:] or None,
+                     files=[str(x) for x in f.get("items") or []][:100] if isinstance(f.get("items"), list) else None)
+            if f.get("items"):
+                it["files_noun"] = f.get("items_noun") if f.get("items_noun") in ("key", "library") else "key"
+
+    def held_fix_rows(self, add):
+        """To fix → Held by the upgrade search's guards (1.1.1): the targets the last upgrade-search plan held
+        (state/sweep-preview.json, written by the sweep and its preview; only read here), each with every guard's
+        reason. The until score is left out (a file at its target is done, not held). A row every guard of which the
+        owner may lift offers Allow an upgrade… (its amber confirm), and the section's bar its bulk
+        form"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+        rows = d.get("rows") if isinstance(d, dict) and isinstance(d.get("rows"), list) else []
+        libs, k = self.libs(), 0
+        # 1.1.1 (backlog 45): where a row looks intentional, its one Stage (Keep, a style, Efficient)
+        ov = self.safe_overlay_choices()
+        sfrom = {n: {s: arrtool.style_from(v) for s, v in arrtool.styles_of(c).items()}
+                 for n, c in ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
+        # 1.1.1: every held row is counted; past the cap the section says how many it shows of how many, and the
+        # blocked ones (the owner's own action) come first, never cut in file order without a word
+        eligible = [r for r in rows if isinstance(r, dict) and r.get("guard") not in (None, "until")
+                    and self._act_ok(str(r.get("instance"))) and _int(r.get("id")) > 0]
+        eligible.sort(key=lambda r: 0 if r.get("guard") == "blocked" else 1)
+        made = []
+        for r in eligible:
+            kw = held_fix_row(str(r["instance"]), libs, r, ov, sfrom)
+            if kw:
+                made.append((str(r["instance"]), kw))
+        cut = held_cut_note(min(len(made), HELD_FIX_MAX), len(made))
+        for n, kw in made[:HELD_FIX_MAX]:
+            it_ = add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
+            if cut and isinstance(it_, dict):
+                it_["cut_note"] = cut
+            k += 1
 
     def report(self, kind):
         """the last result a report job saved (queue, upgrades, import-check, trash), or None"""
@@ -8972,6 +9411,17 @@ class Service:
                 if f.get("days") not in arrtool.SNOOZE_DAYS:
                     raise ValueError(f"days: one of {', '.join(arrtool.SNOOZE_DAYS)}")
                 args.append(f"--days={f['days']}")
+        if do in ("sweep-allow", "sweep-hold"):
+            # one allow in the sweep's own state, never an arr call: a Radarr or Sonarr library, a season for a
+            # series; the key (the files' fingerprint and the guards it lifts) comes from the confirm's preview
+            if app not in ("radarr", "sonarr"):
+                raise ValueError("the upgrade search works on Radarr and Sonarr libraries")
+            if (app == "sonarr") != bool(f.get("season")):
+                raise ValueError("season: a series is let through one season at a time; a movie has none")
+            if do == "sweep-allow" and f.get("key"):
+                if not arrtool.SWEEP_ALLOW_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the confirm page's fingerprint of the files and the guards it lifts")
+                args.append(f"--key={f['key']}")
         if do == "ls-keep":
             if not re.match(r"^(tmdb|tvdb):\d{1,10}\Z", f.get("key", "")):
                 raise ValueError("key: Leaving Soon's key for the title")
@@ -9299,6 +9749,12 @@ class Service:
             raise ValueError("files: confirm the rename on its preview page first")
         if do == "force-import" and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
+        if do == "sweep-allow":
+            if not f.get("key"):
+                raise ValueError("look at the files on the confirm page first: nothing was changed")
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{SWEEP_ALLOW_CHECK}\" first: nothing was changed")
+            args = args + ["--understood"]           # arrtool refuses sweep-allow without it (SWEEP_ALLOW_UNTICKED)
         if do == "add-title" and not (f.get("key") and f.get("profile") and f.get("monitored")):
             raise ValueError("pick a match, a quality profile and monitored or not on the confirm page first")
         if f.get("bulk") not in (None, ""):
@@ -9944,9 +10400,15 @@ class Service:
         reloaded = getattr(self, "cfg_reloaded_at", None)
         if reloaded is not None and reloaded > ran:
             return True
+        ap = self.apply_result or {}
+        at = parse_iso(ap.get("at")) if ap.get("rc") == 0 else None
+        if at is not None and at > ran:
+            return True
+        # a config check that passed since says what drift found may be fixed: only a result that found something
+        # (1.1.1: a clean drift result stays current through the config check a Schedule save runs)
         vj = self.jobs.get("verify") or {}
         vt = parse_iso(vj.get("last"))
-        return vj.get("rc") == 0 and vt is not None and vt > ran
+        return dj.get("rc") not in (0, None) and vj.get("rc") == 0 and vt is not None and vt > ran
 
     def sweep_on_notes(self):
         """what turning the upgrade search on must say first: a static connection runs only the queue check
@@ -10718,10 +11180,16 @@ class Service:
             for h in v.get("health") or []:
                 if str(h.get("type")).lower() == "error":
                     src = str(h.get("source") or "")
-                    add("health", n, f"h:{h.get('source')}", src or "health",
-                        str(h.get("message") or ""), f"Open {n} ↗: its System → Status page shows this message. "
-                        "Fix the cause there, then check again on Apps.", link="/apps",
-                        means=CHECK_MEANS.get(src), arr_path=open_path("arr", src))
+                    hm = health_message(h.get("message"))
+                    it_ = add("health", n, f"h:{h.get('source')}", src or "health",
+                              hm, f"Open {n} ↗: its System → Status page shows this message. "
+                              "Fix the cause there, then check again on Apps.", link="/apps",
+                              means=CHECK_MEANS.get(src), arr_path=open_path("arr", src))
+                    # 1.1.1: the same message in several apps (a download client down) is one group row, counted
+                    # once, its apps listed in its fold
+                    it_["gspec"] = {"id": "health:-:same:" + hashlib.sha1(json.dumps(
+                        [src, hm]).encode("utf-8", "replace")).hexdigest()[:16],
+                        "kind": "libraries", "fix": HEALTH_GROUP_FIX}
             for f in v.get("findings") or []:
                 if f.get("sev") == "danger":
                     ck = str(f.get("check") or "")
@@ -10788,6 +11256,10 @@ class Service:
                     cmd=self.cli_line(["repair-quality", "--only", n]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
         self.file_only_fix_rows(add)
+        self.monitor_review_fix_rows(add)
+        self.efficient_refuse_fix_rows(add)
+        self.held_fix_rows(add)
+        self.config_review_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
@@ -10882,7 +11354,8 @@ class Service:
                     add("size", n, size_row_ident(r), name,
                         f"{r.get('gbh')} GB/h; {gname} is usually {r.get('median')} GB/h "
                         f"({r.get('res')}p {r.get('codec')}, {r.get('n')} files)",
-                        ("Compare it in your player." + SIZE_RELABEL_FIX) if legacy and rl else
+                        ("Compare it in your player." + drop_applied_first(SIZE_RELABEL_FIX, self._plan_waits()))
+                        if legacy and rl else
                         ("Compare it in your player." + nob if legacy else
                          "Compare it in your player. If it looks bad, Replace file… deletes it and searches for a new "
                          "copy (asks first)."),
@@ -10905,6 +11378,8 @@ class Service:
         for n, v in sorted((up.get("instances") or {}).items()):
             # Keep this copy is advised only where the library has a Keep profile
             has_keep = "Keep" in (ovc.get(n) or ())
+            # 1.1.1: a Read only library gets no profile from this tool, so no "tick a Keep profile" step there
+            ro = (((self.cfg or {}).get("instances") or {}).get(n) or {}).get("mode") == "protect"
             for r in upgrade_flagged(v):          # a steady climb an older report still flagged: no loop
                 r = dict(r, flags=upgrade_flags(r))
                 sn = upgrade_snooze(n, v.get("app"), r, self.libs(), skipped)
@@ -10914,6 +11389,9 @@ class Service:
                 steps = [("Interactive Search", None, ": pick one release yourself.")]
                 steps.append(("Keep this copy", None, " (More): the copy you have stops being replaced.")
                              if has_keep else
+                             (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
+                              f"Set the profile in {arr_word(n)} yourself, or make the library Managed.")
+                             if ro else
                              ("Settings → Libraries", f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}",
                               f": tick a Keep profile for {n} first; Keep this copy then shows here."))
                 steps.append(("Stop skipping", None, " (More): lets the upgrade search try it again.")
@@ -10926,9 +11404,13 @@ class Service:
                 rest_until = loop_rest.get(lk) if lk else None
                 # N8: the report's key; without one, the arr's id (an older report), never the title's words
                 lid = r.get("key") or (f"{n}:{_int(r.get('item'))}" if _int(r.get("item")) > 0 else _title(r))
+                # 1.1.1: a lower score that only lost to a legacy import label is no real downgrade (Upgrades'
+                # "Replaced a legacy label"): filed as fine with its reason, never counted among the problems
+                legacy_ = loop_kind(r.get("flags"), loop_chain_pick(r)) == "legacy"
                 it_ = add("loops", n, lid, _title(r), "; ".join(_strs(r.get("flags"))) or
                           str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
-                          filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else None,
+                          filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else
+                          FILED_LOOP_LEGACY if legacy_ else None,
                           link=grabs,
                           acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
                           overlay={"instance": n, "item": r.get("item"), "title": tname,
@@ -11351,6 +11833,7 @@ class Service:
             else:
                 fix = LANG_RELABEL_MISSING_FIX.format(want=" or ".join(wanted), what={
                     "radarr": "movie", "sonarr": "show"}.get(app, "movie or show"))
+            fix = drop_applied_first(fix, self._plan_waits())
             gate = replace_gate(f"language:{n}:{ident}", len(al["files"]))
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
@@ -11371,7 +11854,12 @@ class Service:
                         filed=filed, was=was, replabel_n=files_n)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
-        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n,
+        # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
+        # stays the same as its band's)
+        why_ = [f"Let the upgrade search replace… takes {files_n} of these {len(grp)} files and leaves the other "
+                f"{len(grp) - files_n} as {'it is' if len(grp) - files_n == 1 else 'they are'}: its confirm page "
+                "says why."] if gate and 0 < files_n < len(grp) else None
+        return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n, why=why_,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
@@ -12721,7 +13209,11 @@ class Service:
         with self.lock:
             running = self.running
             sweep_on = self.sweep.get("state") == "running"
-        if running is None and sweep_on and not os.path.exists(self.stop_file):
+            sweep_enabled = self.sweep.get("enabled") is True
+        if running is None and sweep_on and not sweep_enabled:
+            # 1.1.1: turned off while a run winds down: "stopping" (amber), never "Searching for upgrades"
+            running = UPGRADE_SEARCH_STOPPING
+        elif running is None and sweep_on and not os.path.exists(self.stop_file):
             running = "upgrade search"
         # downloads waiting for you are To fix problems already (its badge counts them): no second count on Queue
         # amber, like To fix's warn count (1.0.7): changes staged, a plan out of date or not applied, or an update
@@ -12802,16 +13294,25 @@ class Service:
             foot["report_only"] = bool(self.report_only_on())
         except Exception:
             pass
+        d = self.disk_left_cached()
+        if d:
+            foot["disk"] = d
+        return foot
+
+    def disk_left_cached(self):
+        """the free space and how long it lasts (disk_left of the audit history), read at most every
+        NAV_FOOT_DISK_S seconds and again as soon as an audit has run since (1.1.1: the sidebar foot and Status'
+        Disk tile both read this one value, so they never say two numbers at once)"""
+        with self.lock:
+            key = (self.jobs.get("audit") or {}).get("last")
         c = getattr(self, "_nav_disk", None)
-        if c is None or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
+        if c is None or len(c) < 3 or c[2] != key or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
             try:
                 d = disk_left(trends(self.state_dir, 30)[0])
             except Exception:
                 d = None
-            c = self._nav_disk = (time.monotonic(), d)
-        if c[1]:
-            foot["disk"] = c[1]
-        return foot
+            c = self._nav_disk = (time.monotonic(), d, key)
+        return c[1]
 
     def pulse_state(self):
         """a short digest of what the pages show that only a job, the queue, the upgrade search or a config save
@@ -13038,7 +13539,7 @@ class Service:
             "disk": self.disk_space(guards),
             "audit": self.audit_numbers(),
             "codec": {n: v.get("codec") for n, v in trends(self.state_dir, 30)[0].items()},
-            "disk_left": disk_left(trends(self.state_dir, 30)[0]),
+            "disk_left": self.disk_left_cached(),
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),
@@ -13094,6 +13595,18 @@ class Service:
                 return None
         sp = getattr(self, "_status_split", None)
         return sp if isinstance(sp, tuple) and len(sp) == 2 else None
+
+    def _plan_waits(self):
+        """a plan or staged change waits (the advice's "The plan must be applied first." then stays): staged edits,
+        a plan ready and not applied, or a plan that is missing, failed or older than the config"""
+        try:
+            if self.pending_edits() or self.plan_waiting():
+                return True
+            pr = self.plan_result if isinstance(self.plan_result, dict) else {}
+            ap = self.apply_result if isinstance(self.apply_result, dict) else {}
+            return not (ap.get("rc") == 0 and not ap.get("promote_error") and not pr.get("config_moved"))
+        except Exception:                    # noqa: BLE001  unsure: the sentence stays
+            return True
 
     def plan_waiting(self):
         """the changes in a plan that is ready and current (made from the live config with nothing staged since,

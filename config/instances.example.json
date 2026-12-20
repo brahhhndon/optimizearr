@@ -159,8 +159,8 @@
   "skip_keep": true,
   "tv_requires_naming_fix": true,
   "recheck_days": 30,
-  "max_searches_per_day": 0,
-  "_max_searches_per_day_why": "0 = no cap. The upgrade search also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
+  "max_searches_per_day": 150,
+  "_max_searches_per_day_why": "Searches a day across every lane, 150 by default for a new install: gentle on indexers while a first backlog (often thousands of x264 files) clears over weeks. 0 = no cap. The upgrade search also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
   "max_searches_per_hour": 0,
   "_max_searches_per_hour_why": "0 = no cap. A hard cap per rolling hour, on top of batch and pause (20 is a polite value for public indexers).",
   "cutoff_season_search": false,
@@ -177,6 +177,7 @@
   "cf_score_min_gain": 500,
   "skip_file_only": false,
   "_skip_file_only_why": "Off by default. true: the x264 and cf_score lanes skip a title the last audit found scored down by a format only a stored file can carry (often your own, such as an MP4 format): a new copy would carry the same penalty and the search would loop. It reads audit's list (file-only-penalty.json) as it is, says how old it is, and skips nothing when there is none. Lowering or removing that format's score ends the loop for good. The page's Settings -> Schedule -> Upgrade search tick sets it.",
+  "_guards_why": "1.1.1: the upgrade search holds (never searches) a target whose file is at its profile's until score, carries a block format (respect_blocked), came from a release you picked by hand or a manual import (respect_handpicked), scores more than one tier step lower than when it was grabbed (respect_score_drift), or is in a title that is mostly one compact group on a Standard profile (respect_compact_collections). Each is on unless set to false; sweep --preview lists what each holds.",
   "quiet_hours": "",
   "_quiet_hours_why": "e.g. \"01:00-07:00\" (local time): no searches inside the window.",
   "skip_recent_grab_days": 3,
@@ -460,6 +461,7 @@
    "api_key_env": "RADARR_API_KEY",
    "score_profiles": [],
    "_score_profiles_why": "The quality profile(s) your titles use, e.g. [\"HD-1080p\"]. A fresh Radarr/Sonarr has no profile with format scores yet, so nothing would use the formats: doctor and plan list the profiles when this is empty and none is scored. A profile that already carries scores is scored without being listed.",
+   "_variants_why": "Per-title copies of each scored profile. Lossless moves movies by their file (x264 with a lossless audio track). Add \"Keep\" (upgrades off: the file you have stays) and \"Efficient\" (a compact x265 is enough, until score 2200) to settle a movie without unmonitoring it, as on Sonarr: [\"Lossless\", \"Keep\", \"Efficient\"] (or tick them on Settings → Libraries). They move only the movies you list in overlay.json (by tmdbId) or stage with Stage: Keep this copy / Stage: Efficient; a movie named in Keep or Efficient goes there even with a lossless file. See docs/profiles.md.",
    "features": {
     "variants": [
      "Lossless"

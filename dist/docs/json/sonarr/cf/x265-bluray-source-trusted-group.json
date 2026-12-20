@@ -23,7 +23,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b"
       }
     },
     {
@@ -59,7 +59,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "(?:\\b(?:eSev|SEV|D0ct0rLew|QxR|SAMPA|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72|FreetheFish|Langbard|RCVR|RZeroX|TAoE|NAN0|SQS|Vialle|Ainz|AJJMIN|ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|Goki|HxD|jb2049|JBENT|r0b0t|Species180|TheSickle|xtrem3x|Tigole|DarQ|honeyvera|LSt|MNHD|YAWNTiC|dkore|TimeDistortion|jmux|edge2020|bluegreeen|Chivaman|noxxus|R1GY3B|Ralphy|ToNaTo|YELLO|cXcY|OnlyWeb|Vyndros|KONTRAST|NeoNoir|HODL|EmHD|tQx|PHOCiS|YAWNiX|MeGusta)\\b|(?<=[\\s.\\-_\\[(])(?:Prof|(?-i:Kira)|Sartre|Silence|Ghost|Bandi|Kappa|LION|Panda|MONOLITH|Natty|YOGI|Erie|Frys|Nostradamus|WEM|ARCADE|HONE|GRiMM|TRB|INFINITY|BONE|ELiTE|RL)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
+        "value": "(?:\\b(?:eSev|SEV|D0ct0rLew|QxR|SAMPA|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72|FreetheFish|Langbard|RCVR|RZeroX|TAoE|NAN0|SQS|Vialle|Ainz|AJJMIN|ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|Goki|HxD|jb2049|JBENT|r0b0t|Species180|TheSickle|xtrem3x|YAWNTiC|Tigole|DarQ|honeyvera|LSt|MNHD|dkore|TimeDistortion|jmux|edge2020|bluegreeen|Chivaman|noxxus|R1GY3B|Ralphy|ToNaTo|YELLO|cXcY|OnlyWeb|Vyndros|KONTRAST|NeoNoir|HODL|EmHD|tQx|PHOCiS|YAWNiX|MeGusta)\\b|(?<=[\\s.\\-_\\[(])(?:Prof|(?-i:Kira)|Sartre|Silence|Ghost|Bandi|Kappa|LION|Panda|MONOLITH|Natty|YOGI|Erie|Frys|Nostradamus|WEM|ARCADE|HONE|GRiMM|TRB|INFINITY|BONE|ELiTE|RL)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
       }
     },
     {

@@ -99,7 +99,7 @@ class Shapes(unittest.TestCase):
         self.assertEqual(ok(S.BULK_HIDE_POST, {"days": "forever"}), "")
         self.assertTrue(ok(S.BULK_HIDE_POST, {"days": "7"}))
         self.assertEqual(ok(S.BULK_POST, {"variant": "Keep"}), "")
-        self.assertTrue(ok(S.BULK_POST, {"variant": "Other"}))
+        self.assertTrue(ok(S.BULK_POST, {"variant": "other"}))          # 1.1.1: a style's name passes (Capital first)
         self.assertEqual(ok(S.SETUP_HIDE_POST, {}), "")
 
     def test_never_a_write_a_confirm_a_switch_or_a_config_save(self):

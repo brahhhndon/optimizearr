@@ -67,7 +67,7 @@ function virt(table, box) {
   let queued = false;
 
   const bar = document.createElement("div");
-  bar.className = "vbar";
+  bar.className = "vlbar"; // not .vbar: that is the size bar (4px high, its span a percentage wide)
   // the page's own filter box (form.filters, which Enter still sends to the server) filters these rows as you type;
   // a list without one gets its own box
   const own = document.querySelector("main form.filters[method=get] input[type=search][name=q]");

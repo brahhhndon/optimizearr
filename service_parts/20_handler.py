@@ -159,7 +159,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  a page never fails over this (a test's stand-in service)
                 ps = ""
             if LIVE_STATE_RX.match(ps):
-                body = body.replace(URL_BASE_META, URL_BASE_META + f"<meta name=live-state content='{ps}'>", 1)
+                # 1.1.1 (item 43): the script reloads the page once that state moves; live-reload says the page
+                # answered a GET, so a reload sends nothing again (a page a POST answered only says "Updated")
+                live = f"<meta name=live-state content='{ps}'>" + (LIVE_RELOAD_META if self.command == "GET" else "")
+                body = body.replace(URL_BASE_META, URL_BASE_META + live, 1)
         xfo = None
         if csp is CSP_SCRIPT and not getattr(self, "_viewer", False):
             # 1.1.0 PR 7: the forms the page script may send in place (data-inplace), and with the confirm dialog on
@@ -1342,6 +1345,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+        if path == PREFS_PATH:
+            svc = self.service
+            try:
+                v = svc.preferences_view(q.get("lib") or None)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
+                                                      svc.flash.get(q.get("error", ""), "")),
+                              "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
             return self._send(200, render_lidarr_page(self.service.report("lidarr"),
                                                       self.service.job_brief("lidarr-report")),
@@ -2241,7 +2255,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") == "force-import":            # the files' fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "sweep-allow"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -2272,6 +2286,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         force_import_check(preview)
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)
+                    if do == "sweep-allow":
+                        f["key"] = str(preview.get("key") or "")
+                        svc.act_args(f)                      # the preview's key passes the same check
                 elif do == "queue-remove":
                     preview = dict(svc.queue_row_context(f.get("instance"), f.get("queue")),
                                    protocol=svc.queue_protocol(f.get("instance"), f.get("queue")))
@@ -2290,12 +2307,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         if f.get(k) and k != "understood"},
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
-                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or do == "grab"
-                    else None,
+                    tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
+                    do in ("grab", "sweep-allow") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
-                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else None,
+                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
+                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
                     current="/queue" if do == "queue-remove" else None,
@@ -3352,6 +3370,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_clean({"draft": dict(draft, started=True)})["draft"], step=3))
                 return to(3, f"Set {plural(n_set, 'library', 'libraries')} to the suggestion; the others keep their "
                              "pick. Check and press Next.")
+            if go == "preset" and i == 3:
+                # 1.1.1 (backlog 37): a new setup's preset fills step 3 in; nothing is saved until Review's Save
+                try:
+                    draft = wizard_update(3, f, draft, ctx)       # keep what was picked on the page
+                except ValueError:
+                    pass
+                draft = wizard_apply_preset(draft, svc.cfg or {}, f.get("preset"))
+                svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
+                name = dict((k, n) for k, n, _w in WIZ_PRESETS)[f.get("preset")]
+                na_ = (" " + WIZ_NO_ANIME) if f.get("preset") == "originals" and \
+                    not wiz_anime_libs(draft, svc.cfg or {}) else ""
+                return to(3, f"Filled in from {name}.{na_} Check each choice and press Next; nothing is saved until "
+                             "the last step.")
             if go == "back":
                 lost = ""
                 try:
@@ -3365,6 +3396,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if i == 7:
                     raise ValueError("press Save… to save")
                 draft = wizard_update(i, f, draft, ctx) if i != 1 else dict(draft, started=True)
+                pk = wiz_preset_picked(i, f, draft, svc.cfg or {})
+                if pk:
+                    # 1.1.1: a preset picked on step 3 and Next pressed (not Fill in this preset): filled in here,
+                    # and step 3 shown again so the owner sees what it set, never dropped without a word
+                    draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
+                    svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
+                    name = dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]
+                    return to(3, f"Filled in from {name}, the preset you picked. Check each choice and press Next "
+                                 "again; nothing is saved until the last step.")
                 if i == 2 and _wiz_static(svc.cfg):
                     # each address answers /ping (no key) before step 3, or is said once here; Next again goes on
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
@@ -4239,6 +4279,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not html_:
                     return self._send(403, CONFIRM_TOKEN_REFUSAL)
                 f = {k: v for k, v in f.items() if k not in CONFIRM_FIELDS}
+            # 1.1.1 A1: a plan that demotes files on disk (or couldn't check them) gets a red confirm with its own
+            # tick box, bound to the list's digest; arrtool's --confirm-demotions is passed only then
+            dmo = plan_demotions(svc.plan_details())
             if f.get("confirmed") != "1":
                 pl = svc.plan_details() or {}
                 cs_ = svc.changes_status()
@@ -4246,17 +4289,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError(CONFIRM_PAGE_FIRST.replace("nothing was changed", "nothing was applied"))
                 self._readable = True
                 failed = apply_failed_html(cs_.get("apply"), cs_.get("plan"))
-                # a failed last Apply: the amber header, not Apply's green one, over the red line
+                fields = {k: v for k, v in f.items() if k != "demotions"}
+                if dmo:
+                    fields["demotions"] = dmo.get("digest") or "none"
+                # a failed last Apply: the amber header, not Apply's green one, over the red line; files demoted: red
                 return self._send(200, render_confirm(
                     "Confirm", apply_confirm_text(f, pl, svc.cfg, plan_other_config(cs_), cs_.get("edits"),
                                                   failed, (cs_.get("plan") or {}).get("at")),
-                    APPLY_POST, self._ctok(APPLY_POST, f), apply_confirm_label(pl),
-                    "/changes#apply", tone="warn" if failed else None), "text/html; charset=utf-8")
+                    APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
+                    "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
+                    check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
+            if dmo:
+                if f.get("demotions") != (dmo.get("digest") or "none"):
+                    raise ValueError("the files demoted changed since the confirm page: reload Changes and read "
+                                     "them again. Nothing was applied.")
+                if f.get("understood") != "1":
+                    raise ValueError("tick that you read the files demoted: nothing was applied")
             fu = self._forward_user()
             who = f"{'token' if svc.token else 'password'} login, confirmed, {self.client_address[0]}"
             if fu:
                 who += ", proxy user " + re.sub(r"[^A-Za-z0-9@._-]", "_", fu)[:64]
-            svc.queue_apply(f.get("plan", ""), who)
+            svc.queue_apply(f.get("plan", ""), who, demotions=(dmo.get("digest") or "none") if dmo else None)
         except ValueError as e:
             if html_:
                 return self._send(303, "refused", extra={"Location": "/changes?error=" + svc.flash_error(
@@ -4381,7 +4434,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                             keep_guard=f.get("from_rule") == "1")
                 msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
                         if f.get("variant") == "Keep" else
-                        f"Staged {plural(n, 'title')} as {f.get('variant')} on Changes: plan and Apply to make it "
+                        f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and Apply to make it "
                         "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
                 fixkey = "changes_review"
                 f = {}
@@ -4445,6 +4498,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                        if any(not w.endswith("already") for w in done) else "Nothing to stage: " + "; ".join(done) + ".")
                 if msg.startswith("Staged"):
                     fixkey = "changes_review"        # S6: Changes as a link under the message
+                f = {}
+            elif path == RANK_PLACE_POST:
+                # 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library.
+                # Its own exact shape (rank_place_refusal); back to Organize
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                dest = page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
+                                lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if rank_place_refusal(f):
+                    raise ValueError(STALE_FORM)
+                done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
+                       "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
+                fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:
                 # Organize's Up and Down for a legacy label: one place from where it sits now (staged changes
@@ -4553,9 +4620,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
                     n = len(svc.changes_status().get("describe") or [])
-                    msg = (f"{VARIANT_WORDS.get(f.get('variant'), f.get('variant'))} for "
+                    msg = (f"{variant_words(f.get('variant'))[:1].upper()}{variant_words(f.get('variant'))[1:]} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
+                er = svc.efficient_refusal(f.get("instance"), f.get("item")) \
+                    if f.get("variant") == "Efficient" and _int(f.get("item")) > 0 else None
+                if er:
+                    # 1.1.1: staged anyway (never blocked); the result says what Efficient would do to its file
+                    msg = ((msg + "\n") if msg else "") + (
+                        f"Careful: {effrefuse_words(er)} In Efficient and monitored, Radarr's or Sonarr's own RSS would replace "
+                        "it. Keep (upgrades off) is the safer home: Stage Keep instead, on its title page or on "
+                        "Changes.")
+                    fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
                 svc.unstage(int(f.get("index", -1)))
             elif path == "/changes/discard":

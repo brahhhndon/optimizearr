@@ -618,6 +618,9 @@ class Schemas(unittest.TestCase):
         self.assertTrue(names)
         for n in names:
             frag = load("config", "examples", n)
+            if n.endswith(".overlay.json"):           # an overlay.json example (1.1.1 styles): the overlay schema
+                validate(frag, self.ov, self.ov)
+                continue
             # the examples are fragments to paste into instances.json: checked merged into the main example
             merged = json.loads(json.dumps(base))
             for k, v in frag.items():

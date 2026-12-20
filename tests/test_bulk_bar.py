@@ -42,10 +42,14 @@ class Units(unittest.TestCase):
             self.assertLessEqual(spec["max"], 50)
             for d in spec["dos"]:
                 self.assertIn(d, T.SAFE_ACTIONS)
-        # never a delete, a move, a removal, a grab or a monitor turned on
+        # never a delete, a move, a removal or a grab
         for d in T.BULK_ACT_MAX:
-            self.assertNotIn(d, ("delete-file", "queue-remove", "grab", "monitor", "quarantine", "import",
+            self.assertNotIn(d, ("delete-file", "queue-remove", "grab", "quarantine", "import",
                                  "force-import", "add-title") + T.DANGER_ACTIONS)
+        # a monitor turned on only as Monitor the ticked… (1.1.1, the owner's approval of 2026-12-19): red confirm
+        self.assertEqual([k for k, v in S.FIX_BULK_ACTS.items() if "monitor" in v["dos"]], ["monitor"])
+        self.assertTrue(S.FIX_BULK_ACTS["monitor"].get("danger"))
+        self.assertEqual([k for k, v in S.FIX_BULK_ACTS.items() if v.get("danger")], ["monitor"])
         self.assertLessEqual(S.FIX_BULK_ACTS["search"]["max"], S.ACT_BURST[0])
 
     def test_arrtool_needs_the_tick_box_with_bulk(self):
@@ -96,7 +100,8 @@ class Units(unittest.TestCase):
         self.assertIn("at most 10", T.bulk_act_refusal("search", 11))
         self.assertIn("at most", T.bulk_act_refusal("search", 0))
         self.assertIn("no bulk form", T.bulk_act_refusal("delete-file", 1))
-        self.assertIn("no bulk form", T.bulk_act_refusal("monitor", 1))
+        self.assertIn("no bulk form", T.bulk_act_refusal("queue-remove", 1))
+        self.assertIn("at most 25", T.bulk_act_refusal("monitor", 26))
         src = inspect.getsource(T.cmd_act_send)
         # checked before anything is read, journaled or sent
         self.assertLess(src.index("bulk_act_refusal("), src.index("act_fix(model"))
@@ -347,7 +352,7 @@ class Http(D.HttpBase):
         base = {"instance": "radarr", "item": "3", "title": "Made Up 3", "back": "/fix"}
         tv = {"instance": "sonarr"}
         for do, extra in (("snooze", {"days": "30"}), ("unsnooze", {}), ("snooze-series", dict(tv, days="30")),
-                          ("unsnooze-series", tv)):
+                          ("unsnooze-series", tv), ("sweep-hold", {})):
             with self.subTest(do=do):
                 self.ran = []
                 self.svc.act_times.clear()
@@ -359,13 +364,14 @@ class Http(D.HttpBase):
                 self.assertIn(f"--do={do}", self.ran[0])
         self.ran = []
         for do in ("search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor", "delete-file", "grab",
-                   "nope", ""):
+                   "sweep-allow", "nope", ""):
             with self.subTest(do=do):
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do))
                 self.assertEqual(code, 409, do)
                 self.assertIn("Report only is on", body.decode())
         self.assertEqual(self.ran, [])
-        self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series"))
+        # 1.1.1: Hold again only puts the upgrade search's guards back; Allow an upgrade… is refused
+        self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold"))
         # arrtool agrees: these write sweep-meta.json and the journal only (no connect, no client), and a bulk
         # press of them passes its Report only check
         src = inspect.getsource(T.cmd_act_send)
@@ -437,7 +443,10 @@ class Http(D.HttpBase):
         self.svc.cfg.setdefault("bazarr", {"url": "http://bazarr"})
         extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
                  "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
-                 "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"}}
+                 "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"},
+                 "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"},
+                 "sweep-allow": {"do": "sweep-allow", "instance": "radarr", "label": "Let the upgrade search replace "
+                                 "this…", "bulk_key": "0123456789abcdef-handpicked", "bulk_files": "M.mkv"}}
 
         def rows_for(n):
             r = row(n)
@@ -449,7 +458,8 @@ class Http(D.HttpBase):
         self.rows = [rows_for(n) for n in (1, 2)]
         ck = self.login()
         ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
-        self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "unmonitor", "snooze"})
+        self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor",
+                                                "snooze", "sweep-allow"})
         for kind, spec in S.FIX_BULK_ACTS.items():
             with self.subTest(kind=kind):
                 self.ran = []

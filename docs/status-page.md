@@ -53,7 +53,19 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    the step shows a Server address field, filled in when the arrs answer `/ping` at the container's gateway or
    127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
    `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
-3. **What you want:** smallest good files (the best encoders' x265 wins; a big x264 file stays until something
+3. **What you want:** on a new setup (the config is still the first start's, or has no Radarr or Sonarr yet) the
+   step opens with **Start from a preset**: three presets, each with the lines it sets listed under its name, and
+   **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
+   until Save on Review, behind its confirm page). **Smallest good files** is the default below: the best encoders'
+   x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Keep big x264 /
+   lossless** keeps lossless audio and also adds **Keep this copy** to every Managed library that lacks it (not 4K),
+   so a big x264 file you want is kept by staging it there (any other x264 file, big ones too, is still replaced by
+   x265 QxR or better); new grabs still follow the ladder. **Anime / foreign
+   originals** keeps the language guards on (the original language first, dubs refused) and picks **Managed
+   (anime)** for each library whose name says anime (dual audio allowed there; in the other Managed libraries a
+   dual-audio release still scores under one with only the original language). A config that already has libraries
+   is not offered the presets, and Review names the preset it started from. Then the choices:
+   smallest good files (the best encoders' x265 wins; a big x264 file stays until something
    better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
    **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
    with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups
@@ -158,7 +170,7 @@ What runs on its own once the setup wizard has saved (every job here only reads)
 | Every 30 minutes | Queue cleaning, report only | **Queue** |
 | Every 6 hours | Apps check, **Edits in Radarr or Sonarr** | **Apps**, **Status** |
 | Daily 03:30 | **Config check** | **Status** |
-| Daily 04:00 | Library audit | **Mis-scored files** |
+| Daily 04:00 | Library audit | **Mis-scored files**, **To fix** |
 | Daily 04:30–&#8288;07:05 | Release groups, arr settings, upgrade report, broken imports, TRaSH and Dictionarry changes, Seerr and Usenet checks | **To fix**, **Upgrades** |
 | Sunday 06:00–&#8288;07:30 | 4K HDR, indexer scorecard, media server, subtitles, storage, watch history | **To fix**, **Indexers**, **Storage** |
 
@@ -178,7 +190,8 @@ The page has a sidebar like Radarr's. From the top:
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
 - **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
-- **Ranks and profiles**: Ranks (the rank ladder, What if, Explain, TRaSH and Dictionarry) and Profiles.
+- **Ranks and profiles**: Preferences (your taste in one place, 1.1.1), Ranks (the rank ladder, What if, Explain,
+  TRaSH and Dictionarry) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
 - **System**: Setup (your first-run checklist), Apps (health of every arr), Indexers, Tasks and logs, Activity log.
 - **Settings**: keys, login, libraries, schedule, notifications, integrations, rules, general, import settings.
@@ -331,8 +344,8 @@ A few things work the same on every page:
 
 Status is a summary: the upgrade search and its safety checks are on **Upgrade search**, the audit on **Trends**,
 disk space on **Storage**, unknown release groups on **To fix**. With script off, the page reloads itself only while a job runs, so
-open sections stay open, and **Stop auto-refresh** beside the heading ends that. With script on, it is not
-reloaded: it says when something changed.
+open sections stay open, and **Stop auto-refresh** beside the heading ends that. With script on, it reloads itself
+once something it shows has changed, keeping your place and the sections you opened.
 
 ## To fix
 
@@ -407,9 +420,11 @@ find anything.
     over theirs and change nothing).
   - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
     **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
-    Plex…**, **Unmonitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every command on a confirm
-    page first, then sends each one as its row's own button would, with a cap a press (10 searches or unmonitors, 20
-    rescans or Plex refreshes, 40 skips). Its button needs the tick box *I checked the list: search these 3 titles*;
+    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every
+    command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
+    searches or unmonitors, 25 monitors, 20 rescans or Plex refreshes, 40 skips). Monitor the ticked…'s confirm is
+    red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
+    may download. Its button needs the tick box *I checked the list: search these 3 titles*;
     without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
@@ -505,6 +520,55 @@ find anything.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+- **Unmonitored but upgradable** and **At your quality and still monitored** (Suggestions, 1.1.1, from the daily
+  audit, which only reads). The first lists unmonitored titles (a movie; a season of an unmonitored series, or an
+  unmonitored season) whose files score 500 or more under their profile's until score, on a profile with Upgrades
+  Allowed on. Each row says the score now and the until score, the release group and how the title was grabbed (by
+  hand with Interactive Search, or automatically, from the arr's history), and offers **Monitor…** (for a series that
+  is off, **Monitor the series…**, which also turns on its other seasons whose own flag is on; the row names them).
+  Left out as settled on purpose: Keep profiles, titles in your Keep or Efficient lists, and titles whose files are
+  mostly one compact group (Edge2020, NeoNoir, MeGusta and their ranks) that were picked by hand. The second lists
+  monitored titles whose every file scores at least the until score and meets the profile's quality cutoff, so
+  neither the arr nor the upgrade search would replace them: a movie, a complete season (every episode has a file;
+  never the last season of a running series or a season with an episode still to air), or a whole series once it has
+  ended and every season is done. Each offers **Unmonitor…**. Specials are left out of both, and each library lists
+  at most 300 rows a list. The section bars have **Monitor the ticked…** (a red confirm, at most 25 a press: each
+  title may download a new copy) and **Unmonitor the ticked…** (10 a press).
+- **Efficient would refuse its own file** (Problems, 1.1.1, from the daily audit, which only reads): titles in
+  Efficient (their profile, your Efficient list, or staged for it on Changes) whose file carries a format the
+  Efficient copy scores -10,000 or lower (from data 2026.12.19: AI upscale and extra-language dual audio; read from the
+  library's planned scores, not a fixed list). On Efficient such a file scores far under the -1,000 minimum (an
+  Edge2020 upscale about -7,800), so while the title is monitored the arr's own RSS replaces it with almost any
+  release; the upgrade search's guards don't cover RSS. Each row names the file and the format, its score on
+  Efficient and on Standard, and offers the usual **Stage: Keep this copy** (Keep turns upgrades off); the bar has
+  **Stage selected: Keep this copy** only. Titles watch history suggests for Efficient are shown too, as a heads-up,
+  not counted. Titles in Keep (profile, list or staged) are left out, and each library lists at most 300. The same
+  warning is an amber line on the title page (beside its Stage buttons, with **Stage Keep instead**), under a staged
+  Efficient row of Changes' Keep / Efficient lists (with **Stage Keep instead**, which replaces the staged Efficient),
+  and in the result of **Stage: Efficient**. Staging is never refused, and nothing is staged by itself. The plan
+  names such titles it moves into Efficient in a note (EFFICIENT WOULD REFUSE ITS OWN FILE).
+- **Held by the upgrade search's guards** (Suggestions, 1.1.1): the targets the last upgrade-search plan held
+  (`state/sweep-preview.json`, written by the upgrade search and `sweep --preview`; only read here), at most 300.
+  Each row says what holds it and why (hand-picked, scored lower than when it was grabbed, a compact collection, a
+  block-scored file, grab history not read), every other guard on it, and the file names a search could replace. A
+  file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
+  lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
+  **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
+  press, amber). A block-scored file is never let through from here. A row that looks intentional (hand-picked, or a
+  compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
+  hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
+  The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
+  `overlay.json` changes (plan and Apply on Changes); nothing moves by itself.
+- **Your config against this version** (Suggestions, 1.1.1): the config review, the same list as
+  `doctor --config-review` ([diagnostics.md](diagnostics.md#the-config-review-doctor---config-review)). It sets your
+  `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
+  together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
+  a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
+  you change it: the Settings field (the row's **Settings** button goes there) or the key in the config. The rows are
+  worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
+  profiles and the apps its connections name) come from the last **Config check** or `doctor`
+  (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
+  alerts. **Hide** hides a row as on any To fix row, for 30 days or for good.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
   **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
@@ -653,7 +717,9 @@ Settings' Save buttons are off, with links to review or discard them.
 Apply is the page's only config write to the arrs (the other buttons are the single-title commands and fixes in
 [write-gates.md](write-gates.md), each behind its own confirm). It applies only the plan shown, refuses while the
 upgrade search runs, and a plan that deletes formats still carrying a score must be applied from the terminal (the
-page never passes `--confirm-deletes`). `apply` itself still refuses a stale plan, a library that changed since the
+page never passes `--confirm-deletes`). A plan with a `FILES DEMOTED` list (files on disk the new scores would turn
+into upgrade targets, or a check that couldn't run) shows the list on Changes, and Apply's confirm turns red with a
+tick box; only with it ticked does the page pass `--confirm-demotions`. `apply` itself still refuses a stale plan, a library that changed since the
 plan, a plan edited by hand and Read only libraries. Setup's x264 step opens Changes to apply with one card for
 `require_x264_text` ("From Setup: turn on Require x264 in the name", one **Stage it** that lands on step 2), the other
 forms folded under "Other changes you can stage". Apply's confirm page leads with what you staged, names the formats
@@ -897,10 +963,14 @@ no key enters the page). It starts with the way back to the page it was opened f
   has no score or Explain, shows the file name with its path on hover, and the old file an upgrade replaced reads
   *Replaced by an upgrade* in a neutral tone) and everything the reports say about it (To fix rows, each with **Open
   on To fix →** filtered to it, queue, upgrade flags, searches, Leaving Soon), with links to Radarr or Sonarr and
-  Bazarr. Diagnostics draws its Upgrade search table only when it has rows.
+  Bazarr. Diagnostics draws its Upgrade search table only when it has rows. Since 1.1.1 it also lists each target
+  the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
+  **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in
-  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** (no button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does). **Why no upgrade?** (a link)
+  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
+  library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
+  library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
+  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.
@@ -921,6 +991,17 @@ no key enters the page). It starts with the way back to the page it was opened f
 
 ## Ranks and profiles
 
+- **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
+  there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
+  score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else
+  "as shipped"), and on each x265 rank a **Place** list, the same staging as Organize's (`/changes/rank-place`: it
+  comes back on Organize with the result). The scores in points are in a closed fold. **Titles with a list of their
+  own**: Standard, Keep, Efficient, Lossless and each of your styles, what each does (a style: built from Standard or
+  Efficient, and its own places, scores), where its upgrades stop, and how many titles the last audit found in it and
+  how many `overlay.json` lists. **The upgrade search's guards**: each one on or off, with its config key; the page
+  only shows them, never a switch. **Other libraries**: the ones that aren't Managed, with their type. It reads the
+  config, the tier data and the last audit; nothing calls an arr, and nothing changes until plan and Apply on
+  Changes.
 - **Rank ladder** (`/tiers`): every lane's custom format in score order with its Standard score and the score in each
   copy the library uses (its Per-title copies on Settings → Libraries: Keep, Efficient, Lossless), each column headed
   by its profile's name (`1080p · Keep`); the copies it doesn't use fold under the table with what they would change.
@@ -1286,7 +1367,8 @@ The jobs in detail:
   time; the line above the table says how many are still to run. Its finished checks (done, failed, not run) follow
   in the same table, so each job is listed once; they stay an hour after the last one ends. Columns with nothing in
   them (place, started by, time) are left out. With script off, the page reloads itself
-  every ten seconds while something runs. With script on, it says when something changed.
+  every ten seconds while something runs. With script on, the list follows the jobs as they run, and the page
+  reloads itself once one finishes.
   Refresh reloads it by hand. It only reads.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
@@ -1635,6 +1717,7 @@ Without a confirm page (they work on any library in the config, Read only ones t
 | **Grab now** | Queue | Releases one download a delay profile holds |
 | **Refresh in Plex** | Media servers, To fix | Plex rescans one item (no undo needed) |
 | **Skip in upgrade search** (7, 30, 90 days or for good) / **Stop skipping** | Upgrades, Upgrade search, Why not, To fix, title pages | Only this tool's upgrade search state; refused while the search runs |
+| **Hold again** | Why not, title pages (Diagnostics) | Ends **Allow an upgrade…**: the upgrade search's guards hold the title again (this tool's own state only) |
 
 With a confirm page that says what will happen:
 
@@ -1646,6 +1729,7 @@ With a confirm page that says what will happen:
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
+| **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Encodes far smaller (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
@@ -1654,13 +1738,14 @@ With a confirm page that says what will happen:
 | **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
-| **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
+| **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** / **Stage: Standard** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50). A style and Standard: title pages; a style also To fix's bars and a held row's suggestion | Stages the title into `overlay.json`'s Keep or Efficient list, one of the library's own styles, or its Standard list (out of them), for libraries that aren't Read only and take that variant or define that style. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
 own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles
 for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…**, **Skip the
 ticked for 30 days…**: a blue confirm listing each command, its button behind the tick box *I checked the list*, 10 to
-40 a press, the undo of each row's own button), and **Rename selected…** on Mis-scored files. **Select all on this
+40 a press, the undo of each row's own button; and **Monitor the ticked…**, the same with a red confirm, 25 a press,
+undo Unmonitor the ticked…), and **Rename selected…** on Mis-scored files. **Select all on this
 page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); it works with script off,
 and with script on the ticks happen in place.
@@ -1775,8 +1860,15 @@ Everything here also works without script. The script only makes it quicker, and
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs.
-  - When what a page shows has changed, a quiet **Updated: reload** link appears beside the heading. The page never
-    reloads by itself. You follow the link.
+  - When what a page shows has changed (a job finished, the queue or the config moved), the page reloads itself,
+    keeping its address, its place on the page and the sections you opened or closed. A tab in the background
+    reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
+    that.
+  - It doesn't reload while that would lose something of yours: a field you changed, a dialog, menu or pop-up that
+    is open, a message with Undo, a button still sending, text you selected or the cursor in a text box. Then a quiet
+    **Updated: reload** link shows beside the heading and beside the line that waits on the job, and the page reloads
+    once that is over. A page that answered a form you sent only shows the link (reloading it would send the form
+    again).
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:

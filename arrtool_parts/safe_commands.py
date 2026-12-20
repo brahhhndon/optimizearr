@@ -14,7 +14,11 @@ SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or 
 SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "monitor", "unmonitor", "queue-remove",
                 "delete-file", "episode-search", "episode-releases", "queue-grab", "unblock", "rename",
                 "plex-refresh", "plex-fix-date", "nzbget-resume", "ls-keep", "snooze", "unsnooze", "ms-fix-date",
-                "ms-refresh", "add-title", "snooze-series", "unsnooze-series")
+                "ms-refresh", "add-title", "snooze-series", "unsnooze-series", "sweep-allow", "sweep-hold")
+# 1.1.1: Allow an upgrade… (sweep-allow, after an amber confirm with a tick box) and its undo Hold
+# again (sweep-hold, one click): one allow per upgrade-search target in sweep-meta.json, this tool's own state, never
+# an arr call. The allow lifts only the hand-picked, score-drift and compact-collection guards (SWEEP_ALLOW_GUARDS), for
+# the files the confirm named (files_fp): once they change, the allow ends by itself.
 # The Apps page's fix buttons. Each one changes one named field of one record the app
 # has now (an indexer, a delay profile, the media-management settings), or runs one test or sync, after a confirm page
 # with the exact before -> after; protect mode included, journaled without the record (it carries keys). Undo sends
@@ -60,9 +64,9 @@ FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
 CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "delete-file", "unblock", "rename", "plex-fix-date",
-                   "ms-fix-date", "ms-refresh", "add-title") + FIX_ACTIONS
+                   "ms-fix-date", "ms-refresh", "add-title", "sweep-allow") + FIX_ACTIONS
 # these print a read-only preview (act ... --preview) that the confirm page shows
-PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title") + FIX_ACTIONS
+PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow") + FIX_ACTIONS
 SAFE_GUID_MAX = 2000
 SAFE_RELEASES_MAX = 150
 SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
@@ -72,8 +76,10 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # The page's bulk forms of these one-title commands (To fix → a section's bar → "Search the ticked…" and its kin,
 # POST /fix/bulk-act, 1.0.9). Each title is still the single command above, sent once per title with its own checks and
 # journal line; --bulk=N says how many commands the press sends, and a press past the command's cap is refused here as
-# well as in the service. Never a delete, a move, a removal or a monitor turned on.
+# well as in the service. Never a delete, a move or a removal. Monitor (1.1.1, approved by the owner 2026-12-19) only
+# as To fix's capped "Monitor the ticked…" behind its red confirm: monitoring turns the arr's own searching on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "monitor": 25, "sweep-allow": 25,
                 "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
 # --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
@@ -393,6 +399,102 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
             what = f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}"
             msg = (f"{label} is skipped in the upgrade search " + ("until you press Stop skipping"
                                                                     if days == "forever" else f"for {days} days"))
+        meta[key] = m
+        j = Journal(jpath)
+        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)
+        try:
+            save_meta(model, meta)
+        except OSError as e:
+            j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="error", what=what, error=str(e)[:200])
+            die(f"could not save the sweep's state: {e}")
+        j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="ok", what=what)
+    finally:
+        handle.release()
+    return msg
+
+
+SWEEP_ALLOW_UNTICKED = ("sweep-allow needs --understood (the confirm page's tick box: the upgrade search may replace "
+                        "the file); nothing was changed")
+
+
+def _sweep_key(n, app, item, season):
+    if app == "radarr" and season is not None:
+        die("a movie has no season")
+    if app == "sonarr" and season is None:
+        die("--season: the sweep searches a series one season at a time")
+    if app not in ("radarr", "sonarr"):
+        die("the upgrade search works on Radarr and Sonarr libraries")
+    if not _plain_int(item):
+        die("--item: Radarr/Sonarr's id for the title")
+    return f"{n}:{item}:{'' if season is None else season}"
+
+
+def sweep_allow_preview(model, n, app, item, season):
+    """the confirm page of Allow an upgrade…: why-not for exactly this title (only reads), its
+    target for this season, every guard that holds it and the files a download could replace. Refused when nothing
+    holds it, or when a guard this button can't lift holds it (the until score, a block-scored file, unread history).
+    -> {"key": "<files_fp>-<guard.guard>", "holds", "files", "files_n", "title", "season", "lane", "reason"}"""
+    key = _sweep_key(n, app, item, season)
+    clients = connect(model, [n])
+    if n not in clients:
+        die(f"{n}: not reachable now, so its files can't be read; try again later")
+    it = clients[n][0].get(f"/movie/{item}" if app == "radarr" else f"/series/{item}")
+    if not isinstance(it, dict) or it.get("id") != item:
+        die(f"{n} has no title #{item}")
+    res = why_not(model, {n: clients[n]}, "", season, picks=[(n, it)])
+    t = (res.get("titles") or [{}])[0]
+    want = "" if season is None else season
+    tg = [x for x in t.get("targets") or [] if x.get("season") == want and x.get("holds")]
+    if not tg:
+        die(f"the upgrade search's guards don't hold {key} now" + (f": {t['verdict']}" if t.get("verdict") else
+                                                                   " (Why not says what it does with it)"))
+    x = tg[0]
+    if x.get("allowed") and not str(x.get("skip") or "").startswith("held: "):
+        die("you already let the upgrade search replace it: Hold again ends that")
+    holds = [[str(h[0]), str(h[1])] for h in x["holds"] if isinstance(h, (list, tuple)) and len(h) == 2]
+    kept = [h for h in holds if h[0] not in SWEEP_ALLOW_GUARDS]
+    if kept:
+        die(f"held because {SWEEP_GUARD_WORDS.get(kept[0][0], kept[0][0])}: this button lifts only the hand-picked, "
+            f"score-drift and compact-collection guards ({kept[0][1]})")
+    lift = [h[0] for h in holds]
+    k = f"{x.get('files_fp')}-{'.'.join(lift)}"
+    if not SWEEP_ALLOW_KEY_RX.match(k):
+        die("the files of this target couldn't be read")
+    return {"key": k, "holds": holds, "files": [str(f)[:200] for f in x.get("files_names") or []][:SWEEP_ALLOW_NAMES],
+            "files_n": x.get("files_n") or 0, "title": t.get("title"), "year": t.get("year"), "season": want,
+            "lane": x.get("lane"), "reason": str(x.get("reason") or "")[:300], "instance": n}
+
+
+def sweep_allow(model, n, app, item, season, allow_key, label, jpath):
+    """Allow an upgrade…: one allow, in sweep-meta.json, for one target: the guards allow_key names
+    (only SWEEP_ALLOW_GUARDS) are lifted while its files are the ones the confirm named (allow_key's fingerprint).
+    allow_key None: Hold again (the allow removed). This tool's own state, never an arr call; refused while a sweep
+    holds its lock; journaled attempt, then ok or error"""
+    key = _sweep_key(n, app, item, season)
+    if allow_key is not None and not SWEEP_ALLOW_KEY_RX.match(str(allow_key)):
+        die("--key: the confirm page's fingerprint of the files and the guards it lifts")
+    handle = take_sweep_lock(state_path(model, "sweep.lock"), lambda held: (
+        "the upgrade search is running now (it holds its lock and would overwrite the change): try again when it has "
+        "finished, or stop it after its batch"))
+    try:
+        meta = load_meta(model)
+        m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+        if allow_key is None:
+            if "allow" not in m:
+                die(f"{label}: the upgrade search isn't let to replace it")
+            m.pop("allow", None)
+            what = f"Hold again: {label}"
+            msg = f"{label} is held by the upgrade search's guards again"
+        else:
+            fp, gs = allow_key.split("-", 1)
+            gs = gs.split(".")
+            if len(set(gs)) != len(gs):
+                die("--key: each guard once")
+            m["allow"] = {"guards": gs, "fp": fp, "at": int(time.time())}
+            words = ", ".join(SWEEP_GUARD_WORDS[g] for g in gs)
+            what = f"Let the upgrade search replace: {label} (lifts: {words})"
+            msg = (f"{label}: the upgrade search may replace it now ({words} no longer holds it). Once its files "
+                   "change, the guards hold it again")
         meta[key] = m
         j = Journal(jpath)
         j.write("sweep", "STATE", f"sweep-meta.json {key}", None, phase="attempt", what=what)

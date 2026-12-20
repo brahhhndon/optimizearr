@@ -1,0 +1,259 @@
+"""1.1.1 (backlog 40): a shipped x265 rank placed elsewhere in one library only (instances.<lib>.rank_places):
+"top" (over every rank, never under the until score: a MeGusta-first library) or "with:<rank>" (level with it).
+The config check refuses a bad place; plan scores it in that library only; the demotion gate sees a place that lowers
+files; what-if --place shows it; Ranks → Organize stages it (Up, Down, Place), never an arr.
+Offline, made-up names. Run: python3 -m unittest tests.test_rank_places -v"""
+import copy, gzip, json, os, re, shutil, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
+
+CONFIG = os.path.join(ROOT, "tests", "fixtures", "instances.test.json")
+OVERLAY = os.path.join(ROOT, "config", "overlay.example.json")
+HTML = {"Accept": "text/html"}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        with open(CONFIG) as fh:
+            self.base = json.load(fh)
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def model(self, lib="sonarr", **kw):
+        c = copy.deepcopy(self.base)
+        c["instances"][lib].update(kw)
+        c["state_dir"] = os.path.join(self.tmp, "state")
+        p = os.path.join(self.tmp, "instances.json")
+        with open(p, "w") as fh:
+            json.dump(c, fh)
+        return T.Model(config_path=p, overlay_path=OVERLAY)
+
+    @staticmethod
+    def score(m, lib, cf):
+        return T.Builder(m, lib).build()["scores"][cf]
+
+
+class Scores(Base):
+    def test_top_is_over_every_rank_and_at_least_the_until(self):
+        m = self.model(rank_places={"megusta": "top"})
+        self.assertEqual(self.score(m, "sonarr", "x265 MeGusta"), 5200 + T.X265_TIER_GAP)
+        m = self.model(rank_places={"megusta": "top"}, thresholds={"cutoffFormatScore": 5800})
+        self.assertEqual(self.score(m, "sonarr", "x265 MeGusta"), 5800)
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(T.tiered_score_invariants(m, "sonarr", R), [])
+
+    def test_with_takes_the_other_ranks_score_and_one_level(self):
+        m = self.model(rank_places={"megusta": "with:qxr"})
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(R["scores"]["x265 MeGusta"], 3700)
+        lv = next(x for x in T.x265_levels(m, "sonarr", R) if "megusta" in x["keys"])
+        self.assertIn("qxr", lv["keys"])
+        self.assertEqual(T.tiered_score_invariants(m, "sonarr", R), [])
+
+    def test_only_that_library(self):
+        m = self.model(rank_places={"megusta": "top"})
+        self.assertEqual(self.score(m, "sonarr-kids", "x265 MeGusta"), 650)
+
+    def test_efficient_keeps_a_rank_at_the_top(self):
+        m = self.model(rank_places={"megusta": "top"})
+        R = T.Builder(m, "sonarr").build()
+        sc, th, _ = T.Builder(m, "sonarr").variant_scores(R, "Efficient")
+        self.assertEqual(sc["x265 MeGusta"], 5700)
+        self.assertEqual(th["cutoffFormatScore"], 2200)
+
+    def test_a_place_that_breaks_the_ladder_is_refused_by_the_invariants(self):
+        """Tier 6 level with Tier 8 compact: every x264 rank would outrank Tier 6"""
+        m = self.model(rank_places={"tigole": "with:compact"})
+        fails = T.tiered_score_invariants(m, "sonarr", T.Builder(m, "sonarr").build())
+        self.assertTrue(any("is not below" in f for f in fails), fails)
+
+
+class ConfigCheck(Base):
+    def refused(self, lib="sonarr", **kw):
+        with self.assertRaises(T.Abort) as cm:
+            self.model(lib, **kw)
+        return str(cm.exception)
+
+    def test_bad_places_stop_the_load(self):
+        self.assertIn("not an x265 rank", self.refused(rank_places={"fallback": "top"}))
+        self.assertIn("not an x265 rank", self.refused(rank_places={"t1": "top"}))
+        self.assertIn('must be "top"', self.refused(rank_places={"megusta": "bottom"}))
+        self.assertIn('must be "top"', self.refused(rank_places={"megusta": 5700}))
+        self.assertIn("name another", self.refused(rank_places={"megusta": "with:megusta"}))
+        self.assertIn("name another", self.refused(rank_places={"megusta": "with:fallback"}))
+        self.assertIn("is placed itself", self.refused(rank_places={"megusta": "with:qxr", "qxr": "top"}))
+        self.assertIn("both score_overrides and rank_places",
+                      self.refused(rank_places={"megusta": "top"}, score_overrides={"megusta": 900}))
+        self.assertIn("must be {", self.refused(rank_places=["megusta"]))
+        self.assertIn("Managed (tiered)", self.refused("radarr-4k", rank_places={"megusta": "top"}))
+
+    def test_a_note_key_is_allowed(self):
+        m = self.model(rank_places={"_why": "a library keeps its MeGusta copies", "megusta": "top"})
+        self.assertEqual(T.rank_places_of(m.inst("sonarr")), {"megusta": "top"})
+
+    def test_the_example_config_loads(self):
+        c = copy.deepcopy(self.base)
+        with open(os.path.join(ROOT, "config", "examples", "rank-places.json")) as fh:
+            ex = json.load(fh)
+        c["instances"]["sonarr"]["rank_places"] = ex["instances"]["sonarr-reality"]["rank_places"]
+        p = os.path.join(self.tmp, "x.json")
+        with open(p, "w") as fh:
+            json.dump(c, fh)
+        m = T.Model(config_path=p, overlay_path=OVERLAY)
+        self.assertGreaterEqual(self.score(m, "sonarr", "x265 MeGusta"), 5200 + T.X265_TIER_GAP)
+
+
+class Demotions(Base):
+    def test_the_demotion_gate_names_a_place_as_its_cause(self):
+        """megusta placed with compact (650 -> 600): the plan's profile scores drop, file_demotions counts it"""
+        m = self.model(rank_places={"megusta": "with:compact"})
+        self.assertIn("x265 MeGusta", T._override_formats(m, "sonarr", T.Builder(m, "sonarr").build()))
+
+
+class WhatIf(Base):
+    def snapshot(self, m):
+        st = m.state_dir
+        os.makedirs(st, exist_ok=True)
+        files = {"at": "2026-12-19T10:00:00", "instances": {"sonarr": {"files": [
+            {"title": "A Reality Show", "season": 1, "name": "A.Reality.Show.S01E01.1080p.WEB.h265-MeGusta",
+             "group": "MeGusta", "size": 600 * 1024 ** 2, "res": 1080, "profile": "1080p", "item": 1},
+            {"title": "Another Show", "season": 2, "name": "Another.Show.S02E01.1080p.WEB.x265-Vyndros",
+             "group": "Vyndros", "size": 700 * 1024 ** 2, "res": 1080, "profile": "1080p", "item": 2}]}}}
+        with gzip.open(os.path.join(st, "snapshot-files.json.gz"), "wt") as fh:
+            json.dump(files, fh)
+
+    def test_place_scores_only_that_ranks_files_and_counts_the_settled(self):
+        m = self.model()
+        self.snapshot(m)
+        r = T.what_if(m, [], library="sonarr", places=[("megusta", "top")])
+        res = r["instances"]["sonarr"]
+        self.assertEqual(res["counts"]["files_up"], 1)
+        self.assertEqual(res["counts"]["files_settled"], 1)
+        self.assertEqual(res["files"][0]["title"], "A Reality Show")
+        self.assertEqual(r["places"][0]["words"], "at the top (never replaced)")
+
+    def test_place_needs_a_library_and_a_good_place(self):
+        m = self.model()
+        with self.assertRaises(T.Abort):
+            T.what_if(m, [], places=[("megusta", "top")])
+        with self.assertRaises(T.Abort):
+            T.what_if(m, [], library="sonarr", places=[("megusta", "with:megusta")])
+        with self.assertRaises(T.Abort):
+            T.parse_places(["megusta=bottom"])
+        self.assertEqual(T.parse_places(["MeGusta=Top", "qxr=default"]), [("megusta", "top"), ("qxr", "default")])
+
+
+class Shape(unittest.TestCase):
+    OK = {"do": "up", "instance": "sonarr", "key": "megusta"}
+
+    def test_exact_fields(self):
+        self.assertEqual(S.rank_place_refusal(self.OK), "")
+        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="with:qxr")), "")
+        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="default")), "")
+        # 1.1.1: Preferences' Place says where to land, as a fixed token (never a URL)
+        self.assertEqual(S.rank_place_refusal(dict(self.OK, do="place", place="top", **{"from": "preferences"})), "")
+        self.assertTrue(S.rank_place_refusal(dict(self.OK, **{"from": "/elsewhere"})))
+        for bad in (dict(self.OK, place="top"), dict(self.OK, do="place"), dict(self.OK, do="place", place="5700"),
+                    dict(self.OK, do="place", place="top\n"), dict(self.OK, confirmed="1"), {}, None,
+                    dict(self.OK, key="MeGusta"), dict(self.OK, instance="../x"), dict(self.OK, do="UP")):
+            self.assertTrue(S.rank_place_refusal(bad), bad)
+
+    def test_a_staging_route_script_never_sends(self):
+        self.assertIn(S.RANK_PLACE_POST, S.CHANGE_POSTS)
+        self.assertNotIn(S.RANK_PLACE_POST, S.JS_POSTS)
+        self.assertEqual(S.RECHECK_POSTS[S.RANK_PLACE_POST], ((), S._STAGES_ONLY))
+
+
+def staged_place(svc, key="megusta", lib="sonarr"):
+    return next((e.get("value", "?") for e in svc.pending_edits()
+                 if e.get("kind") == "place" and e.get("instance") == lib and e.get("key") == key), "none")
+
+
+class Stage(CH.Base):
+    def test_place_top_stages_rank_places_only(self):
+        before = self.live_cfg()
+        done, was, now = self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
+        self.assertEqual((was, now), (650, 5700))
+        self.assertIn("at the top (never replaced), in sonarr only", done)
+        with open(self.svc.pending_files()["instances.json"]) as fh:
+            p = json.load(fh)
+        self.assertEqual(p["instances"]["sonarr"]["rank_places"], {"megusta": "top"})
+        self.assertEqual(self.live_cfg(), before)
+        self.assertEqual(self.runner.calls, [])
+
+    def test_up_and_down_step_from_where_it_sits(self):
+        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
+        self.assertEqual((was, now), (650, 2200))
+        self.assertEqual(staged_place(self.svc), "with:mid")
+        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
+        self.assertEqual((was, now), (2200, 2700))
+        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
+        self.assertEqual(now, 2200)
+        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
+        self.assertEqual(now, 650)
+        self.assertIn(staged_place(self.svc), (None, "none"))  # back to this version's own place: nothing left
+
+    def test_refusals(self):
+        for args, rx in ((("fallback", "sonarr", "up"), "can't be placed"),
+                         (("t1", "sonarr", "up"), "can't be placed"),
+                         (("megusta", "radarr-4k", "up"), "Managed libraries"),
+                         (("megusta", "sonarr", "place", "with:megusta"), "pick one of the places"),
+                         (("megusta", "sonarr", "sideways"), "")):
+            with self.assertRaisesRegex(ValueError, rx):
+                self.svc.stage_rank_place(*args)
+        self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
+        with self.assertRaisesRegex(ValueError, "at the top place already"):
+            self.svc.stage_rank_place("megusta", "sonarr", "up")
+
+    def test_a_score_override_keeps_its_rank_unplaceable(self):
+        self.svc.stage({"kind": "score", "instance": "sonarr-kids", "key": "compact", "value": "2200"})
+        with self.assertRaisesRegex(ValueError, "score override"):
+            self.svc.stage_rank_place("compact", "sonarr-kids", "up")
+
+
+class Pages(CH.Base):
+    def setUp(self):
+        super().setUp()
+        self.srv = S.make_server(self.svc, 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        _testenv.serve(self.srv)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    req = CH.Pages.req
+    origin = CH.Pages.origin
+
+    def test_rank_rows_get_up_down_and_place_without_script(self):
+        h = self.req("GET", "/tiers/organize?lib=sonarr")[1].decode()
+        forms = re.findall(r"<form\b[^>]*action='" + re.escape(S.RANK_PLACE_POST) + r"'[^>]*>.*?</form>", h, re.S)
+        self.assertTrue(forms)
+        self.assertTrue(any("value='top'" in f for f in forms))
+        for f in forms:
+            self.assertNotIn("data-inplace", f)
+        code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
+                                                          "place": "top"}, dict(self.origin, **HTML))
+        self.assertEqual(code, 303)
+        loc = r.getheader("Location")
+        self.assertTrue(loc.startswith("/tiers/organize?lib=sonarr"), loc)
+        body = self.req("GET", loc)[1].decode()
+        self.assertIn("Moved from 650 to 5,700.", body)
+        self.assertEqual(staged_place(self.svc), "top")
+
+    def test_a_form_of_another_shape_stages_nothing(self):
+        self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta", "place": "top",
+                                             "extra": "1"}, dict(self.origin, **HTML))
+        self.assertEqual(self.svc.pending_edits(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

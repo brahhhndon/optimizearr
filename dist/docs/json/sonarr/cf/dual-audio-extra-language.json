@@ -3,7 +3,7 @@
   "trash_scores": {
     "default": -3000,
     "keep": -3000,
-    "efficient": -3000
+    "efficient": -10000
   },
   "name": "Dual audio (extra language)",
   "includeCustomFormatWhenRenaming": false,

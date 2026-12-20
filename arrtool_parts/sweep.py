@@ -474,22 +474,33 @@ def sweep_lanes(sw):
     return out
 
 
-def movie_file_scores(cli, ids, chunk=200):
-    """{movieId: file customFormatScore}. Radarr's /movie list carries no score (checked live); /moviefile
-    with repeated movieId does, 200 movies a call"""
+def movie_files(cli, ids, chunk=200):
+    """{movieId: its file, scored}. Radarr's /movie list carries no score nor formats (checked live); /moviefile with
+    repeated movieId does, 200 movies a call"""
     out, ids = {}, list(ids)
     for i in range(0, len(ids), chunk):
         part = ids[i:i + chunk]
         for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in part)) or []:
-            if isinstance(f.get("customFormatScore"), int):
-                out[f.get("movieId")] = f["customFormatScore"]
+            if isinstance(f, dict) and f.get("movieId") is not None:
+                out[f["movieId"]] = f
     return out
 
 
+def movie_file_scores(cli, ids, chunk=200):
+    """{movieId: file customFormatScore}"""
+    return {k: f["customFormatScore"] for k, f in movie_files(cli, ids, chunk).items()
+            if _cf_int(f.get("customFormatScore"))}
+
+
 def _tier_best(profile, tier_names):
-    """the best score a tier format can give in this profile, or None"""
+    """the best score a tier format can give in this profile (a custom tier's included), or None"""
     s = [fi.get("score") or 0 for fi in profile.get("formatItems") or [] if fi.get("name") in tier_names]
     return max(s) if s else None
+
+
+def best_tier_names(R):
+    """the formats _tier_best reads: the x265 tiers and the owner's own ranks (custom_tiers)"""
+    return set(R["tier_cf"].values()) | set(R.get("custom_cf") or ())
 
 
 def _tag_labels(v):
@@ -538,28 +549,381 @@ def release_ts(rec, app):
     return _iso_ts(rec.get("airDateUtc"))
 
 
-def sweep_context(model, n, cli, app, sw, items=None, score_ids=None):
+def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None):
     """what item_targets needs about one library: its profiles, the best tier score each reaches, the tier formats,
-    and (Radarr) the files' scores. score_ids: the movies whose file scores to read (default: every monitored one
-    with a file)"""
+    and (Radarr) the files and their scores. score_ids: the movies whose files to read (default: every monitored one
+    with a file). prov: read_provenance's {instance: index} (the hand-picked and score-drift guards)"""
     lanes = sweep_lanes(sw)
     plist = cli.get("/qualityprofile") or []
     pfull = {p["id"]: p for p in plist}
     R = Builder(model, n).build()
     tier_names = set(R["tier_cf"].values())
+    best_names = best_tier_names(R)
     ctx = {"R": R, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
            "profs": {p["id"]: p["name"] for p in plist}, "pfull": pfull, "tier_names": tier_names,
-           "best": {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}, "mscore": {}}
+           "best": {pid: _tier_best(p, best_names) for pid, p in pfull.items()}, "mscore": {}, "mfile": {},
+           # the compact-collection guard: a Managed library's compact tiers (an add-on library has no ladder)
+           "compact_names": ({R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
+                             if (model.inst(n) or {}).get("mode") == "tiered" else set()),
+           # where the files came from (read_provenance): this library's index, None when its history wasn't read
+           "prov": (prov or {}).get(n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
         ctx["tags"] = None                       # set but not read: item_targets leaves every title out
-    if app == "radarr" and lanes.get("cf_score") != 0:
+    if app == "radarr" and (lanes.get("cf_score") != 0 or lanes.get("x264") != 0):
         if score_ids is None:
             score_ids = [it["id"] for it in items or [] if it.get("monitored") and it.get("hasFile")]
-        ctx["mscore"] = movie_file_scores(cli, score_ids)
+        ctx["mfile"] = movie_files(cli, score_ids)
+        ctx["mscore"] = {k: f["customFormatScore"] for k, f in ctx["mfile"].items()
+                         if _cf_int(f.get("customFormatScore"))}
     return ctx
 
+
+# ---------------------------------------------------------------- 1.1.1: the guards (never make a library worse)
+# A would-be x264 / cf_score / cutoff target is held, never searched, when one of these says the owner chose the file
+# or the tool's own scores moved under it. Each guard (but the until score, which is plain arithmetic) has an off
+# switch, on unless set to false; turning one off is the owner's writer switch (AGENTS.md rule 8).
+SWEEP_GUARD_KEYS = {"blocked": "respect_blocked", "handpicked": "respect_handpicked", "drift": "respect_score_drift",
+                    "compact": "respect_compact_collections"}
+# the order a held row names its guard in (the first that holds), and the preview's words for each class
+SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread")
+SWEEP_GUARD_WORDS = {
+    "until": "at its profile's until score",
+    "blocked": "scored as blocked",
+    "handpicked": "hand-picked",
+    "drift": "scored lower than when it was grabbed",
+    "compact": "a compact collection",
+    "unread": "grab history not read",
+}
+DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
+DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
+                                 # went from 25 to -525 is no choice to keep, and the search may replace it
+BLOCK_SCORE = -10000             # a format scored this low (or lower) is a block format
+COMPACT_TIERS = ("compact", "compact2", "megusta")
+COMPACT_SHARE = 0.6              # "mostly one compact group": at least this share of the title's (season's) files
+COMPACT_SMALL = 2                # a set this small (a movie, a 1-2 file season) is "100% one group" by arithmetic:
+                                 # held only when its compact files weren't all grabbed automatically
+COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   # the grabs no one picked by hand
+PROV_FILE = "sweep-provenance.json"
+PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
+PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
+PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
+HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
+# 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
+# sweep-meta.json lifts only these guards for one target, and only while its files are the ones the owner saw
+# (files_fp). Never the until score (arithmetic: nothing to search for), never a block-scored file, never unread
+SWEEP_ALLOW_GUARDS = ("drift", "handpicked", "compact")
+SWEEP_ALLOW_KEY_RX = re.compile(r"^[0-9a-f]{16}-(?:drift|handpicked|compact)(?:\.(?:drift|handpicked|compact)){0,2}\Z")
+SWEEP_ALLOW_NAMES = 5            # file names a held row keeps for the confirm (the count covers them all)
+
+
+def sweep_guards_on(sw):
+    """{guard: on}: every guard is on unless its sweep key is false"""
+    return {g: (sw or {}).get(k) is not False for g, k in SWEEP_GUARD_KEYS.items()}
+
+
+def _hist_int(v):
+    """a history data value (the arrs store them as text) -> int, else None"""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    try:
+        return int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _hist_kind(r):
+    t = r.get("eventType")
+    if t in ("grabbed", 1):
+        return "grab"
+    if t in ("downloadFolderImported", 3):
+        return "import"
+    return None
+
+
+def provenance_update(cache, recs, app, now_ts):
+    """fold history records (grabbed, downloadFolderImported) into one library's provenance cache, in place.
+    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source]} where
+    score is the higher of the import's and its grab's customFormatScore, and source is the grab's releaseSource, or
+    "manual" for an import with no download id (a manual import)"""
+    grabs, imps = cache.setdefault("grabs", {}), cache.setdefault("imports", {})
+    item_key = "movieId" if app == "radarr" else "seriesId"
+    recs = sorted((r for r in recs if isinstance(r, dict)), key=lambda r: (_hist_kind(r) != "grab", r.get("date") or ""))
+    for r in recs:
+        kind, d = _hist_kind(r), r.get("data") if isinstance(r.get("data"), dict) else {}
+        ts, dl = _iso_ts(r.get("date")), str(r.get("downloadId") or "").strip().lower()
+        if kind == "grab" and dl and ts:
+            grabs[dl] = [ts, _hist_int(d.get("customFormatScore")), str(d.get("releaseSource") or "")[:40] or None]
+        elif kind == "import" and ts and _plain_int(r.get(item_key)) and r.get("id") is not None:
+            g = grabs.get(dl) if dl else None
+            sc = [x for x in (_hist_int(d.get("customFormatScore")), g[1] if g else None) if x is not None]
+            src = (g[2] if g else None) if dl else "manual"
+            imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src]
+    cut = now_ts - PROV_GRAB_KEEP_DAYS * 86400
+    for k in [k for k, v in grabs.items() if not isinstance(v, list) or (v[0] or 0) < cut]:
+        del grabs[k]
+    return cache
+
+
+def provenance_index(cache):
+    """{item id (text): [[ts, score, source], ...]} from one library's cache"""
+    out = collections.defaultdict(list)
+    for v in ((cache or {}).get("imports") or {}).values():
+        if isinstance(v, list) and len(v) == 4:
+            out[str(v[0])].append(v[1:])
+    return dict(out)
+
+
+def load_provenance(model):
+    """the cached provenance file as it is (no read of an arr): {instance: cache}; {} when there is none"""
+    try:
+        with open(state_path(model, PROV_FILE)) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+
+
+def read_provenance(model, clients, sw, now_ts=None):
+    """where each library's files came from: {instance: index (provenance_index) or None when its history couldn't
+    be read and nothing was cached}. Read-only on the arrs: the grab and import history since the last read
+    (/history/since, the first read takes it all), kept in state/sweep-provenance.json. {} when the hand-picked and
+    score-drift guards are both off (nothing is read)"""
+    on = sweep_guards_on(sw)
+    if not (on["handpicked"] or on["drift"]):
+        return {}
+    now_ts = now_ts or time.time()
+    caches, out, changed = load_provenance(model), {}, False
+    prot = sweep_protected(model, sw)
+    for n, (cli, app, *_) in clients.items():
+        if app not in ("radarr", "sonarr"):
+            continue
+        if not (n in prot or (not model.protected(n) and model.inst(n).get("mode") in ("tiered", "addon"))):
+            continue
+        c = caches.get(n) if isinstance(caches.get(n), dict) and caches[n].get("app") == app else None
+        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c else 0
+        since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            recs = history_since(cli, since, ["grabbed", "downloadFolderImported"])
+        except Exception as e:                       # noqa: BLE001  the cache (if any) still answers, stale
+            print(f"  {n}: grab history not read ({redact(str(e))[:80]})"
+                  + ("; the guards use what was read before" if c else
+                     "; its upgrade targets are held until it can be read"))
+            out[n] = provenance_index(c) if c else None
+            continue
+        c = c or {"app": app}
+        provenance_update(c, recs, app, now_ts)
+        c["read_to"] = stamp
+        caches[n] = c
+        out[n] = provenance_index(c)
+        changed = True
+    if changed:
+        try:
+            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+        except OSError as e:
+            print(f"  grab history cache not written: {e}")
+    return out
+
+
+def file_provenance(index, item_id, f):
+    """the import a file came from -> [ts, score, source], or None: the import of this title whose date is closest to
+    the file's dateAdded, within PROV_MATCH_SECONDS"""
+    fts = _iso_ts((f or {}).get("dateAdded"))
+    if not fts or not index:
+        return None
+    best = None
+    for e in index.get(str(item_id)) or []:
+        d = abs((e[0] or 0) - fts)
+        if d <= PROV_MATCH_SECONDS and (best is None or d < best[0]):
+            best = (d, e)
+    return best[1] if best else None
+
+
+def _profile_scores(prof):
+    return {fi.get("name"): fi.get("score") for fi in (prof or {}).get("formatItems") or []
+            if isinstance(fi, dict) and _cf_int(fi.get("score"))}
+
+
+# block formats that match only a group or a word in the name (a low-quality group, a dub or audio-description tag):
+# the owner's call (2026-12-20) is that the upgrade search may replace a file whose every block is one of these. Not
+# here, so still held: 3D, Extras, HDR/DV, Hi10P, Suspicious release, the language guards that read the arr's own
+# language (Not original language, Language code tag, Dual audio) and the edition and Efficient refusals, which can
+# be a choice
+NAME_MATCH_BLOCKS = frozenset(("LQ", "LQ (Release Title)", "Foreign dub (RU/UA)", "Polish voice-over (block)",
+                               "AI dub (block)", "Audio description"))
+
+
+def _file_blocks(f, pscore):
+    """[(name, score), ...]: the formats on this file that its profile scores at or below BLOCK_SCORE"""
+    return [(c["name"], pscore[c["name"]]) for c in f.get("customFormats") or []
+            if isinstance(c, dict) and c.get("name") and isinstance(pscore.get(c["name"]), int)
+            and pscore[c["name"]] <= BLOCK_SCORE]
+
+
+def _file_blocked(f, prof, pscore):
+    """why a file counts as block-scored ("" when it doesn't): it carries a format its profile scores at or below
+    BLOCK_SCORE (the -10000 range, far under any minFormatScore), or it scores that low in all"""
+    b = _file_blocks(f, pscore)
+    if b:
+        return f"its file carries '{b[0][0]}' ({b[0][1]:,})"
+    sc = f.get("customFormatScore")
+    if _cf_int(sc) and sc <= BLOCK_SCORE:
+        return f"its file scores {sc:,}"
+    return ""
+
+
+def name_match_block(f, pscore):
+    """True when every block format on the file is a name match (NAME_MATCH_BLOCKS): a low-quality group or a dub
+    tag, which the upgrade search may replace. False with no block format at all (a file that only scores that low
+    in sum stays held: its reason isn't known)"""
+    b = _file_blocks(f, pscore)
+    return bool(b) and all(nm in NAME_MATCH_BLOCKS for nm, _ in b)
+
+
+LQ_SOURCES = ("tv", "television", "dvd")       # the arrs' quality sources that are SDTV or DVD at 576 lines or fewer
+LQ_NAME_RX = re.compile(r"\b(?:xvid|divx)\b", re.I)
+
+
+def certain_lq(f):
+    """True when the arr's own record says the file is low quality, whatever format matched: its stored quality is
+    SDTV or DVD (source tv/television/dvd at 576 lines or fewer), or its scene or file name says XviD or DivX. A
+    block-scored file like that is no false match to check first: the upgrade search may replace it"""
+    q = ((f or {}).get("quality") or {}).get("quality") or {}
+    src, res = str(q.get("source") or "").lower(), q.get("resolution")
+    if src in LQ_SOURCES and isinstance(res, int) and not isinstance(res, bool) and 0 < res <= 576:
+        return True
+    name = " ".join(str((f or {}).get(k) or "") for k in ("sceneName", "relativePath"))
+    return bool(LQ_NAME_RX.search(name.replace("_", " ")))
+
+
+def compact_collection(files, compact_names):
+    """(group, share) when at least COMPACT_SHARE of these files are one compact group (a file scored by a compact
+    tier format), else None"""
+    if not files or not compact_names:
+        return None
+    by = collections.Counter()
+    for f in files:
+        names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
+        # a legacy label (LEGACYREPLACE above all: the owner's "replace me") is never a compact group
+        if names & compact_names and not str(f.get("releaseGroup") or "").strip().upper().startswith("LEGACY"):
+            by[str(f.get("releaseGroup") or "?").strip().lower()] += 1
+    if not by:
+        return None
+    g, k = by.most_common(1)[0]
+    share = k / len(files)
+    return (g, share) if share >= COMPACT_SHARE else None
+
+
+def compact_auto_grabbed(files, compact_names, prov, item_id):
+    """True when every compact file in `files` came from an automatic grab (COMPACT_AUTO_SOURCES, the history says
+    so): for a movie or a 1-2 file season that is the arr's or the upgrade search's own pick, not a choice to keep.
+    False when the history isn't read, a compact file has no matched grab, or one was picked or imported by hand"""
+    if prov is None:
+        return False
+    hits = [f for f in files or () if {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
+            & (compact_names or set())]
+    for f in hits:
+        p = file_provenance(prov, item_id, f)
+        if not p or p[2] not in COMPACT_AUTO_SOURCES:
+            return False
+    return bool(hits)
+
+
+def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
+    """[(guard, words), ...]: every guard that holds a would-be target, in SWEEP_GUARD_ORDER ([] when none does).
+    target: the files that make it a target; season_files: every file a search for it could replace (a season search
+    replaces the whole season); title_files: every file of the title (the compact-collection guard looks at the whole
+    title first). The until score is alone when it holds (plain arithmetic: nothing to lift). Every guard is listed,
+    not only the first, so the owner's Allow an upgrade… (SWEEP_ALLOW_GUARDS) can lift one and the
+    next still holds"""
+    on = sweep_guards_on(ctx.get("sw"))
+    cut = (prof or {}).get("cutoffFormatScore")
+    sc = [f.get("customFormatScore") for f in target if _cf_int(f.get("customFormatScore"))]
+    if _cf_int(cut) and target and len(sc) == len(target) and min(sc) >= cut:
+        return [("until", (f"its file{'s score' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
+                           f"its profile's until score ({cut:,}): Radarr/Sonarr won't upgrade it"))]
+    out = []
+    pscore = _profile_scores(prof)
+    if on["blocked"]:
+        for f in season_files:
+            why = _file_blocked(f, prof, pscore)
+            # an SDTV, DVD or XviD file is a true block, and a group or dub-tag match is the owner's to replace
+            if why and not certain_lq(f) and not name_match_block(f, pscore):
+                out.append(("blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade "
+                                        f"search replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")))
+                break
+    if on["handpicked"] or on["drift"]:
+        prov = ctx.get("prov")
+        if prov is None:
+            out.append(("unread", ("the grab history wasn't read, so the hand-picked and score-drift guards can't "
+                                   "tell; held until it can be read")))
+        else:
+            hand = drift = None
+            for f in season_files:
+                p = file_provenance(prov, item_id, f)
+                if not p:
+                    continue
+                if hand is None and on["handpicked"] and p[2] in HANDPICKED_SOURCES:
+                    how = "imported by hand" if p[2] == "manual" else "picked by hand (Interactive Search)"
+                    hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
+                                           f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
+                fs = f.get("customFormatScore")
+                if drift is None and on["drift"] and _cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and \
+                        p[1] - fs > DRIFT_STEP:
+                    drift = ("drift", (f"its file scored {p[1]:,} when it was grabbed and scores {fs:,} now: the "
+                                       f"scores moved, not the file. Check it before the upgrade search replaces it "
+                                       f"(sweep.{SWEEP_GUARD_KEYS['drift']})"))
+            out += [h for h in (hand, drift) if h]
+    if on["compact"] and not variant_of(pname):
+        names = ctx.get("compact_names") or set()
+
+        def collection(files):
+            cc = compact_collection(files, names)
+            # one movie file (or a season of one or two) is always "100% one group": hold it only when it may be
+            # a choice (picked or imported by hand, or the history can't tell), not when an automatic grab got it
+            if cc and len(files) <= COMPACT_SMALL and compact_auto_grabbed(files, names, ctx.get("prov"), item_id):
+                return None
+            return cc
+        cc = collection(title_files) or (collection(season_files) if season_files is not title_files else None)
+        if cc:
+            out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
+                                    f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))
+    return out
+
+
+def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
+    """(guard, words) of the first guard that holds a would-be target (hold_reasons), else None"""
+    hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
+    return hs[0] if hs else None
+
+
+def files_fp(files):
+    """a short fingerprint of the files a search for a target could replace: each file's id and dateAdded. Another
+    file (an upgrade, a new hand-pick, a re-import) gives another fingerprint, so an allow (sweep_allow) made for the
+    files the owner saw ends by itself"""
+    keys = sorted(f"{f.get('id')}@{f.get('dateAdded') or ''}" for f in files or () if isinstance(f, dict))
+    return hashlib.sha256("|".join(keys).encode()).hexdigest()[:16]
+
+
+def hold_rows(rows, note, *args):
+    """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
+    (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
+    confirm names them); say the first in notes"""
+    for r, target, season_files, title_files, prof, pname, ctx, app, item_id in args:
+        hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
+        if hs:
+            r["guard"], r["guard_why"] = hs[0]
+            r["holds"] = [list(h) for h in hs]
+            r["files_fp"] = files_fp(season_files)
+            r["files_n"] = len(season_files)
+            r["files_names"] = [os.path.basename(str(f.get("relativePath") or f.get("path") or "").replace("\\", "/"))
+                                [:200] for f in season_files[:SWEEP_ALLOW_NAMES] if isinstance(f, dict)]
+            note((f"season {r['season']}: " if r.get("season") not in ("", None) else "") + f"held: {hs[0][1]}")
+    return rows
 
 def item_targets(model, n, cli, app, it, ctx, notes=None):
     """_item_targets, less the lanes sweep.lane_exclude_tags leaves this title out of"""
@@ -586,7 +950,9 @@ def season_file_ids(need, season):
 
 def _item_targets(model, n, cli, app, it, ctx, notes=None):
     """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
-    words, each reason a part of this title is not a target (why-not)"""
+    words, each reason a part of this title is not a target (why-not). A row the guards hold (hold_reason: at the
+    until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
+    "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
@@ -611,6 +977,12 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     b = ctx["best"].get(it.get("qualityProfileId"))
     if app == "radarr":
         mf = dict(it.get("movieFile") or {})
+        sf = (ctx.get("mfile") or {}).get(it["id"]) or {}
+        if "customFormats" in sf:                   # the guards read the scored file's formats and its import time
+            mf["customFormats"] = sf["customFormats"]
+        for k in ("dateAdded", "id"):
+            if k not in mf and k in sf:
+                mf[k] = sf[k]
         if it["id"] in ctx["mscore"]:
             mf["customFormatScore"] = ctx["mscore"][it["id"]]
         if not it.get("monitored"):
@@ -639,10 +1011,15 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         else:
             note(f"its file scores {sc:,}; the best tier its profile reaches is {b:,}. The gain of {b - sc:,} is under "
                  f"sweep.cf_score_min_gain ({min_gain})")
+        hold_rows(rows, note, *[(r, [mf], [mf], [mf], prof, pname, ctx, app, it["id"]) for r in rows])
         return rows, unsafe
     seasons, other = collections.defaultdict(list), collections.defaultdict(list)
-    bad_seasons = set()
+    bad_seasons, all_files, by_season = set(), [], collections.defaultdict(list)
     for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+        if not isinstance(f, dict):
+            continue
+        all_files.append(f)
+        by_season[f.get("seasonNumber")].append(f)
         if file_codec(f) == "x264":
             seasons[f["seasonNumber"]].append(f)
         elif file_misscored(model, tier_names, f)[0]:
@@ -681,12 +1058,20 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
                      "last_search": None, "path": fs[0].get("path"), "reason": LANE_WHY["x264"],
                      **season_file_ids(fs, fs + other.get(sn, []))})
     rest = sorted(sn for sn in other if sn not in seasons)
+
+    def held(rs):
+        # a season search replaces every file of the season: each of them is looked at, and the whole title for the
+        # compact-collection guard. The until score: the files that make the season a target
+        by_id = {f.get("id"): f for f in all_files}
+        return hold_rows(rs, note, *[(r, [by_id[i] for i in r.get("files") or [] if i in by_id],
+                                      by_season.get(r["season"]) or [], all_files, prof, pname, ctx, app, it["id"])
+                                     for r in rs])
     if rest and lanes.get("cf_score") == 0:
         note("seasons without x264 episodes: the cf_score lane is off (sweep.lanes.cf_score is 0)")
-        return rows, unsafe
+        return held(rows), unsafe
     if rest and b is None:
         note(f"seasons without x264 episodes: its profile '{pname}' scores no x265 tier")
-        return rows, unsafe
+        return held(rows), unsafe
     for sn in rest:
         fs = other[sn]
         if not ok_season(sn):
@@ -702,9 +1087,10 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
             why = f"fragmented: {len(groups)} groups in one season"       # fragmented season
         if why:
             hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs) or 1
+            # a fragmented season already above its best tier gains nothing by score: never a negative gain
             rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn,
                          "gbh": sum(f.get("size") or 0 for f in fs) / 1e9 / hrs, "lane": "cf_score",
-                         "gain": b - (low or 0), "score": low, "last_search": None,
+                         "gain": max(0, b - (low or 0)), "score": low, "last_search": None,
                          "path": fs[0].get("path"), "reason": why, **season_file_ids(fs, fs)})
         elif low is None:
             note(f"season {sn}: no x264 episodes, and Sonarr gave no scores for its files")
@@ -714,7 +1100,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         else:
             note(f"season {sn}: no x264 episodes; its lowest episode scores {low:,}, the best tier its profile "
                  f"reaches is {b:,}. The gain of {b - low:,} is under sweep.cf_score_min_gain ({min_gain})")
-    return rows, unsafe
+    return held(rows), unsafe
 
 
 def sweep_protected(model, sw=None):
@@ -725,15 +1111,18 @@ def sweep_protected(model, sw=None):
     return {n for n in (names or []) if isinstance(n, str) and model.protected(n)}
 
 
-def sweep_targets(model, clients, sw):
+def sweep_targets(model, clients, sw, prov=None):
     """x264 and cf_score lane targets from the library itself (no indexer call). Each row: instance, app, id, title,
-    season, gbh, lane, gain, score, last_search, path, reason."""
+    season, gbh, lane, gain, score, last_search, path, reason (and guard, guard_why when a guard holds it). prov:
+    read_provenance's result (read here when not given)"""
     rows = []
+    if prov is None:
+        prov = read_provenance(model, clients, sw)
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] != "tiered":
             continue
         items = cli.get("/movie" if app == "radarr" else "/series")
-        ctx = sweep_context(model, n, cli, app, sw, items)
+        ctx = sweep_context(model, n, cli, app, sw, items, prov=prov)
         unsafe = 0
         for it in items:
             r, u = item_targets(model, n, cli, app, it, ctx)
@@ -773,11 +1162,15 @@ def read_wanted_all(cli, lane, inc, page_size=None, max_pages=None):
     return out, total, total is None or len(out) < total
 
 
-def wanted_targets(model, clients, sw, lane):
-    """missing or cutoff lane targets from /wanted/<lane> (monitored only; released only for missing)"""
+def wanted_targets(model, clients, sw, lane, prov=None):
+    """missing or cutoff lane targets from /wanted/<lane> (monitored only; released only for missing). The cutoff
+    lane's rows go through the guards too (cutoff_guards; not the until score, which is about format scores). prov:
+    read_provenance's result (read here for the cutoff lane when not given)"""
     lanes = sweep_lanes(sw)
     if lanes.get(lane) == 0:
         return []
+    if lane == "cutoff" and prov is None:
+        prov = read_provenance(model, clients, sw)
     rows = []
     grace = float(sw.get("release_grace_days") or 0)
     now_ts = time.time()
@@ -809,6 +1202,8 @@ def wanted_targets(model, clients, sw, lane):
             continue
         noup = {p["id"] for p in plist if p.get("upgradeAllowed") is False}
         young = tagged = 0
+        first = len(rows)                               # this library's rows start here (the cutoff guards)
+        season_files = {}                               # Sonarr: (series, season) -> its files
         # sweep.skip_keep leaves Keep titles alone in every lane, as item_targets does for x264/cf_score
         keep = {p["id"] for p in plist if variant_of(p.get("name") or "") == "Keep"} if sw.get("skip_keep") else set()
         if app == "radarr":
@@ -859,6 +1254,9 @@ def wanted_targets(model, clients, sw, lane):
                 fl = _safe_get(cli, f"/episodefile?seriesId={sid}", None)
                 unsafe[sid] = not isinstance(fl, list) or (not prot and
                                                            any(file_misscored(model, tier_names, f)[0] for f in fl))
+                for f in fl if isinstance(fl, list) else []:
+                    if isinstance(f, dict):
+                        season_files.setdefault((sid, f.get("seasonNumber")), []).append(f)
             if any(unsafe.values()):
                 print(f"  {n}: {lane}: {sum(unsafe.values())} series skipped: top-tier x265 files that still score "
                       "as unknown, or files not read (rename those titles first)")
@@ -876,11 +1274,57 @@ def wanted_targets(model, clients, sw, lane):
                              "episodes": sorted(e["id"] for e in es), "path": None,
                              "reason": f"{LANE_WHY[lane]} ({len(es)} episode(s)"
                                        + ("; one season search" if whole and len(es) <= 2 else "") + ")"})
+        if lane == "cutoff" and len(rows) > first:
+            if app == "radarr":
+                movies = {m["id"]: m for m in recs if isinstance(m, dict) and "id" in m}
+            else:                                   # the series each record names (includeSeries)
+                movies = {e.get("seriesId"): {"qualityProfileId": (e.get("series") or {}).get("qualityProfileId")}
+                          for e in recs if isinstance(e, dict)}
+            cutoff_guards(model, n, cli, app, sw, rows[first:], plist, prot, (prov or {}).get(n), season_files, movies)
         if tagged:
             print(f"  {n}: {lane}: {tagged} record(s) left out by sweep.include_tags / exclude_tags")
         if young:
             print(f"  {n}: {lane}: {young} record(s) released in the last {grace:g} day(s) left to RSS "
                   "(sweep.release_grace_days)")
+    return rows
+
+
+def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files, movies):
+    """the guards on one library's cutoff-lane rows, in place (hold_rows). movies: {item id: its wanted record (Radarr),
+    or {"qualityProfileId"} (Sonarr)}. Radarr: the movies' scored files, read 200 a call; Sonarr: the season's files
+    wanted_targets read already. A file that can't be read leaves its row as it
+    was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held)"""
+    if not any(sweep_guards_on(sw).values()):
+        return rows
+    pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
+    names = set()
+    if not prot and model.inst(n).get("mode") == "tiered":
+        R = Builder(model, n).build()
+        names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
+    ctx = {"sw": sw, "prov": index, "compact_names": names}
+    if app == "radarr":
+        try:
+            mfile = movie_files(cli, [r["id"] for r in rows])
+        except Exception:                            # noqa: BLE001  not read: the rows stay as they were
+            mfile = {}
+        for r in rows:
+            m = movies.get(r["id"]) or {}
+            f = dict(m.get("movieFile") or {}, **(mfile.get(r["id"]) or {}))
+            if not f:
+                continue
+            prof = pfull.get(m.get("qualityProfileId")) or {}
+            hold_rows([r], lambda *_: None, (r, [], [f], [f], prof, prof.get("name") or "", ctx, app, r["id"]))
+    else:
+        series_files = collections.defaultdict(list)
+        for (sid, _sn), fs in season_files.items():
+            series_files[sid] += fs
+        for r in rows:
+            fs = season_files.get((r["id"], r["season"])) or []
+            if not fs:
+                continue
+            prof = pfull.get((movies.get(r["id"]) or {}).get("qualityProfileId")) or {}
+            hold_rows([r], lambda *_: None, (r, [], fs, series_files[r["id"]], prof, prof.get("name") or "", ctx, app,
+                                             r["id"]))
     return rows
 
 
@@ -1044,8 +1488,9 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
     except Exception:                          # noqa: BLE001  set but not read: every title stays out
         print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags were not read")
         return rows, listed
-    tier_names = set(Builder(model, n).build()["tier_cf"].values())
-    best = {pid: _tier_best(p, tier_names) for pid, p in pfull.items()}
+    R_ = Builder(model, n).build()
+    tier_names = set(R_["tier_cf"].values())
+    best = {pid: _tier_best(p, best_tier_names(R_)) for pid, p in pfull.items()}
     if scan_all:
         read = sorted({i for i, it in items.items() if it.get("monitored") and
                        (app == "sonarr" or it.get("hasFile"))} | (ids & set(items)))
@@ -2042,10 +2487,49 @@ def rest_looping(model, meta, now_ts):
     return out
 
 
+def sweep_allow_of(m):
+    """the owner's allow in one sweep-meta.json entry: {"guards": [...], "fp": ..., "at": ...}, or None when it has
+    none or it isn't one this code wrote (a guard outside SWEEP_ALLOW_GUARDS, a malformed fingerprint: never lifts)"""
+    a = (m or {}).get("allow") if isinstance(m, dict) else None
+    if not isinstance(a, dict) or not isinstance(a.get("fp"), str) or not isinstance(a.get("guards"), list):
+        return None
+    gs = [g for g in a["guards"] if g in SWEEP_ALLOW_GUARDS]
+    if not gs or len(gs) != len(a["guards"]) or not SWEEP_ALLOW_KEY_RX.match(f"{a['fp']}-{'.'.join(gs)}"):
+        return None
+    return a
+
+
+def sweep_allow_apply(r, m):
+    """a held row (r["guard"]) after the owner's allow in its sweep-meta.json entry m: the guards the allow names are
+    lifted while the row's files are the ones it was made for (files_fp); the first guard left holds it. An allow
+    whose files changed is dropped from m (the apply run saves it; the new files are guarded again). -> True when a
+    guard still holds the row (r["guard"], r["guard_why"] name it), False when the allow released it (r["allowed"])"""
+    a = sweep_allow_of(m)
+    if a is None:
+        if isinstance(m, dict) and "allow" in m:
+            m.pop("allow", None)                     # malformed: never lifts, and never kept
+        return True
+    if a["fp"] != r.get("files_fp"):
+        m.pop("allow", None)                         # its files changed: a new hand-pick is protected again
+        r["allow_dropped"] = True
+        return True
+    holds = [h for h in r.get("holds") or [[r["guard"], r.get("guard_why")]] if isinstance(h, (list, tuple))]
+    left = [h for h in holds if h[0] not in a["guards"]]
+    if left:
+        r["guard"], r["guard_why"] = left[0][0], left[0][1]
+        return True
+    r["allowed"] = list(a["guards"])
+    r.pop("guard", None)
+    r.pop("guard_why", None)
+    return False
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     k = target_key(r)
     m = meta.get(k) if isinstance(meta.get(k), dict) else {}
+    if r.get("guard") and sweep_allow_apply(r, m):   # 1.1.1: a guard holds it (hold_reasons): never searched
+        return "held: " + (r.get("guard_why") or SWEEP_GUARD_WORDS.get(r["guard"], r["guard"]))
     if r["instance"] in blocked and r["lane"] != "missing":
         return "naming fix not applied"         # cutoff unmet and the fix lanes go by the same unknown scores
     why = series_skip(meta, r, now_ts)          # a whole series skipped on its page wins over its seasons
@@ -2130,9 +2614,10 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     /release)"""
     now_ts = now_ts or time.time()
     lanes = sweep_lanes(sw)
-    rows = sweep_targets(model, clients, sw)
+    prov = read_provenance(model, clients, sw, now_ts)     # the hand-picked and score-drift guards
+    rows = sweep_targets(model, clients, sw, prov)
     for lane in ("cutoff", "missing"):
-        rows += wanted_targets(model, clients, sw, lane)
+        rows += wanted_targets(model, clients, sw, lane, prov)
     fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
     if fix_on:                         # off by default: nothing is read for a lane that is off
         fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
@@ -2215,6 +2700,113 @@ def search_target(model, cli, app, r, near, recheck=None):
     return "searched", None, True
 
 
+# the preview's classes for a row skipped for another reason than a guard: (start of its skip words, class)
+SKIP_CLASSES = (("naming fix", "naming"), ("skipped by you", "skipped by you"), ("whole series skipped", "skipped by you"),
+                ("rested", "looped"), ("resting", "resting"), ("searched in the last", "searched recently"),
+                ("released lately", "retries spent"), ("grabbed in the last", "grabbed recently"),
+                ("off until", "lane off"))
+SWEEP_PREVIEW_FILE = "sweep-preview.json"
+SWEEP_PREVIEW_ROWS = 2000            # held rows kept in the JSON (the counts cover them all)
+SWEEP_PREVIEW_FIRST = 50
+
+
+def skip_class(r):
+    """a skipped row's class: its guard, else what its skip words say ("file-only" for sweep.skip_file_only)"""
+    if r.get("guard"):
+        return r["guard"]
+    if r.get("file_only_skip"):
+        return "file-only"
+    w = str(r.get("skip") or "")
+    for start, cls in SKIP_CLASSES:
+        if w.startswith(start):
+            return cls
+    return "other"
+
+
+def _preview_row(r):
+    out = {k: r.get(k) for k in ("instance", "app", "id", "title", "year", "season", "lane", "gain", "score",
+                                 "reason")}
+    if r.get("skip"):
+        out.update(skip=r["skip"], cls=skip_class(r))
+    if r.get("guard"):
+        out.update(guard=r["guard"], why=r.get("guard_why"))
+    if r.get("holds"):                  # every guard on it, and the files an allow would let a download replace
+        out.update(holds=[[str(h[0]), str(h[1])[:300]] for h in r["holds"][:len(SWEEP_GUARD_ORDER)]],
+                   files_fp=r.get("files_fp"), files_n=r.get("files_n"), files_names=r.get("files_names"))
+    if r.get("allowed"):
+        out["allowed"] = list(r["allowed"])
+    return out
+
+
+def sweep_preview(plan):
+    """what the upgrade search would search first and, for every row it skips, the class that holds it, with counts.
+    -> {"first": [rows, search order], "eligible": n, "held": {guard: n}, "skipped": {class: n}, "rows": [held rows]}"""
+    first = interleave(plan)
+    held, skipped, rows = collections.Counter(), collections.Counter(), []
+    for rs in plan.values():
+        for r in rs:
+            if not r.get("skip"):
+                continue
+            c = skip_class(r)
+            skipped[c] += 1
+            if r.get("guard"):
+                held[c] += 1
+                rows.append(r)
+    order = {g: i for i, g in enumerate(SWEEP_GUARD_ORDER)}
+    rows.sort(key=lambda r: (order.get(r["guard"], 99), -(r.get("gain") or 0)))
+    return {"first": first, "eligible": len(first), "held": dict(held), "skipped": dict(skipped), "rows": rows}
+
+
+def write_sweep_preview(model, plan, preview=False, now_ts=None):
+    """state/sweep-preview.json: the plan's search order and what the guards hold (the page reads it). Read-only on
+    the arrs; titles and ids, and a held row's file names without their folder (the allow's confirm names them), no
+    file path"""
+    pv = sweep_preview(plan)
+    out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],
+           "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
+           "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
+           "rows": [_preview_row(r) for r in pv["rows"][:SWEEP_PREVIEW_ROWS]],
+           "rows_cut": max(0, len(pv["rows"]) - SWEEP_PREVIEW_ROWS)}
+    path = state_path(model, SWEEP_PREVIEW_FILE)
+    try:
+        write_json_atomic(path, out)
+    except OSError as e:
+        print(f"  {SWEEP_PREVIEW_FILE} not written: {e}")
+        return None
+    return path
+
+
+def print_guard_summary(plan, show):
+    """the preview's first-to-search list and what the guards hold, by class"""
+    pv = sweep_preview(plan)
+    print(f"\n  == searched first: {pv['eligible']} eligible in all")
+    for r in pv["first"][:show]:
+        sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
+        g = f" gain {r['gain']}" if r.get("gain") else ""
+        print(f"    [{r.get('lane') or '?'}] {r.get('instance')} {r.get('title')}{sn}:{g} {r.get('reason') or ''}")
+    if pv["skipped"]:
+        print("  skipped, by class: " + ", ".join(f"{c} {k}" for c, k in sorted(pv["skipped"].items(),
+                                                                               key=lambda x: -x[1])))
+    if not pv["held"]:
+        print("\n  == held by the guards: none")
+        return pv
+    print(f"\n  == held by the guards: {sum(pv['held'].values())} ("
+          + ", ".join(f"{SWEEP_GUARD_WORDS[g]} {pv['held'][g]}" for g in SWEEP_GUARD_ORDER if pv["held"].get(g))
+          + "); never searched until you look at them")
+    for g in SWEEP_GUARD_ORDER:
+        rs = [r for r in pv["rows"] if r["guard"] == g]
+        if not rs:
+            continue
+        print(f"    -- {SWEEP_GUARD_WORDS[g]}: {len(rs)}")
+        for r in rs[:show]:
+            sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
+            print(f"       [{r.get('lane') or '?'}] {r.get('instance')} {r.get('title')}{sn}: {r.get('guard_why')}")
+        if len(rs) > show:
+            print(f"       … and {len(rs) - show} more ({SWEEP_PREVIEW_FILE} and sweep-targets.csv list them)")
+    return pv
+
+
 def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
@@ -2252,6 +2844,7 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=
         for x in listed[:show * 3]:
             sn = f" S{x['season']:02d}" if isinstance(x.get("season"), int) else ""
             print(f"    [{x['lane']}] {x['instance']} {x['title']}{sn}: {x['reason']}")
+    print_guard_summary(plan, show)
 
 
 # ---------------------------------------------------------------- sweep history
@@ -2349,6 +2942,8 @@ def _cmd_sweep(model, args):
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
                       listed=fix_listed, file_only=fo)
     path = write_sweep_targets(model, plan)
+    if not getattr(args, "probe", None):
+        write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None)
     print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
                                              for k, v in plan.items()) + f"; list: {path}")
     fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
@@ -2419,8 +3014,10 @@ def _cmd_sweep(model, args):
     prune_sweep_history(model)
     last_wait = None
     todo = interleave(plan)
-    print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip'])} target(s) skipped for now (recently searched, "
-          f"snoozed, recently grabbed); {len(todo)} to go", flush=True)
+    n_held = sum(1 for rs in plan.values() for r in rs if r.get("guard"))
+    print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip']) - n_held} target(s) skipped for now (recently "
+          f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "
+          f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = 0
     try:
@@ -2429,14 +3026,15 @@ def _cmd_sweep(model, args):
                 print("  stop file found; ending cleanly")
                 os.remove(stop)
                 break
-            # a lane whose share for today is spent: its targets go now, not one batch (and one pause) at a time
+            # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
+            # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}
                      if lanes.get(L) is not None and lane_count_today(meta, L) >= lanes[L]}
-            if spent:
-                todo = [r for r in todo if r["lane"] not in spent]
-                if not todo:
-                    print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}); ending")
-                    break
+            ready = [r for r in todo if r["lane"] not in spent]
+            parked = [r for r in todo if r["lane"] in spent]
+            if not ready:
+                print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}); ending")
+                break
             try:
                 with open(state_path(model, "verified.json")) as fh:
                     v2 = json.load(fh)
@@ -2503,7 +3101,7 @@ def _cmd_sweep(model, args):
                 raise
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
-            batch, todo = todo[:sw["batch"]], todo[sw["batch"]:]
+            batch, todo = ready[:sw["batch"]], ready[sw["batch"]:] + parked
             q_failed = set()
             inq = queued_targets(clients, q_failed)
             day_cap = sw.get("max_searches_per_day") or 0
@@ -2534,7 +3132,8 @@ def _cmd_sweep(model, args):
                     continue                            # never: a protected library gets missing and cutoff only
                 cap = lanes.get(r["lane"])
                 if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
-                    continue                            # this lane's share for today is spent
+                    todo.append(r)                      # this lane's share for today is spent: parked, not dropped
+                    continue
                 if (r["instance"], r["id"], r["season"] if app == "sonarr" else "") in inq:
                     print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
                           flush=True)

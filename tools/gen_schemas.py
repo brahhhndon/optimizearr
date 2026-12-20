@@ -85,7 +85,9 @@ def instances_schema():
     props["sweep"] = closed(T.KNOWN_SWEEP_KEYS, {"lanes": closed(T.LANE_ORDER, {k: lane for k in T.LANE_ORDER}),
                                                  "lane_exclude_tags": closed(T.LANE_ORDER, {k: STRS for k in
                                                                                             T.LANE_ORDER}),
-                                                 "skip_file_only": BOOL})
+                                                 "skip_file_only": BOOL,
+                                                 # 1.1.1: the upgrade search's guards, on unless false
+                                                 **{k: BOOL for k in T.SWEEP_GUARD_KEYS.values()}})
     props["service"] = closed(S.SERVICE_KEYS, {"port": {"type": "integer"}, "token_for": {"enum": ["post", "all"]},
                                                "ui_theme": {"enum": sorted(S.UI_THEMES)}, "bind": STR,
                                                "allowed_hosts": STRS, "jobs": OBJ, "update_check": {"type": "boolean"},

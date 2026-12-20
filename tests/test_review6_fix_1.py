@@ -69,8 +69,10 @@ class Thresholds(unittest.TestCase):
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)
-        self.assertIn("<section id='lib-radarr' class=fold data-count-settings='4' data-count-entries='3'>", prof)
-        self.assertIn("radarr Radarr · Managed · 4 settings change on the next Apply", text(prof))
+        # 1.1.1: upgrades stop at QxR, so the demo's 1080p, Keep and Lossless (5,600) move to 3,700 too
+        self.assertIn("radarr 1080p: upgrade until score 5,600 → 3,700", text(prof))
+        self.assertIn("<section id='lib-radarr' class=fold data-count-settings='7' data-count-entries='5'>", prof)
+        self.assertIn("radarr Radarr · Managed · 7 settings change on the next Apply", text(prof))
 
 
 class UpgradeSearchHeld(unittest.TestCase):
@@ -101,7 +103,7 @@ class PhoneFixCount(unittest.TestCase):
     def test_broken_demo(self):
         h = page("/", True)
         # owner, 2026-12-19: the demo's amber Broken now row counts with the more problems, never in the red count
-        self.assertIn("<a class='mfix bad' href='/fix' title='9 broken now, 12 more problems'><span aria-hidden=true>"
+        self.assertIn("<a class='mfix bad' href='/fix' title='9 broken now, 14 more problems'><span aria-hidden=true>"
                       "9</span>", h)
 
 
@@ -178,7 +180,9 @@ class PlacedGroups(unittest.TestCase):
                           "it out.", t)
             self.assertEqual(d.svc.placed_groups().get("pixelforge"), "x264 Tier 2")
             st, h = get(d.port, "/")
-            self.assertIn("17 to decide", text(h))
+            # 1.1.1: the demo's monitor review adds 6 Suggestions rows, its held-by-guards rows 4 more, the config
+            # review 9 more
+            self.assertIn("36 to decide", text(h))
 
 
 class ProfilesAgree(unittest.TestCase):
@@ -232,7 +236,7 @@ class OrderAndWords(unittest.TestCase):
         h = page("/")
         names = re.findall(r"<a href='/fix\?area=([a-z-]+)'>[^<]*</a> <b class=tn>", h)
         self.assertEqual(names, sorted(names, key=S.problem_rank))
-        self.assertEqual(names, ["queue", "loops", "misscored", "import", "language"])
+        self.assertEqual(names, ["queue", "loops", "misscored", "import", "language", "effrefuse"])
         # and To fix's Problems chips and sections in that order too
         f = page("/fix")
         chips = re.findall(r"at=([a-z-]+)#[a-z-]+'>[^<]*<b class=c>", f)

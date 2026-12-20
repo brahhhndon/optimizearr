@@ -204,7 +204,18 @@ X264_KEPT_WEB_CF = "x264 kept WEB file, no service tag"
 X264_TOO_BIG_CF = "x264 Bluray size: too big"
 X264_PACK_CF = "x264 Bluray season pack"
 X264_WEB_LIFT_CF = "x264 WEB-DL (other group, release)"
-X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_PACK_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
+# 1.1.1 (backlog 23): a one-season pack past what any season of up to 24 episodes could hold at the sweet spot (6 GiB
+# an episode) or the big band (9 GiB) gets the big or too-big band instead of the pack band
+X264_PACK_BIG_CF = "x264 Bluray season pack: a bit big"
+X264_PACK_TOO_BIG_CF = "x264 Bluray season pack: too big"
+# 1.1.1 (backlog 24): the WEB-DL lift's shape for an unknown group's big x264 WEBRip, a little lower (a re-encode)
+X264_WEBRIP_LIFT_CF = "x264 WEBRip (other group, release)"
+# 1.1.1 (backlog 26): a second step past the too-big band, so two very big copies of one tier don't tie either
+X264_FAR_TOO_BIG_CF = "x264 Bluray size: far too big"
+X264_PACK_CFS = (X264_PACK_CF, X264_PACK_BIG_CF, X264_PACK_TOO_BIG_CF)     # Sonarr only: a movie has no pack
+X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_FAR_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
+                                                     X264_PACK_TOO_BIG_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
+                                                     X264_WEBRIP_LIFT_CF,
                                                      X264_KEPT_CF, X264_KEPT_WEB_CF)
 LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
 
@@ -289,6 +300,199 @@ def score_override_keys(d, cfg):
             keys += [n for n, _, _ in pack_formats(d, cfg["pack"], cfg["app"])]
         return keys
     return None
+
+
+# the x265 ranks' own spacing (data/tiers.json: 500 a rank): tiered_score_invariants holds every gap between two x265
+# levels to at least this, and a rank place (rank_places) only ever lands on a level's score or this far over the top
+X265_TIER_GAP = 500
+# 1.1.1 (backlog 40): a shipped x265 rank placed elsewhere in one library (instances.<lib>.rank_places, {rank: place}).
+# "top": over every rank and at or over the library's until score (never replaced: a MeGusta-first library);
+# "with:<rank>": the same score as that rank (one level with it). The tool works the score out, so the ladder keeps
+# its spacing and verify's promises; a rank scored by hand is score_overrides, never both
+RANK_PLACE_TOP = "top"
+RANK_PLACE_RX = re.compile(r"^(?:top|with:[a-z0-9_]{1,40})\Z")
+
+
+def rank_places_of(cfg):
+    """a library's rank_places without its "_" notes: {rank key: place}"""
+    rp = (cfg or {}).get("rank_places")
+    return {k: v for k, v in rp.items() if not str(k).startswith("_")} if isinstance(rp, dict) else {}
+
+
+def placeable_ranks(d, ladder):
+    """the rank keys of a ladder a rank place may move, or name in with:: its x265 ranks but the fallback (UTR)"""
+    tiers = (d or {}).get("x265_tiers") or {}
+    return [t for t in ladder or () if t in tiers and t != "fallback"]
+
+
+def rank_place_words(d, place):
+    """a place in words: 'at the top (never replaced)', 'with x265 QxR'"""
+    if place == RANK_PLACE_TOP:
+        return "at the top (never replaced)"
+    m = re.match(r"^with:([a-z0-9_]{1,40})\Z", str(place or ""))
+    if not m:
+        return str(place)
+    t = ((d or {}).get("x265_tiers") or {}).get(m.group(1)) or {}
+    return "with " + str(t.get("cf") or m.group(1))
+
+
+def rank_place_errors(d, inst, cfg, ladder):
+    """the config check of instances.<inst>.rank_places: an object of {rank key of this library's ladder: "top" or
+    "with:<another rank of it>"}, only on a Managed (tiered) library, never a rank its score_overrides also sets,
+    and never "with" a rank that is placed itself"""
+    rp = cfg.get("rank_places")
+    if rp is None:
+        return []
+    if cfg.get("mode") != "tiered":
+        return [f"instance {inst} rank_places need a Managed (tiered) library; take them out or make it Managed"]
+    if not isinstance(rp, dict):
+        return [f'instance {inst} rank_places must be {{"rank": "top" or "with:<rank>"}}']
+    out = []
+    can = placeable_ranks(d, ladder)
+    places = rank_places_of(cfg)
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    for k, v in places.items():
+        if k not in can:
+            out.append(f"instance {inst} rank_places.{k}: not an x265 rank of this library's ladder (its ranks: "
+                       f"{', '.join(can)})")
+            continue
+        if not isinstance(v, str) or not RANK_PLACE_RX.match(v):
+            out.append(f'instance {inst} rank_places.{k} must be "top" or "with:<rank>", e.g. "with:qxr"')
+            continue
+        if k in ov:
+            out.append(f"instance {inst} sets {k} in both score_overrides and rank_places: keep one (a place, or a "
+                       "score of your own)")
+        if v.startswith("with:"):
+            t = v[5:]
+            if t == k or t not in can:
+                out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
+                           f"({', '.join(x for x in can if x != k)})")
+            elif t in places:
+                out.append(f"instance {inst} rank_places.{k} {v}: {t} is placed itself; place {k} with a rank that "
+                           "keeps its own score")
+    return out
+
+
+# 1.1.1 (backlog 41): the owner's own styles, per library (instances.<lib>.styles, {"Name": {...}}). A style is one
+# more profile copy beside Keep, Efficient and Lossless ("1080p · Cartoons"), built from Standard (the library's own
+# ladder) or Efficient, with its own rank places ("places", as rank_places), its own scores ("scores", score keys of
+# the library's ranks: its x265 ranks, the x264 tiers and the legacy labels) and its own until score ("until"). Its
+# titles are listed in overlay.json under its name (the lists only add, as Keep and Efficient's do). The checks the
+# library's own ladder keeps (tiered_score_invariants) run on every style's scores too.
+STYLE_NAME_RX = re.compile(r"^[A-Z][A-Za-z0-9]{0,15}(?: [A-Za-z0-9]{1,15}){0,2}\Z")
+STYLE_FROM = ("Standard", "Efficient")
+STYLE_SPEC_KEYS = ("from", "places", "scores", "until")
+STYLE_RESERVED = ("keep", "efficient", "lossless", "standard", "main")
+MAX_STYLES = 8
+# every style name a config loaded in this process has named: variant_of reads a profile "<base> · <style>" as a copy
+# of <base> (a name stays once seen, so a page with a staged style and the live config agree on the copies)
+STYLE_NAMES = set()
+
+
+def styles_of(cfg):
+    """{style name: spec} of a Managed library's styles ({} when none or not Managed)"""
+    st = (cfg or {}).get("styles")
+    if (cfg or {}).get("mode") != "tiered" or not isinstance(st, dict):
+        return {}
+    return {k: v for k, v in st.items() if isinstance(k, str) and not k.startswith("_") and isinstance(v, dict)}
+
+
+def style_from(spec):
+    return (spec or {}).get("from") or "Standard"
+
+
+def _style_dict(spec, key):
+    v = (spec or {}).get(key)
+    return {k: x for k, x in v.items() if not str(k).startswith("_")} if isinstance(v, dict) else {}
+
+
+def style_score_keys(d, ladder):
+    """the score keys a style's "scores" may set: the library's x265 ranks, the x264 tiers and the legacy labels (not
+    LEGACYREPLACE: its low score is the point of the label)"""
+    tiers = set((d.get("x265_tiers") or {}))
+    return [k for k in ladder or () if k in tiers] + [k for k in ("t1", "t2", "t3") if k in (d.get("scores") or {})] + \
+        [k for k in (d.get("legacy_labels") or {}) if k != "legacyreplace" and k in (d.get("scores") or {})]
+
+
+def style_cfg(cfg, spec):
+    """the library's config as the style scores it: its places and scores laid on the library's own (a key the style
+    sets one way leaves the library's other way), its until score as the library's, no styles of its own"""
+    c = copy.deepcopy(cfg)
+    c.pop("styles", None)
+    places, scores = _style_dict(spec, "places"), _style_dict(spec, "scores")
+    ov = {k: v for k, v in (c.get("score_overrides") or {}).items() if k not in places} \
+        if isinstance(c.get("score_overrides"), dict) else {}
+    rp = {k: v for k, v in (c.get("rank_places") or {}).items() if k not in scores} \
+        if isinstance(c.get("rank_places"), dict) else {}
+    ov.update(scores)
+    rp.update(places)
+    c["score_overrides"], c["rank_places"] = ov, rp
+    if not rp:
+        c.pop("rank_places")
+    if isinstance(spec.get("until"), int) and not isinstance(spec.get("until"), bool):
+        c["thresholds"] = dict(c.get("thresholds") or {}, cutoffFormatScore=spec["until"])
+    return c
+
+
+def style_errors(d, inst, cfg, ladder):
+    """the config check of instances.<inst>.styles"""
+    st = cfg.get("styles")
+    if st is None:
+        return []
+    if cfg.get("mode") != "tiered":
+        return [f"instance {inst} styles need a Managed (tiered) library; take them out or make it Managed"]
+    if not isinstance(st, dict):
+        return [f'instance {inst} styles must be {{"Style name": {{"from": "Standard" or "Efficient", "places": '
+                f'{{...}}, "scores": {{...}}, "until": score}}}}']
+    names = [k for k in st if not str(k).startswith("_")]
+    out = []
+    if len(names) > MAX_STYLES:
+        out.append(f"instance {inst} has {len(names)} styles; at most {MAX_STYLES}")
+    seen = set()
+    keys = style_score_keys(d, ladder)
+    for n in names:
+        spec = st[n]
+        if not isinstance(n, str) or not STYLE_NAME_RX.match(n) or n.lower() in STYLE_RESERVED:
+            out.append(f"instance {inst} style {n!r}: a name of letters and digits starting with a capital, up to "
+                       "three words (e.g. \"Cartoons\"), and not Keep, Efficient, Lossless or Standard")
+            continue
+        if n.lower() in seen:
+            out.append(f"instance {inst} names style {n!r} twice")
+        seen.add(n.lower())
+        if not isinstance(spec, dict):
+            out.append(f"instance {inst} style {n} must be an object")
+            continue
+        bad = sorted(k for k in spec if not str(k).startswith("_") and k not in STYLE_SPEC_KEYS)
+        if bad:
+            out.append(f"instance {inst} style {n} has unknown keys {bad} (it takes {', '.join(STYLE_SPEC_KEYS)})")
+        if style_from(spec) not in STYLE_FROM:
+            out.append(f'instance {inst} style {n} "from" must be "Standard" or "Efficient"')
+        u = spec.get("until")
+        if u is not None and (isinstance(u, bool) or not isinstance(u, int) or not 0 <= u <= 10000):
+            out.append(f"instance {inst} style {n} until must be a whole number from 0 to 10000")
+        sc = spec.get("scores")
+        if sc is not None and not isinstance(sc, dict):
+            out.append(f'instance {inst} style {n} scores must be {{"score key": whole number}}')
+            sc = {}
+        sc = _style_dict(spec, "scores")
+        for k, v in sc.items():
+            if k not in keys:
+                out.append(f"instance {inst} style {n} scores.{k}: not a rank of this library (its ranks: "
+                           f"{', '.join(keys)})")
+            elif isinstance(v, bool) or not isinstance(v, int) or not -10000 <= v <= 10000:
+                out.append(f"instance {inst} style {n} scores.{k} must be a whole number from -10000 to 10000")
+        pl = spec.get("places")
+        if pl is not None and not isinstance(pl, dict):
+            out.append(f'instance {inst} style {n} places must be {{"rank": "top" or "with:<rank>"}}')
+        both = sorted(set(sc) & set(_style_dict(spec, "places")))
+        if both:
+            out.append(f"instance {inst} style {n} sets {both} in both places and scores: keep one")
+        elif isinstance(pl, dict):
+            out += rank_place_errors(d, f"{inst} style {n}", dict(style_cfg(cfg, spec), mode="tiered"), ladder)
+        if not sc and not _style_dict(spec, "places") and u is None:
+            out.append(f"instance {inst} style {n} changes nothing: give it places, scores or an until score "
+                       f"(a copy that only repeats {style_from(spec)} is {style_from(spec)} itself)")
+    return out
 
 
 def _int32(v):
@@ -436,12 +640,32 @@ class Builder:
                          self.d["regex"]["ext"] + r"[\])\s.]*$"] if risky else [])
         return "(?:" + "|".join(alts) + ")"
 
+    def utr_repost_regex(self, names):
+        """a UTR re-post naming one of `names` as its encoder, QxR's way: the name closes the quality brackets and the
+        [UTR] tag follows ("21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]")"""
+        return r"\b" + self._utr_names(names) + r"\)[ ._]?\[UTR\]"
+
+    @staticmethod
+    def _utr_names(names):
+        return "(?:" + "|".join("(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names) + ")"
+
+    def utr_exclusion_regex(self, names, compact=False):
+        """what a tier that keeps encoder re-posts refuses: a title naming one of its encoders with UTR anywhere but in
+        the encoder's own "(... Name) [UTR]" form ("REUP ... Tigole-UTR"). The arr tests a title condition against the
+        file's scene name and its file name separately, and a renamed file ("21 Jump Street (2012)
+        [Bluray-1080p][x265]-UTR.mkv") names no encoder: so the encoder's name must be in the same string as UTR, or
+        that file name would refuse the scene name's tier and leave the file with no rank at all"""
+        # 1.1.1: "names one of" in the Group condition's own form, so a risky name that is only a title word ("A Ghost
+        # Story", "Kung Fu Panda") is not an encoder: with the list split in parts, that word's part refused the
+        # re-post of an encoder in another part ("A Ghost Story ... Tigole) [UTR]" lost x265 Bluray source)
+        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
+
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
         return "^(?:10bit-|8bit-)?(" + self.d["group_aliases"].get(g, re.escape(g)) + ")$"
 
     def tier_specs(self, names, season_pack=False, exclude=(), source=None, require_text=None, not_source=None,
-                   compact=False):
+                   compact=False, utr_form=True, utr_names=None):
         app = self.app
         out = [spec("x265/HEVC", "ReleaseTitleSpecification", self.m.rx("x265"), required=True),
                spec("Not HDR/DV", "ReleaseTitleSpecification", self.m.rx("hdr"), negate=True, required=True),
@@ -460,6 +684,23 @@ class Builder:
             out.append(spec("Group", "ReleaseTitleSpecification",
                             self.names_regex(names, compact), required=True))
         for x in exclude:
+            un = names if utr_names is None else utr_names
+            if x == "UTR" and un and utr_form:
+                # a UTR re-post that names its encoder the way QxR does, "(... Tigole) [UTR]", is that encoder's
+                # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback.
+                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit: each
+                # part refuses only a title naming one of its own encoders, so the parts together refuse the same
+                chunks, cur = [], []
+                for nm in un:
+                    if cur and len(self.utr_exclusion_regex(cur + [nm], compact)) > 600:
+                        chunks.append(cur)
+                        cur = []
+                    cur.append(nm)
+                chunks.append(cur)
+                for i, ch in enumerate(chunks):
+                    out.append(spec("Not UTR" + (f" ({i + 1})" if len(chunks) > 1 else ""), "ReleaseTitleSpecification",
+                                    self.utr_exclusion_regex(ch, compact), negate=True, required=True))
+                continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
         if season_pack:
@@ -565,9 +806,40 @@ class Builder:
             s.update(self.cfg.get("scores", {}))
         else:
             s.update(self.cfg.get("score_overrides", {}))
+            self._place_ranks(s)
             s["hone_bluray"] = s["tigole"]
             s["hevc_webdl_untouched"] = self.m.decision("hevc_webdl_untouched", "score", s["hevc_webdl_untouched"])
         return s
+
+    def until_score(self):
+        """the library's until score (cutoffFormatScore): the data's, or its own thresholds'"""
+        th = dict(self.d.get("thresholds") or {}) if self.cfg.get("mode") == "tiered" else {}
+        th.update(self.cfg.get("thresholds") or {})
+        v = th.get("cutoffFormatScore")
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    def _place_ranks(self, s):
+        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "with:K" takes K's score
+        (K's own override included); "top" goes over every other x265 rank and the owner's own ranks by the tier gap,
+        and never under the until score, so a file of it is never replaced"""
+        places = rank_places_of(self.cfg)
+        if not places:
+            return
+        lad = placeable_ranks(self.d, self.ladder())
+        for k, v in places.items():
+            if v.startswith("with:") and k in lad and v[5:] in s:
+                s[k] = s[v[5:]]
+        top = [k for k, v in places.items() if v == RANK_PLACE_TOP and k in lad]
+        if top:
+            others = [s[t] for t in lad if t not in top and isinstance(s.get(t), int)]
+            others += [ct.get("score") for ct in self.cfg.get("custom_tiers") or []
+                       if isinstance(ct, dict) and isinstance(ct.get("score"), int)]
+            v = max(others + [0]) + X265_TIER_GAP
+            cut = self.until_score()
+            if isinstance(cut, int) and cut > v:
+                v = cut
+            for k in top:
+                s[k] = v
 
     def tier_names_of(self, t):
         return self.cfg.get("tier_names", {}).get(t, self.tier_def(t)["names"]) + \
@@ -579,7 +851,8 @@ class Builder:
         also names another tier's encoder scores as that encoder's tier. Between any other two tiers the higher one
         wins. The trusted-HEVC tier is matched by release group, so it takes part through trusted_group_excluders():
         here it only excludes the names above it ("... Tigole)-NTb" is Tier 6). The fallback tier (UTR) keeps its own
-        rule: the tiers above exclude UTR, so a UTR re-upload is fallback."""
+        rule: the tiers above exclude UTR, so a UTR re-upload is fallback, unless it names its encoder QxR's way,
+        "(... Tigole) [UTR]" (utr_repost_regex): then it scores as that encoder's tier."""
         lad = [t for t in self.ladder() if t != "fallback"]
         names = {t: [] if t == "trusted265" else self.tier_names_of(t) for t in lad}
         out = {}
@@ -621,6 +894,27 @@ class Builder:
             if fb and not fb <= {x.lower() for x in self.tier_def(t).get("exclude", ())}:
                 out += [n for n in self.tier_names_of(t) if n.lower() not in fb]
         return list(dict.fromkeys(out))
+
+    def keeps_utr_reposts(self, t):
+        """does tier t score its encoders' "(... Name) [UTR]" re-posts? A named tier that excludes UTR and takes any
+        source: one bound to a source (Sartre Bluray, PiRaTeS/Sartre WEB, HONE not WEB-DL) would leave a re-post from
+        another source with no rank, so its re-posts stay fallback"""
+        td = self.tier_def(t)
+        return t not in ("fallback", "trusted265") and "UTR" in td.get("exclude", ()) and \
+            not td.get("source") and not td.get("not_source")
+
+    def utr_encoder_names(self):
+        """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (keeps_utr_reposts):
+        the fallback format yields to them. A name also in a tier that doesn't (Sartre) is left out"""
+        keep, drop = [], set()
+        for t in self.ladder():
+            if t == "fallback":
+                continue
+            if self.keeps_utr_reposts(t):
+                keep += self.tier_names_of(t)
+            else:
+                drop |= {n.lower() for n in self.tier_names_of(t)} if t != "trusted265" else set()
+        return [n for n in dict.fromkeys(keep) if n.lower() not in drop]
 
     def x265br_names(self):
         """the x265 tier names whose Bluray encode earns the "x265 Bluray source" bonus, matched in the title as the
@@ -752,15 +1046,33 @@ class Builder:
                       required=True)] if app == "sonarr" else []
         out.append((X264_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
                     [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_too_big"]))
+        # 1.1.1 (26): and lower again past far_too_big[0] (movies 30 GiB, episodes 13), the same conditions
+        if "far_too_big" in lims:
+            lo, hi = lims["far_too_big"]
+            out.append((X264_FAR_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
+                        [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_far_too_big"]))
         if app == "sonarr":
             # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
             # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the
             # per-episode bands. A higher tier's pack can replace a listed episode file by tier alone (the owner's
             # stated exception to I1, packs only; x264_size_invariants)
+            pack_spec = spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True)
             lo, hi = lims["pack"]
             out.append((X264_PACK_CF, enc + x264_text + bluray + not_remux +
-                        [spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True),
-                         size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+                        [pack_spec, size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+            # 1.1.1 (23): Sonarr hands a format the pack's whole size (Release.Size; no episode count, no runtime),
+            # so the per-episode bands can't apply. Past pack[1] (24 episodes at the sweet spot's top) no season of
+            # up to 24 episodes is in the sweet spot, and past pack_too_big[0] (24 at the big band's top) every one
+            # is too big: those packs get the big and too-big bands. One season only: a multi-season pack's episode
+            # count is anyone's guess, so past pack[1] it gets no band
+            one = [spec("Not a multi-season pack", "ReleaseTitleSpecification", m.rx("multi_season"), negate=True,
+                        required=True)]
+            for key, cf, sc in (("pack_big", X264_PACK_BIG_CF, "x264_size_big"),
+                                ("pack_too_big", X264_PACK_TOO_BIG_CF, "x264_size_too_big")):
+                if key in lims:
+                    lo, hi = lims[key]
+                    out.append((cf, enc + x264_text + bluray + not_remux + [pack_spec] + one +
+                                [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S[sc]))
         if with_lift:
             lo, hi = lims["lift"]
             out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
@@ -776,6 +1088,15 @@ class Builder:
                         [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
                          spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
                         S["unknown_x264_web_lift"]))
+            # 1.1.1 (24): the same for a WEBRip (its own range, under the WEB-DL lift: a WEBRip is a re-encode).
+            # Large x264 (other group) takes any source, so the file it becomes scores Large x264 too (I6)
+            lo, hi = lims.get("webrip_lift") or lims["web_lift"]
+            out.append((X264_WEBRIP_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"),
+                                                         required=True)]
+                        + [spec("WEBRIP", "SourceSpecification", src["webrip"], required=True)] + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
+                         spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
+                        S["unknown_x264_webrip_lift"]))
         # one condition: a file on disk OR a repack/proper/rerip release (the arr ORs the ReleaseTitle conditions that
         # are not required, so both sides sit in one regex)
         kept_rx = "(?:" + m.rx("file_on_disk") + ")|" + m.rx("repack_any")
@@ -910,7 +1231,7 @@ class Builder:
             names = cfg.get("tier_names", {}).get(t, td["names"]) + cfg.get("extra_names", {}).get(t, [])
             sp = (t == "fallback" and cfg.get("fallback_season_pack", False))
             specs = self.tier_specs(names, season_pack=sp, exclude=td.get("exclude", ()), source=td.get("source"),
-                                    not_source=td.get("not_source"))
+                                    not_source=td.get("not_source"), utr_form=self.keeps_utr_reposts(t))
             if t == "trusted265" and self.hevc_untouched():
                 # a trusted group's WEB-DL titled H.265/HEVC scores as untouched instead; one titled x265 (an encode)
                 # stays Tier 7 (the untouched format needs the H.265/HEVC text)
@@ -926,6 +1247,9 @@ class Builder:
             if t == "fallback" and fb_ex:
                 specs.append(spec("Not a tier that keeps UTR re-uploads", "ReleaseTitleSpecification",
                                   self.names_regex(fb_ex), negate=True, required=True))
+            if t == "fallback" and self.utr_encoder_names():
+                specs.append(spec("Not an encoder's UTR re-post", "ReleaseTitleSpecification",
+                                  self.utr_repost_regex(self.utr_encoder_names()), negate=True, required=True))
             if t == "trusted265":
                 specs += self.group_tier_specs("trusted", self.trusted265_groups())
             add(td["cf"], specs, S[t], cfg.get("adopt", {}).get(t, []) + tier_adopt.get(t, []))
@@ -962,7 +1286,9 @@ class Builder:
         br_names = self.x265br_names()
         if br_names:
             # with no names the format would have no Group condition and give every x265 Bluray the bonus
-            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True) +
+            ue = {n.lower() for n in self.utr_encoder_names()}
+            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True,
+                                                      utr_names=[n for n in br_names if n.lower() in ue]) +
                 [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)], S["x265br"])
         if "trusted265" in self.ladder() and self.trusted265_groups():
             # the same bonus for a trusted group's Bluray x265, by release group; never with a tier name in the
@@ -1012,10 +1338,11 @@ class Builder:
                                                 required=True)], S["suspicious_block"])
         guards = language_guards_on(cfg)
         if guards:
+            # a legacy label keeps its own score: a guard's -10000 on top would make the sweep search it first
             add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification", m.rx("foreign"),
-                                             required=True)], S["foreign_block"])
+                                             required=True)] + self.not_legacy(), S["foreign_block"])
         add("Audio description", [spec("Audio description", "ReleaseTitleSpecification", m.rx("audio_description"),
-                                       required=True)], S["audio_description"])
+                                       required=True)] + self.not_legacy(), S["audio_description"])
         eng = {"name": "English", "implementation": "LanguageSpecification", "negate": False, "required": True,
                "fields": [{"name": "value", "value": 1}, {"name": "exceptLanguage", "value": False}]}
         only_eng = {"name": "No other language", "implementation": "LanguageSpecification", "negate": True,
@@ -1159,6 +1486,10 @@ class Builder:
             R["size_floor"] = dict(d["size_floor"])
         R["profile_language_any"] = bool(f.get("profile_language_any"))
         R["variants"] = list(f.get("variants", []))
+        # the owner's own styles (1.1.1): copies like Keep and Efficient, listed after the data's
+        R["styles"] = list(self.styles()) if mode == "tiered" else []
+        R["style_from"] = {n: style_from(v) for n, v in self.styles().items()} if mode == "tiered" else {}
+        R["variants"] += [n for n in R["styles"] if n not in R["variants"]]
         self._user_formats(R)
         self._finish(R)
         return R
@@ -1185,19 +1516,88 @@ class Builder:
         R["set_spec_values"] = {k: dict(v) for k, v in (cfg.get("set_spec_values") or {}).items() if not k.startswith("_")}
 
     def variant_scores(self, R, variant):
-        """score overrides + thresholds + fields for one variant profile"""
+        """score overrides + thresholds + fields for one variant profile (one of the data's, or one of the library's
+        own styles; a style another library names scores here as its base)"""
+        if variant not in self.d["variants"]:
+            return self.style_scores(R, variant) if variant in self.styles() else ({}, {}, {})
         vd = self.d["variants"][variant]
-        sc = dict(vd.get("scores", {}))
+        # a variant's penalty (Efficient refuses AI upscales and extra-language dual audio in full) only where this
+        # library builds the format: with language guards off a copy left in the arr stays at 0
+        sc = {k: v for k, v in (vd.get("scores") or {}).items() if not (v < 0 and k not in R["cfs"])}
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:
                 sc[R["tier_cf"][t]] = 0
-        return sc, dict(vd.get("thresholds", {})), dict(vd.get("fields", {}))
+        th = dict(vd.get("thresholds", {}))
+        if variant == "Efficient" and self.cfg.get("mode") == "tiered":
+            sc, th = self.efficient_own(R, sc, th)
+        return sc, th, dict(vd.get("fields", {}))
+
+    def styles(self):
+        """{style name: spec} of this library's own styles"""
+        return styles_of(self.cfg)
+
+    def style_build(self, style):
+        """(Builder, R) of one of the library's styles: the library's config with the style's places, scores and
+        until score laid on (style_cfg), on the library's own tier data"""
+        spec = self.styles()[style]
+        lm = library_model(self.m, self.name)
+        sm = copy.copy(lm)
+        c = dict(lm.c)
+        c["instances"] = dict(c["instances"], **{self.name: style_cfg(self.cfg, spec)})
+        sm.c = c
+        b = Builder(sm, self.name)
+        return b, b.build()
+
+    def style_scores(self, R, style):
+        """score changes + thresholds + fields of a style's profile copy, against the library's own R. From
+        Efficient: Efficient's changes on the style's ladder, less the ranks the style sets itself (its places and
+        scores win), and Efficient's until score unless the style names its own"""
+        spec = self.styles()[style]
+        b, Rs = self.style_build(style)
+        sc = {cf: v for cf, v in Rs["scores"].items() if R["scores"].get(cf) != v}
+        th = {k: v for k, v in Rs["thresholds"].items() if R["thresholds"].get(k) != v}
+        fields = {}
+        if style_from(spec) == "Efficient":
+            own = set(_style_dict(spec, "places")) | set(_style_dict(spec, "scores"))
+            names = dict(Rs.get("tier_cf") or {}, **(self.d.get("x264_tier_cf") or {}),
+                         **{k: v[0] for k, v in (self.d.get("legacy_labels") or {}).items()})
+            mine = {names[k] for k in own if k in names}
+            esc, eth, fields = b.variant_scores(Rs, "Efficient")
+            sc.update({cf: v for cf, v in esc.items() if cf not in mine})
+            th = dict(th, **({k: v for k, v in eth.items() if not (k == "cutoffFormatScore" and
+                                                                     spec.get("until") is not None)}))
+        return sc, th, fields
+
+    def efficient_own(self, R, sc, th):
+        """1.1.1: Efficient on this library's own ladder. Its settle line (2200 in the data: Tier 7's score) follows
+        the library's Tier 7, wherever its score_overrides or rank_places put it, and a rank the library already
+        scores over that line keeps its own score: Efficient never pulls a rank back down (MeGusta placed at the top
+        of a library stays at the top in its Efficient copy)"""
+        shipped = (self.d.get("scores") or {}).get("mid")
+        own = self.scores().get("mid")
+        shift = own - shipped if isinstance(own, int) and isinstance(shipped, int) and "mid" in self.ladder() else 0
+        out = {}
+        for cf, v in sc.items():
+            if v > 0:
+                v += shift
+                cur = R["scores"].get(cf)
+                if isinstance(cur, int) and not isinstance(cur, bool) and cur > v:
+                    v = cur
+            out[cf] = v
+        if isinstance(th.get("cutoffFormatScore"), int):
+            th["cutoffFormatScore"] += shift
+        return out, th
 
 
 def variant_of(name):
     if not isinstance(name, str):       # a profile name from a garbled report: no variant, not a crash
         return None
     for v in ("Keep", "Efficient", "Lossless"):
+        if name.endswith(SEP + v):
+            return v
+    # the owner's own styles (1.1.1): one name can't end another's. A snapshot: a Model built in another page
+    # thread may add a name while this one reads, and a set that changes size mid-loop raises
+    for v in tuple(STYLE_NAMES):
         if name.endswith(SEP + v):
             return v
     return None
@@ -1333,7 +1733,9 @@ def evaluate(cfs, title, app, filename=None, **over):
     """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
     as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
     extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
-    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath))."""
+    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath)).
+    over["size_gib"] is the size the arr hands a Size condition: a release's whole size (a season pack's total:
+    Sonarr's DownloadDecisionMaker passes Release.Size, never per episode) or a file's own size"""
     if filename:
         ctx = _parse_ctx(title)
         ctx["filename"] = str(filename)

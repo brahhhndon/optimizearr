@@ -263,7 +263,8 @@ class RemainingRunOnLines(unittest.TestCase):
         h = S.render_title(res, {}, [], {"radarr": {"app": "radarr"}}, {})
         m = re.search(r"<p class=tfacts>(.*?)</p>", h)
         self.assertEqual(m.group(1).split("<br>")[0], S.size_text(2e9) + " on disk · 1 file")
-        self.assertTrue(m.group(1).split("<br>")[1].startswith("Upgrade until Bluray-1080p"))
+        # 1.1.1: upgrades off (a Keep copy) has no goal line, only "Upgrades off"
+        self.assertNotIn("Upgrade until", m.group(1))
         self.assertEqual(m.group(1).split("<br>")[-1], "Upgrades off")
 
     def test_cloudflare_stats_one_fact_a_line(self):

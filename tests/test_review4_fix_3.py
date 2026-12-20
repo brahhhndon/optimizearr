@@ -82,12 +82,12 @@ class A1Units(unittest.TestCase):
             self.assertTrue(sm["profiles"] or sm["other"], n)
         h = get(DEMO.port, "/changes")[1]
         row = re.search(r"<b>radarr</b>(.*?)</tr>", h[h.index("applytab"):]).group(1)
-        self.assertIn(">2 profiles<", row)
+        self.assertIn(">4 profiles<", row)            # 1.1.1: the until 3700 line on two more
         self.assertIn(">1 delay profile<", row)
         p = get(DEMO.port, "/profiles")[1]
         # review 6 (F1-1): and the Efficient copy's Upgrade until score the next Apply sets
-        self.assertIn("radarr <span class='pill p-warn'>4 settings</span>", p)
-        self.assertIn("4 settings change on the next Apply", text(p))
+        self.assertIn("radarr <span class='pill p-warn'>7 settings</span>", p)
+        self.assertIn("7 settings change on the next Apply", text(p))
         self.assertNotIn("Changes counts", text(p))
 
     def test_demo_organize_lists_what_it_counts(self):
@@ -103,6 +103,22 @@ class A3ActivityTabs(unittest.TestCase):
         self.assertEqual(dict(S.HISTORY_KINDS)["write"], "Done by jobs")
 
     def test_demo_says_what_the_numbers_count(self):
+        # the demo dates its job runs from now, so how many fall in last night (20:00 to 08:00) depends on the hour
+        # the suite runs (an evening run had none): five runs of one job inside tonight's window, for this check only,
+        # make Last night outnumber All entries at any hour
+        start, end = S.overnight_window(DEMO.svc.clock())
+        name = sorted(DEMO.svc.jobs)[0]
+        job = DEMO.svc.jobs[name]
+        saved = list(job.get("runs") or [])
+        step = (end - start) / 6
+        job["runs"] = saved + [{"at": (start + step * i).isoformat(timespec="seconds"), "rc": 0, "kind": "ok"}
+                               for i in range(1, 6)]
+        try:
+            self._numbers_count()
+        finally:
+            job["runs"] = saved
+
+    def _numbers_count(self):
         h = get(DEMO.port, "/activity")[1]
         bar = h[h.index("<div class='qf kinds'"):]
         bar = bar[:bar.index("</div>")]

@@ -156,11 +156,22 @@ class GenerateTests(unittest.TestCase):
 
     def test_every_export_carries_the_rollout_note(self):
         """no two-round rollout outside Optimizearr: each export says so, in the file where comments are possible"""
-        key = "No two-round rollout outside Optimizearr"
+        key = "No rollout gate outside Optimizearr"
         for f in ("configarr/radarr.yml", "configarr/sonarr.yml", "recyclarr/radarr.yml", "recyclarr/sonarr.yml",
                   "scores.md", "NOTICE.md", "profilarr/pcd.json", "profilarr/ops/0.optimizearr.sql"):
             with open(os.path.join(self.out, f)) as fh:
-                self.assertIn(key, fh.read(), f)
+                text = fh.read()
+            self.assertIn(key, text, f)
+            self.assertIn("upgrades OFF", text, f)
+
+    def test_yaml_exports_import_with_upgrades_off(self):
+        """1.1.1 (backlog 27): the gate a Recyclarr or Configarr file can carry: its profile imports with upgrades off,
+        the line itself says when to turn them on, and no profile anywhere says allowed: true"""
+        for f in ("configarr/radarr.yml", "configarr/sonarr.yml", "recyclarr/radarr.yml", "recyclarr/sonarr.yml"):
+            with open(os.path.join(self.out, f)) as fh:
+                text = fh.read()
+            self.assertIn("      allowed: false  # the rollout gate: turn on after checking the scores", text, f)
+            self.assertNotIn("allowed: true", text, f)
 
     def test_duplicate_slugs_are_refused(self):
         from unittest import mock

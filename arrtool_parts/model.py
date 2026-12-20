@@ -182,6 +182,8 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "score_profiles", "group_relabel", "pack", "quality_profiles", "delay_profiles",
                        "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
                        "custom_formats", "custom_tiers",
+                       # 1.1.1: a shipped x265 rank placed elsewhere in this library only (rank_place_errors)
+                       "rank_places", "styles",
                        # 1.1.0: how many Large-sized starved x264 files relabel-lo labels a run (data lo_label_cap)
                        "lo_label_cap"}
 LO_LABEL_CAP_MAX = 500
@@ -253,7 +255,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     # release, and tag excludes per lane (sweep_extras_check)
                     "max_searches_per_hour", "cutoff_season_search", "recent_release_retry", "lane_exclude_tags",
                     # 1.0.10: skip a title the last audit found scored down by a file-only format (off unless set)
-                    "skip_file_only"}
+                    "skip_file_only",
+                    # 1.1.1: the upgrade search's guards, on unless set to false (turning one off is the owner's)
+                    "respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -289,9 +293,9 @@ class Model:
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
             die(f"data/config is missing or mistypes a required entry: {e!r}")
         REPORT_ONLY["on"] = report_only_conf_on(self.c)
-        # A missing overlay is an empty one: a fresh install has no per-title choices yet. It stays fail closed
-        # where it matters: plan_moves lets no title leave a live Keep/Efficient profile that holds titles while
-        # its overlay list is missing or empty (OUTBOUND MOVES SUPPRESSED). need_overlay is kept for callers.
+        # A missing overlay is an empty one: a fresh install has no per-title choices yet. Nothing is lost by it:
+        # the overlay only adds, so with no list no title leaves the Keep/Efficient profile the arr holds it in
+        # (plan_moves). need_overlay is kept for callers.
         self.o = {"instances": {}}
         self.overlay_missing = not os.path.exists(self.overlay_path)
         if not self.overlay_missing:
@@ -370,6 +374,10 @@ class Model:
         sfo = (c.get("sweep") or {}).get("skip_file_only") if isinstance(c.get("sweep"), dict) else None
         if sfo is not None and not isinstance(sfo, bool):
             die("config: sweep.skip_file_only is true or false (off by default)")
+        for gk in ("respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked"):
+            gv = (c.get("sweep") or {}).get(gk) if isinstance(c.get("sweep"), dict) else None
+            if gv is not None and not isinstance(gv, bool):
+                die(f"config: sweep.{gk} is true or false (on by default: the upgrade search's guard)")
         sweep_extras_check(c)
         for e in report_only_conf_errors(c) + ignored_downloads_errors(c):
             die(f"config: {e}")
@@ -604,6 +612,12 @@ class Model:
                 die(f"config: {e}")
             for e in score_override_errors(d, inst, cfg):
                 die(f"config: {e}")
+            lad_ = (c.get("ladders") or {}).get(cfg.get("ladder")) if cfg.get("mode") == "tiered" else None
+            for e in rank_place_errors(d, inst, cfg, lad_ if isinstance(lad_, list) else []):
+                die(f"config: {e}")
+            for e in style_errors(d, inst, cfg, lad_ if isinstance(lad_, list) else []):
+                die(f"config: {e}")
+            STYLE_NAMES.update(styles_of(cfg))
 
     def library_moves(self, name):
         """{group: move} the owner made for library `name` only (empty when none), less the moves made for a library

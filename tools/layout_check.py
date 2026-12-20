@@ -157,8 +157,10 @@ DEFAULT_DEMOS = ("normal", "big", "realistic")
 # demos checked on a fixed list of pages, not crawled: the realistic demo is the big one with its Status, Tasks and
 # To fix states changed, so only the pages those states reach are looked at again (about a minute, not three more).
 # --crawl crawls them from / like the others
+# (1.1.1) and Upgrades, whose looping titles are a long list there (make.py's long_flagged: the page script's windowed
+# list, its toolbar over the rows), and Preferences, a library's ladder (its Place forms as phone cards)
 DEMO_PAGES = {"realistic": ["/", "/fix", "/fix?area=problem", "/fix?area=drift", "/system/tasks", "/system/logs",
-                            "/changes", "/apps", "/indexers"]}
+                            "/changes", "/apps", "/indexers", "/upgrades", "/preferences?lib=radarr"]}
 MAX_PAGES = 400              # per demo
 PER_SHAPE = 15               # pages per path and set of query keys (/title?lib=&id= has thousands)
 
@@ -192,6 +194,10 @@ ALLOWLIST = [
      "a mismatch cause's fixed meaning and its fixed note on what fixes it"),
     ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut" + _N + r"\Z",
      "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
+    ("wall", r"^/changes", r"section#plan > details\.planlib" + _N + r" > table\.cards\.chg > tbody > tr" + _N
+     + r" > td" + _N + r" > div\.v\Z",
+     "a profile's planned changes in the plan table: one setting a line (semi_lines), so a profile with three changed "
+     "settings (1.1.1: the until score among them) runs to four lines"),
     ("wall", r"^/changes", r"section#apply > details > p" + _C + _N + r"\Z",
      "the Command line fold's fixed words on where to run the apply command"),
     # --- field help under a setting, shown with it

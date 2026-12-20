@@ -23,7 +23,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq)\\b"
+        "value": "\\b(dv|dovi|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?)?|pq|hlg)\\b"
       }
     },
     {
@@ -50,7 +50,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\bUTR\\b"
+        "value": "^(?=.*(?:\\bdkore\\b|\\bTimeDistortion\\b|\\bjmux\\b|(?<=[\\s.\\-_\\[(])(?:GRiMM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:dkore|GRiMM|TimeDistortion|jmux)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
       }
     },
     {
@@ -59,7 +59,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "(?:\\beSev\\b|\\bSEV\\b|\\bD0ct0rLew\\b|\\bTAoE\\b|\\bNAN0\\b|\\bSQS\\b|\\bVialle\\b|\\bAinz\\b|\\bAJJMIN\\b|\\bANONAZ\\b|\\bArcX\\b|\\bbccornfo\\b|\\bDNU\\b|\\bDrainedDay\\b|\\bDUHIT\\b|\\bGoki\\b|\\bHxD\\b|\\bjb2049\\b|\\bJBENT\\b|\\br0b0t\\b|\\bSpecies180\\b|\\bTheSickle\\b|\\bxtrem3x\\b|\\bTigole\\b|\\bDarQ\\b|\\bhoneyvera\\b|\\bLSt\\b|\\bMNHD\\b|\\bYAWNTiC\\b|(?<=[\\s.\\-_\\[(])(?:Prof|(?-i:Kira)|Sartre|Erie|Frys|Nostradamus|WEM|ARCADE|HONE)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
+        "value": "(?:\\beSev\\b|\\bSEV\\b|\\bD0ct0rLew\\b|\\bTAoE\\b|\\bNAN0\\b|\\bSQS\\b|\\bVialle\\b|\\bAinz\\b|\\bAJJMIN\\b|\\bANONAZ\\b|\\bArcX\\b|\\bbccornfo\\b|\\bDNU\\b|\\bDrainedDay\\b|\\bDUHIT\\b|\\bGoki\\b|\\bHxD\\b|\\bjb2049\\b|\\bJBENT\\b|\\br0b0t\\b|\\bSpecies180\\b|\\bTheSickle\\b|\\bxtrem3x\\b|\\bYAWNTiC\\b|\\bTigole\\b|\\bDarQ\\b|\\bhoneyvera\\b|\\bLSt\\b|\\bMNHD\\b|(?<=[\\s.\\-_\\[(])(?:Prof|(?-i:Kira)|Sartre|Erie|Frys|Nostradamus|WEM|ARCADE|HONE)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
       }
     }
   ]

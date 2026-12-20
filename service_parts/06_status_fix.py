@@ -853,6 +853,12 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         if only not in ov[instance]:
             return ""
         ov = {instance: [only]}
+    elif not (back and TITLE_BACK_RX.match(str(back))):
+        # a list's rows offer Keep and Efficient only (1.1.1): a style and Standard need to know where the title sits,
+        # which its title page does (and To fix's bars offer the styles for ticked rows)
+        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS]}
+        if not ov[instance]:
+            return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
               "year": "" if year is None else year}
     if back and TITLE_BACK_RX.match(str(back)):
@@ -860,30 +866,61 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         fields["back"] = back
         cur, stg = set(current or ()), set(staged or ())
         bits, does = [], []
-        for v in ov[instance]:
+        # 1.1.1: Standard, the way back to the library's own ladder, for a title in Keep, Efficient or a style
+        held_in = cur & set(ov[instance])
+        for v in list(ov[instance]) + (["Standard"] if held_in and "Standard" not in cur else []):
             if v in cur:
                 continue
-            does.append(VARIANT_DOES.get(v, ""))
+            does.append(variant_does(v))
             if v in stg:
-                bits.append(f"<a class='pill p-find' href='/changes'>{_e(VARIANT_WORDS.get(v, v))}: waiting on "
+                bits.append(f"<a class='pill p-find' href='/changes'>{_e(variant_words(v))}: waiting on "
                             "Changes →</a>")
             else:
                 bits.append(post_form("/changes/overlay", dict(fields, variant=v),
-                                      f"Stage: {VARIANT_BUTTON.get(v, v)}", "small"))
+                                      f"Stage: {VARIANT_BUTTON.get(v, variant_words(v))}", "small"))
         if not bits:
             return ""
         return ("<div class=ovb>" + " ".join(bits) + "</div>" +
                 f"<p class=mut>{_e(' '.join(x for x in does if x))}</p>")
         # what waits on Changes is said once, in the flash the press comes back with
     words = VARIANT_WORDS if short else VARIANT_BUTTON
-    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v), f"Stage: {words.get(v, v)}",
+    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v),
+                                                   f"Stage: {words.get(v, variant_words(v))}",
                                                    "small") for v in ov[instance]) + "</div>"
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)
-VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient"}
+VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard"}
 # the per-title buttons say what Efficient does once; the bulk buttons name it only
-VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)"}
+VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)",
+                  "Standard": "Standard (the library's own ladder)"}
+
+
+def variant_words(v):
+    """a per-title list's name in words: Keep this copy, Efficient, Standard, or (1.1.1) a style of the owner's own,
+    named "style Cartoons" """
+    v = str(v or "")
+    return VARIANT_WORDS.get(v) or f"style {v}"
+
+
+def variant_does(v):
+    """one line on what a per-title choice does (the title page, under its buttons)"""
+    if v in VARIANT_DOES:
+        return VARIANT_DOES[v]
+    if v == "Standard":
+        return "Standard: back to the library's own ladder (out of Keep, Efficient or a style)."
+    return f"Style {v}: this title is scored by your {v} style (Preferences lists what it changes)."
+
+
+def stage_variants(ov, libraries, only=None):
+    """the lists a bulk bar offers for rows of these libraries: Keep and Efficient first, then the libraries' own
+    styles in the order the config names them (1.1.1). only: just these"""
+    out = []
+    for n in libraries or ():
+        for v in (ov or {}).get(n) or ():
+            if v not in out and (not only or v in only):
+                out.append(v)
+    return [v for v in OVERLAY_VARIANTS if v in out] + [v for v in out if v not in OVERLAY_VARIANTS]
 BULK_MAX = 50                    # titles one "Stage selected as …" may stage at once
 BULK_FORM_MAX = 16384            # bytes: the bulk form carries up to BULK_MAX "library|id" pairs
 BULK_POST = "/changes/overlay-bulk"
@@ -928,7 +965,7 @@ def hide_cb(item_id, checked=False, title=None, stage=False, fid="bhide"):
 
 
 def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="bhide", area=None, extra="",
-              caps=(), stage_note=True, n=0):
+              caps=(), stage_note=True, n=0, only=None):
     """one To fix section's bar, the form its tick boxes belong to: Hide selected (this service's own state, like
     Hide) and, where a ticked library takes them, Stage selected as Keep / Efficient (the pending overlay.json, as on
     Upgrades). The POST shape is the same as ever (the ticked ids); a press sends only this section's ticks. caps:
@@ -936,7 +973,7 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10). n: how
     many rows of the section have a tick box here (review 4, B1: "Select all N in this section" counts what it
     ticks, as a group's "Select these N" does)"""
-    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())]
+    vs = stage_variants(ov, stageable, only)
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
     base, frag = (sel_url.split("#", 1) + [""])[:2]
@@ -966,8 +1003,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 def stage_button(v, formaction=None):
     """a bulk bar's Stage selected: Keep this copy / Efficient, its cap in its tip"""
     fa = f" formaction='{formaction}'" if formaction else ""
-    return (f"<button{fa} name=variant value='{v}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr or Sonarr "
-            f"until you plan and Apply on Changes'>Stage selected: {VARIANT_WORDS.get(v, v)}</button> ")
+    return (f"<button{fa} name=variant value='{_e(v)}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr "
+            f"or Sonarr until you plan and Apply on Changes'>Stage selected: {_e(variant_words(v))}</button> ")
 
 
 def bulk_caps_line(caps):
@@ -1016,7 +1053,7 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
     """the form the tick boxes belong to: one button per variant some of those libraries take. It writes only the
     pending overlay.json (Changes → plan → Apply makes it real). section: the bar of one section (inside its card,
     sticking to the bottom of the window only while that section is on screen)"""
-    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in instances)]
+    vs = stage_variants(ov, instances)
     if not vs:
         return ""
     if section:
@@ -1029,7 +1066,7 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
     return (f"<form id={_e(fid)} class='bulk inline{' stick' if section else ''}' method=post action='{BULK_POST}'>"
             f"<input type=hidden name=back value='{_e(back)}'><span class=mut>"
             f"{'Selected in this section' if section else 'Selected titles'}:</span> " +
-            "".join(f"<button name=variant value='{v}'>Stage selected: {VARIANT_WORDS.get(v, v)}"
+            "".join(f"<button name=variant value='{_e(v)}'>Stage selected: {_e(variant_words(v))}"
                     f"</button>" for v in vs) +
             # reads right with or without the buttons (they show only once a title is ticked); hint=False: the page
             # says it beside its first table instead (bulk_hint)
@@ -1399,7 +1436,7 @@ FIX_ARR_PATH = {"queue": "/activity/queue", "health": "/system/status", "loops":
                 "search": "/wanted/missing"}
 FIX_CHECK = dict({a: j for j, areas in FIX_SOURCES.items() for a in areas}, health="fleet",
                  drift="drift", group="group-audit", newgroups="groups-report", trash="trash-watch", dict="dict-watch",
-                 loops="upgrade-report")
+                 loops="upgrade-report", config="verify")
 # an area more than one check fills (Media server out of step: plex-check for Plex, media-check for Jellyfin and Emby):
 # every one of them, so the area's "checked …", Check again and "from before the update" follow the check that runs
 FIX_CHECK_ALL = {a: tuple(j for j, areas in FIX_SOURCES.items() if a in areas) for a in FIX_CHECK}
@@ -1692,6 +1729,9 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
                              "state only)",
             "unsnooze-series": "The upgrade search may pick its seasons again (a season you skipped on its own stays "
                                "skipped)",
+            "sweep-allow": "Shows the file(s) and the guard it lifts, then asks: the upgrade search may then replace "
+                           "it (this tool's own state only)",
+            "sweep-hold": "The upgrade search's guards hold it again (this tool's own state only, nothing is searched)",
             "prowlarr-retest": "Shows what is tested, then asks", "arr-retest": "Shows what is tested, then asks",
             "prowlarr-sync": "Asks first", "indexer-disable": "Shows the setting before and after, then asks", "indexer-suggested": "Shows each indexer's priority now and after, then asks",
             "indexer-priority": "Shows the setting before and after, then asks",
@@ -2357,7 +2397,8 @@ MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching fo
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
                     "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
-                    "replace-corrupt": "Delete the file and search"}
+                    "replace-corrupt": "Delete the file and search",
+                    "sweep-allow": "Let the upgrade search replace it"}
 
 
 def act_button_label(f, preview):
@@ -2553,6 +2594,29 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             keeps="Your current file, if there is one: it is replaced only when a download finishes and imports.",
             undo="remove it from Radarr/Sonarr's queue if it stalls or you change your mind (Remove… on Queue, or "
                  "Radarr/Sonarr's Activity → Queue).")
+    if do == "sweep-allow":
+        p = preview if isinstance(preview, dict) else {}
+        holds = [h for h in p.get("holds") or [] if isinstance(h, list) and len(h) == 2]
+        names = [str(x) for x in p.get("files") or []][:arrtool.SWEEP_ALLOW_NAMES]
+        n_f = _int(p.get("files_n")) or len(names)
+        more = n_f - len(names)
+        files = ("<ul>" + "".join(f"<li><b>{_e(x)}</b></li>" for x in names)
+                 + (f"<li class=mut>and {_e(plural(more, 'more file'))} of this season</li>" if more > 0 else "")
+                 + "</ul>") if names else f"<p>{_e(plural(n_f, 'file'))}</p>"
+        guards = "".join(f"<li><b>{_e(arrtool.SWEEP_GUARD_WORDS.get(h[0], h[0]))}</b>: "
+                         f"<span class=mut>{_e(held_words(h[1]))}</span></li>" for h in holds)
+        return confirm_text(
+            f"<h2>Let the upgrade search replace {what}?</h2>"
+            f"<p class=pans>The upgrade search holds it, so it never searches it. This lets it search for a better "
+            f"release that would replace {'this file' if n_f == 1 else 'these files'}:</p>{files}"
+            f"<p>The guard{'s' if len(holds) != 1 else ''} it lifts for this title only:</p><ul>{guards}</ul>",
+            does=f"The upgrade search may search for {what} again, in its turn, and <b>{lib or 'Radarr/Sonarr'}</b> "
+                 "downloads a better release when it finds one. Nothing is searched right now.",
+            keeps="Every other guard, for this title and all others, and its until score: once its files change (an "
+                  "upgrade, a new pick or a re-import), the guards hold it again by themselves.",
+            risk="the downloads: a copy it grabs replaces the file(s) named above, which you may have chosen.",
+            undo="Hold again, on its title page or Why not, before a download starts. A file that was already "
+                 "replaced stays replaced.")
     if do in ("monitor", "unmonitor"):
         mon = do == "monitor"
         # a series with no season named: say the whole series is meant (Why not may have looked up one season)
@@ -3123,6 +3187,143 @@ def snooze_menu(t, back, inline=False):
     return row_menu(f"sn|{t['instance']}|{t['item']}|{'*' if whole else t['season']}", t["title"], [[row]], what)
 
 
+# 1.1.1: Allow an upgrade… (sweep-allow) and its undo Hold again (sweep-hold): the owner's release of
+# one target the upgrade search's guards hold (hand-picked, scored lower than when grabbed, a compact collection;
+# arrtool.SWEEP_ALLOW_GUARDS). Only this tool's sweep-meta.json; the confirm (amber, a tick box) names the files and the
+# guards. The until score and a block-scored file are never lifted, so a target one of them holds gets no button
+SWEEP_ALLOW_LABEL = "Allow an upgrade…"
+SWEEP_ALLOW_CHECK = "I understand the upgrade search may download a copy that replaces the file(s) named above"
+SWEEP_HOLD_LABEL = "Hold again"
+
+
+def sweep_allow_target(n, app, item, season, title, holds, allowed, libs, held=True):
+    """the buttons of one held (or released) upgrade-search target -> [act dicts]: Hold again while the owner's allow
+    is set (allowed); Allow an upgrade… while a guard still holds it (held) and every guard on it
+    (holds: [[guard, words], ...]) is one the allow lifts. Nothing for a target the until score, a block-scored file
+    or unread history holds, or one no guard holds"""
+    t = snooze_target(n, app, item, season, title, libs)
+    if not t or t.get("series"):
+        return []
+    base = {"instance": t["instance"], "item": t["item"], "season": t["season"], "title": t["title"]}
+    hs = [str(h[0]) for h in holds or () if isinstance(h, (list, tuple)) and h]
+    out = [dict(base, do="sweep-hold", label=SWEEP_HOLD_LABEL)] if allowed else []
+    if held and hs and all(g in arrtool.SWEEP_ALLOW_GUARDS for g in hs):
+        out.append(dict(base, do="sweep-allow", label=SWEEP_ALLOW_LABEL))
+    return out
+
+
+HELD_FIX_MAX = 300           # To fix → Held by the upgrade search's guards: rows shown (sweep-preview.json keeps 2000)
+
+
+def held_cut_note(shown, total):
+    """1.1.1: Held by the upgrade search's guards past its cap: how many it shows of how many ('' when all show)"""
+    if _int(total) <= _int(shown):
+        return ""
+    return (f"Showing the first {_int(shown):,} of {_int(total):,} held titles, the blocked ones first. The rest show "
+            "here as these are handled.")
+
+
+def section_cut_notes(rows):
+    """the notes of a section whose list was cut before the page (a row's cut_note), each once, in order -> html"""
+    notes = list(dict.fromkeys(str(r.get("cut_note")) for r in rows or [] if isinstance(r, dict)
+                               and r.get("cut_note")))
+    return "".join(f"<p class=mut>{_e(x)}</p>" for x in notes[:20])
+HELD_FIX = ("The upgrade search never searches these: it guards a file you may have chosen. If you want this one "
+            "upgraded anyway, press Allow an upgrade…: it names the file first, and Hold again "
+            "undoes it. Otherwise leave it: nothing is sent.")
+HELD_FIX_UNREAD = ("Held until Radarr/Sonarr's grab history can be read (the hand-picked and score-drift guards need "
+                   "it): nothing to do here, it clears by itself once the history answers.")
+HELD_FIX_BLOCKED = ("A file scored as blocked is never let through from here: check the release (Why not, or the "
+                    "title's Diagnostics) and fix the format or replace the file yourself.")
+
+
+def held_words(w):
+    """a guard's reason without its config key ("(sweep.respect_handpicked)"): the docs and Why not's hover name it;
+    arrtool's "a; b" as two sentences"""
+    parts = re.sub(r"\s*\(sweep\.[A-Za-z_]+\)", "", str(w or "")).split("; ")
+    return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts))[:300]
+
+
+# 1.1.1 (backlog 45): a held row the guards read as the owner's own choice (hand-picked, a compact collection) offers
+# one Stage: a home that keeps it settled (Keep; for a compact collection, a style of the library's built from
+# Efficient, else Efficient). Only the pending overlay.json, as every Stage: nothing moves until plan → Apply
+HELD_INTENT_GUARDS = ("handpicked", "compact")
+
+
+def held_suggest(guards, choices, styles_from=None):
+    """the one list a "looks intentional" held row suggests, or None. guards: the row's guards; choices: the lists its
+    library takes (overlay_choices); styles_from: {style: "Standard" | "Efficient"} of the library"""
+    gs = [g for g in guards or () if g in HELD_INTENT_GUARDS]
+    ch = list(choices or ())
+    if not gs or "blocked" in (guards or ()):
+        return None
+    if "handpicked" not in gs:
+        eff = [v for v in ch if (styles_from or {}).get(v) == "Efficient"]
+        for v in eff + ["Efficient"]:
+            if v in ch:
+                return v
+    return "Keep" if "Keep" in ch else None
+
+
+def held_intent_words(guards, v):
+    """the row's line for its suggestion: why it looks chosen, and what the Stage does"""
+    what = ("a file someone picked by hand" if "handpicked" in (guards or ()) else
+            "mostly one compact group, as a collection kept on purpose usually is")
+    home = ("Keep this copy keeps the file: upgrades off" if v == "Keep" else
+            f"{variant_words(v)} settles compact files: they stop being upgrade targets")
+    return f"Looks intentional: {what}. {home}. It waits on Changes: nothing moves until you Apply."
+
+
+def held_fix_row(lib, libs, r, ov=None, styles_from=None):
+    """one Held by the upgrade search's guards row's add() keywords (ident, what, detail, fix, why, acts, link,
+    overlay), or None. r: a held row of sweep-preview.json. ov: overlay_choices (a "looks intentional" row's one
+    Stage, and its tick box for the section's Stage selected); styles_from: {library: {style: from}}"""
+    item = _int(r.get("id"))
+    sn = r.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
+    yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
+    name = f"{str(r.get('title') or '?')[:200]}{yr}"
+    holds = [h for h in (r.get("holds") if isinstance(r.get("holds"), list) else [[r.get("guard"), r.get("why")]])
+             if isinstance(h, list) and len(h) == 2 and isinstance(h[0], str)]
+    if item <= 0 or not holds:
+        return None
+    acts = sweep_allow_target(lib, (libs.get(lib) or {}).get("app"), item, "" if sn is None else sn, name, holds,
+                              False, libs)
+    why = [f"{arrtool.SWEEP_GUARD_WORDS.get(g, g)[:1].upper()}{arrtool.SWEEP_GUARD_WORDS.get(g, g)[1:]}: "
+           f"{held_words(w)}" for g, w in holds[1:]]
+    names = [str(x)[:200] for x in (r.get("files_names") if isinstance(r.get("files_names"), list) else [])
+             if isinstance(x, str)][:arrtool.SWEEP_ALLOW_NAMES]
+    more = _int(r.get("files_n")) - len(names)
+    # the first file and how many more (the confirm lists them): a season's names in a row would be a wall
+    files = (names[0] + (f" and {plural(len(names) - 1 + max(more, 0), 'more file')}"
+                         if len(names) - 1 + max(more, 0) > 0 else "")) if names else ""
+    if files:
+        why.append(f"File{'s' if len(names) + max(more, 0) > 1 else ''}: {files}.")
+    gs = [g for g, _w in holds]
+    fp = str(r.get("files_fp") or "")
+    for a in acts:          # the bulk form's fingerprint (never a form field: the single press reads it again)
+        k = f"{fp}-{'.'.join(gs)}"
+        if a.get("do") == "sweep-allow" and arrtool.SWEEP_ALLOW_KEY_RX.match(k):
+            a["bulk_key"] = k
+            a["bulk_files"] = files
+    fix = (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
+    out = {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
+           "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
+           "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item)}
+    sug = held_suggest(gs, (ov or {}).get(lib), (styles_from or {}).get(lib))
+    if sug:
+        why.append(held_intent_words(gs, sug))
+        out["overlay"] = {"instance": lib, "item": item, "title": str(r.get("title") or "")[:200],
+                          "year": _int(r.get("year")) or None, "only": sug}
+    return out
+
+
+def sweep_allow_words(guards):
+    """the guards an allow lifts, in words: "hand-picked and a compact collection" """
+    w = [arrtool.SWEEP_GUARD_WORDS.get(str(g), str(g)) for g in guards or ()]
+    return " and ".join([", ".join(w[:-1]), w[-1]] if len(w) > 2 else w)
+
+
 # row menus: no script, a Close inside, never a popup in a popup. Each menu is a visually hidden tick box of its own
 # (class rmr) with its label as the button, so Tab stops on every row's More and Space opens it; its Close ✕ label
 # unticks it. While focus is inside one menu, any other open menu is hidden (one at a time).
@@ -3295,7 +3496,8 @@ def realow_bulk_button(items):
 # section offers that command; the press names the ticked rows only, and the service finds each row's own command in
 # its own To fix list (never from the request), shows them all on one confirm page, then sends each as the single
 # command (Service.act: the same checks, rate limits and journal line), at most "max" a press (arrtool.BULK_ACT_MAX
-# checks it again). Only commands that change nothing for good: never a delete, move, removal, grab or monitor on.
+# checks it again). Only commands that change nothing for good: never a delete, move, removal or grab. Monitor the
+# ticked… (1.1.1, approved by the owner 2026-12-19) is the one that turns searching on: its confirm is red ("danger")
 FIX_BULK_ACT_POST = "/fix/bulk-act"
 FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
 FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
@@ -3307,7 +3509,8 @@ FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the 
 # the library part is arrtool's own instance-name pattern (INSTANCE_NAME_RX, so the two always agree); only Refresh in
 # Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
-                                 r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}\Z")
+                                 r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}"
+                                 r"(?:\|[0-9a-f]{16}-[a-z.]{1,40})?\Z")
 def fix_bulk_only(kind, raw, err):
     """the confirm page's cmd= list, strict (docs/write-gates.md: a forged or oversized list refuses the whole
     press): any entry that isn't a fingerprint, any entry twice, none, or more than the kind's cap raises
@@ -3355,6 +3558,19 @@ FIX_BULK_ACTS = collections.OrderedDict([
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
                            "on)."}),
+    ("monitor", {"dos": ("monitor",), "button": "Monitor the ticked…", "verb": "Monitor", "cap": "monitor",
+                 "danger": True,
+                 "head": "Monitor {n}?", "go": "Monitor {n}", "check": "monitor {these}; each may download a new copy",
+                 "does": "Each title (or season) listed is set to monitored in Radarr/Sonarr, as its Monitor… button "
+                         "does. " + "Monitoring turns Radarr/Sonarr's own searching on for each: missing episodes (or "
+                         "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
+                         "looks at its files again. Nothing is searched right now.",
+                 "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
+                          "Soon unmonitored a title, monitoring it again counts as keeping it.",
+                 "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
+                         "season. A download that started stays until you remove it on Queue.",
+                 "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "
+                         "doesn't take back a download that already started."}),
     ("snooze", {"dos": ("snooze", "snooze-series"), "button": "Skip the ticked for 30 days…", "cap": "skip",
                 "verb": "Skip in upgrade search for 30 days",
                 "head": "Skip {n} in the upgrade search for 30 days?", "go": "Skip {n} for 30 days",
@@ -3363,6 +3579,20 @@ FIX_BULK_ACTS = collections.OrderedDict([
                         "its Skip 30 days button does.",
                 "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
                 "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time. Or wait 30 days."}),
+    ("sweep-allow", {"dos": ("sweep-allow",), "button": "Allow upgrades for the ticked…", "tone": "warn",
+                     "verb": "Let the upgrade search replace", "cap": "let through",
+                     "head": "Let the upgrade search replace {n}?", "go": "Let it replace {n}",
+                     "check": "let the upgrade search replace {these}; each may download a new copy",
+                     "does": "The upgrade search's guards that hold each title (or season) listed are lifted for it, "
+                             "as its Allow an upgrade… button does: the upgrade search may then "
+                             "search for it in its turn, and a better release it finds replaces the files named. Nothing is "
+                             "searched right now. Only this tool's own upgrade-search state changes.",
+                     "keeps": "Every other guard, and each title's until score. Once a title's files change (an "
+                              "upgrade, a new pick or a re-import), the guards hold it again by themselves.",
+                     "risk": "the downloads: each title or season listed may download a copy that replaces a file you "
+                             "may have chosen.",
+                     "undo": "Hold again on each title's page (or Why not), one at a time, before a download starts. A "
+                             "file already replaced stays replaced."}),
 ])
 for _k, _v in FIX_BULK_ACTS.items():
     # the cap per press: the lowest arrtool allows for any of the kind's commands (arrtool checks it again)
@@ -3390,15 +3620,26 @@ def fix_row_bulk_fs(i, kind):
     out = []
     for a in i.get("acts") or []:
         if isinstance(a, dict) and a.get("do") in spec["dos"]:
-            out.append({k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
-                        if a.get(k) not in (None, "")})
+            f = {k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
+                 if a.get(k) not in (None, "")}
+            if a.get("do") == "sweep-allow":
+                # the files' fingerprint and the guards, from the service's own read of sweep-preview.json; without
+                # one the row has no bulk form (the single button's confirm reads them again)
+                if not arrtool.SWEEP_ALLOW_KEY_RX.match(str(a.get("bulk_key") or "")):
+                    continue
+                f["key"] = str(a["bulk_key"])
+                f["files_words"] = str(a.get("bulk_files") or "")[:400]
+            out.append(f)
     return out
 
 
 def fix_bulk_key(f):
-    """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days"""
+    """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days, and for
+    Allow upgrades for the ticked… |key (the files' fingerprint and the guards: files that changed since
+    the confirm are left out)"""
     return "|".join(str(f.get(k) or "") for k in ("do", "instance", "item", "season", "episode",
-                                                                   "rk", "days"))
+                                                                   "rk", "days")) + \
+        (f"|{f['key']}" if f.get("do") == "sweep-allow" and f.get("key") else "")
 
 
 def fix_bulk_act_kinds(items):
@@ -3459,8 +3700,14 @@ def fix_bulk_what(f):
         return "Skip the whole series for 30 days"
     if do == "episode-search":
         return f"Search episode #{f.get('episode')}" if f.get("episode") else "Search the episode"
+    if do == "sweep-allow":
+        sn = str(f.get("season") or "")
+        gs = str(f.get("key") or "").partition("-")[2].split(".")
+        return (f"Let the upgrade search replace{' season ' + sn if sn else ''}"
+                + (f": {f['files_words']}" if f.get("files_words") else "")
+                + (f" (lifts: {sweep_allow_words([g for g in gs if g])})" if any(gs) else ""))
     words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
-             "unmonitor": "Unmonitor", "snooze": "Skip for 30 days"}.get(do, str(do))
+             "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
     sn = str(f.get("season") or "")
     return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
 
@@ -3487,7 +3734,10 @@ def render_fix_bulk_confirm(p, back, error=None):
     """the confirm page of a To fix bulk press: every command it sends (title, library, what), the rows it leaves out
     and why, the cap, the three fixed lines (what happens, what stays, undo) and the tick box "I checked the list: …"
     (fix_bulk_check) the go button needs. Blue: each command is one the row sends with one click or after a blue
-    confirm. error: one line above the list (a press without the tick box comes back here with FIX_BULK_UNTICKED)"""
+    confirm; red for a kind marked "danger" (Monitor the ticked…: it turns searching on, so it says how many may
+    download, in a red banner); amber for a kind with "tone": "warn" (Allow upgrades for the ticked…: the
+    files it may replace are named in each line). error: one line above the list (a press without the tick box comes
+    back here with FIX_BULK_UNTICKED)"""
     spec = FIX_BULK_ACTS[p["kind"]]
     cmds = p["cmds"]
     n = len(cmds)
@@ -3495,8 +3745,12 @@ def render_fix_bulk_confirm(p, back, error=None):
     trs = "".join(f"<tr><td>{_e(t)}</td><td>{_e(lib)}</td><td>{_e(fix_bulk_what(f))}</td></tr>"
                   for _r, t, lib, f in cmds)
     left = "".join(f"<li>{_e(t) + ': ' if t else ''}{_e(w)}</li>" for t, w in p.get("left") or [])
+    danger = bool(spec.get("danger"))
+    warn = (f"<div class='banner bad' role=alert><b>Monitoring turns searching on.</b> Up to {_e(noun)} listed "
+            "here may download a new copy: Radarr/Sonarr grabs a better release when one shows up on RSS, and the "
+            "upgrade search searches for them.</div>" if danger and n else "")
     body = (f"<h2>{_e(spec['head'].format(n=noun))}</h2>"
-            + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "")
+            + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "") + warn
             + f"<p>{_e(plural(n, 'command'))}{', sent one after another' if n != 1 else ''}. At most {spec['max']} a "
               "press.</p>"
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
@@ -3508,14 +3762,172 @@ def render_fix_bulk_confirm(p, back, error=None):
         f"<input type=hidden name=cmd value='{_e(fix_bulk_key(f))}'>" for _r, _t, _l, f in cmds)
     return render_confirm(
         "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
-        spec["go"].format(n=noun) if n else None, back, tone="info", inputs=inputs,
+        spec["go"].format(n=noun) if n else None, back, tone="bad" if danger else spec.get("tone") or "info",
+        inputs=inputs,
         check=fix_bulk_check(p["kind"], cmds) if n else None,
         does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
                                "out.",
-        keeps=_e(spec["keeps"]), undo=_e(spec["undo"]),
+        keeps=_e(spec["keeps"]), undo=_e(spec["undo"]), risk=_e(spec["risk"]) if spec.get("risk") else None,
         detail=(f"<p class=mut>Each command is the row's own button (POST /act, do={_e(', '.join(spec['dos']))}), "
                 "logged first in the Activity log. The page sends at most 40 commands in 10 minutes, all buttons "
                 "together; one over that is named in the result.</p>"))
+
+
+# 1.1.1 (plan item A9): To fix → Unmonitored but upgradable and At your quality and still monitored, from the audit's
+# monitor-review.json (arrtool_parts/monitor_review.py). Each row offers the single Monitor… / Unmonitor… (its blue
+# confirm page); the section's bar has Monitor the ticked… (red) and Unmonitor the ticked…
+MONITOR_LOW_FIX = ("Turned off by mistake? Monitor… lets Radarr/Sonarr and the upgrade search find a better copy (it "
+                   "may download one). Meant it? Hide the row, or stage the title as Keep or Efficient.")
+MONITOR_DONE_FIX = ("Nothing would replace it, so watching it only costs searches. Unmonitor… stops Radarr/Sonarr "
+                    "searching for it. The files stay, and Monitor… on its page turns it back on.")
+
+
+def _monitor_name(r):
+    yr = f" ({_int(r.get('year'))})" if _int(r.get("year")) else ""
+    return f"{str(r.get('title') or '?')[:200]}{yr}"
+
+
+def monitor_low_row(lib, app, r):
+    """one Unmonitored but upgradable row's add() keywords (ident, what, detail, fix, why, acts, link), or None"""
+    item, sn = _int(r.get("item")), _int(r.get("season"))
+    score, until = r.get("score"), r.get("until")
+    if item <= 0 or not isinstance(score, int) or not isinstance(until, int):
+        return None
+    name = _monitor_name(r)
+    base = {"instance": lib, "item": str(item), "title": name[:200]}
+    acts = []
+    if app == "Sonarr":
+        if r.get("series_on") is False:
+            acts.append(dict(base, do="monitor", label="Monitor the series…"))
+        if r.get("season_on") is False and sn:
+            acts.append(dict(base, do="monitor", season=str(sn), label=f"Monitor season {sn}…"))
+    else:
+        acts.append(dict(base, do="monitor", label="Monitor…"))
+    if not acts:
+        return None
+    off = ("The series and this season are" if r.get("series_on") is False and r.get("season_on") is False else
+           "The series is" if r.get("series_on") is False else "This season is" if app == "Sonarr" else "It is")
+    files = _int(r.get("files"))
+    detail = (f"{off} unmonitored, so nothing upgrades it. Its lowest-scoring file scores {score:,}. "
+              f"{str(r.get('profile') or 'its profile')} upgrades until {until:,} ({until - score:,} under).")
+    why = []
+    g = str(r.get("group") or "")
+    if g:
+        share = r.get("share")
+        pct = f", {round(share * 100)}% of the files" if isinstance(share, (int, float)) and files > 1 else ""
+        why.append(f"Release group: {g}{pct}.")
+    if r.get("history") is False:
+        why.append("How it was grabbed: not read this time (the audit reads the history of the first "
+                   f"{arrtool.MONITOR_REVIEW_HISTORY_MAX} a library).")
+    else:
+        hand, auto = _int(r.get("hand")), _int(r.get("auto"))
+        if hand or auto:
+            why.append(f"Grabbed {plural(hand, 'time')} by hand (Interactive Search), {plural(auto, 'time')} by an "
+                       "automatic search or RSS.")
+        else:
+            why.append("No grab in Radarr/Sonarr's history: imported or added by hand.")
+    also = [str(_int(x)) for x in r.get("also_on") or [] if _int(x) > 0]
+    if r.get("series_on") is False and also:
+        why.append(f"Monitoring the series also turns on season{'s' if len(also) > 1 else ''} {', '.join(also)} "
+                   "(their own monitor flag is on).")
+    return {"ident": f"{item}:{sn or 0}", "what": name + (f" season {sn}" if sn else ""), "detail": detail,
+            "fix": MONITOR_LOW_FIX, "why": why, "acts": acts, "link": title_href(lib, item)}
+
+
+def monitor_done_row(lib, app, r):
+    """one At your quality and still monitored row's add() keywords, or None"""
+    item, sn = _int(r.get("item")), _int(r.get("season"))
+    score, until = r.get("score"), r.get("until")
+    if item <= 0 or not isinstance(score, int) or not isinstance(until, int):
+        return None
+    name = _monitor_name(r)
+    q, cq = str(r.get("quality") or "?"), str(r.get("cutoff_quality") or "?")
+    files = _int(r.get("files"))
+    if app == "Sonarr" and r.get("whole"):
+        detail = (f"The series has ended and all {plural(_int(r.get('seasons')), 'season')} are complete, every file "
+                  "at your quality.")
+        what, label, extra = name + " (the whole series)", "Unmonitor the series…", {}
+    elif app == "Sonarr":
+        detail = f"Season {sn} is complete, every file at your quality."
+        what, label, extra = name + f" season {sn}", f"Unmonitor season {sn}…", {"season": str(sn)}
+    else:
+        detail = "Its file is at your quality."
+        what, label, extra = name, "Unmonitor…", {}
+    detail += f" Neither {app} nor the upgrade search would replace it."
+    act = dict({"instance": lib, "item": str(item), "title": name[:200], "do": "unmonitor", "label": label}, **extra)
+    many = files > 1
+    why = [f"Score: {'the lowest of ' + plural(files, 'file') + ' ' if many else ''}{score:,}, at least the until "
+           f"score {until:,}.",
+           f"Quality: {'the lowest ' if many else ''}{q}, at least the cutoff {cq}.",
+           f"Profile: {str(r.get('profile') or '?')[:100]}."]
+    if r.get("status") == "continuing":
+        why.append("The series is still running: only this finished season would stop. Its last season stays "
+                   "monitored for new episodes.")
+    return {"ident": f"{item}:{sn or 0}", "what": what, "detail": detail, "fix": MONITOR_DONE_FIX, "why": why,
+            "acts": [act], "link": title_href(lib, item)}
+
+
+# 1.1.1: To fix → Efficient would refuse its own file, from the audit's efficient-refuse.json (arrtool_parts/
+# monitor_review.py). The Efficient copy scores some formats at -10000 (AI upscale, extra-language dual audio); a title
+# in Efficient (its profile, its list, or staged) whose file carries one scores far under the -1000 minimum on its own
+# file, and while it is monitored the arr's own RSS replaces it with almost anything. Each row offers the existing
+# Stage: Keep this copy (pending overlay.json; no new write), and the bar only Stage selected: Keep this copy
+FIX_STAGE_ONLY = {"effrefuse": ("Keep",)}
+EFFREFUSE_HOW = {"profile": "is in Efficient", "listed": "is on your Efficient list",
+                 "staged": "is staged for Efficient on Changes",
+                 "suggested": "is suggested for Efficient (watch history), not moved yet"}
+EFFREFUSE_SAFER = "Keep (upgrades off) is the safer home: in Efficient and monitored, Radarr's or Sonarr's own RSS would replace it."
+EFFREFUSE_FIX = ("Keep is its home: upgrades off, so nothing replaces the file. In Efficient and monitored, {app}'s own "
+                 "RSS would replace it with almost any release (the upgrade search's guards don't cover RSS).")
+
+
+def effrefuse_words(r):
+    """'Its file carries AI upscale, which Efficient refuses: it scores -7,800 there, 2,200 on Standard.' for one
+    row"""
+    fm = ", ".join(_strs(r.get("formats"))[:4]) or "a format Efficient refuses"
+    eff, std = r.get("efficient"), r.get("standard")
+    if not isinstance(eff, int) or isinstance(eff, bool):
+        return f"Its file carries {fm}, which Efficient refuses."
+    return (f"Its file carries {fm}, which Efficient refuses: it scores {eff:,} there"
+            + (f", {std:,} on Standard." if isinstance(std, int) and not isinstance(std, bool) else "."))
+
+
+def effrefuse_row(lib, app, r, how):
+    """one Efficient would refuse its own file row's add() keywords (ident, what, detail, fix, why, link, overlay), or
+    None. how: EFFREFUSE_HOW's key (why the title is listed)"""
+    item = _int(r.get("item"))
+    if item <= 0 or how not in EFFREFUSE_HOW:
+        return None
+    name = _monitor_name(r)
+    why = []
+    if r.get("file"):
+        more = _int(r.get("files")) - 1
+        why.append(f"File: {str(r['file'])[:200]}" + (f" (and {plural(more, 'more file')})" if more > 0 else ""))
+    seasons = [str(_int(x)) for x in r.get("seasons") or [] if _int(x) > 0]
+    if seasons:
+        why.append(f"Season{'s' if len(seasons) > 1 else ''} {', '.join(seasons[:12])}.")
+    why.append(f"Profile: {str(r.get('profile') or '?')[:100]}. "
+               + ("Monitored." if r.get("monitored") else "Not monitored: RSS leaves it alone until it is monitored."))
+    return {"ident": str(item), "what": name, "detail": f"It {EFFREFUSE_HOW[how]}. {effrefuse_words(r)}",
+            "fix": EFFREFUSE_FIX.format(app=app), "why": why, "link": title_href(lib, item),
+            "overlay": {"instance": lib, "item": item, "title": name[:200], "year": r.get("year"), "only": "Keep"}}
+
+
+def effrefuse_title_html(r, ov, lib, item, name, year, back, staged=(), current=()):
+    """the title page's amber line for a title whose file Efficient refuses: shown while it is in Efficient, listed
+    or staged for it (and as a heads-up beside the Efficient button otherwise), with Stage Keep instead (the existing
+    Stage: Keep this copy) unless Keep is already in effect or staged. Never stages anything by itself"""
+    if not isinstance(r, dict) or "Keep" in set(current or ()) | set(staged or ()):
+        return ""
+    on = "Efficient" in set(current or ()) | set(staged or ())
+    lead = "Efficient would refuse its own file. " if on else "Before you stage Efficient: "
+    btn = ""
+    if "Keep" in ((ov or {}).get(lib) or ()):
+        btn = " " + post_form("/changes/overlay", {"instance": lib, "item": item, "title": name or "",
+                                                   "year": "" if year is None else year, "variant": "Keep",
+                                                   "back": back}, "Stage Keep instead", "small")
+    return (f"<div class=effw><p class=warn>{_e(lead + effrefuse_words(r))}</p><p class=mut>{_e(EFFREFUSE_SAFER)}"
+            f"</p>{btn}</div>")
 
 
 def gate_form(action, fields, label, cls="del"):
@@ -3798,7 +4210,7 @@ def fix_check_parts(area, back, cls=""):
                "turn it on on Tasks</a></span>")
     if j and (j.get("running") or j.get("queued")):
         btn = (f"<span class='pill p-run'>{'checking now' if j.get('running') else 'check queued'}</span> "
-               f"<span class=mut>reload in a minute</span>")
+               f"<span class=mut>updates when it is done</span>{REFRESH_MARK}")   # 1.1.1: page() and the script reload
     when = f"<span class=mut>checked {when_text(j.get('last'))}</span> " if j and j.get("last") else ""
     return when, btn, j
 
@@ -3961,7 +4373,7 @@ _FIXT_RX = re.compile(r"<table class=fixt>.*?</table>", re.S)
 
 # what a row's folded list holds ("5 files", "5 series", "24 titles"): its noun and plural
 FILES_NOUNS = {"file": "files", "series": "series", "title": "titles", "request": "requests", "episode": "episodes",
-               "library": "libraries"}
+               "library": "libraries", "key": "keys"}
 
 
 def fix_file_li(f):
@@ -3991,14 +4403,16 @@ def fix_row_href(i):
     return u + "#" + row_id("fix", i.get("id"))
 
 
-LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", "Skip in upgrade search",
-                   "Stop skipping", "See the grabs")
+# 1.1.1: a Read only library's row: no Keep profile step there (the tool writes no profile to it)
+LOOP_READ_ONLY_STEP = "Read only library"
+LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", LOOP_READ_ONLY_STEP,
+                   "Skip in upgrade search", "Stop skipping", "See the grabs")
 
 
 def loop_steps_once(rows):
     """Replaced with worse's steps said once above the section's rows (A1), not on every row: each kind of step once, in a
     fixed order; the Keep profile step names every library without one; See the grabs is each row's own button"""
-    by, libs = {}, []
+    by, libs, ro = {}, [], []
     for r in rows:
         for st in r.get("steps") or []:
             if not isinstance(st, (list, tuple)) or not st:
@@ -4006,7 +4420,15 @@ def loop_steps_once(rows):
             w = str(st[0])
             if w == "Settings → Libraries" and r.get("library") and r["library"] not in libs:
                 libs.append(r["library"])
+            if w == LOOP_READ_ONLY_STEP and r.get("library") and r["library"] not in ro:
+                ro.append(r["library"])
             by.setdefault(w, tuple(st))
+    if LOOP_READ_ONLY_STEP in by and len(ro) > 1:
+        # 1.1.1: Read only libraries, named apart from the Keep profile step: the tool sets no profile there
+        by[LOOP_READ_ONLY_STEP] = (LOOP_READ_ONLY_STEP, None,
+                                   f": {', '.join(ro[:6])}" + (f" and {len(ro) - 6} more" if len(ro) > 6 else "")
+                                   + " are Read only, so Optimizearr sets no profile there. Set the profile in "
+                                   "Radarr/Sonarr yourself, or make the library Managed.")
     if "Settings → Libraries" in by and len(libs) > 1:
         by["Settings → Libraries"] = ("Settings → Libraries", "/settings?tab=libraries",
                                       f": tick a Keep profile for {', '.join(libs[:6])}"
@@ -4548,6 +4970,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # remove; Queue counts them in groups of their own, so the head's number says how it splits there
         if a == "queue":
             mis_n += fix_queue_split_line(rows)
+        mis_n += section_cut_notes(rows)
         kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
             "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
         out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
@@ -4762,6 +5185,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                                sort=sort or "", dir="desc" if d == "desc" else "",
                                page=str(pg) if pg and pg > 1 else "") + f"#{a}"
             out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
+                                 only=FIX_STAGE_ONLY.get(a),
                                  extra=fix_bulk_extra(a, rows, whole=not whole_), caps=fix_bulk_caps(a, rows),
                                  stage_note=bool(area) or tab != "suggestions"))
         # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
@@ -4903,7 +5327,11 @@ GLOSSARY = (
     ("Plan and Apply", "A plan lists every change this tool would make in Radarr/Sonarr. Nothing is changed until you "
      "press Apply on it (Changes to apply). A backup is taken first."),
     ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
-     "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library."),
+     "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in "
+     "the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's per-title copies list them). "
+     "The list only adds: a title Radarr or Sonarr already holds in Keep or Efficient stays there when the list "
+     "doesn't name it. To move one back, set its profile in Radarr or Sonarr, or list it under `Standard` in the "
+     "overlay file. A movie named in Keep or Efficient goes there even when its file would take it to Lossless."),
     ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
      "Radarr and Sonarr never see it directly."),
     ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "

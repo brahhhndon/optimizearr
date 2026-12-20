@@ -72,14 +72,14 @@ Suggestions only (they only read, nothing is changed)
 Standard library only (Python 3.9+). Run: python3 arrtool.py doctor
 """
 import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
-    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata
+    socket, stat, subprocess, sys, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -108,10 +108,11 @@ def now():
 # that don't match it, and tests/test_arrtool_parts.py prints the new value.
 PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
-         "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras", "cli")
+         "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
+         "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "1a3168049c2dc29cf278e03fa6216dd89390958d3fd1a86c849d4b6567813d9d"
+PARTS_SHA256 = "ba6f7fdf81ec894817cb0a338eeb20b18bdb4cac3c14832cded3069bdcc1a886"
 
 
 def parts_sha256():

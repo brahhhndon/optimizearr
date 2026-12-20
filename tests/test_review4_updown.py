@@ -99,7 +99,7 @@ class Step(CH.Base):
         self.assertEqual(self.svc.stage_legacy_step("legacy264", "radarr", "down")[2], self.nxt(sc, False))
 
     def test_top_and_bottom_stage_nothing(self):
-        self.svc.stage_legacy("legacy264", "radarr", "never")          # the cutoff: the top place
+        self.svc.stage_legacy("legacy264", "radarr", "above:prof")     # over the top rank: the top place (1.1.1)
         before = self.svc.pending_edits()
         with self.assertRaisesRegex(ValueError, r"at the top place already: nothing was staged"):
             self.svc.stage_legacy_step("legacy264", "radarr", "up")
@@ -192,7 +192,7 @@ class Pages(CH.Base):
         self.assertEqual(staged(self.svc), two)
 
     def test_top_says_so_and_stages_nothing(self):
-        self.svc.stage_legacy("legacy264", "radarr", "never")
+        self.svc.stage_legacy("legacy264", "radarr", "above:prof")
         before = self.svc.pending_edits()
         code, body, _ = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **JS))
         a = json.loads(body)

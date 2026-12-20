@@ -60,6 +60,32 @@ Past the room, a release could rank above one from a better rank. To fix it, low
 arr's profile, or choose **Stop scoring it** on Changes (`zero_formats`). **Profiles** shows the same room per
 library. Your config's own `custom_formats` past the room already fail `plan` and `verify`.
 
+### The config review (`doctor --config-review`)
+
+`doctor` ends with a short review of your config against this version: `review  your config against 1.1.1: 1 problem,
+3 worth a look, 2 new options`, then each problem on a line. `doctor --config-review` lists every finding, with why and
+where to change it. It only reads and never changes `doctor`'s verdict or exit code. `doctor` and the **Config check**
+(`verify`, which says nothing about it) write `state/config-review.json`; the page shows the same list on **To fix →
+Suggestions → Your config against this version**, worked out again from the config as it is now. A finding names a
+key or a Settings field, never a value (an address is only "set" or "not set").
+
+| Finding (id) | Says | Kind |
+|---|---|---|
+| `overlay-variant-unlisted` | `overlay.json` lists titles under Keep, Efficient or Lossless for a library whose `features.variants` leaves that variant out: the plan skips every one of them | problem |
+| `guard-off` | A guard of the upgrade search that is on unless set to false is off (`sweep.respect_handpicked`, `respect_score_drift`, `respect_compact_collections`, `respect_blocked`, `health_guard`, `command_guard`, `indexer_guard`) | problem |
+| `variant-unlisted` | `score_profiles` names a Keep, Efficient or Lossless copy (or the arr has one of a named profile, holding titles) whose variant isn't in `features.variants`. The plan still scores the copy by its name, but never moves a title into or out of it, and the page doesn't offer it | worth a look |
+| `variant-no-copy` | A variant in `features.variants` has no copy in the arr yet: the plan makes one when a title first moves into it | worth a look |
+| `example-blocks` | Template blocks from the example config (`_sab_example`, an instance's `_quality_profiles_example`, ...) that nothing reads. Never the real blocks, never a `_why` note | worth a look |
+| `old-key` | A key this version doesn't read: an old name (with what replaced it, such as the old decision survivor_pack_fix) or one no part knows | worth a look |
+| `integration` | An app the arrs' own download clients, connections or indexers name (by kind only), or an appdata folder is named like, with no block in the config: what connecting it adds (SABnzbd: the upgrade search's pause guard and usenet-audit) | worth a look |
+| `notify-nowhere` | No `notify.ntfy_url` and no `notify.targets`: alerts only show on the page | worth a look |
+| `search-pace` | A lane with no daily cap (`null`) while `sweep.max_searches_per_hour` and `max_searches_per_day` are 0: how many searches a day the pace allows, and that public indexers may rate-limit. Not a must | worth a look |
+| `profile-uncovered` | A profile no `score_profiles` entry covers, with no format score, holding 10 or more titles and 5% or more of the library | worth a look |
+| `protect-variants` | A Read only library lists `features.variants`: nothing is built there | worth a look |
+| `new:` | An option that is off unless set, offered while your config doesn't set it either way: Keep and Efficient copies on a Managed library, Require x264 in the name, the upgrade search's fix lanes, `sweep.skip_file_only`, `sweep.repair_quality` | new option |
+
+Each check is one small function in `CONFIG_REVIEW_CHECKS` (`arrtool_parts/config_review.py`).
+
 ## Safe mode: the config was refused at start
 
 If `instances.json` isn't valid JSON, or fails the config check (a `service` value of the wrong type, a job time
@@ -93,6 +119,7 @@ The service looks at the file every minute: as soon as it loads, the service res
   - size-floor raises and settings changes
 
   - at the end, a `FORMAT DELETES` block with every format the plan deletes. A `!!` line still has a non-zero score in some profile (any instance read, Read only ones too); `apply` refuses such a plan unless you add `--confirm-deletes`.
+  - then a `FILES DEMOTED` block (1.1.1): every file the last `audit` saw is scored under the live formats and scores and under the planned ones. A file whose score drops so it becomes an upgrade target (it was at or over its profile's until score and falls under it, or it falls under a rank's score it was at or over, or to within the upgrade step under a rank it was further from, so a bare release of that rank now replaces it) is counted by library and cause (a format matches it differently, its group moved rank, a score override, the title moves profile, a rank's score changed), with a few examples. Files on a profile with Upgrades Allowed off are only counted. With no audit yet, or a library missing from it, the block says `NOT CHECKED`. Either way `apply` refuses the plan unless you add `--confirm-demotions`.
   - formats the tool didn't build stay unless `decisions.delete_unmanaged_formats` is on: the plan lists them in a "not deleted" note. With it on, it deletes formats scored 0 everywhere and old copies of formats it replaces (`1080p`, `NF`, `IMAX`, ...), these only when their conditions look like the old format. An instance's `keep_formats` list (format names) is never deleted nor adopted into the ladder; its `delete_cfs` list always is. Its `zero_formats` list (formats the tool didn't build) is set to 0 in every profile it scores, as a planned change.
 
   **Look out for deletes of formats you still use, and for any change on a library you meant to keep Read only.**

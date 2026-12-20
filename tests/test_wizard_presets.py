@@ -1,0 +1,139 @@
+"""1.1.1 (backlog 37): the setup wizard's three presets (the owner's: Smallest good files, Keep big x264 / lossless,
+Anime / foreign originals). A preset only fills step 3's starting choices for a new setup (the first start's config,
+or one with no Radarr/Sonarr yet), says what it sets before it is used, never touches an existing config's choices,
+and nothing is saved until Review's Save and its confirm page.
+Run from the tool folder:  python3 -m unittest discover -s tests -v"""
+import json, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_setup_wizard as W  # noqa: E402
+
+
+def seeded():
+    c = W.local(_seeded_by="optimizearr 1.1.1")
+    c["instances"]["sonarr-anime"] = {"app": "sonarr", "mode": "protect", "url": "http://sa:8989",
+                                      "api_key_env": "SONARR_ANIME_API_KEY"}
+    return c
+
+
+class Offered(unittest.TestCase):
+    def test_only_a_new_setup(self):
+        self.assertTrue(S.wiz_presets_offered(seeded()))
+        self.assertTrue(S.wiz_presets_offered({"instances": {}}))
+        self.assertFalse(S.wiz_presets_offered(W.local()))
+        with self.assertRaises(ValueError):
+            S.wizard_apply_preset(S.wizard_draft_from_config(W.local()), W.local(), "keep")
+        with self.assertRaises(ValueError):
+            S.wizard_apply_preset({}, seeded(), "kids")
+
+    def test_step_three_shows_what_each_sets(self):
+        cfg = seeded()
+        h = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
+        self.assertIn("Start from a preset", h)
+        self.assertEqual([k for k, _n, _w in S.WIZ_PRESETS], ["small", "keep", "originals"])
+        for _k, n, ws in S.WIZ_PRESETS:
+            self.assertIn(S._e(n), h)
+            for w in ws:
+                self.assertIn(S._e(w), h)
+        self.assertIn("name=go value=preset", h)
+        self.assertIn("3,700", h)
+        self.assertNotIn("Start from a preset", S._wiz_taste(S.wizard_draft_from_config(W.local()), W.ctx(W.local())))
+
+
+class Fill(unittest.TestCase):
+    def test_smallest_is_todays_default(self):
+        cfg = seeded()
+        d0 = S.wizard_draft_from_config(cfg)
+        d = S.wizard_apply_preset(d0, cfg, "small")
+        self.assertEqual((d["files"], d["lossless"], d["originals"], d["preset"]), ("small", True, "no", "small"))
+        self.assertEqual(d["libs"], d0["libs"])                 # no library's pick changes
+
+    def test_keep_offers_keep_on_managed_libraries_only_when_new(self):
+        cfg = seeded()
+        d = S.wizard_apply_preset(S.wizard_draft_from_config(cfg), cfg, "keep")
+        d = S.wizard_update(3, {"files": d["files"], "originals": "no", "mode~radarr": "tiered",
+                                "llshown": "1", "lossless": "on"}, d, W.ctx(cfg))
+        self.assertEqual(d["files"], "keep")
+        forms = S.wizard_forms(d, cfg)
+        more = [f for f in forms if any(k.startswith("vkshown~") for k in f)]
+        self.assertTrue(more)
+        self.assertEqual(more[0].get("vk~radarr~0"), "Keep")
+        self.assertNotIn("vkshown~radarr-4k", more[0])             # a 4K library gets no copies
+        words = S.wizard_words(d, cfg)
+        self.assertTrue(any("radarr: Keep this copy is offered" in w for w in words))
+        self.assertTrue(any("Started from the preset Keep big x264 / lossless" in w for w in words))
+        new, _f, err = S.wizard_preview(d, cfg)
+        self.assertIsNone(err)
+        self.assertIn("Keep", new["instances"]["radarr"]["features"]["variants"])
+        self.assertIn("Lossless", new["instances"]["radarr"]["features"]["variants"])
+        h = S._wiz_taste(d, W.ctx(cfg))
+        self.assertIn("name=files value=keep", h)
+        self.assertIn(S._e(S.WIZ_FILES_KEEP[0]), h)
+        # an existing config: the same answer changes nothing library-wide
+        cfg2 = W.local()
+        d2 = S.wizard_update(3, {"files": "keep", "originals": "no"}, S.wizard_draft_from_config(cfg2), W.ctx(cfg2))
+        self.assertEqual(S.wizard_forms(d2, cfg2), [])
+
+    def test_originals_picks_managed_anime_where_suggested(self):
+        cfg = seeded()
+        d = S.wizard_apply_preset(S.wizard_draft_from_config(cfg), cfg, "originals")
+        self.assertEqual(d["libs"]["sonarr-anime"]["mode"], "anime")
+        self.assertEqual(d["originals"], "no")                  # language guards on
+        self.assertNotEqual(d["libs"].get("radarr", {}).get("mode"), "anime")
+
+
+class Page(W.Page):
+    def test_fill_in_a_preset_then_review_still_confirms(self):
+        cfg = seeded()
+        self.start(cfg)
+        c, _, h = self.post({"step": "3", "go": "preset", "preset": "keep", "files": "small", "originals": "no"})
+        self.assertEqual(c, 303)
+        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="))
+        st = self.state()
+        self.assertEqual((st["draft"]["preset"], st["draft"]["files"]), ("keep", "keep"))
+        with open(self.svc.config_path) as fh:
+            self.assertEqual(json.load(fh).get("_seeded_by"), "optimizearr 1.1.1")     # nothing saved yet
+        body = self.req("GET", "/wizard?step=3", self.h)[1].decode()
+        self.assertIn("Filled in from <b>Keep big x264 / lossless</b>", body)
+
+    def test_next_with_another_preset_fills_it_in(self):
+        # 1.1.1: a preset picked and Next pressed (not Fill in this preset) is filled in, and step 3 shown again
+        cfg = seeded()
+        self.start(cfg)
+        c, _, h = self.post({"step": "3", "go": "next", "preset": "keep", "files": "small", "originals": "no"})
+        self.assertEqual(c, 303)
+        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
+        st = self.state()
+        self.assertEqual((st["draft"]["preset"], st["draft"]["files"]), ("keep", "keep"))
+        # the same preset again (or the first one, untouched): Next goes on
+        c, _, h = self.post({"step": "3", "go": "next", "preset": "keep", "files": "keep", "originals": "no"})
+        self.assertTrue(h["Location"].startswith("/wizard?step=4"), h["Location"])
+
+    def test_picked_helper(self):
+        cfg = seeded()
+        d = S.wizard_draft_from_config(cfg)
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "small"}, d, cfg))
+        self.assertEqual(S.wiz_preset_picked(3, {"preset": "keep"}, d, cfg), "keep")
+        self.assertIsNone(S.wiz_preset_picked(4, {"preset": "keep"}, d, cfg))
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "kids"}, d, cfg))
+        self.assertIsNone(S.wiz_preset_picked(3, {"preset": "keep"}, d, W.local()))     # an existing config
+
+    def test_anime_preset_says_when_no_library_is_anime(self):
+        cfg = W.local(_seeded_by="optimizearr 1.1.1")
+        d = S.wizard_draft_from_config(cfg)
+        self.assertEqual(S.wiz_anime_libs(d, cfg), [])
+        self.assertIn(S._e(S.WIZ_NO_ANIME), S._wiz_taste(d, W.ctx(cfg)))
+        self.assertNotIn(S._e(S.WIZ_NO_ANIME), S._wiz_taste(S.wizard_draft_from_config(seeded()), W.ctx(seeded())))
+
+    def test_refused_on_an_existing_config(self):
+        self.start(W.local())
+        c, _, h = self.post({"step": "3", "go": "preset", "preset": "keep", "files": "small", "originals": "no"})
+        self.assertIn("error=", h["Location"])
+
+
+if __name__ == "__main__":
+    unittest.main()

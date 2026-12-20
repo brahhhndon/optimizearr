@@ -43,7 +43,10 @@ def act_cases():
                                                           "old": 1764000100, "new": 1700000000, "source": "snapshot"}),
              ({"do": "ms-fix-date", "title": "Heat", "server": "jellyfin"},
               {"title": "Heat", "section": "1", "upgraded": 1764000000, "old": 1764000100, "new": 1700000000}),
-             ({"do": "ms-refresh", "title": "Heat", "server": "emby"}, None)]
+             ({"do": "ms-refresh", "title": "Heat", "server": "emby"}, None),
+             ({"do": "sweep-allow", "instance": "radarr", "title": "Heat"},
+              {"key": "0123456789abcdef-handpicked", "holds": [["handpicked", "its file was picked by hand"]],
+               "files": ["Heat (1995).mkv"], "files_n": 1})]
     for do in T.CLIENT_ACTIONS:
         cases.append(({"do": do, "target": H1}, dict(rows, expire_days=30, batch="qb20261210101010abcd")))
     fix = {"indexer-disable": [{"name": "Slow", "setting": "Enabled", "before": True, "after": False}],

@@ -18,12 +18,18 @@ def main(argv=None):
         return sp
     sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
                                      help="read every Radarr and Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss")
+    sp.add_argument("--config-review", action="store_true",
+                    help="list every finding of the config review (your config against this version), with why and "
+                         "where to change it; plain doctor says the counts and the problems")
     p("fleet")
     p("plan")
     sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
     sp.add_argument("planfile", help="the plan file that plan printed")
     sp.add_argument("--confirm-deletes", action="store_true",
                     help="needed when the plan deletes a format that still has a non-zero score somewhere")
+    sp.add_argument("--confirm-demotions", action="store_true",
+                    help="needed when the plan demotes files on disk into upgrade targets (its FILES DEMOTED block), "
+                         "or when that check couldn't run (no audit yet)")
     p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
     p("drift")
     p("audit")
@@ -120,7 +126,7 @@ def main(argv=None):
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
-                                                              "replace-corrupt: you "
+                                                              "replace-corrupt, sweep-allow: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
@@ -215,6 +221,8 @@ def main(argv=None):
     sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
+    sp.add_argument("--place", action="append", metavar="RANK=PLACE",
+                    help="1.1.1: place a shipped x265 rank in --library only: top, with:OTHER, or default")
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     p("backup")
@@ -297,7 +305,8 @@ def main(argv=None):
     sp.add_argument("--batch", type=int, help="searches per batch")
     sp.add_argument("--pause", type=int, help="seconds to wait between batches"); sp.add_argument("--max-batches", type=int, default=0)
     sp.add_argument("--preview", type=int, nargs="?", const=10, metavar="N",
-                    help="list the next N targets per lane and what holds them; no indexer call, no write")
+                    help="list the next N targets per lane, what goes first, and which guard holds each held target "
+                         "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
     a = ap.parse_args(argv)

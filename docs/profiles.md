@@ -43,6 +43,63 @@ set of titles inside one.
 - For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
 - What if, Ranks and the staging row say this in the same words.
 
+## Keep, Efficient and Lossless (per-title copies)
+
+A Managed library's `features.variants` lists the copies of each scored profile it may use. A copy (`1080p · Keep`)
+is made the first time a title moves into it, scored as its base with the variant's changes from `data/tiers.json`:
+
+- **Keep**: Upgrades Allowed off. The file you have stays; neither the arr nor the upgrade search replaces it.
+- **Efficient**: the compact x265 ranks (and MeGusta where the library builds it) score 2200 and the until score is
+  2200, so a compact file settles the title. AI upscales and extra-language dual audio score -10000 there.
+- **Lossless** (Radarr): the x265 ranks that would replace a lossless track score 0.
+
+Keep and Efficient move only the titles you name, in `overlay.json` (one `Keep`, `Efficient` and optional `Standard`
+list per library; Sonarr entries by `tvdbId`, Radarr entries by `tmdbId`, title and year as the fallback) or with the
+page's **Stage: Keep this copy** / **Stage: Efficient**. Radarr has them from 1.1.1, when its `features.variants`
+list them (the example config lists only Lossless for Radarr; add `"Keep", "Efficient"` or tick them on Settings →
+Libraries). The lists only add: a title the arr already holds in Keep or Efficient stays there unless a list names it
+elsewhere, and the `Standard` list is the way back out. An entry that no longer resolves (renamed, deleted, two titles
+of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVES SUPPRESSED`). A missing or empty
+list holds nothing back: with no list, no title leaves its copy, and a title you name under `Standard` leaves it.
+
+**Radarr with Lossless as well.** Lossless goes by the file; Keep and Efficient go by your lists, and the lists win:
+
+1. A movie named in Keep or Efficient goes there even when its file is lossless x264, and out of `· Lossless` too.
+2. The Lossless moves never take a movie out of Keep or Efficient.
+3. A movie named under `Standard` leaves Keep or Efficient for its Lossless copy when its file is lossless x264, else
+   for the base profile. A movie whose file isn't analyzed yet stays where it is (or, leaving a list, goes to the base).
+
+## Styles of your own (1.1.1)
+
+A Managed library can have copies of your own beside Keep, Efficient and Lossless: a **style** (`styles` in its entry
+in `config/instances.json`; example: `config/examples/styles.json`). A style is built from `Standard` (the library's
+own ladder) or `Efficient`, and changes one or more of:
+
+- `places`: a rank's place in this copy only, as `rank_places` takes it (`"top"` or `"with:<rank>"`,
+  [tiers.md](tiers.md#placing-this-versions-x265-ranks-in-one-library-111)).
+- `scores`: a score of your own for one of the library's ranks (its x265 ranks, `t1` to `t3`, the legacy labels).
+- `until`: the copy's until score.
+
+```json
+"styles": {
+  "Cartoons": {"from": "Efficient", "places": {"megusta": "top"}},
+  "Best Only": {"from": "Standard", "until": 5600}
+}
+```
+
+Its titles go in `overlay.json` under its name, beside Keep and Efficient (`config/examples/styles.overlay.json`),
+and the same rules hold: the lists only add, `Standard` is the way out, an unresolved entry stops every move out of
+it. The plan creates the copy (`1080p · Cartoons`) the first time a title
+moves into it; Apply scores it; verify checks its scores and until score, and runs the ladder's checks (gaps,
+blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. A style changed so that files
+in its copy score lower is listed under FILES DEMOTED like any change. A style name is letters and digits starting
+with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at most 8 a library. The title page
+offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
+fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
+writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
+it is applied. The **Preferences** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
+styles) with what each changes, where its upgrades stop and how many titles are in it.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
@@ -157,6 +214,30 @@ The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-
 - Only `preferred`: a `min` high enough to reject a starved x264 would reject small x265 Bluray encodes first (they share the Bluray-1080p quality), and a `max` would reject big encodes outright.
 - Small x265 encodes are not affected in practice: two tied x265 encodes are both under 95, so the nearer one is the bigger one, as the arr picks today.
 - The Profiles page shows it beside the quality sizes of a Managed library, with a link that fills in the quality size form below (you press Stage, then Apply on Changes). The setup wizard proposes it the same way. Neither is offered where your config already sets a Bluray-1080p `preferred`, and Optimizearr never sets it for you.
+
+**Runtime and size (1.1.1).** What can see a title's runtime, and what can't:
+
+- **A custom format can't.** Radarr and Sonarr hand a format's Size condition the release's size as it is (Sonarr a
+  season pack's whole size: `DownloadDecisionMaker` passes `Release.Size`, and the condition compares it with its
+  min and max), never runtime, bitrate or an episode count. So the x264 size bands are absolute GiB: a 90- and a
+  180-minute film at 9 GiB score the same, and a 22-minute episode reaches a band more easily than a 60-minute one.
+  Per-episode bands by typical runtime would need a runtime the format never gets, so there are none; season packs
+  get bands that assume 6 to 24 episodes instead ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
+- **A quality size can.** min, preferred and max are MB per minute, and the arr multiplies them by the title's
+  runtime; Sonarr adds up the runtime of every episode in a release, so a pack is sized per episode too. A
+  Sonarr release whose runtime it can't tell yet (a new show with none listed) can be refused for that reason
+  until Sonarr knows it.
+- **Optimizearr can, on files you own:** `relabel-lo` and `relabel-hq` read each file's runtime and label it by GB
+  per hour ([tiers.md](tiers.md), Legacy labels).
+
+**Minimums as a floor.** A quality's `min` rejects anything smaller for the runtime, so it is the place for a floor
+against broken or starved releases, not for ranking. `features.size_floor` raises the 1080p WEB, HDTV and Bluray
+minimums to 10 MB per minute where they are lower (about 1.2 GiB for 2 hours, 450 MiB for 45 minutes); it never
+lowers a stricter one. Higher is not safer: the smallest encoders the ladder ranks share those qualities (Tier 8
+compact x265 at about 1.4 GiB for 2 hours is 12 MB per minute, a Tier 7 at 2.5 GiB is 21), while a starved x264
+at 2 GB per hour is about 32. Any `min` that rejects the starved x264 rejects the smaller x265 first. Leave `min`
+at the floor, let the scores rank, and use `preferred` (above) for ties. A remux or 2160p quality is yours to
+floor as you like; the ladder doesn't rank them.
 
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only

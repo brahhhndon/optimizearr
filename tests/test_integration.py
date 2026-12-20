@@ -151,6 +151,10 @@ class Integration(unittest.TestCase):
         T.connect = self._connect
 
     def run_cmd(self, fn, **kw):
+        # 1.1.1 A1: these tests write no audit snapshot, so every apply would need --confirm-demotions (the
+        # check fails closed); the tests of the gate itself (test_demotions.py) pass it explicitly
+        if fn is T.cmd_apply:
+            kw.setdefault("confirm_demotions", True)
         args = type("A", (), dict({"only": None}, **kw))()
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -176,7 +180,9 @@ class Integration(unittest.TestCase):
         smoves = {m["title"]: m["to"] for m in ops_s["moves"]}
         self.assertEqual(smoves.get("Example Keep Show"), "1080p" + T.SEP + "Keep")
         self.assertEqual(smoves.get("Example Sitcom"), "1080p" + T.SEP + "Efficient")
-        self.assertEqual(smoves.get("Silo"), "1080p")
+        # 1.1.1: Silo sits in Efficient in Sonarr and the overlay doesn't list it: the overlay only adds, so it stays
+        self.assertNotIn("Silo", smoves)
+        self.assertIn("the overlay only adds", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=plan_file)
         self.assertEqual(rc, 0, out)
         self.assertIn("APPLY OK", out)

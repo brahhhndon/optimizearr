@@ -46,6 +46,41 @@ class Base(unittest.TestCase):
             return path, json.load(fh), out
 
 
+class OverlayOnlyAdds(Base):
+    """1.1.1: one title staged into a variant list (the page's Keep/Efficient button) must not move every other title
+    the arr holds in Keep or Efficient back to Standard"""
+
+    def moves(self):
+        rc, out = self.run_cmd(T.cmd_plan)
+        self.assertEqual(rc, 0, out)
+        with open(out.split("plan file: ")[1].split()[0]) as fh:
+            return json.load(fh)["instances"][self.sonarr_name()]["ops"]["moves"], out
+
+    def test_titles_held_in_the_arr_stay_when_one_title_is_added(self):
+        self.add_keep_profile()
+        eff_id = next(p["id"] for p in self.sonarr.profiles if p["name"] == EFF)
+        extra = [{"id": 100 + i, "title": f"Held Show {i}", "year": 2000 + i, "qualityProfileId": pid,
+                  "monitored": True, "runtime": 30} for i, pid in enumerate([3, 3, eff_id, eff_id])]
+        self.sonarr.items += extra
+        moves, out = self.moves()
+        held = {s["id"] for s in extra}
+        self.assertFalse([m for m in moves if m["id"] in held], moves)
+        self.assertFalse([m for m in moves if m["from"] in (KEEP, EFF) and m["to"] == "1080p"], moves)
+        self.assertIn("the overlay only adds", out)
+        # an added title still moves in
+        self.assertTrue(any(m["title"] == "Example Sitcom" and m["to"] == EFF for m in moves), moves)
+
+    def test_standard_list_is_the_way_out(self):
+        silo = next(s for s in self.sonarr.items if s["title"] == "Silo")
+        ov = load(self.overlay)
+        ov["instances"]["sonarr"]["variants"]["Standard"] = [{"title": "Silo", "year": silo.get("year")}]
+        I.wjson(self.overlay, ov)
+        self.model = T.Model(config_path=I.CONFIG, overlay_path=self.overlay)
+        self.model.state_dir = os.path.join(self.tmp, "state")
+        moves, _ = self.moves()
+        self.assertTrue(any(m["id"] == silo["id"] and m["to"] == "1080p" for m in moves), moves)
+
+
 class OverlayFailClosed(Base):
     def test_renamed_live_title_does_not_leave_keep(self):
         # Example Keep Show sits in Keep; Sonarr's metadata refresh renamed it, so the overlay entry no longer resolves
@@ -67,7 +102,7 @@ class OverlayFailClosed(Base):
         _, plan, out = self.plan()
         moves = plan["instances"][self.sonarr_name()]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] in (KEEP, EFF)], moves)   # Silo stays in Efficient
-        self.assertIn("OUTBOUND MOVES SUPPRESSED", out)
+        self.assertIn("stay in the Keep/Efficient profile Sonarr has them in", out)
 
     def test_duplicate_titles_resolve_by_year(self):
         self.sonarr.items += [

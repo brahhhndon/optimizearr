@@ -13,7 +13,7 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
                          ("/storage", "Storage"), ("/trends", "Trends"))),
-            ("Ranks and profiles", (("/tiers", "Ranks"), ("/profiles", "Profiles"))),
+            ("Ranks and profiles", (("/preferences", "Preferences"), ("/tiers", "Ranks"), ("/profiles", "Profiles"))),
             ("Media server", (("/media", "Media servers"), ("/leaving-soon", "Leaving Soon"))),
             ("System", (("/setup", "Setup"), ("/apps", "Apps"), ("/indexers", "Indexers"),
                         ("/system/tasks", "Tasks and logs"), ("/activity", "Activity log"))))
@@ -106,6 +106,8 @@ UI_ICONS = {
     "media": "<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8M10.5 9v4l3.5-2z'/>",
     "g-library": "<path d='M4 19V5h4v14M10 19V5h4v14'/><path d='M16 6.2 19.4 5l3 13.4-3.4 1.2z'/>",
     "g-profiles": "<path d='M5 4v16M12 4v16M19 4v16'/><path d='M3 8h4M10 15h4M17 10h4'/>",
+    # Preferences (1.1.1): a heart, the owner's taste
+    "preferences": "<path d='M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'/>",
     "g-system": "<rect x='4' y='5' width='16' height='11' rx='1.5'/><path d='M2 19h20'/>",
     "warning": "<path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17h.01'/>",
     "trash": "<path d='M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z'/><path d='M5 17a3 3 0 0 1 3-3h9'/>",
@@ -884,6 +886,10 @@ def held_html(foot):
             "aria-label='Upgrade search: held'><span class=hpw>Upgrade search: </span>held</a>")
 
 
+# the header pill's word while a run winds down after the upgrade search was turned off (_nav_state_build)
+UPGRADE_SEARCH_STOPPING = "upgrade search stopping"
+
+
 def running_spec(running):
     """running_html's pill as data ({"t" words, "h" link, "c" pill color, "title", "bar": the moving bar, "k": what
     runs, search or job, for the phone's dot (its color and shape), "a": its name for a screen reader, the pill's own
@@ -892,6 +898,10 @@ def running_spec(running):
     if not running:
         return None
     r = str(running)[:40]
+    if r == UPGRADE_SEARCH_STOPPING:
+        return {"t": "Upgrade search: stopping", "h": "/search#sweep", "c": "p-warn", "bar": False, "k": "search",
+                "a": "Upgrade search: stopping",
+                "title": "The upgrade search is turned off: its last run ends after the search it is on"}
     if r == "upgrade search":
         return {"t": "Searching for upgrades", "h": "/search#sweep", "c": "p-mut", "bar": False, "k": "search",
                 "a": "Searching for upgrades",
@@ -1045,7 +1055,8 @@ def stick_scrollers(body):
 # tables that share one column layout (Profiles, Leaving Soon, Templates), and Tasks' Running and queued (rq: its time
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Preferences' ladder (prefl: its Place select and button sat off a phone's right edge) and its lists (prefc)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefl|prefc))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -1943,6 +1954,7 @@ PAGE_TOOLS = {
     "Profiles": (("/changes", "Changes", "changes"), ("/tiers", "Ranks", "tiers")),
     "Lidarr": (("/apps", "Apps", "fleet"), ("/system/logs?job=lidarr-report", "Logs", "logs")),
     "Rank ladder": (("/what-if", "What if", "what-if"), ("/profiles", "Profiles", "profiles")),
+    "Preferences": (("/tiers/organize", "Organize", "tiers"), ("/changes", "Changes", "changes")),
     "Storage": (("/fix?tab=storage", "To fix", "fix"), ("/system/logs?job=storage-audit", "Logs", "logs")),
 }
 # each page's toolbar actions, left of its links: ("job", name, label, icon) queues that page's read-only job (only a
@@ -2546,6 +2558,7 @@ NO_SCRIPT_RX = re.compile(r"""\bname=['"]?(?:confirmed|understood|code)\b|\btype
 # the page's address prefix (service.url_base) for script: page() writes it empty, Handler._send fills it in
 URL_BASE_META = "<meta name=url-base content=''>"
 LIVE_STATE_RX = re.compile(r"^[0-9a-f]{16}\Z")      # Service.pulse_state, as Handler._send puts it in a page
+LIVE_RELOAD_META = "<meta name=live-reload content=1>"   # a GET's page: the script may reload it (Handler._send)
 
 
 def page_script(title, body, bare=False, script=True):
@@ -2596,6 +2609,9 @@ def short_cmd(cmd):
         while k < len(st):
             if st[k] in _CMD_FLAGS:
                 k += 2
+                continue
+            if st[k] in ("--confirm-deletes", "--confirm-demotions"):
+                k += 1                  # said in a red line above the command, and in the exact line one click away
                 continue
             rest.append(os.path.basename(st[k]) if st[k].startswith("/") else st[k])
             k += 1
@@ -2713,6 +2729,16 @@ LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label sco
                             "won't replace it: Let the upgrade search replace… gives it a low score, so the upgrade "
                             "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
                             "If the {what} was made in this language, it is fine as it is: Hide it for good.")
+# the sentence those lines end on while a plan or staged change waits; nothing waits once it is applied (1.1.1:
+# drop_applied_first takes it out then)
+APPLIED_FIRST = " The plan must be applied first."
+
+
+def drop_applied_first(text, waiting):
+    """the advice without "The plan must be applied first." when no plan or staged change waits (waiting falsy)"""
+    return str(text) if waiting else str(text).replace(APPLIED_FIRST, "")
+
+
 # Encodes far smaller, a LEGACY265 file (relabel-replace --reason small)
 SIZE_RELABEL_FIX = (" Its legacy import label scores it so high that nothing replaces it: Let the upgrade search "
                     "replace it… gives it a low score instead, so the upgrade search finds a better copy at its "
@@ -2863,7 +2889,16 @@ def lang_name(code):
     c = str(code or "").strip().lower()
     if c in arrtool.UNKNOWN_LANG:
         return "unknown"
-    return _LANG_NAME_OF.get(c) or _LANG_NAME_OF.get(c.split("-")[0]) or str(code).strip()
+    return _LANG_NAME_OF.get(c) or _LANG_NAME_OF.get(c.split("-")[0]) or LANG_COLLECTIVE.get(c) or str(code).strip()
+
+
+# 1.1.1: ISO 639-2 collective codes a file's tag may carry (usually a wrong tag: "cpe" for "eng"), in words
+LANG_COLLECTIVE = {
+    "cpe": "an English-based creole (likely a wrong tag)",
+    "cpf": "a French-based creole (likely a wrong tag)",
+    "cpp": "a Portuguese-based creole (likely a wrong tag)",
+    "crp": "a creole or pidgin (likely a wrong tag)",
+}
 
 
 def lang_words(codes, limit=3):
@@ -3791,7 +3826,10 @@ def _stop_error_words(line, app=None, lib=None):
                           "<a href='/apps'>Open Apps</a>: each library's row says the same." if same else "",
                           t[:ERR_DETAIL_MAX])
     rest = re.sub(r"^BLOCKED:\s*", "", t)
-    nr = re.match(r"^([A-Za-z][\w.-]{0,40}) (?:not read|could not be read): ", rest)
+    nr = (re.match(r"^([A-Za-z][\w.-]{0,40}) (?:not read|could not be read): ", rest)
+          # the qBittorrent jobs' own stop: "the torrent clients not readable (qBittorrent app/version: timed out)"
+          or re.match(r"^(?:the )?(?:torrent|download) clients not readable \(([A-Za-z][\w.-]{0,40}) ", rest)
+          or re.match(r"^([A-Za-z][\w.-]{0,40}) not readable \(", rest))
     if nr and not (app or lib):         # "qBittorrent not read: …": that app's words and card
         app = next((k for k in ERROR_APP_CARD if (_app_word(k) or "").lower() == nr.group(1).lower()), None)
     return error_words(rest, app, lib)
@@ -4188,6 +4226,27 @@ FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setti
                    "the file, just not first\" in this section says which).")
 FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
                    "yourself if you care (Interactive Search on its title page).")
+# 1.1.1: a health message several apps share (one group row): what to do, for all of them
+HEALTH_GROUP_FIX = ("Open each app ↗ (its row below): System → Status shows this message. One cause usually explains "
+                    "them all, such as a download client that is down or paused. Fix it, then check again on Apps.")
+# 1.1.1 (live check 2026-12-20): some Radarr builds send a health check's untranslated message key instead of its
+# words; the words Sonarr sends for the same check, so both apps' rows read the same and group as one
+HEALTH_RAW_MESSAGES = {
+    "DownloadClientStatusCheckAllClientMessage": "All download clients are unavailable due to failures",
+    "IndexerStatusCheckAllClientMessage": "All indexers are unavailable due to failures",
+}
+
+
+def health_message(msg):
+    """a health check's message as words: an untranslated key (HEALTH_RAW_MESSAGES) becomes the sentence it stands
+    for; anything else stays as it is"""
+    m = str(msg or "").strip()
+    return HEALTH_RAW_MESSAGES.get(m, m)
+
+
+# 1.1.1: Replaced with worse's row for a file that only lost to a legacy import label (loop_kind "legacy")
+FILED_LOOP_LEGACY = ("Probably fine: the file it replaced had no release group, so its score came only from the label "
+                     "Optimizearr gave it. No real downgrade.")
 _LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
 
 

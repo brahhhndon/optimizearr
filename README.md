@@ -285,7 +285,7 @@ source) only break ties.
 
 | Score | What lands here |
 |---:|:---|
-| 5200–&#8288;3200 | **Top and very good x265 encoders** |
+| 5200–&#8288;3200 | **Top and very good x265 encoders**; upgrades stop at QxR (3700): a file there or higher is kept |
 | 2950–&#8288;2200 | **Good and decent x265**, big x264 files you already own from unknown groups (2450) |
 | 1800–&#8288;1700 | **x264**, ranked by group quality (a new big x264 Bluray from an unknown group scores about 1300) |
 | 650–&#8288;600 | **Small x265 files**, when nothing better exists |
