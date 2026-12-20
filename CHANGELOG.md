@@ -3,7 +3,14 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Unreleased (1.1.1)
+## Version 1.1.1 (2026-12-20)
+
+Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the
+upgrade search holds hand-picked, drifted, compact and blocked files, and `apply` refuses a plan that would demote a
+file unless you confirm it. Also scoring and size fixes (data version 2026.12.20), a config review for every install,
+pages that reload when they go stale, Titles by style, Preferences, setup wizard presets, Keep and Efficient on
+Radarr, and the per-library ladder. Read "Updating from 1.1.0" below before your first `apply`.
+
 
 **Updating from 1.1.0: what your first plan shows.** Run `doctor`, `audit`, then `plan` and read it before `apply`.
 - New formats are created (`x264 Bluray size: far too big`, `x264 Bluray season pack: a bit big` and `: too big`,
