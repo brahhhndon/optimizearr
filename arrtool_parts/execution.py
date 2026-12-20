@@ -462,6 +462,17 @@ def x264_size_invariants(model, name, R, eff, step):
         if mid < best + step and not own & {"t1", "mid"}:
             fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 file ({best}) by the "
                          f"upgrade step {step}")
+        # I7 for an edition repack file (1.1.1, backlog 25): a listed x264 repack file that names an edition keeps
+        # less 'x264 kept', so plain Tier 7 replaces it too; and less by under the step, so a repack release of the
+        # same edition never replaces its own file by size of the cut alone
+        if X264_KEPT_EDITION_CF in R["cfs"] and X264_KEPT_EDITION_CF in S:
+            ked, ed = S[X264_KEPT_EDITION_CF], g("Preferred edition")
+            if not -step < ked <= 0:
+                fails.append(f"{name}: '{X264_KEPT_EDITION_CF}' {ked} must be 0 or less and above minus the upgrade "
+                             f"step ({-step})")
+            elif mid < best + ed + ked + step and not own & {"t1", "mid", "edition"}:
+                fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 repack file that "
+                             f"names an edition ({best + ed + ked}) by the upgrade step {step}")
         # I8: and a LEGACY264 file that is not big (unless the owner placed the label on purpose: Ranks → Legacy
         # labels stages a score override, "Prefer legacy files over low ranks" puts it over Tier 7)
         leg = eff["legacy264"] + x264br + lossless + surround

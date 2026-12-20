@@ -123,6 +123,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 90
+  - trash_ids: [055688852c35ac24b6f2c2365672d396]  # x264 kept: less for an edition repack file
+    assign_scores_to:
+      - name: 1080p
+        score: -40
   - trash_ids: [869e1aabae05c32b8a7c2f7fa7326914]  # x264 kept WEB file, no service tag
     assign_scores_to:
       - name: 1080p

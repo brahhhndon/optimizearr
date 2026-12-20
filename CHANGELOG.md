@@ -80,6 +80,11 @@ minor, and 2.0.0 is kept for a major update.
   so a 40 GiB copy no longer ties a 25 GiB one of the same tier. Releases only, never a repack or a multi-episode
   release; no file you own scores differently. Ties left inside one band go to the quality's preferred size
   (docs/profiles.md, the suggested Bluray-1080p preferred).
+- Plain x265 Tier 7 replaces a listed x264 repack file that names an edition again (a Tier 1 Director's Cut REPACK
+  DTS-HD MA Bluray: 2125 -> 2085, so Tier 7's 2200 is the upgrade step over it). Such a file keeps 40 less of "x264
+  kept". This lowers files you own: plan lists them under FILES DEMOTED and apply needs `--confirm-demotions`. Its
+  own repack release stays under the step (no re-grab), and no x264 release replaces it. To keep a cut you chose,
+  put the title in Keep.
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping
