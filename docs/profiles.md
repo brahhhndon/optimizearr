@@ -184,6 +184,30 @@ The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-
 - Small x265 encodes are not affected in practice: two tied x265 encodes are both under 95, so the nearer one is the bigger one, as the arr picks today.
 - The Profiles page shows it beside the quality sizes of a Managed library, with a link that fills in the quality size form below (you press Stage, then Apply on Changes). The setup wizard proposes it the same way. Neither is offered where your config already sets a Bluray-1080p `preferred`, and Optimizearr never sets it for you.
 
+**Runtime and size (1.1.1).** What can see a title's runtime, and what can't:
+
+- **A custom format can't.** Radarr and Sonarr hand a format's Size condition the release's size as it is (Sonarr a
+  season pack's whole size: `DownloadDecisionMaker` passes `Release.Size`, and the condition compares it with its
+  min and max), never runtime, bitrate or an episode count. So the x264 size bands are absolute GiB: a 90- and a
+  180-minute film at 9 GiB score the same, and a 22-minute episode reaches a band more easily than a 60-minute one.
+  Per-episode bands by typical runtime would need a runtime the format never gets, so there are none; season packs
+  get bands that assume 6 to 24 episodes instead ([tiers.md](tiers.md#how-size-and-unknown-groups-score-109)).
+- **A quality size can.** min, preferred and max are MB per minute, and the arr multiplies them by the title's
+  runtime; Sonarr adds up the runtime of every episode in a release, so a pack is sized per episode too. A
+  Sonarr release whose runtime it can't tell yet (a new show with none listed) can be refused for that reason
+  until Sonarr knows it.
+- **Optimizearr can, on files you own:** `relabel-lo` and `relabel-hq` read each file's runtime and label it by GB
+  per hour ([tiers.md](tiers.md), Legacy labels).
+
+**Minimums as a floor.** A quality's `min` rejects anything smaller for the runtime, so it is the place for a floor
+against broken or starved releases, not for ranking. `features.size_floor` raises the 1080p WEB, HDTV and Bluray
+minimums to 10 MB per minute where they are lower (about 1.2 GiB for 2 hours, 450 MiB for 45 minutes); it never
+lowers a stricter one. Higher is not safer: the smallest encoders the ladder ranks share those qualities (Tier 8
+compact x265 at about 1.4 GiB for 2 hours is 12 MB per minute, a Tier 7 at 2.5 GiB is 21), while a starved x264
+at 2 GB per hour is about 32. Any `min` that rejects the starved x264 rejects the smaller x265 first. Leave `min`
+at the floor, let the scores rank, and use `preferred` (above) for ties. A remux or 2160p quality is yours to
+floor as you like; the ladder doesn't rank them.
+
 The **Profiles** page shows each library's min / preferred / max per quality (per profile on Sonarr 5), with the
 GB per hour each means, and a form that stages one `quality_sizes` entry into the pending instances.json (Read only
 libraries have no form).

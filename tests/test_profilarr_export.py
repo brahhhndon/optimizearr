@@ -114,12 +114,17 @@ class ProfilarrExportTests(unittest.TestCase):
                                                                max(1, vt["minUpgradeFormatScore"])), v)
             self.assertEqual(profiles["1080p (efficient)"][1], 2200)
 
-    def test_keep_profile_turns_upgrades_off(self):
-        """Keep is the default scores with upgrades off; without the column it was the default profile renamed"""
-        up = dict(self.db.execute("SELECT name, upgrades_allowed FROM quality_profiles"))
-        self.assertEqual(up["1080p (keep)"], 0)
-        self.assertEqual(up["1080p"], 1)
-        self.assertEqual(up["1080p (efficient)"], 1)
+    def test_every_profile_comes_with_upgrades_off(self):
+        """1.1.1 (backlog 27): the rollout gate an export can carry: every profile imports with upgrades off, and its
+        description says to turn them on after checking the scores, Keep never (Keep is the default scores with
+        upgrades off for good)"""
+        rows = {n: (u, d) for n, u, d in self.db.execute(
+            "SELECT name, upgrades_allowed, description FROM quality_profiles")}
+        self.assertEqual({n: u for n, (u, _) in rows.items()}, {n: 0 for n in rows})
+        for n, (_, d) in rows.items():
+            self.assertIn("Upgrades are off on import: check the new scores first, then turn them on", d)
+        self.assertIn("Keep: leave them off", rows["1080p (keep)"][1])
+        self.assertNotIn("Keep", rows["1080p"][1])
 
     def test_shared_formats_use_all_and_names_stay_unique(self):
         both = self.db.execute("SELECT count(*) FROM custom_format_conditions WHERE arr_type = 'all'").fetchone()[0]

@@ -35,7 +35,8 @@ minor, and 2.0.0 is kept for a major update.
   when the 24-hour window frees a search.
 - Plan lists the files a change would demote (`FILES DEMOTED`). It scores every file the last audit saw under
   today's formats and scores and under the planned ones; a file that would drop into an upgrade target (under its
-  profile's until score, or under a rank it was at or over) is counted by cause: a format that matches it
+  profile's until score, under a rank it was at or over, or to one upgrade step under a rank so a bare release of
+  that rank now replaces it) is counted by cause: a format that matches it
   differently, a group moved rank, a score override, a title moving profile, a rank's score. `apply` refuses such a
   plan without `--confirm-demotions`, and so it does when the check couldn't run (no audit yet). On the page the
   list sits on Changes and Apply's confirm turns red with its own tick box. A Tigole encode at 3,760 that a data
@@ -65,6 +66,33 @@ minor, and 2.0.0 is kept for a major update.
   or on a Bluray release, not as a broadcaster's name; "Hybrid" and "Extended" earn the edition bonus only after the
   year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
   character, now "-ZigZag".
+
+**Size and repacks (data version 2026.12.20, backlog 22-27)**
+- Season packs are scored by what a season could hold. Sonarr hands a custom format the pack's whole size, never
+  per episode, so the bands assume 6 to 24 episodes: a one-season x264 Bluray pack keeps +90 up to 144 GiB (24
+  episodes at 6 GiB), gets +20 up to 216 GiB (24 at 9 GiB) and -30 past it. A multi-season pack (S01-S03, Complete
+  Series) keeps +90 up to 144 GiB and gets no band past it. Releases only: no file you own scores differently.
+- A big x264 WEBRip from a group the ranks don't know gets a lift of 900 (movies over 7 GiB, episodes 3-12 GiB, not
+  Hulu), like the WEB-DL lift (1000) but under it: over Tier 8 compact x265, under every listed x264 group. Before it
+  scored 0 and lost to a 1.4 GiB compact encode. Releases only; the file it becomes scores Large x264, so it is
+  never grabbed again.
+- A second size step past "too big": an x264 Bluray release over 30 GiB (episodes over 13 GiB) scores -60, not -30,
+  so a 40 GiB copy no longer ties a 25 GiB one of the same tier. Releases only, never a repack or a multi-episode
+  release; no file you own scores differently. Ties left inside one band go to the quality's preferred size
+  (docs/profiles.md, the suggested Bluray-1080p preferred).
+- Plain x265 Tier 7 replaces a listed x264 repack file that names an edition again (a Tier 1 Director's Cut REPACK
+  DTS-HD MA Bluray: 2125 -> 2085, so Tier 7's 2200 is the upgrade step over it). Such a file keeps 40 less of "x264
+  kept". This lowers files you own: plan lists them under FILES DEMOTED and apply needs `--confirm-demotions`. Its
+  own repack release stays under the step (no re-grab), and no x264 release replaces it. To keep a cut you chose,
+  put the title in Keep.
+- The Recyclarr, Configarr and Profilarr exports in `dist/` import with upgrades off in every profile (they turned
+  them on before): they can't carry the two-round rollout or the FILES DEMOTED list, so a sync could start upgrades
+  at once. The note at the top of each file says to check the new scores first, then turn upgrades on (never on
+  Keep).
+- Docs (backlog 22): docs/profiles.md says what can see a title's runtime: a custom format can't (Radarr and Sonarr
+  pass it the release's size, a pack's whole size), a quality size can (MB per minute times the runtime, a pack per
+  episode), and Optimizearr's relabel-lo and relabel-hq can on files you own; and why a quality's `min` is a floor
+  (the size floor's 10 MB per minute), never a way to reject starved x264: it would reject the smaller x265 first.
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping

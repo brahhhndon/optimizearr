@@ -306,10 +306,11 @@ def x264_unknown_room(model, name, R, eff=None):
     rest = g("Audio lossless") + g("Audio surround") + g("Preferred edition") + g("Criterion Collection")
     ceil = S[X264_LIFT_CF] + S.get("x264 Bluray source", 0) + max([g("Repack/Proper", "Repack v2", "Repack v3")] + bands) \
         + rest
-    if X264_WEB_LIFT_CF in R["cfs"] and X264_WEB_LIFT_CF in S:
-        web = S[X264_WEB_LIFT_CF] + g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
-            g("Streaming service: MA (below 2160p)") + g("Repack/Proper", "Repack v2", "Repack v3") + rest
-        ceil = max(ceil, web)
+    for cf in (X264_WEB_LIFT_CF, X264_WEBRIP_LIFT_CF):          # 1.1.1: the WEBRip lift too
+        if cf in R["cfs"] and cf in S:
+            web = S[cf] + g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
+                g("Streaming service: MA (below 2160p)") + g("Repack/Proper", "Repack v2", "Repack v3") + rest
+            ceil = max(ceil, web)
     low = eff["t3"] + min([S.get("Streaming service: Hulu (penalty)", 0), 0]) + min([S.get("Audio stereo only", 0), 0])
     return ceil, low
 
@@ -347,6 +348,7 @@ def x264_size_invariants(model, name, R, eff, step):
     kept = S.get(X264_KEPT_CF, 0) if X264_KEPT_CF in R["cfs"] else 0
     pack = S.get(X264_PACK_CF) if X264_PACK_CF in R["cfs"] else None
     too_big = S.get(X264_TOO_BIG_CF) if X264_TOO_BIG_CF in R["cfs"] else None
+    far = S.get(X264_FAR_TOO_BIG_CF) if X264_FAR_TOO_BIG_CF in R["cfs"] else None
     if bands:
         # I2 counts the season-pack band too (1.1.0): one band, alone, never forces an upgrade
         bmax = max(list(bands.values()) + ([pack] if pack is not None else []))
@@ -365,9 +367,13 @@ def x264_size_invariants(model, name, R, eff, step):
             fails.append(f"{name}: x264_size bands {[lims[k] for k in ('small', 'sweet', 'big')]} must ascend "
                          "without overlapping")
         # 1.1.0: the WEB-DL lift and the season-pack band are ranges too: one that ends where it starts never matches
-        for k in ("web_lift", "pack"):
+        for k in ("web_lift", "webrip_lift", "pack", "pack_big", "pack_too_big"):
             if k in lims and not lims[k][0] < lims[k][1]:
                 fails.append(f"{name}: x264_size {k} {lims[k]} must end above where it starts")
+        # 1.1.1 (23): the pack bands follow each other like the episode bands, never overlapping
+        packs = [lims[k] for k in ("pack", "pack_big", "pack_too_big") if k in lims]
+        if any(a[1] > b[0] for a, b in zip(packs, packs[1:])):
+            fails.append(f"{name}: x264_size pack bands {packs} must ascend without overlapping")
         if len(bands) == 3 and not (bands["small"] < bands["sweet"] > bands["big"]):
             fails.append(f"{name}: x264 Bluray size bands {bands['small']} / {bands['sweet']} / {bands['big']}: the "
                          "sweet spot must score more than the bands beside it")
@@ -381,6 +387,14 @@ def x264_size_invariants(model, name, R, eff, step):
             if "big" in bands and not (-step < too_big < bands["big"]):
                 fails.append(f"{name}: '{X264_TOO_BIG_CF}' {too_big} must score under the big band {bands['big']} "
                              f"and above minus the upgrade step ({-step})")
+            # 1.1.1 (26): the second step follows it and scores lower still, never by an upgrade step
+            if far is not None:
+                fb = lims.get("far_too_big") or [0, 0]
+                if fb[0] < tb[1] or fb[0] >= fb[1]:
+                    fails.append(f"{name}: x264_size far_too_big {fb} must start at or past too_big's end {tb[1]}")
+                if not (-step < far < too_big):
+                    fails.append(f"{name}: '{X264_FAR_TOO_BIG_CF}' {far} must score under '{X264_TOO_BIG_CF}' "
+                                 f"{too_big} and above minus the upgrade step ({-step})")
     if pack is not None:
         # I1, the stated exception (1.1.0, owner's call 23): a season pack carries one band for the whole pack, so a
         # pack one tier step higher replaces a listed x264 Bluray episode file by tier alone (tier step + season pack
@@ -415,7 +429,7 @@ def x264_size_invariants(model, name, R, eff, step):
         # becomes then scores Large x264, so a release never scores over its own file)
         big = d["large264"][app]
         gap = 1 if app == "radarr" else 0.5
-        for key, cf in (("lift", X264_LIFT_CF), ("web_lift", X264_WEB_LIFT_CF)):
+        for key, cf in (("lift", X264_LIFT_CF), ("web_lift", X264_WEB_LIFT_CF), ("webrip_lift", X264_WEBRIP_LIFT_CF)):
             lims = d["x264_size"][app].get(key)
             if cf not in R["cfs"] or not lims:
                 continue
@@ -429,6 +443,17 @@ def x264_size_invariants(model, name, R, eff, step):
             if S[X264_WEB_LIFT_CF] <= c:
                 fails.append(f"{name}: an unknown group's big x264 WEB-DL release ({S[X264_WEB_LIFT_CF]}) is not over "
                              f"Tier 8 compact x265 ({c})")
+        # 1.1.1 (24): the WEBRip lift the same, and never over the WEB-DL lift (a WEBRip is a re-encode)
+        if X264_WEBRIP_LIFT_CF in R["cfs"] and X264_WEBRIP_LIFT_CF in S:
+            wr = S[X264_WEBRIP_LIFT_CF]
+            if compact and not own & {"compact", "compact2"}:
+                c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+                if wr <= c:
+                    fails.append(f"{name}: an unknown group's big x264 WEBRip release ({wr}) is not over Tier 8 "
+                                 f"compact x265 ({c})")
+            if X264_WEB_LIFT_CF in S and wr > S[X264_WEB_LIFT_CF]:
+                fails.append(f"{name}: an unknown group's big x264 WEBRip release ({wr}) scores over its WEB-DL "
+                             f"({S[X264_WEB_LIFT_CF]})")
     if mid is not None and R["tier_cf"].get("mid") in R["cfs"]:
         # I7: plain Tier 7 replaces every listed x264 file, like for like (edition and Criterion on both sides); a
         # library that sets Tier 1 or Tier 7 itself (score_overrides t1 / mid) placed them on purpose: skipped
@@ -437,6 +462,17 @@ def x264_size_invariants(model, name, R, eff, step):
         if mid < best + step and not own & {"t1", "mid"}:
             fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 file ({best}) by the "
                          f"upgrade step {step}")
+        # I7 for an edition repack file (1.1.1, backlog 25): a listed x264 repack file that names an edition keeps
+        # less 'x264 kept', so plain Tier 7 replaces it too; and less by under the step, so a repack release of the
+        # same edition never replaces its own file by size of the cut alone
+        if X264_KEPT_EDITION_CF in R["cfs"] and X264_KEPT_EDITION_CF in S:
+            ked, ed = S[X264_KEPT_EDITION_CF], g("Preferred edition")
+            if not -step < ked <= 0:
+                fails.append(f"{name}: '{X264_KEPT_EDITION_CF}' {ked} must be 0 or less and above minus the upgrade "
+                             f"step ({-step})")
+            elif mid < best + ed + ked + step and not own & {"t1", "mid", "edition"}:
+                fails.append(f"{name}: plain Tier 7 ({mid}) no longer replaces the best listed x264 repack file that "
+                             f"names an edition ({best + ed + ked}) by the upgrade step {step}")
         # I8: and a LEGACY264 file that is not big (unless the owner placed the label on purpose: Ranks → Legacy
         # labels stages a score override, "Prefer legacy files over low ranks" puts it over Tier 7)
         leg = eff["legacy264"] + x264br + lossless + surround

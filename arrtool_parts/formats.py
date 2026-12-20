@@ -204,8 +204,22 @@ X264_KEPT_WEB_CF = "x264 kept WEB file, no service tag"
 X264_TOO_BIG_CF = "x264 Bluray size: too big"
 X264_PACK_CF = "x264 Bluray season pack"
 X264_WEB_LIFT_CF = "x264 WEB-DL (other group, release)"
-X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_PACK_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
-                                                     X264_KEPT_CF, X264_KEPT_WEB_CF)
+# 1.1.1 (backlog 23): a one-season pack past what any season of up to 24 episodes could hold at the sweet spot (6 GiB
+# an episode) or the big band (9 GiB) gets the big or too-big band instead of the pack band
+X264_PACK_BIG_CF = "x264 Bluray season pack: a bit big"
+X264_PACK_TOO_BIG_CF = "x264 Bluray season pack: too big"
+# 1.1.1 (backlog 24): the WEB-DL lift's shape for an unknown group's big x264 WEBRip, a little lower (a re-encode)
+X264_WEBRIP_LIFT_CF = "x264 WEBRip (other group, release)"
+# 1.1.1 (backlog 26): a second step past the too-big band, so two very big copies of one tier don't tie either
+X264_FAR_TOO_BIG_CF = "x264 Bluray size: far too big"
+# 1.1.1 (backlog 25): a listed x264 repack FILE that names an edition keeps less of 'x264 kept', so plain x265 Tier 7
+# replaces it again (its repack +100 and edition +40 had lifted it to within 75 of Tier 7's 2200)
+X264_KEPT_EDITION_CF = "x264 kept: less for an edition repack file"
+X264_PACK_CFS = (X264_PACK_CF, X264_PACK_BIG_CF, X264_PACK_TOO_BIG_CF)     # Sonarr only: a movie has no pack
+X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_FAR_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
+                                                     X264_PACK_TOO_BIG_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
+                                                     X264_WEBRIP_LIFT_CF,
+                                                     X264_KEPT_CF, X264_KEPT_EDITION_CF, X264_KEPT_WEB_CF)
 LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
 
 
@@ -809,15 +823,33 @@ class Builder:
                       required=True)] if app == "sonarr" else []
         out.append((X264_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
                     [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_too_big"]))
+        # 1.1.1 (26): and lower again past far_too_big[0] (movies 30 GiB, episodes 13), the same conditions
+        if "far_too_big" in lims:
+            lo, hi = lims["far_too_big"]
+            out.append((X264_FAR_TOO_BIG_CF, enc + x264_text + bluray + not_remux + no_pack + multi +
+                        [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_far_too_big"]))
         if app == "sonarr":
             # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
             # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the
             # per-episode bands. A higher tier's pack can replace a listed episode file by tier alone (the owner's
             # stated exception to I1, packs only; x264_size_invariants)
+            pack_spec = spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True)
             lo, hi = lims["pack"]
             out.append((X264_PACK_CF, enc + x264_text + bluray + not_remux +
-                        [spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True),
-                         size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+                        [pack_spec, size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+            # 1.1.1 (23): Sonarr hands a format the pack's whole size (Release.Size; no episode count, no runtime),
+            # so the per-episode bands can't apply. Past pack[1] (24 episodes at the sweet spot's top) no season of
+            # up to 24 episodes is in the sweet spot, and past pack_too_big[0] (24 at the big band's top) every one
+            # is too big: those packs get the big and too-big bands. One season only: a multi-season pack's episode
+            # count is anyone's guess, so past pack[1] it gets no band
+            one = [spec("Not a multi-season pack", "ReleaseTitleSpecification", m.rx("multi_season"), negate=True,
+                        required=True)]
+            for key, cf, sc in (("pack_big", X264_PACK_BIG_CF, "x264_size_big"),
+                                ("pack_too_big", X264_PACK_TOO_BIG_CF, "x264_size_too_big")):
+                if key in lims:
+                    lo, hi = lims[key]
+                    out.append((cf, enc + x264_text + bluray + not_remux + [pack_spec] + one +
+                                [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S[sc]))
         if with_lift:
             lo, hi = lims["lift"]
             out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
@@ -833,12 +865,29 @@ class Builder:
                         [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
                          spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
                         S["unknown_x264_web_lift"]))
+            # 1.1.1 (24): the same for a WEBRip (its own range, under the WEB-DL lift: a WEBRip is a re-encode).
+            # Large x264 (other group) takes any source, so the file it becomes scores Large x264 too (I6)
+            lo, hi = lims.get("webrip_lift") or lims["web_lift"]
+            out.append((X264_WEBRIP_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"),
+                                                         required=True)]
+                        + [spec("WEBRIP", "SourceSpecification", src["webrip"], required=True)] + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
+                         spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
+                        S["unknown_x264_webrip_lift"]))
         # one condition: a file on disk OR a repack/proper/rerip release (the arr ORs the ReleaseTitle conditions that
         # are not required, so both sides sit in one regex)
         kept_rx = "(?:" + m.rx("file_on_disk") + ")|" + m.rx("repack_any")
         out.append((X264_KEPT_CF, enc + x264_text + not_remux +
                     [listed, spec("File on disk or a repack", "ReleaseTitleSpecification", kept_rx, required=True)],
                     S["x264_size_sweet"]))
+        # 1.1.1 (25): a file only (never a release, so a repack release still replaces its own file by 40, under the
+        # step) that is a repack and names an edition: the edition and the repack together had kept it within 75 of
+        # plain x265 Tier 7; it keeps less 'x264 kept'. Lowers those files' scores: plan lists them under FILES
+        # DEMOTED (a bare Tier 7 release is the upgrade step over them now)
+        out.append((X264_KEPT_EDITION_CF, [self.file_marker_spec()] + enc + x264_text + not_remux +
+                    [listed, spec("A repack", "ReleaseTitleSpecification", m.rx("repack_any"), required=True),
+                     spec("An edition", "ReleaseTitleSpecification", m.rx("edition"), required=True)],
+                    S["x264_kept_edition_repack"]))
         # every service's tag, whichever app it is ranked in: a name with any of them keeps its own service bonus
         svc_rx = "(?:" + "|".join(rx for _nm, rx, _only in self.d["streaming"]) + ")"
         out.append((X264_KEPT_WEB_CF, [self.file_marker_spec()] + enc + x264_text +
@@ -1398,7 +1447,9 @@ def evaluate(cfs, title, app, filename=None, **over):
     """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
     as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
     extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
-    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath))."""
+    arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath)).
+    over["size_gib"] is the size the arr hands a Size condition: a release's whole size (a season pack's total:
+    Sonarr's DownloadDecisionMaker passes Release.Size, never per episode) or a file's own size"""
     if filename:
         ctx = _parse_ctx(title)
         ctx["filename"] = str(filename)

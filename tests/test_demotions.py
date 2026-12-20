@@ -205,13 +205,15 @@ class DemotionMath(unittest.TestCase):
         self.model = T.Model(config_path=I.CONFIG, need_overlay=False)
         self.R = {"tier_cf": {"a": "A", "b": "B"}, "custom_cf": [], "cfs": {}, "scores": {}}
 
-    def run_(self, s0, s1, until=5600, ranks=(4000, 2000), until0=None, upgrade=True):
+    def run_(self, s0, s1, until=5600, ranks=(4000, 2000), until0=None, upgrade=True, step=None):
         cfs0 = [{"id": 1, "name": "A", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bAAA\b")]},
                 {"id": 2, "name": "B", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bBBB\b")]},
                 {"id": 3, "name": "M", "specifications": [T.spec("x", "ReleaseTitleSpecification", r"\bMMM\b")]}]
         p0 = {"id": 1, "name": "P", "cutoffFormatScore": until if until0 is None else until0, "upgradeAllowed": True,
               "formatItems": [{"format": 1, "score": ranks[0]}, {"format": 2, "score": ranks[1]},
                               {"format": 3, "score": s0}]}
+        if step is not None:
+            p0["minUpgradeFormatScore"] = step
         p1 = dict(p0, cutoffFormatScore=until, upgradeAllowed=upgrade,
                   formatItems=p0["formatItems"][:2] + [{"format": 3, "score": s1}])
         live = {"cfs": cfs0, "profiles": [p0], "items": [{"id": 7, "qualityProfileId": 1}]}
@@ -228,6 +230,14 @@ class DemotionMath(unittest.TestCase):
         r = self.run_(3760, 650, upgrade=False)
         self.assertEqual((r["demoted"], r["no_upgrade"]), (0, 1))     # never replaced
         self.assertEqual(list(self.run_(3760, 650)["causes"]), ["score changed"])
+
+    def test_a_drop_to_within_one_step_of_a_rank_counts(self):
+        """1.1.1 (scoring 25): the Tier 1 Director's Cut REPACK file at 2125 and Tier 7 at 2200 (step 100): a drop to
+        2085 passes no rank score, but a bare Tier 7 release now replaces it"""
+        self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800), step=100)["demoted"], 1)
+        self.assertEqual(self.run_(2125, 2110, ranks=(2200, 1800), step=100)["demoted"], 0)   # still under a step
+        self.assertEqual(self.run_(2085, 2045, ranks=(2200, 1800), step=100)["demoted"], 0)   # was a target already
+        self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800))["demoted"], 0)             # no step: as before
 
 
 if __name__ == "__main__":

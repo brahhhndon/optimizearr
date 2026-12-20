@@ -1,11 +1,13 @@
 # Recyclarr snippet for radarr. Recyclarr reads custom-format definitions from a guide repository;
 # add this repo's dist/ as a custom guide source (see docs/FAQ.md), then merge this under
 # radarr.<instance>. Scores are written explicitly, so no score set name is needed.
-# No two-round rollout outside Optimizearr (1.0.9 size rules): inside Optimizearr the file-only Large x264 formats and the
-# File on disk marker go in over two plan/apply rounds, each checked first. Importing this applies them in one step, so
-# existing files can score differently (Large x264 files-only, the size sweet spot) and can start upgrades.
-# Before you rely on it: keep upgrades off (or sync a copy of the profile) and check the new scores with this tool's
-# preview or dry run first. Import into a test profile, or use Optimizearr's plan to roll it out in two rounds.
+# No rollout gate outside Optimizearr: inside it, the file-only formats (Large x264 for files you own, x264 kept and
+# the File on disk marker) go in over two plan/apply rounds, each checked first, and plan lists every file a change
+# would score lower (FILES DEMOTED) before anything is applied. Importing this does all of it in one step with no
+# such list, so files you own can score differently at once (some lower: a listed x264 repack file that names an
+# edition, since 1.1.1) and can start upgrades. So every profile here comes with upgrades OFF, the one gate these
+# formats can carry. Check the new scores first (the file list in Radarr/Sonarr, or a test profile), then turn
+# upgrades on yourself, never on the Keep profile. Or use Optimizearr's plan to roll it out in two rounds.
 custom_formats:
   - trash_ids: [7df66bfcbe989c6c9da8c4cc1dcd5863]  # x265 Prof
     assign_scores_to:
@@ -103,6 +105,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: -30
+  - trash_ids: [47dea7856e376ce3106ba8333c66704e]  # x264 Bluray size: far too big
+    assign_scores_to:
+      - name: 1080p
+        score: -60
   - trash_ids: [897a797f3a78bdc1b2dc62ba0d864fd6]  # x264 Bluray (other group, release)
     assign_scores_to:
       - name: 1080p
@@ -111,10 +117,18 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 1000
+  - trash_ids: [2fa61bbca789626ebaab50513815c62c]  # x264 WEBRip (other group, release)
+    assign_scores_to:
+      - name: 1080p
+        score: 900
   - trash_ids: [5337d75646c052acaf2cabce632c4c80]  # x264 kept (listed group)
     assign_scores_to:
       - name: 1080p
         score: 90
+  - trash_ids: [055688852c35ac24b6f2c2365672d396]  # x264 kept: less for an edition repack file
+    assign_scores_to:
+      - name: 1080p
+        score: -40
   - trash_ids: [869e1aabae05c32b8a7c2f7fa7326914]  # x264 kept WEB file, no service tag
     assign_scores_to:
       - name: 1080p
@@ -284,5 +298,5 @@ quality_profiles:
     min_format_score: -1000
     min_upgrade_format_score: 100
     upgrade:
-      allowed: true
+      allowed: false  # the rollout gate: turn on after checking the scores (note above)
       until_score: 5600

@@ -1358,8 +1358,8 @@ def file_only_penalty(cli, f, prof, cache=None, budget=None):
         return None
     ps = profile_format_scores(prof)
     names = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict) and c.get("name")}
-    # the tool's own file-only formats ("File on disk", the kept and Large x264 bonuses) never score below zero by
-    # design; a negative override on one is the owner's choice, not this
+    # the tool's own file-only formats ("File on disk", the kept and Large x264 bonuses, 1.1.1's smaller kept for an
+    # edition repack file) are not the owner's penalty; a negative override on one is the owner's choice, not this
     neg = {x for x in names if (ps.get(x) or 0) < 0 and x not in FILE_MARKER_FILE_ONLY}
     if not neg:
         return None
