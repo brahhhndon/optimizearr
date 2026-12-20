@@ -32,7 +32,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 
 | Command | What it does | Reads or writes | On the page |
 |---|---|---|---|
-| `doctor` | Checks connections, versions, safety checks and the config | Reads | Status, To fix and Setup show the same findings; no button runs it |
+| `doctor` | Checks connections, versions, safety checks and the config. Ends with the config review's counts and its problems; `--config-review` lists every finding with why and where to change it ([diagnostics.md](diagnostics.md#the-config-review-doctor---config-review)) | Reads | Status, To fix and Setup show the same findings (the review: To fix → Suggestions → Your config against this version); no button runs it |
 | `fleet` | The Apps check: every arr's health, settings and siblings | Reads | Tasks and logs: Apps check |
 | `audit` | How your files score today | Reads | Tasks and logs: Library audit |
 | `plan` | Every change the config would make, as a plan file | Reads | Changes to apply → **Run plan** |

@@ -1400,7 +1400,7 @@ FIX_ARR_PATH = {"queue": "/activity/queue", "health": "/system/status", "loops":
                 "search": "/wanted/missing"}
 FIX_CHECK = dict({a: j for j, areas in FIX_SOURCES.items() for a in areas}, health="fleet",
                  drift="drift", group="group-audit", newgroups="groups-report", trash="trash-watch", dict="dict-watch",
-                 loops="upgrade-report")
+                 loops="upgrade-report", config="verify")
 # an area more than one check fills (Media server out of step: plex-check for Plex, media-check for Jellyfin and Emby):
 # every one of them, so the area's "checked …", Check again and "from before the update" follow the check that runs
 FIX_CHECK_ALL = {a: tuple(j for j, areas in FIX_SOURCES.items() if a in areas) for a in FIX_CHECK}
@@ -4285,7 +4285,7 @@ _FIXT_RX = re.compile(r"<table class=fixt>.*?</table>", re.S)
 
 # what a row's folded list holds ("5 files", "5 series", "24 titles"): its noun and plural
 FILES_NOUNS = {"file": "files", "series": "series", "title": "titles", "request": "requests", "episode": "episodes",
-               "library": "libraries"}
+               "library": "libraries", "key": "keys"}
 
 
 def fix_file_li(f):

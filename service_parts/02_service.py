@@ -7754,6 +7754,38 @@ class Service:
                 it = add("effrefuse", n, kw.pop("ident"), kw.pop("what"), setup_variant=sv, **kw)
                 if how == "suggested" and isinstance(it, dict):
                     it["info"] = True                # a heads-up before a move: shown, not counted
+    def config_review_rows(self, add):
+        """To fix → Your config against this version (1.1.1): arrtool's config review, worked out here from the config
+        as it is now (a fix shows at once) and the live facts the last doctor or Config check (verify) wrote to
+        config-review.json (each library's profiles and the apps its connections name). Shown once that file is
+        there (the first Config check after an update writes it). Only reads: each row says where the owner changes
+        it, and Hide hides it"""
+        d = read_json_or_none(os.path.join(self.state_dir, arrtool.CONFIG_REVIEW_FILE))
+        if not isinstance(d, dict):
+            return
+        live = d.get("live") if isinstance(d.get("live"), dict) else None
+        ov = read_json_or_none(self.overlay_path)
+        try:
+            found = arrtool.config_review(self.cfg, ov if isinstance(ov, dict) else None, live,
+                                          extra_known={"service": SERVICE_KEYS})
+        except Exception:                     # noqa: BLE001  a hand edit it can't read: the config check says why
+            return
+        for f in found:
+            sev = arrtool.REVIEW_SEVERITY_WORDS.get(f.get("severity"), "worth a look")
+            where = str(f.get("where") or "")
+            key = str(f.get("key") or "")
+            fix = f"Change it on {where}" if where.startswith(("Settings", "Setup")) else f"Change it in {where}"
+            fix += f" ({key})." if key and key not in where else "."
+            link = f.get("link") if isinstance(f.get("link"), str) and f["link"].startswith("/") else None
+            # the first sentence on the row, the rest a line each (no wall of text)
+            said = review_sentences(str(f.get("why") or ""))
+            it = add("config", f.get("library") if isinstance(f.get("library"), str) else None, str(f.get("id")),
+                     str(f.get("what") or ""), said[0] if said else "", fix, link=link,
+                     go=("Setup" if link.startswith("/setup") else "Settings") if link else None, kind=sev,
+                     why=said[1:] or None,
+                     files=[str(x) for x in f.get("items") or []][:100] if isinstance(f.get("items"), list) else None)
+            if f.get("items"):
+                it["files_noun"] = f.get("items_noun") if f.get("items_noun") in ("key", "library") else "key"
 
     def held_fix_rows(self, add):
         """To fix → Held by the upgrade search's guards (1.1.1): the targets the last upgrade-search plan held
@@ -10978,6 +11010,7 @@ class Service:
         self.monitor_review_fix_rows(add)
         self.efficient_refuse_fix_rows(add)
         self.held_fix_rows(add)
+        self.config_review_rows(add)
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first

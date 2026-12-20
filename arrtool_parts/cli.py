@@ -18,6 +18,9 @@ def main(argv=None):
         return sp
     sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
                                      help="read every Radarr and Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss")
+    sp.add_argument("--config-review", action="store_true",
+                    help="list every finding of the config review (your config against this version), with why and "
+                         "where to change it; plain doctor says the counts and the problems")
     p("fleet")
     p("plan")
     sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")

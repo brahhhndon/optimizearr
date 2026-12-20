@@ -542,6 +542,16 @@ find anything.
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
   press, amber). A block-scored file is never let through from here.
+- **Your config against this version** (Suggestions, 1.1.1): the config review, the same list as
+  `doctor --config-review` ([diagnostics.md](diagnostics.md#the-config-review-doctor---config-review)). It sets your
+  `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
+  together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
+  a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
+  you change it: the Settings field (the row's **Settings** button goes there) or the key in the config. The rows are
+  worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
+  profiles and the apps its connections name) come from the last **Config check** or `doctor`
+  (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
+  alerts. **Hide** hides a row as on any To fix row, for 30 days or for good.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
   **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
