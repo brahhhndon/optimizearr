@@ -1708,15 +1708,20 @@ class Service:
                 "tiers": arrtool.whatif_targets(self._read_json(IMAGE_TIERS))}
 
     def overlay_choices(self):
-        """{instance: [Keep, Efficient]}: the overlay lists a page may stage a title into. Only libraries this tool
-        may write (never mode protect) whose features list that variant: elsewhere the entry would do nothing. Not a
-        Language guards only (addon) library either: arrtool builds no variant profile there, whatever it lists."""
+        """{instance: [Keep, Efficient, <its styles>]}: the overlay lists a page may stage a title into. Only libraries
+        this tool may write (never mode protect) whose features list that variant, or (1.1.1) that define that style:
+        elsewhere the entry would do nothing. Not a Language guards only (addon) library either: arrtool builds no
+        variant profile there, whatever it lists. "Standard" (the way back to the library's own ladder) is never
+        listed here: a title page offers it to a title that sits in one of these (_overlay_edit takes it wherever a
+        library has one)."""
         model = self.load_model()
         out = {}
         for n, c in model.c["instances"].items():
             if c.get("mode") in ("protect", "addon") or c.get("app") not in OVERLAY_ID:
                 continue
             vs = [v for v in OVERLAY_VARIANTS if v in ((c.get("features") or {}).get("variants") or [])]
+            # 1.1.1 (backlog 45): the library's own styles too, by name (a Managed library's styles block)
+            vs += [v for v in arrtool.styles_of(c) if v not in vs]
             if vs:
                 out[n] = vs
         return out
@@ -2292,8 +2297,10 @@ class Service:
         if n not in ov:
             raise ValueError(f"library: Keep/Efficient can be staged only for {', '.join(ov) or 'no library'} "
                              "(not Read only, and it has that variant)")
-        if v not in ov[n]:
-            raise ValueError(f"variant: one of {', '.join(ov[n])}")
+        # 1.1.1: a style of the library's own, or Standard (back to its own ladder: the plan moves the title out of
+        # Keep, Efficient or a style it sits in; an overlay list only adds, so this is the one way out on the page)
+        if v not in ov[n] and v != "Standard":
+            raise ValueError(f"variant: one of {', '.join(list(ov[n]) + ['Standard'])}")
         if len(str(edit.get("title") or "")) > 300:
             raise ValueError("title: up to 300 characters")
         app = (model or self.load_model()).c["instances"][n]["app"]
@@ -2372,13 +2379,17 @@ class Service:
             raise ValueError("tick at least one title first")
         if len(picks) > BULK_MAX:
             raise ValueError(f"at most {BULK_MAX} titles at once (you ticked {len(picks)})")
-        if variant not in OVERLAY_VARIANTS:
-            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)}")
+        if not isinstance(variant, str) or not (variant in OVERLAY_VARIANTS or variant == "Standard"
+                                                or arrtool.STYLE_NAME_RX.match(variant)):
+            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)} or one of your styles")
         with self.pending_lock:
             try:
                 ov, model = self.overlay_choices(), self.load_model()
             except arrtool.Abort as e:
                 raise ValueError(f"the current config doesn't load: {e}")
+            if variant not in OVERLAY_VARIANTS and variant != "Standard" and \
+                    not any(variant in vs for vs in ov.values()):
+                raise ValueError(f"variant: {variant} is not a style of any library you can stage for")
             new, skipped = collections.OrderedDict(), []
             snap = self._overlay_snapshot()
             pend = self.pending_edits() if keep_guard else []
@@ -7393,6 +7404,108 @@ class Service:
                 "own": organizer_own(Rs if Rs is not None else R,
                                      (arrtool.Builder(staged, lib) if staged is not None else b).custom_tiers())}
 
+    # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
+    def preferences_view(self, lib=None):
+        """the Preferences page's data, offline (no arr call): every library's type, and for one Managed library its
+        ladder best first (rank places and score overrides marked, the places each x265 rank may take), its until
+        score, its per-title copies and styles with what each does and how many titles each holds (the last audit's
+        profiles) or lists (overlay.json), the upgrade search's guards (on or off, never a switch here) and what is
+        staged. Cached by the files it reads"""
+        model = self.load_model()
+        insts = model.c["instances"]
+        managed = [n for n, c in insts.items() if c.get("mode") == "tiered"]
+        if lib not in managed:
+            lib = managed[0] if managed else None
+        others = [(n, inst_mode_words(c)) for n, c in insts.items() if n not in managed and isinstance(c, dict)
+                  and c.get("app") in OVERLAY_ID]
+        sw = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        guards = [(g, arrtool.SWEEP_GUARD_WORDS.get(g, g), arrtool.SWEEP_GUARD_KEYS[g], on)
+                  for g, on in arrtool.sweep_guards_on(sw).items()]
+        out = {"library": lib, "libraries": managed, "others": others, "guards": guards,
+               "staged_count": len(self.pending_edits())}
+        if lib is None:
+            return out
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
+                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
+                       os.path.join(self.pending_dir, "pending.json")))
+        key = ("preferences", lib, stamp)
+        with self.whatif_lock:
+            got = self.ladder_cache.get(key)
+        if got is None:
+            got = self._preferences_compute(model, lib)
+            with self.whatif_lock:
+                if len(self.ladder_cache) > 10:
+                    self.ladder_cache.clear()
+                self.ladder_cache[key] = got
+        return dict(out, **got)
+
+    def _preferences_compute(self, model, lib):
+        b = arrtool.Builder(model, lib)
+        R = b.build()
+        cfg, d = b.cfg, model.d_for(lib)
+        L = legacy_ladder(model, lib)
+        rows = organizer_rows(d, R, cfg, L)
+        places = arrtool.rank_places_of(cfg)
+        ovr = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+        for r in rows:
+            k = r.get("key")
+            if r["kind"] == "rank" and k in places:
+                p_ = str(places[k])
+                r["place"] = ("at the top: over every rank" if p_ == arrtool.RANK_PLACE_TOP else
+                              "level with " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("with:")
+                              else p_)
+            if isinstance(k, str) and k in ovr:
+                r["own_score"] = True
+            if r["kind"] == "rank" and isinstance(k, str):
+                r["opts"] = rank_place_options(model, lib, k)
+        th = R.get("thresholds") or {}
+        until = th.get("cutoffFormatScore")
+        feats = cfg.get("features") if isinstance(cfg.get("features"), dict) else {}
+        variants = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
+            if isinstance(feats.get("variants"), list) else []
+        # titles per copy, from the last audit's profiles (one title once, by its arr id), and the overlay's lists
+        titles = collections.Counter()
+        seen = set()
+        snapf = self._files_snapshot() or {}
+        for f in ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []:
+            it = _int(f.get("item"))
+            if it <= 0 or it in seen:
+                continue
+            seen.add(it)
+            titles[arrtool.variant_of(str(f.get("profile") or "")) or "Standard"] += 1
+        try:
+            lists = ((self.live_overlay()["instances"].get(lib) or {}).get("variants") or {})
+        except (OSError, ValueError):
+            lists = {}
+        listed = {str(v): len(x) for v, x in lists.items() if isinstance(x, list)} if isinstance(lists, dict) else {}
+
+        def until_of(v):
+            try:
+                return (b.variant_scores(R, v)[1] or {}).get("cutoffFormatScore", until)
+            except (arrtool.Abort, KeyError, TypeError, ValueError):
+                return until
+        copies = [{"name": "Standard", "kind": "base", "until": until}]
+        for v in variants:
+            copies.append({"name": v, "kind": "variant", "until": None if v == "Keep" else until_of(v)})
+        for n_, spec in arrtool.styles_of(cfg).items():
+            sp = {k: x for k, x in (spec.get("places") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("places"), dict) else {}
+            sc = {k: x for k, x in (spec.get("scores") or {}).items() if not str(k).startswith("_")} \
+                if isinstance(spec.get("scores"), dict) else {}
+            words = [f"{rank_level_name(d, k).split(' (')[0]}: " + ("at the top" if x == arrtool.RANK_PLACE_TOP else
+                                                                   "level with " + rank_level_name(d, str(x)[5:]).split(" (")[0]
+                                                                   if str(x).startswith("with:") else str(x))
+                     for k, x in sp.items()]
+            words += [f"{rank_level_name(d, k).split(' (')[0]}: {fmt_n(x)} points" for k, x in sc.items()]
+            copies.append({"name": n_, "kind": "style", "from": arrtool.style_from(spec), "until": until_of(n_),
+                           "changes": words})
+        for c in copies:
+            c["titles"] = titles.get(c["name"], 0)
+            c["listed"] = listed.get(c["name"], 0)
+        return {"rows": rows, "until": until, "gap": L["gap"], "copies": copies,
+                "files_at": snapf.get("at"), "audited": bool(seen)}
+
     # -- the owner's own ranks (custom_tiers): the Organize page's gate, POST /changes/custom-tier
     def _ctier_live(self, lib):
         """the library's own ranks as the staged config has them (the live ones when nothing is staged)"""
@@ -7858,6 +7971,10 @@ class Service:
         d = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         rows = d.get("rows") if isinstance(d, dict) and isinstance(d.get("rows"), list) else []
         libs, k = self.libs(), 0
+        # 1.1.1 (backlog 45): where a row looks intentional, its one Stage (Keep, a style, Efficient)
+        ov = self.safe_overlay_choices()
+        sfrom = {n: {s: arrtool.style_from(v) for s, v in arrtool.styles_of(c).items()}
+                 for n, c in ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
         for r in rows:
             if k >= HELD_FIX_MAX:
                 break
@@ -7866,7 +7983,7 @@ class Service:
             n, item = str(r["instance"]), _int(r.get("id"))
             if item <= 0:
                 continue
-            kw = held_fix_row(n, libs, r)
+            kw = held_fix_row(n, libs, r, ov, sfrom)
             if kw:
                 add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
                 k += 1

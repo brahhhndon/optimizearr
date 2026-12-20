@@ -16,6 +16,8 @@ HELP_PAGE_WORDS = {
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
     "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organize (one "
               "library's whole ladder, with your own ranks and the cutoff).",
+    "/preferences": "Your taste in one place: what wins in each library, where upgrades stop, Keep, Efficient and your "
+                    "own styles with their titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
     "/leaving-soon": "Titles your rules say nobody watches, with a grace period before anything is offered.",

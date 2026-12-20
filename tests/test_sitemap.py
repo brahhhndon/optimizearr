@@ -38,7 +38,7 @@ class Sidebar(unittest.TestCase):
         groups = {g: [u for u, _ in links] for g, links in S.NAV_MORE}
         self.assertEqual(groups, {
             "Library": ["/wanted", "/upgrades", "/mismatches", "/storage", "/trends"],
-            "Ranks and profiles": ["/tiers", "/profiles"],
+            "Ranks and profiles": ["/preferences", "/tiers", "/profiles"],
             "Media server": ["/media", "/leaving-soon"],
             "System": ["/setup", "/apps", "/indexers", "/system/tasks", "/activity"]})
         self.assertEqual(S.NAV_END, (("/settings", "Settings"),))

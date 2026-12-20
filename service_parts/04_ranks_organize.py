@@ -820,6 +820,146 @@ def render_organizer(v, note="", err=""):
     return page("Organize ranks", "".join(out))
 
 
+# 1.1.1 (backlog 44): Preferences, the owner's taste in one place. It only reads; its buttons are staging that already
+# exists (a rank's Place: RANK_PLACE_POST), so Changes → plan → Apply makes anything real. The guards are shown, never
+# switched from here
+PREFS_PATH = "/preferences"
+PREFS_COPY_WORDS = {
+    "Standard": "The library's own ladder. Every title is here unless you put it in another list.",
+    "Keep": "Keep this copy: upgrades off, the file you have stays.",
+    "Efficient": "Prefers smaller files: a compact x265 encode settles a title.",
+    "Lossless": "Movies whose x264 file has lossless audio: x265 ranks score nothing, so lossy audio never replaces "
+                "it. It goes by the file, not by a list.",
+}
+
+
+PREFS_GUARD_WORDS = {
+    "blocked": "A file that scores as blocked waits until you check it",
+    "handpicked": "A file picked by hand (Interactive Search or a manual import) is kept",
+    "drift": "A file that scores lower than when it was grabbed waits until you look at it",
+    "compact": "A title that is mostly one compact group on the library's own ladder is kept",
+}
+
+
+def prefs_copy_words(c):
+    """one per-title copy or style's line: what it does"""
+    if c.get("kind") == "style":
+        base = ("Built from Efficient: compact x265 settles a title too." if c.get("from") == "Efficient" else
+                "Built from the library's own ladder.")
+        ch = [str(x) for x in c.get("changes") or []]
+        return base + (" Its own choices: " + ", ".join(ch) + "." if ch else "")
+    return PREFS_COPY_WORDS.get(c.get("name"), "")
+
+
+def _prefs_ladder(v):
+    """the ladder best first, the until line where it falls, each row's own choice in words and (an x265 rank) its
+    Place form: the existing rank-place staging"""
+    lib, until = v["library"], v.get("until")
+    out = ["<table class=prefl><tr><th>rank, best first</th><th>your choice</th>"
+           "<th class=act><span class=sr>Actions</span></th></tr>"]
+    line = isinstance(until, int) and not isinstance(until, bool)
+    for r in v.get("rows") or []:
+        sc = r.get("score")
+        if line and isinstance(sc, int) and sc < until:
+            out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>A file at or above "
+                       f"this line ({_e(fmt_n(until))} points) is never replaced.</span></td></tr>")
+            line = False
+        mine = [w for w in ((f"placed {r['place']}" if r.get("place") else ""),
+                            ("your own score" if r.get("own_score") else ""),
+                            ("your own rank" if r.get("kind") == "own" else "")) if w]
+        choice = "<span class='pill p-find'>" + "</span> <span class='pill p-find'>".join(_e(w) for w in mine) + \
+            "</span>" if mine else "<span class=mut>as shipped</span>"
+        act = ""
+        opts = r.get("opts") or []
+        if opts:
+            act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
+                   f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
+                   "</form>")
+        out.append(f"<tr><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
+                   f"</span></td><td>{choice}</td><td class=act>{act}</td></tr>")
+    if line:
+        out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>"
+                   f"({_e(fmt_n(until))} points)</span></td></tr>")
+    out.append("</table>")
+    nums = "".join(f"<tr><td>{_e(r['name'])}</td><td class=num>{_e(fmt_n(r.get('score')))}</td></tr>"
+                   for r in v.get("rows") or [])
+    out.append("<details class=hfold><summary>The scores in points</summary><table class=prefn><tr><th>rank</th>"
+               f"<th class=num>score</th></tr>{nums}</table></details>")
+    return "".join(out)
+
+
+def _prefs_copies(v):
+    """the library's lists: Standard, Keep, Efficient, Lossless, the owner's styles: what each does, where upgrades
+    stop, how many titles hold it"""
+    rows = []
+    for c in v.get("copies") or []:
+        u = c.get("until")
+        stop = ("never: upgrades off" if c.get("name") == "Keep" else
+                f"{fmt_n(u)} points" if isinstance(u, int) and not isinstance(u, bool) else "")
+        n_ = plural(_int(c.get("titles")), "title") if v.get("audited") else "not audited yet"
+        lst = f" · {_int(c.get('listed'))} listed in overlay.json" if c.get("listed") else ""
+        name = c["name"] if c.get("kind") != "style" else f"Style {c['name']}"
+        rows.append(f"<tr><td><b>{_e(name)}</b></td><td>{_e(prefs_copy_words(c))}</td><td>{_e(stop)}</td>"
+                    f"<td>{_e(n_)}{_e(lst)}</td></tr>")
+    return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles</th></tr>"
+            + "".join(rows) + "</table>")
+
+
+def render_preferences(v, note="", err=""):
+    """/preferences: the owner's taste in plain words, one Managed library at a time (backlog 44)"""
+    out = [flash_html(note, err), help_list(
+        ["Your taste in one place: which encodes win, where upgrades stop, and which titles follow a list of their own.",
+         Html("A rank's <b>Place</b> stages a change on <a href='/changes'>Changes</a>. Nothing changes in Radarr or "
+              "Sonarr until you plan and Apply there."),
+         "A title moves to Keep, Efficient or one of your styles from its own page (Stage), or from To fix."],
+        more=["The file counts come from the last library audit"
+              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
+              "A style is a copy of a quality profile with its own ranks and until score. You add one under the "
+              "library's styles in the config file."])]
+    if v.get("staged_count"):
+        out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
+                   "<a href='/changes'>Changes</a>.</p>")
+    lib = v.get("library")
+    libs = v.get("libraries") or []
+    if len(libs) > 1:
+        opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
+        out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"
+                   f"{opts}</select><button>Show</button></form>")
+    if lib is None:
+        out.append("<section class=empty><h2>No Managed library yet</h2><p>Preferences shows a Managed library's "
+                   "taste. Make one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>, or start "
+                   "with the <a href='/wizard'>Setup wizard</a>.</p></section>")
+    else:
+        until = v.get("until")
+        out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
+                   + (f"<p>Upgrades stop at <b>{_e(fmt_n(until))}</b> points: a file at or above it is never "
+                      "replaced. A release replaces a file only when it scores at least "
+                      f"{_e(fmt_n(v.get('gap')))} more.</p>" if isinstance(until, int) else "")
+                   + _prefs_ladder(v)
+                   + f"<p class=mut>More: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize</a> (your own "
+                     "ranks and legacy labels, with file counts) · <a href='/what-if'>What if</a> (move one group) · "
+                     "<a href='/tiers'>Ranks</a> (each rank's groups).</p></section>")
+        out.append("<section id=lists><h2>Titles with a list of their own</h2>" + _prefs_copies(v)
+                   + "<p class=mut>Add a copy (Keep, Efficient) on <a href='/settings?tab=libraries'>Settings → "
+                     "Libraries</a>. Profile settings are on <a href='/profiles'>Profiles</a>.</p></section>")
+    g = v.get("guards") or []
+    if g:
+        out.append("<section id=guards><h2>The upgrade search's guards</h2><p class=mut>They hold a file you may have "
+                   "chosen, so the upgrade search never replaces it. This page only shows them.</p><ul class=prefg>"
+                   + "".join(f"<li><span class='pill {'p-ok' if on else 'p-off'}'>{'on' if on else 'off'}</span> "
+                             f"{_e(PREFS_GUARD_WORDS.get(g_) or (w[:1].upper() + w[1:]))} <span class=mut>(sweep.{_e(k)})"
+                             "</span></li>" for g_, w, k, on in g) + "</ul></section>")
+    others = v.get("others") or []
+    if others:
+        out.append("<section id=others><h2>Other libraries</h2><ul class=prefg>"
+                   + "".join(f"<li><b>{_e(n)}</b>: {_e(w)}</li>" for n, w in others)
+                   + "</ul><p class=mut>Their ladders aren't managed here: Settings → Libraries changes a library's "
+                     "type.</p></section>")
+    return page("Preferences", "".join(out), current=PREFS_PATH)
+
+
 def organizer_own_html(v):
     """Organize → Your own ranks: what one is, a form to add one, and each one's Change… and Remove… (each goes to a
     confirm page, then stages on Changes)"""

@@ -13,7 +13,7 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
                          ("/storage", "Storage"), ("/trends", "Trends"))),
-            ("Ranks and profiles", (("/tiers", "Ranks"), ("/profiles", "Profiles"))),
+            ("Ranks and profiles", (("/preferences", "Preferences"), ("/tiers", "Ranks"), ("/profiles", "Profiles"))),
             ("Media server", (("/media", "Media servers"), ("/leaving-soon", "Leaving Soon"))),
             ("System", (("/setup", "Setup"), ("/apps", "Apps"), ("/indexers", "Indexers"),
                         ("/system/tasks", "Tasks and logs"), ("/activity", "Activity log"))))
@@ -106,6 +106,8 @@ UI_ICONS = {
     "media": "<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8M10.5 9v4l3.5-2z'/>",
     "g-library": "<path d='M4 19V5h4v14M10 19V5h4v14'/><path d='M16 6.2 19.4 5l3 13.4-3.4 1.2z'/>",
     "g-profiles": "<path d='M5 4v16M12 4v16M19 4v16'/><path d='M3 8h4M10 15h4M17 10h4'/>",
+    # Preferences (1.1.1): a heart, the owner's taste
+    "preferences": "<path d='M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'/>",
     "g-system": "<rect x='4' y='5' width='16' height='11' rx='1.5'/><path d='M2 19h20'/>",
     "warning": "<path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17h.01'/>",
     "trash": "<path d='M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z'/><path d='M5 17a3 3 0 0 1 3-3h9'/>",
@@ -1943,6 +1945,7 @@ PAGE_TOOLS = {
     "Profiles": (("/changes", "Changes", "changes"), ("/tiers", "Ranks", "tiers")),
     "Lidarr": (("/apps", "Apps", "fleet"), ("/system/logs?job=lidarr-report", "Logs", "logs")),
     "Rank ladder": (("/what-if", "What if", "what-if"), ("/profiles", "Profiles", "profiles")),
+    "Preferences": (("/tiers/organize", "Organize", "tiers"), ("/changes", "Changes", "changes")),
     "Storage": (("/fix?tab=storage", "To fix", "fix"), ("/system/logs?job=storage-audit", "Logs", "logs")),
 }
 # each page's toolbar actions, left of its links: ("job", name, label, icon) queues that page's read-only job (only a

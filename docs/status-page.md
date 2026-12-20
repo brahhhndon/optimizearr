@@ -53,7 +53,18 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    the step shows a Server address field, filled in when the arrs answer `/ping` at the container's gateway or
    127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
    `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
-3. **What you want:** smallest good files (the best encoders' x265 wins; a big x264 file stays until something
+3. **What you want:** on a new setup (the config is still the first start's, or has no Radarr or Sonarr yet) the
+   step opens with **Start from a preset**: three presets, each with the lines it sets listed under its name, and
+   **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
+   until Save on Review, behind its confirm page). **Smallest good files** is the default below: the best encoders'
+   x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Keep big x264 /
+   lossless** keeps lossless audio and also adds **Keep this copy** to every Managed library that lacks it (not 4K),
+   so a big x264 file you want is kept by staging it there; new grabs still follow the ladder. **Anime / foreign
+   originals** keeps the language guards on (the original language first, dubs refused) and picks **Managed
+   (anime)** for each library whose name says anime (dual audio allowed there; in the other Managed libraries a
+   dual-audio release still scores under one with only the original language). A config that already has libraries
+   is not offered the presets, and Review names the preset it started from. Then the choices:
+   smallest good files (the best encoders' x265 wins; a big x264 file stays until something
    better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
    **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
    with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups
@@ -178,7 +189,8 @@ The page has a sidebar like Radarr's. From the top:
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
 - **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
-- **Ranks and profiles**: Ranks (the rank ladder, What if, Explain, TRaSH and Dictionarry) and Profiles.
+- **Ranks and profiles**: Preferences (your taste in one place, 1.1.1), Ranks (the rank ladder, What if, Explain,
+  TRaSH and Dictionarry) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
 - **System**: Setup (your first-run checklist), Apps (health of every arr), Indexers, Tasks and logs, Activity log.
 - **Settings**: keys, login, libraries, schedule, notifications, integrations, rules, general, import settings.
@@ -541,7 +553,11 @@ find anything.
   file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
-  press, amber). A block-scored file is never let through from here.
+  press, amber). A block-scored file is never let through from here. A row that looks intentional (hand-picked, or a
+  compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
+  hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
+  The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
+  `overlay.json` changes (plan and Apply on Changes); nothing moves by itself.
 - **Your config against this version** (Suggestions, 1.1.1): the config review, the same list as
   `doctor --config-review` ([diagnostics.md](diagnostics.md#the-config-review-doctor---config-review)). It sets your
   `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
@@ -950,8 +966,10 @@ no key enters the page). It starts with the way back to the page it was opened f
   the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in
-  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** (no button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does). **Why no upgrade?** (a link)
+  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
+  library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
+  library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
+  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.
@@ -972,6 +990,17 @@ no key enters the page). It starts with the way back to the page it was opened f
 
 ## Ranks and profiles
 
+- **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
+  there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
+  score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else
+  "as shipped"), and on each x265 rank a **Place** list, the same staging as Organize's (`/changes/rank-place`: it
+  comes back on Organize with the result). The scores in points are in a closed fold. **Titles with a list of their
+  own**: Standard, Keep, Efficient, Lossless and each of your styles, what each does (a style: built from Standard or
+  Efficient, and its own places, scores), where its upgrades stop, and how many titles the last audit found in it and
+  how many `overlay.json` lists. **The upgrade search's guards**: each one on or off, with its config key; the page
+  only shows them, never a switch. **Other libraries**: the ones that aren't Managed, with their type. It reads the
+  config, the tier data and the last audit; nothing calls an arr, and nothing changes until plan and Apply on
+  Changes.
 - **Rank ladder** (`/tiers`): every lane's custom format in score order with its Standard score and the score in each
   copy the library uses (its Per-title copies on Settings → Libraries: Keep, Efficient, Lossless), each column headed
   by its profile's name (`1080p · Keep`); the copies it doesn't use fold under the table with what they would change.
@@ -1708,7 +1737,7 @@ With a confirm page that says what will happen:
 | **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
-| **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
+| **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** / **Stage: Standard** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50). A style and Standard: title pages; a style also To fix's bars and a held row's suggestion | Stages the title into `overlay.json`'s Keep or Efficient list, one of the library's own styles, or its Standard list (out of them), for libraries that aren't Read only and take that variant or define that style. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
 own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles

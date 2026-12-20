@@ -106,6 +106,31 @@ minor, and 2.0.0 is kept for a major update.
 - Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
   with script on or off.
 
+**Titles by style (backlog 45)**
+- A title page offers **Stage: style <name>** for each of its library's own styles, beside Keep this copy and
+  Efficient, and **Stage: Standard** for a title held in Keep, Efficient or a style: the overlay lists only add, so
+  this is the page's way back to the library's own ladder. To fix's bars have **Stage selected: style <name>** too.
+- To fix → Held by the upgrade search's guards: a row that looks intentional (a hand-picked file, a compact
+  collection) says so and offers one Stage: Keep this copy for a hand-picked file; for a compact collection a style
+  of yours built from Efficient, else Efficient. Every one of these only stages (the pending `overlay.json`); nothing
+  moves until you plan and Apply.
+
+**Preferences (backlog 44)**
+- A new page, **Preferences** (Ranks and profiles in the sidebar), shows your taste in plain words, one Managed
+  library at a time: the ladder best first with the until line across it and what you changed (a rank placed at the
+  top or level with another, a score of your own, your own ranks), each x265 rank's **Place** (the same staging as
+  Organize), the lists titles can follow (Standard, Keep, Efficient, Lossless, your styles) with what each does, where
+  its upgrades stop and how many titles are in it, and the upgrade search's guards, on or off (shown, never switched
+  here). It only reads; a Place waits on Changes like every staged change.
+
+**Setup wizard presets (backlog 37)**
+- On a new setup, the wizard's step 3 starts with three presets, each listing what it sets: **Smallest good files**
+  (today's default: x265 first, until x265 QxR at 3,700, lossless audio kept, language guards on), **Keep big x264 /
+  lossless** (the same, plus Keep this copy offered on every Managed library, not 4K) and **Anime / foreign
+  originals** (language guards on, Managed (anime) for each library whose name says anime). **Fill in this preset**
+  only fills the step in; every choice can still be changed, and nothing is saved until Review's Save and its confirm
+  page. A config that already has libraries keeps its choices: the presets aren't offered there.
+
 **Your config, against this version (a review every install gets)**
 - `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
   version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to

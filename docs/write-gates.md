@@ -140,16 +140,23 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     rank's own list (`rank_place_options`). The staged config must load (`rank_place_errors`), build and pass the
     ladder invariants. It stages at once, no confirm page (a place, as Rank it like); not a page-script route (not in
     `JS_POSTS`). Undo: Unstage on Changes before Apply; after Apply, Place → this version's own place, or Roll back….
-    The plan's FILES DEMOTED gate lists any file a place lowers.
+    The plan's FILES DEMOTED gate lists any file a place lowers. Preferences (1.1.1) shows the same Place form on
+    each x265 rank, posting the same fields to the same route; it is the page's only form that posts.
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
-  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep or Efficient into the pending
-    `overlay.json`; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
+  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
+    the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
+    script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
+    the reason; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
     stages exactly as above (same cap, same checks).
+  - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
+    Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
+    `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
+    that library is refused. No arr call; undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
     (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual

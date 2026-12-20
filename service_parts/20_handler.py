@@ -1345,6 +1345,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+        if path == PREFS_PATH:
+            svc = self.service
+            try:
+                v = svc.preferences_view(q.get("lib") or None)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
+                                                      svc.flash.get(q.get("error", ""), "")),
+                              "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
             return self._send(200, render_lidarr_page(self.service.report("lidarr"),
                                                       self.service.job_brief("lidarr-report")),
@@ -3359,6 +3370,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_clean({"draft": dict(draft, started=True)})["draft"], step=3))
                 return to(3, f"Set {plural(n_set, 'library', 'libraries')} to the suggestion; the others keep their "
                              "pick. Check and press Next.")
+            if go == "preset" and i == 3:
+                # 1.1.1 (backlog 37): a new setup's preset fills step 3 in; nothing is saved until Review's Save
+                try:
+                    draft = wizard_update(3, f, draft, ctx)       # keep what was picked on the page
+                except ValueError:
+                    pass
+                draft = wizard_apply_preset(draft, svc.cfg or {}, f.get("preset"))
+                svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
+                name = dict((k, n) for k, n, _w in WIZ_PRESETS)[f.get("preset")]
+                return to(3, f"Filled in from {name}. Check each choice and press Next; nothing is saved until the "
+                             "last step.")
             if go == "back":
                 lost = ""
                 try:
@@ -4401,7 +4423,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                             keep_guard=f.get("from_rule") == "1")
                 msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
                         if f.get("variant") == "Keep" else
-                        f"Staged {plural(n, 'title')} as {f.get('variant')} on Changes: plan and Apply to make it "
+                        f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and Apply to make it "
                         "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
                 fixkey = "changes_review"
                 f = {}
@@ -4586,7 +4608,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
                     n = len(svc.changes_status().get("describe") or [])
-                    msg = (f"{VARIANT_WORDS.get(f.get('variant'), f.get('variant'))} for "
+                    msg = (f"{variant_words(f.get('variant'))[:1].upper()}{variant_words(f.get('variant'))[1:]} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
                 er = svc.efficient_refusal(f.get("instance"), f.get("item")) \
