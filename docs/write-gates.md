@@ -145,11 +145,17 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
-  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep or Efficient into the pending
-    `overlay.json`; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
+  - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
+    the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
+    script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
+    the reason; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
     stages exactly as above (same cap, same checks).
+  - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
+    Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
+    `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
+    that library is refused. No arr call; undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
     (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual

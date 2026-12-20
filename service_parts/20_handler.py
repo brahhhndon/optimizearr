@@ -4401,7 +4401,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                             keep_guard=f.get("from_rule") == "1")
                 msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
                         if f.get("variant") == "Keep" else
-                        f"Staged {plural(n, 'title')} as {f.get('variant')} on Changes: plan and Apply to make it "
+                        f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and Apply to make it "
                         "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
                 fixkey = "changes_review"
                 f = {}
@@ -4586,7 +4586,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
                     n = len(svc.changes_status().get("describe") or [])
-                    msg = (f"{VARIANT_WORDS.get(f.get('variant'), f.get('variant'))} for "
+                    msg = (f"{variant_words(f.get('variant'))[:1].upper()}{variant_words(f.get('variant'))[1:]} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
                 er = svc.efficient_refusal(f.get("instance"), f.get("item")) \

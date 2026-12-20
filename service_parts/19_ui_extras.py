@@ -2218,7 +2218,11 @@ def script_form_refusal(path, f):
     if path == BULK_HIDE_POST:
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
-        return "" if f.get("variant", "Keep") in OVERLAY_VARIANTS else "only Stage selected as Keep or Efficient"
+        # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
+        v = f.get("variant", "Keep")
+        return "" if v in OVERLAY_VARIANTS or (isinstance(v, str) and arrtool.STYLE_NAME_RX.match(v) and
+                                               v.lower() not in arrtool.STYLE_RESERVED) else \
+            "only Stage selected as Keep, Efficient or one of your styles"
     if path == "/jobs/run":
         # recheck_ok_job: the read-only checks Run all and a re-check queue. Never detect-deletions (it sends Refresh to
         # the arrs) and never a writer; their Run now stays a form a person submits

@@ -541,7 +541,11 @@ find anything.
   file at its profile's until score is done, not held, so it isn't listed. A row held only by guards the owner may
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
-  press, amber). A block-scored file is never let through from here.
+  press, amber). A block-scored file is never let through from here. A row that looks intentional (hand-picked, or a
+  compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
+  hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
+  The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
+  `overlay.json` changes (plan and Apply on Changes); nothing moves by itself.
 - **Your config against this version** (Suggestions, 1.1.1): the config review, the same list as
   `doctor --config-review` ([diagnostics.md](diagnostics.md#the-config-review-doctor---config-review)). It sets your
   `instances.json` and `overlay.json` against what this version expects and says what is left over, what doesn't fit
@@ -950,8 +954,10 @@ no key enters the page). It starts with the way back to the page it was opened f
   the upgrade search's guards hold (the last plan) with the reason, and **Allow an upgrade…** or
   **Hold again**; the one answer then says the upgrade search holds it.
 - Toolbar buttons: Rescan files, Search, Interactive Search (per season for a series), Monitor… / Unmonitor…, Skip in
-  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** (no button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does). **Why no upgrade?** (a link)
+  upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
+  library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
+  library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
+  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.
@@ -1708,7 +1714,7 @@ With a confirm page that says what will happen:
 | **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
-| **Stage: Keep this copy** / **Stage: Efficient** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50) | Stages the title into `overlay.json`'s Keep or Efficient list, for libraries that aren't Read only and take that variant. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
+| **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** / **Stage: Standard** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50). A style and Standard: title pages; a style also To fix's bars and a held row's suggestion | Stages the title into `overlay.json`'s Keep or Efficient list, one of the library's own styles, or its Standard list (out of them), for libraries that aren't Read only and take that variant or define that style. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
 
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
 own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles

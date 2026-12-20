@@ -853,6 +853,12 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         if only not in ov[instance]:
             return ""
         ov = {instance: [only]}
+    elif not (back and TITLE_BACK_RX.match(str(back))):
+        # a list's rows offer Keep and Efficient only (1.1.1): a style and Standard need to know where the title sits,
+        # which its title page does (and To fix's bars offer the styles for ticked rows)
+        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS]}
+        if not ov[instance]:
+            return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
               "year": "" if year is None else year}
     if back and TITLE_BACK_RX.match(str(back)):
@@ -860,30 +866,61 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         fields["back"] = back
         cur, stg = set(current or ()), set(staged or ())
         bits, does = [], []
-        for v in ov[instance]:
+        # 1.1.1: Standard, the way back to the library's own ladder, for a title in Keep, Efficient or a style
+        held_in = cur & set(ov[instance])
+        for v in list(ov[instance]) + (["Standard"] if held_in and "Standard" not in cur else []):
             if v in cur:
                 continue
-            does.append(VARIANT_DOES.get(v, ""))
+            does.append(variant_does(v))
             if v in stg:
-                bits.append(f"<a class='pill p-find' href='/changes'>{_e(VARIANT_WORDS.get(v, v))}: waiting on "
+                bits.append(f"<a class='pill p-find' href='/changes'>{_e(variant_words(v))}: waiting on "
                             "Changes →</a>")
             else:
                 bits.append(post_form("/changes/overlay", dict(fields, variant=v),
-                                      f"Stage: {VARIANT_BUTTON.get(v, v)}", "small"))
+                                      f"Stage: {VARIANT_BUTTON.get(v, variant_words(v))}", "small"))
         if not bits:
             return ""
         return ("<div class=ovb>" + " ".join(bits) + "</div>" +
                 f"<p class=mut>{_e(' '.join(x for x in does if x))}</p>")
         # what waits on Changes is said once, in the flash the press comes back with
     words = VARIANT_WORDS if short else VARIANT_BUTTON
-    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v), f"Stage: {words.get(v, v)}",
+    return "<div class=ovb>" + " ".join(post_form("/changes/overlay", dict(fields, variant=v),
+                                                   f"Stage: {words.get(v, variant_words(v))}",
                                                    "small") for v in ov[instance]) + "</div>"
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)
-VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient"}
+VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard"}
 # the per-title buttons say what Efficient does once; the bulk buttons name it only
-VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)"}
+VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)",
+                  "Standard": "Standard (the library's own ladder)"}
+
+
+def variant_words(v):
+    """a per-title list's name in words: Keep this copy, Efficient, Standard, or (1.1.1) a style of the owner's own,
+    named "style Cartoons" """
+    v = str(v or "")
+    return VARIANT_WORDS.get(v) or f"style {v}"
+
+
+def variant_does(v):
+    """one line on what a per-title choice does (the title page, under its buttons)"""
+    if v in VARIANT_DOES:
+        return VARIANT_DOES[v]
+    if v == "Standard":
+        return "Standard: back to the library's own ladder (out of Keep, Efficient or a style)."
+    return f"Style {v}: this title is scored by your {v} style (Preferences lists what it changes)."
+
+
+def stage_variants(ov, libraries, only=None):
+    """the lists a bulk bar offers for rows of these libraries: Keep and Efficient first, then the libraries' own
+    styles in the order the config names them (1.1.1). only: just these"""
+    out = []
+    for n in libraries or ():
+        for v in (ov or {}).get(n) or ():
+            if v not in out and (not only or v in only):
+                out.append(v)
+    return [v for v in OVERLAY_VARIANTS if v in out] + [v for v in out if v not in OVERLAY_VARIANTS]
 BULK_MAX = 50                    # titles one "Stage selected as …" may stage at once
 BULK_FORM_MAX = 16384            # bytes: the bulk form carries up to BULK_MAX "library|id" pairs
 BULK_POST = "/changes/overlay-bulk"
@@ -936,8 +973,7 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
     changes nothing until Apply (off on the Suggestions tab, whose top line says it already: review 4, B10). n: how
     many rows of the section have a tick box here (review 4, B1: "Select all N in this section" counts what it
     ticks, as a group's "Select these N" does)"""
-    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in stageable or ())
-          and (not only or v in only)]
+    vs = stage_variants(ov, stageable, only)
     stage = "".join(stage_button(v, BULK_POST) for v in vs)
     sep = "&" if "?" in sel_url.split("#")[0] else "?"
     base, frag = (sel_url.split("#", 1) + [""])[:2]
@@ -967,8 +1003,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 def stage_button(v, formaction=None):
     """a bulk bar's Stage selected: Keep this copy / Efficient, its cap in its tip"""
     fa = f" formaction='{formaction}'" if formaction else ""
-    return (f"<button{fa} name=variant value='{v}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr or Sonarr "
-            f"until you plan and Apply on Changes'>Stage selected: {VARIANT_WORDS.get(v, v)}</button> ")
+    return (f"<button{fa} name=variant value='{_e(v)}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr "
+            f"or Sonarr until you plan and Apply on Changes'>Stage selected: {_e(variant_words(v))}</button> ")
 
 
 def bulk_caps_line(caps):
@@ -1017,7 +1053,7 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
     """the form the tick boxes belong to: one button per variant some of those libraries take. It writes only the
     pending overlay.json (Changes → plan → Apply makes it real). section: the bar of one section (inside its card,
     sticking to the bottom of the window only while that section is on screen)"""
-    vs = [v for v in OVERLAY_VARIANTS if any(v in (ov or {}).get(n, []) for n in instances)]
+    vs = stage_variants(ov, instances)
     if not vs:
         return ""
     if section:
@@ -1030,7 +1066,7 @@ def bulk_form(fid, ov, instances, back, section=False, hint=True):
     return (f"<form id={_e(fid)} class='bulk inline{' stick' if section else ''}' method=post action='{BULK_POST}'>"
             f"<input type=hidden name=back value='{_e(back)}'><span class=mut>"
             f"{'Selected in this section' if section else 'Selected titles'}:</span> " +
-            "".join(f"<button name=variant value='{v}'>Stage selected: {VARIANT_WORDS.get(v, v)}"
+            "".join(f"<button name=variant value='{_e(v)}'>Stage selected: {_e(variant_words(v))}"
                     f"</button>" for v in vs) +
             # reads right with or without the buttons (they show only once a title is ticked); hint=False: the page
             # says it beside its first table instead (bulk_hint)
@@ -3193,9 +3229,40 @@ def held_words(w):
     return ". ".join(p[:1].upper() + p[1:] if i else p for i, p in enumerate(parts))[:300]
 
 
-def held_fix_row(lib, libs, r):
-    """one Held by the upgrade search's guards row's add() keywords (ident, what, detail, fix, why, acts, link), or
-    None. r: a held row of sweep-preview.json"""
+# 1.1.1 (backlog 45): a held row the guards read as the owner's own choice (hand-picked, a compact collection) offers
+# one Stage: a home that keeps it settled (Keep; for a compact collection, a style of the library's built from
+# Efficient, else Efficient). Only the pending overlay.json, as every Stage: nothing moves until plan → Apply
+HELD_INTENT_GUARDS = ("handpicked", "compact")
+
+
+def held_suggest(guards, choices, styles_from=None):
+    """the one list a "looks intentional" held row suggests, or None. guards: the row's guards; choices: the lists its
+    library takes (overlay_choices); styles_from: {style: "Standard" | "Efficient"} of the library"""
+    gs = [g for g in guards or () if g in HELD_INTENT_GUARDS]
+    ch = list(choices or ())
+    if not gs or "blocked" in (guards or ()):
+        return None
+    if "handpicked" not in gs:
+        eff = [v for v in ch if (styles_from or {}).get(v) == "Efficient"]
+        for v in eff + ["Efficient"]:
+            if v in ch:
+                return v
+    return "Keep" if "Keep" in ch else None
+
+
+def held_intent_words(guards, v):
+    """the row's line for its suggestion: why it looks chosen, and what the Stage does"""
+    what = ("a file someone picked by hand" if "handpicked" in (guards or ()) else
+            "mostly one compact group, as a collection kept on purpose usually is")
+    home = ("Keep this copy keeps the file: upgrades off" if v == "Keep" else
+            f"{variant_words(v)} settles compact files: they stop being upgrade targets")
+    return f"Looks intentional: {what}. {home} (staged on Changes; nothing moves until you Apply)."
+
+
+def held_fix_row(lib, libs, r, ov=None, styles_from=None):
+    """one Held by the upgrade search's guards row's add() keywords (ident, what, detail, fix, why, acts, link,
+    overlay), or None. r: a held row of sweep-preview.json. ov: overlay_choices (a "looks intentional" row's one
+    Stage, and its tick box for the section's Stage selected); styles_from: {library: {style: from}}"""
     item = _int(r.get("id"))
     sn = r.get("season")
     sn = sn if isinstance(sn, int) and not isinstance(sn, bool) and sn >= 0 else None
@@ -3225,9 +3292,15 @@ def held_fix_row(lib, libs, r):
             a["bulk_key"] = k
             a["bulk_files"] = files
     fix = (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
-    return {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
-            "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
-            "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item)}
+    out = {"ident": f"{item}:{'' if sn is None else sn}", "what": name + (f" season {sn}" if sn is not None else ""),
+           "detail": f"Held: {held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))}",
+           "fix": fix, "why": why, "acts": acts, "link": title_href(lib, item)}
+    sug = held_suggest(gs, (ov or {}).get(lib), (styles_from or {}).get(lib))
+    if sug:
+        why.append(held_intent_words(gs, sug))
+        out["overlay"] = {"instance": lib, "item": item, "title": str(r.get("title") or "")[:200],
+                          "year": _int(r.get("year")) or None, "only": sug}
+    return out
 
 
 def sweep_allow_words(guards):

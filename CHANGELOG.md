@@ -106,6 +106,15 @@ minor, and 2.0.0 is kept for a major update.
 - Backups' "a backup is being taken: refresh in a minute" and To fix's "reload in a minute" now fill in by themselves,
   with script on or off.
 
+**Titles by style (backlog 45)**
+- A title page offers **Stage: style <name>** for each of its library's own styles, beside Keep this copy and
+  Efficient, and **Stage: Standard** for a title held in Keep, Efficient or a style: the overlay lists only add, so
+  this is the page's way back to the library's own ladder. To fix's bars have **Stage selected: style <name>** too.
+- To fix → Held by the upgrade search's guards: a row that looks intentional (a hand-picked file, a compact
+  collection) says so and offers one Stage: Keep this copy for a hand-picked file; for a compact collection a style
+  of yours built from Efficient, else Efficient. Every one of these only stages (the pending `overlay.json`); nothing
+  moves until you plan and Apply.
+
 **Your config, against this version (a review every install gets)**
 - `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
   version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to

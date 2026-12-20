@@ -93,8 +93,11 @@ copy holds titles stops every move out of it. The plan creates the copy (`1080p 
 moves into it; Apply scores it; verify checks its scores and until score, and runs the ladder's checks (gaps,
 blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. A style changed so that files
 in its copy score lower is listed under FILES DEMOTED like any change. A style name is letters and digits starting
-with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at most 8 a library. The page's title
-buttons offer Keep and Efficient only: list a style's titles in `overlay.json`.
+with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at most 8 a library. The title page
+offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
+fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
+writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
+it is applied.
 
 ## quality_profiles
 

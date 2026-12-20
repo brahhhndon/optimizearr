@@ -1708,15 +1708,20 @@ class Service:
                 "tiers": arrtool.whatif_targets(self._read_json(IMAGE_TIERS))}
 
     def overlay_choices(self):
-        """{instance: [Keep, Efficient]}: the overlay lists a page may stage a title into. Only libraries this tool
-        may write (never mode protect) whose features list that variant: elsewhere the entry would do nothing. Not a
-        Language guards only (addon) library either: arrtool builds no variant profile there, whatever it lists."""
+        """{instance: [Keep, Efficient, <its styles>]}: the overlay lists a page may stage a title into. Only libraries
+        this tool may write (never mode protect) whose features list that variant, or (1.1.1) that define that style:
+        elsewhere the entry would do nothing. Not a Language guards only (addon) library either: arrtool builds no
+        variant profile there, whatever it lists. "Standard" (the way back to the library's own ladder) is never
+        listed here: a title page offers it to a title that sits in one of these (_overlay_edit takes it wherever a
+        library has one)."""
         model = self.load_model()
         out = {}
         for n, c in model.c["instances"].items():
             if c.get("mode") in ("protect", "addon") or c.get("app") not in OVERLAY_ID:
                 continue
             vs = [v for v in OVERLAY_VARIANTS if v in ((c.get("features") or {}).get("variants") or [])]
+            # 1.1.1 (backlog 45): the library's own styles too, by name (a Managed library's styles block)
+            vs += [v for v in arrtool.styles_of(c) if v not in vs]
             if vs:
                 out[n] = vs
         return out
@@ -2292,8 +2297,10 @@ class Service:
         if n not in ov:
             raise ValueError(f"library: Keep/Efficient can be staged only for {', '.join(ov) or 'no library'} "
                              "(not Read only, and it has that variant)")
-        if v not in ov[n]:
-            raise ValueError(f"variant: one of {', '.join(ov[n])}")
+        # 1.1.1: a style of the library's own, or Standard (back to its own ladder: the plan moves the title out of
+        # Keep, Efficient or a style it sits in; an overlay list only adds, so this is the one way out on the page)
+        if v not in ov[n] and v != "Standard":
+            raise ValueError(f"variant: one of {', '.join(list(ov[n]) + ['Standard'])}")
         if len(str(edit.get("title") or "")) > 300:
             raise ValueError("title: up to 300 characters")
         app = (model or self.load_model()).c["instances"][n]["app"]
@@ -2372,13 +2379,17 @@ class Service:
             raise ValueError("tick at least one title first")
         if len(picks) > BULK_MAX:
             raise ValueError(f"at most {BULK_MAX} titles at once (you ticked {len(picks)})")
-        if variant not in OVERLAY_VARIANTS:
-            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)}")
+        if not isinstance(variant, str) or not (variant in OVERLAY_VARIANTS or variant == "Standard"
+                                                or arrtool.STYLE_NAME_RX.match(variant)):
+            raise ValueError(f"variant: one of {', '.join(OVERLAY_VARIANTS)} or one of your styles")
         with self.pending_lock:
             try:
                 ov, model = self.overlay_choices(), self.load_model()
             except arrtool.Abort as e:
                 raise ValueError(f"the current config doesn't load: {e}")
+            if variant not in OVERLAY_VARIANTS and variant != "Standard" and \
+                    not any(variant in vs for vs in ov.values()):
+                raise ValueError(f"variant: {variant} is not a style of any library you can stage for")
             new, skipped = collections.OrderedDict(), []
             snap = self._overlay_snapshot()
             pend = self.pending_edits() if keep_guard else []
@@ -7858,6 +7869,10 @@ class Service:
         d = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         rows = d.get("rows") if isinstance(d, dict) and isinstance(d.get("rows"), list) else []
         libs, k = self.libs(), 0
+        # 1.1.1 (backlog 45): where a row looks intentional, its one Stage (Keep, a style, Efficient)
+        ov = self.safe_overlay_choices()
+        sfrom = {n: {s: arrtool.style_from(v) for s, v in arrtool.styles_of(c).items()}
+                 for n, c in ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
         for r in rows:
             if k >= HELD_FIX_MAX:
                 break
@@ -7866,7 +7881,7 @@ class Service:
             n, item = str(r["instance"]), _int(r.get("id"))
             if item <= 0:
                 continue
-            kw = held_fix_row(n, libs, r)
+            kw = held_fix_row(n, libs, r, ov, sfrom)
             if kw:
                 add("held", n, kw.pop("ident"), kw.pop("what"), **kw)
                 k += 1
