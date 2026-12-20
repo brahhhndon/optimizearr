@@ -192,6 +192,10 @@ ALLOWLIST = [
      "a mismatch cause's fixed meaning and its fixed note on what fixes it"),
     ("wall", r"^/changes", r"details#estimate > (?:details\.planlib" + _N + r" > )?p\.mut" + _N + r"\Z",
      "the estimate fold's fixed notes on how the estimate is made (a promise it is not, the 5-file minimum)"),
+    ("wall", r"^/changes", r"section#plan > details\.planlib" + _N + r" > table\.cards\.chg > tbody > tr" + _N
+     + r" > td" + _N + r" > div\.v\Z",
+     "a profile's planned changes in the plan table: one setting a line (semi_lines), so a profile with three changed "
+     "settings (1.1.1: the until score among them) runs to four lines"),
     ("wall", r"^/changes", r"section#apply > details > p" + _C + _N + r"\Z",
      "the Command line fold's fixed words on where to run the apply command"),
     # --- field help under a setting, shown with it
