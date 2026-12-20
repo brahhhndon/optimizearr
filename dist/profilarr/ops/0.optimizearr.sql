@@ -5057,7 +5057,7 @@ INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, 
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('x265 fallback', 'Not a tier that keeps UTR re-uploads (sonarr)', 'Not a tier that keeps UTR re-uploads');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('x265 fallback', 'Not an encoder''s UTR re-post (sonarr)', 'release_title', 'sonarr', 1, 1);
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('x265 fallback', 'Not an encoder''s UTR re-post (sonarr)', 'Not an encoder''s UTR re-post');
-INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 5600, 100);
+INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 3700, 100);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', '3D (block)', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI dub (block)', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p', 'AI dub (block)', 'sonarr', -10000);
@@ -5258,7 +5258,7 @@ INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'x265 Tier 8 compact (Edge2020, Vyndros)', 'sonarr', 2200);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'x265 Tier 8 compact (NeoNoir, HODL, EmHD)', 'sonarr', 2200);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (efficient)', 'x265 fallback', 'sonarr', 650);
-INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (keep)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 0, -1000, 5600, 100);
+INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (keep)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 0, -1000, 3700, 100);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'AI dub (block)', 'sonarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'AI upscale', 'sonarr', -2000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'Audio description', 'sonarr', -10000);
@@ -5325,7 +5325,7 @@ INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'x265 Tier 8 compact (Edge2020, Vyndros)', 'sonarr', 600);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'x265 Tier 8 compact (NeoNoir, HODL, EmHD)', 'sonarr', 600);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (keep)', 'x265 fallback', 'sonarr', 650);
-INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (lossless)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 5600, 100);
+INSERT INTO quality_profiles (name, description, upgrades_allowed, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment) VALUES ('1080p (lossless)', 'Optimizearr scores; pick this profile''s qualities in Profilarr', 1, -1000, 3700, 100);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', '3D (block)', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'AI dub (block)', 'radarr', -10000);
 INSERT INTO quality_profile_custom_formats (quality_profile_name, custom_format_name, arr_type, score) VALUES ('1080p (lossless)', 'AI upscale', 'radarr', -2000);

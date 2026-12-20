@@ -7160,6 +7160,10 @@ class Service:
                 if instance != "*":
                     raise
                 continue                        # a rank another library's ladder doesn't have: that one is skipped
+            cur = L["scores"].get(key)
+            if place == "never" and isinstance(cur, int) and isinstance(v, int) and cur >= v:
+                v = cur                         # never replaced already (1.1.1: LEGACY265 5,600 over the 3,700
+                                                # cutoff): "never" doesn't lower it
             todo.append((n, v))
         if not todo:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")

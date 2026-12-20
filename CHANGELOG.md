@@ -134,7 +134,14 @@ minor, and 2.0.0 is kept for a major update.
 - Efficient follows the library's own Tier 7: its until score and its compact and MeGusta scores move with Tier 7's
   score there (2,200 on the shipped ladder), and a rank the library already scores higher keeps its score in the
   Efficient copy. Before, verify asked every Efficient copy for 2,200 and the plan pulled a higher MeGusta back down.
-
+- Upgrades stop at QxR: the until score (`cutoffFormatScore`) drops from 5,600 to 3,700 on every scored profile of
+  a Managed library on the shipped ladders (Radarr's and Sonarr's), unless the library sets its own
+  `thresholds.cutoffFormatScore`. A file at QxR or better is kept (the arr and the upgrade search's cutoff lane leave
+  it alone); everything under QxR still upgrades, and a missing title still takes the best release, Prof first. The
+  plan shows it per profile (`cutoffFormatScore: 5600 -> 3700`) for you to read before Apply; no file scores lower,
+  so FILES DEMOTED stays empty. LEGACY265 (5,600) stays over the line. To keep the old line in a library, set
+  `"thresholds": {"cutoffFormatScore": 5600}` there. Ranks → Legacy labels' "never replaced" is now 3,700, and never
+  lowers a label already over it.
 - Place this version's x265 ranks in one library (`rank_places`): on Ranks → Organize each x265 rank row has Up,
   Down and Place, staged on Changes like any change. A place is "at the top" (over every rank and never under the
   library's until score: its files are never replaced, its releases are grabbed first), "with" another rank, or back

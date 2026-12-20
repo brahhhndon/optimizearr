@@ -1402,9 +1402,10 @@
  },
  "_legacyreplace_note": "LEGACYREPLACE: a legacy-labelled file a new copy would fix: its first (or default) audio track is in a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a LEGACY265 file far smaller than the library's other LEGACY265 files (relabel-replace, To fix → Audio language and Encodes far smaller). 100 sits under every ranked tier (Tier 8 compact 600, MeGusta and fallback 650, x264 Tier 3 1700, LEGACY264LO 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; and at the upgrade step (100) above a group the tiers don't know (0), so an unranked release needs 200 points of bonuses to replace it, and an LQ one (-25, -10000) never does.",
  "_x265br_radarr_note": "Movies only. Groups like QxR release a WEB encode first and a Bluray encode about a month later; with x265br at 100 the Bluray scored only 40-50 above a WEB file that carries a service tag (+60), under the 100-point upgrade gap, so it never replaced it. At 160 the same-tier Bluray replaces a top-service WEB file with the same audio (by 100), and Tier 7 with every bonus (160 + edition 40 + REPACK3 110 + lossless and surround audio 30) stays under the 100-point step that would replace a protected Large or LEGACY264HQ file (only Tier 6 and up do). TV keeps 100, so Bluray season packs don't re-download whole WEB seasons. Not given to the WEB-only tier (midweb): its Bluray encodes are the last-resort PiRaTeS ones.",
+ "_thresholds_note": "1.1.1 (the owner's call): upgrades stop at QxR (3700), no longer at 5600 over every rank. A file at QxR or better is kept: a Sartre, SEV or Prof release is still grabbed first for a missing episode or film, but never replaces a QxR-or-better file, and x264, Large x264, the legacy labels under 3700, Tier 5 to Tier 8 and MeGusta files still upgrade up to QxR. LEGACY265 (5600) stays above the line. A library that sets its own thresholds.cutoffFormatScore keeps it.",
  "thresholds": {
   "minFormatScore": -1000,
-  "cutoffFormatScore": 5600,
+  "cutoffFormatScore": 3700,
   "minUpgradeFormatScore": 100
  },
  "large264": {

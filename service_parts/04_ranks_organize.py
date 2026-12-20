@@ -195,11 +195,12 @@ def legacy_place_score(levels, place, cutoff, gap):
     "default" (the override comes out). ValueError for a rank that isn't on this ladder or another word.
 
     The arr replaces a file only when a release scores at least the gap (minUpgradeFormatScore, 100) more than the
-    file, and never once the file reaches the cutoff (cutoffFormatScore, 5600). levels: legacy_levels, best first;
+    file, and never once the file reaches the cutoff (cutoffFormatScore, 3700 from 1.1.1). levels: legacy_levels, best first;
     each level's top score is hi and its bottom lo, and the level above starts at least gap above this one's hi.
 
     - never: the cutoff. A file at the cutoff is never upgraded, whatever comes.
-    - above:K (level K, the level U above it; the cutoff stands in for U above the top rank): U.lo - gap. A plain U
+    - above:K (level K, the level U above it; above the top rank the cutoff stands in for U, or four steps over the
+      top rank where the cutoff is lower, 1.1.1): U.lo - gap. A plain U
       release scores exactly gap more, so it replaces the file; a K release scores at most K.hi, less than gap more
       than the file, so it doesn't, nor does one with the small bonuses, which keep it under U (docs/tiers.md:
       a bonus never lifts a release into the rank above). Where levels are at least gap apart the score sits at or
@@ -208,9 +209,11 @@ def legacy_place_score(levels, place, cutoff, gap):
       release to replace it.
     - below:K: K.lo - gap. Every K release scores at least gap more (it replaces the file); the level under K tops
       out under K.lo - gap + gap (it doesn't). It is the same score as "above" the level under K.
-    Never over the cutoff: just above the top rank is cutoff - gap, so only "never" reaches it.
+    1.1.1: the cutoff (3700, QxR) sits inside the ladder, so a place over it is kept as its own score, not pulled
+    down to the cutoff: a file there is never replaced either way, and a rank of the owner's there still outranks the
+    ranks under it when a release is grabbed. Where the cutoff is over every rank (5600 before 1.1.1) nothing changes.
 
-    The default ladder (gap 100, cutoff 5600): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+    The default ladder (gap 100, cutoff 3700): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
     3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, MeGusta /
     Tier 8 1600; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
     if place == "default":
@@ -225,12 +228,14 @@ def legacy_place_score(levels, place, cutoff, gap):
         raise ValueError("that rank isn't on this library's ladder: pick another")
     lv = levels[i]
     if m.group(1) == "below":
-        return min(int(cutoff), lv["lo"] - gap)
-    up = levels[i - 1]["lo"] if i > 0 else cutoff
+        return lv["lo"] - gap
+    # over the top rank: the cutoff, or where the cutoff sat before 1.1.1 (four steps over the top rank: above Prof
+    # stays 5,500) when it is lower now
+    up = levels[i - 1]["lo"] if i > 0 else max(int(cutoff), lv["hi"] + 4 * gap)
     if i > 0 and lv["hi"] > up - gap and set(lv["keys"]) & LEGACY_OWN_LEVEL_KEYS and \
             set(levels[i - 1]["keys"]) & LEGACY_OWN_LEVEL_KEYS:
-        return min(int(cutoff), up - gap)          # two x264 tiers closer than gap: under K, K still doesn't replace it
-    return min(int(cutoff), max(lv["hi"], up - gap))
+        return up - gap                            # two x264 tiers closer than gap: under K, K still doesn't replace it
+    return max(lv["hi"], up - gap)
 
 
 def legacy_where_words(score, levels, cutoff, gap):
@@ -238,7 +243,8 @@ def legacy_where_words(score, levels, cutoff, gap):
     if not isinstance(score, int) or isinstance(score, bool):
         return "not used on this library"
     if isinstance(cutoff, int) and score >= cutoff:
-        return "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading"
+        return ("never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading" if score == cutoff else
+                "never replaced: it is over the cutoff, where Radarr/Sonarr stops upgrading")
     rep = [lv for lv in levels if lv["hi"] >= score + gap]
     peer = [lv for lv in levels if lv["hi"] < score + gap]
     if not rep:
@@ -266,7 +272,7 @@ def legacy_ladder(model, lib):
     R = b.build()
     S, d = R["scores"], model.d
     th = R.get("thresholds") or {}
-    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 5600))
+    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 3700))
     gap = th.get("minUpgradeFormatScore", 1)
     gap = gap if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0 else 1
     raw = [(S[cf], t, rank_level_name(d, t, cf)) for t, cf in R["tier_cf"].items() if cf in S]

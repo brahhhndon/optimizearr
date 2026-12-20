@@ -35,7 +35,7 @@ class PlaceMath(unittest.TestCase):
         return S.legacy_place_score(self.lv, p, self.cut, self.gap)
 
     def test_default_ladder_numbers(self):
-        self.assertEqual((self.cut, self.gap), (5600, 100))
+        self.assertEqual((self.cut, self.gap), (3700, 100))          # 1.1.1: upgrades stop at QxR
         self.assertEqual([lv["name"] for lv in self.lv],
                          ["x265 Prof", "x265 SEV", "x265 Sartre", "x265 QxR", "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
                           "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", S.LARGE264_LEVEL_NAME, "x265 Tier 7 (all three rows)",
@@ -54,7 +54,7 @@ class PlaceMath(unittest.TestCase):
         # a rank that shares a level places the same (Tier 7's three formats, Tier 8's two)
         self.assertEqual(self.place("above:midweb"), 2350)
         self.assertEqual(self.place("above:compact2"), 1600)
-        self.assertEqual(self.place("never"), 5600)
+        self.assertEqual(self.place("never"), 3700)
         self.assertIsNone(self.place("default"))
 
     def test_upgrade_gap_holds_for_every_place(self):
@@ -76,7 +76,8 @@ class PlaceMath(unittest.TestCase):
                 self.assertGreaterEqual(self.lv[i - 1]["lo"] - a, self.gap, k)  # the rank above does
                 self.assertLess(a, self.lv[i - 1]["lo"], k)                    # and stays under its band
                 self.assertEqual(a, self.place(f"below:{self.lv[i - 1]['keys'][0]}"))
-            self.assertLess(a, self.cut, k)
+            if lv["hi"] < self.cut:
+                self.assertLess(a, self.cut, k)                           # under the cutoff when K is (1.1.1)
             b = self.place(f"below:{k}")
             self.assertGreaterEqual(lv["lo"] - b, self.gap, k)                # K replaces it
             if i + 1 < len(self.lv):
@@ -131,7 +132,7 @@ class WhereWords(unittest.TestCase):
                                          "x264 Tier 1 doesn't")
         self.assertEqual(w["legacy264hq"], f"sits above {S.LARGE264_LEVEL_NAME}: a release ranked x265 Tier 6 (Tigole, "
                                            f"DarQ, LSt, HONE) or higher replaces it; {S.LARGE264_LEVEL_NAME} doesn't")
-        self.assertEqual(w["legacy265"], "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading")
+        self.assertEqual(w["legacy265"], "never replaced: it is over the cutoff, where Radarr/Sonarr stops upgrading")
         self.assertIn("x264 Tier 3 or higher", w["legacy264lo"])          # 1.0.9: Tier 3 is 1700
         self.assertEqual(S.legacy_where_words(5500, L["levels"], 5600, 100), "above every rank: no ranked release "
                                                                              "replaces it")
@@ -171,9 +172,9 @@ class Staging(CH.Base):
     def test_never_and_all_libraries(self):
         words = self.svc.stage_legacy("legacy264", "*", "never")
         self.assertEqual({e["instance"] for e in self.edits()}, {"radarr", "radarr-disney", "sonarr", "sonarr-kids"})
-        self.assertTrue(all(e["value"] == 5600 and e["place"] == "never" for e in self.edits()))
-        self.assertIn("sonarr: Legacy import x264 (LEGACY264) is never replaced (score 5,600)", words)
-        # LEGACY265 is at 5600 by default: "never" is its default, so nothing is staged for it
+        self.assertTrue(all(e["value"] == 3700 and e["place"] == "never" for e in self.edits()))
+        self.assertIn("sonarr: Legacy import x264 (LEGACY264) is never replaced (score 3,700)", words)
+        # LEGACY265 is at 5600 by default, over the 3,700 cutoff: "never" doesn't lower it, so nothing is staged
         self.assertEqual(self.svc.stage_legacy("legacy265", "radarr", "never"),
                          ["radarr: Legacy import x265 (LEGACY265) is at its default already"])
 
@@ -234,7 +235,7 @@ class Block(CH.Base):
                       "three rows) or higher replaces it</span>", h)
         self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
         self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
-        self.assertIn("<option value='never'>never replaced · 5,600</option>", h)
+        self.assertIn("<option value='never'>never replaced · 3,700</option>", h)
         self.assertIn("<option value=default>the default · 1,990</option>", h)
         self.assertIn("<option value='*'>all Managed libraries</option>", h)
         self.assertIn(f"action='{S.LEGACY_POST}'", h)

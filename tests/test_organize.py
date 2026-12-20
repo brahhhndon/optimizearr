@@ -161,7 +161,8 @@ class Staging(CH.Base):
         self.assertEqual(r["value"], {"name": "Favorites", "groups": ["ZZTOP", "NTb"], "score": 4100,
                                       "codec": "x265"})
         self.assertEqual([g for g, _ in r["moves"]], ["NTb"])             # NTb is ranked: it leaves its rank
-        self.assertIn("sits above x265 QxR", r["where"])
+        # 1.1.1: upgrades stop at QxR (3,700), so a place above QxR is over the cutoff: never replaced
+        self.assertIn("never replaced: it is over the cutoff", r["where"])
         self.assertEqual(self.svc.pending_edits(), [])                    # the request alone stages nothing
         words = self.svc.stage_custom_tier(r)
         self.assertEqual(words, "Add your rank Favorites in radarr")
@@ -219,13 +220,13 @@ class Staging(CH.Base):
             self.req(do="remove", key="X")
         with self.assertRaisesRegex(ValueError, "Place"):
             self.req(do="add", name="X", groups="ZZ", place="default")
-        self.svc.stage_custom_tier(self.req(do="add", name="X", groups="ZZ", place="never"))
+        self.svc.stage_custom_tier(self.req(do="add", name="X", groups="ZZ", place="above:prof"))
         with self.assertRaisesRegex(ValueError, "already"):
             self.req(do="add", name="x", groups="YY", place="never")
         with self.assertRaisesRegex(ValueError, "in your rank X"):
             self.req(do="add", name="Y", groups="zz", place="never")
         with self.assertRaisesRegex(ValueError, "top place"):
-            self.req(do="up", key="X")                                    # at the cutoff already
+            self.req(do="up", key="X")                                    # above the top rank already
         with self.assertRaises(ValueError):
             self.svc.custom_tier_request({"do": "zap", "instance": "radarr"})
 

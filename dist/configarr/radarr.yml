@@ -151,5 +151,5 @@ quality_profiles:
     min_format_score: -1000
     upgrade:
       allowed: true
-      until_score: 5600
+      until_score: 3700
       min_format_score: 100
