@@ -66,6 +66,9 @@ minor, and 2.0.0 is kept for a major update.
   naming fix ("… [Bluray-1080p][x265]-UTR.mkv") scores from its scene name the same way, and one with no scene name
   stays fallback. A re-post from an encoder whose rank takes only one source (Sartre, PiRaTeS, HONE beside the
   untouched HEVC format) stays fallback, so no re-post is left with no rank.
+  A title word that is also an encoder's name ("A Ghost Story", "Kung Fu Panda") no longer counts as that encoder,
+  so such a re-post keeps x265 Bluray source, and an owner's rank move into a split list (QxR) never leaves it with
+  no rank.
 - Extras (block) no longer refuses a movie that comes with its extras: "Extras" after the resolution
   ("… AAC 5.1 Extras QxR"), right before QxR's quality brackets ("Remastered Extras (1080p BluRay x265 …) [QxR]"),
   or anywhere in a QxR title as Radarr stores it with the brackets dropped ("Enemy Mine 1985 Extras 1080p BluRay x265

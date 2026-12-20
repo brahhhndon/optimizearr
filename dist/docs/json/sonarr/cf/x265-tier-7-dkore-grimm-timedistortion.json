@@ -50,7 +50,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*\\b(?:dkore|GRiMM|TimeDistortion|jmux)\\b)(?!.*\\b(?:dkore|GRiMM|TimeDistortion|jmux)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\bdkore\\b|\\bTimeDistortion\\b|\\bjmux\\b|(?<=[\\s.\\-_\\[(])(?:GRiMM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:dkore|GRiMM|TimeDistortion|jmux)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
       }
     },
     {

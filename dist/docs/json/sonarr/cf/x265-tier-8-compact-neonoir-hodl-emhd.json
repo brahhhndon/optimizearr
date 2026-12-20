@@ -50,7 +50,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*\\b(?:NeoNoir|TRB|INFINITY|HODL|BONE|ELiTE|EmHD|RL|tQx|PHOCiS|YAWNiX)\\b)(?!.*\\b(?:NeoNoir|TRB|INFINITY|HODL|BONE|ELiTE|EmHD|RL|tQx|PHOCiS|YAWNiX)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\bNeoNoir\\b|\\bHODL\\b|\\bEmHD\\b|\\btQx\\b|\\bPHOCiS\\b|\\bYAWNiX\\b|(?<=[\\s.\\-_\\[(])(?:TRB|INFINITY|BONE|ELiTE|RL)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:NeoNoir|TRB|INFINITY|HODL|BONE|ELiTE|EmHD|RL|tQx|PHOCiS|YAWNiX)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
       }
     },
     {

@@ -649,14 +649,16 @@ class Builder:
     def _utr_names(names):
         return "(?:" + "|".join("(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names) + ")"
 
-    def utr_exclusion_regex(self, names):
+    def utr_exclusion_regex(self, names, compact=False):
         """what a tier that keeps encoder re-posts refuses: a title naming one of its encoders with UTR anywhere but in
         the encoder's own "(... Name) [UTR]" form ("REUP ... Tigole-UTR"). The arr tests a title condition against the
         file's scene name and its file name separately, and a renamed file ("21 Jump Street (2012)
         [Bluray-1080p][x265]-UTR.mkv") names no encoder: so the encoder's name must be in the same string as UTR, or
         that file name would refuse the scene name's tier and leave the file with no rank at all"""
-        nm = self._utr_names(names)
-        return r"^(?=.*\b" + nm + r"\b)(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
+        # 1.1.1: "names one of" in the Group condition's own form, so a risky name that is only a title word ("A Ghost
+        # Story", "Kung Fu Panda") is not an encoder: with the list split in parts, that word's part refused the
+        # re-post of an encoder in another part ("A Ghost Story ... Tigole) [UTR]" lost x265 Bluray source)
+        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
 
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
@@ -690,14 +692,14 @@ class Builder:
                 # part refuses only a title naming one of its own encoders, so the parts together refuse the same
                 chunks, cur = [], []
                 for nm in un:
-                    if cur and len(self.utr_exclusion_regex(cur + [nm])) > 600:
+                    if cur and len(self.utr_exclusion_regex(cur + [nm], compact)) > 600:
                         chunks.append(cur)
                         cur = []
                     cur.append(nm)
                 chunks.append(cur)
                 for i, ch in enumerate(chunks):
                     out.append(spec("Not UTR" + (f" ({i + 1})" if len(chunks) > 1 else ""), "ReleaseTitleSpecification",
-                                    self.utr_exclusion_regex(ch), negate=True, required=True))
+                                    self.utr_exclusion_regex(ch, compact), negate=True, required=True))
                 continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
