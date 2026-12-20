@@ -127,6 +127,14 @@ minor, and 2.0.0 is kept for a major update.
 - The title page, Changes' Keep / Efficient lists and the result of **Stage: Efficient** say so in amber, with **Stage
   Keep instead**. Staging Efficient is never refused. The plan names such titles it moves into Efficient.
 
+**Your ladder, per library (Phase B)**
+- The ladder's checks read each library's own scores: verify and plan compare the ranks where its score overrides
+  put them (a rank scored into another's band is checked there), MeGusta and the compact ranks included, and the
+  fallback (UTR) left out. A gap beside a rank only your `score_overrides` place is still your call, as before.
+- Efficient follows the library's own Tier 7: its until score and its compact and MeGusta scores move with Tier 7's
+  score there (2,200 on the shipped ladder), and a rank the library already scores higher keeps its score in the
+  Efficient copy. Before, verify asked every Efficient copy for 2,200 and the plan pulled a higher MeGusta back down.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

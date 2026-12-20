@@ -1256,7 +1256,30 @@ class Builder:
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:
                 sc[R["tier_cf"][t]] = 0
-        return sc, dict(vd.get("thresholds", {})), dict(vd.get("fields", {}))
+        th = dict(vd.get("thresholds", {}))
+        if variant == "Efficient" and self.cfg.get("mode") == "tiered":
+            sc, th = self.efficient_own(R, sc, th)
+        return sc, th, dict(vd.get("fields", {}))
+
+    def efficient_own(self, R, sc, th):
+        """1.1.1: Efficient on this library's own ladder. Its settle line (2200 in the data: Tier 7's score) follows
+        the library's Tier 7, wherever its score_overrides or rank_places put it, and a rank the library already
+        scores over that line keeps its own score: Efficient never pulls a rank back down (MeGusta placed at the top
+        of a library stays at the top in its Efficient copy)"""
+        shipped = (self.d.get("scores") or {}).get("mid")
+        own = self.scores().get("mid")
+        shift = own - shipped if isinstance(own, int) and isinstance(shipped, int) and "mid" in self.ladder() else 0
+        out = {}
+        for cf, v in sc.items():
+            if v > 0:
+                v += shift
+                cur = R["scores"].get(cf)
+                if isinstance(cur, int) and not isinstance(cur, bool) and cur > v:
+                    v = cur
+            out[cf] = v
+        if isinstance(th.get("cutoffFormatScore"), int):
+            th["cutoffFormatScore"] += shift
+        return out, th
 
 
 def variant_of(name):
