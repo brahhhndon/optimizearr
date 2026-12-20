@@ -135,6 +135,13 @@ minor, and 2.0.0 is kept for a major update.
   score there (2,200 on the shipped ladder), and a rank the library already scores higher keeps its score in the
   Efficient copy. Before, verify asked every Efficient copy for 2,200 and the plan pulled a higher MeGusta back down.
 
+- Place this version's x265 ranks in one library (`rank_places`): on Ranks → Organize each x265 rank row has Up,
+  Down and Place, staged on Changes like any change. A place is "at the top" (over every rank and never under the
+  library's until score: its files are never replaced, its releases are grabbed first), "with" another rank, or back
+  to this version's place; the tool works out the score, so the ladder keeps its spacing. `what-if --place
+  RANK=PLACE --library NAME` shows what would score differently and how many files reach the until score. A rank
+  scored by hand (`score_overrides`) can't also be placed. Example: `config/examples/rank-places.json`.
+
 ## Version 1.1.0 (2026-12-19)
 
 The page gets a small first-party script: quicker lists, live updates, actions in place and a few power tools. Every

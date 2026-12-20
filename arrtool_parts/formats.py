@@ -291,6 +291,77 @@ def score_override_keys(d, cfg):
     return None
 
 
+# the x265 ranks' own spacing (data/tiers.json: 500 a rank): tiered_score_invariants holds every gap between two x265
+# levels to at least this, and a rank place (rank_places) only ever lands on a level's score or this far over the top
+X265_TIER_GAP = 500
+# 1.1.1 (backlog 40): a shipped x265 rank placed elsewhere in one library (instances.<lib>.rank_places, {rank: place}).
+# "top": over every rank and at or over the library's until score (never replaced: a MeGusta-first library);
+# "with:<rank>": the same score as that rank (one level with it). The tool works the score out, so the ladder keeps
+# its spacing and verify's promises; a rank scored by hand is score_overrides, never both
+RANK_PLACE_TOP = "top"
+RANK_PLACE_RX = re.compile(r"^(?:top|with:[a-z0-9_]{1,40})\Z")
+
+
+def rank_places_of(cfg):
+    """a library's rank_places without its "_" notes: {rank key: place}"""
+    rp = (cfg or {}).get("rank_places")
+    return {k: v for k, v in rp.items() if not str(k).startswith("_")} if isinstance(rp, dict) else {}
+
+
+def placeable_ranks(d, ladder):
+    """the rank keys of a ladder a rank place may move, or name in with:: its x265 ranks but the fallback (UTR)"""
+    tiers = (d or {}).get("x265_tiers") or {}
+    return [t for t in ladder or () if t in tiers and t != "fallback"]
+
+
+def rank_place_words(d, place):
+    """a place in words: 'at the top (never replaced)', 'with x265 QxR'"""
+    if place == RANK_PLACE_TOP:
+        return "at the top (never replaced)"
+    m = re.match(r"^with:([a-z0-9_]{1,40})\Z", str(place or ""))
+    if not m:
+        return str(place)
+    t = ((d or {}).get("x265_tiers") or {}).get(m.group(1)) or {}
+    return "with " + str(t.get("cf") or m.group(1))
+
+
+def rank_place_errors(d, inst, cfg, ladder):
+    """the config check of instances.<inst>.rank_places: an object of {rank key of this library's ladder: "top" or
+    "with:<another rank of it>"}, only on a Managed (tiered) library, never a rank its score_overrides also sets,
+    and never "with" a rank that is placed itself"""
+    rp = cfg.get("rank_places")
+    if rp is None:
+        return []
+    if cfg.get("mode") != "tiered":
+        return [f"instance {inst} rank_places need a Managed (tiered) library; take them out or make it Managed"]
+    if not isinstance(rp, dict):
+        return [f'instance {inst} rank_places must be {{"rank": "top" or "with:<rank>"}}']
+    out = []
+    can = placeable_ranks(d, ladder)
+    places = rank_places_of(cfg)
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    for k, v in places.items():
+        if k not in can:
+            out.append(f"instance {inst} rank_places.{k}: not an x265 rank of this library's ladder (its ranks: "
+                       f"{', '.join(can)})")
+            continue
+        if not isinstance(v, str) or not RANK_PLACE_RX.match(v):
+            out.append(f'instance {inst} rank_places.{k} must be "top" or "with:<rank>", e.g. "with:qxr"')
+            continue
+        if k in ov:
+            out.append(f"instance {inst} sets {k} in both score_overrides and rank_places: keep one (a place, or a "
+                       "score of your own)")
+        if v.startswith("with:"):
+            t = v[5:]
+            if t == k or t not in can:
+                out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
+                           f"({', '.join(x for x in can if x != k)})")
+            elif t in places:
+                out.append(f"instance {inst} rank_places.{k} {v}: {t} is placed itself; place {k} with a rank that "
+                           "keeps its own score")
+    return out
+
+
 def _int32(v):
     return -(1 << 31) <= v < (1 << 31)
 
@@ -600,9 +671,40 @@ class Builder:
             s.update(self.cfg.get("scores", {}))
         else:
             s.update(self.cfg.get("score_overrides", {}))
+            self._place_ranks(s)
             s["hone_bluray"] = s["tigole"]
             s["hevc_webdl_untouched"] = self.m.decision("hevc_webdl_untouched", "score", s["hevc_webdl_untouched"])
         return s
+
+    def until_score(self):
+        """the library's until score (cutoffFormatScore): the data's, or its own thresholds'"""
+        th = dict(self.d.get("thresholds") or {}) if self.cfg.get("mode") == "tiered" else {}
+        th.update(self.cfg.get("thresholds") or {})
+        v = th.get("cutoffFormatScore")
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    def _place_ranks(self, s):
+        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "with:K" takes K's score
+        (K's own override included); "top" goes over every other x265 rank and the owner's own ranks by the tier gap,
+        and never under the until score, so a file of it is never replaced"""
+        places = rank_places_of(self.cfg)
+        if not places:
+            return
+        lad = placeable_ranks(self.d, self.ladder())
+        for k, v in places.items():
+            if v.startswith("with:") and k in lad and v[5:] in s:
+                s[k] = s[v[5:]]
+        top = [k for k, v in places.items() if v == RANK_PLACE_TOP and k in lad]
+        if top:
+            others = [s[t] for t in lad if t not in top and isinstance(s.get(t), int)]
+            others += [ct.get("score") for ct in self.cfg.get("custom_tiers") or []
+                       if isinstance(ct, dict) and isinstance(ct.get("score"), int)]
+            v = max(others + [0]) + X265_TIER_GAP
+            cut = self.until_score()
+            if isinstance(cut, int) and cut > v:
+                v = cut
+            for k in top:
+                s[k] = v
 
     def tier_names_of(self, t):
         return self.cfg.get("tier_names", {}).get(t, self.tier_def(t)["names"]) + \

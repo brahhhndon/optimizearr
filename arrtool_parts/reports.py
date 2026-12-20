@@ -967,7 +967,36 @@ def ladder_file_scores(model, name, files):
     return out
 
 
-def what_if(model, moves, state_dir=None, limit=200, library=None):
+def what_if_places(model, library, places):
+    """1.1.1: model as it would be with rank places for one Managed library (rank_places: {rank: place}, "default"
+    takes the library's place out), checked as the config check does. -> (the new model, the places in effect)"""
+    cfg = model.inst(library) or {}
+    if cfg.get("mode") != "tiered":
+        die(f"what-if: {library} is not a Managed library (only a Managed library's ranks are planned)")
+    new = copy.copy(model)
+    new.c = copy.deepcopy(model.c)
+    new._lib_d = {}
+    ic = new.c["instances"][library]
+    rp = collections.OrderedDict(rank_places_of(ic))
+    for k, v in places:
+        rp.pop(k, None)
+        if v != "default":
+            rp[k] = v
+        ov = ic.get("score_overrides")
+        if isinstance(ov, dict) and k in ov:
+            ov.pop(k)                    # a place replaces the library's own score of that rank
+    if rp:
+        ic["rank_places"] = rp
+    else:
+        ic.pop("rank_places", None)
+    lad = (new.c.get("ladders") or {}).get(ic.get("ladder")) or []
+    errs = rank_place_errors(model.d_for(library), library, ic, lad)
+    if errs:
+        die("what-if: " + errs[0].replace(f"instance {library} ", "", 1))
+    return new, rp
+
+
+def what_if(model, moves, state_dir=None, limit=200, library=None, places=None):
     """how files on disk (last audit) and recent grabs (last groups-report) would score with the moves applied.
     Offline: reads the snapshots, never the arrs. Only rows that could involve a moved group are scored (its name,
     or its alias regex, in the file name / title, or as the stored group); only changed rows are returned.
@@ -977,6 +1006,18 @@ def what_if(model, moves, state_dir=None, limit=200, library=None):
     files, grabs = read_snapshot(state_dir, "snapshot-files.json.gz"), read_snapshot(state_dir, "snapshot-grabs.json.gz")
     if library is not None and (model.inst(library) or {}).get("mode") != "tiered":
         die(f"what-if: {library} is not a Managed library (only a Managed library's ranks are planned)")
+    if places:
+        # 1.1.1 (backlog 40): a shipped rank placed in one library: only that library is scored, every file and
+        # grab its placed ranks match (no group moves)
+        if library is None:
+            die("what-if: --place is for one library: add --library NAME")
+        new, _ = what_if_places(model, library, places)
+        b0 = Builder(model, library)
+        names = [n for k, _ in places for n in b0.tier_names_of(k)] if places else []
+        cut0 = (b0.build().get("thresholds") or {}).get("cutoffFormatScore")
+        return _what_if_rows(model, new, files, grabs, limit, library, names,
+                             {"places": [{"rank": k, "to": v, "words": rank_place_words(model.d, v)} for k, v in places],
+                              "moves": [], "until": cut0})
     # one move at a time on the data the moves before it made (as lay_rank_moves lays them on): several moves
     # that each leave a group in a rank could empty it together
     so_far = copy.deepcopy(model.d if library is None else model.d_for(library))
@@ -999,11 +1040,17 @@ def what_if(model, moves, state_dir=None, limit=200, library=None):
             mm[g] = {"to": t}
         new.rank_moves = doc
     now_d = model.d if library is None else model.d_for(library)
-    pats = [model.d["group_aliases"].get(g, re.escape(g)) for g, _ in moves]
+    out = {"moves": [{"group": g, "to": t, "now": group_position(now_d, g)} for g, t in moves]}
+    return _what_if_rows(model, new, files, grabs, limit, library, [g for g, _ in moves], out)
+
+
+def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
+    """what_if's rows: the files and grabs that name one of `groups` (or their alias regex), scored as `model` and
+    as `new` build them; only changed rows are kept. out: the head of the answer, filled in"""
+    pats = [model.d["group_aliases"].get(g, re.escape(g)) for g in groups] or ["(?!)"]
     hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
-    out = {"moves": [{"group": g, "to": t, "now": group_position(now_d, g)} for g, t in moves],
-           "files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {}, "notes": [],
-           "library": library}
+    out.update({"files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {},
+                "notes": [], "library": library})
     if not files and not grabs:
         out["notes"].append("no snapshot yet: it is written by audit (files) and groups-report (grabs); run one first")
     names = sorted(set((files or {}).get("instances", {})) | set((grabs or {}).get("instances", {})))
@@ -1020,6 +1067,10 @@ def what_if(model, moves, state_dir=None, limit=200, library=None):
         res = {"files": [], "grabs": [], "counts": {"files_up": 0, "files_down": 0, "grabs_up": 0, "grabs_down": 0,
                                                     "files_checked": 0, "grabs_checked": 0, "files_changed": 0,
                                                     "grabs_changed": 0, "files_stacked": 0, "grabs_stacked": 0}}
+        until = out.get("until")
+        if isinstance(until, int):
+            # a rank place (1.1.1): how many files reach the until score (never replaced again) or fall under it
+            res["counts"].update({"files_settled": 0, "files_unsettled": 0})
         for f in ((files or {}).get("instances", {}).get(n) or {}).get("files", []):
             if not (hit.search(f["name"]) or hit.fullmatch(f["group"] or "")):
                 continue
@@ -1032,6 +1083,8 @@ def what_if(model, moves, state_dir=None, limit=200, library=None):
                 continue
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
+            if isinstance(until, int) and (so < until) != (sn < until):
+                res["counts"]["files_settled" if sn >= until else "files_unsettled"] += 1
             stack = _stacks(mn, Rn) and not _stacks(mo, Ro)
             res["counts"]["files_stacked"] += int(stack)
             res["counts"]["files_changed"] += 1
@@ -1074,17 +1127,35 @@ def parse_moves(items):
     return moves
 
 
+def parse_places(items):
+    """--place RANK=PLACE (1.1.1): [(rank key, place)], each place top, with:<rank> or default"""
+    out = []
+    for m in items or []:
+        k, sep, v = m.partition("=")
+        k, v = k.strip().lower(), v.strip().lower()
+        if not sep or not (RANK_PLACE_RX.match(v) or v == "default"):
+            die(f"what-if: --place takes RANK=top, RANK=with:OTHER or RANK=default, got '{m}'")
+        out.append((k, v))
+    return out
+
+
 def cmd_what_if(model, args):
     banner(model, "what-if")
-    moves = parse_moves(args.move)
+    places = parse_places(getattr(args, "place", None))
+    moves = [] if places and not args.move else parse_moves(args.move)
+    if places and moves:
+        die("what-if: --move and --place go one at a time")
     lib = getattr(args, "library", None)
     if lib is not None and not model.inst(lib):
         die(f"what-if: there is no library named {lib} in the config")
-    r = what_if(model, moves, library=lib)
+    r = what_if(model, moves, library=lib, places=places)
     if lib:
-        print(f"  for {lib} only (its own rank move: every other library keeps its ranks)")
+        print(f"  for {lib} only (its own rank {'place' if places else 'move'}: every other library keeps its ranks)")
     for m in r["moves"]:
         print(f"  move {m['group']} -> {m['to']}  (now: {', '.join(m['now']) or 'in no tier or list'})")
+    for m in r.get("places") or []:
+        print(f"  place {m['rank']} {m['words'] if m['to'] != 'default' else 'back at its shipped score'}"
+              + (f"  (until score {r['until']})" if isinstance(r.get("until"), int) else ""))
     print(f"  files as of {r['files_at'] or 'never'}; grabs as of {r['grabs_at'] or 'never'}")
     for note in r["notes"]:
         print(f"  note: {note}")
@@ -1092,6 +1163,9 @@ def cmd_what_if(model, args):
         c = res["counts"]
         print(f"\n## {n}: files {c['files_up']} up / {c['files_down']} down (of {c['files_checked']} involving the "
               f"group); grabs {c['grabs_up']} up / {c['grabs_down']} down (of {c['grabs_checked']})")
+        if "files_settled" in c:
+            print(f"  {c['files_settled']} file(s) reach the until score (never replaced); {c['files_unsettled']} "
+                  "fall under it (upgrade targets again)")
         for x in res["files"][:args.show]:
             print(f"  file  {x['score_from']:>6} -> {x['score_to']:<6} {x['from']} -> {x['to']}  {x['title']}"
                   f"{' S' + str(x['season']) if x.get('season') not in (None, '') else ''}")
@@ -1101,8 +1175,8 @@ def cmd_what_if(model, args):
             print(f"  WARNING: {c.get('files_stacked', 0)} file(s) and {c.get('grabs_stacked', 0)} grab(s) would match "
                   "two ranks at once (their score is both ranks added together)")
     print("\nwhat-if only: nothing was changed. To make it real, stage the move on the page's What if (it goes live "
-          "through plan and Apply on Changes), or change scores per library with score_overrides in "
-          "config/instances.json. Don't edit data/tiers.json: an update replaces it.")
+          "through plan and Apply on Changes; a rank's place on Ranks → Organize), or change scores per library "
+          "with rank_places or score_overrides in config/instances.json. Don't edit data/tiers.json: an update replaces it.")
     return 0
 
 

@@ -4466,6 +4466,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if msg.startswith("Staged"):
                     fixkey = "changes_review"        # S6: Changes as a link under the message
                 f = {}
+            elif path == RANK_PLACE_POST:
+                # 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library.
+                # Its own exact shape (rank_place_refusal); back to Organize
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if rank_place_refusal(f):
+                    raise ValueError(STALE_FORM)
+                done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
+                       "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
+                fixkey = "changes_review"
+                f = {}
             elif path == LEGACY_STEP_POST:
                 # Organize's Up and Down for a legacy label: one place from where it sits now (staged changes
                 # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize

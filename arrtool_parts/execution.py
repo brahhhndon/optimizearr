@@ -244,11 +244,6 @@ def own_room_warnings(name, r):
     return out
 
 
-# the x265 ranks' own spacing (data/tiers.json: 500 a rank): tiered_score_invariants holds every gap between two x265
-# levels to at least this, and a rank place (rank_places) only ever lands on a level's score or this far over the top
-X265_TIER_GAP = 500
-
-
 def x265_levels(model, name, R):
     """1.1.1: library `name`'s x265 ladder as levels on its effective scores (R: its build, score_overrides and
     rank_places in): ranks with the same score are one level, and so are ranks of one shipped rank at their shipped

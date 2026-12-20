@@ -266,8 +266,27 @@ both. Before the first Apps check it shows your config's cutoff and says so.
 Only your own rows move here. A legacy label's **Up**, **Down** and **Place** stage the same score override as
 **Rank it like** (above); your own rank's stage its new score. Each press is staged on Changes at once, with no
 confirm page, and nothing reaches the arr before you plan and Apply. Up and Down move a row one place from where it
-sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page. This version's own ranks don't move here: move
-a group with What if, or override a rank's score on Changes.
+sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page.
+
+### Placing this version's x265 ranks in one library (1.1.1)
+
+An x265 rank of this version's (x265 Prof down to MeGusta and Tier 8 compact, not the fallback) has **Up**, **Down**
+and **Place** on Organize too. They place the whole rank in that library only, and stage its `rank_places` entry in
+`instances.json`: a place, never a number. The tool works the score out, so the ladder keeps its 500-point spacing
+and verify's promises:
+
+- **at the top**: over every rank by the tier gap, and never under the library's until score. A file of that rank is
+  never replaced, and a new release of it is grabbed first. On a Sonarr library of reality shows where MeGusta is the
+  house group: `"rank_places": {"megusta": "top"}` (MeGusta 5,700 there; every other library keeps 650).
+- **with another rank**: the same score as that rank, one level with it (`"with:qxr"`).
+- **this version's own place**: the entry comes out.
+
+Up and Down go to the next of those places from where the rank sits now. A rank whose score you set yourself
+(`score_overrides`) has no buttons: a rank is placed or scored by hand, never both (the config check refuses both).
+The Efficient copy keeps a placed rank where it is if that is higher than Efficient's own line. Before you stage one,
+`arrtool.py what-if --place megusta=top --library NAME` shows the files and grabs that would score differently and
+how many reach the until score; after it, the plan's FILES DEMOTED lists any file a place lowers.
+`config/examples/rank-places.json` has the example. To move a single group instead, use What if.
 
 ### Your own ranks
 
@@ -514,6 +533,7 @@ in three ways. They are not the same, and which one you use is your call:
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
 | **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Place a whole x265 rank in one library:** Up, Down or Place on its row on Ranks → Organize, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
 | **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)

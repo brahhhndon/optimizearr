@@ -912,6 +912,7 @@
     "quality_sizes": {
      "type": "object"
     },
+    "rank_places": {},
     "release_profiles": {
      "type": "array"
     },
