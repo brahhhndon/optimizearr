@@ -61,6 +61,16 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
             want_cut = Builder(model, name).variant_scores(R, "Efficient")[1].get("cutoffFormatScore")
             if want_cut is not None and p.get("cutoffFormatScore") != want_cut:
                 fails.append(f"{name}: '{p['name']}' cutoff {p.get('cutoffFormatScore')} (must be {want_cut})")
+        if v in (R.get("styles") or ()):
+            # one of the owner's styles (1.1.1): its copy carries the style's scores and until score
+            ssc, sth, _ = Builder(model, name).variant_scores(R, v)
+            for cf, want in ssc.items():
+                if cf in by and pscore(p, cf) != want:
+                    fails.append(f"{name}: '{p['name']}' {cf} = {pscore(p, cf)} (style {v}: must be {want})")
+            want_cut = dict(R.get("thresholds") or {}, **sth).get("cutoffFormatScore")
+            if want_cut is not None and p.get("cutoffFormatScore") != want_cut:
+                fails.append(f"{name}: '{p['name']}' cutoff {p.get('cutoffFormatScore')} (style {v}: must be "
+                             f"{want_cut})")
         if v == "Keep" and p.get("upgradeAllowed") is not False:
             fails.append(f"{name}: '{p['name']}' upgrades are on (Keep must have upgrades off)")
         if plan_turns_upgrades_on(R, p.get("name")) and p.get("upgradeAllowed") is False:
@@ -331,6 +341,18 @@ def tiered_score_invariants(model, name, R):
                 fails.append(f"{name}: '{n}' {S[n]} is not below '{tig}' {S[tig]}: an x264 release would rank with "
                              "Tier 6 or above it")
     fails += x264_size_invariants(model, name, R, eff, mu)
+    # 1.1.1: each of the library's own styles keeps the same promises on its own scores (its places, scores and until
+    # laid on the library's); a style's copy built from Efficient is checked as Efficient is (invariants)
+    b = Builder(model, name)
+    for st in b.styles():
+        try:
+            sb, Rs = b.style_build(st)
+            sm = sb.m
+        except Abort as e:
+            fails.append(f"{name}: style {st} doesn't build: {e}")
+            continue
+        fails += [f"{name}: style {st}: {f[len(name) + 2:] if f.startswith(name + ': ') else f}"
+                  for f in tiered_score_invariants(sm, name, Rs)]
     return fails
 
 

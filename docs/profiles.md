@@ -69,6 +69,33 @@ empty list while its copy holds titles.
 3. A movie named under `Standard` leaves Keep or Efficient for its Lossless copy when its file is lossless x264, else
    for the base profile. A movie whose file isn't analyzed yet stays where it is (or, leaving a list, goes to the base).
 
+## Styles of your own (1.1.1)
+
+A Managed library can have copies of your own beside Keep, Efficient and Lossless: a **style** (`styles` in its entry
+in `config/instances.json`; example: `config/examples/styles.json`). A style is built from `Standard` (the library's
+own ladder) or `Efficient`, and changes one or more of:
+
+- `places`: a rank's place in this copy only, as `rank_places` takes it (`"top"` or `"with:<rank>"`,
+  [tiers.md](tiers.md#placing-this-versions-x265-ranks-in-one-library-111)).
+- `scores`: a score of your own for one of the library's ranks (its x265 ranks, `t1` to `t3`, the legacy labels).
+- `until`: the copy's until score.
+
+```json
+"styles": {
+  "Cartoons": {"from": "Efficient", "places": {"megusta": "top"}},
+  "Best Only": {"from": "Standard", "until": 5600}
+}
+```
+
+Its titles go in `overlay.json` under its name, beside Keep and Efficient (`config/examples/styles.overlay.json`),
+and the same rules hold: the lists only add, `Standard` is the way out, an unresolved entry or an empty list while the
+copy holds titles stops every move out of it. The plan creates the copy (`1080p · Cartoons`) the first time a title
+moves into it; Apply scores it; verify checks its scores and until score, and runs the ladder's checks (gaps,
+blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. A style changed so that files
+in its copy score lower is listed under FILES DEMOTED like any change. A style name is letters and digits starting
+with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at most 8 a library. The page's title
+buttons offer Keep and Efficient only: list a style's titles in `overlay.json`.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow

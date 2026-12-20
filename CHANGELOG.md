@@ -148,6 +148,11 @@ minor, and 2.0.0 is kept for a major update.
   to this version's place; the tool works out the score, so the ladder keeps its spacing. `what-if --place
   RANK=PLACE --library NAME` shows what would score differently and how many files reach the until score. A rank
   scored by hand (`score_overrides`) can't also be placed. Example: `config/examples/rank-places.json`.
+- Styles of your own (`styles`, per Managed library): a profile copy beside Keep, Efficient and Lossless
+  (`1080p · Cartoons`), built from Standard or Efficient with its own rank places, scores and until score, its titles
+  listed in `overlay.json` under its name (the lists only add, as Keep's and Efficient's do). The plan creates and
+  scores the copy, verify checks it, and the ladder's checks run on every style's scores; a style change that lowers
+  files is listed under FILES DEMOTED. Examples: `config/examples/styles.json` and `styles.overlay.json`; docs/profiles.md.
 
 ## Version 1.1.0 (2026-12-19)
 

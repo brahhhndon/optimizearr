@@ -183,7 +183,7 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
                        "custom_formats", "custom_tiers",
                        # 1.1.1: a shipped x265 rank placed elsewhere in this library only (rank_place_errors)
-                       "rank_places",
+                       "rank_places", "styles",
                        # 1.1.0: how many Large-sized starved x264 files relabel-lo labels a run (data lo_label_cap)
                        "lo_label_cap"}
 LO_LABEL_CAP_MAX = 500
@@ -615,6 +615,9 @@ class Model:
             lad_ = (c.get("ladders") or {}).get(cfg.get("ladder")) if cfg.get("mode") == "tiered" else None
             for e in rank_place_errors(d, inst, cfg, lad_ if isinstance(lad_, list) else []):
                 die(f"config: {e}")
+            for e in style_errors(d, inst, cfg, lad_ if isinstance(lad_, list) else []):
+                die(f"config: {e}")
+            STYLE_NAMES.update(styles_of(cfg))
 
     def library_moves(self, name):
         """{group: move} the owner made for library `name` only (empty when none), less the moves made for a library

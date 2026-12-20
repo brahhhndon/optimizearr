@@ -362,6 +362,128 @@ def rank_place_errors(d, inst, cfg, ladder):
     return out
 
 
+# 1.1.1 (backlog 41): the owner's own styles, per library (instances.<lib>.styles, {"Name": {...}}). A style is one
+# more profile copy beside Keep, Efficient and Lossless ("1080p · Cartoons"), built from Standard (the library's own
+# ladder) or Efficient, with its own rank places ("places", as rank_places), its own scores ("scores", score keys of
+# the library's ranks: its x265 ranks, the x264 tiers and the legacy labels) and its own until score ("until"). Its
+# titles are listed in overlay.json under its name (the lists only add, as Keep and Efficient's do). The checks the
+# library's own ladder keeps (tiered_score_invariants) run on every style's scores too.
+STYLE_NAME_RX = re.compile(r"^[A-Z][A-Za-z0-9]{0,15}(?: [A-Za-z0-9]{1,15}){0,2}\Z")
+STYLE_FROM = ("Standard", "Efficient")
+STYLE_SPEC_KEYS = ("from", "places", "scores", "until")
+STYLE_RESERVED = ("keep", "efficient", "lossless", "standard", "main")
+MAX_STYLES = 8
+# every style name a config loaded in this process has named: variant_of reads a profile "<base> · <style>" as a copy
+# of <base> (a name stays once seen, so a page with a staged style and the live config agree on the copies)
+STYLE_NAMES = set()
+
+
+def styles_of(cfg):
+    """{style name: spec} of a Managed library's styles ({} when none or not Managed)"""
+    st = (cfg or {}).get("styles")
+    if (cfg or {}).get("mode") != "tiered" or not isinstance(st, dict):
+        return {}
+    return {k: v for k, v in st.items() if isinstance(k, str) and not k.startswith("_") and isinstance(v, dict)}
+
+
+def style_from(spec):
+    return (spec or {}).get("from") or "Standard"
+
+
+def _style_dict(spec, key):
+    v = (spec or {}).get(key)
+    return {k: x for k, x in v.items() if not str(k).startswith("_")} if isinstance(v, dict) else {}
+
+
+def style_score_keys(d, ladder):
+    """the score keys a style's "scores" may set: the library's x265 ranks, the x264 tiers and the legacy labels (not
+    LEGACYREPLACE: its low score is the point of the label)"""
+    tiers = set((d.get("x265_tiers") or {}))
+    return [k for k in ladder or () if k in tiers] + [k for k in ("t1", "t2", "t3") if k in (d.get("scores") or {})] + \
+        [k for k in (d.get("legacy_labels") or {}) if k != "legacyreplace" and k in (d.get("scores") or {})]
+
+
+def style_cfg(cfg, spec):
+    """the library's config as the style scores it: its places and scores laid on the library's own (a key the style
+    sets one way leaves the library's other way), its until score as the library's, no styles of its own"""
+    c = copy.deepcopy(cfg)
+    c.pop("styles", None)
+    places, scores = _style_dict(spec, "places"), _style_dict(spec, "scores")
+    ov = {k: v for k, v in (c.get("score_overrides") or {}).items() if k not in places} \
+        if isinstance(c.get("score_overrides"), dict) else {}
+    rp = {k: v for k, v in (c.get("rank_places") or {}).items() if k not in scores} \
+        if isinstance(c.get("rank_places"), dict) else {}
+    ov.update(scores)
+    rp.update(places)
+    c["score_overrides"], c["rank_places"] = ov, rp
+    if not rp:
+        c.pop("rank_places")
+    if isinstance(spec.get("until"), int) and not isinstance(spec.get("until"), bool):
+        c["thresholds"] = dict(c.get("thresholds") or {}, cutoffFormatScore=spec["until"])
+    return c
+
+
+def style_errors(d, inst, cfg, ladder):
+    """the config check of instances.<inst>.styles"""
+    st = cfg.get("styles")
+    if st is None:
+        return []
+    if cfg.get("mode") != "tiered":
+        return [f"instance {inst} styles need a Managed (tiered) library; take them out or make it Managed"]
+    if not isinstance(st, dict):
+        return [f'instance {inst} styles must be {{"Style name": {{"from": "Standard" or "Efficient", "places": '
+                f'{{...}}, "scores": {{...}}, "until": score}}}}']
+    names = [k for k in st if not str(k).startswith("_")]
+    out = []
+    if len(names) > MAX_STYLES:
+        out.append(f"instance {inst} has {len(names)} styles; at most {MAX_STYLES}")
+    seen = set()
+    keys = style_score_keys(d, ladder)
+    for n in names:
+        spec = st[n]
+        if not isinstance(n, str) or not STYLE_NAME_RX.match(n) or n.lower() in STYLE_RESERVED:
+            out.append(f"instance {inst} style {n!r}: a name of letters and digits starting with a capital, up to "
+                       "three words (e.g. \"Cartoons\"), and not Keep, Efficient, Lossless or Standard")
+            continue
+        if n.lower() in seen:
+            out.append(f"instance {inst} names style {n!r} twice")
+        seen.add(n.lower())
+        if not isinstance(spec, dict):
+            out.append(f"instance {inst} style {n} must be an object")
+            continue
+        bad = sorted(k for k in spec if not str(k).startswith("_") and k not in STYLE_SPEC_KEYS)
+        if bad:
+            out.append(f"instance {inst} style {n} has unknown keys {bad} (it takes {', '.join(STYLE_SPEC_KEYS)})")
+        if style_from(spec) not in STYLE_FROM:
+            out.append(f'instance {inst} style {n} "from" must be "Standard" or "Efficient"')
+        u = spec.get("until")
+        if u is not None and (isinstance(u, bool) or not isinstance(u, int) or not 0 <= u <= 10000):
+            out.append(f"instance {inst} style {n} until must be a whole number from 0 to 10000")
+        sc = spec.get("scores")
+        if sc is not None and not isinstance(sc, dict):
+            out.append(f'instance {inst} style {n} scores must be {{"score key": whole number}}')
+            sc = {}
+        sc = _style_dict(spec, "scores")
+        for k, v in sc.items():
+            if k not in keys:
+                out.append(f"instance {inst} style {n} scores.{k}: not a rank of this library (its ranks: "
+                           f"{', '.join(keys)})")
+            elif isinstance(v, bool) or not isinstance(v, int) or not -10000 <= v <= 10000:
+                out.append(f"instance {inst} style {n} scores.{k} must be a whole number from -10000 to 10000")
+        pl = spec.get("places")
+        if pl is not None and not isinstance(pl, dict):
+            out.append(f'instance {inst} style {n} places must be {{"rank": "top" or "with:<rank>"}}')
+        both = sorted(set(sc) & set(_style_dict(spec, "places")))
+        if both:
+            out.append(f"instance {inst} style {n} sets {both} in both places and scores: keep one")
+        elif isinstance(pl, dict):
+            out += rank_place_errors(d, f"{inst} style {n}", dict(style_cfg(cfg, spec), mode="tiered"), ladder)
+        if not sc and not _style_dict(spec, "places") and u is None:
+            out.append(f"instance {inst} style {n} changes nothing: give it places, scores or an until score "
+                       f"(a copy that only repeats {style_from(spec)} is {style_from(spec)} itself)")
+    return out
+
+
 def _int32(v):
     return -(1 << 31) <= v < (1 << 31)
 
@@ -1324,6 +1446,10 @@ class Builder:
             R["size_floor"] = dict(d["size_floor"])
         R["profile_language_any"] = bool(f.get("profile_language_any"))
         R["variants"] = list(f.get("variants", []))
+        # the owner's own styles (1.1.1): copies like Keep and Efficient, listed after the data's
+        R["styles"] = list(self.styles()) if mode == "tiered" else []
+        R["style_from"] = {n: style_from(v) for n, v in self.styles().items()} if mode == "tiered" else {}
+        R["variants"] += [n for n in R["styles"] if n not in R["variants"]]
         self._user_formats(R)
         self._finish(R)
         return R
@@ -1350,7 +1476,10 @@ class Builder:
         R["set_spec_values"] = {k: dict(v) for k, v in (cfg.get("set_spec_values") or {}).items() if not k.startswith("_")}
 
     def variant_scores(self, R, variant):
-        """score overrides + thresholds + fields for one variant profile"""
+        """score overrides + thresholds + fields for one variant profile (one of the data's, or one of the library's
+        own styles; a style another library names scores here as its base)"""
+        if variant not in self.d["variants"]:
+            return self.style_scores(R, variant) if variant in self.styles() else ({}, {}, {})
         vd = self.d["variants"][variant]
         # a variant's penalty (Efficient refuses AI upscales and extra-language dual audio in full) only where this
         # library builds the format: with language guards off a copy left in the arr stays at 0
@@ -1362,6 +1491,42 @@ class Builder:
         if variant == "Efficient" and self.cfg.get("mode") == "tiered":
             sc, th = self.efficient_own(R, sc, th)
         return sc, th, dict(vd.get("fields", {}))
+
+    def styles(self):
+        """{style name: spec} of this library's own styles"""
+        return styles_of(self.cfg)
+
+    def style_build(self, style):
+        """(Builder, R) of one of the library's styles: the library's config with the style's places, scores and
+        until score laid on (style_cfg), on the library's own tier data"""
+        spec = self.styles()[style]
+        lm = library_model(self.m, self.name)
+        sm = copy.copy(lm)
+        c = dict(lm.c)
+        c["instances"] = dict(c["instances"], **{self.name: style_cfg(self.cfg, spec)})
+        sm.c = c
+        b = Builder(sm, self.name)
+        return b, b.build()
+
+    def style_scores(self, R, style):
+        """score changes + thresholds + fields of a style's profile copy, against the library's own R. From
+        Efficient: Efficient's changes on the style's ladder, less the ranks the style sets itself (its places and
+        scores win), and Efficient's until score unless the style names its own"""
+        spec = self.styles()[style]
+        b, Rs = self.style_build(style)
+        sc = {cf: v for cf, v in Rs["scores"].items() if R["scores"].get(cf) != v}
+        th = {k: v for k, v in Rs["thresholds"].items() if R["thresholds"].get(k) != v}
+        fields = {}
+        if style_from(spec) == "Efficient":
+            own = set(_style_dict(spec, "places")) | set(_style_dict(spec, "scores"))
+            names = dict(Rs.get("tier_cf") or {}, **(self.d.get("x264_tier_cf") or {}),
+                         **{k: v[0] for k, v in (self.d.get("legacy_labels") or {}).items()})
+            mine = {names[k] for k in own if k in names}
+            esc, eth, fields = b.variant_scores(Rs, "Efficient")
+            sc.update({cf: v for cf, v in esc.items() if cf not in mine})
+            th = dict(th, **({k: v for k, v in eth.items() if not (k == "cutoffFormatScore" and
+                                                                     spec.get("until") is not None)}))
+        return sc, th, fields
 
     def efficient_own(self, R, sc, th):
         """1.1.1: Efficient on this library's own ladder. Its settle line (2200 in the data: Tier 7's score) follows
@@ -1388,6 +1553,9 @@ def variant_of(name):
     if not isinstance(name, str):       # a profile name from a garbled report: no variant, not a crash
         return None
     for v in ("Keep", "Efficient", "Lossless"):
+        if name.endswith(SEP + v):
+            return v
+    for v in STYLE_NAMES:                       # the owner's own styles (1.1.1): one name can't end another's
         if name.endswith(SEP + v):
             return v
     return None
