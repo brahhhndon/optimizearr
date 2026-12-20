@@ -19,8 +19,9 @@ The [README](../README.md#install) has the short version. This page has the deta
 3. Open `http://<server>:8484`. The [setup wizard](status-page.md#setup-wizard) opens; follow it. It asks for a page
    password (with the one-time setup code: on the **Docker** tab click the optimizearr icon → **Logs** and look for the
    line that starts `Optimizearr: the page has no password yet. Setup code`; it is also in
-   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, the quality
-   profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
+   `/mnt/user/appdata/optimizearr/state/setup-code.txt`), which libraries to manage, what you want (a new setup can
+   start from one of three presets: **Smallest good files**, **Keep big x264 / lossless** or **Anime / foreign
+   originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
    server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
    Libraries** (which
@@ -247,7 +248,8 @@ Each library has a mode. The page and the docs use the page's names; the config 
 Making a library **Read only** on Settings → Libraries is saved at once (nothing to plan; its formats stay in the
 arr). Any other type is staged on **Changes to apply** and takes effect with the next plan and Apply. The setup
 wizard's step 3 offers **Read only**, **Language guards only**, **Managed** (the app's usual ladder; grayed on a 4K
-library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other; its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
+library) and **Managed (4K)** on a 4K library or **Managed (anime)** on any other (on a new setup, the **Anime /
+foreign originals** preset picks Managed (anime) for each library whose name says anime); its Save sets the mode, and the formats change only with the next plan and Apply. Own ladders and a second ladder are set here, in
 the config file.
 
 A **Managed, own ladder** library lists its ranks in `tiers`, best first (keys of `cartoon_tiers` in

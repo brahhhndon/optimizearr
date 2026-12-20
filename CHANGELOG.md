@@ -123,6 +123,14 @@ minor, and 2.0.0 is kept for a major update.
   its upgrades stop and how many titles are in it, and the upgrade search's guards, on or off (shown, never switched
   here). It only reads; a Place waits on Changes like every staged change.
 
+**Setup wizard presets (backlog 37)**
+- On a new setup, the wizard's step 3 starts with three presets, each listing what it sets: **Smallest good files**
+  (today's default: x265 first, until x265 QxR at 3,700, lossless audio kept, language guards on), **Keep big x264 /
+  lossless** (the same, plus Keep this copy offered on every Managed library, not 4K) and **Anime / foreign
+  originals** (language guards on, Managed (anime) for each library whose name says anime). **Fill in this preset**
+  only fills the step in; every choice can still be changed, and nothing is saved until Review's Save and its confirm
+  page. A config that already has libraries keeps its choices: the presets aren't offered there.
+
 **Your config, against this version (a review every install gets)**
 - `doctor` ends with a review of your config (`instances.json`, `overlay.json`) and your live apps against what this
   version expects: the counts and each problem. `doctor --config-review` lists every finding, with why and where to

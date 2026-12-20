@@ -3370,6 +3370,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_clean({"draft": dict(draft, started=True)})["draft"], step=3))
                 return to(3, f"Set {plural(n_set, 'library', 'libraries')} to the suggestion; the others keep their "
                              "pick. Check and press Next.")
+            if go == "preset" and i == 3:
+                # 1.1.1 (backlog 37): a new setup's preset fills step 3 in; nothing is saved until Review's Save
+                try:
+                    draft = wizard_update(3, f, draft, ctx)       # keep what was picked on the page
+                except ValueError:
+                    pass
+                draft = wizard_apply_preset(draft, svc.cfg or {}, f.get("preset"))
+                svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
+                name = dict((k, n) for k, n, _w in WIZ_PRESETS)[f.get("preset")]
+                return to(3, f"Filled in from {name}. Check each choice and press Next; nothing is saved until the "
+                             "last step.")
             if go == "back":
                 lost = ""
                 try:

@@ -173,6 +173,8 @@ def wizard_clean(raw, cfg=None):
         dr["dropped"] = keep[:WIZARD_MANUAL_MAX]
     if d.get("files") in ("small", "keep"):
         dr["files"] = d["files"]
+    if d.get("preset") in WIZ_PRESET_KEYS:
+        dr["preset"] = d["preset"]
     if d.get("originals") in ("yes", "no", "mixed"):
         dr["originals"] = d["originals"]
     if isinstance(d.get("lossless"), bool):
@@ -419,6 +421,19 @@ def wizard_forms(draft, cfg):
                 more[f"llshown~{n}"] = "1"
                 if ll[1]:
                     more[f"ll~{n}"] = "on"
+            # 1.1.1: Keep big x264 / lossless (files "keep", a new setup's preset) offers Keep this copy on every
+            # Managed library that lacks it: Settings → Libraries' own tick boxes, only ever adding Keep, and only on a
+            # new setup (a config of the owner's keeps its choices)
+            ai = after.get(n) if isinstance(after.get(n), dict) else None
+            if draft.get("files") == "keep" and wiz_presets_offered(cfg) and ai is not None \
+                    and not variants_settable(n, dict(ai, mode="tiered")) \
+                    and (ai.get("features") is None or isinstance(ai.get("features"), dict)):
+                have = _wiz_variants(ai.get("features"))
+                if "Keep" not in have:
+                    more[f"vkshown~{n}"] = "1"
+                    for k, v in enumerate(VARIANT_BOXES):
+                        if v in have or v == "Keep":
+                            more[f"vk~{n}~{k}"] = v
         v = libs.get(n) or {}
         if not v.get("profiles_set"):
             continue
@@ -604,6 +619,11 @@ def wizard_word_items(draft, cfg, noted=False):
                     add("lib", f"{n}: language guards " + ("on (foreign dubs blocked)." if f.get(f"lg~{n}") else
                                                            "off (dubbed and dual-audio releases allowed).")
                         + (" " + addon_off_words(blocks) if wm == "addon" and not f.get(f"lg~{n}") else ""))
+                elif k.startswith("vkshown~"):
+                    n = k.split("~", 1)[1]
+                    vs = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"vk~{n}~")]
+                    add("lib", f"{n}: Keep this copy is offered (per-title copies: {', '.join(vs)}). A title moves "
+                               "only when you stage it.")
                 elif k.startswith("llshown~") and not f.get(f"ll~{k.split('~', 1)[1]}"):
                     add("lib", f"{k.split('~', 1)[1]}: titles with lossless audio stay in their profile (no "
                                "Lossless copy).")
@@ -645,8 +665,11 @@ def wizard_word_items(draft, cfg, noted=False):
     if wizard_notes_no_trackers(draft, noted):
         add("tracker", "No private trackers (noted for Setup; nothing in the config changes).")
     if draft.get("files") == "keep" and out:
-        add("stay", "Keeping big x264 is set per title (Stage: Keep this copy, once the library is Managed), not "
-                   "here: nothing library-wide changes for it. Lossless audio has its own tick box on step 3.")
+        add("stay", "Keeping a big x264 file is set per title (Stage: Keep this copy, once the library is Managed): "
+                   "no file moves by itself. Lossless audio has its own tick box on step 3.")
+    if draft.get("preset") in WIZ_PRESET_KEYS and out:
+        add("stay", "Started from the preset " + dict((k, n) for k, n, _w in WIZ_PRESETS)[draft["preset"]]
+            + " (step 3).")
     for n, app, here in wizard_libraries(draft, cfg) if out else ():     # notes only beside a real change
         if here and n in insts and lib_kind(insts[n]) is None:
             add("stay", f"{n} stays {inst_mode_words(insts[n])} (set in the config file).")
@@ -1705,17 +1728,86 @@ WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u20
                 "two blocks.")
 
 
+# 1.1.1 (backlog 37): step 3's presets, the owner's three (2026-12-19). A preset only fills step 3's starting choices
+# (Files, Lossless, Languages and, for anime, the libraries whose name says anime) for a NEW setup: a config that is
+# still the first start's (_seeded_by) or holds no Radarr/Sonarr yet. It never overwrites an existing config's
+# choices, and nothing is saved until Review's Save (its confirm page stays). (key, name, what it sets: lines)
+WIZ_PRESETS = (
+    ("small", "Smallest good files", (
+        "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
+        "replaced.",
+        "Movies whose x264 file has lossless audio keep it (their Lossless copy).",
+        "Language guards on: a title's own language first, dubbed releases refused.")),
+    ("keep", "Keep big x264 / lossless", (
+        "Movies whose x264 file has lossless audio keep it: x265 never replaces it (their Lossless copy).",
+        "Keep this copy is offered on every Managed library: a title you keep is never replaced, big x264 included.",
+        "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
+    ("originals", "Anime / foreign originals", (
+        "Language guards on: a title's own language (Japanese, Korean ...) first, dubbed releases refused.",
+        "A library whose name says anime becomes Managed (anime): TRaSH's anime groups, dual audio allowed.",
+        "In your other Managed libraries a dual-audio release still scores under one with only the original "
+        "language.")),
+)
+WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
+WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays in its Lossless copy, and Keep this copy "
+                  "is offered on every Managed library for any file you want to keep.")
+
+
+def wiz_presets_offered(cfg):
+    """step 3 offers the presets only to a new setup: the first start's config, or one with no Radarr/Sonarr yet"""
+    cfg = cfg or {}
+    return bool(cfg.get("_seeded_by")) or not _wiz_insts(cfg)
+
+
+def wizard_apply_preset(draft, cfg, key):
+    """the draft with one preset's starting choices filled in (pure; ValueError for a preset that isn't one, or a
+    config that isn't new). Files, Lossless and Languages; the anime preset also picks Managed (anime) for each library
+    step 3 suggests it for. Every other pick stays as it is"""
+    if key not in WIZ_PRESET_KEYS:
+        raise ValueError("pick one of the presets")
+    if not wiz_presets_offered(cfg):
+        raise ValueError("the presets are for a new setup: your config's choices stay as they are")
+    d = copy.deepcopy(draft or {})
+    d.update(preset=key, files="keep" if key == "keep" else "small", lossless=True, originals="no", started=True)
+    if key == "originals":
+        libs = d.setdefault("libs", {})
+        for n, app, here in wizard_libraries(d, cfg):
+            sg = wiz_suggest_here(n, app, here, cfg)
+            if sg and sg[0] == "anime":
+                libs.setdefault(n, {"app": app, "add": False, "profiles": [], "profiles_set": False})["mode"] = "anime"
+    return d
+
+
+def wiz_presets_html(draft, cfg):
+    """step 3's "Start from a preset" fieldset (a new setup only): each preset with what it sets, and one button that
+    fills step 3 in (nothing is saved until Review's Save)"""
+    if not wiz_presets_offered(cfg):
+        return ""
+    cur = draft.get("preset") if draft.get("preset") in WIZ_PRESET_KEYS else "small"
+    opts = "".join(
+        f"<label class=wchoice><input type=radio name=preset value={k}{' checked' if k == cur else ''}> <b>{_e(n)}</b>"
+        + "<ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws) + "</ul></label>" for k, n, ws in WIZ_PRESETS)
+    said = (f"<p class=mut>Filled in from <b>{_e(dict((k, n) for k, n, _w in WIZ_PRESETS)[draft['preset']])}</b>. "
+            "Change anything below before you press Next.</p>" if draft.get("preset") in WIZ_PRESET_KEYS else "")
+    return ("<fieldset class=wpreset><legend>Start from a preset</legend><p class=mut>For a new setup. A preset fills "
+            "in the choices below; you can change each one, and nothing is saved until Save on the last step.</p>"
+            + said + opts + "<p><button name=go value=preset>Fill in this preset</button></p></fieldset>")
+
+
 def _wiz_taste(draft, ctx):
     cfg = ctx.get("cfg") or {}
     insts = _wiz_insts(cfg)
     libs = draft.get("libs") or {}
-    files = "small"           # the one choice: keeping big x264 or lossless audio is per title (the note below)
+    # small, or (1.1.1: the Keep big x264 / lossless preset) keep: Lossless copies, and Keep offered on every Managed
+    # library (a file itself is kept per title, the note below)
+    files = draft.get("files") if draft.get("files") in ("small", "keep") else "small"
+    lead = WIZ_FILES_KEEP if files == "keep" else WIZ_FILES_LEAD
     orig = _wt(ctx, "originals", draft.get("originals") or "no")
     radio = lambda name, val, cur, label, why: (  # noqa: E731
         f"<label class=wchoice><input type=radio name={name} value={val}{' checked' if cur == val else ''}> "
         f"<b>{_e(label)}</b><span class=mut>{_e(why)}</span></label>")
     # what each library may be comes first (the one choice that differs per library), then Files, then Languages
-    out = ["<fieldset><legend>What may Optimizearr change in each library?</legend>",
+    out = [wiz_presets_html(draft, cfg) + "<fieldset><legend>What may Optimizearr change in each library?</legend>",
            "",       # the help line: it depends on what is marked Suggested (below)
            "<table class=wmodes><tr class=whead>"
            "<th>Library</th>" + "".join(f"<th>{_e(h)}</th>" for h, _why in WIZ_PICK_IF) + "</tr>"]
@@ -1774,7 +1866,7 @@ def _wiz_taste(draft, ctx):
     # Files: one way, said in a sentence (a lone radio button read as a choice that isn't there)
     out += [f"<fieldset><legend>Files</legend><p class=mut>For Managed libraries.</p>"
             f"<input type=hidden name=files value={files}>"
-            f"<p><b>{_e(WIZ_FILES_LEAD[0])}</b> <span class=mut>{_e(WIZ_FILES_LEAD[1])}</span></p>"
+            f"<p><b>{_e(lead[0])}</b> <span class=mut>{_e(lead[1])}</span></p>"
             # the Lossless copy is the owner's call, here
             "<input type=hidden name=llshown value=1><label class=wchoice><input type=checkbox name=lossless value=on"
             f"{' checked' if _wc(ctx, 'lossless', draft.get('lossless') is not False) else ''}> "
