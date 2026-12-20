@@ -170,7 +170,8 @@
     "Erie",
     "Frys",
     "Nostradamus",
-    "WEM"
+    "WEM",
+    "YAWNTiC"
    ],
    "source": null,
    "rank": 4,
@@ -190,8 +191,7 @@
     "LSt",
     "MNHD",
     "ARCADE",
-    "HONE",
-    "YAWNTiC"
+    "HONE"
    ],
    "source": null,
    "rank": 3,
@@ -812,7 +812,6 @@
   "SM737",
   "SPx",
   "SumVision",
-  "Telly",
   "UnKn0wn",
   "VD0N",
   "VisionXpert",
@@ -873,6 +872,7 @@
  ],
  "lq_soft": [
   "YIFY",
+  "Telly",
   "YTS",
   "RARBG",
   "FGT",

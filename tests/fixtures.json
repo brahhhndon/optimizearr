@@ -9,6 +9,8 @@
   {"t": "Movie.2019.1080p.BluRay.x265-SARTRE", "must": ["x265 Sartre"], "not": ["x265 Tier 7 WEB (PiRaTeS, Sartre)"]},
   {"t": "Movie.2019.1080p.AMZN.WEBRip.x265-SARTRE", "must": ["x265 Tier 7 WEB (PiRaTeS, Sartre)"], "not": ["x265 Sartre"]},
   {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]", "must": ["x265 QxR"], "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 YAWNTiC)", "must": ["x265 Tier 5 (TAoE, NAN0, SQS, Vialle)"], "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"]},
+  {"t": "Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-Telly", "must": ["LQ groups (last resort)"], "not": ["LQ (Release Title)"]},
   {"t": "Movie (2019) (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", "must": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)"], "not": ["x265 QxR"]},
   {"t": "REUP Movie PROPER 1080p Bluray x265 HEVC 10bit AAC 6 1 Tigole-UTR", "must": ["x265 fallback"], "not": ["x265 Tier 6 (Tigole, DarQ, LSt, HONE)", "x265 QxR"]},
   {"t": "Movie (2019) (1080p BDRip x265 10bit EAC3 5 1 Species180) [TAoE]", "must": ["x265 Tier 5 (TAoE, NAN0, SQS, Vialle)"]},

@@ -88,6 +88,10 @@ minor, and 2.0.0 is kept for a major update.
   or on a Bluray release, not as a broadcaster's name; "Hybrid" and "Extended" earn the edition bonus only after the
   year or episode tag, not as title words; the anime pack's ZigZag rule matched "-ZigZab" and a stray control
   character, now "-ZigZag".
+- Two groups move after a bitrate review: YAWNTiC goes from Tier 6 to Tier 5 (its encodes match Tier 5's bitrate and
+  keep the source audio; still under the until line, so the upgrade search still replaces them with QxR or better), and
+  Telly goes from the LQ block (-10,000) to the last-resort LQ groups (-25), like FGT and LAMA, which are listed for the
+  same reason (retagging): a Telly release can be taken again when nothing else is on offer.
 
 **Size and repacks (data version 2026.12.20, backlog 22-27)**
 - Season packs are scored by what a season could hold. Sonarr hands a custom format the pack's whole size, never

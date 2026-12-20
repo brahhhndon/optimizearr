@@ -40,7 +40,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "(?:\\bTAoE\\b|\\bNAN0\\b|\\bSQS\\b|\\bVialle\\b|\\bAinz\\b|\\bAJJMIN\\b|\\bANONAZ\\b|\\bArcX\\b|\\bbccornfo\\b|\\bDNU\\b|\\bDrainedDay\\b|\\bDUHIT\\b|\\bGoki\\b|\\bHxD\\b|\\bjb2049\\b|\\bJBENT\\b|\\br0b0t\\b|\\bSpecies180\\b|\\bTheSickle\\b|\\bxtrem3x\\b|(?<=[\\s.\\-_\\[(])(?:Erie|Frys|Nostradamus|WEM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
+        "value": "(?:\\bTAoE\\b|\\bNAN0\\b|\\bSQS\\b|\\bVialle\\b|\\bAinz\\b|\\bAJJMIN\\b|\\bANONAZ\\b|\\bArcX\\b|\\bbccornfo\\b|\\bDNU\\b|\\bDrainedDay\\b|\\bDUHIT\\b|\\bGoki\\b|\\bHxD\\b|\\bjb2049\\b|\\bJBENT\\b|\\br0b0t\\b|\\bSpecies180\\b|\\bTheSickle\\b|\\bxtrem3x\\b|\\bYAWNTiC\\b|(?<=[\\s.\\-_\\[(])(?:Erie|Frys|Nostradamus|WEM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$)"
       }
     },
     {
@@ -58,7 +58,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:(?<=[\\s.\\-_\\[(])(?:Nostradamus|WEM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:Nostradamus|WEM)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\bYAWNTiC\\b|(?<=[\\s.\\-_\\[(])(?:Nostradamus|WEM)[\\])\\s]*(?:[\\s.\\-_]*(?:\\[(?:TGx|EZTVx?(?:\\.to)?|eztv(?:\\.re)?|rartv|rarbg|ettv|PublicHD)\\]|\\b(?:EZTV|TGx)))?(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:Nostradamus|WEM|YAWNTiC)\\)[ ._]?\\[UTR\\]).*\\bUTR\\b"
       }
     },
     {
