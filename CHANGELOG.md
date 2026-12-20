@@ -92,6 +92,9 @@ minor, and 2.0.0 is kept for a major update.
   keep the source audio; still under the until line, so the upgrade search still replaces them with QxR or better), and
   Telly goes from the LQ block (-10,000) to the last-resort LQ groups (-25), like FGT and LAMA, which are listed for the
   same reason (retagging): a Telly release can be taken again when nothing else is on offer.
+- A new install starts with `sweep.max_searches_per_day: 150` (the example config), so a first backlog of thousands of
+  upgrade targets clears over weeks instead of asking every indexer thousands of times a day. Existing configs keep
+  what they have; Settings → Schedule → Upgrade search (Pace) changes it.
 
 **Size and repacks (data version 2026.12.20, backlog 22-27)**
 - Season packs are scored by what a season could hold. Sonarr hands a custom format the pack's whole size, never

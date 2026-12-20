@@ -229,7 +229,8 @@ the page picks up an edit within a minute, with no restart):
   below its best rank*, *Cutoff unmet*, *Missing*, *Wrong audio language*, *4K HDR fix* and *Broken files*, and
   changes nothing itself. The fix lanes are off until you set them, for example `"language": 2, "badfile": 1`, here
   or on Settings → Schedule (which writes only those three keys and keeps the other lanes as written).
-- `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers.
+- `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
+  install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.

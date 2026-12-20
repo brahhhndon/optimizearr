@@ -1214,7 +1214,7 @@ def regression_cases(model, name, app, base):
         c += [(f"{base}.2026.1080p.ATVP.WEB-DL.DDP5.1.ENG.Atmos.ITA.H265-TBK", {"Dual audio (extra language)"}, set())]
         c += [(f"{base} 1974 Theatrical 1080p BluRay x265 HEVC 10bit AAC 5 1 John Carpenter Dan O Bannon", set(),
                {"Dual audio (extra language)"})]
-        c += [(f"{base}.1080p.BluRay.x265-YAWNTiC", *only(T["tigole"]))]
+        c += [(f"{base}.1080p.BluRay.x265-YAWNTiC", *only(T["taoe"]))]
         c += [(f"{base}.1080p.BluRay.x265-jmux", *only(T["mid"]))]
         c += [(f"{base}.1080p.WEBRip.x265-NeoNoir", *only(T["compact2"]))]
         c += [("Avengers.Infinity.War.2018.1080p.BluRay.x265-RARBG", set(), allx)]
@@ -1223,7 +1223,7 @@ def regression_cases(model, name, app, base):
         c += [(f"{base}.1080p.WEB.H264-CRYPTIC", {"x264 Tier 2"}, allx | {"LQ"})]
         c += [(f"{base}.1080p.WEBRip.x264-KyoGo", {"x264 Tier 3"}, allx | {"LQ"})]
         c += [(f"{base}.1080p.WEB-DL.H.265-BiOMA", set(), allx | {"x264 Tier 3"})]
-        c += [(f"{base}.1080p.WEB-DL.x265-Telly", {"LQ"}, allx)]
+        c += [(f"{base}.1080p.WEB-DL.x265-Telly", {"LQ groups (last resort)"}, allx | {"LQ"})]
         c += [(f"{base}.1080p.WEB-DL.H.264-CYPHER", {"LQ"}, allx)]
         # restored: the rest of the old suite
         c += [(f"{base}.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX", {T["trusted265"]}, (allx - {T["trusted265"]}) | {"x264 Tier 1"})]
