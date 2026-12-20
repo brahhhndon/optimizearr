@@ -298,6 +298,16 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 - **No rollout gate here, so upgrades come off.** Each export says so at the top (a comment, or the description in `pcd.json`). The exports carry the size rules and the `File on disk` marker in one import: a sync gives file-only Large x264 and the size sweet spot straight away, nothing checks first that your arr tells a file from a release (Optimizearr's plan does, in two rounds), and nothing lists the files whose score drops (Optimizearr's plan does, `FILES DEMOTED`). So from 1.1.1 every exported profile imports with **upgrades off** (`allowed: false` in the Recyclarr and Configarr files, `upgrades_allowed` 0 in Profilarr's): check the new scores in Radarr/Sonarr's file list first, then turn upgrades on yourself (never on the Keep profile). Before 1.1.1 the exports turned them on.
 - **What you give up without Optimizearr itself:** Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the upgrade search. Those need the tool, not just its exported formats.
 
+## Updating
+
+Pull the new image (pin `:v<VERSION>` to update on purpose), restart the container, then run `doctor`, `audit` and
+`plan` and read the plan before applying it. Updating from 1.1.0 to 1.1.1, the first plan creates four formats
+(the x264 Bluray size and season pack rules and `x264 WEBRip (other group, release)`), updates a few more, moves each
+scored Managed profile's until score from 5600 to 3700 (unless the library sets its own), and lists any file that
+would drop into an upgrade target under `FILES DEMOTED`, which `apply` refuses without `--confirm-demotions`. The
+overlay file only adds, and the upgrade search's guards are on. Nothing is written until you apply. The full list is at
+the top of the [changelog](../CHANGELOG.md).
+
 ## Undoing and uninstalling
 
 Every `apply` first saves what it is about to change in `<state_dir>/pre-apply-<date>-<time>/` (in the container:

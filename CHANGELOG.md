@@ -5,6 +5,17 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.1)
 
+**Updating from 1.1.0: what your first plan shows.** Run `doctor`, `audit`, then `plan` and read it before `apply`.
+- New formats are created (`x264 Bluray size: far too big`, `x264 Bluray season pack: a bit big` and `: too big`,
+  `x264 WEBRip (other group, release)`) and some are updated (the UTR, Extras, Foreign dub and Audio description
+  regexes, the Efficient -10,000 refusals), each listed as `CREATE CF` or `UPDATE CF`.
+- Every scored Managed profile shows `cutoffFormatScore: 5600 -> 3700` (the until score) unless the library sets its own
+  `thresholds.cutoffFormatScore` (set 5600 there to keep the old line).
+- `FILES DEMOTED` lists any file the change would drop into an upgrade target. `apply` refuses a plan that has any
+  unless you pass `--confirm-demotions`, and refuses when no audit exists yet ("run audit first, then plan").
+- Without a plan: the overlay file only adds, the upgrade search's guards are on, and the `dist/` exports import with
+  upgrades off.
+
 **Safety first: nothing the tool does makes a library worse than the owner chose**
 - The overlay file only adds now. Before, one title staged into Keep or Efficient (a page button) made the next plan
   move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
@@ -28,9 +39,9 @@ minor, and 2.0.0 is kept for a major update.
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).
 - `sweep --preview` lists what would be searched first and, for every held target, which guard holds it, with counts;
   the sweep also writes it to `state/sweep-preview.json` for the page. `why-not` names the guard.
-- **Allow an upgrade…**: a per-title release from the hand-picked, score-drift and
-  compact-collection guards (never the until score or a block-scored file), for the compact files the arr grabbed by
-  itself on a live-action title, say, without turning a guard off for the whole library. On Why not, the title page's
+- **Allow an upgrade…** releases one title or season from the hand-picked, score-drift and compact-collection guards
+  (never the until score or a block-scored file), for example a compact file the arr grabbed itself on a live-action
+  title, without turning a guard off for the whole library. On Why not, the title page's
   Diagnostics and a new To fix section, **Held by the upgrade search's guards** (each held target with every guard's
   reason, read from `sweep-preview.json`), whose bar has **Allow upgrades for the ticked…** (25 a press).
   An amber confirm names the files and the guards; only `sweep-meta.json` changes, journaled, refused while the
