@@ -135,6 +135,33 @@ class Guards(_Radarr):
         f.update(relativePath="Hypnotic (2021) DVO Sub Rus [HDTV-720p][x264].mkv")   # a name match: maybe false
         self.assertEqual(self.row(3)["guard"], "blocked")
 
+    def test_a_file_blocked_only_by_a_name_match_is_not_held(self):
+        """owner's call 2026-12-20: a low-quality group (alfaHD) or a dub tag is the owner's to replace; a file that
+        also carries a block the owner may have chosen (3D, Extras) is still held"""
+        for fi in self.radarr.profiles[0]["formatItems"]:
+            if fi["name"] == "x265 fallback":
+                fi["score"] = -10000
+        self.radarr.profiles[0]["formatItems"] += [{"format": 9001, "name": "LQ", "score": -10000},
+                                                    {"format": 9002, "name": "Foreign dub (RU/UA)", "score": -10000},
+                                                    {"format": 9003, "name": "3D (block)", "score": -10000}]
+        f = self.movie_x265(3, 600, ["LQ"])
+        self.assertNotIn("guard", self.row(3))
+        f["customFormats"] = [{"id": 9002, "name": "Foreign dub (RU/UA)"}]
+        self.assertNotIn("guard", self.row(3))
+        f["customFormats"] = [{"id": 9001, "name": "LQ"}, {"id": 9003, "name": "3D (block)"}]
+        self.assertEqual(self.row(3)["guard"], "blocked")
+        f["customFormats"] = [{"id": 1, "name": "x265 fallback"}]
+        self.assertEqual(self.row(3)["guard"], "blocked")
+
+    def test_name_match_block(self):
+        ps = {"LQ": -10000, "3D (block)": -10000, "Audio description": -10000, "x265 QxR": 3700}
+        cf = lambda *n: {"customFormats": [{"name": x} for x in n]}  # noqa: E731
+        self.assertTrue(T.name_match_block(cf("LQ", "x265 QxR"), ps))
+        self.assertTrue(T.name_match_block(cf("Audio description"), ps))
+        self.assertFalse(T.name_match_block(cf("LQ", "3D (block)"), ps))
+        self.assertFalse(T.name_match_block(cf("x265 QxR"), ps))       # no block at all
+        self.assertFalse(T.name_match_block({"customFormatScore": -10000}, ps))
+
     def test_certain_lq(self):
         q = lambda src, res: {"quality": {"quality": {"source": src, "resolution": res}}}  # noqa: E731
         self.assertTrue(T.certain_lq(q("television", 480)))         # Sonarr's SDTV

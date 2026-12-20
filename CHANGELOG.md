@@ -33,7 +33,10 @@ minor, and 2.0.0 is kept for a major update.
   (or a title or season of one or two files) is "all one compact group" by arithmetic, so the compact guard holds it
   only when its file may be a choice: picked or imported by hand, or with no automatic grab found in the history.
   The block guard lets through a file whose block is certain from the arr's own record: an SDTV or DVD quality, or
-  XviD or DivX in its name.
+  XviD or DivX in its name. It also lets through a file whose every block is a name match (`LQ`, `LQ (Release
+  Title)`, `Foreign dub (RU/UA)`, `Polish voice-over (block)`, `AI dub (block)`, `Audio description`): a low-quality
+  group like alfaHD or a dub tag is replaced. 3D, Extras, HDR/DV, Hi10P, Suspicious release, the language guards and
+  the edition and Efficient refusals still hold a file, since those can be a choice.
 - Every lane honors the profile's until score: a file or season at or above it is held, as the fix lanes already did
   (never by lowering the best tier, which would drop an 1,800 file on a 2,200 profile under the minimum gain). A
   fragmented season never shows a negative gain, and the best tier counts your own ranks (`custom_tiers`).

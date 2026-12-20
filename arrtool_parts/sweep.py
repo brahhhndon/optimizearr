@@ -748,17 +748,40 @@ def _profile_scores(prof):
             if isinstance(fi, dict) and _cf_int(fi.get("score"))}
 
 
+# block formats that match only a group or a word in the name (a low-quality group, a dub or audio-description tag):
+# the owner's call (2026-12-20) is that the upgrade search may replace a file whose every block is one of these. Not
+# here, so still held: 3D, Extras, HDR/DV, Hi10P, Suspicious release, the language guards that read the arr's own
+# language (Not original language, Language code tag, Dual audio) and the edition and Efficient refusals, which can
+# be a choice
+NAME_MATCH_BLOCKS = frozenset(("LQ", "LQ (Release Title)", "Foreign dub (RU/UA)", "Polish voice-over (block)",
+                               "AI dub (block)", "Audio description"))
+
+
+def _file_blocks(f, pscore):
+    """[(name, score), ...]: the formats on this file that its profile scores at or below BLOCK_SCORE"""
+    return [(c["name"], pscore[c["name"]]) for c in f.get("customFormats") or []
+            if isinstance(c, dict) and c.get("name") and isinstance(pscore.get(c["name"]), int)
+            and pscore[c["name"]] <= BLOCK_SCORE]
+
+
 def _file_blocked(f, prof, pscore):
     """why a file counts as block-scored ("" when it doesn't): it carries a format its profile scores at or below
     BLOCK_SCORE (the -10000 range, far under any minFormatScore), or it scores that low in all"""
-    for c in f.get("customFormats") or []:
-        nm = c.get("name") if isinstance(c, dict) else None
-        if nm and isinstance(pscore.get(nm), int) and pscore[nm] <= BLOCK_SCORE:
-            return f"its file carries '{nm}' ({pscore[nm]:,})"
+    b = _file_blocks(f, pscore)
+    if b:
+        return f"its file carries '{b[0][0]}' ({b[0][1]:,})"
     sc = f.get("customFormatScore")
     if _cf_int(sc) and sc <= BLOCK_SCORE:
         return f"its file scores {sc:,}"
     return ""
+
+
+def name_match_block(f, pscore):
+    """True when every block format on the file is a name match (NAME_MATCH_BLOCKS): a low-quality group or a dub
+    tag, which the upgrade search may replace. False with no block format at all (a file that only scores that low
+    in sum stays held: its reason isn't known)"""
+    b = _file_blocks(f, pscore)
+    return bool(b) and all(nm in NAME_MATCH_BLOCKS for nm, _ in b)
 
 
 LQ_SOURCES = ("tv", "television", "dvd")       # the arrs' quality sources that are SDTV or DVD at 576 lines or fewer
@@ -828,7 +851,8 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     if on["blocked"]:
         for f in season_files:
             why = _file_blocked(f, prof, pscore)
-            if why and not certain_lq(f):          # an SDTV, DVD or XviD file is a true block: not held
+            # an SDTV, DVD or XviD file is a true block, and a group or dub-tag match is the owner's to replace
+            if why and not certain_lq(f) and not name_match_block(f, pscore):
                 out.append(("blocked", (f"{why}: a block format, maybe a false match; check it before the upgrade "
                                         f"search replaces it (sweep.{SWEEP_GUARD_KEYS['blocked']})")))
                 break
