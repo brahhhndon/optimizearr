@@ -129,7 +129,8 @@ class Switches(unittest.TestCase):
         m = model(radarr={"large264": False})
         _, got = self.names(m, "radarr")
         self.assertEqual(sorted(got), sorted(set((T.FILE_MARKER_CF,) + T.X264_SIZE_RULE_CFS) -
-                                             ({T.X264_LIFT_CF, T.X264_WEB_LIFT_CF} | set(T.X264_PACK_CFS))))
+                                             ({T.X264_LIFT_CF, T.X264_WEB_LIFT_CF, T.X264_WEBRIP_LIFT_CF} |
+                                              set(T.X264_PACK_CFS))))
 
     def test_large264_off_bands_for_listed_groups_only(self):
         # nothing gives an unknown group's file its band back when Large is off, so its release gets none either (a
@@ -257,7 +258,7 @@ class Scoring110(unittest.TestCase):
         self.assertEqual(movie(amzn, 8), 1070)                    # was 70
         self.assertEqual(movie(amzn, 6.9), 70)                    # under 7 GiB: unchanged
         self.assertEqual(movie("Movie.2019.1080p.HULU.WEB-DL.DDP5.1.H.264-RANDOW", 8), 10)
-        self.assertEqual(movie("Movie.2019.1080p.WEBRip.x264-RANDOW", 8), 0)
+        self.assertEqual(movie("Movie.2019.1080p.WEBRip.x264-RANDOW", 8), 900)          # 1.1.1: its own lift
         self.assertEqual(score("sonarr", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", 3.1), 1070)
         self.assertEqual(score("sonarr", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-RANDOW", 2.9), 70)
         # over Tier 8 compact x265 (Bluray 760), under every listed x264 release, and never over its own file
@@ -325,6 +326,26 @@ class Scoring111(unittest.TestCase):
         for n in T.X264_PACK_CFS:
             self.assertIn("Not a file on disk", [s["name"] for s in R["sonarr"]["cfs"][n]["specifications"]])
 
+    def test_24_webrip_lift(self):
+        rip = "Movie.2019.1080p.WEBRip.x264-RANDOW"
+        self.assertEqual([movie(rip, g) for g in (6.9, 7.1, 30)], [0, 900, 900])
+        self.assertEqual(movie("Movie.2019.1080p.AMZN.WEBRip.DDP5.1.x264-RANDOW", 8), 970)
+        self.assertEqual(movie("Movie.2019.1080p.HULU.WEBRip.x264-RANDOW", 8), 0)                 # never Hulu
+        self.assertEqual(movie("Movie.2019.1080p.WEBRip.x264-FLUX", 8), 1800)                     # a listed group
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.WEBRip.x264-RANDOW", 3.5), 900)
+        self.assertEqual(score("sonarr", "Show.S01E01.1080p.WEBRip.x264-RANDOW", 2.9), 0)
+        # under the WEB-DL lift, over Tier 8 compact x265, under every listed x264 release, never over its own file
+        self.assertLess(movie(rip, 8), movie("Movie.2019.1080p.WEB-DL.DDP5.1.H.264-RANDOW", 8))
+        self.assertGreater(movie(rip, 8), movie("Movie.2019.1080p.BluRay.x265-edge2020", 1.6))
+        self.assertLess(movie("Movie.2019.1080p.AMZN.WEBRip.DDP5.1.x264-RANDOW", 8),
+                        movie("Movie.2019.1080p.HULU.WEB-DL.AAC2.0.H.264-CHDWEB", 5))
+        own = "Movie (2019) [WEBRip-1080p][x264]-RANDOW"
+        self.assertEqual(score("radarr", own, 8, own + ".mkv", "RANDOW"), 2450)
+        for n in ("radarr", "sonarr"):
+            self.assertTrue(any("WEBRip release" in x and "Tier 8" in x
+                                for x in self.fails({"unknown_x264_webrip_lift": 700}, n)), n)
+            self.assertTrue(any("over its WEB-DL" in x for x in self.fails({"unknown_x264_webrip_lift": 1100}, n)), n)
+
     def test_23_pack_ranges_refuse_overlap(self):
         m = model()
         m.d = copy.deepcopy(m.d)
@@ -361,7 +382,7 @@ class PageWords(unittest.TestCase):
     def test_new_score_keys_have_words_and_a_group(self):
         S = self.S
         keys = ("x264_size_small", "x264_size_sweet", "x264_size_big", "unknown_x264_lift", "x264_size_too_big",
-                "x264_size_pack", "unknown_x264_web_lift")
+                "x264_size_pack", "unknown_x264_web_lift", "unknown_x264_webrip_lift")
         h = S.score_key_options(set(keys) | {"x264br"})
         grp = h[h.index("<optgroup label='Bitrate and size'>"):]
         grp = grp[:grp.index("</optgroup>")]
@@ -376,6 +397,7 @@ class PageWords(unittest.TestCase):
         self.assertIn("x264 Bluray size: too big · -30", grp)
         self.assertIn("x264 Bluray season pack, 15 to 144 GiB · 90", grp)
         self.assertIn("x264 WEB-DL, other group (release) · 1,000", grp)
+        self.assertIn("x264 WEBRip, other group (release) · 900", grp)
         self.assertEqual(S.score_key_word("large264"), "Large x264 file you own (other group)")
 
     def test_file_marker_feature_in_words(self):

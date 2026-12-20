@@ -111,6 +111,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 1000
+  - trash_ids: [2fa61bbca789626ebaab50513815c62c]  # x264 WEBRip (other group, release)
+    assign_scores_to:
+      - name: 1080p
+        score: 900
   - trash_ids: [5337d75646c052acaf2cabce632c4c80]  # x264 kept (listed group)
     assign_scores_to:
       - name: 1080p

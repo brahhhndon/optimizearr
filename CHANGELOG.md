@@ -72,6 +72,10 @@ minor, and 2.0.0 is kept for a major update.
   per episode, so the bands assume 6 to 24 episodes: a one-season x264 Bluray pack keeps +90 up to 144 GiB (24
   episodes at 6 GiB), gets +20 up to 216 GiB (24 at 9 GiB) and -30 past it. A multi-season pack (S01-S03, Complete
   Series) keeps +90 up to 144 GiB and gets no band past it. Releases only: no file you own scores differently.
+- A big x264 WEBRip from a group the ranks don't know gets a lift of 900 (movies over 7 GiB, episodes 3-12 GiB, not
+  Hulu), like the WEB-DL lift (1000) but under it: over Tier 8 compact x265, under every listed x264 group. Before it
+  scored 0 and lost to a 1.4 GiB compact encode. Releases only; the file it becomes scores Large x264, so it is
+  never grabbed again.
 
 **Pages reload themselves when they go stale (with the script)**
 - A page now reloads itself once what it shows has changed (a job finished, the queue or the config moved), keeping

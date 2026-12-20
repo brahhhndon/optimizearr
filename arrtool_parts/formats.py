@@ -208,9 +208,12 @@ X264_WEB_LIFT_CF = "x264 WEB-DL (other group, release)"
 # an episode) or the big band (9 GiB) gets the big or too-big band instead of the pack band
 X264_PACK_BIG_CF = "x264 Bluray season pack: a bit big"
 X264_PACK_TOO_BIG_CF = "x264 Bluray season pack: too big"
+# 1.1.1 (backlog 24): the WEB-DL lift's shape for an unknown group's big x264 WEBRip, a little lower (a re-encode)
+X264_WEBRIP_LIFT_CF = "x264 WEBRip (other group, release)"
 X264_PACK_CFS = (X264_PACK_CF, X264_PACK_BIG_CF, X264_PACK_TOO_BIG_CF)     # Sonarr only: a movie has no pack
 X264_SIZE_RULE_CFS = tuple(X264_SIZE_CF.values()) + (X264_TOO_BIG_CF, X264_PACK_CF, X264_PACK_BIG_CF,
                                                      X264_PACK_TOO_BIG_CF, X264_LIFT_CF, X264_WEB_LIFT_CF,
+                                                     X264_WEBRIP_LIFT_CF,
                                                      X264_KEPT_CF, X264_KEPT_WEB_CF)
 LARGE_FILE_ONLY_CFS = ("Large x264 Bluray source", "Large x264 (other group)")
 
@@ -852,6 +855,15 @@ class Builder:
                         [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
                          spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
                         S["unknown_x264_web_lift"]))
+            # 1.1.1 (24): the same for a WEBRip (its own range, under the WEB-DL lift: a WEBRip is a re-encode).
+            # Large x264 (other group) takes any source, so the file it becomes scores Large x264 too (I6)
+            lo, hi = lims.get("webrip_lift") or lims["web_lift"]
+            out.append((X264_WEBRIP_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"),
+                                                         required=True)]
+                        + [spec("WEBRIP", "SourceSpecification", src["webrip"], required=True)] + not_remux + no_pack +
+                        [size_spec("Size", lo, hi), named, self.not_listed_spec(), not_file,
+                         spec("Not Hulu", "ReleaseTitleSpecification", hulu, negate=True, required=True)],
+                        S["unknown_x264_webrip_lift"]))
         # one condition: a file on disk OR a repack/proper/rerip release (the arr ORs the ReleaseTitle conditions that
         # are not required, so both sides sit in one regex)
         kept_rx = "(?:" + m.rx("file_on_disk") + ")|" + m.rx("repack_any")
