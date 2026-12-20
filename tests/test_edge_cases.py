@@ -156,7 +156,7 @@ class OverlayPerVariant(RV.Base):
         moves = plan["instances"][SONARR]["ops"]["moves"]
         self.assertFalse([m for m in moves if m["from"] == EFF], moves)              # Silo stays in Efficient
         self.assertTrue(any(m["title"] == "Example Keep Show" and m["to"].endswith("Keep") for m in moves))
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        self.assertIn("stay in the Keep/Efficient profile Sonarr has them in", out)
 
     def test_empty_efficient_list_is_treated_as_missing(self):
         self._overlay({"Keep": [{"title": "Example Keep Show", "year": 2002, "tvdbId": None}], "Efficient": []})

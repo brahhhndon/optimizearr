@@ -9,7 +9,9 @@ minor, and 2.0.0 is kept for a major update.
 - The overlay file only adds now. Before, one title staged into Keep or Efficient (a page button) made the next plan
   move every other title Sonarr held in that profile, but the file didn't list, back to Standard; Keep to Standard
   turns upgrades back on. Those titles now stay, and the plan says how many. To move one back, set its profile in
-  Sonarr or list it under `Standard` in overlay.json.
+  Sonarr or list it under `Standard` in overlay.json. That works with no Keep or Efficient list too: a missing or
+  empty list no longer holds a title named under `Standard` (OUTBOUND MOVES SUPPRESSED is now said only for overlay
+  titles that aren't found live).
 - The upgrade search's guards: a target is held (listed, never searched) when its file came from a release picked by
   hand (Interactive Search) or a manual import (`sweep.respect_handpicked`), scores more than one tier step lower than
   when it was grabbed (`sweep.respect_score_drift`: the UTR re-posts of Tigole encodes grabbed at 3,760, 650 now),

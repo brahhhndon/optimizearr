@@ -129,8 +129,9 @@ class OnlyAdds(RadarrVariants):
         _, ops, to, out = self.radarr_plan()
         self.assertEqual(to, {HACK: KEEP})        # out of Lossless into Keep
         self.assertIn("2 titles stay in the Keep/Efficient profile Radarr has them in", out)
-        # as on Sonarr: Efficient holds a movie and the overlay has no Efficient list, so nothing may leave it
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
+        # Efficient holds a movie and the overlay has no Efficient list: it stays because nothing names it, and
+        # nothing is "suppressed" (1.1.1: only an unresolved entry holds moves back)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
 
     def test_standard_list_is_the_way_out(self):
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)
@@ -139,10 +140,10 @@ class OnlyAdds(RadarrVariants):
         self.put_in(FAST, eid)
         self.set_overlay({"Keep": [self.entry(HACK)], "Efficient": [self.entry(HACK, title="Other", tmdbId=1)][:0],
                           "Standard": [self.entry(BARB), self.entry(FAST)]})
-        # the Efficient list is empty and Efficient holds a movie: nothing leaves Efficient (fail closed)
+        # the Efficient list is empty and Efficient holds a movie: the Standard entry still takes it out (1.1.1)
         _, _, to, out = self.radarr_plan()
-        self.assertIn("OUTBOUND MOVES SUPPRESSED (Efficient)", out)
-        self.assertEqual(to, {HACK: KEEP, BARB: BASE})
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
+        self.assertEqual(to, {HACK: KEEP, BARB: BASE, FAST: LL})
         # with an Efficient list, Fast Five leaves Efficient for its Lossless copy (its file is lossless x264)
         self.set_overlay({"Keep": [self.entry(HACK)], "Efficient": [{"title": "Somewhere", "year": 1, "tmdbId": 9}],
                           "Standard": [self.entry(BARB), self.entry(FAST)]})
@@ -151,6 +152,20 @@ class OnlyAdds(RadarrVariants):
         _, _, to, out = self.radarr_plan()
         self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
         self.assertEqual(to, {HACK: KEEP, BARB: BASE, FAST: LL, 9: EFF})
+
+    def test_standard_alone_takes_a_title_out_of_keep(self):
+        """an overlay with only a Standard list (no Keep list at all) moves the title it names out of Keep: the
+        plan's own note says to list it under Standard, and no other note may contradict it"""
+        kid = self.add_profile(3, KEEP, upgradeAllowed=False)
+        self.put_in(BARB, kid)
+        self.set_overlay({"Standard": [self.entry(BARB)]})
+        _, _, to, out = self.radarr_plan()
+        self.assertEqual(to.get(BARB), BASE)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
+        self.set_overlay({"Keep": [], "Standard": [self.entry(BARB)]})       # an empty Keep list: the same
+        _, _, to, out = self.radarr_plan()
+        self.assertEqual(to.get(BARB), BASE)
+        self.assertNotIn("OUTBOUND MOVES SUPPRESSED", out)
 
     def test_unresolved_entry_fails_closed(self):
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)

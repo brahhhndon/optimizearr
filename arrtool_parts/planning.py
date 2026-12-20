@@ -2034,26 +2034,21 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
     want, no_outbound, suppressed, held_live = {}, False, set(), []
     if use_overlay:
         want, unresolved = resolve_overlay(model, name, items, app)
-        # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title, or no overlay
-        # block for this instance at all), nothing is moved OUT of Keep/Efficient - an unresolved entry is
-        # indistinguishable from "remove this show from Keep", and turning upgrades back on is the costly direction.
-        ov_block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
-        # per variant: a block that lists Keep but has no (or an empty) Efficient list must not move every
-        # Efficient show back to Standard. A list that is missing or empty never empties its live profile.
-        # Only a live profile that holds titles is at stake: with no title in it nothing could leave it anyway, so a
-        # fresh library with an empty (or no) overlay gets no warning to "fix" a list it has no use for yet.
-        held = {variant_of((byid.get(s["qualityProfileId"]) or {}).get("name") or "") for s in items}
-        no_list = {v for v in hv if v in R["variants"] and not ov_block.get(v) and v in held}
-        suppressed = set(hv) if unresolved else no_list
+        # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title), nothing is
+        # moved OUT of Keep/Efficient (or a style) - an unresolved entry is indistinguishable from "remove this show
+        # from Keep", and turning upgrades back on is the costly direction.
+        # A missing or empty list no longer holds anything back (1.1.1): the overlay only adds, so a title leaves a
+        # held copy only when the overlay names it elsewhere ("Standard" or another copy). Holding that explicit entry
+        # because the copy it leaves has no list of its own only contradicted the note that says "list it under
+        # Standard" (with no list, nothing can be emptied by mistake any more).
+        suppressed = set(hv) if unresolved else set()
         if unresolved:
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:
-            why = "the overlay has unresolved titles" if unresolved else \
-                f"the overlay has no (or an empty) {'/'.join(sorted(no_list))} list for this instance"
-            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): {why}, so no title "
-                                f"leaves {'/'.join(sorted(suppressed))} this run. Fix overlay.json (or run overlay-pin) "
-                                f"and re-plan.")
+            ops["notes"].append(f"OUTBOUND MOVES SUPPRESSED ({'/'.join(sorted(suppressed))}): the overlay has "
+                                f"unresolved titles, so no title leaves {'/'.join(sorted(suppressed))} this run. Fix "
+                                f"overlay.json (or run overlay-pin) and re-plan.")
         no_outbound = bool(suppressed)
     elif app == "radarr" and "Lossless" not in R["variants"]:
         return moves
