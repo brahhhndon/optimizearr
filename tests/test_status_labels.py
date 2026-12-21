@@ -180,7 +180,7 @@ class Labels(unittest.TestCase):
     def test_header_footer_and_toolbars(self):
         p = S.page("Status", "")
         self.assertNotIn("href='/system/tasks' title='Tasks'", p)          # Tasks is in the sidebar
-        self.assertIn("placeholder='Find a title'", p)
+        self.assertIn("placeholder='Jump to a page or title'", p)
         self.assertIn(f"<span class=ver>Optimizearr {S.arrtool.VERSION} · <a href='/system/about'>About</a>", p)
         self.assertIn("href='/activity?kind=overnight'", p)
         self.assertNotIn("Settings", S.PAGE_TOOLS)

@@ -2149,6 +2149,14 @@ def jump_index():
 JUMP_PATH = "/ui/api/jump"
 
 
+# the header box's words, the same with script on or off (live review 2026-12-21, system-20: Settings → Integrations
+# loads no script, as every page with a password box, and its box read "Find a title" beside every other page's "Jump
+# to a page or title"). Without script Find still jumps: a page's own name typed there offers that page first
+# (find_page_match); the "/" key hint needs script, so only a page with script shows it
+FIND_BOX_WORDS = "Jump to a page or title"
+FIND_BOX_LABEL = "Jump to a page or a title, or find a release name"
+
+
 def jump_data_attr():
     """the header box's data-jump: the index's hash, for GET /ui/api/jump?v= ("" with no index)"""
     h = jump_bytes()[1]
@@ -2446,8 +2454,8 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
             f"<form class=find method=get action='/find' role=search{jump_data_attr()}><input type=search "
-            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title' "
-            f"aria-label='Find a title or a release name'></form>{HEADER_LINKS}</header>"
+            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='{FIND_BOX_WORDS}' "
+            f"aria-label='{FIND_BOX_LABEL}'></form>{HEADER_LINKS}</header>"
             f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{h1_html}</h1>{intro_html(intro or title)}"
             f"{tbar}</div>"
             f"<div class=content>{safe_mode_html()}{flash_closable(page_flash_html(body))}"

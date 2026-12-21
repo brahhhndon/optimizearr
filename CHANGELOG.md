@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The header box says "Jump to a page or title" on every page** (live review, system-20), Settings → Integrations
+  and the other pages without script too: Find there already offers a page whose name you type. The "/" key hint
+  stays a script-on extra.
 - **Settings → Schedule says its rules once** (live review, system-22): a one-line lead, the confirm rule in the card
   only, and each group says its recommended jobs are on ("all 5 recommended jobs are on") instead of "5 of them
   recommended".

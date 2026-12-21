@@ -39,5 +39,16 @@ class Schedule(unittest.TestCase):
         self.assertRegex(h, r"its recommended job is on|all \d+ recommended jobs are on|recommended jobs? off")
 
 
+class Integrations(unittest.TestCase):
+    def test_header_box_says_the_same_with_script_off(self):
+        """system-20: Integrations loads no script (it has password boxes): its header box said "Find a title" while
+        every page with script said "Jump to a page or title". Find still offers a page typed by its name"""
+        h = page("/settings?tab=integrations")
+        self.assertNotIn("/ui/js/", h)                                    # still no script on this page
+        self.assertIn("placeholder='Jump to a page or title'", h)
+        self.assertIn("placeholder='Jump to a page or title'", page("/settings?tab=rules"))
+        self.assertIn("Did you mean: <a href='/queue'>", page("/find?q=queue"))
+
+
 if __name__ == "__main__":
     unittest.main()
