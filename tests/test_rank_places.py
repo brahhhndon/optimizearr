@@ -350,12 +350,13 @@ class Pages(CH.Base):
         self.assertIn("keeps 650 as your own score and is no longer placed", body)
         self.assertIn("Type the score you want in its box here and press Enter.", body)
         self.assertIn("id='lr-megusta'", body)
-        # Changes' Score override still picks it from a link (?ovlib=&ovkey=)
+        # 1.1.2 (the owner's decision of 2026-12-21): a rank's score is set on the Ladder only, so Changes' Score
+        # override neither lists nor picks it, even from a link (?ovlib=&ovkey=); the library is still picked
         body = self.req("GET", "/changes?at=add&ovlib=sonarr&ovkey=megusta")[1].decode()
         form = body[body.index("action='/changes/score'"):]
         form = form[:form.index("</form>")]
         self.assertIn("<option selected>sonarr</option>", form)
-        self.assertIn("<option value='megusta' selected>", form)
+        self.assertNotIn("value='megusta'", form)
         # a library or a format not in the lists is never picked
         body = self.req("GET", "/changes?ovlib=nope&ovkey=megusta")[1].decode()
         self.assertNotIn("' selected>x265 MeGusta", body)

@@ -636,8 +636,11 @@ class FromSetup(unittest.TestCase):
     def test_rows_say_they_stand_alone_and_name_themselves(self):
         h = S.render_changes(changes_cs(), CHOICES)
         self.assertIn("Each row stages one kind of change on its own. Use only the one you need.", h)
-        for lab in ("Stage the group move", "Stage the score override", "Stage the decision"):
+        for lab in ("Stage the score override", "Stage the decision"):
             self.assertIn(f"aria-label='{lab}'", h)
+        # 1.1.2: a group move is staged only on the Ladder; Changes' row links there
+        self.assertNotIn("aria-label='Stage the group move'", h)
+        self.assertIn("<p class='frow mvlad'><b>Move a group</b> <a href='/ladder", h)
         self.assertIn(">Stage it on Changes →</a>", S.setup_action("x264 text required", {"jobs": {}}))
 
 

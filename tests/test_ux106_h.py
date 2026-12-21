@@ -305,14 +305,12 @@ class Pages(CH.Base):
         h = self.req("GET", "/changes")[1].decode()
         sc = h[h.index("action='/changes/score'"):]
         sc = sc[:sc.index("</form>")]
-        # 1.1.2 (52, f95b7f22): each format's score now; a label placed in one library (radarr here) differs by
-        # library, with its default
-        self.assertIn("<optgroup label='Legacy labels (older files)'><option value='legacy264'>Legacy import x264 "
-                      "(LEGACY264) · varies by library · default 1,990</option>", sc)
-        self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
-        # a legacy label is placed against the ranks on Organize, where its score is worked out
-        self.assertIn("is easier to move on the <a href='/ladder'>Ladder</a>: pick the rank it should "
-                      "beat", sc)
+        # 1.1.2 (the owner's decision of 2026-12-21): a rank's or a legacy label's score is set on the Ladder only, so
+        # Score override leaves them out and says where they are
+        self.assertNotIn("value='legacy264'", sc)
+        self.assertNotIn("value='legacy264lo'", sc)
+        self.assertIn("label</span>'s (the label a file with no release group gets) are set on the "
+                      "<a href='/ladder'>Ladder</a>, the one place a rank change is staged.", sc)
 
 
 if __name__ == "__main__":

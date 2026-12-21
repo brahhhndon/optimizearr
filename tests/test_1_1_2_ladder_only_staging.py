@@ -141,7 +141,7 @@ class Demo(unittest.TestCase):
         _, _, h = self.req("/what-if?group=NTb&tier=t1&lib=sonarr")
         self.assertIn("href='/ladder?lib=sonarr&amp;group=NTb&amp;tier=t1&amp;library=sonarr#lmove'", h)
         _, _, h = self.req("/tiers")
-        self.assertIn("data-oa=wistage hidden><a class='btn pri' href='/ladder", h)
+        self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
         self.assertIn("Edit radarr on the Ladder", h)
         _, _, h = self.req("/changes?at=add")
         self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)
@@ -214,7 +214,7 @@ class Units(unittest.TestCase):
     def test_whatif_link_is_set_by_script_as_url_parameters(self):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
-        self.assertIn("<p class=wistage data-oa=wistage hidden><a class='btn pri' "
+        self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
                       "href='/ladder?lib=radarr&amp;library=radarr#lmove'>", h)
         self.assertNotIn("<form method=post", h)
         with open(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "power-whatif.mjs")) as fh:
