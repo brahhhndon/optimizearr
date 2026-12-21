@@ -998,13 +998,10 @@ def collection_gaps(cli, every=False):
     return out if every else out[:COLLECTIONS_MAX]
 
 
-def cmd_wanted(model, args):
-    """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
-    calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted."""
-    n = args.instance
-    if not model.inst(n):
-        die(f"{n}: not a library in the config")
-    page = args.page if _plain_int(args.page) and 1 <= args.page <= WANTED_PAGES_MAX else 1
+def wanted_read(model, n, page=1, sort="newest", collections=True):
+    """one library's Wanted answer (the dict cmd_wanted prints): missing and cutoff unmet (one page of each), the next
+    14 days of its calendar and, for Radarr with collections, the collection gaps. Read-only (GETs; write_block set).
+    Abort when the library can't be reached"""
     found = connect(model, only=[n])
     if n not in found:
         die(f"{n}: not reachable")
@@ -1012,9 +1009,6 @@ def cmd_wanted(model, args):
     if app not in ("radarr", "sonarr"):
         die(f"{n}: not a Radarr or Sonarr")
     cli.write_block = "wanted only reads"
-    sort = getattr(args, "sort", None) or "newest"
-    if sort not in WANTED_SORTS:
-        die(f"--sort: one of {', '.join(WANTED_SORTS)}")
     out = {"instance": n, "app": app, "page": page, "page_size": WANTED_PAGE, "at": now().isoformat(timespec="seconds"),
            "sort": sort, "errors": []}
     for which in ("missing", "cutoff"):
@@ -1035,13 +1029,53 @@ def cmd_wanted(model, args):
         out["calendar"] = []
         out["errors"].append(f"calendar: {redact(str(e))[:160]}")
     out["collections"] = None
-    if app == "radarr" and not getattr(args, "no_collections", False):
+    if app == "radarr" and collections:
+        # the whole /movie and /collection lists: only for the Collection gaps tab (the page passes
+        # --no-collections everywhere else)
         try:
             gaps = collection_gaps(cli, every=True)
             out["collections"], out["collections_total"] = gaps[:COLLECTIONS_MAX], len(gaps)
         except Exception as e:               # noqa: BLE001  an older Radarr without /collection
             out["errors"].append(f"collections: {redact(str(e))[:160]}")
-    print(json.dumps(out), flush=True)
+    return out
+
+
+WANTED_ALL_MAX = 60                   # libraries one `wanted --all` reads at most
+
+
+def cmd_wanted(model, args):
+    """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
+    calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted. --all: page 1 of several
+    libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), one after another,
+    so the page's every-library view starts one process instead of one per library"""
+    sort = getattr(args, "sort", None) or "newest"
+    if sort not in WANTED_SORTS:
+        die(f"--sort: one of {', '.join(WANTED_SORTS)}")
+    cols = not getattr(args, "no_collections", False)
+    if getattr(args, "all", False):
+        names = [x for x in str(getattr(args, "libs", None) or "").split(",") if x] or \
+            [k for k, c in sorted((model.c.get("instances") or {}).items())
+             if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr")]
+        bad = [x for x in names if not model.inst(x)]
+        if bad:
+            die(f"{bad[0]}: not a library in the config")
+        libs = {}
+        for n in names[:WANTED_ALL_MAX]:
+            try:
+                libs[n] = wanted_read(model, n, 1, sort, cols)
+            except Abort as e:               # one library down: the others still answer
+                libs[n] = {"instance": n, "error": redact(str(e))[:400]}
+            except Exception as e:           # noqa: BLE001
+                libs[n] = {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
+        print(json.dumps({"libraries": libs, "at": now().isoformat(timespec="seconds")}), flush=True)
+        return 0
+    n = args.instance
+    if not n:
+        die("--instance: the library to read (or --all)")
+    if not model.inst(n):
+        die(f"{n}: not a library in the config")
+    page = args.page if _plain_int(args.page) and 1 <= args.page <= WANTED_PAGES_MAX else 1
+    print(json.dumps(wanted_read(model, n, page, sort, cols)), flush=True)
     return 0
 
 

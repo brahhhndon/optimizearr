@@ -61,7 +61,13 @@ class Seasons(unittest.TestCase):
                 "has_file": True, "cutoff_unmet": False}]
         h = S.render_title(dict(P3.SERIES, episodes=eps), {}, [], {"sonarr": {"app": "sonarr", "mode": "tiered"}})
         sec = h.split("<section id=seasons class=seasons>", 1)[1].split("</section>", 1)[0]
-        self.assertIn("<details class=ssn id='season-1'>", sec)                   # nothing missing: closed
+        # 1.1.2 (R15-4): nothing missing: closed, and a closed season is only its header, a link that opens it
+        self.assertIn("<a class=ssn-shut id='season-1' href='/title?lib=sonarr&amp;id=42&amp;season=1#season-1'", sec)
+        self.assertNotIn("Interactive Search season 1", sec)
+        h = S.render_title(dict(P3.SERIES, episodes=eps), {}, [], {"sonarr": {"app": "sonarr", "mode": "tiered"}},
+                           season=1)
+        sec = h.split("<section id=seasons class=seasons>", 1)[1].split("</section>", 1)[0]
+        self.assertIn("<details class=ssn id='season-1' open>", sec)              # the season asked for
         self.assertIn("Interactive Search season 1", sec)                            # the season's buttons in its header
         row = sec.split("id='r-ep-sonarr-101", 1)[1].split("</tr>", 1)[0]
         self.assertIn("<div class=fp>", row)                                    # S01E01's file, inline

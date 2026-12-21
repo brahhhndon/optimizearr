@@ -5,6 +5,24 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Wanted** opens at once from the last read: a read older than 5 minutes is shown, marked "reading again…", while
+  one background read (one `arrtool.py wanted --all` process for every library) gets it again. Sorting never reads,
+  collection gaps are read only on their own tab (kept 30 minutes; "not counted yet" until then), a failed library is
+  kept a minute instead of being asked on every view, and a library the last Apps check couldn't reach is named, not
+  waited on (Check again reads it anyway). A failed library never makes the page say "Nothing is wanted"; Cutoff
+  unmet splits scored and Read only libraries; a long show folds past five episodes; the chips say "missing".
+  `/api/wanted` without `lib` answers 400 with the library names.
+- **Title page** is faster and says what's true now: the same title within 90 seconds comes from memory (Read again
+  reads it), two opens at once share one read instead of one being refused, another lookup is waited for up to 10
+  seconds (and named when it isn't done), and a library down at the last Apps check answers at once with Try anyway.
+  A long series builds only its open seasons; the others are links that open one. An unmonitored title's hero says
+  it isn't monitored, as Why no upgrade does; a stuck download is the hero's next step; Diagnostics rows that no
+  longer match the file, episode or season on disk are grayed with why, and each block says how old its report is.
+  A replaced file reads "Replaced by a new copy" (never "New episode"); an import links to Explain beside the copy
+  before it. A title removed from the arr is a 404 with Find, and "not reachable" errors say which library.
+- **Explain** answers the same release from memory for 10 minutes and waits for another lookup instead of refusing.
+- **Find** offers the page whose name you typed ("queue", "keys", "to fix") first, and says how old the audit is.
+- Local discovery (`connection: local`) reads a named library's config.xml directly instead of walking appdata.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

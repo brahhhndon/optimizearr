@@ -125,7 +125,8 @@ class AllLibraries(unittest.TestCase):
         h = S.render_wanted(None, None, ["radarr", "sonarr", "kids"], LIBS, every=self.reads())
         self.assertIn("aria-current=page>Missing<span class=sr> </span><span class=c>186</span>", h)   # 174 + 12
         self.assertIn("Missing, every library", h)
-        self.assertIn("<a href='/wanted?lib=sonarr'>sonarr<span class=sr> </span><span class=c>174</span></a>", h)
+        self.assertIn("<a href='/wanted?lib=sonarr'>sonarr<span class=sr> </span><span class=c>174</span>"
+                      "<span class=cw> missing</span></a>", h)
         self.assertIn("Shows up to the first 50 of each library", h)
         self.assertLess(h.index("Drunk History"), h.index("Hacksaw Ridge"))    # 2026-10-07 before 2026-10-01
         self.assertLess(h.index("Hacksaw Ridge"), h.index("Undated"))          # no date: last
