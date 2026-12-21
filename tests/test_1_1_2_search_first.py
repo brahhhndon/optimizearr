@@ -4,6 +4,7 @@ then the config save (the model check first, the old file in state/config-backup
 after). Same origin only, a fixed shape, a library not in the config refused, a value changed since the page was drawn
 refused. Not a writer switch: it orders the search only. Offline; made-up library names only."""
 import glob, json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -154,8 +155,10 @@ class Http(D.HttpBase):
         seen = S.search_first_seen(self.svc.cfg)
         before = self.saved()
         ok = {"lib": lib, "do": "first", "seen": seen, "confirmed": "1"}
-        # cross-origin: refused before anything is read
+        # cross-origin: refused before anything is read, a bearer token too (it is for Run now and Stop only)
         self.assertEqual(self.req("POST", S.SEARCH_FIRST_POST, {"Accept": "text/html"}, ok)[0], 403)
+        with mock.patch.object(S.Handler, "_bearer_ok", lambda self: True):
+            self.assertEqual(self.req("POST", S.SEARCH_FIRST_POST, {"Accept": "text/html"}, ok)[0], 403)
         for bad in (dict(ok, lib="no-such-library"), dict(ok, lib="../x"), dict(ok, do="on"),
                     dict(ok, seen="zz"), dict(ok, extra="1"), dict(ok, back="https://elsewhere.invalid/")):
             with self.subTest(bad=bad):
