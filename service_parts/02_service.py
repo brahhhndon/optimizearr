@@ -8333,8 +8333,10 @@ class Service:
             if not v and key not in ov_s:
                 raise ValueError(f"{score_key_word(key)} has no score of yours in {instance} to clear: nothing was "
                                  "staged.")
-            if v and int(v) == cur and key in ov_s:
-                raise ValueError(f"{score_key_word(key)} is at {fmt_n(cur)} already: nothing was staged.")
+            if v and int(v) == cur:
+                # round 2 (S03-05): the same number pins nothing new (a placed rank would lose its place and its ▲▼
+                # for no change); "your own score…" in its Move list pins it on purpose
+                raise ValueError(f"Nothing staged: {score_key_word(key)} already scores {fmt_n(cur)} in {instance}.")
             try:
                 if not v and key not in ov_l:
                     # only a staged score of yours: it comes off the list
@@ -8679,7 +8681,35 @@ class Service:
         # 1.1.2: what _preferences_compute reads (the live ladder, the snapshot), never pending.json: a stage keeps it
         stamp = (os.path.getmtime(snap) if os.path.exists(snap) else 0,) + self._model_stamp(model)
         got = self._view_cached("preferences", lib, stamp, lambda: self._preferences_compute(model, lib))
+        # round 2 (S04-R2-05): this library's staged scores and places laid over its rows, per request (the cache
+        # stays as it is): a row with one shows it staged and no Place of its own
+        st = self._prefs_staged(model, lib)
+        if st:
+            got = dict(got, rows=[dict(r, staged=st[r["key"]]) if r.get("key") in st else r
+                                  for r in got.get("rows") or ()])
         return dict(out, **got)
+
+    def _prefs_staged(self, model, lib):
+        """{key: words} for library lib's staged score overrides and rank places ("your own score 800", "at the top",
+        "its default place", "level with x265 Sartre", "your own score off")"""
+        d = model.d_for(lib)
+        out = {}
+        for e in self.pending_edits():
+            if not isinstance(e, dict) or e.get("instance") != lib or not isinstance(e.get("key"), str):
+                continue
+            k, val = e["key"], e.get("value")
+            if e.get("kind") == "score":
+                try:
+                    n = int(str(val).strip()) if val not in (None, "") else None
+                except ValueError:
+                    n = None
+                out[k] = f"your own score {fmt_n(n)}" if n is not None else "your own score off"
+            elif e.get("kind") == "place":
+                p_ = str(val or "")
+                out[k] = ("at the top" if p_ == arrtool.RANK_PLACE_TOP else
+                          "level with " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("with:") else
+                          "its default place")
+        return out
 
     def _preferences_compute(self, model, lib):
         b, R = self._built(model, lib)

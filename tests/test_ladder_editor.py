@@ -174,7 +174,7 @@ class Score(CH.Base):
         with self.assertRaisesRegex(ValueError, "no score of yours"):
             self.svc.stage_ladder_score("megusta", "sonarr", "")
         self.svc.stage_ladder_score("megusta", "sonarr", "900")
-        with self.assertRaisesRegex(ValueError, "at 900 already"):
+        with self.assertRaisesRegex(ValueError, "already scores 900"):
             self.svc.stage_ladder_score("megusta", "sonarr", "900")
         self.svc.stage_ladder_score("megusta", "sonarr", "")
         self.assertEqual(self.svc.pending_edits(), [])            # a staged score only: it comes off the list

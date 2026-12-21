@@ -87,6 +87,15 @@ def rank_place_options(model, lib, key):
         out.append(("default", "its default place", default))
     out = [o for o in out if isinstance(o[2], int) and not isinstance(o[2], bool)]
     out.sort(key=lambda o: -o[2])
+    # round 2 (S03-06): "top" is over every other rank, which can be under where this rank sits now (a rank level
+    # with the best one): said by its effect, and left out where it changes nothing
+    cur = s.get(key)
+    if isinstance(cur, int) and isinstance(top, int) and top <= cur:
+        rest = [o for o in out if o[0] != arrtool.RANK_PLACE_TOP]
+        if top == cur and rest:
+            out = rest
+        elif top < cur:
+            out = [(t, "top, lower than now", v) if t == arrtool.RANK_PLACE_TOP else (t, w, v) for t, w, v in out]
     return out
 
 
@@ -803,7 +812,7 @@ def organizer_own_add_html(rows, lib):
               else "<br>".join(f"{_e(signed_n(p[1]))} <span class=mut>in {_e(p[0])}</span>" for p in ps))
         trs.append(f"<tr><td><b>{_e(r['name'])}</b></td><td class=num>{sc}</td>"
                    f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
-    return (f"<section class=ownadd id=own-add><h3>{_e(OWN_ADD_HEADING)}</h3>"
+    return (f"<section class=ownadd id=own-add><h3>{OWN_ADD_HEADING}</h3>"
             f"<p class=mut>A release that matches one of these scores its rank plus or minus these points in "
             f"{_e(lib)}'s profiles, so it can land above or below the rank it has here. Keep or stop one on "
             "<a href='/changes#formats'>Changes</a>. Its score is set in Radarr/Sonarr: Optimizearr doesn't change "
@@ -1136,7 +1145,12 @@ def _prefs_ladder(v):
             "</span>" if mine else "<span class=sr>default</span>"
         act = ""
         opts = r.get("opts") or []
-        if opts:
+        if r.get("staged"):
+            # round 2 (S04-R2-05): a staged score or place shows here too; it is changed or taken back on the Ladder
+            choice += f" <span class='pill p-run'>staged: {_e(r['staged'])}</span>"
+            act = (f"<a class='small nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+                   f"{_e(ladder_row_id(r.get('key')))}'>Unstage on the Ladder →</a>")
+        elif opts:
             act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
                    f"value='place'><input type=hidden name='from' value='preferences'><input type=hidden name='instance' "
                    f"value='{_e(lib)}'><input type=hidden name='key' "
