@@ -28,6 +28,12 @@ LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
 RANK_PLACE_POST = "/changes/rank-place"
 RANK_PLACE_DO = ("up", "down", "place")
 RANK_PLACE_VALUE_RX = re.compile(r"^(?:top|default|with:[a-z0-9_]{1,40})\Z")
+# 1.1.2 (51): the Place list's last choice, "your own score…": the rank keeps the score it has now as a score override
+# (staged) and its place comes off, in one step, then Changes → Score override opens with it picked to type the
+# number. A form token only: never a rank_places value (RANK_PLACE_VALUE_RX)
+RANK_PLACE_OWN = "own"
+RANK_PLACE_OWN_WORDS = "your own score…"
+RANK_PLACE_FORM_RX = re.compile(r"^(?:top|default|own|with:[a-z0-9_]{1,40})\Z")
 
 
 def rank_place_refusal(f):
@@ -46,7 +52,7 @@ def rank_place_refusal(f):
         return "one library"
     if not LEGACY_KEY_RX.match(str(f.get("key") or "")):
         return "one rank"
-    if do == "place" and not RANK_PLACE_VALUE_RX.match(str(f.get("place") or "")):
+    if do == "place" and not RANK_PLACE_FORM_RX.match(str(f.get("place") or "")):
         return "one place from the list"
     return ""
 
@@ -562,10 +568,14 @@ def _org_files_cell(r):
     return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>{word}"
 
 
-def _org_place_select(places, name, aria, current=None):
-    # data-score: the place's score, for the page script's drag to rank (power-rank.mjs); the words say it too
+def _org_place_select(places, name, aria, current=None, own=None):
+    # data-score: the place's score, for the page script's drag to rank (power-rank.mjs); the words say it too.
+    # own: an x265 rank's score now, for its last choice "your own score…" (1.1.2, 51)
     opts = "".join(f"<option value='{_e(t)}' data-score={_int(v)}>{_e(w)} · {_e(fmt_n(v))}</option>"
                    for t, w, v in places)
+    if isinstance(own, int) and not isinstance(own, bool):
+        opts += (f"<option value='{RANK_PLACE_OWN}' data-score={_int(own)}>{_e(RANK_PLACE_OWN_WORDS)} "
+                 f"(from {_e(fmt_n(own))})</option>")
     first = ("<option value='' selected>keep its place</option>" if current is not None else
              "<option value='' selected disabled>pick a place…</option>")
     return f"<select name={name} aria-label='{_e(aria)}'{'' if current is not None else ' required'}>{first}{opts}</select>"
@@ -624,7 +634,7 @@ def _org_actions(r, v):
                                      aria=f"Move {r['name']} {'up' if up else 'down'} one place in {lib}"))
         out.append(f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
                    f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
-                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'], own=sc)}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
         return "<div class=btnrow>" + "".join(out) + "</div>"
@@ -895,7 +905,7 @@ def _prefs_ladder(v):
             act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
                    f"value='place'><input type=hidden name='from' value='preferences'><input type=hidden name='instance' "
                    f"value='{_e(lib)}'><input type=hidden name='key' "
-                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'], own=sc)}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
         out.append(f"<tr><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
@@ -1384,15 +1394,29 @@ def score_key_word(k):
     return key_label(k).capitalize()
 
 
-def score_key_options(keys):
-    """the Score override <option>s in <optgroup>s, each in words (the value stays the key)"""
+def score_now_words(now):
+    """1.1.2 (52): one library's score now and where it comes from, in words: '3,700 now (placed with x265 QxR)'"""
+    v, src = now
+    return f"{fmt_n(v)} now ({src})" if src else f"{fmt_n(v)} now"
+
+
+def score_key_options(keys, now=None, sel=None):
+    """the Score override <option>s in <optgroup>s, each in words (the value stays the key). now: {key: (score,
+    where it comes from)} for a format whose score in the library differs from the shipped default (1.1.2, 52: the
+    list said 650 for a MeGusta placed at 3,700), or (None, "varies by library"); sel: the key to preselect"""
     keys, out, seen = set(keys), [], set()
     sc = tiers_data().get("scores") or {}
+    now = now if isinstance(now, dict) else {}
 
     def opt(k):
         v = sc.get(k)
         dflt = f" · {fmt_n(v)}" if isinstance(v, int) and not isinstance(v, bool) else ""
-        return f"<option value='{_e(k)}'>{_e(score_key_word(k))}{_e(dflt)}</option>"
+        n = now.get(k)
+        if n and n[0] is None:
+            dflt = f" · {n[1]}" + (f" · default {fmt_n(v)}" if dflt else "")
+        elif n and n[0] != v:
+            dflt = f" · {score_now_words(n)}" + (f" · default {fmt_n(v)}" if dflt else "")
+        return f"<option value='{_e(k)}'{' selected' if k == sel else ''}>{_e(score_key_word(k))}{_e(dflt)}</option>"
     for grp, ks in SCORE_KEY_GROUPS:
         if grp.startswith("Legacy labels"):
             ks = tuple(legacy_label_keys(tiers_data())) + tuple(ks)

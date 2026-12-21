@@ -1712,7 +1712,35 @@ class Service:
         overrides = {n: {k: v for k, v in (c.get("score_overrides") or {}).items() if k in (libs.get(n) or ())}
                      for n, c in model.c["instances"].items() if n in libs and isinstance(c.get("score_overrides"), dict)}
         return {"libraries": libs, "decisions": decisions, "decision_on": dec_on, "overrides": overrides,
-                "tiers": arrtool.whatif_targets(self._read_json(IMAGE_TIERS))}
+                "tiers": arrtool.whatif_targets(self._read_json(IMAGE_TIERS)), "current": self._scores_now(model, libs)}
+
+    @staticmethod
+    def _scores_now(model, libs):
+        """1.1.2 (52): {library: {score key: (score, where it comes from)}} for each score that differs from the
+        shipped default in a Managed library, as the next Apply sets it (its overrides and rank places worked in,
+        Builder.scores): the Score override list shows these, not only the default"""
+        out = {}
+        d = model.d.get("scores") or {}
+        for n, keys in libs.items():
+            cfg = model.inst(n) or {}
+            try:
+                eff = arrtool.Builder(model, n).scores()
+            except (arrtool.Abort, KeyError, TypeError, ValueError):
+                continue
+            ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+            places = arrtool.rank_places_of(cfg)
+            row = {}
+            for k in keys or ():
+                v = eff.get(k)
+                if not isinstance(v, int) or isinstance(v, bool) or v == d.get(k):
+                    continue
+                src = ("your override" if k in ov else
+                       "placed " + arrtool.rank_place_words(model.d, places[k]) if k in places else
+                       "worked out for this library")
+                row[k] = (v, src)
+            if row:
+                out[n] = row
+        return out
 
     def overlay_choices(self):
         """{instance: [Keep, Efficient, <its styles>]}: the overlay lists a page may stage a title into. Only libraries
@@ -7250,6 +7278,38 @@ class Service:
             edit = {"kind": "place", "instance": instance, "key": key, "value": None if st[0] == "default" else st[0]}
             self._stage(edit)
             return describe_edit(edit), cur, st[1]
+
+    def stage_rank_own(self, key, instance):
+        """1.1.2 (51): Place's "your own score…" for one of this version's x265 ranks in one Managed library: the
+        score it has now (staged changes included) becomes a score override and its place comes off, in one step,
+        all or none (a library can't set one rank in both rank_places and score_overrides). Nothing moves: the owner
+        types the number next, on Changes → Score override. -> (staged-change words, the score it keeps)"""
+        model = self.load_model()
+        if (model.inst(instance) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores. Nothing was staged.")
+        with self.pending_lock:
+            before = self.pending_edits()
+            m = self._staged_model(before) if before else model
+            if not rank_place_options(m, instance, key):
+                raise ValueError(f"{tier_word(key)} can't take a score of yours here: it isn't one of {instance}'s x265 "
+                                 "ranks, it has a score of yours already (change it on Changes → Score override), or "
+                                 "another rank is placed with it. Nothing was staged.")
+            cur = arrtool.Builder(m, instance).scores().get(key)
+            if not isinstance(cur, int) or isinstance(cur, bool):
+                raise ValueError(STALE_FORM)
+            try:
+                if key in arrtool.rank_places_of(model.inst(instance)):
+                    self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
+                else:                            # only a staged place: it comes off the list
+                    self._write_pending([e for e in self.pending_edits()
+                                         if self._edit_key(e) != ("place", "", instance, key)])
+                edit = {"kind": "score", "instance": instance, "key": key, "value": cur}
+                self._stage(edit)
+            except (ValueError, arrtool.Abort):
+                self._write_pending(before)
+                raise
+            return describe_edit(edit), cur
 
     def stage_legacy_preset(self, instance):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",

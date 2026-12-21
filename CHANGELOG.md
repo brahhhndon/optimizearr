@@ -3,6 +3,17 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.2)
+
+- The tier gap check matches how Radarr and Sonarr compare scores: an upgrade step equal to the gap between two ranks
+  now passes (a score 100 under QxR with a step of 100 was refused). A step over the gap still fails.
+- Organize: an x265 rank's Place list ends in "your own score…". It keeps the rank's score as your override, takes
+  its place off in the same step, and opens Score override on Changes with the rank picked.
+- Changes → Score override shows each format's score in the library now and where it comes from (a place, your
+  override), not only the default.
+- The "both score_overrides and rank_places" error names the rank, its place and your score, and says where to take
+  either one off.
+
 ## Version 1.1.1 (2026-12-20)
 
 Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the

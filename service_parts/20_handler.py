@@ -743,8 +743,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # the applied card names Setup's next step on its button: read only when that card shows (at the top, or
             # in step 3 under a newer plan)
             nxt = setup_next_step(self.service.status()) if apply_card(cs.get("apply") or {}) else None
+            # 1.1.2: Organize's "your own score…" lands on Score override with the library and format picked
+            ovl, ovk = q.get("ovlib"), q.get("ovkey")
+            ov_pick = (ovl, ovk) if ovl in (ch.get("libraries") or {}) and ovk in (ch["libraries"][ovl] or ()) \
+                else None
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
-                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt),
+                                                  self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt,
+                                                  ov_pick),
                               "text/html; charset=utf-8")
         if path == "/api/summary":
             return self._send(200, json.dumps(self.service.summary(), indent=1), "application/json")
@@ -4508,10 +4513,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
-                done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
-                msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
-                       "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
-                fixkey = "changes_review"
+                if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
+                    # 1.1.2 (51): your own score: the score it has now, staged as an override, its place off; then
+                    # Score override on Changes with the library and the rank picked, to type the number
+                    done, now = svc.stage_rank_own(str(f["key"]), inst)
+                    dest = page_url("/changes", at="add", ovlib=inst, ovkey=str(f["key"])) + "#add"
+                    msg = (f"Staged on Changes: {done}. {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own "
+                           "score and is no longer placed. Next: type the score you want in Score override below and "
+                           "press Stage score, then Run plan.")
+                else:
+                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                    msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
+                           "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
+                    fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:
                 # Organize's Up and Down for a legacy label: one place from where it sits now (staged changes

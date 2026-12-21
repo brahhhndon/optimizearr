@@ -336,6 +336,17 @@ def rank_place_words(d, place):
     return "with " + str(t.get("cf") or m.group(1))
 
 
+def both_set_words(d, inst, k, place, score):
+    """1.1.2 (53): a rank with a place and a score of the owner's: which is which, and how to keep either one"""
+    cf = str((((d or {}).get("x265_tiers") or {}).get(k) or {}).get("cf") or k)
+    sc = f" ({score})" if isinstance(score, int) and not isinstance(score, bool) else ""
+    return (f"instance {inst} sets {k} in both score_overrides and rank_places: {cf} is placed "
+            f"{rank_place_words(d, place)} and has a score of your own{sc}. Keep one. For your own score, take the "
+            f"place off: on Ranks → Organize pick \"your own score…\" in {cf}'s Place list, or remove "
+            f"rank_places.{k} from instances.{inst} in the config. For the place, take your score off: on Changes → "
+            f"Score override pick {inst} and {cf} and leave the score blank, or remove score_overrides.{k} there")
+
+
 def rank_place_errors(d, inst, cfg, ladder):
     """the config check of instances.<inst>.rank_places: an object of {rank key of this library's ladder: "top" or
     "with:<another rank of it>"}, only on a Managed (tiered) library, never a rank its score_overrides also sets,
@@ -360,8 +371,7 @@ def rank_place_errors(d, inst, cfg, ladder):
             out.append(f'instance {inst} rank_places.{k} must be "top" or "with:<rank>", e.g. "with:qxr"')
             continue
         if k in ov:
-            out.append(f"instance {inst} sets {k} in both score_overrides and rank_places: keep one (a place, or a "
-                       "score of your own)")
+            out.append(both_set_words(d, inst, k, v, ov[k]))
         if v.startswith("with:"):
             t = v[5:]
             if t == k or t not in can:
