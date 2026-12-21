@@ -2313,8 +2313,8 @@ def top_answer(cs, pl, pd, fresh, card):
 
 APPLY_FACTS = ("<details class=applyfacts><summary>What Apply does and doesn't do</summary><ul class=alist>"
                "<li><b>Changes only what the plan lists, in Radarr and Sonarr:</b> custom formats and their scores, "
-               "quality, delay and release profiles, size limits, naming and title moves, only as the plan lists "
-               "them. Each library is backed up first.</li>"
+               "quality, delay and release profiles, size limits, naming and title moves. Each library is backed up "
+               "first.</li>"
                "<li><b>No media file is deleted, moved or downloaded</b> when you press Apply.</li>"
                "<li><b>Afterwards</b> Radarr and Sonarr's own RSS grabs follow the new scores. The <a href='/search#sweep'>upgrade "
                "search</a> replaces files only if it is turned on, a few titles a day.</li>"

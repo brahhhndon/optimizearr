@@ -169,8 +169,8 @@ class Counts(unittest.TestCase):
         j = {"summary": "UPGRADE REPORT: 163 title(s) looping or downgraded, 4 new", "rc": 0}
         area = "loops"
         note = S.report_todo_note("upgrade-report", "findings", j, {area: 116})
-        self.assertIn("(163)", note)
-        self.assertIn("the 116 still to do", note)
+        self.assertIn("163 flagged in all", note)
+        self.assertIn("116 still to do on To fix", note)
         self.assertEqual(S.report_todo_note("upgrade-report", "findings", j, {area: 163}), "")
         self.assertEqual(S.report_todo_note("audit", "findings", j, {area: 1}), "")
         self.assertIn("none is still to do", S.report_todo_note("upgrade-report", "findings", j, {}))

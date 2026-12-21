@@ -1351,9 +1351,8 @@ def report_todo_note(n, kind, j, counts=None):
     found = _int(m.group(1)) if m else 0
     if not m or todo >= found:
         return ""
-    return (f"<div class=mut>The report counts every title it flagged ({found:,}); "
-            + (f"To fix lists the {todo:,} still to do. The rest were" if todo else "none is still to do on To fix: "
-               "they were") + " resolved, hidden or filed as fine since.</div>")
+    return (f"<div class=mut>{found:,} flagged in all. "
+            + (f"{todo:,} still to do on To fix." if todo else "None still to do on To fix.") + "</div>")
 
 
 def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None):
@@ -2748,11 +2747,12 @@ def render_sweep_task(st):
     ro = sweep_report_only_now(sw)
     nxt = sweep_next_words(st, sn, "/system/tasks#job-sweep")
     return ("<section id=job-sweep><h2>Upgrade search</h2>"
-            + (f"<p class='warn swstall'>{_e(sn['lead'])}</p>" if sn["stalled"] else "") +
+            + (f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b>"
-            f"<div class=mut>{_e(plain if sw.get('reason') or sw.get('blocked') or ro else '')}"
+            # the stall line above the table says the reasons; the cell doesn't say them twice (1.1.2 layout check)
+            f"<div class=mut>{_e(plain if (sw.get('reason') or sw.get('blocked') or ro) and not sn['stalled'] else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" or sn["check_config"]
                else "") + "</div></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
@@ -3023,19 +3023,31 @@ def sweep_now(st):
             age_h = max(0.0, (n - a).total_seconds() / 3600)
             age = search_age_words(age_h, (n.date() - a.date()).days)
     stalled = bool(on and word != "searching" and age_h is not None and age_h > SWEEP_STALL_H)
-    lead = ""
+    lead, lead_lines = "", []
     if stalled:
         said = " ".join(r.rstrip(".") + "." for r in reasons)
-        lead = f"No upgrade searches for {age}. " + ("" if said.startswith("Held") else "Held by: " if held
-                                                     else "Now: ") + said
+        pre = "" if said.startswith("Held") else "Held by: " if held else "Now: "
+        lead = f"No upgrade searches for {age}. " + pre + said
+        # 1.1.2 layout check: one reason a line under the age, never one wall of sentences
+        lead_lines = [f"No upgrade searches for {age}."] + [(pre if i == 0 else "") + r.rstrip(".") + "."
+                                                            for i, r in enumerate(x for x in reasons if x)]
     cls = ("mut" if word in SWEEP_NORMAL_WAITS else "ok" if word == "searching" else
            "bad" if word == "error" and not changed else "warn")
     if (stalled or stale_hold) and cls in ("mut", "ok"):
         cls = "warn"
     return {"word": word, "cls": cls, "plain": plain, "reasons": reasons, "held": held, "by_itself": not held,
-            "waits": waits, "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "changed": changed,
+            "waits": waits, "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "lead_lines": lead_lines,
+            "changed": changed,
             "check_config": changed, "shown": "held" if stale_hold else word,
             "detail": detail, "unset": unset, "state": state, "blocked": bool(blocked)}
+
+
+def sweep_lead_html(sn, tail=""):
+    """a stall's lead (sweep_now's lead_lines) as escaped HTML, one line each (span.swl, a block), tail (HTML) after
+    the last line: the age, then every reason on its own line"""
+    lines = sn.get("lead_lines") or [sn.get("lead") or ""]
+    return "".join(f"<span class=swl>{_e(x)}{tail if i == len(lines) - 1 else ''}</span>"
+                   + (" " if i < len(lines) - 1 else "") for i, x in enumerate(lines))
 
 
 _GUARD_LEAD_RX = re.compile(r"^(?:cache|mover|parity|queue|disk): ")
@@ -3181,7 +3193,7 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     shown = sn["state"]
     word, plain, detail = sn["word"], " ".join(sn["reasons"]), sn["detail"]
     if sn["stalled"] and not lead_said:
-        out.append(f"<p class='warn swstall'>{_e(sn['lead'])}</p>")
+        out.append(f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>")
         plain = ""
     if sfix and shown == "paused" and sw.get("reason") in _SWEEP_PAUSE_REASONS:
         sfix = None                                  # a pause for the check or an apply needs nothing from the owner
@@ -3751,14 +3763,14 @@ def sweep_status_line(st, back="/"):
     if sn["held"]:
         if not (sn["stalled"] or (sn["waits"] and sn["blocked"])):
             return ""                        # the tile says it whole: nothing else waits
-        said = (sn["lead"] or " ".join(sn["reasons"]))
-        return (f"<section class='warn swnow' id=swnow><p>{_e(said)}{link}</p>"
+        said = sweep_lead_html(sn, link) if sn["lead"] else _e(" ".join(sn["reasons"])) + link
+        return (f"<section class='warn swnow' id=swnow><p>{said}</p>"
                 + (f"<div class=btnrow>{btn}</div>" if btn else "") + "</section>")
     unset_wait = sn["state"] == "waiting" and sweep_wait_unset(sw.get("reason"))
     waits = sn["waits"]
     sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
     if not ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)):
-        return (f"<section class='warn swnow' id=swnow><p>{_e(sn['lead'])}{link}</p></section>"
+        return (f"<section class='warn swnow' id=swnow><p>{sweep_lead_html(sn, link)}</p></section>"
                 if sn["stalled"] else "")
     said = waits or [str(sw.get("waiting_on") or "")]
     since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""

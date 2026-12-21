@@ -38,3 +38,7 @@ ul.ladd li>form:last-of-type{grid-column:3}
   ul.ladd li>b,ul.ladd li>span.mut{grid-column:1/-1}
   ul.ladd li>form{grid-row:3}
 }
+/** Tasks' upgrade search row: "next" says when and why ("after the config check passes: next one in 18 h, then once
+    that check is set up"), so it gets the width the state cell gave up to the stall line; its button goes under the words */
+@media (min-width:761px){section#job-sweep th:nth-child(5){width:20em}
+  section#job-sweep td:nth-child(5) form{display:block;margin-top:.25em}}
