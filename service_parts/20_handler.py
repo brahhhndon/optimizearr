@@ -1214,7 +1214,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if path == "/api/why-not":
                     return self._send(400, "title: a movie or series name\n")
                 return self._send(301, "moved", extra={"Location": "/search#why-not"})
-            fresh = q.get("fresh") == "1"
+            # back from a button on its card (its msg flash): something was sent, so never the answer from before it
+            fresh = q.get("fresh") == "1" or bool(q.get("msg"))
             age = 0.0
             # R2 (S08-04): the same title answered from memory for a while (Read again: &fresh=1), another lookup
             # waited for, a failure a 502 on the page too

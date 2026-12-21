@@ -178,6 +178,22 @@ class FlashFresh(B.HttpTitle):
         self.assertEqual(self.req("GET", "/title?lib=radarr&id=5&msg=abc", h)[0], 200)
         self.assertEqual(len(self.ran), 2)
 
+    def test_why_not_reads_again_after_a_sent_button(self):
+        self.start()
+        ck = self.set_password()
+        self.ran = []
+
+        def run(args):
+            self.ran.append(list(args))
+            return subprocess.CompletedProcess(args, 0, json.dumps({"title": "Heat", "matches": []}) + "\n", "")
+        self.svc.explain_runner = run
+        h = self.html(ck)
+        self.assertEqual(self.req("GET", "/why-not?title=Heat", h)[0], 200)
+        self.assertEqual(self.req("GET", "/why-not?title=Heat", h)[0], 200)
+        self.assertEqual(len(self.ran), 1)                             # from memory
+        self.assertEqual(self.req("GET", "/why-not?title=Heat&msg=abc", h)[0], 200)
+        self.assertEqual(len(self.ran), 2)                             # a button sent something: read again
+
 
 if __name__ == "__main__":
     unittest.main()
