@@ -65,7 +65,7 @@ class OneProblemOrder(unittest.TestCase):
                                                                                          "queue": 99})))
 
     def test_status_uses_it(self):
-        self.assertIn("fix_area_rank(t, x[0], dict(areas))", source("service_parts/07_help_tasks.py"))
+        self.assertIn("fix_area_rank(t, x[0], dict(areas), old_dec)", source("service_parts/07_help_tasks.py"))
         self.assertNotIn("key=lambda x: -x[1]", source("service_parts/22_report_words.py"))
 
 

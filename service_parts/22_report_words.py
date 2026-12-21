@@ -1008,24 +1008,29 @@ FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
                        "usenet": "Usenet"}
 
 
-def fix_tab_lead(tab, counts, areas, split=None, old=()):
+def fix_tab_lead(tab, counts, areas, split=None, old=(), total=None):
     """To fix: the tab's plain answer, its first line: how many things, of what, and the one next action. split: Status'
     (broken now, more problems) (problem_split): the Problems headline says the same two numbers as Status and the
     sidebar badge (1.0.5); None: the tab's own count. old: the areas from before the update (A9: Suggestions names
-    its three biggest lists of now, never a stale one ahead of them)"""
+    its three biggest lists of now, never a stale one ahead of them). total: the Problems tab's own number (R2 S05-01),
+    so the lead, the tab and the chips say one number; None: the areas' counts added up"""
     def names(parts):
         # review 7 (7): a name with a comma of its own ("Replaced with worse, or back and forth") is said without
         # it here (FIX_AREA_LEAD_WORDS), so the comma list reads as one item per name
         return ", ".join(f"{lbl[:1].lower() + lbl[1:] if not lbl[:2].isupper() else lbl} ({n:,})"
                          for n, lbl in parts[:3]) + (f" and {sum(n for n, _ in parts[3:]):,} more" if len(parts) > 3
                                                      else "")
-    keyed = [(a, counts[a], FIX_AREA_LEAD_WORDS.get(a, FIX_AREAS[a])) for a in areas if counts.get(a)]
+    # R2 S05-12: on Suggestions the lists from before the update are said apart (in the head), never in "and N more"
+    keyed = [(a, counts[a], FIX_AREA_LEAD_WORDS.get(a, FIX_AREAS[a])) for a in areas if counts.get(a)
+             and not (tab == "suggestions" and a in set(old or ()))]
     if tab == "suggestions":
         # A9: the biggest first (Problems keeps its order: most urgent first). Review 6 (F1-10): after the lists that
         # wait on a decision, as the chips and sections below are ordered (one order: fix_area_rank)
         keyed.sort(key=lambda x: fix_area_rank("suggestions", x[0], counts, old or ()))
     parts = [(n, lbl) for _a, n, lbl in keyed]
-    total = sum(n for n, _ in parts)
+    total = sum(n for n, _ in parts) if total is None or tab != "problems" else _int(total)
+    if tab == "suggestions":
+        total += sum(_int(counts.get(a)) for a in areas if a in set(old or ()))   # the head says them apart
     named = names(parts)
     if tab == "problems":
         # 1.1.2 (F5-10): one short line; the chips under it name every area with its count, so the areas aren't
@@ -1046,9 +1051,10 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
     if tab == "suggestions":
         # G1 S5: the number the tab and Status show (the lists from before the update said apart)
         old_n = sum(_int(counts.get(a)) for a in areas if a in set(old or ()))
-        head = (f"<b>{plural(total - old_n, 'suggestion')}</b>"
+        # R2 S05-02: span.fxln holds the numbers, which a Hide in place writes anew (fix_lead_text)
+        head = (f"<span class=fxln><b>{plural(total - old_n, 'suggestion')}</b>"
                 + (f" (and {old_n:,} from before the update)" if old_n else "")
-                + f", none of them urgent: {_e(named)}. " if total else "")
+                + f", none of them urgent: {_e(named)}.</span> " if total else "")
         return (f"<p class=pans>{head}Stage only queues a change: nothing reaches Radarr and Sonarr until you apply it "
                 "on <a href='/changes'>Changes</a>.</p>")
     return ""

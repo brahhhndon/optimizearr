@@ -80,9 +80,10 @@ function tickedBoxes(form) {
  * @param {HTMLInputElement[]} sent
  * @param {boolean} hide
  * @param {unknown} hidden the server's count of rows hidden
+ * @param {boolean} had whether the focus was in the bar (or nowhere) when it was pressed (focusAtPress)
  * @returns {boolean} false when the page can't tell which rows the server hid: nothing on the page changed
  */
-function afterBulk(form, sent, hide, hidden) {
+function afterBulk(form, sent, hide, hidden, had) {
   if (hide) {
     const ids = sent.filter((b) => b.name === "id");
     if (
@@ -95,7 +96,6 @@ function afterBulk(form, sent, hide, hidden) {
     }
     /** @type {HTMLTableRowElement | null} */
     let lastRow = null;
-    const had = form.contains(document.activeElement) || document.activeElement === document.body;
     for (const box of ids) {
       const row = box.closest("tr, li");
       if (row instanceof HTMLElement) {
@@ -179,8 +179,9 @@ export async function answerOf(r) {
  * @param {[string, string][]} fields
  * @param {HTMLElement | null} button
  * @param {HTMLInputElement[]} sent the tick boxes that were ticked when it was pressed
+ * @param {boolean} [had] whether the focus was on the press's row or bar when it was pressed (focusAtPress)
  */
-async function send(form, route, fields, button, sent) {
+async function send(form, route, fields, button, sent, had = false) {
   form.dataset.busy = "1";
   button?.setAttribute("aria-busy", "true");
   /** @type {Answer} */
@@ -199,10 +200,9 @@ async function send(form, route, fields, button, sent) {
     showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });
     return;
   }
-  if (route === "/fix/ignore" || route === BULK_HIDE) {
-    // 1.1.2 (R04-6): the section's heading, its chip and the tabs say the new counts (the server's, as text), and
-    // the sidebar's badge is asked for now
-    writeCounts(a.counts);
+  if (route === "/fix/ignore" || route === BULK_HIDE || route === "/jobs/run") {
+    // 1.1.2 (R04-6): the sidebar's badge is asked for now; the page's own counts are written once the rows are off.
+    // R2 S02-R2-16: after Run now, the pulse at once, so the job's row says "queued" (live-tasks.mjs markRows)
     pollNow(false);
   }
   if (stagesChange(route)) {
@@ -215,7 +215,10 @@ async function send(form, route, fields, button, sent) {
     pollNow(onChanges);
   }
   const row = form.closest("tr");
-  if ((route === BULK_HIDE || route === BULK_STAGE) && !afterBulk(form, sent, route === BULK_HIDE, a.hidden)) {
+  if ((route === BULK_HIDE || route === BULK_STAGE) && !afterBulk(form, sent, route === BULK_HIDE, a.hidden, had)) {
+    if (route === BULK_HIDE) {
+      writeCounts(a.counts);
+    }
     showToast(a.message, { action: { label: "Show the list again", run: () => location.reload() } });
     return;
   }
@@ -226,11 +229,15 @@ async function send(form, route, fields, button, sent) {
     }
   }
   if (route === "/fix/ignore" && row) {
-    const had = row.contains(document.activeElement) || row.classList.contains("kfocus");
     row.hidden = true; // hidden, or shown again from the Hidden list: either way it leaves this list
     if (had) {
-      keysToNext(row, row.closest("section"));
+      keysToNext(row, row.closest("section")); // R2 S05-03: a mouse press too (had is read at the press)
     }
+  }
+  if (route === "/fix/ignore" || route === BULK_HIDE) {
+    // 1.1.2 (R04-6): the section's heading, its chip, the tabs and the lead say the new counts (the server's, as
+    // text), after the rows are off the list so "Select all N" counts the rows left on show
+    writeCounts(a.counts);
   }
   if (route === "/fix/ignore" && !row && button instanceof HTMLButtonElement) {
     button.dataset.oaDone = "1"; // clearBusy (queued above) leaves it off: a second press would hide it again
@@ -290,17 +297,21 @@ function writeRankAnswer(a) {
 
 /**
  * R04-6: a To fix count from the server's answer, written as text where the page shows it: the section's heading
- * ("(16 to do, 1 resolved since the scan)"), its chip and each tab's number. Anything odd is left as it was.
+ * ("(16 to do, 1 resolved since the scan)"), its chip and each tab's number. R2 S05-02: the tab's lead sentence, each
+ * tab's " of N" under a filter and the section's "Select all N" too; a section with nothing left says so and its chip
+ * leaves the index. Anything odd is left as it was.
  * @param {unknown} raw
  */
 function writeCounts(raw) {
   if (!raw || typeof raw !== "object") {
     return;
   }
-  const c = /** @type {{area?: unknown, head?: unknown, chip?: unknown, tabs?: unknown}} */ (raw);
+  const c = /** @type {{area?: unknown, head?: unknown, chip?: unknown, tabs?: unknown, lead?: unknown,
+   *   all?: unknown, bsall?: unknown}} */ (raw);
   const area = typeof c.area === "string" && /^[a-z-]{1,40}$/.test(c.area) ? c.area : "";
-  if (area && typeof c.head === "string") {
-    const span = document.getElementById(area)?.querySelector("summary h2 > span.mut");
+  const sec = area ? document.getElementById(area) : null;
+  if (sec && typeof c.head === "string") {
+    const span = sec.querySelector("summary h2 > span.mut");
     if (span) {
       setText(span, `(${c.head})`);
     }
@@ -311,18 +322,63 @@ function writeCounts(raw) {
       const el = a.querySelector(".c");
       if (el && (href.endsWith(`#${area}`) || href.split("#")[0].split(/[?&]/).includes(`area=${area}`))) {
         setText(el, c.chip.toLocaleString("en-US"));
+        if (a instanceof HTMLElement && c.bsall === 0 && c.chip === 0 && !a.hasAttribute("aria-current")) {
+          a.hidden = true; // nothing left in the section: its chip leaves the index (the heading says so)
+        }
       }
     }
   }
-  if (c.tabs && typeof c.tabs === "object") {
-    const tabs = /** @type {Record<string, unknown>} */ (c.tabs);
-    for (const a of Array.from(document.querySelectorAll("div.tabs a[href]"))) {
-      const m = /[?&]tab=([a-z]{1,20})(?:&|#|$)/.exec(a.getAttribute("href") || "");
-      const n = m ? tabs[m[1]] : undefined;
-      const el = a.querySelector("span.c");
-      if (el && typeof n === "number") {
-        setText(el, String(n));
+  writeTabs(c.tabs, "span.c", "");
+  writeTabs(c.all, "span.c + span.mut", " of ");
+  if (typeof c.lead === "string") {
+    const lead = document.querySelector("div.fxtools p.pans .fxln") ?? document.querySelector("div.fxtools p.pans > b");
+    if (lead) {
+      setText(lead, c.lead);
+      const p = lead.closest("p");
+      if (p instanceof HTMLElement) {
+        p.hidden = c.lead === ""; // nothing left on the tab: no count to say
       }
+    }
+  }
+  if (sec && typeof c.bsall === "number") {
+    // "Select all N in this section" counts the boxes it ticks: the rows still on show, never more than the server's
+    const form = sec.querySelector("form.bulk");
+    const boxes =
+      form instanceof HTMLFormElement
+        ? Array.from(form.elements).filter(
+            (b) =>
+              b instanceof HTMLInputElement &&
+              b.classList.contains("bsel") &&
+              !b.closest("tr[hidden], li[hidden], tr.qk-off"),
+          ).length
+        : 0;
+    const n = Math.min(c.bsall, boxes);
+    for (const a of Array.from(sec.querySelectorAll("span.bsall a[href]"))) {
+      const was = a.textContent || "";
+      if (/^Select all /.test(was)) {
+        setText(a, was.replace(/^Select all (?:[\d,]+ )?/, n > 1 ? `Select all ${n.toLocaleString("en-US")} ` : "Select all "));
+      }
+    }
+  }
+}
+
+/**
+ * Each tab's number from the server's {tab: n}, written into the tab link's el (its count, or its " of N").
+ * @param {unknown} raw
+ * @param {string} sel
+ * @param {string} before
+ */
+function writeTabs(raw, sel, before) {
+  if (!raw || typeof raw !== "object") {
+    return;
+  }
+  const tabs = /** @type {Record<string, unknown>} */ (raw);
+  for (const a of Array.from(document.querySelectorAll("div.tabs a[href]"))) {
+    const m = /[?&]tab=([a-z]{1,20})(?:&|#|$)/.exec(a.getAttribute("href") || "");
+    const n = m ? tabs[m[1]] : undefined;
+    const el = a.querySelector(sel);
+    if (el && typeof n === "number" && (!before || (el.textContent || "").startsWith(before))) {
+      setText(el, `${before}${n.toLocaleString("en-US")}`);
     }
   }
 }
@@ -410,7 +466,27 @@ function onSubmit(ev) {
   }
   untickHidden(form); // a row the filter or an earlier press took off the list is never sent
   const sent = tickedBoxes(form);
-  void send(form, route, fieldsOf(form, submitter), submitter, sent);
+  void send(form, route, fieldsOf(form, submitter), submitter, sent, focusAtPress(form, submitter));
+}
+
+/**
+ * R2 S05-03: whether the focus goes on to the next row after the press, read at the press itself: quick-forms.mjs
+ * disables the pressed button a moment later, which drops the focus to the page before the answer comes. A press of a
+ * row's own button (the mouse's too), or one made while the row has the keys' ring; for a bar, a press from the bar
+ * or with the focus nowhere.
+ * @param {HTMLFormElement} form
+ * @param {HTMLElement | null} submitter
+ * @returns {boolean}
+ */
+function focusAtPress(form, submitter) {
+  const now = document.activeElement;
+  const row = form.closest("tr");
+  if (row) {
+    return (
+      row.contains(now) || row.classList.contains("kfocus") || (submitter !== null && row.contains(submitter))
+    );
+  }
+  return form.contains(now) || now === document.body || now === null;
 }
 
 if (typeof document !== "undefined") {

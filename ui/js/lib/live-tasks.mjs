@@ -129,8 +129,42 @@ let running = null;
 /** when the last pulse came in (this browser's clock, seconds) */
 let gotAt = 0;
 
+/**
+ * R2 S02-R2-16: a job queued or running shows it on its own Tasks row at once (a pill in its first cell, from the
+ * pulse), not only after the page reloads; a row whose job has left the queue loses that pill.
+ * @param {QueueRow[]} queue
+ */
+export function markRows(queue) {
+  /** @type {Map<string, string>} */
+  const now = new Map();
+  for (const r of queue) {
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(String(r.job)) && (r.state === "waiting" || r.state === "running")) {
+      now.set(`job-${r.job}`, r.state === "running" ? "running" : "queued");
+    }
+  }
+  for (const pill of Array.from(document.querySelectorAll("tr[id^='job-'] span.lq"))) {
+    if (!now.has(pill.closest("tr")?.id ?? "")) {
+      pill.remove();
+    }
+  }
+  for (const [id, word] of now) {
+    const row = document.getElementById(id);
+    const cell = row instanceof HTMLTableRowElement ? row.cells[0] : null;
+    if (!cell) {
+      continue;
+    }
+    const pill = cell.querySelector("span.lq") ?? el("span", "", "");
+    pill.className = `pill lq ${word === "running" ? "p-run" : "p-mut"}`;
+    setText(pill, word);
+    if (!pill.parentElement) {
+      cell.append(" ", pill);
+    }
+  }
+}
+
 /** @param {Pulse} p */
 function drawQueue(p) {
+  markRows(p.queue);
   const sec = document.getElementById("run-queue");
   const h2 = sec?.querySelector(":scope > h2");
   const foot = sec?.lastElementChild;

@@ -1,0 +1,44 @@
+/* Round 2, batch C: To fix's bulk bar on a narrow window, its room under the rows, Upgrade search's folds */
+
+/* S05-09: up to 1024 px (a 1024 x 768 window too) the ticked bar is one line, as on a phone: the count, the first
+   button, More actions (the other buttons, the staging note and the caps line behind it) */
+@media (min-width:761px) and (max-width:1024px){
+  form.bulk.bmbar{flex-wrap:wrap;align-items:center;gap:6px 8px}
+  form.bulk.bmbar span.tksel,form.bulk.bmbar span.bxl{display:none}
+  form.bulk.bmbar>span.qk-over{order:9}
+  form.bulk.bmbar>input.bmt{display:block;position:absolute;opacity:0;width:1px;height:1px;margin:0;
+    pointer-events:none}
+  form.bulk.bmbar>label.bmtl{flex:0 0 auto;display:inline-flex;align-items:center;height:32px;padding:0 12px;
+    border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);font-weight:600;
+    white-space:nowrap;cursor:pointer}
+  form.bulk.bmbar>label.bmtl::after{content:' ▾';color:var(--mut)}
+  form.bulk.bmbar>input.bmt:checked+label.bmtl::after{content:' ▴'}
+  form.bulk.bmbar>input.bmt:focus-visible+label.bmtl{outline:2px solid var(--focus);outline-offset:2px}
+  form.bulk.bmbar>span.bmx{display:none}
+  form.bulk.bmbar>input.bmt:checked~span.bmx{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;max-height:45vh;
+    overflow-y:auto}
+  form.bulk.bmbar span.bsall{flex-basis:100%;margin:0;text-align:left}
+}
+
+/* S05-10: the count is the one number that matters: it never shrinks to "1 selec…"; the first button gives way */
+@media (max-width:1024px){
+  form.bulk.bmbar>span.qk-sel{flex:none;overflow:visible}
+  form.bulk.bmbar>button.bfirst{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+}
+/* the script's live count says it once: no "1 ticked:" and no "Selected in this section:" beside it */
+html.js form.bulk:has(>span.qk-sel:not(:empty)) :is(span.tksel,span.tkn){display:none}
+
+/* S05-09, S02-R2-13: the room under the rows is the stuck bar's real height (--oa-bmh, quick-bulk.mjs), so a row
+   reached with j or a #row link never sits under it; the toasts sit above it */
+html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,96px) + 8px)}
+section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:calc(var(--oa-bmh,96px) + 8px)}
+@media (max-width:760px){
+  html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,64px) + 8px)}
+  section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:calc(var(--oa-bmh,64px) + 8px)}
+}
+html.js:has(section input.bsel:checked) .toasts{bottom:calc(var(--oa-bmh,0px) + 16px)}
+
+/* S01-3, S05-11: Upgrade search's folded statistic sections: the count beside the heading, a quiet one */
+section.fold#lanes>details>summary h2 .mut,section.fold#caps>details>summary h2 .mut,
+section.fold#budget>details>summary h2 .mut,section.fold#searches-30d>details>summary h2 .mut,
+section.fold#rejected>details>summary h2 .mut,section.fold#fix-lanes>details>summary h2 .mut{font-weight:400}
