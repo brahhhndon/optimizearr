@@ -36,6 +36,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
   The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
   season or one episode; Safe commands, below).
+  Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
+  (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
+  (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
+  that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
+  config. Without script it is the same form post as before.
 
 ## Formats and profiles: plan → apply → verify
 

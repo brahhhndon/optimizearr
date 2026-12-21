@@ -5034,6 +5034,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 left = len(svc.pending_edits())
                 msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
+                # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
+                # afterUnstage): the index taken off (the rows after it move up one) and how many are left
+                self._unstage_reply = {"unstaged": i_, "staged": left}
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -5081,7 +5084,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
             return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},
-                                  **(self.__dict__.pop("_rank_reply", None) or {}))
+                                  **(self.__dict__.pop("_rank_reply", None) or {}),
+                                  **(self.__dict__.pop("_unstage_reply", None) or {}))
         if "text/html" in (self.headers.get("Accept") or ""):
             return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
                                                 if msg else dest})
