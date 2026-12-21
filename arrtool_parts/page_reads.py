@@ -1974,7 +1974,7 @@ def cmd_load_report(model, args):
         pass
     write_json_atomic(state_path(model, "load-report.json"), out)
     idle = [n for n, v in out["instances"].items() if v["idle"]]
-    print(f"\nLOAD REPORT: {sum(v['rss_calls_per_day'] for v in out['instances'].values())} RSS calls/day; "
+    print(f"\nLOAD REPORT: {sum(v['rss_calls_per_day'] for v in out['instances'].values()):,} RSS calls/day; "
           f"{len(idle)} idle librar{'y' if len(idle) == 1 else 'ies'}")
     return 0
 

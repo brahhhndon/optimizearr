@@ -3158,7 +3158,8 @@ def sweep_progress_html(sw, day=None, eta=True):
         h = left / per_h
         eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
-            f"</span>{_int(done):,} of {_int(total):,} titles searched · {left:,} remaining{eta}")
+            # live review mobile-11: titles in this round through the library, not the searches the lead counts
+            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}")
 
 
 def stopped_now(word):
@@ -3469,7 +3470,10 @@ def render_safety(guards, sw):
         if guard_unreadable(g):
             return "always, until it can be read or is turned off"
         return waits.get(str(g['guard']).split()[0].lower(), 'it says no')
-    rows = "".join(f"<tr><td>{_e(g['guard'])}</td><td>{pill(g)}</td>"
+    # live review mobile-20: a check that doesn't hold the search (ok, or not used here) is marked, so a phone shows
+    # it as one short line and gives the room to the one that says wait
+    rows = "".join(f"<tr{' class=gok' if g.get('state') in ('ok', 'n/a') and not fix(g) else ''}><td>{_e(g['guard'])}</td>"
+                   f"<td>{pill(g)}</td>"
                    f"<td class=mut>{_e(when(g))}</td>"
                    f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards)
     if sweep_report_only_now(sw):

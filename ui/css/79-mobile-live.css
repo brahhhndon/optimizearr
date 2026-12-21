@@ -53,3 +53,12 @@ ul.glrels{margin:0;padding-left:16px}ul.glrels>li+li{margin-top:8px}
 section.strikecard td .rel{font-size:12.5px}
 /** mobile-15: Latest imports on a phone draws no size bar, so it doesn't explain one either */
 @media (max-width:760px){#recent:has(table.cards) span.sbkey{display:none}}
+/** mobile-20: on a phone a safety check that isn't holding the search is one short line (its name, its pill, then its
+    reading), not a three-row label/value block as tall as the one that says wait */
+@media (max-width:760px){
+#safety table.cards tr.gok{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding-block:8px}
+#safety table.cards tr.gok>td{display:block;padding:0;border:0}
+#safety table.cards tr.gok>td::before{display:none}
+#safety table.cards tr.gok>td:is([data-label='Waits when'],:last-child){display:none}
+#safety table.cards tr.gok>td[data-label=Detail]{flex-basis:100%;font-size:12.5px;color:var(--mut)}
+}
