@@ -310,7 +310,10 @@ X265_TIER_GAP = 500
 # "with:<rank>": the same score as that rank (one level with it). The tool works the score out, so the ladder keeps
 # its spacing and verify's promises; a rank scored by hand is score_overrides, never both
 RANK_PLACE_TOP = "top"
-RANK_PLACE_RX = re.compile(r"^(?:top|with:[a-z0-9_]{1,40})\Z")
+# 1.1.2 (the owner's decision 2 of 2026-12-21): "slot:<rank>": that rank's default score (data/tiers.json), so the
+# Ladder's "just above X", "just below X" and its swaps reorder the ladder's levels without a tie and without a
+# number of the owner's: the levels keep this version's scores, only which rank holds each one changes
+RANK_PLACE_RX = re.compile(r"^(?:top|(?:with|slot):[a-z0-9_]{1,40})\Z")
 
 
 def rank_places_of(cfg):
@@ -329,11 +332,11 @@ def rank_place_words(d, place):
     """a place in words: 'at the top (never replaced)', 'with x265 QxR'"""
     if place == RANK_PLACE_TOP:
         return "at the top (never replaced)"
-    m = re.match(r"^with:([a-z0-9_]{1,40})\Z", str(place or ""))
+    m = re.match(r"^(with|slot):([a-z0-9_]{1,40})\Z", str(place or ""))
     if not m:
         return str(place)
-    t = ((d or {}).get("x265_tiers") or {}).get(m.group(1)) or {}
-    return "with " + str(t.get("cf") or m.group(1))
+    t = ((d or {}).get("x265_tiers") or {}).get(m.group(2)) or {}
+    return ("with " if m.group(1) == "with" else "in the place of ") + str(t.get("cf") or m.group(2))
 
 
 def both_set_words(d, inst, k, place, score):
@@ -342,7 +345,7 @@ def both_set_words(d, inst, k, place, score):
     sc = f" ({score})" if isinstance(score, int) and not isinstance(score, bool) else ""
     return (f"instance {inst} sets {k} in both score_overrides and rank_places: {cf} is placed "
             f"{rank_place_words(d, place)} and has a score of your own{sc}. Keep one. For your own score, take the "
-            f"place off: on Ranks → Organize pick \"your own score…\" in {cf}'s Place list, or remove "
+            f"place off: on the Ladder pick \"your own score…\" in {cf}'s Move list, or remove "
             f"rank_places.{k} from instances.{inst} in the config. For the place, take your score off: on Changes → "
             f"Score override pick {inst} and {cf} and leave the score blank, or remove score_overrides.{k} there")
 
@@ -368,16 +371,22 @@ def rank_place_errors(d, inst, cfg, ladder):
                        f"{', '.join(can)})")
             continue
         if not isinstance(v, str) or not RANK_PLACE_RX.match(v):
-            out.append(f'instance {inst} rank_places.{k} must be "top" or "with:<rank>", e.g. "with:qxr"')
+            out.append(f'instance {inst} rank_places.{k} must be "top", "with:<rank>" or "slot:<rank>", e.g. '
+                       '"with:qxr"')
             continue
         if k in ov:
             out.append(both_set_words(d, inst, k, v, ov[k]))
+        if v.startswith("slot:"):
+            t = v[5:]
+            if t == k or t not in can:
+                out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
+                           f"({', '.join(x for x in can if x != k)})")
         if v.startswith("with:"):
             t = v[5:]
             if t == k or t not in can:
                 out.append(f"instance {inst} rank_places.{k} {v}: name another x265 rank of this library's ladder "
                            f"({', '.join(x for x in can if x != k)})")
-            elif t in places:
+            elif t in places and not str(places[t]).startswith("slot:"):
                 out.append(f"instance {inst} rank_places.{k} {v}: {t} is placed itself; place {k} with a rank that "
                            "keeps its own score")
     return out
@@ -829,13 +838,18 @@ class Builder:
         return v if isinstance(v, int) and not isinstance(v, bool) else None
 
     def _place_ranks(self, s):
-        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "with:K" takes K's score
+        """1.1.1: the library's rank places (rank_places) into its scores s, in place. "slot:K" (1.1.2) takes K's
+        default score, first, so a rank placed "with" one in another's slot follows it; "with:K" takes K's score
         (K's own override included); "top" goes over every other x265 rank and the owner's own ranks by the tier gap,
         and never under the until score, so a file of it is never replaced"""
         places = rank_places_of(self.cfg)
         if not places:
             return
         lad = placeable_ranks(self.d, self.ladder())
+        dflt = self.d.get("scores") or {}
+        for k, v in places.items():
+            if v.startswith("slot:") and k in lad and v[5:] in lad and isinstance(dflt.get(v[5:]), int):
+                s[k] = dflt[v[5:]]
         for k, v in places.items():
             if v.startswith("with:") and k in lad and v[5:] in s:
                 s[k] = s[v[5:]]

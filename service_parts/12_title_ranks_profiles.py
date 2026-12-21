@@ -1432,7 +1432,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         + [Html(f"To change a rank in one library only, place it or type its score on the <a href='"
                 f"{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a>. It moves every group in that rank."),
            Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
-                f"after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a>")],
+                f"after a staged change: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder →</a>")],
         lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
                   "(no app call)."))
     if notes and any(notes.get(v) for v in vs):

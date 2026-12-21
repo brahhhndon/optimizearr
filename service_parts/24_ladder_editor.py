@@ -1,4 +1,4 @@
-# ================================================================= Ladder (1.1.2 preview): one library's ladder on one page
+# ================================================================= Ladder (1.1.2): one library's ladder on one page, the rank editor
 # The owner's ask: organize ranks, scores and profiles from a single pane. One Managed library's whole ladder on one
 # screen: every rank best first with its score now, its staged score and where the score comes from; the cutoff lines;
 # each scored profile's until score, minimum and upgrade step; the formats that add to a rank's score; and every staged
@@ -40,6 +40,267 @@ def ladder_dest(f, key=None):
 LADDER_ROW_RX = re.compile(r"^[a-z0-9_-]{1,60}\Z")
 
 
+# ---- 1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): just above or just below a rank, group moves, every library
+# A library's x265 ranks stand in levels (one score each, best first). "Just above X" takes the moved ranks out of
+# their levels and puts them, one level each as they stood, right above X's level; every level then takes, best first,
+# the scores the levels had (this version's default scores), so nothing ties that didn't and the gaps stay. Each rank
+# that lands on a score other than its own default is placed "slot:<the rank whose default that is>" (rank_places):
+# a place, never a number. Staged only (Service.stage_rank_order): Changes → plan → Apply makes it real.
+LADDER_ORDER_WHERE = ("above", "below")
+LADDER_ORDER_RX = re.compile(r"^(?:above|below):[a-z0-9_]{1,40}\Z")
+LADDER_GROUP_MAX = 12                     # ranks one group move takes (a library has fewer x265 ranks)
+
+
+def ladder_levels(model, lib):
+    """the x265 levels of Managed library lib, best first, on its scores now (staged changes included when model is
+    the staged one): {levels: [[rank key]], scores: [score of each level], fixed: {rank: score} (placed at the top,
+    or with a rank at the top: they keep their place), own: {ranks with a score of the owner's}, places, dflt, lad,
+    cur: {rank: score now}, d}"""
+    b = arrtool.Builder(model, lib)
+    cfg, d = b.cfg, b.d
+    lad = arrtool.placeable_ranks(d, b.ladder())
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    places = arrtool.rank_places_of(cfg)
+    s = b.scores()
+    dflt = {k: (d.get("scores") or {}).get(k) for k in lad}
+
+    def free(k):
+        p = str(places.get(k) or "")
+        return k in lad and k not in ov and p != arrtool.RANK_PLACE_TOP and isinstance(s.get(k), int) \
+            and isinstance(dflt.get(k), int)
+    lv = [k for k in lad if free(k) and (not str(places.get(k) or "").startswith("with:")
+                                         or free(str(places[k])[5:]))]
+    by = collections.OrderedDict()
+    for k in sorted(lv, key=lambda k: (-s[k], lad.index(k))):
+        by.setdefault(s[k], []).append(k)
+    fixed = {k: s[k] for k in lad if k not in lv and k not in ov and isinstance(s.get(k), int)}
+    return {"levels": list(by.values()), "scores": list(by.keys()), "fixed": fixed, "own": set(ov) & set(lad),
+            "places": places, "dflt": dflt, "lad": lad, "cur": {k: s[k] for k in lad if isinstance(s.get(k), int)},
+            "d": d}
+
+
+def ladder_reorder(info, moved, where, target):
+    """the scores every levelled rank takes once the ranks `moved` (in their order now, one level each as they stand)
+    go just above (where="above") or just below target's level -> {rank: score}. ValueError (plain words) when it
+    can't be done without a tie: a target that isn't one of the levels, or a rank that leaves a level it shares and
+    no free default score for a level of its own"""
+    moved = [k for k in dict.fromkeys(moved)]
+    levels, scores = info["levels"], list(info["scores"])
+    flat = [k for lv in levels for k in lv]
+    if where not in LADDER_ORDER_WHERE or target in moved or target not in flat:
+        raise ValueError("Pick a rank that stays where it is as the place to move to. Nothing was staged.")
+    for k in moved:
+        if k not in flat and k not in info["fixed"]:
+            raise ValueError(f"{tier_word(k)} can't be moved here: it has a score of your own (blank its score box "
+                             "first) or isn't one of this library's x265 ranks. Nothing was staged.")
+    cur = info["cur"]
+    mv = collections.OrderedDict()
+    for k in sorted(moved, key=lambda k: -cur.get(k, 0)):
+        mv.setdefault(cur.get(k), []).append(k)
+    rest = [[k for k in lv if k not in moved] for lv in levels]
+    rest = [lv for lv in rest if lv]
+    at = next(i for i, lv in enumerate(rest) if target in lv) + (0 if where == "above" else 1)
+    new = rest[:at] + list(mv.values()) + rest[at:]
+    need = len(new) - len(scores)
+    if need > 0:
+        used = set(scores) | set(info["fixed"].values())
+        own_defaults = {info["dflt"].get(k) for k in moved}
+        tgt = cur.get(target, 0)
+        cands = sorted({v for v in info["dflt"].values() if isinstance(v, int)} - used,
+                       key=lambda v: (v not in own_defaults, abs(v - tgt), -v))
+        if len(cands) < need:
+            share = next((lv for lv in levels for k in moved if k in lv and len(lv) > 1), None)
+            mates = [x for x in share or () if x not in moved]
+            raise ValueError(
+                (f"{tier_word(moved[0])} shares its level with {', '.join(tier_word(x) for x in mates[:3])}: "
+                 if mates else "") + "there is no free place for a level of its own without a tie. Move the whole "
+                "level (tick each rank in it), or pick “same level as …”. Nothing was staged.")
+        scores = scores + cands[:need]
+    scores = sorted(scores, reverse=True)
+    return {k: scores[i] for i, lv in enumerate(new) for k in lv}
+
+
+def ladder_order_places(info, final):
+    """{rank: place token or None (its default place)} for every rank whose place must change for `final`
+    (ladder_reorder's scores): None where the score is its own default, "with:" kept where it still holds, else
+    "slot:<the first rank whose default it is>". ValueError when a score is no rank's default"""
+    out = {}
+    places, dflt, lad = info["places"], info["dflt"], info["lad"]
+    for k, sc in final.items():
+        p = places.get(k)
+        if sc == dflt.get(k):
+            want = None
+        elif isinstance(p, str) and p.startswith("with:") and final.get(p[5:], info["cur"].get(p[5:])) == sc:
+            want = p
+        else:
+            t = next((x for x in lad if x != k and dflt.get(x) == sc), None)
+            if t is None:
+                raise ValueError("That order can't be set with this version's places. Nothing was staged.")
+            want = "slot:" + t
+        if want != p:
+            out[k] = want
+    return out
+
+
+def ladder_level_name(info, k):
+    """the level rank k stands in, by name: its rank's whole level name"""
+    return rank_level_name(info["d"], k)
+
+
+def ladder_order_options(model, lib, key):
+    """[(token, words, score)] Place's just above and just below choices for x265 rank `key` (best first): one per
+    other level, each the score `key` would take; a choice that changes nothing, or would need a tie, is left out"""
+    try:
+        info = ladder_levels(model, lib)
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        return []
+    if key not in info["cur"] or key in info["own"]:
+        return []
+    out = []
+    for lv in info["levels"]:
+        t = next((x for x in lv if x != key), None)
+        if t is None or key in lv and len(lv) == 1:
+            continue
+        for where in LADDER_ORDER_WHERE:
+            try:
+                fin = ladder_reorder(info, [key], where, t)
+            except ValueError:
+                continue
+            if all(fin.get(k) == info["cur"].get(k) for k in fin) and key not in info["fixed"]:
+                continue                                  # it stands there already
+            out.append((f"{where}:{t}", f"just {where} {ladder_level_name(info, t)}", fin[key]))
+    return out
+
+
+def ladder_order_ok(model, lib, places):
+    """True when the ladder of lib with these rank_places changes ({rank: token or None}) keeps the ladder's
+    promises (tiered_score_invariants) it keeps now: the swap ▲ and ▼ offer is checked so, so a button that would
+    only be refused isn't drawn (staging checks every change again)"""
+    try:
+        cur = dict(model.inst(lib) or {})
+        rp = dict(arrtool.rank_places_of(cur))
+        for k, v in places.items():
+            if v is None:
+                rp.pop(k, None)
+            else:
+                rp[k] = v
+        trial = copy.copy(model)
+        trial.c = dict(model.c, instances=dict(model.c["instances"], **{lib: dict(cur, rank_places=rp)}))
+        before = set(arrtool.tiered_score_invariants(model, lib, arrtool.Builder(model, lib).build()))
+        after = set(arrtool.tiered_score_invariants(trial, lib, arrtool.Builder(trial, lib).build()))
+        return not (after - before)
+    except (arrtool.Abort, KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def ladder_steps(model, lib, opts_by_key):
+    """{rank: (▲ place or None, ▼ place or None)}: each x265 rank's swap with the level above and below it, only
+    where the swap keeps the ladder's promises (ladder_order_ok)"""
+    try:
+        info = ladder_levels(model, lib)
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        return {}
+    out = {}
+    for k, opts in opts_by_key.items():
+        pair = []
+        for up in (True, False):
+            st = ladder_step_token(opts, info, k, up)
+            if st and LADDER_ORDER_RX.match(st[0]):
+                where, t = st[0].split(":", 1)
+                try:
+                    ok = ladder_order_ok(model, lib, ladder_order_places(info, ladder_reorder(info, [k], where, t)))
+                except ValueError:
+                    ok = False
+                st = st if ok else None
+            pair.append(st)
+        out[k] = tuple(pair)
+    return out
+
+
+def ladder_step_token(opts, info, key, up):
+    """▲ (up) or ▼: the place that swaps `key`'s level with the level above (or below) it, from Place's own list
+    (opts), or None (the top or the bottom already, or a level it shares: no swap without a tie)"""
+    lv = info["levels"]
+    i = next((n for n, x in enumerate(lv) if key in x), None)
+    if i is None or len(lv[i]) != 1:
+        return None
+    j = i - 1 if up else i + 1
+    if j < 0 or j >= len(lv):
+        return None
+    tok = f"{'above' if up else 'below'}:{lv[j][0]}"
+    return next(((t, sc) for t, _, sc in opts if t == tok), None)
+
+
+def ladder_order_plan(model, lib, keys, to):
+    """what one move stages in one library: (edits [{kind: place, instance, key, value}], final {rank: score} or {},
+    words for a refusal or ""). to: "above:<rank>", "below:<rank>" (any number of keys), or for one rank its own
+    Place token ("top", "with:<rank>", "default")"""
+    try:
+        info = ladder_levels(model, lib)
+    except (arrtool.Abort, KeyError, TypeError, ValueError) as e:
+        return [], {}, f"its ladder can't be read ({arrtool.redact(e)})"
+    keys = [k for k in keys if isinstance(k, str)]
+    miss = [k for k in keys if k not in info["cur"]]
+    if miss:
+        return [], {}, f"no {tier_word(miss[0])} rank"
+    own = [k for k in keys if k in info["own"]]
+    if own:
+        return [], {}, f"{tier_word(own[0])} has a score of your own"
+    to = str(to or "")
+    if LADDER_ORDER_RX.match(to):
+        where, t = to.split(":", 1)
+        if t not in info["cur"]:
+            return [], {}, f"no {tier_word(t)} rank"
+        try:
+            final = ladder_reorder(info, keys, where, t)
+            places = ladder_order_places(info, final)
+        except ValueError as e:
+            return [], {}, str(e).replace(" Nothing was staged.", "")
+        return ([{"kind": "place", "instance": lib, "key": k, "value": v} for k, v in places.items()], final, "")
+    if len(keys) != 1:
+        return [], {}, "several ranks move only just above or just below a rank"
+    opts = rank_place_options(model, lib, keys[0])
+    st = next(((t, sc) for t, _, sc in opts if t == to), None)
+    if st is None:
+        return [], {}, "that place isn't in its list here"
+    if info["places"].get(keys[0]) == (None if to == "default" else to):
+        return [], {}, "it stands there already"
+    return ([{"kind": "place", "instance": lib, "key": keys[0], "value": None if to == "default" else to}],
+            {keys[0]: st[1]}, "")
+
+
+def ladder_order_libraries(svc, model, lib, keys, to, every):
+    """the libraries one move stages in: [(library, edits, final, refusal words)]. One library (lib) unless every:
+    then every Managed library where the ranks are, lib first; a Read only, Language guards only or rename-only
+    library is listed as skipped, with why"""
+    insts = model.c["instances"]
+    names = [lib] + [n for n in insts if n != lib] if every else [lib]
+    rol = set()
+    qr = model.c.get("quality_repair") if isinstance(model.c.get("quality_repair"), dict) else {}
+    if isinstance(qr.get("rename_only_libraries"), list):
+        rol = {str(x) for x in qr["rename_only_libraries"]}
+    out = []
+    for n in names:
+        c = insts.get(n) or {}
+        if c.get("mode") != "tiered":
+            if every and n != lib:
+                why = ("rename only" if n in rol or c.get("rename") else
+                       "Read only" if c.get("mode") == "protect" else
+                       "Language guards only" if c.get("mode") == "addon" else "not Managed")
+                out.append((n, [], {}, f"skipped: {why}"))
+            elif n == lib:
+                out.append((n, [], {}, "not a Managed library"))
+            continue
+        if n in rol:
+            out.append((n, [], {}, "skipped: rename only"))
+            continue
+        ed, fin, why = ladder_order_plan(model, n, keys, to)
+        if not ed and not why:
+            why = "it stands there already"
+        out.append((n, ed, fin, ("skipped: " + why) if why and n != lib else why))
+    return out
+
+
 def _ladder_source(r, cfg, d):
     """(word key, words) for where a row's score comes from in a library config: a place, a score of the owner's own,
     their own rank, a legacy label, the size rule, or this version's"""
@@ -58,6 +319,9 @@ def _ladder_source(r, cfg, d):
             return "top", LADDER_SRC_WORDS["top"]
         if p.startswith("with:"):
             return "with", "level with " + rank_level_name(d, p[5:]).split(" (")[0]
+        if p.startswith("slot:"):
+            # 1.1.2: moved just above or below a rank: it holds that rank's default score
+            return "slot", "moved: " + rank_level_name(d, p[5:]).split(" (")[0] + "'s place"
         return "place", p
     if kind == "legacy":
         return "label", LADDER_SRC_WORDS["label"]
@@ -158,7 +422,13 @@ def _ladder_compute(svc, model, lib):
     fl_ = svc.report("fleet")
     cuts = organizer_cutoffs(fl_, lib, b.cfg, R, b.d, before_apply=bool(svc.read_before_apply((fl_ or {}).get("at"))))
     ov_s = bs.cfg.get("score_overrides") if isinstance(bs.cfg.get("score_overrides"), dict) else {}
-    return {"rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],
+    try:
+        lv = ladder_levels(m_, lib)["levels"]
+    except (arrtool.Abort, KeyError, TypeError, ValueError):
+        lv = []
+    steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o})
+    return {"steps": steps, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
+            "rows": rows, "cutoffs": cuts, "places": organizer_places(Ls), "gap": L["gap"],
             "rank_opts": {k: o for k, o in rank_opts.items() if o},
             "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
             "score_keys": sorted(arrtool.score_override_keys(model.d, b.cfg) or ()),
@@ -187,6 +457,36 @@ def ladder_files(svc, lib, count=False):
             "now_stale": bool(ov.get("now_stale")), "count_error": ov.get("count_error")}
 
 
+def ladder_preview(svc, lib, keys, to, every=False):
+    """1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): what a group move (or one rank's move in every Managed
+    library) would stage, before it stages: {keys, to, every, libs: [(library, ranks that take a new place, refusal or
+    "skipped: …")], order: [(rank key, name, score now, score after, moved)] for the shown library, error}. Read only:
+    nothing is staged until the owner presses Stage this move (RANK_ORDER_POST)"""
+    keys = [k for k in dict.fromkeys(keys or ()) if isinstance(k, str) and LEGACY_KEY_RX.match(k)][:LADDER_GROUP_MAX]
+    to = str(to or "")
+    out = {"keys": keys, "to": to, "every": bool(every), "libs": [], "order": [], "error": ""}
+    if not keys or not RANK_ORDER_TO_RX.match(to) or (len(keys) > 1 and not LADDER_ORDER_RX.match(to)):
+        out["error"] = ("Tick one or more ranks and pick a place just above or just below a rank, then press Preview."
+                        if keys else "Tick the ranks to move first, then press Preview.")
+        return out
+    model = svc.load_model()
+    edits = svc.pending_edits()
+    m = svc._staged_model(edits) if edits else model
+    plan = ladder_order_libraries(svc, m, lib, keys, to, every)
+    out["libs"] = [(n, len(ed), why) for n, ed, _, why in plan]
+    fin = next((f for n, ed, f, _ in plan if n == lib and ed), {})
+    if fin:
+        info = ladder_levels(m, lib)
+        cur = info["cur"]
+        allk = [k for k in info["lad"] if k in cur]
+        after = dict(cur, **fin)
+        for k in sorted(allk, key=lambda k: (-after[k], info["lad"].index(k))):
+            out["order"].append((k, rank_level_name(info["d"], k), cur.get(k), after.get(k), k in keys))
+    else:
+        out["error"] = next((w for n, _, _, w in plan if n == lib and w), "") or "Nothing to move."
+    return out
+
+
 def ladder_view(svc, lib=None, count=False):
     """the Ladder page's data: the Managed libraries, every staged change with its index (for Unstage), and for one
     library its ladder (_ladder_compute, cached by the files it reads, pending.json included) and its cached file
@@ -212,7 +512,13 @@ def ladder_view(svc, lib=None, count=False):
                    os.path.join(svc.pending_dir, "pending.json"), os.path.join(svc.state_dir, REPORTS["fleet"]), pf))
     # round 2 (S03-01): the ladder pages' one cache (per-kind LRU, single flight), never a clear-everything dict
     got = svc._view_cached("ladder", lib, (stamp, pf), lambda: _ladder_compute(svc, model, lib))
-    return dict(out, **got, files=ladder_files(svc, lib, count))
+    try:
+        # Ranks' "Prefer legacy files over low ranks" preset, on the Ladder now that Ranks only reads (1.1.2)
+        lg = svc.legacy_view(lib)
+        preset = {"rows": [x for x in lg.get("preset") or () if x[0] == lib], "at": lg.get("preset_at")}
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+        preset = {}
+    return dict(out, **got, files=ladder_files(svc, lib, count), preset=preset)
 
 
 # ---- the page
@@ -273,13 +579,31 @@ def _ladder_score_form(r, v, sc):
             f"<button class=small aria-label='Stage this score for {_e(r['name'])}'>Set</button></form>")
 
 
-def _ladder_place_form(action, fields, opts, r, name="place"):
-    """a row's Place list and button (the shape Organize sends); data-score on each choice for the page script's drag"""
+LADDER_OPT_GROUPS = (("above:", "Just above"), ("below:", "Just below"), ("with:", "Same level as (a tie)"))
+
+
+def _ladder_place_form(action, fields, opts, r, name="place", every=False):
+    """a row's Place list and button (the shape Organize sends); data-score on each choice for the page script's drag.
+    1.1.2: a rank's list in groups, just above, just below and (a tie, only when picked) same level as a named rank.
+    every: its own button, "Every library…", a GET to the Ladder's preview of the same place in every Managed library
+    (the owner's decision 12 of 2026-12-21); it stages nothing"""
     hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(x)}'>" for k, x in fields.items())
-    o = "".join(f"<option value='{_e(t)}' data-score={_int(s)}>{_e(w)} · {_e(fmt_n(s))}</option>" for t, w, s in opts)
+
+    def one(t, w, s_):
+        return f"<option value='{_e(t)}' data-score={_int(s_)}>{_e(w)} · {_e(fmt_n(s_))}</option>"
+    plain = [o for o in opts if not any(o[0].startswith(p) for p, _ in LADDER_OPT_GROUPS)]
+    o = "".join(one(*x) for x in plain)
+    for pre, label in LADDER_OPT_GROUPS:
+        grp = [x for x in opts if x[0].startswith(pre)]
+        if grp:
+            o += f"<optgroup label='{_e(label)}'>" + "".join(
+                one(t, re.sub(r"^(?:just above|just below|with) ", "", w), s_) for t, w, s_ in grp) + "</optgroup>"
+    ev = (f"<button class='small lever' formaction='{LADDER_PATH}' formmethod=get name=every value=1 "
+          f"aria-label='Preview this place for {_e(r['name'])} in every Managed library'>Every library…</button>"
+          if every else "")
     return (f"<form class='inline lplace' method=post action='{action}'>{hidden}<select name={name} required "
             f"aria-label='New place for {_e(r['name'])}'><option value='' selected disabled>move to…</option>{o}"
-            f"</select><button class=small aria-label='Stage the place of {_e(r['name'])}'>Move</button></form>")
+            f"</select><button class=small aria-label='Stage the place of {_e(r['name'])}'>Move</button>{ev}</form>")
 
 
 def _ladder_copy_cell(r, col):
@@ -306,7 +630,8 @@ LADDER_NO_STEP = "<span class=lnostep aria-hidden=true></span>"
 
 def _ladder_step(action, fields, up, r):
     return post_form(action, dict(fields, do="up" if up else "down"), "▲" if up else "▼", "small lstep",
-                     aria=f"Move {r['name']} {'up' if up else 'down'} one place")
+                     aria=f"Move {r['name']} {'up' if up else 'down'} one place (swap with the rank "
+                          f"{'above' if up else 'below'})")
 
 
 def _ladder_controls(r, v):
@@ -318,9 +643,13 @@ def _ladder_controls(r, v):
     if r["kind"] == "rank" and (v.get("rank_opts") or {}).get(k):
         opts = v["rank_opts"][k]
         f = {"instance": lib, "key": k, "from": LADDER_BACK}
-        for up in (True, False):
-            out.append(_ladder_step(RANK_PLACE_POST, f, up, r) if rank_place_step(opts, sc, up) else LADDER_NO_STEP)
-        out.append(_ladder_place_form(RANK_PLACE_POST, dict(f, do="place"), opts, r))
+        st = (v.get("steps") or {}).get(k) or (None, None)
+        for i, up in enumerate((True, False)):
+            # 1.1.2 (the owner's decision 2 of 2026-12-21): ▲ and ▼ swap with the level above or below, never a tie;
+            # drawn only where the swap keeps the ladder's promises (ladder_steps)
+            out.append(_ladder_step(RANK_PLACE_POST, f, up, r) if st[i] else LADDER_NO_STEP)
+        out.append(_ladder_place_form(RANK_PLACE_POST, dict(f, do="place"), opts, r,
+                                      every=len(v.get("libraries") or ()) > 1))
     elif r["kind"] == "legacy" and not r.get("fixed") and not r.get("gone"):
         f = {"instance": lib, "key": k, "back": LADDER_BACK}
         for up in (True, False):
@@ -332,7 +661,7 @@ def _ladder_controls(r, v):
         for up in (True, False):
             out.append(_ladder_step(CTIER_POST, f, up, r) if organizer_step(v["places"], sc, up) else LADDER_NO_STEP)
         out.append(_ladder_place_form(CTIER_POST, dict(f, do="place"), v["places"], r))
-        out.append(f"<a class=small href='{_e(organizer_own_href(lib, k))}'>Edit</a>")
+        out.append(f"<a class=small href='{_e(organizer_own_href(lib, k))}'>Edit ↓</a>")
     elif r["kind"] == "rank":
         why = (v.get("rank_why") or {}).get(k) or ""
     elif r["kind"] in ("x264", "none"):
@@ -419,6 +748,18 @@ def _ladder_table(v):
         if r["kind"] == "rank" and r.get("groups"):
             name = name.replace(" title='Its groups on Ranks'>",
                                 f" title='Its {_e(plural(r['groups'], 'group'))} on Ranks'>", 1)
+            # Organize's group count chip (1.1.2: ported when Organize became the Ladder)
+            name += f" <span class='gchip mut'>{_e(plural(r['groups'], 'group'))}</span>"
+        if r["kind"] == "own":
+            # Organize's line under your own rank: its groups and codec
+            name += (f"<br><span class='mut lowng'>{_e(', '.join(r.get('groups') or [])[:200])} · "
+                     f"{_e(CTIER_CODEC_WORDS.get(r.get('codec'), r.get('codec')))}</span>")
+        lk = (v.get("level_of") or {}).get(r.get("key")) if r["kind"] == "rank" and not r.get("gone") else None
+        if lk:
+            # 1.1.2 (the owner's decision 2 of 2026-12-21): tick ranks for a group move (the form under the table)
+            name = (f"<input type=checkbox class=ltick name=k value='{_e(r['key'])}' form=lgroup "
+                    f"aria-label='Tick {_e(r['name'])} for a group move'"
+                    f"{' checked' if r['key'] in (v.get('ticked') or ()) else ''}> " + name)
         # the score: a box to type your own (the staged score in it), else the number; "now N" when staged differs
         form = _ladder_score_form(r, v, sc)
         if r.get("gone"):
@@ -440,7 +781,8 @@ def _ladder_table(v):
         copy_cells = "".join(f"<td class='num lcopy' data-label='Score in the {_e(c)} copy'>"
                              f"{_ladder_copy_cell(r, col)}</td>" for c, col in copies)
         attrs = (f" id='{_e(ladder_row_id(r.get('key') or r['cf']))}' data-score={_int(sc)} "
-                 f"data-name='{_e(r['name'])}'" + (" class=lstaged" if changed or moved_src else ""))
+                 f"data-name='{_e(r['name'])}'" + (f" data-lvl='{_e(lk)}'" if lk else "")
+                 + (" class=lstaged" if changed or moved_src else ""))
         # round 2 (S03-07): data-label: each cell's heading on a narrow screen, where the rows stack
         out.append(f"<tr{attrs}><td class=lname>{name}</td><td class='num lsc' data-label=score>{score}</td>"
                    f"<td class='lsrc{src_cls}' data-label='score from'>{src_html}{lvl}</td>{copy_cells}"
@@ -459,6 +801,85 @@ def _ladder_table(v):
                    "wider window.</p>")
     out.append(_ladder_copy_note(v))
     return "".join(out)
+
+
+def _ladder_group_bar(v):
+    """1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): the group move under the table: the ranks ticked in their
+    rows (form=lgroup), a place just above or just below a rank, and "In every Managed library". Preview is a GET (it
+    stages nothing); the preview has the one button that stages"""
+    lib, levels = v["library"], v.get("levels") or []
+    if len(levels) < 2:
+        return ""
+    names = {r.get("key"): r["name"] for r in v.get("rows") or () if r.get("kind") == "rank"}
+    pv = v.get("preview") or {}
+    sel = pv.get("to") or ""
+
+    def opt(tok, w):
+        return f"<option value='{_e(tok)}'{' selected' if tok == sel else ''}>{_e(w)}</option>"
+    o = "<option value='' disabled{}>pick a place…</option>".format("" if sel else " selected")
+    for where, label in (("above", "Just above"), ("below", "Just below")):
+        o += f"<optgroup label='{label}'>" + "".join(
+            opt(f"{where}:{lv[0]}", (names.get(lv[0]) or tier_word(lv[0]))
+                + (f" (and {plural(len(lv) - 1, 'more rank')})" if len(lv) > 1 else ""))
+            for lv in levels) + "</optgroup>"
+    every = (f"<label class=nw><input type=checkbox name=every value=1{' checked' if pv.get('every') else ''}> In every "
+             "Managed library</label>" if len(v.get("libraries") or ()) > 1 else "")
+    return (f"<form id=lgroup class='lgroup' method=get action='{LADDER_PATH}'><input type=hidden name=lib "
+            f"value='{_e(lib)}'><b>Move the ticked ranks</b> <select name=to required aria-label='Where the ticked ranks "
+            f"go'>{o}</select> {every} <button class=small>Preview the move</button> <span class=mut>Tick ranks in the "
+            "first column. The preview shows the new order; nothing is staged until you press Stage there.</span>"
+            "</form>")
+
+
+def _ladder_preview_html(v):
+    """the preview of a group move (or one rank's move in every Managed library): the new order of this library's
+    x265 ranks, the libraries it stages in and the ones it skips, and the one button that stages it
+    (RANK_ORDER_POST). Nothing is staged by showing it"""
+    pv = v.get("preview")
+    if not pv:
+        return ""
+    lib = v["library"]
+    back = f"<a class=small href='{_e(page_url(LADDER_PATH, lib=lib))}'>Cancel</a>"
+    if pv.get("error") and not pv.get("order"):
+        return (f"<section id=lprev class='lprev warn' aria-label='Move preview'><p>{_e(pv['error'])}</p>"
+                f"<p>{back}</p></section>")
+    lis = []
+    for k, name, now, after, moved in pv.get("order") or ():
+        ch = isinstance(now, int) and isinstance(after, int) and now != after
+        lis.append(f"<li{' class=lpmv' if moved else ''}>{'<b>' if moved else ''}{_e(name)}{'</b>' if moved else ''} "
+                   f"<span class=mut>{_e(fmt_n(after))}"
+                   + (f" (now {_e(fmt_n(now))})" if ch else "") + "</span></li>")
+    libs = pv.get("libs") or []
+    go = [(n, c) for n, c, _ in libs if c]
+    skip = [(n, w) for n, c, w in libs if not c and w]
+    line = ("It stages in " + ", ".join(f"{n} ({plural(c, 'rank')} take a new place)" for n, c in go) + "."
+            if go else "It stages in no library.")
+    sk = ("Skipped: " + "; ".join(f"{n} ({w.replace('skipped: ', '')})" for n, w in skip) + "." if skip else "")
+    fields = {"instance": lib, "keys": ",".join(pv["keys"]), "to": pv["to"], "from": LADDER_BACK}
+    if pv.get("every"):
+        fields["every"] = "1"
+    stage = (post_form(RANK_ORDER_POST, fields, "Stage this move", "pri",
+                     aria="Stage this move: it joins the Staged list") if go else "")
+    return (f"<section id=lprev class=lprev aria-label='Move preview'><h2>Preview: {_e(lib)} after this move</h2>"
+            f"<ol class=lplist>{''.join(lis)}</ol><p>{_e(line)}</p>"
+            + (f"<p class=mut>{_e(sk)}</p>" if sk else "")
+            + f"<div class=btnrow>{stage} {back}</div><p class=mut>Staging only: nothing reaches "
+              f"{_e(arr_word(lib))} until you plan and Apply on Changes.</p></section>")
+
+
+def _ladder_preset(v):
+    """Ranks' "Prefer legacy files over low ranks" preset for this library (LEGACY_POST preset=low, back=ladder)"""
+    pre = (v.get("preset") or {})
+    rows, at = pre.get("rows") or [], pre.get("at")
+    if not at or not rows:
+        return ""
+    lib = v["library"]
+    lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
+    return (f"<section class=lpreset id=lpreset><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
+            f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "
+            f"less is staged just above that rank. It would stage:</p><ul>{lines}</ul>"
+            + post_form(LEGACY_POST, {"preset": "low", "instance": lib, "back": LADDER_BACK}, f"Stage for {lib}",
+                        "small", aria=f"Stage the preset for {lib}") + "</section>")
 
 
 def _ladder_adds(v):
@@ -521,7 +942,7 @@ def _ladder_staged(v):
 
 
 def render_ladder(v, note="", err="", row=None):
-    """/ladder (1.1.2 preview): one Managed library's whole ladder on one page, its staged changes beside it. row: the
+    """/ladder (1.1.2): one Managed library's whole ladder on one page, the one rank editor, its staged changes beside it. row: the
     row a press came back to (ladder_dest's row=): its result shows under that row, else at the top"""
     lib = (v or {}).get("library")
     rid = "lr-" + row if isinstance(row, str) and LADDER_ROW_RX.match(row) else ""
@@ -534,13 +955,13 @@ def render_ladder(v, note="", err="", row=None):
         out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder shows one Managed library. Make "
                    "one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>.</p></section>")
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
-    out.append(f"<p class=llead><span class='pill p-mut'>preview</span> <b>{_e(lib)}</b>'s ranks, best first. Move a "
-               "row (drag, ▲▼ or move to…) or type its score: each press joins the Staged list, and nothing reaches "
+    out.append(f"<p class=llead><b>{_e(lib)}</b>'s ranks, best first. Move a row (drag, ▲▼ or move to…), tick "
+               "several to move them together, or type a score: each press joins the Staged list, and nothing reaches "
                f"{_e(arr_word(lib))} until you plan and Apply.</p>")
     out.append(_ladder_chips(v))
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
-    main = [_ladder_band(v)]
+    main = [_ladder_preview_html(v), _ladder_band(v)]
     fl = v.get("files")
     if fl is None:
         main.append(f"<p class='mut lfiles'><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>Count files</a> "
@@ -559,19 +980,27 @@ def render_ladder(v, note="", err="", row=None):
         main.append(f"<p class='mut lfiles'>{_e(plural(fl['total'], 'file'))} counted from the last library audit"
                     + (f" ({_e(fl['at'])})" if fl.get("at") else "") + ", scored as today.</p>")
     main.append(_ladder_table(v))
+    main.append(_ladder_group_bar(v))
     main.append(_ladder_adds(v))
+    main.append(_ladder_preset(v))
+    # Organize's "Your own ranks" (add, change, remove: each through its confirm page), here since 1.1.2
+    main.append(organizer_own_html(v))
     main.append(help_list([], more=[
         f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and only below the line "
         "where upgrades stop.",
-        "▲ and ▼ go one place. Move to… picks any place in the list. With page script on, drag a row's grip (⠿), or "
-        "focus the grip and use Space and the arrow keys.",
+        "▲ and ▼ swap a rank with the one above or below it. Move to… puts it just above or just below any rank "
+        "(the ranks between move one place), or on the same level as one (a tie) when you pick that. With page "
+        "script on, drag a row's grip (⠿), or focus the grip and use Space and the arrow keys.",
+        "Tick several ranks and Preview the move to see the new order first; Stage there stages it as one change. "
+        "In every Managed library stages the same place in each library that has those ranks (Read only and "
+        "rename-only libraries are skipped).",
         "Typing a score gives that rank a score of your own and takes its place off. Leave it blank to put the rank "
         "back in its place.",
         "Score from: default, placed at the top or level with another rank, your score, or your own "
         "rank. = level marks a row with the same score as the one above it.",
         "The until score, minimum and step come from your config's thresholds and are set in the config file for "
         "now.",
-        "Your own ranks are added, changed and removed on Organize (Edit)."]))
+        "Your own ranks are added, changed and removed under Your own ranks, below the table."]))
     out.append(f"<div class=ledit><div class=lmain>{''.join(main)}</div>{_ladder_staged(v)}</div>")
     counting = bool(fl and fl.get("counting") and not fl.get("count_error"))
     return page(LADDER_TITLE, "".join(out), current=LADDER_PATH, refresh=ORGANIZE_REFRESH_S if counting else False)

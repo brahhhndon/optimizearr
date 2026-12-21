@@ -1464,23 +1464,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      svc.whatif_libs()) if d and d.get("rows") else ""
             return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv), "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
-            svc = self.service
-            lib = q.get("lib") or None
-            try:
-                v = svc.organizer_view(lib)
-            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
-                return self._send(200, page("Organize ranks", f"<section class=warn><p>Can't build the ladder: "
-                                            f"{_e(arrtool.redact(e))}</p></section>"),
-                                  "text/html; charset=utf-8")
-            v = dict(v, open=str(q.get("open") or "")[:40])
-            return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
-                                                    svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+            # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
+            # link or bookmark lands there, its library (a checked name), its open rank and its result kept
+            return self._send(303, "moved to the Ladder", extra={"Location": self._url_base() + organize_to_ladder(q)})
         if path == LADDER_PATH:
             # 1.1.2 preview: one library's whole ladder on one page (service_parts/24_ladder_editor.py); offline, and
             # it scores files only on "Count files" (files=1), once per audit snapshot and config
             svc = self.service
+            # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
+            # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
+            lib_ = q.get("lib") or q.get("instance") or None
+            ticked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k") or []
+            if q.get("every") == "1" and q.get("key") and "to" not in q:
+                ticked, to_ = [q["key"]], q.get("place") or ""
+            else:
+                to_ = q.get("to") or ""
             try:
-                v = ladder_view(svc, q.get("lib") or None, q.get("files") == "1")
+                v = ladder_view(svc, lib_, q.get("files") == "1")
+                if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
+                    v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
+                             preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
+                v = dict(v, open=str(q.get("open") or "")[:40])
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
@@ -4762,7 +4766,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # down and place stage at once. Back to the Organize page, its result there
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
                                                   else None)
                 req = svc.custom_tier_request(f)
                 if req["do"] in CTIER_CONFIRM_DO and f.get("confirmed") != "1":
@@ -4779,7 +4783,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                       "text/html; charset=utf-8")
                 done = svc.stage_custom_tier(req)
                 if not ladder_dest(f) and req["do"] in ("up", "down", "place") and req.get("key"):
-                    dest += "#" + organizer_row_id(req["key"])     # 1.1.2 (F3-16): back at the row it moved
+                    dest += "#" + ladder_row_id(req["key"])        # 1.1.2 (F3-16): back at the row it moved
                 # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                 msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
@@ -4793,9 +4797,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
                 inst = str(f.get("instance") or "")
                 dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
-                if f.get("back") == "organize":         # Organize's Up, Down and Place: back to that page, at the row
-                    dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None) + \
-                        ("#" + organizer_row_id(f["key"]) if LEGACY_KEY_RX.match(str(f.get("key") or "")) else "")
+                if f.get("back") == "organize":         # an old Organize page's press: the Ladder (1.1.2), at the row
+                    dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None) + \
+                        ("#" + ladder_row_id(f["key"]) if LEGACY_KEY_RX.match(str(f.get("key") or "")) else "")
                 dest = ladder_dest(f) or dest           # the Ladder's (1.1.2 preview): back there, at its row
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
@@ -4818,14 +4822,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # Its own exact shape (rank_place_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
+                dest = ladder_dest(f) or page_url(PREFS_PATH if f.get("from") == "preferences" else LADDER_PATH,
                                                   lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
                 if not ladder_dest(f):
                     # 1.1.2 (F3-16, R02-2): without script the press lands back at the row it moved
                     dest += "#" + (pref_row_id(f["key"]) if f.get("from") == "preferences" else
-                                   organizer_row_id(f["key"]))
+                                   ladder_row_id(f["key"]))
                 if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
                     # 1.1.2 (51; F6-2): your own score: the score it has now, staged as an override, its place off;
                     # then the rank's own score box on the Ladder, to type the number and press Enter
@@ -4844,18 +4848,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
+            elif path == RANK_ORDER_POST:
+                # 1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): the Ladder's group move, or one rank's move
+                # in every Managed library, after its preview. Its own exact shape (rank_order_refusal); back to the
+                # Ladder, at the first rank it moved
+                f = self._form()
+                inst = str(f.get("instance") or "")
+                keys = str(f.get("keys") or "").split(",")
+                dest = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if rank_order_refusal(f):
+                    raise ValueError(STALE_FORM)
+                done = svc.stage_rank_order(inst, keys, str(f["to"]), every=f.get("every") == "1")
+                dest = ladder_dest(f, keys[0]) or dest
+                msg = ("Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged()) +
+                       " The plan lists any file that would score lower.")
+                fixkey = "changes_review"
+                f = {}
             elif path == LEGACY_STEP_POST:
                 # Organize's Up and Down for a legacy label: one place from where it sits now (staged changes
                 # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = ladder_dest(f) or page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                dest = ladder_dest(f) or page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
                                                   else None)
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
                 if not ladder_dest(f):
-                    dest += "#" + organizer_row_id(f["key"])     # 1.1.2 (F3-16): back at the row it moved
+                    dest += "#" + ladder_row_id(f["key"])        # 1.1.2 (F3-16): back at the row it moved
                 msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
                        f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
                        "only. " + staged_plan_words(svc.queue_plan_staged()))

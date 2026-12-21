@@ -5760,7 +5760,7 @@ GLOSSARY = (
      "Cutoff unmet list."),
     # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
     ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
-     "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. Organize counts something else: "
+     "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: "
      "files below a score cutoff."),
     ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in Radarr/Sonarr: "
      "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (Radarr/Sonarr "
@@ -5907,12 +5907,12 @@ GLOSSARY = (
     ("Recommendation", "A card on Apps → Recommendations: another tool you run that does one of Optimizearr's jobs "
      "too, so the two can cause each other's warnings. It says what turning that part off would change, and how, in "
      "that app. Only a suggestion: Optimizearr never changes another app. This is mine, stop telling me hides it."),
-    ("Your own rank", "A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one "
+    ("Your own rank", "A rank you make on the Ladder (Your own ranks): release groups you pick, at a score you pick, in one "
      "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
      "that library. If you remove the rank later, they stay on no rank until you move them back."),
-    ("Organize", "Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, "
-     "your own ranks and the cutoff), with the files on each. Your own rows move there. Each move is staged on "
-     "Changes."),
+    ("Organize", "The old Ranks → Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
+     "(this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is "
+     "staged on Changes."),
     ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When Radarr/Sonarr "
      "imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy "
      "exists without double the space. It only works inside one file system, so Radarr/Sonarr containers should mount the "

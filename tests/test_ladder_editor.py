@@ -48,7 +48,7 @@ class View(CH.Base):
         self.assertIn("<title>Ladder · Optimizearr</title>", h)
         self.assertIn("<table class=lgrid data-oa=ladder>", h)
         self.assertIn("Count files", h)
-        self.assertIn("preview", h)
+        self.assertNotIn("(preview)", h)
         # the rank rows' controls: the existing staging routes, landing back on the Ladder
         rp = forms(h, S.RANK_PLACE_POST)
         self.assertTrue(rp)
@@ -101,7 +101,7 @@ class View(CH.Base):
         self.assertIn("No Managed library yet", h)
 
     def test_sidebar(self):
-        self.assertEqual(dict(S.NAV_MORE)["Ranks and profiles"][0], ("/ladder", "Ladder (preview)"))
+        self.assertEqual(dict(S.NAV_MORE)["Ranks and profiles"][0], ("/ladder", "Ladder"))
         self.assertIsNotNone(S.ui_icon_svg(S.nav_icon("/ladder")))
         self.assertIn("Ladder", S.PAGE_INTRO)
 
@@ -126,7 +126,7 @@ class Files(CH.Base):
             self.assertEqual(lfs.call_count, 1)
             self.assertEqual(v["files"]["total"], 2)
             self.assertIn("2 files counted from the last library audit", S.render_ladder(v))
-            self.svc.stage_rank_place("megusta", "sonarr", "up")
+            self.svc.stage_rank_place("qxr", "sonarr", "up")       # 1.1.2: ▲ swaps QxR with Sartre
             v = S.ladder_view(self.svc, "sonarr")
             self.assertEqual(lfs.call_count, 1)                    # the stage kept the counts
             self.assertEqual(v["files"]["total"], 2)
@@ -134,7 +134,7 @@ class Files(CH.Base):
 
     def test_fast_after_a_stage(self):
         S.ladder_view(self.svc, "sonarr")
-        self.svc.stage_rank_place("megusta", "sonarr", "up")
+        self.svc.stage_rank_place("qxr", "sonarr", "up")
         t = time.monotonic()
         S.render_ladder(S.ladder_view(self.svc, "sonarr"))
         self.assertLess(time.monotonic() - t, 5.0)                 # a loose bound for a slow CI box; ~0.2 s here
@@ -225,7 +225,7 @@ class Pages(CH.Base):
         self.svc.discard()
         code, _, r = self.post(S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
                                                    "place": "top"})
-        self.assertTrue(r.getheader("Location").startswith("/tiers/organize?lib=sonarr"))
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr"))   # 1.1.2: Organize is the Ladder
         self.assertEqual(ladder, self.svc.pending_edits())
         self.assertEqual(ladder, [{"kind": "place", "instance": "sonarr", "key": "megusta", "value": "top"}])
 
@@ -234,7 +234,7 @@ class Pages(CH.Base):
         up = [f for f in forms(h, S.RANK_PLACE_POST) if "name='do' value='up'" in f]
         self.assertTrue(up)
         self.assertTrue(all("data-inplace" in f for f in up))
-        code, body, _ = self.post(S.RANK_PLACE_POST, {"do": "up", "instance": "sonarr", "key": "megusta",
+        code, body, _ = self.post(S.RANK_PLACE_POST, {"do": "up", "instance": "sonarr", "key": "qxr",
                                                       "from": "ladder"}, script=True)
         self.assertEqual(code, 200, body)
         self.assertTrue(json.loads(body)["ok"])
