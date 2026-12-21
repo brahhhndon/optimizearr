@@ -1268,7 +1268,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  self.service.flash.get(q.get("msg", ""), ""),
                                                  self.service.flash.get(q.get("error", ""), ""),
                                                  st=self.service.status(),
-                                                 activity=self.service.search_activity()),
+                                                 activity=self.service.search_activity(),
+                                                 first=search_first_html(self.service.cfg)),
                               "text/html; charset=utf-8")
         if path in ("/indexers", "/api/scorecard"):
             rep = self.service.report("scorecard")
@@ -2085,7 +2086,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
-                        PROBLEM_RECHECK_POST) + \
+                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
@@ -2227,6 +2228,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._realow_post()
         if path == FIX_BULK_ACT_POST:
             return self._fix_bulk_act_post()
+        if path == SEARCH_FIRST_POST:
+            return self._search_first_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -3009,6 +3012,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _search_first_post(self):
+        """Upgrade search → Searched first (SEARCH_FIRST_POST): logged in as the owner, same origin only (never a
+        bearer token). A fixed shape: lib (a library the upgrade search searches), do (first / unfirst) and seen (the
+        fingerprint of sweep.library_priority the page showed). Without confirmed=1: the plain confirm page, nothing
+        written; with it: Service.search_first_save, then back to /search#searched-first"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        back = SEARCH_FIRST_BACK
+        try:
+            f = self._form(1024)
+            if set(f) - {"lib", "do", "seen", "confirmed"} or f.get("do") not in SEARCH_FIRST_DOS or \
+                    not arrtool.INSTANCE_NAME_RX.match(f.get("lib") or "") or \
+                    not SEARCH_FIRST_SEEN_RX.match(f.get("seen") or ""):
+                raise ValueError(STALE_FORM)
+            lib, do, seen = f["lib"], f["do"], f["seen"]
+            if f.get("confirmed") != "1":
+                if search_first_seen(svc.cfg) != seen:
+                    raise ValueError(SEARCH_FIRST_STALE)
+                page_ = search_first_confirm(svc.cfg, lib, do, seen)
+                if not html_:
+                    new, changed = search_first_new(svc.cfg, lib, do)
+                    return self._send(200, json.dumps({"ok": True, "library_priority": new, "changes": changed}),
+                                      "application/json")
+                self._readable = True
+                return self._send(200, page_, "text/html; charset=utf-8")
+            msg = svc.search_first_save(lib, do, seen)
+            if not html_:
+                return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+            return self._send(303, "saved", extra={"Location": flash_to("/search", "msg", svc.flash_error(msg))
+                                                   + "#searched-first"})
+        except (ValueError, OSError) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/search", "error",
+                                                                              svc.flash_error(why)) + "#searched-first"})
+            return self._send(400, f"{why}\n")
 
     def _fix_bulk_act_post(self):
         """To fix → a section's bar → Search the ticked… and its kin (FIX_BULK_ACTS): logged in, same origin, a page

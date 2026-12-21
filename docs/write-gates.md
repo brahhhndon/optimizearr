@@ -680,6 +680,28 @@ everywhere.
   report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
   Undo: Show again.
 
+### Searched first (Upgrade search, 1.1.2)
+
+- **Search this library first… / Stop searching first…** (`POST /search/first`, `SEARCH_FIRST_POST`; the owner's
+  decision of 2026-12-21) on Upgrade search (`/search#searched-first`), one button per library the upgrade search
+  searches (`sweep_first_libraries`: Radarr and Sonarr libraries that aren't Read only, or are listed in
+  `sweep.protected_libraries`). It writes `sweep.library_priority` and nothing else: **first** sets the library one
+  above the highest number set (at most `SWEEP_PRIORITY_MAX`, 9; refused in words past it), **unfirst** takes it out
+  (the key goes when nothing is left). A value the config file set in another shape is refused, never rewritten.
+- **Not a writer switch:** it changes the order of each turn only; the daily and hourly caps, each lane's share and
+  every guard stay as they are. So it has a plain blue confirm (no tick box), like a Settings save, and works while
+  Report only is on.
+- **Shape:** same origin only (never a bearer token), the owner's login, exactly `lib` (`INSTANCE_NAME_RX`), `do`
+  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. No `back`
+  field: it always comes back to `/search#searched-first`. Not in `JS_POSTS`.
+- **Re-check at save:** `seen` is a fingerprint of `sweep.library_priority` as the page showed it
+  (`search_first_seen`, `SEARCH_FIRST_SEEN_RX`, ending in `\Z`); the confirm and the save refuse a value changed since
+  (`SEARCH_FIRST_STALE`), the save again on the file under its lock.
+- **Save and journal:** `Service.search_first_save` → `save_config` (the model check first, the old file in
+  `state/config-backups/`, refused while a staged change sets the same key); `journals/page-config-YYYYMMDD.jsonl`
+  gets attempt → ok / error with the key, the new and the old value only.
+- Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
+
 ### Report only (Settings → General)
 
 - `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,

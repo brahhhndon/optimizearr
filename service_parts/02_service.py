@@ -3899,6 +3899,46 @@ class Service:
         self.want_verify()                  # the config check runs by itself once nothing is staged
         return backup or True
 
+    def search_first_save(self, lib, do, seen):
+        """Upgrade search → Searched first's confirmed press (SEARCH_FIRST_POST): writes sweep.library_priority and
+        nothing else, through save_config (the model check first, the old file in state/config-backups), journaled
+        attempt → ok / error. seen: the fingerprint of the value the page showed (search_first_seen); a value changed
+        since is refused (SEARCH_FIRST_STALE). Never a writer switch: only the order of each turn. -> words"""
+        if not SEARCH_FIRST_SEEN_RX.match(str(seen or "")):
+            raise ValueError(STALE_FORM)
+        if search_first_seen(self.cfg) != seen:
+            raise ValueError(SEARCH_FIRST_STALE)
+        new, changed = search_first_new(self.cfg, lib, do)     # refuses a library not in the config, in words
+        if not changed:
+            return "Nothing changed: the order was already " + search_first_order_words(new) + "."
+        now = self.clock()
+        jr = arrtool.Journal(os.path.join(self.state_dir, "journals", f"page-config-{now:%Y%m%d}.jsonl"))
+        sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        old = sw_.get("library_priority")
+        what = f"Searched first: {'put ' + lib + ' first' if do == 'first' else 'took ' + lib + ' out'}"
+        jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="attempt", what=what)
+
+        def mutate(c):
+            # under the write lock, on the file as it is now: the same value the page showed, or refused
+            if search_first_seen(c) != seen:
+                raise ValueError(SEARCH_FIRST_STALE)
+            n_, _ch = search_first_new(c, lib, do)
+            sw = c.setdefault("sweep", {})
+            if not isinstance(sw, dict):
+                raise ValueError(SEARCH_FIRST_STALE)
+            if n_ is None:
+                sw.pop("library_priority", None)
+            else:
+                sw["library_priority"] = n_
+        try:
+            backup = self.save_config(mutate, what)
+        except (ValueError, OSError) as e:
+            jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="error", error=str(e)[:200], what=what)
+            raise
+        jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="ok", what=what,
+                 backup=backup if isinstance(backup, str) else None)
+        return (f"Saved: the upgrade search's order is now {search_first_order_words(new)}. " + BACKUP_KEPT_WORDS)
+
     def staged_paths(self):
         """the config keys the staged edits set (["*"]: they can't be laid on the live config, so every form locks)"""
         edits = self.pending_edits()
