@@ -57,6 +57,9 @@ class Service:
         UPDATE_RUN_N_FN = self.update_run_count
         global THEME_FN, TOOLBAR_STATE_FN
         THEME_FN, TOOLBAR_STATE_FN = self.ui_theme, self.toolbar_state
+        global PROBLEM_RECHECK_FN
+        PROBLEM_RECHECK_FN = self.problem_recheck_result
+        self._rechecks = {}              # Broken now's Check again answers (1.1.2, 72): in memory only
         self.config_write_lock = threading.Lock()
         self.proxy_seen = None
         self.proxy_untrusted = None          # (proxy address, when): in memory only, for the status page
@@ -111,6 +114,12 @@ class Service:
         self.proxy_seen = st.get("proxy_seen")
         self.proxy_last = st.get("proxy_last") or self.proxy_seen
         self.ignored = prune_ignored(st.get("ignored"), clock())
+        # 1.1.2 (67): a hidden row tied to one file (Replaced with worse) -> the file it was hidden for; a new import
+        # brings the row back
+        self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
+                            if isinstance(k, str) and isinstance(v, str) and k in self.ignored} \
+            if isinstance(st.get("ignored_for"), dict) else {}
+        self._hide_tokens = {}
         self.fix_seen = dict(st.get("fix_seen") or {})
         self.digest = list(st.get("digest") or [])
         self.last_digest = st.get("last_digest") or iso(clock())
@@ -1105,6 +1114,21 @@ class Service:
         self.save()
         return info
 
+    def busy_now(self):
+        """what this service has running now, in short words, for the slow-page log (1.1.2, 64): the job the job
+        thread runs, the Estimate, and how many page buttons' arrtool runs are going. Names only"""
+        out = []
+        r = getattr(self, "running", None)
+        if r:
+            out.append(str(r))
+        if getattr(self, "simulate_running", False):
+            out.append("estimate")
+        sl = getattr(self, "act_slots", None)
+        left = getattr(sl, "_value", None)
+        if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
+            out.append(plural(ACT_AT_ONCE - left, "page button run"))
+        return out
+
     def problems_now(self):
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a
         job thread alerts raised: the dictionary changed size during iteration"""
@@ -1121,8 +1145,11 @@ class Service:
             return          # state stays as the last good start left it: safe mode runs on a stand-in config
         with self.lock:
             self.ignored = prune_ignored(self.ignored, self.clock())
+            ifor = getattr(self, "ignored_for", None) or {}
+            self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
+                    "ignored_for": self.ignored_for,
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "ver_changed_at": getattr(self, "ver_changed_at", None),
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
@@ -4143,6 +4170,54 @@ class Service:
                      for x in (r.stdout + (r.stderr or "")).splitlines() if "STOP:" in x][-1:] or \
                     [key_test_exit_words(r.returncode)]
         return r.returncode == 0, lines
+
+    def problem_recheck(self, key):
+        """Broken now's Check again (1.1.2, 72): one read-only connection test (test_client: arrtool test-client
+        KIND, fixed arguments) of the client a failed writer job couldn't reach. The kind comes from this service's
+        own record of the failure, never from the request; the job itself never runs and nothing is sent to the
+        client but that one read. -> (ok, words)"""
+        key = str(key or "")
+        m = _ALERT_JOB_RX.match(key)
+        if not m:
+            raise ValueError(ROW_GONE_WORDS)
+        job = m.group(1)
+        with self.lock:
+            p = self.problems.get(key)
+            msg = p.get("msg") if isinstance(p, dict) else None
+            j = self.jobs.get(job) if isinstance(self.jobs.get(job), dict) else {}
+            if msg is None and j.get("rc") not in (None, 0):
+                msg = j.get("summary")
+            last = (self._rechecks.get(key) or {}).get("mono")
+        if msg is None:
+            raise ValueError(ROW_GONE_WORDS)
+        kind = problem_recheck_kind(key, msg)
+        if not kind:
+            raise ValueError("this row has no Check again: its job runs again by its schedule")
+        if last is not None and time.monotonic() - last < RECHECK_EVERY:
+            raise ValueError(f"checked less than {RECHECK_EVERY} seconds ago; try again in a moment")
+        ok, lines = self.test_client(kind)
+        words = key_test_words(lines) or ("It answered." if ok else "The test failed.")
+        with self.lock:
+            self._rechecks[key] = {"at": iso(self.clock()), "ok": bool(ok), "words": arrtool.redact(words)[:300],
+                                   "job": job, "mono": time.monotonic()}
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} Check again for {job}: {kind} "
+                                  f"{'answers' if ok else 'still not answering'}\n")
+        return bool(ok), words
+
+    def problem_recheck_result(self, key):
+        """the last Check again of a Broken now row, while it is newer than its job's last run (a run since says
+        it all): {at, ok, words, next}, else None"""
+        with self.lock:
+            r = dict(self._rechecks.get(str(key)) or {}) if hasattr(self, "_rechecks") else {}
+            j = self.jobs.get(r.get("job")) if r else None
+            nxt = self.next.get(r.get("job")) if r else None
+        if not r:
+            return None
+        last = parse_iso((j or {}).get("last")) if isinstance(j, dict) else None
+        at = parse_iso(r.get("at"))
+        if last is not None and at is not None and last >= at:
+            return None
+        return {"at": r.get("at"), "ok": r.get("ok"), "words": r.get("words"), "next": iso(nxt) if nxt else None}
 
     @staticmethod
     def _run_key_test(args):
@@ -9094,15 +9169,22 @@ class Service:
             raise ValueError("None of the files the confirm page listed can still be given the low score as listed: "
                              "nothing was changed. Press the button again for a fresh list.")
         if not picks:
-            raise ValueError("No rows ticked that this can act on. Tick a row with Let the upgrade search replace…, "
-                             "then press it again.")
+            # 1.1.2 (74): which ticked rows have no such button, and why (an "English is in the file, just not first"
+            # tip's files score like any other copy: nothing to download)
+            by = collections.OrderedDict()
+            for lib, why in self.replabel_left_why(ids):
+                by[(lib, why)] = by.get((lib, why), 0) + 1
+            said = "; ".join((f"{plural(c, 'row')} of {lib}: {why}" if lib else f"{plural(c, 'row')}: {why}")
+                             for (lib, why), c in list(by.items())[:6])
+            raise ValueError("No rows ticked that this can act on" + (f". {said}." if said else ". ")
+                             + " Tick a row with Let the upgrade search replace…, then press it again.")
         return ["relabel-replace", "--page", f"--max={REPLABEL_MAX}"] + picks, left, over
 
     def replabel_left_why(self, ids):
         """[(library, why)] for each pressed row Let the upgrade search replace… leaves out: a read-only or add-on
         library's own reason (replabel_rows "why"), else that the row has no legacy-labeled file in the reports, or
         that the row is no longer on the page"""
-        rows, out, known = self.replabel_rows(), [], None
+        rows, out, known, tips = self.replabel_rows(), [], None, None
         for i in ids or []:
             i = str(i or "")[:600]
             r = rows.get(i)
@@ -9111,8 +9193,11 @@ class Service:
             # a To fix row with no legacy file names its library from this service's own list; an id that is no row
             # at all says so, never with a library name taken from the posted id (N2)
             known = known if known is not None else self._fix_row_libraries()
+            tips = tips if tips is not None else self._first_tip_ids()
             if r:
                 out.append((str(r["library"])[:100], r["why"]))
+            elif i in tips:
+                out.append((str(known.get(i) or "")[:100], FIRST_TIP_NO_REPLACE))
             elif i in known:
                 out.append((str(known[i] or "")[:100],
                             "no legacy-labeled file in it, as the last check saw it (Check again to refresh)"))
@@ -9168,6 +9253,24 @@ class Service:
             msg += (" Undo: Undo this run… on Activity log → Undo (Runs you can undo) puts the old labels back on the "
                     "files not replaced yet, after its own confirm.")
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
+
+    def _first_tip_ids(self):
+        """the To fix ids of the "English is in the file, just not first" tip group and its titles (1.1.2, 74)"""
+        try:
+            items = self.fix_items()
+        except Exception:                # noqa: BLE001  the words fall back to the plain reason
+            return set()
+        out = set()
+        for i in items:
+            gs = i.get("gspec") if isinstance(i, dict) else None
+            if isinstance(gs, dict) and gs.get("kind") == "first-tip":
+                out.add(i.get("id"))
+                out.add(gs.get("id"))
+            if isinstance(i, dict) and ":first-tip:" in str(i.get("id") or ""):
+                out.add(i["id"])
+                out.update(str(m) for m in i.get("members") or [])
+        out.discard(None)
+        return out
 
     def _fix_row_libraries(self):
         """{To fix row id: its library} from this service's own To fix list ({} when it can't be built)"""
@@ -11715,6 +11818,10 @@ class Service:
                           overlay={"instance": n, "item": r.get("item"), "title": tname,
                                    "year": r.get("year")} if r.get("item") is not None else None)
                 it_["steps"] = steps
+                # 1.1.2 (67): its Hide is for the copy it is about now (the newest import), not the title for good
+                tok = loop_hide_token(r)
+                if tok:
+                    it_["hide_for"] = tok
                 if lid != (r.get("key") or _title(r)):
                     it_["was"] = [f"loops:{n}:{_title(r)}"]
                 # A1: the one fact the row needs, what replaced what, as Upgrades says it
@@ -11925,6 +12032,7 @@ class Service:
         imports = self.import_times()
         report_at = {}
         self.fix_row_carry(items)
+        self.fix_row_hide_for(items)
         seen_ = set(self.fix_seen.get("ids") or [])
         for it in items:
             # 8.3: a row about a file Optimizearr labeled LEGACY264/265/HQ/LO gets the legacy import tag
@@ -11962,6 +12070,31 @@ class Service:
         if it["ignored"] and isinstance(gid, str) and gid and self.ignored.get(gid) == until:
             it["ignored_with_group"] = True
         it["new"] = not fix_seen_before(it, seen) and bool(seen)
+
+    def fix_row_hide_for(self, items):
+        """1.1.2 (67): a hidden row tied to one file (hide_for: Replaced with worse's newest import) stays hidden only
+        while that file is the one it is about: a new import shows it again (its Hide is taken off). A Hide from
+        before 1.1.2 is tied to the file it is about now. State only; saved when something changed"""
+        changed = False
+        ifor = self.__dict__.setdefault("ignored_for", {})
+        with self.lock:
+            self._hide_tokens = {it["id"]: it["hide_for"] for it in items if isinstance(it.get("hide_for"), str)}
+            for i, tok in self._hide_tokens.items():
+                if i not in self.ignored:
+                    continue
+                was = ifor.get(i)
+                if was is None:
+                    ifor[i] = tok
+                    changed = True
+                elif was != tok:
+                    self.ignored.pop(i, None)
+                    ifor.pop(i, None)
+                    changed = True
+        if changed:
+            try:
+                self.save()
+            except OSError:
+                pass                     # in memory; the next save writes it
 
     def fix_row_carry(self, items):
         """N8's one-time carry-over: a row whose id changed form (it lists its earlier ids in "was") takes over the
@@ -13159,6 +13292,7 @@ class Service:
         with self.lock:
             for i in ids:
                 self.ignored[i] = until
+                self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
         self.save()
@@ -13257,6 +13391,15 @@ class Service:
         return {i["id"]: [m for m in i.get("members") or [] if isinstance(m, str)] for i in items
                 if i.get("members") and i.get("id") in want}
 
+    def _tie_hide(self, item_id):
+        """a row tied to one file is hidden for the file it showed (the last To fix list's); call with the lock held"""
+        tok = (getattr(self, "_hide_tokens", None) or {}).get(item_id)
+        ifor = self.__dict__.setdefault("ignored_for", {})
+        if tok:
+            ifor[item_id] = tok
+        else:
+            ifor.pop(item_id, None)
+
     def ignore_fix(self, item_id, days):
         """hide one item (writes state only). Broken now rows can't be hidden: they clear when fixed."""
         if not item_id or item_id.startswith("problem:") or len(item_id) > 400:
@@ -13267,11 +13410,13 @@ class Service:
         with self.lock:                  # save() walks self.ignored under the lock from other threads
             if until is None:
                 was = self.ignored.pop(item_id, None)
+                self.__dict__.setdefault("ignored_for", {}).pop(item_id, None)
                 for m in members:        # Show again on a group row: its titles hidden with it come back too
                     if was is not None and self.ignored.get(m) == was:
                         self.ignored.pop(m, None)
             else:
                 self.ignored[item_id] = until
+                self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
         self.save()
@@ -14081,12 +14226,28 @@ def release_app(text):
 RECENT_UPGRADES_SHOWN = 5      # Status shows the newest five (B27); Upgrades has them all
 
 
+def loop_hide_token(r):
+    """the file a Replaced with worse row is about now (its newest import: date and release), as a short token; "" when
+    the report gives no chain"""
+    ch = [c for c in (r.get("chain") if isinstance(r, dict) and isinstance(r.get("chain"), list) else [])
+          if isinstance(c, dict)]
+    if not ch:
+        return ""
+    last = ch[-1]
+    return hashlib.sha256(f"{last.get('date') or ''}|{last.get('release') or ''}".encode("utf-8", "replace")
+                          ).hexdigest()[:16]
+
+
 def upgrade_flags(r):
     """a flagged upgrade-report title's flags, without "imported N times" when every import of its chain scored
     higher than the one before (arrtool.chain_rising: a climb, not a loop; an older report may still carry it)"""
     fl = _strs(r.get("flags")) if isinstance(r, dict) else []
-    if arrtool.chain_rising(r.get("chain") if isinstance(r, dict) and isinstance(r.get("chain"), list) else []):
+    ch = r.get("chain") if isinstance(r, dict) and isinstance(r.get("chain"), list) else []
+    if arrtool.chain_rising(ch):
         fl = [x for x in fl if not x.startswith("imported ")]
+    if arrtool.chain_fixed(ch):
+        # 1.1.2 (69): a later import put the downgrade right (an older report still flags it): no "worse" now
+        fl = [x for x in fl if x not in ("score went down", "x265 replaced by x264")]
     return fl
 
 

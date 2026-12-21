@@ -749,21 +749,72 @@ def lane_suggestion(v):
 REPACK_RE = re.compile(r"\b(Repack|Proper|Rerip)\d?\b|\bREAL[ ._-](PROPER|REAL)\b", re.I)
 
 
+UPGRADE_GAP_DEFAULT = 100     # the upgrade step a drop must reach to count as "Replaced with worse" (1.1.2, 68)
+
+
+def _imported_name(ev, release):
+    """the file name an import became (its importedPath's last part), else the release title as an .mkv: a stored file
+    is scored by its file name, as audit scores it (files-only formats need it)"""
+    p = str(((ev or {}).get("data") or {}).get("importedPath") or "").replace("\\", "/")
+    b = os.path.basename(p)
+    if b and ARR_MEDIA_EXT_RX.search(b):
+        return b
+    return release if ARR_MEDIA_EXT_RX.search(release or "") else (release or "") + ".mkv"
+
+
+def _profile_gaps(cli):
+    """{quality profile id: its minUpgradeFormatScore} from the arr (one read), {} when it can't be read"""
+    try:
+        ps = cli.get("/qualityprofile") or []
+    except Exception:                    # noqa: BLE001  only the gap's default is used then
+        return {}
+    out = {}
+    for p in ps if isinstance(ps, list) else []:
+        if isinstance(p, dict) and isinstance(p.get("id"), int) and isinstance(p.get("minUpgradeFormatScore"), int) \
+                and not isinstance(p.get("minUpgradeFormatScore"), bool):
+            out[p["id"]] = max(1, p["minUpgradeFormatScore"])
+    return out
+
+
+def chain_fixed(chain):
+    """True when a later import put right what a downgrade (or an x265 file replaced by x264) did: the newest import
+    is no downgrade itself and scores at least what the file before the first such step scored (1.1.2, 69)"""
+    ch = [c for c in chain or [] if isinstance(c, dict)]
+    bad = next((c for c in ch if c.get("change") == "down" or
+                (c.get("old_codec") == "x265" and c.get("codec") == "x264" and c.get("change") != "up")), None)
+    if bad is None or bad is ch[-1]:
+        return False
+    last, orig = ch[-1], bad.get("old_score")
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool)    # noqa: E731
+    return last.get("change") != "down" and ok(last.get("score")) and ok(orig) and last["score"] >= orig
+
+
 def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
-    with this tool's current formats so old and new are compared the same way"""
+    with this tool's current formats so old and new are compared the same way: both as the files they are (file name
+    and size, as audit scores them), never the new one as a bare release name (1.1.2, 70). The grab's own score from
+    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
-    recs = history_since(cli, since, ["downloadFolderImported",
+    recs = history_since(cli, since, ["grabbed", "downloadFolderImported",
                                       "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
+    grabs = {}
+    for r in recs:
+        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId") and r.get("customFormatScore") is not None:
+            grabs[str(r["downloadId"])] = r["customFormatScore"]
+    recs = [r for r in recs if r.get("eventType") not in ("grabbed", 1)]
     scorer = None
+    R = None
     if (model.inst(n) or {}).get("mode") == "tiered":
         R = Builder(model, n).build()
         cfs = prepare_cfs(R["cfs"].values())
 
-        def scorer(t, filename=None):
-            names = evaluate(cfs, t, app, filename=filename)
+        def scorer(t, filename=None, size=None):
+            kw = {"size_gib": size / 1024 ** 3, "release_type": 1} if size else {}
+            names = evaluate(cfs, t, app, filename=filename, **kw)
             return sum(R["scores"].get(c, 0) for c in names), _label(names, R)
+    gaps = _profile_gaps(cli)
+    th_gap = ((R or {}).get("thresholds") or {}).get("minUpgradeFormatScore")
     key = (lambda r: r.get("movieId")) if app == "radarr" else (lambda r: r.get("episodeId"))
     imp_types = ("downloadFolderImported", 3)
     del_types = ("movieFileDeleted", 6) if app == "radarr" else ("episodeFileDeleted", 5)
@@ -778,6 +829,9 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             continue
         it = evs[-1].get("movie") or evs[-1].get("series") or {}
         ep = evs[-1].get("episode") or {}
+        pid = it.get("qualityProfileId")
+        gap = gaps.get(pid) if isinstance(pid, int) and pid in gaps else \
+            th_gap if isinstance(th_gap, int) and not isinstance(th_gap, bool) and th_gap > 0 else UPGRADE_GAP_DEFAULT
         name = it.get("title") or f"#{k}"
         if ep:
             name += f" S{ep.get('seasonNumber', 0):02d}E{ep.get('episodeNumber', 0):02d}"
@@ -817,16 +871,24 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                         row["gained"] = sorted(set(row["formats"]) - set(old_f))[:8]
                         row["lost"] = sorted(set(old_f) - set(row["formats"]))[:8]
             elif scorer:
-                row["score"], row["tier"] = scorer(t)
+                # the new copy as the file it became (its file name and size, as audit scores it): the files-only
+                # formats (Large x264 …) need both, so a bare release name scored it too low (1.1.2, 70)
+                row["score"], row["tier"] = scorer(t, filename=_imported_name(e, t), size=sz)
                 row["by"] = "tool"
                 if ot:
                     # the replaced one was a file on disk: scored with its file name, as every stored file is (the
                     # previous import's release title stands in as an .mkv when the arr kept no delete record)
                     row["old_score"], row["old_tier"] = scorer(
-                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv")
+                        ot, filename=ot if ARR_MEDIA_EXT_RX.search(ot) else ot + ".mkv",
+                        size=osz if old else (chain[-1].get("size") if chain else None))
+            g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
+            if isinstance(g_sc, int) and not isinstance(g_sc, bool):
+                row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"
+                if row["change"] == "down" and row["old_score"] - row["score"] < gap:
+                    row["small_drop"] = True       # under the upgrade gap: the arr never acts on it (1.1.2, 68)
                 g_new, g_old = _parse_ctx(t).get("group"), _parse_ctx(ot).get("group") if ot else None
                 if row["change"] == "up" and row.get("tier") == row.get("old_tier") and g_new and \
                         (g_new or "").lower() == (g_old or "").lower():
@@ -844,16 +906,21 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
         if len(chain) >= loop_min and any(c.get("change") in ("same", "down", "?") for c in chain[1:]) and \
                 not chain_rising(chain):
             flags.append(f"imported {len(chain)} times in {days:g} days")
-        if any(c.get("change") == "down" for c in chain):
+        # a later import that put it right clears the downgrade (69); a drop under the upgrade gap is no "worse" (68)
+        fixed = chain_fixed(chain)
+        if not fixed and any(c.get("change") == "down" and not c.get("small_drop") for c in chain):
             flags.append("score went down")
-        if any(c["old_codec"] == "x265" and c["codec"] == "x264" and c.get("change") != "up" for c in chain):
+        if not fixed and any(c["old_codec"] == "x265" and c["codec"] == "x264" and c.get("change") != "up"
+                             for c in chain):
             flags.append("x265 replaced by x264")
         rows += chain
         if flags:
             items.append({"instance": n, "key": k, "title": name, "flags": flags, "imports": len(chain),
                           "item": it.get("id"), "year": it.get("year"),
                           "season": None if app == "radarr" else ep.get("seasonNumber"),
-                          "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old", "old_score", "old_tier", "by")}
+                          "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old",
+                                                            "old_score", "old_tier", "by", "grab_score", "small_drop")
+                                     if x not in ("grab_score", "small_drop") or x in c}
                                     for c in chain]})
     return rows, items
 

@@ -579,8 +579,66 @@ def problem_html(key, msg, back="/"):
     btn = run_now_cell(job, j, back, RUN_AGAIN_WORDS.get(job, "Run again"), "small") if j else ""
     if j and (j.get("running") or j.get("queued")):
         btn = f"<span class='pill p-run'>{'running now' if j.get('running') else 'queued'}</span>"
+    elif not btn:
+        rk = problem_recheck_kind(k, msg, ew)
+        if rk:
+            # 1.1.2 (72): a writer job (no Run again) that couldn't reach its client: a read-only connection test
+            body += problem_recheck_html(k, rk)
+            btn = post_form(PROBLEM_RECHECK_POST, {"key": k, "back": recheck_back(back)}, "Check again", "small q",
+                            aria=f"Check again whether {_app_word(rk) or rk} answers")
     link = f"<a class='btn small' href='{_e(href)}'>{_e(nav_words(label))}</a>" if href else ""
     return body, btn + link
+
+
+# 1.1.2 (72): Broken now's Check again on a failed job whose client wasn't reached and that has no Run again (a held
+# writer: qbit-signals, mover-pause …). It runs arrtool test-client KIND (one read-only call, the Settings card's
+# Test), never the job and never a write; the row then says the client answers again, and clears at the job's next run
+PROBLEM_RECHECK_POST = "/problem/check-again"
+RECHECK_EVERY = 15                     # seconds between two Check again presses of one row
+RECHECK_ERROR_KINDS = ("down", "timeout", "starting", "dns")
+PROBLEM_RECHECK_FN = lambda key: None  # noqa: E731  the running Service's problem_recheck_result(key)
+
+
+def recheck_back(b):
+    """where Check again comes back to: Status ("/") or a To fix page hide_back accepts"""
+    return "/" if str(b or "") == "/" else hide_back(b)
+
+
+def problem_recheck_kind(key, msg, ew=None):
+    """the download client a failed job's Broken now row can test again: the job has no Run again (not in RUN_NOW),
+    it needs a client the Test button can read, its error says that client couldn't be reached, and the error names
+    it (or the job needs only that one) -> its kind, else None"""
+    m = _ALERT_JOB_RX.match(str(key or ""))
+    if not m or m.group(1) in RUN_NOW:
+        return None
+    kinds = [k for k in JOB_NEEDS.get(m.group(1), ()) if k in CLIENT_ROW_TEST_KINDS]
+    if not kinds:
+        return None
+    ew = ew or problem_words(key, msg)
+    if ew.kind not in RECHECK_ERROR_KINDS:
+        return None
+    t = str(msg or "")
+    named = [(mm.start(), k) for k in kinds
+             for mm in [re.search(rf"\b{re.escape(_app_word(k) or k)}\b", t, re.I)] if mm]
+    return min(named)[1] if named else kinds[0] if len(kinds) == 1 else None
+
+
+def problem_recheck_html(key, kind):
+    """the last Check again's answer on a Broken now row, while it is newer than the job's last run: "" when none"""
+    try:
+        r = PROBLEM_RECHECK_FN(key)
+    except Exception:                    # noqa: BLE001  the row still shows without it
+        r = None
+    if not isinstance(r, dict):
+        return ""
+    name = _app_word(kind) or kind
+    when = when_text(r.get("at"))                        # html: escaped by when_text
+    if r.get("ok"):
+        nxt = r.get("next")
+        return (f"<span class='fixline ok'>{_e(name)} answers again (checked {when}). This row clears at the "
+                f"job's next run{' (' + when_text(nxt, future=True) + ')' if nxt else ''}.</span>")
+    return (f"<span class='fixline'>Still not answering (checked {when})"
+            + (f": {_e(str(r.get('words') or '')[:300])}" if r.get("words") else ".") + "</span>")
 
 
 # a report's lists of libraries it couldn't read: a library taken out of the config since then is no longer said
@@ -1995,8 +2053,8 @@ def render_remuxlabel_confirm(p):
                   f"<div class=mut>{_e(why_sentence(x.get('why')))}</div></td><td>{_e(x.get('library'))}</td>"
                   f"<td class=q><span class=nw>{_e(x.get('quality'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
-    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}</li>"
-                  for x in (p.get("refused") or [])[:50])
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}){left_count(c)}: {_e(x.get('why'))}</li>"
+                  for x, c in left_groups(p.get("refused")))
     n = len(rows)
     head = (f"<h2>Fix the Remux label of {plural(n, 'file')}?</h2>" if n else "<h2>Nothing here can be fixed</h2>")
     body = (head + "<p>Radarr/Sonarr holds these files as Remux, but each is an encode. This sets each file's quality to "
@@ -2035,8 +2093,8 @@ def render_reslabel_confirm(p):
                   f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
     refused = p.get("refused") or []
-    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}</li>"
-                  for x in refused[:50])
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}){left_count(c)}: {_e(x.get('why'))}</li>"
+                  for x, c in left_groups(refused))
     n = len(rows)
     tos = sorted({str(x.get("to") or "") for x in rows})
     head = (f"<h2>Set the quality label of {plural(n, 'file')}"
@@ -2120,6 +2178,33 @@ def replabel_next_step(x, back):
     return ""
 
 
+LEFT_ROWS_MAX = 50              # the "Left as they are" lines a confirm shows (each a title or season, with its files)
+
+
+def left_groups(refused, limit=LEFT_ROWS_MAX):
+    """a confirm's "Left as they are" files as one line per title (a season's episodes, Sonarr) and reason, each with
+    its file count, first-seen order (1.1.2, 71: a Keep season listed once, not once per episode) -> [(row, count)]"""
+    by = collections.OrderedDict()
+    for x in refused or []:
+        if not isinstance(x, dict):
+            continue
+        k = (str(x.get("library") or ""), str(x.get("title") or ""), str(x.get("why") or ""), str(x.get("code") or ""))
+        if k in by:
+            by[k][1] += 1
+        else:
+            by[k] = [x, 1]
+    return [(x, c) for x, c in list(by.values())[:limit]]
+
+
+def left_count(c):
+    """", 12 files" beside a "Left as they are" line that stands for more than one file"""
+    return f", {plural(c, 'file')}" if _int(c) > 1 else ""
+
+
+# 1.1.2 (74): why an "English is in the file, just not first" tip row has no Let the upgrade search replace…
+FIRST_TIP_NO_REPLACE = ("its files score like any other copy, so there is nothing to give a low score: the fix is a "
+                        "player setting (your media server's preferred audio language) or MKVToolNix, nothing to "
+                        "download")
 # a pressed row id the last check doesn't list: said in these words, never with a library read from the posted id
 ROW_GONE_WORDS = "this row is no longer on the page (the last check doesn't list it; Check again to refresh)"
 
@@ -2170,8 +2255,8 @@ def render_replabel_confirm(p):
                   f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
     refused = p.get("refused") or []
-    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}"
-                  f"{replabel_next_step(x, back)}</li>" for x in refused[:50] if isinstance(x, dict))
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}){left_count(c)}: {_e(x.get('why'))}"
+                  f"{replabel_next_step(x, back)}</li>" for x, c in left_groups(refused))
     n = len(rows)
     plan = [str(x) for x in p.get("needs_plan") or []]
     alert = (f"<div class='banner warn' role=alert><b>Apply the plan first.</b> The format that gives {label} its low "
@@ -2261,8 +2346,8 @@ def render_realow_confirm(p):
                   f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
     refused = [x for x in p.get("refused") or [] if isinstance(x, dict)]
-    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {_e(x.get('why'))}"
-                  f"{replabel_next_step(x, back)}</li>" for x in refused[:50])
+    rtr = "".join(f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}){left_count(c)}: {_e(x.get('why'))}"
+                  f"{replabel_next_step(x, back)}</li>" for x, c in left_groups(refused))
     n = len(rows)
     one = n == 1
     plan = [str(x) for x in p.get("needs_plan") or []]
@@ -3105,19 +3190,23 @@ def ms_refresh_acts(kind, rk, title):
 
 
 def upgrade_acts(n, app, r, libs):
-    """a looping or downgraded title's buttons (Upgrades, To fix): an episode's own search and Interactive Search
-    (Sonarr: the ledger's key is the episode id), a movie's Interactive Search"""
+    """a looping or downgraded title's buttons (Upgrades, To fix). A real loop (imported again and again) gets
+    Interactive Search only: a plain search would likely grab the same copies again. A one-time "score went down"
+    gets a plain Search first (1.1.2, 68: today's scores pick a better copy, and the bulk Search the ticked… takes it),
+    then Interactive Search. Sonarr's are the episode's own (the ledger's key is the episode id)"""
     if n not in (libs or {}) or _int(r.get("item")) <= 0 or _int(r.get("key")) <= 0:
         return []
     app = app or libs[n].get("app")
     base = {"instance": n, "item": str(_int(r["item"])), "title": re.sub(r" S\d+E\d+$", "", str(r.get("title") or
                                                                                               ""))[:200]}
+    loop = any(str(f).startswith("imported ") for f in _strs(r.get("flags")))
     if app == "sonarr":
         ep = dict(base, episode=str(_int(r["key"])))
-        return [dict(ep, do="episode-releases", label="Interactive Search episode"),
-                dict(ep, do="episode-search", label="Search episode")]
+        inter = dict(ep, do="episode-releases", label="Interactive Search episode")
+        return [inter] if loop else [dict(ep, do="episode-search", label="Search episode"), inter]
     if app == "radarr":
-        return [dict(base, do="releases", label="Interactive Search")]
+        inter = dict(base, do="releases", label="Interactive Search")
+        return [inter] if loop else [dict(base, do="search", label="Search"), inter]
     return []
 
 
@@ -3937,12 +4026,25 @@ def gate_form(action, fields, label, cls="del"):
     return post_form(action, fields, label, cls)
 
 
-def fix_hide_row(item_id, back="", title=""):
+FIX_HIDE_TIED_NOTE = ("Hides this downgrade, not the title: a new import of it brings the row back. Nothing else "
+                      "changes.")
+
+
+def fix_hide_row(item_id, back="", title="", tied=False):
     """Hide this row, for inside a To fix row's More menu: a labeled row of small buttons (never a popup in a popup).
     Only this service's own state changes. back: the page it was pressed on (hide_back), so the result shows there.
-    title: the row's name, in each button's screen-reader name ("Hide Heat for 30 days")"""
+    title: the row's name, in each button's screen-reader name ("Hide Heat for 30 days"). tied (1.1.2, 67): the row
+    is about one copy (Replaced with worse): its buttons say they hide that copy, until a new import"""
     bk = {"back": back} if back and hide_back(back) == back else {}
     t = str(title or "this row")[:120]
+    if tied:
+        return ("<div class=mrow title='Takes this row off To fix until a new import of it. Nothing else changes.'>"
+                "<span class=mut>Hide this downgrade:</span> "
+                + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
+                            aria=f"Hide this downgrade of {t} for 30 days")
+                + post_form("/fix/ignore", dict({"id": item_id, "days": "forever"}, **bk), "Hide until a new import",
+                            "small", aria=f"Hide this downgrade of {t} until a new import")
+                + f" <span class=mut>{_e(FIX_HIDE_TIED_NOTE)}</span></div>")
     return ("<div class=mrow title='Takes this row off To fix only. Nothing else changes.'><span class=mut>Hide this "
             "row:</span> " + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
                                        aria=f"Hide {t} for 30 days") +
@@ -5029,6 +5131,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if i["ignored"]:
                 until = i.get("ignored_until")
                 new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
+                                                             " until a new import" if i.get("ignored_forever") and
+                                                             i.get("hide_for") else
                                                              " for good" if i.get("ignored_forever") else "")
                         + "</span>")
             if a != "problem":
@@ -5036,7 +5140,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     ign = post_form("/fix/ignore", {"id": i["id"], "days": "0", "back": hide_url}, "Show again",
                                     "small")
                 else:
-                    hide = fix_hide_row(i["id"], hide_url, i["what"])
+                    hide = fix_hide_row(i["id"], hide_url, i["what"], tied=bool(i.get("hide_for")))
             rid = row_id("fix", i["id"])
             acts = fix_actions(i, ov, arrs, row_back(back, rid), hide)
             files = ""

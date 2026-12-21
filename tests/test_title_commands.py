@@ -675,8 +675,9 @@ class Render(unittest.TestCase):
         libs = {"tv": {"app": "sonarr", "mode": "protect"}}
         r = {"key": 77, "item": 3, "season": 2, "title": "Show S02E05"}
         acts = S.upgrade_acts("tv", "sonarr", r, libs)
-        self.assertEqual([(a["do"], a["episode"]) for a in acts], [("episode-releases", "77"),
-                                                                   ("episode-search", "77")])
+        # 1.1.2 (68): no loop flag, a one-time drop: the plain search first, then Interactive Search
+        self.assertEqual([(a["do"], a["episode"]) for a in acts], [("episode-search", "77"),
+                                                                   ("episode-releases", "77")])
         self.assertEqual(S.upgrade_snooze("tv", "sonarr", r, libs)["season"], "2")
 
     def test_nzbget_paused_row(self):
