@@ -173,7 +173,7 @@ class Counts(unittest.TestCase):
         self.assertIn("116 still to do on To fix", note)
         self.assertEqual(S.report_todo_note("upgrade-report", "findings", j, {area: 163}), "")
         self.assertEqual(S.report_todo_note("audit", "findings", j, {area: 1}), "")
-        self.assertIn("none is still to do", S.report_todo_note("upgrade-report", "findings", j, {}))
+        self.assertIn("None still to do on To fix", S.report_todo_note("upgrade-report", "findings", j, {}))
 
     def test_upgrades_lead_counts_imports_then_upgrades(self):
         import test_r112_d_pages as D
