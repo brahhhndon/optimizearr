@@ -2308,7 +2308,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
            f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section id=lanes><h2>What it searches "
            "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine, or a first copy "
            # review 8 (12): Missing is an upgrade kind with no file yet
-           "of a missing title. <b>Fix</b> "
+           "of a missing title.</p><p class=mut><b>Fix</b> "
            "kinds look for a copy without a problem a report found (wrong language, 4K HDR, broken). Both only "
            "search: nothing is deleted.</p>"
            "<table><tr><th>kind</th><th>what it looks for</th><th title='Titles each kind searched in the 24 h "
@@ -2326,7 +2326,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + lanes_count_note(rep, lanes_, st) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
-               "one a few searches a day to turn it on. The upgrade kinds' limits are set in "
+               "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")

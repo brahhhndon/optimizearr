@@ -4,7 +4,7 @@
     name and score on one line, where the score comes from, its copies and files under them, then its controls */
 .lmain{container-type:inline-size;container-name:lmain}
 table.lgrid select.mvto,table.lgrid td.lact form.lplace select{max-width:9em}
-@container lmain (max-width:860px){
+@container lmain (max-width:720px){
   div.lscroll{overflow-x:visible}
   table.lgrid,table.lgrid tbody{display:block;width:100%}
   table.lgrid thead{display:none}

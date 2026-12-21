@@ -1369,8 +1369,9 @@ def render_disk(rows, libs=None):
         out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
     out.append("</table><p class=mut>Green under 80% used, amber from 80%, red above 90%. A total marked ≈ is "
-               "worked out from the free space and the percentage." + (f" {_e(note)}" if note else "")
-               + "</p></section>")
+               "worked out from the free space and the percentage.</p>"
+               # 1.1.2 layout check: the note on where the numbers come from is its own line
+               + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</section>")
     return "".join(out)
 
 
@@ -2931,7 +2932,7 @@ LANG_SERVER_HOW_ANY = ("set {who} as the preferred audio language in your media 
 # them high), so the low score comes first
 REPLABEL_REASON_WORDS = arrtool.REPLABEL_REASON_WORDS   # first-track / no-language / small, in words
 LANG_RELABEL_MISSING_FIX = ("No track in {want}, and its legacy import label scores this file so high that a search "
-                            "won't replace it: Let the upgrade search replace… gives it a low score, so the upgrade "
+                            "won't replace it. Let the upgrade search replace… gives it a low score, so the upgrade "
                             "search finds a copy with {want}. It downloads new files. The plan must be applied first. "
                             "If the {what} was made in this language, it is fine as it is: Hide it for good.")
 # the sentence those lines end on while a plan or staged change waits; nothing waits once it is applied (1.1.1:

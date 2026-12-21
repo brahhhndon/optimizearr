@@ -1,0 +1,35 @@
+/** Optimizearr's stylesheet, part 57: 1.1.2's layout check fixes. Every rule here works with script off too. */
+
+/** the Ladder at a wide screen with the staged list beside it: the copy columns' headings wrap over their numbers and
+    "score from" takes the width its pills need, so the table fits its card without a sideways scroll */
+table.lgrid th.lcopy{white-space:normal;min-width:4.5em}
+table.lgrid td.lsrc{max-width:none}
+/** Schedule's "changes things" pill after a write tick: the label is a flex row, so its kept-whole span must not shrink
+    under the pill's own width (the pill wrapped onto two lines on a phone) */
+label>span.nw{flex-shrink:0}
+span.nw>.pill{white-space:nowrap}
+/** the Ladder between a phone and a wide screen (a column 721 to 1,100 px wide): the table stays a table, its two
+    "Score in the … copy" columns fold away (a wider window shows them; the stacked cards under 720 px show them on
+    each row), and the line under the table says so */
+p.lcopyhint{display:none;margin:.3em 0;font-size:.86em}
+@container lmain (min-width:721px) and (max-width:1100px){
+  table.lgrid th.lcopy,table.lgrid td.lcopy{display:none}
+  p.lcopyhint{display:block}
+  table.lgrid td.lname{min-width:11em}
+}
+/** the Ladder's "Your formats" list: the name with its points under it on the left, Keep and Stop in their columns
+    at the right (the points took the middle column at max-content and squeezed the name to a word a line) */
+ul.ladd li>b{grid-column:1;grid-row:1}
+ul.ladd li>span.mut{grid-column:1;grid-row:2;font-size:.9em}
+ul.ladd li>form{grid-row:1/span 2;grid-column:2}
+ul.ladd li>form:last-of-type{grid-column:3}
+/** Organize on a phone: the row is name and score, then kind and files. Score, kind and files leave the 34% / 1fr
+    label grid (in a narrow auto column it split a score as "5,6 / 00" and cut "198 files"): their values speak for
+    themselves, score and files on one line */
+@container rkorg (max-width:720px){
+  section.ladder.organize table.cards tr:not(.cutrow)>td:is(:nth-child(2),:nth-child(3),:nth-child(4)){display:block}
+  section.ladder.organize table.cards tr:not(.cutrow)>td:is(:nth-child(2),:nth-child(3),:nth-child(4))::before{
+    display:none}
+  section.ladder.organize table.cards tr:not(.cutrow)>td:is(:nth-child(3),:nth-child(4)),
+  section.ladder.organize table.cards tr:not(.cutrow)>td:is(:nth-child(3),:nth-child(4))>.v{white-space:nowrap}
+}

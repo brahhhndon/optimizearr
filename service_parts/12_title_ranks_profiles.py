@@ -1865,8 +1865,8 @@ def profile_forms(lb, prefill=False):
                    "a quality or group name, e.g. Bluray-1080p")
                + _fl("Upgrades", _fsel("upgrade_allowed", (("", "leave as it is"), ("on", "upgrades on"),
                                                              ("off", "upgrades off"))),
-                     "Apply turns Upgrades on in the profiles a Managed library scores. Pick off to keep them off: "
-                     "your value wins. Keep copies always stay off.")
+                     "Left as it is, Apply turns them on in a Managed library's scored profiles. Off wins. "
+                     "Keep copies stay off.")
                + ((_fl("Language", f"<span class='mut lnls'>{lang_form_words(lb)}</span>", row=True)
                    if lb.get("lang_any") else
                    _fl("Language", _fsel("language", (("", "leave as it is"), ("Any", "Any"),
@@ -2321,10 +2321,12 @@ def managed_here_html(lb):
     items.append("File names, only when you rename on the Naming fix page.")
     yours = (f"Everything else is yours to change in {app}: other quality profiles, the allowed qualities and the "
              "quality cutoff (unless you set them on this page), delay and release profiles you haven't set here, "
-             "indexers, download clients, root folders and lists. A hand change to anything above is put back by "
-             "the next Apply, and Check for edits lists it: make that change in Optimizearr instead.")
+             "indexers, download clients, root folders and lists.")
+    back = ("A hand change to anything above is put back by the next Apply, and Check for edits lists it: make that "
+            "change in Optimizearr instead.")
     return ("<details class='hfold manhere'><summary>What Optimizearr manages here</summary><ul class=alist>"
-            + "".join(f"<li>{_e(x)}</li>" for x in items) + f"</ul><p class=mut>{_e(yours)}</p></details>")
+            + "".join(f"<li>{_e(x)}</li>" for x in items) + f"</ul><p class=mut>{_e(yours)}</p>"
+            f"<p class=mut>{_e(back)}</p></details>")
 
 
 def own_room_html(r):
@@ -2384,6 +2386,9 @@ def profiles_pick(d):
                 next((lb["instance"] for lb in libs if not lb.get("protected")), names[0]))
 
 
+PROFILES_NOT_REREAD = "not re-read since Apply"
+
+
 def profiles_lib_state(lb):
     """a library's one-line state on Profiles' picker and its other-library rows: (words, pill class)"""
     if not lb.get("live"):
@@ -2393,7 +2398,7 @@ def profiles_lib_state(lb):
         return "staged", "p-run"
     if k and lb.get("before_apply"):
         # 1.1.2 (S10-02): a state, not an action: nothing is checking it now
-        return "not re-read since Apply", "p-mut"
+        return PROFILES_NOT_REREAD, "p-mut"
     if k:
         return plural(k, "setting"), "p-warn"
     return ("Read only" if lb.get("protected") else "matches"), "p-mut"
@@ -2436,7 +2441,10 @@ def render_profiles(d, note="", err=""):
         for lb in libs:
             w_, pc_ = profiles_lib_state(lb)
             on = lb["instance"] == cur
-            pill = "" if pc_ == "p-mut" and w_ in ("matches", "Read only") else \
+            # 1.1.2: "not re-read since Apply" goes once, in the page's line, when that line says it (stale); a
+            # pill for it on every chip was unreadable on the picked one
+            said_ = stale and w_ == PROFILES_NOT_REREAD
+            pill = "" if (pc_ == "p-mut" and w_ in ("matches", "Read only")) or said_ else \
                 f" <span class='pill {pc_}'>{_e(w_)}</span>"
             href = page_url('/profiles', lib=lb['instance']) + f"#lib-{lb['instance']}"
             chips.append(f"<a class={'chip' if not on else chr(39) + 'chip on' + chr(39)} href='{_e(href)}'"
@@ -2637,7 +2645,9 @@ def render_profiles(d, note="", err=""):
             w_, pc_ = profiles_lib_state(lb)
             rows_.append(f"<li><a href='{_e(page_url('/profiles', lib=lb['instance']))}'>{_e(lb['instance'])}</a> "
                          f"<span class=mut>{_e(APP_NAMES.get(lb['app'], lb['app']))} · "
-                         f"{_e(mode_words(lb.get('mode')))}</span> <span class='pill {pc_}'>{_e(w_)}</span></li>")
+                         f"{_e(mode_words(lb.get('mode')))}</span>"
+                         + ("" if stale and w_ == PROFILES_NOT_REREAD else f" <span class='pill {pc_}'>{_e(w_)}</span>")
+                         + "</li>")
         out.append("<section class=pfothers><h2>Other libraries</h2><ul class=pfother>" + "".join(rows_)
                    + "</ul></section>")
     if cmp_flash:

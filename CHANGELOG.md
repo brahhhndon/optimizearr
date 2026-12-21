@@ -5,6 +5,7 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Layout check fixes:** the Ladder stays a table down to a 720 px column (between 721 and 1,100 px its two copy columns fold away and a line says so), fits its card at 1,400 px with the staged list beside it, and its staged group pill wraps under the score source; its Your formats list keeps each name on one line with Keep and Stop in columns. Organize on a phone keeps a score and a file count on one line. Schedule's "changes things" pill no longer wraps on a phone. Profiles says "not re-read since Apply" once, not on every library chip. Long fixed notes on Ranks (legacy labels), Profiles, Organize, Storage, Upgrade search and a language What to do are split into short lines.
 - **Wanted** opens at once from the last read: a read older than 5 minutes is shown, marked "reading again…", while
   one background read (one `arrtool.py wanted --all` process for every library) gets it again. Sorting never reads,
   collection gaps are read only on their own tab (kept 30 minutes; "not counted yet" until then), a failed library is
