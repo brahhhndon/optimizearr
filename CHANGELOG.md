@@ -5,6 +5,27 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Phone and tablet menu** (live review): More no longer repeats the bar's four pages, dims the page behind it (a
+  tap there closes it), sits flush on the bar and never moves the page when it opens; its badge is a dot (the count is
+  on the section inside), its chevrons line up, and More lights on a page that isn't in the bar.
+- **A shorter phone header**: the logo shares one row with Jump to and scrolls away with the page, a short row of page
+  buttons fits on one line, and the bare green search dot is left out (Status' card says the state in words).
+- **Tasks on a phone**: the run-history dots stay small circles (they stretched into tall ovals).
+- **To fix on a phone**: Review one by one is a button under the tabs, the fold's label no longer repeats the count,
+  and the tabs wrap so a fourth tab (New) is always in view.
+- **To fix's Before / Now pair** says a score once (a change from 0 was the score again), with one minus sign, and a
+  change counted from this tool's score of the replaced copy says "vs 2,000 today".
+- **Queue on a phone**: the summary, chips and headings say "downloading normally"; the client's own lists (In
+  qBittorrent only, Tracker errors, In a queue only) have chips; the filters fold behind one "Filter (All)" line; a
+  grab loop's latest releases are a list; Recent strikes names each release and says why a count past its limit is
+  still there; a torrent kept in the client says "can't check whether another torrent shares its files", and
+  qBittorrent's metaDL reads "fetching its metadata".
+- **Upgrade search**: the "What it searches today" fold says which report it counts, the progress bar counts titles
+  this round, and a safety check that isn't waiting is one short line on a phone. The load report writes 6,696 RSS
+  calls/day with a comma.
+- **Latest imports on a phone** no longer explains a size bar it doesn't draw, keeps a library name whole, and
+  "(same size)" is always gray. The Ladder's file count says the audit's time in the app's words, and a format of
+  your own says where it is kept (Changes → your own formats).
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.
