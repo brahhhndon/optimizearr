@@ -104,7 +104,9 @@ class OneList(unittest.TestCase):
         self.assertIn("action='/changes/plan'><button class='small'>Run plan again</button></form> <a class='btn small' "
                       "href='/changes#plan'>Changes →</a>", broken)
         self.assertIn("cache is 96% full", broken)
-        page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
+        # 1.1.2: an upgrade search that is on and waits (one that is off says "off" in its tile, never "waiting")
+        page = S.render(dict(s, sweep={"enabled": True, "state": "waiting", "reason": "parity: parity check is running",
+                                       "waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
         self.assertIn("The upgrade search is waiting since", page)
         self.assertIn("parity check is running", page)
 

@@ -1011,6 +1011,18 @@ VERIFY_CHANGED_PILL = ("<span class='pill p-find' title='It passed for the setti
                        "search waits for the next check'>settings changed</span>")
 
 
+def verify_changed_pill(j):
+    """the pill on a passing check that is out of date, naming what changed (1.1.2, R03-01): "updated" for an update
+    or rebuild of Optimizearr, "rank data changed", else "settings changed" (Service.verify_stale)"""
+    parts = j.get("config_changed") if isinstance(j, dict) else None
+    parts = tuple(parts) if isinstance(parts, (list, tuple)) else ()
+    if not parts or not set(parts) <= {"tool", "data", "moves"}:
+        return VERIFY_CHANGED_PILL
+    word = "Optimizearr updated" if "tool" in parts else "rank data changed"
+    return (f"<span class='pill p-find' title='{_e(verify_changed_words(parts))}: the upgrade search waits for the "
+            f"next check'>{_e(word)}</span>")
+
+
 def verify_changed(n, j):
     """the config check's last run passed, but for settings that changed since (Service.verify_stale)"""
     return n == "verify" and isinstance(j, dict) and j.get("rc") == 0 and bool(j.get("config_changed")) and \
@@ -1023,7 +1035,11 @@ def verify_changed_html(n, j, back="/system/tasks"):
         return ""
     btn = run_now_cell(n, j, back, "Check config again", "small")
     # the pill above is the warning (amber); the words under it are a plain line
-    return ("<div class='mut oldres'>Passed, but the settings changed since, so the upgrade search waits for the next "
+    cc = j.get("config_changed")
+    cc = tuple(cc) if isinstance(cc, (list, tuple)) else ()
+    what = ("Optimizearr was updated or rebuilt since" if "tool" in cc and set(cc) <= {"tool", "data"} else
+            "the rank data changed since" if cc and set(cc) <= {"data", "moves"} else "the settings changed since")
+    return (f"<div class='mut oldres'>Passed, but {_e(what)}, so the upgrade search waits for the next "
             f"check.</div><div class=oldres>{btn}</div>")
 
 
@@ -1279,7 +1295,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         if miss and kind in ("ok", "findings", "old", "setup", "fixed", "failed", "never", "waiting", "unchecked"):
             kind, pill = "waiting", waiting_pill(waiting_app_words(n))
         elif kind == "ok" and verify_changed(n, j):
-            pill = VERIFY_CHANGED_PILL
+            pill = verify_changed_pill(j)
         live = j.get("enabled") and not miss
         (on if live else off).append((JOB_RANK.get(kind, 9), i, n, j, kind, pill))
     on.sort(key=lambda x: (x[0], x[1]))
@@ -2281,9 +2297,13 @@ def status_tiles(st):
     elif va is None:
         tile("/system/tasks#job-verify", "Config check", "not run yet", "runs nightly and after Apply", "warn")
     elif st.get("verify_stale"):
-        # it passed, for the settings as they were: the search refuses until the next one passes
-        tile("/system/tasks#job-verify", "Config check", "check again", "settings changed since it passed", "warn",
-             VERIFY_CHANGED_WORDS)
+        # it passed, for the settings as they were: the search refuses until the next one passes. 1.1.2 (R03-01): the
+        # line names what changed (an update or rebuild is never "settings changed")
+        vw = verify_changed_words(verify_changed_now(st), st.get("verify_stale_at"))
+        vsub = ("Optimizearr updated since it passed" if verify_changed_now(st) == ("tool",) else
+                "rank data changed since it passed" if set(verify_changed_now(st)) <= {"data", "moves"} else
+                "settings changed since it passed")
+        tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
     else:
         tile("/system/tasks#job-verify", "Config check", "passed",
              hours_ago_words(va),
@@ -2305,13 +2325,17 @@ def status_tiles(st):
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
         tile("/search#sweep", "Upgrade search", word, "Report only is on", "warn", plain)
     elif sw.get("blocked"):
-        word, plain, _d = sweep_reason_words("error", sw["blocked"])
-        tile("/search#sweep", "Upgrade search", word, "until the config check passes", "warn" if word == "held" else "bad",
-             plain)
+        # one state (sweep_now): the tile, its line under the tiles, Tasks and Upgrade search say the same
+        sn = sweep_now(st)
+        tile("/search#sweep", "Upgrade search", sn["word"],
+             f"no search for {sn['age']}" if sn["stalled"] else "until the config check passes",
+             "warn" if sn["word"] == "held" else "bad", " ".join(sn["reasons"]))
     elif state in ("error", "stopped"):
-        word, plain, _d = sweep_reason_words(state, sw.get("reason"))
-        tile("/search#sweep", "Upgrade search", word, plain, "bad" if state == "error" and word != "held" else "warn",
-             plain)
+        sn = sweep_now(st)
+        word, plain = sn["word"], sn["plain"]
+        tile("/search#sweep", "Upgrade search", word,
+             f"no search for {sn['age']}" if sn["stalled"] else plain,
+             "bad" if state == "error" and word != "held" else "warn", " ".join(sn["reasons"]))
     elif state in ("waiting", "paused"):
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
         why = str(sw.get("waiting_on") or "") or plain
@@ -2325,8 +2349,11 @@ def status_tiles(st):
             word = "waiting"
             if not unset and not sw.get("waiting_on"):
                 sub = "on a safety check"
+        sn = sweep_now(st)
+        if sn["stalled"]:
+            sub = f"no search for {sn['age']}"
         tile("/search#sweep", "Upgrade search", word, sub,
-             "" if word in SWEEP_NORMAL_WAITS else "warn", plain if unset else why)
+             "warn" if sn["stalled"] or word not in SWEEP_NORMAL_WAITS else "", plain if unset else why)
     else:
         tile("/search#sweep", "Upgrade search", sweep_reason_words(state, "")[0],
              f"{plural(n24, 'search', 'searches')} in 24 h" if n24 else "", "ok")
@@ -2485,16 +2512,24 @@ def render_sweep_task(st):
     day = st.get("sweep_day") or {}
     rs = st.get("recent_searches") or []
     now = st.get("now")
-    state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "?")
-    word, plain, detail = sweep_reason_words(state, sw.get("reason"))
+    sn = sweep_now(st)
+    state = sn["state"]
+    word, plain = sn["word"], " ".join(sn["reasons"])
     ro = sweep_report_only_now(sw)
+    vj = (st.get("jobs") or {}).get("verify") or {}
     if not sw.get("enabled"):
         nxt = f"<span class=mut>off</span> (<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>)"
     elif ro:
         nxt = "when writers are back on"
     elif word in ("held", "error", "stopped by you", "stopping"):
-        # held, stopped or stopping: it starts only after a config check passes, never "continuously"
-        nxt = "after the config check passes"
+        # held, stopped or stopping: it starts only after a config check passes, never "continuously". 1.1.2
+        # (R03-08): when that check runs next, and the button that runs it now
+        vn = vj.get("next")
+        nxt = "after the config check passes" + (
+            f": next one {_e(rel_time(vn, now, future=True) or when_plain(vn))}" if vn and not vj.get("queued")
+            else ": it is queued" if vj.get("queued") or vj.get("running") else "")
+        if sn["check_config"]:
+            nxt += " " + run_now_cell("verify", vj, "/system/tasks#job-sweep", "Check config now", "small")
     elif state == "paused":
         nxt = ("when that finishes" if str(sw.get("reason") or "") in _SWEEP_PAUSE_REASONS
                else "when the settings file reads again")
@@ -2508,10 +2543,12 @@ def render_sweep_task(st):
         nxt = f"continuously, except quiet hours {_e(st['sweep_quiet'])}"
     else:
         nxt = "continuously while on"
-    return ("<section id=job-sweep><h2>Upgrade search</h2><table><tr><th>state</th><th>last search</th>"
+    return ("<section id=job-sweep><h2>Upgrade search</h2>"
+            + (f"<p class='warn swstall'>{_e(sn['lead'])}</p>" if sn["stalled"] else "") +
+            "<table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, word)}'>{_e(word)}</b>"
-            f"<div class=mut>{_e(plain if sw.get('reason') or ro else '')}"
+            f"<div class=mut>{_e(plain if sw.get('reason') or sw.get('blocked') or ro else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" else "") + "</div></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
             f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
@@ -2649,6 +2686,124 @@ def sweep_reason_words(state, reason):
     return st or "?", plain, ("" if plain == raw else raw)
 
 
+# 1.1.2 (R03-01): the parts verified.json stamps beside desired_hash, in the order their words are said
+VERIFY_PART_ORDER = ("tool", "data", "moves", "config", "overlay")
+
+
+def verify_changed_parts(old, cur):
+    """the parts of the desired state that differ from the passing check's stamp (Service.verify_stale calls this
+    only when desired_hash itself differs): a tuple in VERIFY_PART_ORDER, ("unknown",) for a stamp from before 1.1.2
+    (no parts) or when no single part differs"""
+    if not isinstance(old, dict) or not isinstance(cur, dict):
+        return ("unknown",)
+    return tuple(k for k in VERIFY_PART_ORDER if old.get(k) != cur.get(k)) or ("unknown",)
+
+
+def verify_changed_words(parts, at=None):
+    """what changed since the config check passed, in words: an update or a rebuild is never "your settings
+    changed". at: when the settings file changed (an ISO time), for "your settings changed at 21:40" """
+    parts = tuple(parts or ()) if not isinstance(parts, str) else (parts,)
+    said = []
+    if "tool" in parts:
+        said.append("Optimizearr was updated or rebuilt")
+    if "moves" in parts:
+        said.append("your rank moves changed")
+    elif "data" in parts:
+        said.append("the rank data changed")
+    if any(p in parts for p in ("config", "overlay")):
+        d = local_dt(at) if at else None
+        said.append(f"your settings changed at {d:%H:%M}" if d else "your settings changed")
+    if not said:
+        said.append("your settings, the rank data or Optimizearr changed")
+    text = " and ".join(said) + " since the config check passed"
+    return text[:1].upper() + text[1:]
+
+
+def verify_changed_now(st):
+    """the stale stamp's parts as Status' data carries them (st["verify_stale"]: a list since 1.1.2, True before)"""
+    v = st.get("verify_stale") if isinstance(st, dict) else None
+    if isinstance(v, (list, tuple)):
+        return tuple(v)
+    return ("unknown",) if v else ()
+
+
+def sweep_guard_waits(st):
+    """the safety checks that say wait now, by name ("parity check is running"), as Status' banner listed them: not
+    the cache or a full disk (a full disk is a row of Broken now), not one that isn't set up"""
+    out = []
+    for g in st.get("guards") or []:
+        if not isinstance(g, dict) or g.get("state") != "wait" or guard_not_set_up(g) \
+                or str(g.get("guard") or "").startswith(("cache", "disk")):
+            continue
+        out.append(str(g.get("detail") or g.get("guard")))
+    return out
+
+
+def search_age_words(h, days=None):
+    """'4 days' (calendar days, as the dates beside it count, when days is given), '30 hours' for the age of the last
+    search"""
+    h = max(0.0, float(h or 0))
+    return plural(days if days else int(h // 24), "day") if h >= 48 else plural(max(1, int(round(h))), "hour")
+
+
+SWEEP_STALL_H = 24          # past this long without a search, while it is on, the tile turns amber and says so
+
+
+def sweep_now(st):
+    """the upgrade search's one state for every place that shows it (Status' tile and its line, the sidebar foot's
+    word, Tasks' card, the Upgrade search page): {"word", "cls" (ok, warn, bad or mut), "plain" (the state's
+    sentence), "reasons" (every reason now, the block first, then the safety checks it also waits on), "held" (it
+    won't go on by itself), "by_itself" (it will), "waits" (the safety checks saying wait), "age_h" (hours since the
+    last search, None when none is known), "stalled" (on, not searching, no search for SWEEP_STALL_H), "lead" (one
+    line for a stall: "No upgrade searches for 4 days. Held by: …"), "check_config" (the way out is a config check:
+    the read-only Run now goes beside it), "detail", "unset" (a safety check that isn't set up)}"""
+    sw = st.get("sweep") or {}
+    on = bool(sw.get("enabled"))
+    state = "stopping" if sw.get("stop_requested") and on else str(sw.get("state") or "?")
+    ro = sweep_report_only_now(sw)
+    blocked = str(sw.get("blocked") or "") if on and not ro and state not in ("off", "stopping") else ""
+    raw = blocked or str(sw.get("reason") or "")
+    word, plain, detail = sweep_reason_words("error" if blocked else state, raw)
+    changed = bool(SWEEP_CONFIG_CHANGED_RX.match(raw.strip())) and word == "held"
+    if changed:
+        parts = verify_changed_now(st)
+        if parts:
+            plain = f"Held until the config check passes: {verify_changed_words(parts, st.get('verify_stale_at'))}."
+        else:
+            plain = "Held until the config check passes: the settings, the rank data or Optimizearr changed since " \
+                    "the last one."
+    unset = "" if blocked else (sweep_wait_unset(sw.get("reason")) if state == "waiting" else "")
+    held = (word in ("held", "error", "stopped by you", "stopping", "paused", "off") or bool(unset) or ro
+            or not on)
+    waits = sweep_guard_waits(st) if on and not ro else []
+    reasons = [plain]
+    if held and waits and word not in ("off", "stopping"):
+        reasons.append("It is also waiting on: " + ", ".join(waits) + ".")
+    elif not held and len(waits) > 1:
+        reasons.append("It also waits on: " + ", ".join(w for w in waits[1:]) + ".")
+    rs = st.get("recent_searches") or []
+    age_h, age = None, ""
+    if rs:
+        a, n = local_dt(rs[0].get("at")), local_dt(st.get("now"))
+        if a and n:
+            age_h = max(0.0, (n - a).total_seconds() / 3600)
+            age = search_age_words(age_h, (n.date() - a.date()).days)
+    stalled = bool(on and word != "searching" and age_h is not None and age_h > SWEEP_STALL_H)
+    lead = ""
+    if stalled:
+        said = " ".join(r.rstrip(".") + "." for r in reasons)
+        lead = f"No upgrade searches for {age}. " + ("" if said.startswith("Held") else "Held by: " if held
+                                                     else "Now: ") + said
+    cls = ("mut" if word in SWEEP_NORMAL_WAITS else "ok" if word == "searching" else
+           "bad" if word == "error" and not changed else "warn")
+    if stalled and cls in ("mut", "ok"):
+        cls = "warn"
+    return {"word": word, "cls": cls, "plain": plain, "reasons": reasons, "held": held, "by_itself": not held,
+            "waits": waits, "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "changed": changed,
+            "check_config": changed,
+            "detail": detail, "unset": unset, "state": state, "blocked": bool(blocked)}
+
+
 _GUARD_LEAD_RX = re.compile(r"^(?:cache|mover|parity|queue|disk): ")
 # the exact readings arrtool's local and ssh guards write when the cache, mover or parity check can't be read (no
 # path set, a missing mount, an unreadable file), each to its check; never a loose word match ("cannot read radarr
@@ -2750,9 +2905,8 @@ def held_todo(reason):
     cause = held_cause(reason)
     if cause == "changed":
         return (("/system/tasks#job-verify", "Check config again"),
-                "<p><b>What to do:</b> nothing is wrong. Your settings changed since the last config check passed, so "
-                "the upgrade search waits for the next one: press Check config again on Tasks (it also runs on its own "
-                f"tonight). If that check finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
+                "<p><b>What to do:</b> press Check config again. It only reads, and it also runs on its own tonight. "
+                f"If it finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
                 "<p><b>What to do:</b> a format or score in Radarr/Sonarr differs from your config (someone edited it in "
@@ -2784,8 +2938,14 @@ def render_sweep_block(st, libs=None, lead_said=False):
     sfix = {"off": (schedule_url("sweep"), "Settings → Schedule"),
             "paused": ("/settings?tab=general#config-backups", "Config backups"),
             "error": ("/system/logs?job=sweep&level=error", "Upgrade search log")}.get(sw.get("state"))
-    shown = "stopping" if sw.get("stop_requested") and sw.get("enabled") else sw.get("state")
-    word, plain, detail = sweep_reason_words(shown, sw.get("reason"))
+    # 1.1.2 (R03-02): one state, as Status' tile and Tasks say it (sweep_now): the block first, then every safety
+    # check it also waits on, and how long since the last search when that is over a day
+    sn = sweep_now(st)
+    shown = sn["state"]
+    word, plain, detail = sn["word"], " ".join(sn["reasons"]), sn["detail"]
+    if sn["stalled"] and not lead_said:
+        out.append(f"<p class='warn swstall'>{_e(sn['lead'])}</p>")
+        plain = ""
     if sfix and shown == "paused" and sw.get("reason") in _SWEEP_PAUSE_REASONS:
         sfix = None                                  # a pause for the check or an apply needs nothing from the owner
     todo = ""
@@ -2794,14 +2954,18 @@ def render_sweep_block(st, libs=None, lead_said=False):
     elif word == "held":
         # what to do follows what the check failed on: a score or a plan not applied → Changes; a library that
         # didn't answer → Apps; a key not saved → Keys; a check that stopped on an error → its log. The line folded
-        sfix, todo = held_todo(sw.get("reason"))
+        sfix, todo = held_todo(sw.get("blocked") or sw.get("reason"))
     elif word == "waiting on a safety check" and sweep_wait_unset(sw.get("reason")):
         g = sweep_wait_unset(sw.get("reason"))
         sfix = (guard_fix_href(g), f"Set up the {GUARD_NAMES[g]} check")
     # "Settings → Schedule" in a sentence and on a button is said once: the button (a link: secondary, with its →;
     # green is for the action, H10)
-    out.append(f"<p>{sweep_pill(shown, word)} {_e(plain if not lead_said else '')}"
-               + (f" <a class='btn small' href='{_e(sfix[0])}'>{_e(nav_words(sfix[1]))}</a>" if sfix else "") + "</p>"
+    # a config check to run: its read-only Run now right here, not a link to Tasks (F3-04)
+    cc = run_now_cell("verify", (st.get("jobs") or {}).get("verify") or {}, "/search#sweep", "Check config again",
+                      "small") if sn["check_config"] else ""
+    out.append(f"<p>{sweep_pill('error' if sn['blocked'] else shown, word)} {_e(plain if not lead_said else '')}"
+               + (f" {cc}" if cc else f" <a class='btn small' href='{_e(sfix[0])}'>{_e(nav_words(sfix[1]))}</a>"
+                  if sfix else "") + "</p>"
                + todo
                + (f"<details class=hfold><summary>The exact line</summary><p class=mut><code>{_e(detail)}</code>"
                   "</p></details>" if detail else ""))
@@ -2889,7 +3053,10 @@ def search_summary_html(st, activity):
     about how long at today's pace. Held, an error, paused, off, stopping or stopped by you: no rate and no estimate"""
     sw = (st or {}).get("sweep") or {}
     state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "")
-    word, plain, _d = sweep_reason_words(state, sw.get("reason")) if state else ("", "", "")
+    word, plain = "", ""
+    if state:
+        sn = sweep_now(st)                  # one state with Status and Tasks (1.1.2): the block, then the waits
+        word, plain = sn["word"], (sn["lead"] if sn["stalled"] else " ".join(sn["reasons"]))
     head = plain.rstrip(".")
     if word == "searching":
         head = "Searching now"
@@ -3280,21 +3447,7 @@ def render(st, libs=None):
     # Storage, Trends): Status keeps their tiles, and a line naming every check the search waits on (a full disk is a
     # row of Broken now)
     sw = st["sweep"]
-    waits = [g for g in st.get("guards") or [] if isinstance(g, dict) and g.get("state") == "wait"
-             and not str(g.get("guard") or "").startswith(("cache", "disk"))]
-    waits = [g for g in waits if not guard_not_set_up(g)]
-    # only while the search is on (or says itself what it waits on): an idle search waits on nothing
-    sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
-    # a check that isn't set up (or can't be read) doesn't go on by itself: the banner below says so instead
-    unset_wait = sw.get("state") == "waiting" and sweep_wait_unset(sw.get("reason"))
-    if ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)) and not sweep_report_only_now(sw):
-        said = [str(g.get("detail") or g.get("guard")) for g in waits] or [str(sw.get("waiting_on") or "")]
-        since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
-        # 1.0.10 (17): one check a line when it waits on several, never joined into one sentence
-        named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
-            f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
-        out.append(f"<section class=warn><p>The upgrade search is waiting{since}{named} It goes on by itself when "
-                   "that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
+    out.append(sweep_status_line(st))
     if gaps:
         out.append(guard_gaps_card(gaps, report_only=sweep_report_only_now(sw)))
     out.append(zone_card())               # a setup problem: every time on the site can be hours off
@@ -3305,6 +3458,40 @@ def render(st, libs=None):
     if out[1] and any(re.search(r"class=(?:'warn\b|warn\b|\"warn\b)", x) for i, x in enumerate(out) if i != 1):
         out[1] = out[1].replace("<section class='warn afterup'", "<section class='note afterup'", 1)
     return page("Status", "".join(out), refresh=30 if busy else False, current="/")
+
+
+def sweep_status_line(st, back="/"):
+    """Status' one line about the upgrade search under the tiles, from sweep_now (1.1.2, R03-02): a held search
+    says every reason in one card, the block first ("Held until the config check passes … It is also waiting on:
+    parity check is running."), never "It goes on by itself" while a block or a check that isn't set up remains;
+    a search that goes on by itself names what it waits on; a stall leads with its age and the Check config button"""
+    sw = st.get("sweep") or {}
+    if sweep_report_only_now(sw):
+        return ""
+    sn = sweep_now(st)
+    btn = run_now_cell("verify", (st.get("jobs") or {}).get("verify") or {}, back, "Check config again", "small") \
+        if sn["check_config"] else ""
+    link = " <a class=nw href='/search#sweep'>Upgrade search →</a>"
+    if sn["held"]:
+        if not (sn["stalled"] or (sn["waits"] and sn["blocked"])):
+            return ""                        # the tile says it whole: nothing else waits
+        said = (sn["lead"] or " ".join(sn["reasons"]))
+        return (f"<section class='warn swnow' id=sweep-now><p>{_e(said)}{link}</p>"
+                + (f"<div class=btnrow>{btn}</div>" if btn else "") + "</section>")
+    unset_wait = sn["state"] == "waiting" and sweep_wait_unset(sw.get("reason"))
+    waits = sn["waits"]
+    sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
+    if not ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)):
+        return (f"<section class='warn swnow' id=sweep-now><p>{_e(sn['lead'])}{link}</p></section>"
+                if sn["stalled"] else "")
+    said = waits or [str(sw.get("waiting_on") or "")]
+    since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
+    # 1.0.10 (17): one check a line when it waits on several, never joined into one sentence
+    named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
+        f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
+    lead = f"{_e(sn['lead'].split('. ')[0])}. " if sn["stalled"] else ""
+    return (f"<section class='warn swnow' id=sweep-now><p>{lead}The upgrade search is waiting{since}{named} It goes on "
+            "by itself when that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
 
 
 # the first-run steps (Service.checklist keys) as a person reads them, why each matters, and what does it

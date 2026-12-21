@@ -1576,7 +1576,8 @@ def cmd_verify(model, args):
     # rollout_pending: libraries between the file marker's two rounds. Apply drops this file, so a pass from round 1
     # never stands for round 2 (desired_hash is computed offline, without the live stage)
     write_json_atomic(state_path(model, "verified.json"),
-                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked},
+                      dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
+                            "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {})))
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "

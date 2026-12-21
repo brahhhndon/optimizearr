@@ -2935,6 +2935,12 @@ def _cmd_sweep(model, args):
     if rested:
         print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
               + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
+    if args.apply and not getattr(args, "probe", None) and not prot_sweep:
+        # no library is searched as a protected one, so every target needs the passing check: refuse before the
+        # target list is built (minutes of reads for nothing). The same comparison runs again below, unchanged
+        ver0 = load_json(state_path(model, "verified.json"), "verified state (run verify after the last apply)")
+        if ver0.get("desired_hash") != desired_hash(model):
+            die("verify passed for a different tool/data/config. Run plan/apply/verify first.")
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
