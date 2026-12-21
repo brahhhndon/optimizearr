@@ -191,9 +191,11 @@ class Shape(unittest.TestCase):
                     dict(self.OK, key="MeGusta"), dict(self.OK, instance="../x"), dict(self.OK, do="UP")):
             self.assertTrue(S.rank_place_refusal(bad), bad)
 
-    def test_a_staging_route_script_never_sends(self):
+    def test_a_staging_route_script_may_send(self):
+        # 1.1.2 preview (the Ladder's drag and in-place Up and Down): it joins JS_POSTS as staging only
         self.assertIn(S.RANK_PLACE_POST, S.CHANGE_POSTS)
-        self.assertNotIn(S.RANK_PLACE_POST, S.JS_POSTS)
+        self.assertIn(S.RANK_PLACE_POST, S.JS_POSTS)
+        self.assertNotIn(S.RANK_PLACE_POST, S.JS_APP_WRITES)
         self.assertEqual(S.RECHECK_POSTS[S.RANK_PLACE_POST], ((), S._STAGES_ONLY))
 
 
@@ -321,7 +323,7 @@ class Pages(CH.Base):
         self.assertTrue(forms)
         self.assertTrue(any("value='top'" in f for f in forms))
         for f in forms:
-            self.assertNotIn("data-inplace", f)
+            self.assertIn("data-inplace", f)          # 1.1.2 preview: sent in place with script; a plain form without
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
                                                           "place": "top"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)

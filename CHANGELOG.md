@@ -5,6 +5,12 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
+  from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
+  all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it
+  (Unstage, Review and plan…). It scores no file to load; Count files reads the last audit on demand. An x265 rank's
+  Up, Down and Place (`/changes/rank-place`, staging only) now send in place with script, on Organize and
+  Preferences too.
 - Staging a change in place (a score override, a decision, a rank move) updates the sidebar's Changes to apply count
   at once, and on Changes the staged list reloads once the message is gone.
 - The Apply confirm lists each profile line per library (`1080p: x265 MeGusta: 650 → 3400`), the first 12 shown and

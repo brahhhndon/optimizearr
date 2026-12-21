@@ -26,7 +26,7 @@ import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
  * Ranks → Organize's Up, Down and Place: the staged order shows after a reload. Up and Down (your own ranks', and a
  * legacy label's "/changes/legacy-step") move from where the row sits when pressed, so they keep working in place.
  */
-const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy", "/changes/legacy-step"];
+const RANK_ROUTES = ["/changes/custom-tier", "/changes/legacy", "/changes/legacy-step", "/changes/rank-place"];
 
 /** /act's Search now of one title, season or episode goes to its own route (service.py SEARCH_NOW_POST), never to /act. */
 const SEARCH_NOW = "/act/search-now";

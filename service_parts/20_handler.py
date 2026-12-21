@@ -1386,6 +1386,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+        if path == LADDER_PATH:
+            # 1.1.2 preview: one library's whole ladder on one page (service_parts/24_ladder_editor.py); offline, and
+            # it scores files only on "Count files" (files=1), once per audit snapshot and config
+            svc = self.service
+            try:
+                v = ladder_view(svc, q.get("lib") or None, q.get("files") == "1")
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
+                                                 svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
         if path == STYLES_PATH:
             svc = self.service
             try:
@@ -4538,7 +4550,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # down and place stage at once. Back to the Organize page, its result there
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                                                  else None)
                 req = svc.custom_tier_request(f)
                 if req["do"] in CTIER_CONFIRM_DO and f.get("confirmed") != "1":
                     if "text/html" not in (self.headers.get("Accept") or ""):
@@ -4564,6 +4577,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
                 if f.get("back") == "organize":         # Organize's Up, Down and Place: back to that page
                     dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or dest           # the Ladder's (1.1.2 preview): back there, at its row
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
                 elif "preset" in f:
@@ -4582,8 +4596,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # Its own exact shape (rank_place_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
-                                lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(PREFS_PATH if f.get("from") == "preferences" else ORGANIZE_PATH,
+                                                  lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
                 if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
@@ -4605,7 +4619,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # included), worked out by the server. Its own exact shape (legacy_step_refusal); back to Organize
                 f = self._form()
                 inst = str(f.get("instance") or "")
-                dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                dest = ladder_dest(f) or page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst)
+                                                  else None)
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
@@ -4627,7 +4642,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path in ("/changes/move", "/changes/score", "/changes/decision"):
                 dest = "/changes?at=add#add"     # a refusal comes back to the form it came from
             built = None
-            if path == "/changes/move":
+            ladder_score = path == "/changes/score" and f.get("back") == LADDER_BACK
+            if ladder_score:
+                # 1.1.2 preview: the Ladder's score typed in place. A rank's place comes off in the same step
+                # (stage_ladder_score); back to the Ladder, at the row, a refusal there too
+                dest = ladder_dest(f)
+                done, was = svc.stage_ladder_score(str(f.get("key") or ""), str(f.get("instance") or ""),
+                                                   str(f.get("value") or ""))
+                msg = f"Staged: {done} (it was {fmt_n(was)}). Next: Review and plan on Changes once you're done."
+                fixkey = "changes_review"
+            elif path == "/changes/move":
                 built = {"kind": "move", "group": f.get("group", "").strip(), "tier": f.get("tier", "").lower()}
                 if f.get("library"):                 # a move for that library only; blank: every library
                     built["instance"] = f["library"]
@@ -4636,7 +4660,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          "value": f.get("value", "").strip()}
             elif path == "/changes/decision":
                 built = {"kind": "decision", "key": f.get("key"), "enabled": f.get("enabled")}
-            if built is not None:
+            if ladder_score:
+                pass
+            elif built is not None:
                 # the result where it shows: step 1, the staged list. The words name this request's own edit, from
                 # what stage() returned, never the list's last line (a click at the same moment may have added it)
                 edits = svc.stage(built) or []
@@ -4657,7 +4683,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # undecided one: each staged and checked alone. The press lands back on its own row
                 inst, choice = f.get("instance"), f.get("choice")
                 pd = svc.plan_details() or {}
-                dest = "/changes?at=formats#formats"
+                dest = ladder_dest(f, key="") or "/changes?at=formats#formats"
                 if f.get("all") == "recommended":
                     picks = svc.fmt_recommended_picks(inst if "instance" in f else None)
                     if not picks:
@@ -4691,7 +4717,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     nm = f.get("name", "")
                     a_ = fmt_anchor(pd, inst, nm)
-                    dest = f"/changes?at={a_}#{a_}"
+                    dest = ladder_dest(f, key="") or f"/changes?at={a_}#{a_}"
                     svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
                     own = a_.startswith("own-")
                     said = ({"keep": "keep yours separate (the tool's format is added beside it)",
@@ -4720,6 +4746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Changes.")
                     fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
+                dest = ladder_dest(f, key="") or dest      # the Ladder's Unstage (1.1.2 preview): back there
                 svc.unstage(int(f.get("index", -1)))
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's

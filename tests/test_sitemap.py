@@ -33,12 +33,12 @@ def _path(u):
 
 class Sidebar(unittest.TestCase):
     def test_about_twenty_links_in_the_site_maps_groups(self):
-        self.assertLessEqual(len(S.NAV), 20)
+        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21
         self.assertEqual([u for u, _ in S.NAV_MAIN], ["/", "/fix", "/queue", "/changes"])
         groups = {g: [u for u, _ in links] for g, links in S.NAV_MORE}
         self.assertEqual(groups, {
             "Library": ["/wanted", "/upgrades", "/mismatches", "/storage", "/trends"],
-            "Ranks and profiles": ["/preferences", "/tiers", "/profiles"],
+            "Ranks and profiles": ["/ladder", "/preferences", "/tiers", "/profiles"],
             "Media server": ["/media", "/leaving-soon"],
             "System": ["/setup", "/apps", "/indexers", "/system/tasks", "/activity"]})
         self.assertEqual(S.NAV_END, (("/settings", "Settings"),))

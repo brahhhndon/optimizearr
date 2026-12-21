@@ -2152,9 +2152,12 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # 1.1.0 decision 7 adds the header's theme switch (THEME_POST): a cookie for this browser, like WIDTH_POST
 # review4-updown (the owner's decision of 2026-12-18) adds LEGACY_STEP_POST: Organize's Up and Down for a legacy label,
 # moved from where it sits now (the place worked out by the server). Ranks Up/Down of decision 4, staging only
+# 1.1.2 preview (the Ladder, approved by the owner on 2026-12-21 as a prototype): RANK_PLACE_POST, Up, Down and Place
+# of one x265 rank in one library. It only stages (rank_places in the pending instances.json), like CTIER_POST
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
                       "/changes/move", FMTKEEP_POST, "/changes/overlay", SEARCH_NOW_POST, BULK_HIDE_POST,
-                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST})
+                      SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST,
+                      RANK_PLACE_POST})
 # the one JS_POSTS route that sends something to an app (an arr's search); the tests name it as the one exception
 JS_APP_WRITES = frozenset({SEARCH_NOW_POST})
 # the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused);
@@ -2237,8 +2240,15 @@ def script_form_refusal(path, f):
         return "" if f.get("do") in ("up", "down", "place") else "only Up, Down and Place"
     if path == LEGACY_STEP_POST:
         return legacy_step_refusal(f)
+    if path == RANK_PLACE_POST:
+        # the hidden fields Up, Down and Place send (the place is a list, so it may be missing here); the handler
+        # checks the whole form again (rank_place_refusal)
+        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from"}:
+            return "only Up, Down and Place of one rank"
+        return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:
-        return "" if "preset" not in f and f.get("back") == "organize" else "only Up, Down and Place on Organize"
+        return "" if "preset" not in f and f.get("back") in ("organize", "ladder") else \
+            "only Up, Down and Place on Organize or the Ladder"
     if path == "/changes/move":
         return "" if f.get("group") and f.get("tier") else "only a staged move of one group"
     if path == FMTKEEP_POST:

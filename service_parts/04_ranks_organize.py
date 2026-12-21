@@ -43,9 +43,9 @@ def rank_place_refusal(f):
     if do not in RANK_PLACE_DO:
         return "only Up, Down or Place"
     keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
-    if f.get("from", "preferences") != "preferences":
-        # no from (Organize, the default) or from=preferences: the words say which value it takes
-        return "only back to Preferences (from=preferences), or to Organize with no from"
+    if f.get("from", "preferences") not in ("preferences", "ladder"):
+        # no from (Organize, the default), from=preferences or (1.1.2 preview) from=ladder: the words say which
+        return "only back to Preferences (from=preferences), the Ladder (from=ladder), or to Organize with no from"
     if keys != ({"do", "instance", "key", "place"} if do == "place" else {"do", "instance", "key"}):
         return "only the fields Up, Down and Place send (do, instance, key; place with Place)"
     if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):
@@ -97,8 +97,9 @@ def legacy_step_refusal(f):
     """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, and
     no other field"""
     f = f if isinstance(f, dict) else {}
-    if set(f) != LEGACY_STEP_FIELDS:
-        return "only the fields Up and Down send (do, instance, key)"
+    # 1.1.2 preview: the Ladder's Up and Down add back=ladder (that word only), to land back there
+    if set(f) != LEGACY_STEP_FIELDS and not (set(f) == LEGACY_STEP_FIELDS | {"back"} and f.get("back") == "ladder"):
+        return "only the fields Up and Down send (do, instance, key; back=ladder from the Ladder)"
     if f.get("do") not in ("up", "down"):
         return "only Up or Down"
     if not arrtool.INSTANCE_NAME_RX.match(str(f.get("instance") or "")):

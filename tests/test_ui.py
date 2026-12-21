@@ -60,7 +60,7 @@ class Layout(unittest.TestCase):
         # Settings: a folding group at the end, one link a tab (1.0.7; the tabs stay on the page too)
         self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details></div></nav>"))
         self.assertIn("<summary class='gp gi-settings'>Settings</summary>", menu)
-        self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
+        self.assertLessEqual(len(S.NAV), 21)   # 1.1.2 preview: the Ladder makes 21                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
             self.assertIn(f"'>{g}</summary>", menu)
             self.assertIsNotNone(S.ui_icon_svg(S.NAV_GROUP_ICON[g]), g)
@@ -92,8 +92,9 @@ class Layout(unittest.TestCase):
         nav = S.nav_html("/trash")                                           # a hub tab lights its hub's link
         self.assertEqual(nav.count(" open>"), 1)
         self.assertIn("<details class='grp g1 cur' open><summary class='gp gi-g-profiles'>Ranks and profiles"
-                      "</summary><div class=sub><a href='/preferences'>Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
-                      nav)                                              # 1.1.1: Preferences heads the group
+                      "</summary><div class=sub><a href='/ladder'>Ladder (preview)</a><a href='/preferences'>"
+                      "Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
+                      nav)                                              # 1.1.2 preview: the Ladder heads the group
         self.assertEqual(nav.count("aria-current"), 1)
         tabs = S.hub_tabs("TRaSH lists")
         self.assertIn("<a href='/trash' aria-current=page>TRaSH compare</a>", tabs)
