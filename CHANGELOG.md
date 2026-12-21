@@ -104,6 +104,47 @@ minor, and 2.0.0 is kept for a major update.
   (Profiles shows now, config and staged and links there; its "back to the defaults" tick moved with it); the Ladder's
   Move a release group lists only the ranks that library's Ladder has; and a group chip's What if shows the move one
   rank up, one rank down and to LQ at once, as links, with Stage a move on the Ladder beside them.
+- **Apps' counts say what they count** (live review, system-2): "N things to look at" says the warnings inside them
+  (in libraries, in Prowlarr), the libraries' heading and chip read "Radarr and Sonarr libraries", and Tasks' Apps
+  check says "across N apps read" with a line on how Apps counts the same report.
+- **Apps is shorter** (live review, system-4, 5, 6, 8): the library folds are one fold under the table, not a second
+  list of the same names; the version is said once above the table unless libraries differ; Read only never wraps;
+  a Same fix row still names its finding; what it means folds under the check's name instead of a column.
+- **Tasks reads from the job list down** (live review, system-9, 10, 11): the upgrade search's reason is its own
+  line across the card, starting with the cause; Run checks now has one line of small print; an empty Running and
+  queued is one line; a result above To fix's rows says why there are fewer; "500+" when a media check's list
+  stops at 500; "2160p file(s)" reads "2160p files"; the run dots are labeled as a group.
+- **A closed sidebar section names the page its number comes from** (live review, system-25): "System" shows
+  "Apps 11", not a bare 11.
+- **Indexers' numbers match what they say** (live review, system-12, 13): a suggested priority the button leaves
+  out is gray with "(left out)" and why on hover; the RSS table says why its 30-day grabs are more than Grab
+  results' (a season pack counts once per episode there).
+- **Schedule's Run these now names what it leaves out** (live review, system-3): "Run these now (6)" in a group of
+  7 on says which job isn't in it and why.
+- **Apps wording** (live review, system-7): no "back back" under Changed from this page; the episode-title fix has
+  one colon.
+- **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a
+  line under the table (dates kept for items no longer there; items added since), Plex's table gains a "fed by"
+  column in place of the separate sections list, and the last date fix run says "0 changed, 88 skipped" in one line.
+- **Settings → Integrations puts the apps you run first** (live review, system-19): the ones not set up fold into one
+  "Add another: Transmission · Deluge · …" row per group, the Webhooks table lists only sources that can send (the
+  rest are one "Set up …" line), and every set-up card says "Answered 2 h ago", "Last check failed" or "Not checked
+  yet" (from its saved key's last Test or the last job that read it).
+- **Settings → Rules** (live review, system-21): its lead and a chip row name every section; Mover pause and Ignored
+  downloads are summary cards with Edit like the rest; pills are On / Off (or "Removals off · default rules") for a
+  card that acts and Default / Custom for limits; no "Keep it fixed" heading over the card of that name.
+- **Settings → Libraries opens on the rows** (live review, system-17, system-18): one lead line, the rest of how
+  saving works and the Language guards note under More about this, the empty Other profiles box behind "+ add a
+  profile name", the found address and its Use a different address on one line, and every Type select one width.
+- **The header box says "Jump to a page or title" on every page** (live review, system-20), Settings → Integrations
+  and the other pages without script too: Find there already offers a page whose name you type. The "/" key hint
+  stays a script-on extra.
+- **Settings → Schedule says its rules once** (live review, system-22): a one-line lead, the confirm rule in the card
+  only, and each group says its recommended jobs are on ("all 5 recommended jobs are on") instead of "5 of them
+  recommended".
+- **The parity safety check names what Unraid is doing** (live review, system-23): a new disk being cleared reads
+  "disk clear is running", a parity sync or disk rebuild says so, a check stays "parity check is running". It reads
+  `mdResyncAction`; when and how long the upgrade search waits is unchanged.
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

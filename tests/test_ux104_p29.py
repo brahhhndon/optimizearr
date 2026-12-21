@@ -102,7 +102,7 @@ class Rows(unittest.TestCase):
         r = row(self.html, "films")
         # the fleet report's address for the library (the base its API was read at), dated to the check
         # 1.0.6 M33: "at the last Apps check" is said once over the table, on hover here
-        self.assertIn("Found: <code title='at the last Apps check'>http://box:7878</code>", r)
+        self.assertIn("Found: <code title='the address it answered at, at the last Apps check'>http://box:7878</code>", r)
         self.assertIn("<details class=hfold><summary>Use a different address</summary><input name='url_films'", r)
         # an override set: said, and the fold open
         r4 = row(self.html, "films-4k")

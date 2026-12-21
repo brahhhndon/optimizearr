@@ -254,12 +254,14 @@ def sev_pill_html(sev, checking=False):
 
 def _findings_table(fs, back=None):
     """one table of findings with fixed column widths (div.ftab), so a section's rows, and every section's tables,
-    line up whatever is missing: severity | check | what it means | finding | fix. A row's fix is its text, or a link
+    line up whatever is missing: severity | check (what it means folded under it) | finding | fix. A row's fix is its text, or a link
     when it has href (an arr's own page); then its buttons ("acts", the confirmed fix commands) and "open" (an
     exact Open link) and "note" (escaped here)."""
-    out = ["<div class=ftab><table><colgroup><col class=c-sev><col class=c-chk><col class=c-mean><col>"
-           "<col class=c-fix></colgroup><tr><th><span class=sr>severity</span></th><th>check</th><th>what it means"
-           "</th><th>finding</th><th>fix</th></tr>"]
+    # live review 2026-12-21 (system-8): what it means folds under the check's name, not a column of its own (a
+    # column that held only a fold label on every row left the finding a narrow, very tall cell)
+    out = ["<div class=ftab><table><colgroup><col class=c-sev><col class=c-chk><col>"
+           "<col class=c-fix></colgroup><tr><th><span class=sr>severity</span></th><th>check</th>"
+           "<th>finding</th><th>fix</th></tr>"]
     sec_back = back
     for f in fs:
         sev = str(f.get("sev") or "")
@@ -290,10 +292,9 @@ def _findings_table(fs, back=None):
         # F18 (1.0.8): the severity as the state pill the tables above use (amber warning, gray note, red problem)
         # 1.1.2 (F5-5): what it means folds (it is the longest cell, and the same text on every library)
         mean_html = (f"<details class=fmean><summary>What it means</summary>{_e(means)}</details>"
-                     if len(str(means)) > 60 else _e(means))
+                     if len(str(means)) > 60 else f"<div class=mut>{_e(means)}</div>" if means else "")
         out.append(f"<tr id='{rid}'><td>{sev_pill_html(sev, checking)}</td>"
-                   f"<td>{check_words_html(f.get('check'))}</td>"
-                   f"<td>{mean_html}</td>"
+                   f"<td>{check_words_html(f.get('check'))}{mean_html}</td>"
                    f"<td>{finding_msg_html(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')), [SECRET_RX.sub('[redacted]', str(x)) for x in f['names'] if isinstance(x, (str, int))] if isinstance(f.get('names'), list) else None)}"
                    + (f"<ol class=steps>{''.join(f'<li>{_e(x)}</li>' for x in f['steps'])}</ol>"
                       if isinstance(f.get("steps"), list) else "")
@@ -678,7 +679,7 @@ def render_fix_recent(recent):
     stop = any(isinstance(r.get("undo"), dict) and r["undo"].get("form") == "config" for r in rows)
     out.append("</table>" + ("</details>" if len(presses) > FIX_RECENT_OPEN else "")
                + "<p class=mut>Each Undo asks first, shows the setting now and after, and puts the old value back "
-               "back the same way."
+               "the same way."
                + (" Stop checking… (it takes an old library copy out of this tool's config) is undone by putting back "
                   "the config backup it made." if stop else "") + "</p></section>")
     return "".join(out)
@@ -714,7 +715,7 @@ APPS_BULK_WHY = {"indexer-reject-blocklisted": "A release you removed and blockl
                                                "another name.",
                  "delay-protocol": "The library waits for a release it can't download before it takes the other kind.",
                  "mm-propers": "A Repack can replace a better-ranked release. Optimizearr's scores decide instead.",
-                 "mm-episode-title": "A preference: a fresh episode with a TBA title waits up to 12 h for its name.",
+                 "mm-episode-title": "A fresh episode with a TBA title waits up to 12 h for its name.",
                  "arr-retest": "A passing test clears the indexer's failure backoff."}
 # the bulk confirm's heading ({n}: "3 libraries", {label}: the button's words)
 APPS_BULK_HEAD = {"indexer-reject-blocklisted": "Turn on Reject Blocklisted Torrent Hashes in {n}?",
@@ -953,7 +954,8 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
                 state_pill("warn", "warning") if SEV_ORDER.get(sev, 3) == 2 else "<span class='pill p-mut'>note</span>")
         ix = (" <a class=nw href='/indexers#ix-health'>Indexers →</a>" if g["do"] == "arr-retest" else "")
         rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
-                    f"</h3><p class=mut>{_e(g['label'])}: {_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
+                    f"</h3><p class=mut>{_e(g['label'])}{' (a preference)' if g['do'] in APPS_BULK_PREFERENCE else ''}: "
+                    f"{_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
                     f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
                     f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "

@@ -1254,7 +1254,10 @@ def render_load_report(rep, job=None):
         out.append(f"<tr><td>{_e(n)}</td><td class=num>{_int(v.get('monitored')):,}</td><td>{every}</td>"
                    f"<td class=num>{_int(v.get('rss_indexers'))}</td><td class=num>"
                    f"{'-' if iv == 0 else '~' + format(_int(v.get('rss_calls_per_day')), ',')}</td><td class=num>{_e(int(g)) if g is not None else '?'}</td><td>{todo}</td></tr>")
-    out.append("</table></section>")
+    # live review 2026-12-21 (system-13): why its grab total is higher than Grab results by indexer's on the same page
+    out.append("</table><p class=mut>Grabs in 30 days counts every grab Radarr/Sonarr recorded: Sonarr records a "
+               "season pack once for each episode in it. Grab results by indexer counts each download once, so its "
+               "total is lower.</p></section>")
     return "".join(out)
 
 
@@ -3584,17 +3587,20 @@ def run_all_row(ra, back="/system/tasks"):
     allc = run_all_form(RUN_ALL_CHECKS, "Run all checks", back, _int(ra.get("checks")))
     mins = _int(ra.get("minutes"))
     return (f"<section class=runall id=run-all><h2>Run checks now</h2>{named}<div class=btnrow>{old} {allc}</div>"
+            # live review 2026-12-21 (system-10): one line of small print, not four (the job list is what the page
+            # is for)
             + (f"<p class=mut>Run all checks runs the {plural(_int(ra.get('checks')), 'job')} that are on "
-               "and only read, one after another.</p>" if _int(ra.get("checks")) else "")
+               "and only read, one after another"
+               + (f" (about {plural(mins, 'minute')} in all, an estimate from their last runs)" if mins else "")
+               + ". The jobs that change things never run from here.</p>" if _int(ra.get("checks")) else "")
             # review 8 (3): a job on that only reads but checks nothing (Posters) is in Tasks' jobs on, not here
             + (lambda nc: f"<p class=mut>Not in it: {_e(', '.join(job_label(n)[0] for n in nc))}. "
                + ("It is on and only reads, but checks nothing. It runs on its schedule or from its Run now."
                   if len(nc) == 1 else
                   "They are on and only read, but check nothing. They run on their schedule or from their Run now.")
                + "</p>" if nc else "")([n for n in (ra.get("not_checks") or []) if isinstance(n, str)])
-            + (f"<p class=mut>About {plural(mins, 'minute')} in all. That is an estimate from their last runs.</p>"
-               if mins else "")
-            + "<p class=mut>The jobs that change things never run from here.</p></section>")
+            + ("" if _int(ra.get("checks")) else "<p class=mut>The jobs that change things never run from here.</p>")
+            + "</section>")
 
 
 BATCH_KIND_WORDS = {RUN_ALL_OLD: "Run all out of date", RUN_ALL_CHECKS: "Run all checks",
@@ -3724,7 +3730,13 @@ def run_queue_html(live, rb, back="/system/tasks", section=True):
         body = "<p class=mut>Nothing running or queued.</p>"
     if not section:
         return run_batch_head(rb) + body
-    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{run_batch_head(rb)}{body}"
+    head = run_batch_head(rb)
+    if not rows and not head:
+        # live review 2026-12-21 (system-10): empty, it is one short line (its heading, the words and Refresh); the
+        # page script still finds its heading and last line to draw a queue into
+        return (f"<section class='runqueue rqe' id=run-queue><h2>Running and queued</h2>{body}"
+                f"<p class=mut><a href='{_e(back)}#run-queue'>Refresh</a></p></section>")
+    return (f"<section class=runqueue id=run-queue><h2>Running and queued</h2>{head}{body}"
             "<p class=mut>Every job running or waiting now, whatever started it: its schedule, Run now, a Run all button "
             "or a re-check. <a href='" + _e(back) + "#run-queue'>Refresh</a></p></section>")
 

@@ -10,14 +10,15 @@ SETTINGS_TAB_LEAD = {
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
     # round 4 (D4): one fact a line ("\n" starts a new line)
-    "schedule": "When each job runs.\nJobs that only read are safe to leave on.\nJobs under Writers change things, "
-                "and so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads).\n"
-                "Turning one on asks first.",
+    # live review (system-22): one line; what asks first is said once, in the card under it
+    "schedule": "When each job runs. Jobs that only read are safe to leave on.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
                     "turn them on, each on its own card.",
-    "rules": "Rules for queue cleaning and Leaving Soon.\nSaving here changes nothing in Radarr, Sonarr or any other "
+    # live review (system-21): every section the tab holds
+    "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
+             "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
              "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
     "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
@@ -158,7 +159,7 @@ FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "missc
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage"}
 
 
-def job_findings_link(n, kind, counts=None):
+def job_findings_link(n, kind, counts=None, summary=""):
     """Tasks: a job that found something links to where its findings are fixed (its To fix section). counts: To fix's
     {area: n}; with them the link goes to the first of its areas that has rows and says how many rows To fix holds
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
@@ -174,8 +175,15 @@ def job_findings_link(n, kind, counts=None):
             # to the ones To fix shows
             parts = (" <span class=mut>(" + ", ".join(f"{_int(counts.get(a)):,} {_e(FIX_AREA_SHORT.get(a, a))}"
                                                        for a in have) + ")</span>" if len(have) > 1 else "")
+            # live review 2026-12-21 (system-11): a report's own count above To fix's rows says why they differ,
+            # so the rest don't read as lost
+            m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
+            first = _int(m.group(1).replace(",", "")) if m else 0
+            why = (f"<div class=mut title='To fix counts rows: one row can hold several files, and rows you hid or "
+                   f"ignored aren&#x27;t counted'>Not {first:,}: a row can hold several</div>"
+                   if first > total else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
-                    "</div>")
+                    f"</div>{why}")
         page_ = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
         if page_ in FINDINGS_PAGE_WORDS:
             return f"<div><a href='{_e(page_)}'>See them on {_e(FINDINGS_PAGE_WORDS[page_])}&nbsp;→</a></div>"

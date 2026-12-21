@@ -553,6 +553,18 @@ class ParityGuard(unittest.TestCase):
         self.assertEqual(T.parity_state("/dev/nvme2n1p1 1953514552 900000000 1053514552 47% /mnt/cache\n"
                                         + running), "running")
 
+    def test_running_words_name_the_action(self):
+        """live review 2026-12-21 (system-23): a new disk being cleared is a disk clear, not a parity check; the
+        guard still waits the same way (parity_state decides that, words only here)"""
+        running = self.PAUSED.replace("mdResync=0", "mdResync=23437770700").replace("mdResyncDt=0", "mdResyncDt=30")
+        w = T.resync_running_words
+        self.assertEqual(w(running), "parity check is running")
+        self.assertIn("disk clear", w(running.replace("check P", "clear")))
+        self.assertEqual(w(running.replace("check P", "recon P")), "parity sync is running")
+        self.assertEqual(w(running.replace("check P", "recon D5")), "disk rebuild is running")
+        self.assertEqual(w("mdResyncPos=5\nmdResync=9\n"), "parity check is running")       # no action line
+        self.assertEqual(T.parity_state(running.replace("check P", "clear")), "running")       # still waits
+
 
 LDR = ("/data/media/tv/Love, Death & Robots (2019)/Love, Death & Robots (2019) S01 (1080p NF Webrip x265 10bit EAC3 5.1 "
        "- Ainz)[TAoE]/Love, Death & Robots (2019) S01E18 The Secret War (1080p NF Webrip x265 10bit EAC3 5.1 - Ainz)[TAoE].mkv")

@@ -841,7 +841,10 @@ def run_dots(name, j, shown=None):
             continue
         out.append(f"<a class='rdot rd-{kind}' title='{_e(tip)}' aria-label='{_e(tip)}' "
                    f"href='{_e(page_url('/system/logs', job=name))}#{anchor}'></a>")
-    return "<span class=rdots>" + "".join(out) + "</span>"
+    # live review 2026-12-21 (system-11): the row of dots says what it is as a whole too
+    what = ", ".join(RUN_DOT_WORDS[r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"] for r in runs)
+    lab = f"Last {plural(len(runs), 'run')}, oldest first: {what}"
+    return f"<span class=rdots role=group title='{_e(lab)}' aria-label='{_e(lab)}'>" + "".join(out) + "</span>"
 
 
 # a job that reads one app: it does nothing until one of these config blocks is set up (Settings → Integrations)
@@ -1422,7 +1425,8 @@ def report_todo_note(n, kind, j, counts=None):
             + (f"{todo:,} still to do on To fix." if todo else "None still to do on To fix.") + "</div>")
 
 
-def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None):
+def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None,
+                notes=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
     Integrations card instead of Run now (a gray "waiting for <app>" pill, never a green OK). fix_counts: To fix's
@@ -1482,8 +1486,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
-                f"<td>{pill}{result}"
-                f"{job_findings_link(n, kind, fix_counts)}{report_todo_note(n, kind, j, fix_counts)}"
+                f"<td>{pill}{result}{(notes or {}).get(n, '') if result else ''}"
+                f"{job_findings_link(n, kind, fix_counts, j.get('summary') or '')}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td{sort_at(j.get('last'))}>{when_cell(j.get('last'), now)}</td>"
@@ -2866,15 +2870,30 @@ def render_sweep_task(st):
             + (f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
-            f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b>"
-            # the stall line above the table says the reasons; the cell doesn't say them twice (1.1.2 layout check)
-            f"<div class=mut>{_e(plain if said_ else '')}"
-            + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" or sn["check_config"]
-               else "") + "</div></td>"
+            f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
             f"<td class=num>{_int(day.get('searches'))}</td><td class=num>{_int(day.get('grabs'))}</td>"
             f"<td>{nxt}</td><td class=nw><a href='/search#sweep'>Upgrade search</a> · <a href='/system/logs?job=sweep'>log</a></td></tr>"
-            "</table></section>")
+            # live review 2026-12-21 (system-9): why, on its own line across the table (in the state cell it wrapped
+            # into a tall narrow column), from its cause: never the state's own words again. The stall line above
+            # the table says the reasons when it shows; the row doesn't say them twice (1.1.2 layout check)
+            + sweep_why_row(sn, plain if said_ else '',
+                            word == "held" or sn["check_config"])
+            + "</table></section>")
+
+
+def sweep_why_row(sn, plain, config_link=False):
+    """Tasks' upgrade search: the reason it waits as one full-width row under its row, starting with the cause (the
+    state's own words, "Waiting on a safety check:", taken off the front); "" when there is nothing to say"""
+    why = str(plain or "").strip()
+    shown = str((sn or {}).get("shown") or "").strip()
+    # a one-word state ("held") leads the sentence every place says the same way: only a longer label is cut
+    if " " in shown and why.lower().startswith(shown.lower()):
+        why = why[len(shown):].lstrip(" :.·-—")       # its first word may be a library's name: kept as it is
+    link = " <a class=nw href='#job-verify'>See Config check ↓</a>" if config_link else ""
+    if not why and not link:
+        return ""
+    return f"<tr class=swwhy><td colspan=6 class=mut>{_e(why)}{link}</td></tr>"
 
 
 SEARCH_RESULT_WORDS = {"searched": "asked Radarr/Sonarr to search", "grabbed": "grabbed a better copy",

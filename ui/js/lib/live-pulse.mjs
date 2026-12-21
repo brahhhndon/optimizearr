@@ -35,7 +35,7 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
 
 /**
  * @typedef {{n: number, c: string, w: string}} Count
- * @typedef {{n?: number | string, c?: string, w?: string, split?: number[], ring?: number[]}} Badge
+ * @typedef {{n?: number | string, c?: string, w?: string, pg?: string, split?: number[], ring?: number[]}} Badge
  * @typedef {{h: string, d: string, t: string, ron?: boolean}} FootRow
  * @typedef {{t: string, h: string, c: string, title: string, bar: boolean, k?: string, a?: string}} RunPill
  * @typedef {{pos: string, job: string, label: string, chip: boolean, state: string, src: string, time: string,

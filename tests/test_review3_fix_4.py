@@ -103,9 +103,13 @@ class D7LongText(Base):
     def test_schedule_intro_is_two_sentences(self):
         i = S.SETTINGS_TAB_LEAD["schedule"]
         self.assertIn("Jobs that only read are safe to leave on.", i)
-        self.assertIn("torrent jobs under Downloads", i)              # which jobs change things stays said
-        self.assertIn("Turning one on asks first.", i)
         self.assertNotIn("; ", i)
+        # live review (system-22): which jobs change things and that turning one on asks first is said once, in the
+        # card under the one-line lead, never twice
+        self.assertNotIn("asks first", i)
+        h = S.render_config_tab("schedule", {"jobs": {}, "blocks": {}}, True)
+        self.assertIn("torrent jobs under Downloads", h)
+        self.assertEqual(h.count("asks first"), 1)
 
 
 class D8D9(Base):

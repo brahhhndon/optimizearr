@@ -83,6 +83,12 @@ export function badgeEl(b) {
   }
   const wrap = el("span", `n ${b.c ?? ""}`);
   wrap.title = b.w ?? "";
+  if (b.pg) {
+    // a closed section's number from one page names that page ("Apps 11"), as nav_badge_html does
+    const pg = el("span", "gpn", `${b.pg} `);
+    pg.setAttribute("aria-hidden", "true");
+    wrap.append(pg);
+  }
   const num = el("span", "", b.n ?? 0);
   num.setAttribute("aria-hidden", "true");
   wrap.append(num, el("span", "sr", b.w ?? ""));

@@ -671,6 +671,11 @@ def nav_badge_spec(u, fix_count, badges):
     return spec
 
 
+# the page a closed sidebar section's badge names when its whole number comes from that one page
+NAV_GROUP_PAGE_NAMES = {"/apps": "Apps", "/indexers": "Indexers", "/system/tasks": "Tasks", "/activity": "Activity",
+                        "/changes": "Changes", "/media": "Media", "/leaving-soon": "Leaving Soon"}
+
+
 def nav_group_spec(g, urls, badges):
     """a sidebar section's badge: the counts of its pages' worst-colored badges added up, in that color, with each
     page's words (the others' words after "Also:"). None: none. Owner, 2026-12-19: a red number counts red items only
@@ -683,8 +688,11 @@ def nav_group_spec(g, urls, badges):
     top = [(u, b) for u, b in bs if b[1] == worst]
     rest = [(u, b) for u, b in bs if b[1] != worst]
     k = sum(b[0] for _, b in top)
+    # live review 2026-12-21 (system-25): a closed section's number from one page says that page's name beside it
+    # ("Apps 11"), so "System 11" isn't read as eleven system problems
+    pg = NAV_GROUP_PAGE_NAMES.get(top[0][0], "") if len(top) == 1 and g != "the menu" else ""
     # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
-    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + ". ".join(
+    return {"n": k, "c": worst, "pg": pg, "w": f"{k} in {g} to look at: " + ". ".join(
         badge_words(u, (badges or {}).get(u), b) for u, b in top) + (". Also: " + ". ".join(
             badge_words(u, (badges or {}).get(u), b) for u, b in rest) if rest else "")}
 
@@ -701,7 +709,8 @@ def nav_badge_html(spec):
         return (f" <span class='n mut' title='{d} of {t} setup steps done'>"
                 f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{d}/{t}</span>")
     # the number to see, and the sentence (its hover text) for a screen reader
-    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{_e(spec['n'])}</span>"
+    pg = f"<span class=gpn aria-hidden=true>{_e(spec['pg'])} </span>" if spec.get("pg") else ""
+    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'>{pg}<span aria-hidden=true>{_e(spec['n'])}</span>"
             f"<span class=sr>{_e(spec['w'])}</span></span>")
 
 
@@ -2176,6 +2185,14 @@ def jump_index():
 JUMP_PATH = "/ui/api/jump"
 
 
+# the header box's words, the same with script on or off (live review 2026-12-21, system-20: Settings → Integrations
+# loads no script, as every page with a password box, and its box read "Find a title" beside every other page's "Jump
+# to a page or title"). Without script Find still jumps: a page's own name typed there offers that page first
+# (find_page_match); the "/" key hint needs script, so only a page with script shows it
+FIND_BOX_WORDS = "Jump to a page or title"
+FIND_BOX_LABEL = "Jump to a page or a title, or find a release name"
+
+
 def jump_data_attr():
     """the header box's data-jump: the index's hash, for GET /ui/api/jump?v= ("" with no index)"""
     h = jump_bytes()[1]
@@ -2473,8 +2490,8 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
             f"<form class=find method=get action='/find' role=search{jump_data_attr()}><input type=search "
-            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title' "
-            f"aria-label='Find a title or a release name'></form>{HEADER_LINKS}</header>"
+            f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='{FIND_BOX_WORDS}' "
+            f"aria-label='{FIND_BOX_LABEL}'></form>{HEADER_LINKS}</header>"
             f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{h1_html}</h1>{intro_html(intro or title)}"
             f"{tbar}</div>"
             f"<div class=content>{safe_mode_html()}{flash_closable(page_flash_html(body))}"
@@ -3364,7 +3381,8 @@ def plural(n, word, many=None):
     return f"{n:,} {word if n == 1 else (many or word + 's')}"          # 1.0.5: 56,230 files, not 56230
 
 
-_PLURAL_RX = re.compile(r"\b(\d[\d,]*) ((?:[A-Za-z][\w-]* ){0,3}[A-Za-z][\w-]*?)\((e?s)\)")
+# a word between the number and the plural may start with a digit ("158 2160p file(s)"), live review 2026-12-21
+_PLURAL_RX = re.compile(r"\b(\d[\d,]*) ((?:[A-Za-z0-9][\w-]* ){0,3}[A-Za-z][\w-]*?)\((e?s)\)")
 _SHOUT_RX = re.compile(r"^(?:OK |WARN(?:ING)? |FAIL(?:ED)? )?([A-Z][A-Z0-9 /_-]*[A-Z0-9])(?:\s*\([^)]*\))?(?::\s*|\s*$)")
 _SHOUT_STATE = re.compile(r"\b(PASSED|FAILED|OK|WARN|WARNING|HELD|SKIPPED|ERROR|DONE)\b")
 
@@ -3581,6 +3599,11 @@ def summary_text(text, semis=True):
     # the Apps check's count line reads as Status words it: "1 warning across 2 libraries. 3 libraries couldn't be read"
     if _FLEET_SUM_RX.match(t):
         w = fleet_alert_words(t).replace("Apps check: ", "", 1)
+        if re.search(r"\d+ instance", t):
+            # live review 2026-12-21 (system-2): arrtool counts every app it read (Lidarr and old copies too) and
+            # every warning in them (Prowlarr's too): not "libraries", which Apps counts its own way
+            w = re.sub(r"\b(across|on the) (\d+) librar(?:y|ies)\b",
+                       lambda m: f"{m.group(1)} {plural(int(m.group(2)), 'app')} read", w, count=1)
         return w[:1].upper() + w[1:]
     # the service's own wrapper around the check's line ("verify failed (VERIFY FAILED - the sweep is locked. Why:
     # ...)", "verify failed after Apply (...)")
@@ -3680,6 +3703,8 @@ SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Missing in plex (\d+), stale (\d+)\b"), r"\1 missing in Plex, \2 stale"),
                  (re.compile(r"^Missing in plex (\d+)\b"), r"\1 missing in Plex"),
                  (re.compile(r"^Stale (\d+)\b"), r"\1 stale"),
+                 # the media checks' lists stop at 500 (arrtool): 500 is "500 or more", said so (live review 2026-12-21)
+                 (re.compile(r"\b500 (missing in (?:Plex|Jellyfin|Emby)|stale)\b"), r"500+ \1 (the list stops at 500)"),
                  (re.compile(r"^Clean\Z"), "Nothing wrong found"),
                  (re.compile(r"^Off \(qbit_writes\.space_pause\.enabled\); nothing held"),
                   "Off (turn it on in Settings → Rules). Nothing paused."),

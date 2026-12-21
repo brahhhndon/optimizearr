@@ -907,6 +907,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
                 st["run_all"] = None
             try:
+                st["fleet_note"] = fleet_tasks_note(self.service.report("fleet"), self.service.libs())
+            except Exception:                # noqa: BLE001  only words
+                st["fleet_note"] = ""
+            try:
                 st["run_batch"] = self.service.run_batch_view()
                 st["run_queue"] = self.service.run_queue_view()
             except Exception:                # noqa: BLE001
@@ -1023,7 +1027,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a bare /settings (Help, /config, an old bookmark) opens the same tab as the gear and the sidebar;
                 # a refusal's /settings?error=…#key-… still opens Keys, where its row is
                 q = {"tab": SETTINGS_LANDING}
-            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER + (KEEP_FIXED_CARD,) else None
+            OPEN_CARD.v = q.get("open") if q.get("open") in INTEGRATION_ORDER + (KEEP_FIXED_CARD,) + RULES_PAGE_CARDS \
+                else None
             OPEN_JOB.v = q.get("open") if schedule_job_known(q.get("open")) else None
             svc.reload_if_changed()                     # a hand edit shows (and its forms' stamp matches) at once
             try:
