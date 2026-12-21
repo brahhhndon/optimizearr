@@ -6931,9 +6931,14 @@ class Service:
 
     def apps_check_down(self, lib):
         """the last Apps check (the fleet report) couldn't reach this library -> {"at": that check's time, "why":
-        its error}, else None: Wanted doesn't wait on it (Check again reads it anyway)"""
+        its error}, else None: Wanted doesn't wait on it (Check again reads it anyway). Only a check from the last
+        APPS_DOWN_TRUST seconds counts: the fleet job runs every few hours, and one arr restarting at that moment (a
+        nightly appdata backup) must not keep its library refused until the next check"""
         fl = self.report("fleet") or {}
         if not isinstance(fl, dict) or not isinstance(fl.get("unreachable"), list):
+            return None
+        at = local_dt(fl.get("at")) if isinstance(fl.get("at"), str) else None
+        if at is None or (datetime.datetime.now() - at).total_seconds() > APPS_DOWN_TRUST:
             return None
         names = {str(x.get("name") if isinstance(x, dict) else x) for x in fl["unreachable"]}
         if lib not in names:

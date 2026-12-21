@@ -3,6 +3,7 @@ is read waits for that read (one arrtool process), a library the last Apps check
 an unmonitored title's hero says the same as Why no upgrade, report rows that no longer match the arr are grayed,
 and a closed season is only its header (no episode rows until it is opened).
 Offline: fake runners that count their calls. Run: python3 -m unittest tests.test_r112_b_title"""
+import datetime
 import json
 import os
 import subprocess
@@ -95,7 +96,7 @@ class TitleCache(Base):
     def test_a_library_down_at_the_last_apps_check_is_not_waited_on(self):
         self.fake()
         with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
-            json.dump({"at": "2026-12-21T09:58:00", "instances": {}, "unreachable": ["radarr"],
+            json.dump({"at": datetime.datetime.now().isoformat(timespec="seconds"), "instances": {}, "unreachable": ["radarr"],
                        "connect_errors": {"radarr": "timed out"}}, fh)
         with self.assertRaises(S.WantedDown) as cm:
             self.svc.title_lookup("radarr", "5")
@@ -104,6 +105,16 @@ class TitleCache(Base):
         self.assertEqual(self.svc.title_lookup("radarr", "5", fresh=True)[0]["id"], 5)   # Try anyway
         self.assertEqual(len(self.ran), 1)
 
+
+    def test_an_old_apps_check_is_not_believed(self):
+        # the fleet job runs every few hours: one arr restarting then must not keep its library refused till the next
+        self.fake()
+        old = datetime.datetime.now() - datetime.timedelta(seconds=S.APPS_DOWN_TRUST + 60)
+        with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
+            json.dump({"at": old.isoformat(timespec="seconds"), "instances": {}, "unreachable": ["radarr"]}, fh)
+        self.assertIsNone(self.svc.apps_check_down("radarr"))
+        self.assertEqual(self.svc.title_lookup("radarr", "5")[0]["id"], 5)
+        self.assertEqual(len(self.ran), 1)
 
 class ExplainCache(Base):
     def test_the_same_release_is_explained_once(self):
@@ -153,7 +164,7 @@ class HttpTitle(D.HttpBase):
         self.assertIn("read from Radarr", page)
         self.assertIn("/title?lib=radarr&amp;id=5&amp;fresh=1", page)          # Read again
         with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
-            json.dump({"at": "2026-12-21T09:58:00", "instances": {}, "unreachable": ["sonarr"]}, fh)
+            json.dump({"at": datetime.datetime.now().isoformat(timespec="seconds"), "instances": {}, "unreachable": ["sonarr"]}, fh)
         code, body, _ = self.req("GET", "/title?lib=sonarr&id=42", self.html(ck))
         self.assertEqual(code, 503)
         self.assertIn("/title?lib=sonarr&amp;id=42&amp;fresh=1", body.decode())   # Try anyway

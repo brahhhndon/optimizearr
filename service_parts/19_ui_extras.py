@@ -21,6 +21,7 @@ EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the 
 LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
 LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
 LOOKUP_CACHE_MAX = 12          # answers kept (a long series' answer is large)
+APPS_DOWN_TRUST = 1800         # seconds the last Apps check's "not answering" is believed (then: read and see)
 
 
 class WantedDown(RuntimeError):

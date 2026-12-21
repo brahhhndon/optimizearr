@@ -2,6 +2,7 @@
 anything older again), sort never a read, collection gaps read only for their own tab, a failed read kept a minute,
 a library the last Apps check couldn't reach not waited on, and never "Nothing is wanted" when a library failed.
 Offline: fake runners that count their calls. Run: python3 -m unittest tests.test_r112_b_wanted"""
+import datetime
 import io
 import json
 import os
@@ -145,7 +146,7 @@ class Failures(Base):
         self.fake()
         down = self.libs[0]
         with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
-            json.dump({"at": "2026-12-21T09:58:00", "instances": {}, "unreachable": [down],
+            json.dump({"at": datetime.datetime.now().isoformat(timespec="seconds"), "instances": {}, "unreachable": [down],
                        "connect_errors": {down: "timed out"}}, fh)
         self.svc.report_cache = {} if hasattr(self.svc, "report_cache") else None
         got = dict(self.svc.wanted_every())
