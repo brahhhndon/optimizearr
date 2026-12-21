@@ -5642,25 +5642,26 @@ class Service:
         its Apply; else None"""
         edits = self.pending_edits()
         staged = len(edits)
-        # 1.0.10 (16): the words name what is counted, and the link opens where it is listed
+        # 1.0.10 (16): the words name what is counted. 1.1.2 (S02-R2-10): every link opens Changes at the top, where
+        # the step strip names the step and holds its one button
         if staged:
             return staged, "warn", named_count_words(
                 staged, "change staged, not applied yet", "changes staged, not applied yet",
-                [describe_edit(e).split(" (")[0] for e in edits if isinstance(e, dict)], cap=5), "/changes#staged"
+                [describe_edit(e).split(" (")[0] for e in edits if isinstance(e, dict)], cap=5), "/changes"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
             if pr.get("config_moved") or self.plan_tool_moved():
-                return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply", "/changes#plan"
+                return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply", "/changes"
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             ap = self.apply_result or {}
             applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
             if m and not applied:
                 return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
-                        "the plan's summary on Changes lists them", "/changes#summary")
+                        "the plan's summary on Changes lists them", "/changes")
         au = self.after_update()
         if au and au.get("plan"):
-            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply", "/changes#plan"
+            return 1, "warn", f"1 step to do: updated to {arrtool.VERSION}, so run plan and Apply", "/changes"
         return None
 
     def run_plan(self):
@@ -5729,6 +5730,10 @@ class Service:
         if rc == 0:
             self.plan_result["others_clean"] = self._plan_clean_after(prev, only)
             self.plan_result["live_sig"] = live_sig
+            # 1.1.2 (S06-01): when the libraries a scoped plan left out last matched: the full plan's time
+            full_at = iso(start) if not only else (prev or {}).get("full_plan_at")
+            if full_at:
+                self.plan_result["full_plan_at"] = full_at
         self.save()
         if rc == 0:
             self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
@@ -5763,6 +5768,15 @@ class Service:
             return None
         if not pr.get("live_sig") or pr.get("live_sig") != self._live_sig():
             return None                    # the saved config, Keep / Efficient lists or rank moves changed since
+        # 1.1.2 (S06-01): a drift run after this plan that found something, or a config check that failed last, may be
+        # about a library the scoped plan would leave out: the next plan reads every library
+        jobs = getattr(self, "jobs", None) or {}
+        drift, ver = jobs.get("drift") or {}, jobs.get("verify") or {}
+        d_at, p_at = parse_iso(drift.get("last")) if isinstance(drift.get("last"), str) else None, parse_iso(pr["at"])
+        if d_at is not None and drift.get("rc") not in (0, None) and (p_at is None or d_at > p_at):
+            return None
+        if ver.get("rc") not in (0, None):
+            return None
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
         managed = {n for n, c in insts.items() if isinstance(c, dict) and c.get("mode") != "protect"}
@@ -6126,6 +6140,10 @@ class Service:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 self._record_verify(vstart, vrc, vlines)
                 self.pending_promoted()
+                if vrc != 0 and isinstance(self.plan_result, dict):
+                    # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
+                    # longer known, so the next plan reads every library
+                    self.plan_result["others_clean"] = []
                 if vrc == 0 and isinstance(self.plan_result, dict) and str(self.plan_result.get("at")) == \
                         str(plan_id) and isinstance(changed, list):
                     # 1.1.2 (F3-01): applied and checked: the libraries this plan changed have nothing left to
@@ -6536,6 +6554,20 @@ class Service:
         diffs = profile_diffs(d.get("libraries"))
         return {"n": len(diffs), "libs": len({n for n, _ in diffs}), "at": d.get("at"), "plan": d.get("plan")}
 
+    def verify_diffs(self):
+        """the differences the last config check run found (the sum of its "live differs from desired (N change(s))"
+        lines, one per library, read from the newest run in verify.log), or None when it names none"""
+        lines = tail(os.path.join(self.state_dir, "logs", "verify.log"), 400)
+        start = max([i for i, x in enumerate(lines) if str(x).startswith("=====") and " arrtool " in str(x)
+                     and "verify" in str(x)] or [0])
+        seen = {}
+        for x in lines[start:]:
+            m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
+            nap = _NOT_APPLIED_RX.match(m.group(1).strip()) if m else None
+            if nap:
+                seen.setdefault(nap.group(1), int(nap.group(2)))
+        return sum(seen.values()) or None
+
     def changes_status(self):
         with self.pending_lock:
             self._migrate_pending()
@@ -6544,6 +6576,8 @@ class Service:
         moved = self.plan_tool_moved()
         with self.lock:
             vjob = self._job_view("verify")
+        if vjob.get("rc") not in (0, None):
+            vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
         return {"edits": edits, "files": sorted(self.pending_files()),
                 "describe": [describe_edit(e) for e in edits],
                 "plan": dict(pr, tool_moved=moved,

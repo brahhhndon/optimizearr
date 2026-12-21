@@ -114,12 +114,14 @@ class Pages(CH.Base):
                                                     "upgrade_allowed": "off", "cutoff": "", "qualities": ""})
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.startswith("/profiles?lib=radarr&msg="), loc)
+        self.assertTrue(loc.startswith("/profiles?lib=radarr&at=cmp&msg="), loc)      # R2-D: said in the card
         self.assertTrue(loc.endswith("#lib-radarr-cmp"), loc)
         self.assertEqual(pending_inst(self.svc)["radarr"]["quality_profiles"]["1080p"],
                          {"cutoff": "Bluray-1080p", "upgrade_allowed": False})
         h = self.req("GET", loc.split("#")[0])[1].decode()
         self.assertIn("Staged: radarr · 1080p · Upgrades yes → no", h)
+        # R2-D (S02-R2-02): the result sits right under the comparison's heading, where the press lands
+        self.assertLess(h.index("id='lib-radarr-cmp'"), h.index("Staged: radarr · 1080p"))
 
 
 class OneLibrary(unittest.TestCase):
@@ -154,7 +156,7 @@ class OneLibrary(unittest.TestCase):
         w = S.profiles_stale_line("2026-12-20T10:00:00+00:00", "2026-12-20T11:00:00+00:00",
                                   {"at": "2026-12-20T12:00:00+00:00", "nothing": True})
         self.assertIn("before the last Apply", w)
-        self.assertIn("read them later and found them matching", w)
+        self.assertIn("found them matching", w)
         self.assertIn("action='/jobs/run'", w)                           # the toolbar's own read-only Check again
         self.assertEqual(w.count("<p"), 1)
 

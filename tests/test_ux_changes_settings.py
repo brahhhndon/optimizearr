@@ -38,7 +38,7 @@ class ChangesInWords(unittest.TestCase):
         self.assertIn("<ul class=staged>", html)
         self.assertIn("/what-if?group=PixelForge&amp;tier=t1", html)           # what the move does
         self.assertIn("An x264 rank scores only x264 releases", html)          # the codec caveat on Changes too
-        self.assertIn("/tiers?lib=radarr&amp;q=prof", html)
+        self.assertIn(f"/ladder?lib=radarr#{S.ladder_row_id('prof')}'>Ladder →", html)   # 1.1.2 (S12-O7)
         self.assertIn("<button class='small'>Unstage</button>", html)
 
     def test_decision_help_lists_only_the_offered_rules(self):

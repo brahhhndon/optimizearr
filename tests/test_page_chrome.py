@@ -218,7 +218,7 @@ class Badges(C.ServiceBase):
         # staged: amber, like To fix's warn count (1.0.7), with its own words
         self.assertEqual({k: v for k, v in ns["badges"].items() if k != "foot"},
                          {"/changes": (1, "warn", "1 change staged, not applied yet: move X to x264 Tier 1",
-                                       "/changes#staged"),
+                                       "/changes"),
                           "/apps": (2, "bad", "2 things to look at on Apps: sonarr, radarr", "/apps#look"),
                           # 1.1.2 (F5-3): the arr's own indexer health is counted on Indexers too
                           "/indexers": ns["badges"]["/indexers"]})

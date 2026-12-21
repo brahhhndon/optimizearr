@@ -36,8 +36,8 @@ def apply_card(ap, nxt=None, libs=None):
     ok = ap.get("rc") == 0 and ap.get("verify_rc") == 0 and not ap.get("promote_error") and \
         not (ap.get("running") or ap.get("queued"))
     rb = ap.get("rolled_back") if isinstance(ap.get("rolled_back"), dict) else None
-    if not ok or not ap.get("at") or rb:
-        return ""
+    if not ok or not ap.get("at") or rb or check_failed_after(ap.get("verify_job"), ap.get("at")):
+        return ""                       # S05-06: a newer config check that failed outranks this Apply's own
     libs = [str(x) for x in libs or []]
     where = (" in " + _e(", ".join(libs[:-1]) + " and " + libs[-1] if len(libs) > 1 else libs[0])) if libs else ""
     # who pressed it and from where stay in the service log and the Activity log, not on the card
@@ -388,6 +388,56 @@ def plan_tool_moved(tool):
     return ""
 
 
+def check_failed_after(vj, *ats):
+    """1.1.2 (S05-06): the config check's newest run ended later than every time in ats (the plan, the last Apply)
+    and failed -> its time (ISO), else None. Not while it runs or waits again, and not when it passed since"""
+    vj = vj if isinstance(vj, dict) else {}
+    if vj.get("running") or vj.get("queued") or vj.get("rc") in (0, None):
+        return None
+    last = local_dt(vj.get("last"))
+    passed = local_dt(vj.get("passed"))
+    if last is None or (passed is not None and passed >= last):
+        return None
+    for t in ats:
+        d = local_dt(t)
+        if d is not None and d >= last:
+            return None
+    return vj.get("last")
+
+
+def check_state(cs, pl=None):
+    """1.1.2 (S05-06, S06-07): the one reading of plan, Apply and config check that Changes' top line, its step
+    strip, step 3 and the Apply card share: (tone, sentence) when the newest config check ran after this plan (and
+    after the last Apply) and failed while the plan has nothing left to apply or was applied already, else None. Then
+    nothing on the page may say the check passed or that there is nothing to apply: the plan is out of date"""
+    cs = cs or {}
+    pl = (cs.get("plan") or {}) if pl is None else pl
+    ap = cs.get("apply") or {}
+    if not pl.get("at") or pl.get("rc") != 0 or pl.get("running") or pl.get("queued") or \
+            ap.get("running") or ap.get("queued"):
+        return None
+    if not (plan_applied(cs, pl) or plan_has_nothing(cs.get("plan_details"), pl)):
+        return None                     # a plan with changes to apply: the check fails until Apply, as expected
+    vj = cs.get("verify_job") or ap.get("verify_job")
+    at = check_failed_after(vj, pl.get("at"), ap.get("at"))
+    if not at:
+        return None
+    n = (vj or {}).get("diffs")
+    ago = f"{age_words(at)} ago" if age_words(at) else when_plain(at)       # plain text: the sentence is escaped
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return "warn", f"The config check found {plural(n, 'difference')} after this plan ({ago}): run plan again."
+    return "warn", f"The config check failed after this plan ({ago}): run plan again to see what differs."
+
+
+def check_after_apply_words(cs):
+    """step 3's line for the last Apply while check_state holds: applied, then a later check found differences"""
+    ap = (cs or {}).get("apply") or {}
+    st = check_state(cs)
+    if not st or not ap.get("at") or ap.get("rc") != 0:
+        return ""
+    return f"Applied {_when(ap['at'])}. " + _e(st[1])
+
+
 def plan_freshness(cs, pl):
     """("current" | "applied" | "stale" | "failed" | "none", headline, one line) for the Changes page: does the last
     plan hold every staged change? "applied": the page applied it, until the next plan"""
@@ -400,6 +450,9 @@ def plan_freshness(cs, pl):
         # so "live and checked" no longer holds: the config check fails until a new plan is applied
         return ("stale", "Plan is out of date:", f"{pl['tool_moved']} and applied. Its formats may differ from what "
                 "is live: run plan again to see what the new version changes, then apply it.")
+    chk = check_state(cs, pl)
+    if chk:
+        return "stale", "", chk[1]
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
         down = [str(x) for x in ((cs or {}).get("apply") or {}).get("verify_down") or [] if isinstance(x, str)]
@@ -1841,12 +1894,13 @@ def apply_warnings(pd, notes, staged=None):
     return ([t] if t else []) + [f"<li>Before you apply: {_e(x)}</li>" for x in notes or []]
 
 
-FMT_OPTIONAL_HEAD = "Optional: formats you didn't build"
+FMT_OPTIONAL_HEAD = "Optional: your own formats (not made by Optimizearr)"
 
 
-def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
+def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=True):
     """the optional format choices (id=formats): one heading, one paragraph that says leaving them is safe, what the
-    choices do (folded), how many are decided with the one Use all N recommendations, and the table.
+    choices do (folded), how many are decided with the one Use all N recommendations, and the table. bulk=False: the
+    block folds after step 3 and Use all N sits on the line under the answer instead (one on the page, S01-1).
     -> (html, undecided, total)"""
     staged = staged or {}
     rowflash = flash if flash and flash[0] != "formats" else None
@@ -1869,7 +1923,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
     decided = f_total - f_open
     if f_open:
         out.append(f"<div class=fkprog><p>{decided} of {f_total} decided</p>"
-                   + (fmt_bulk_button(None, n_left) if n_left else "") + "</div>")
+                   + (fmt_bulk_button(None, n_left) if n_left and bulk else "") + "</div>")
     elif plan_moved:
         # the step strip at the top holds the page's one primary Run plan again (1.1.2, F4-04)
         out.append(f"<div class=fkprog><p><b>All {f_total} decided. Run plan again to see what they change.</b></p>"
@@ -1880,7 +1934,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
         kept = sum(1 for (_, _), c in (staged or {}).items() if c == "keep")
         body = "".join(out).replace("<div class=fmtblock id=formats>", "<div class=fmtfoldin>", 1)
         return (f"<div class='fmtblock fmtdone' id=formats><details class=fmtfold><summary>"
-                f"{plural(f_total, 'format')} you didn't build: all decided"
+                f"{_e(fmt_own_count(f_total))}: all decided"
                 + (f" <span class=mut>({kept} staged to keep scored)</span>" if kept else "")
                 + " · <span class=fmtrev>Review</span></summary>" + body + "</details></div>"), f_open, f_total
     return "".join(out), f_open, f_total
@@ -1996,10 +2050,41 @@ def answer_html(text, tone="", extra="", counts=""):
     return f"<h2 class='answer{' ' + tone if tone else ''}'{counts}>{tick}{_e(text)}</h2>{extra}"
 
 
-def fmt_optional_line(n):
-    """the one line under the answer while some format choices are open: optional, and where they are"""
-    return (f"<p class=optline><a href='#formats'>{plural(n, 'optional choice')} about formats you didn't build ↓"
-            "</a></p>" if n else "")
+FMT_OWN_WORDS = "of your own formats (not made by Optimizearr)"
+
+
+def fmt_own_count(n):
+    """1.1.2 (S10-13): "6 of your own formats (not made by Optimizearr)", never "formats you didn't build" """
+    return f"{_int(n)} {FMT_OWN_WORDS}"
+
+
+FMT_FOLD_HREF = "/changes?at=formats#formats"
+
+
+def fmt_optional_line(n, total=None, pd=None, staged=None):
+    """the one line under the answer while some format choices are open (S01-1, S10-13): how many, how many decided,
+    that leaving them is safe, the one Use all N recommendations, and where the rows are (folded after step 3)"""
+    if not n:
+        return ""
+    total = n if total is None else total
+    left = sum(len(v) for v in fmt_undecided(pd, staged).values()) if pd else 0
+    return (f"<div class=optline><p><a href='{FMT_FOLD_HREF}'>{_e(fmt_own_count(total))} to keep or stop scoring "
+            f"↓</a> <span class=mut>· {total - n} decided · leaving them is safe</span></p>"
+            + (fmt_bulk_button(None, left) if left else "") + "</div>")
+
+
+def formats_fold_html(fb, own, f_open, f_total, open_=False):
+    """1.1.2 (S01-1, S06-03): the optional format choices and the formats of yours this tool takes over, one closed
+    fold after step 3 (open on ?at=formats or a press on one of its rows). id=own-formats is always on the page, so
+    Setup's link to it lands (S11-12)"""
+    anchor = "" if "id=own-formats" in own else "<div id=own-formats></div>"
+    if not own and (not fb or "fmtdone" in fb):
+        return anchor + fb              # every choice made: fmt_block's own one line (F4-04), no fold around a fold
+    n_own = own.count("<li id='own-")
+    bits = ([f"{fmt_own_count(f_total)} to keep or stop scoring · {f_total - f_open} decided · leaving them is safe"]
+            if fb else []) + ([f"{plural(n_own, 'format')} of yours this tool takes over"] if own else [])
+    return (f"<section class=fmtsec id=fmtsec>{anchor}<details class='hfold fmtall'{' open' if open_ else ''}>"
+            f"<summary>{_e(' · '.join(bits))}</summary>{fb}{own}</details></section>")
 
 
 def plan_total_words(pd):
@@ -2150,11 +2235,13 @@ def top_answer(cs, pl, pd, fresh, card):
     if fresh[0] == "applied":
         return "warn", "The last Apply needs a look: 3. Apply says what happened.", failed
     if fresh[0] == "stale":
+        if check_state(cs, pl):
+            return "warn", fresh[2], failed
         if not cs.get("edits") and not pl.get("tool_moved") and not pl.get("config_moved") and pl.get("edits"):
             # R16-2: everything staged was discarded: the plan held changes that no longer exist, so no plan of them
             return ("plain", "Nothing is staged: the last plan held changes you discarded, so it has nothing to "
                     "apply. Run plan only to check the live config.", failed)
-        return "warn", f"{fresh[1]} {fresh[2]}", failed
+        return "warn", f"{fresh[1]} {fresh[2]}".strip(), failed
     if plan_out_of_date(cs, pl):
         return ("warn", "Plan is out of date: the staged changes differ from this plan. Run plan again before you "
                 "apply.", failed)
@@ -2220,7 +2307,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     elif ap.get("running") or ap.get("queued"):
         tone, text = "run", f"Apply is running: {RELOADS_WHEN_DONE}."
     elif fresh[0] == "stale":
-        tone, text = "warn", f"{fresh[1]} {fresh[2]}"
+        tone, text = "warn", f"{fresh[1]} {fresh[2]}".strip()
     elif nothing:
         pnote = changes_profiles_note(cs)
         tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
@@ -2235,7 +2322,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
     edge = "bad" if failed and tone in ("", "warn") else tone or "go"
     out = [f"<section class='applysum tone-{edge}' id=summary>"
-           + answer_html(text, tone, failed + (fmt_optional_line(f_open) if not plan_moved else ""), counts) + flash]
+           + answer_html(text, tone, failed + (fmt_optional_line(f_open, f_total, pd, fmtkeep_state(cs))
+                                               if not plan_moved else ""), counts) + flash]
     if held:
         out.append(held)
     if plan_moved and fblock:
@@ -2279,7 +2367,10 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
                    + "</ul>")
     if any(sim_no_snapshot(x) for x in sim.get("notes") or []) and not nothing:
         out.append(no_estimate_html())          # a step to take, not a ⚠
-    out.append(own_replaced_html(pd, fmtkeep_state(cs), fmt_flash, plan_moved))
+    if plan_moved:
+        # 1.1.2 (S01-1, S06-03): otherwise the formats of yours fold after step 3 (formats_fold_html), so step 1 is
+        # on the first screen
+        out.append(own_replaced_html(pd, fmtkeep_state(cs), fmt_flash, plan_moved))
     if dels:
         out.append(render_format_deletes(dels))
     if dmo:
@@ -2304,8 +2395,6 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             out.insert(strip_at, f"<div class='applygo near' id=applygo>{look}{form}{APPLY_FACTS}</div>")
         else:
             out.append(f"<div class=applygo id=applygo>{look}{form}{APPLY_FACTS}</div>")
-    if fblock and not plan_moved:
-        out.append(fblock)
     if rows:
         ro = [str(x) for x in cs.get("read_only") or []]
         # two facts, two lines (1.0.9)
@@ -2483,10 +2572,11 @@ def staged_edit_links(e):
             return (f"<span class='mut blk'>An x264 rank scores only x264 releases. {wi} shows where its x265 files "
                     "land.</span>")
         return " " + wi
-    if e.get("kind") == "score" and e.get("instance") and e.get("key"):
-        if legacy_label_word(tiers_data(), e["key"]):         # a legacy label: its block on Ranks, not the ladder
-            return f" <a class=small href='{_e(page_url('/tiers', lib=e['instance']))}#legacy'>Ranks →</a>"
-        return f" <a class=small href='{_e(page_url('/tiers', lib=e['instance'], q=e['key']))}'>Ranks →</a>"
+    if e.get("kind") in ("score", "place") and e.get("instance") and e.get("key"):
+        # 1.1.2 (S12-O7, S04-R2-10, S06-08): the Ladder row, where that score is edited and unstaged (a rank's or a
+        # legacy label's alike), never the read-only Ranks page
+        return (f" <a class=small href='{_e(page_url(LADDER_PATH, lib=e['instance']))}#"
+                f"{_e(ladder_row_id(e['key']))}'>Ladder →</a>")
     return ""
 
 
@@ -2538,15 +2628,24 @@ def override_rows_html(ovs, edits, libs):
     return "<div class=ovrows><p class=mut>Your score overrides:</p><ul class=ovlist>" + "".join(lis) + "</ul></div>"
 
 
-def staged_plan_words(state):
+def staged_plan_words(state, away=False):
     """1.1.2 (F3-01): what happens after a stage press, by Service.queue_plan_staged's answer: the plan runs by itself
-    (read only), one more follows a running one, or it waits for Apply"""
+    (read only), one more follows a running one, or it waits for Apply. away: the press came from another page
+    (Profiles, TRaSH, Trash), so the words point at Changes instead of saying it reloads"""
     if state == "superseded":
-        return ("A plan is running now: one more follows it with this change (only reads). Changes reloads when it "
-                "is done.")
+        return ("A plan is running now: one more follows it with this change (only reads). "
+                + ("Then review and Apply… on Changes." if away else "Changes reloads when it is done."))
     if state == "apply":
         return "Apply is running: run plan once it is done."
-    return "Planning now (only reads Radarr and Sonarr): Changes reloads when it is done, then Apply…"
+    return ("Planning now (only reads Radarr and Sonarr): " + ("then review and Apply… on Changes." if away else
+                                                              "Changes reloads when it is done, then Apply…"))
+
+
+def plan_after_stage(svc, away=False):
+    """1.1.2 (S06-04, S06-06): every stage route's one call after it staged: queue the read-only plan (debounced, never
+    while an Apply runs) and say what happened, from queue_plan_staged's own answer -> (state, words)"""
+    st = svc.queue_plan_staged()
+    return st, staged_plan_words(st, away)
 
 
 def changes_came_from(referer, host, path):
@@ -2648,7 +2747,20 @@ def step_needs_plan(cs, pl, fresh, show_sum, moved):
     return bool(moved) or fresh in ("stale", "none", "failed") or (not show_sum and plan_out_of_date(cs, pl))
 
 
-def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved):
+def strip_read_first(cs, pl):
+    """S06-07: what step 3 says to read before Apply that the strip counts: a failed last Apply, and each library
+    the plan changes that the last Apps check couldn't read"""
+    ap = cs.get("apply") or {}
+    n = 1 if apply_failed_html(ap, pl) else 0
+    health = cs.get("lib_health") if isinstance(cs.get("lib_health"), dict) else {}
+    for x in (cs.get("plan_details") or {}).get("libraries") or []:
+        if isinstance(x, dict) and _int(x.get("changes")) and \
+                (health.get(str(x.get("instance"))) or ("",))[0] == "unread":
+            n += 1
+    return n
+
+
+def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
     """1.1.2 (F4-04, R11-03): the page's spine, right under the tabs: Staged n · Plan · Apply, the step to do now
     marked, and its one primary button (Run plan when a plan is needed; the Apply… of the summary right under it
     when one can be applied). Plain links and a form: it works without script"""
@@ -2661,10 +2773,19 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved):
     ready = show_sum and not moved and bool(cs.get("apply_command")) and not nothing and not a_busy
     apply_w = ("applying…" if a_busy else "applied" if fresh == "applied" else "ready: review, then Apply…" if ready
                else "nothing to apply" if fresh == "current" and nothing else "waits for a plan")
+    # S06-07: a failed last Apply or a planned library the Apps check couldn't read is said in the strip, never a
+    # plain green "ready" over them
+    n_read = strip_read_first(cs, pl) if ready else 0
+    if n_read:
+        apply_w += f" · {n_read} to read first"
     cur = 3 if ready or a_busy else 2 if need or p_busy else 0
     items = [(1, "Staged", str(n_staged) if n_staged else "none", "#staged"), (2, "Plan", plan_w, "#plan"),
              (3, "Apply", apply_w, "#apply")]
-    lis = "".join(f"<li{' class=cur aria-current=step' if n == cur else ''}><a href='{h}'><b>{n}. {t}</b> "
+
+    def cls(n):
+        c = (["cur"] if n == cur else []) + (["warn"] if n == 3 and n_read else [])
+        return (f" class='{' '.join(c)}'" if c else "") + (" aria-current=step" if n == cur else "")
+    lis = "".join(f"<li{cls(n)}><a href='{h}'><b>{n}. {t}</b> "
                   f"<span class=mut>{_e(w)}</span></a></li>" for n, t, w, h in items)
     if a_busy:
         act = f"<span class=mut>Apply is running: {RELOADS_WHEN_DONE}.</span>"
@@ -2677,8 +2798,10 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved):
     else:
         act = ""
     # a div, not a nav: every nav gets the site menu's styles
+    # flash: a Run plan press's result (?at=plan), said here at the top where it lands
     return (f"<div class=stepstrip><ol aria-label='Steps on this page'>{lis}</ol>"
-            + (f"<div class=stepact>{act}</div>" if act else "") + "</div>")
+            + (f"<div class=stepact>{act}</div>" if act else "")
+            + (f"<div class=stepflash>{flash}</div>" if flash else "") + "</div>")
 
 
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, ov_pick=None):
@@ -2690,12 +2813,15 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     out = []
     # a format press lands on its own row (or the formats block), with its flash right there
     fmt_at = at if isinstance(at, str) and FMT_AT_RX.match(at) and (msg or note) else None
+    # the formats fold after step 3 opens for ?at=formats (the summary line's link) and for a press on its rows
+    fmt_open = at == "formats" or bool(fmt_at)
     at = at if at in ("staged", "add", "plan", "summary") else "fmt" if fmt_at else None
     if (msg or note) and not at:
         out.append(flash_html(note, msg))
 
     def here(where):
-        return flash_html(note, msg) if at == where and (msg or note) else ""
+        # at=plan (Run plan, Setup's Stage it): said in the step strip at the top, where the press lands (S02-R2-01)
+        return flash_html(note, msg) if at == where and where != "plan" and (msg or note) else ""
     # the three steps as a stepper: done (✓, emerald), the one to do now, later ones dimmed; an out-of-date plan's
     # circle is amber, with Run plan again as the one primary button
     n_staged = len(cs["edits"])
@@ -2755,34 +2881,38 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     libs0 = [str(x.get("instance")) for x in pd0.get("libraries") or []
              if isinstance(x, dict) and _int(x.get("changes"))]
     card = apply_card(ap0, nxt, libs0) if fresh0 == "applied" and not busy0 else ""
-    fb = fmt_block(pd0, fmtkeep_state(cs), fmt_flash, fresh0 == "stale")[0] if fmt_alone else ""
-    # 1.1.2 (F4-04): every format decided folds to one line, and goes under the steps: the steps come first
-    fb_late = fb if "fmtdone" in fb else ""
-    fb = "" if fb_late else fb
+    # 1.1.2 (S01-1, S06-03): the formats of yours (the optional choices and the ones this tool takes over) fold to one
+    # line after step 3, so step 1 is on the first screen; only format choices staged after the plan (moved) keep
+    # them open in the summary, first, since they are what that state is about
+    fold_fmt = (show_sum and not moved) or bool(fmt_alone)
+    f_moved = moved if show_sum else fresh0 == "stale"
+    fb, f_open, f_total = fmt_block(pd0, fmtkeep_state(cs), fmt_flash, f_moved, bulk=False) if fold_fmt else \
+        ("", 0, 0)
+    fmt_fold = formats_fold_html(fb, own_replaced_html(pd0, fmtkeep_state(cs), fmt_flash, f_moved) if fold_fmt else "",
+                                 f_open, f_total, fmt_open)
     ans = None if show_sum else top_answer(cs, pl0, pd0, plan_freshness(cs, pl0), card)
     # 1.1.2 (F4-04, R11-03): the three steps as one strip right under the tabs, with the step to do now's one primary
     # button (the summary's Apply… sits right under it when a plan can be applied)
-    out.append(step_strip_html(cs, pl0, fresh0, n_staged, show_sum, moved))
+    out.append(step_strip_html(cs, pl0, fresh0, n_staged, show_sum, moved,
+                               flash_html(note, msg) if at == "plan" and (msg or note) else ""))
     if show_sum:
         out.append(render_apply_summary(cs, pd0, pl0, plan_freshness(cs, pl0), here("summary"), fmt_flash, moved))
-    elif fb or ans:
-        # one answer for the state (out of date, no plan yet, failed, running…), then any optional format choices;
-        # what to press is in the step the answer names
-        n_open = sum(len(v) for v in fmt_undecided(pd0, fmtkeep_state(cs)).values()) if fb else 0
+    elif (fb and f_open) or ans:
+        # one answer for the state (out of date, no plan yet, failed, running…), then the one line about any optional
+        # format choices (their rows fold after step 3); what to press is in the step the answer names
         tone, text, extra = ans or ("warn", "Plan is out of date: What Apply changes waits for a new one.", "")
         # G1 S4: Profiles lists settings that differ while the plan found nothing: said here, not a plain all-clear
         pnote = changes_profiles_note(cs) if text == NOTHING_TO_APPLY else ""
         tone = "plain" if pnote else tone
         out.append(f"<section class='applysum tone-{'bad' if 'applyfail' in extra and tone != 'run' else tone}' "
-                   "id=summary>" + answer_html(text, tone, extra + fmt_optional_line(n_open)) + pnote
-                   + here("summary")
-                   + ("<p class=mut>Your format choices below are staged as you make them. Run plan again once.</p>"
-                      + fb if fb else "") + "</section>")
+                   "id=summary>" + answer_html(text, tone, extra + (fmt_optional_line(f_open, f_total, pd0,
+                                                                                       fmtkeep_state(cs)) if fb else ""))
+                   + pnote + here("summary") + "</section>")
     elif card:
         out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")
     elif at == "summary" and (msg or note):
         out.append(flash_html(note, msg))
-    if fmt_flash and fmt_flash[1] not in "".join(out):
+    if fmt_flash and fmt_flash[1] not in "".join(out) + fmt_fold:
         out.append(fmt_flash[1])            # its row is gone (a re-plan since): the result still shows, at the top
     # 1.1.2 (62): the checks and the Estimate still running after the last Apply or plan, named, at the top
     if not busy0 and not (ap0.get("running") or ap0.get("queued")):
@@ -2821,7 +2951,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")
         if fk_:
-            out.append("<p class='mut stagedsub'>Format choices (formats you didn't build):</p><ul class=staged>"
+            out.append("<p class='mut stagedsub'>Format choices (your own formats, not made by Optimizearr):</p>"
+                       "<ul class=staged>"
                        + "".join(fk_) + "</ul>")
         out.append(f"<p class=mut>Saved here only: nothing reaches Radarr or Sonarr until Apply… (<a href='/help#"
                    f"{gloss_id('Staged changes (kept in /config/pending)')}'>staged changes</a>).</p>"
@@ -2954,8 +3085,11 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         else:
             out.append(btn)
         if pl.get("only") and pl.get("rc") == 0:
+            # 1.1.2 (S06-01): when that was, never an undated "last full plan"
+            full = (f"the full plan of {when_text(pl['full_plan_at'])}" if local_dt(pl.get("full_plan_at")) else
+                    "the last full plan")
             out.append(f"<p class=mut>This plan read only {_e(names_words(_strs(pl['only'])))}: your staged changes "
-                       "touch no other library, and the others matched your config at the last full plan.</p>")
+                       f"touch no other library, and the others matched your config at {full}.</p>")
     if pl.get("at"):
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
@@ -2970,7 +3104,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
-        out.append(fmt_pointer(pd, fmtkeep_state(cs)) if show_sum or fb else render_plan_summary(pd))
+        # the formats of yours are one line in the summary and a fold after step 3: no second pointer here (S06-03)
+        out.append("" if show_sum or fold_fmt else render_plan_summary(pd))
         if not show_sum:
             # with no summary at the top (a plan that can't be applied here), its deletes stay here
             dels = pd.get("deletes") or []
@@ -3035,8 +3170,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     out.append(line(st2) + opening("apply", 3, st3, "Apply", sum3))
     # an update since the Apply: step 3 keeps the plain line, not the all-clear card (plan_freshness says why)
     out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card) or bool(pl0.get("tool_moved")), libs0,
-                                  updated=stale_after_update_words(pl0, cs.get("apply") or {})
-                                  if fresh[0] == "stale" else ""))
+                                  updated=(stale_after_update_words(pl0, cs.get("apply") or {})
+                                           or check_after_apply_words(cs)) if fresh[0] == "stale" else ""))
     if busy:
         out.append("<p class=mut>Apply waits for the plan that's running now.</p>")
     elif fresh[0] == "applied":
@@ -3094,23 +3229,28 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
             out.append("</details>")
     elif moved:
         out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> format choices were staged after "
-                   f"this one. Finish them under <a href='#formats'>{FMT_OPTIONAL_HEAD}</a>, then run plan again.</p>")
+                   f"this one. Finish them under <a href='#formats'>{_e(FMT_OPTIONAL_HEAD)}</a>, then run plan again.</p>")
     elif fresh[0] == "stale" and not busy:
         out.append("<p class=mut>Apply waits for a new plan (<a href='#plan'>step 2</a>).</p>")
     else:
         out.append("<p class=mut>Run a plan first. The Apply button and the exact command appear here when it "
                    "succeeds.</p>")
     out.append(("</details>" if fold3 else "") + "</section>")
-    if fb_late:
-        out.append(fb_late)                 # every format decided: one line, under the steps (F4-04)
+    out.append(fmt_fold)                    # the formats of yours: one closed line, under the steps (S01-1, F4-04)
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
     if cs.get("tiers_diff"):
         out.append(f"<p class=mut>Your old tiers copy differs from this tool's ranks in "
                    f"{plural(len(cs['tiers_diff']), 'group')}: <a href='/tiers#ranks-in-use'>Ranks →</a></p>")
     ap = cs.get("apply") or {}
-    # a plan takes seconds: look again every 5 s while it runs, as while Apply runs
-    return page("Changes", "".join(out), refresh=REFRESH_EVERY if (ap.get("running") or ap.get("queued") or pl.get("running")
-                                                       or pl.get("queued") or cs.get("after")) else False)
+    # 1.1.2 (S02-R2-04): the jobs this page shows running or waiting, for the page script: once the pulse lists none
+    # of them, it loads the page again (a job that ended while this page was drawn never moves the pulse's state)
+    busy = " ".join(j for j, x in (("plan", pl), ("apply", ap)) if x.get("running") or x.get("queued"))
+    if busy:
+        out.append(f"<div hidden data-busy='{_e(busy)}'></div>")
+    # a plan takes seconds: look again every 5 s while it runs, as while Apply runs. Never on ?at=add, where the
+    # Add a change form is what the owner came for: a refresh would drop what they typed (S06-05)
+    return page("Changes", "".join(out), refresh=REFRESH_EVERY if at != "add" and (
+        ap.get("running") or ap.get("queued") or pl.get("running") or pl.get("queued") or cs.get("after")) else False)
 
 
 def explain_switch(sandbox=False):
@@ -3687,6 +3827,9 @@ def no_release_name_words(app_, rows, can_rename=True):
             + "<p>The scene-name repair gives each file a release name instead: under Command line below.</p>")
 
 
+MM_SHOWN = 25       # rows a library's card lists until Show all (S01-6: 250 KB of rows); the CSV keeps every row
+
+
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
                       tally=None):
     """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
@@ -3764,6 +3907,10 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         # one fold per library: closed when there are several, open when it is the only one, the one sorted or ticked
         opn = not many or few or (bool(srt) and mine) or sa or q.get("lib") == n
         rs = _int(r.get("reencode_suspects", 0))
+        # 1.1.2 (S01-6): the first MM_SHOWN rows of the library, cause by cause, then Show all (?all=<library>)
+        left = None if q.get("all") in ("1", n) else MM_SHOWN
+        all_href = page_url("/mismatches", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), sort=q.get("sort"),
+                            dir=q.get("dir"), open=n, all=n) + f"#s-{fid}"
         out.append(f"<section class=fold id='s-{_e(fid)}'><details{' open' if opn else ''}><summary><h2>{_e(n)} "
                    f"<span class=mut>({total:,})</span></h2></summary><p>{plural(total, 'mis-scored file')}"
                    + (f"<br>{plural(rs, 're-encode suspect')}" if rs else "") + "</p>")
@@ -3821,7 +3968,10 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                            "If the group should have a rank, place it on <a href='/tiers'>Ranks</a>."])
                 out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
-            for x in rows[:ROW_CAP]:
+            cap = ROW_CAP if left is None else min(ROW_CAP, left)
+            if left is not None:
+                left -= min(len(rows), cap)
+            for x in rows[:cap]:
                 what = str(x.get("title") or "(no title)") + season_suffix(x.get("season"))
                 # after the confirm (or a refusal) the page comes back with its filter and this library open
                 # Select the first 10: ticks only as many titles as one Rename selected… takes
@@ -3845,9 +3995,11 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             # column in every table of the card when any row in it has a tick box (filled in after the loop)
             tables.append((len(out), trs, href))
             out.append("")
-            if k > min(len(rows), ROW_CAP):
-                out.append(f"<p class=mut>The first {min(len(rows), ROW_CAP):,} of {k:,}: filter by title above, or "
-                           "download the CSV.</p>")
+            if k > min(len(rows), cap):
+                out.append((f"<p class=mut>The first {min(len(rows), cap):,} of {k:,}: " if cap else
+                            f"<p class=mut>{k:,} listed under Show all: ")
+                           + (f"<a href='{_e(all_href)}'>Show all</a>, filter by title above, or download the CSV.</p>"
+                              if cap < ROW_CAP else "filter by title above, or download the CSV.</p>"))
             for label, cmd in commands(n, cause, rows):
                 # one command once, its captions together
                 hit = next((i_ for i_, (_, c_) in enumerate(cmds) if c_ == cmd), None)
@@ -3863,6 +4015,8 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
         # selected… bar (a bulk bar for one row only repeats the row's button)
         anyt = last_tick is not None and len(seen) >= 2
         for at_, trs_, href_ in tables:
+            if not trs_:
+                continue                # a cause past the first MM_SHOWN rows: its line says Show all
             out[at_] = (f"<table>{MM_COLS if anyt else MM_COLS_NOSEL}<tr>"
                         + ("<th class=sel><span class=sr>Select</span></th>" if anyt else "") +
                         "".join(sort_th(h, h, srt, d, href_) for h in ("file", "group")) +
@@ -4495,16 +4649,18 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         for x in bl[:100]:
             n = str(x.get("instance") or "")
             btn = ""
+            # 1.1.2 (S07-06): Unblock… comes back to its own row, the Queue as it was filtered and sorted
+            bid = row_id("q-blk", n, _int(x.get("id")))
             if n in (libs or {}) and libs[n].get("app") in ("radarr", "sonarr") and _int(x.get("item")) > 0 and \
                     _int(x.get("id")) > 0:
                 btn = act_form({"do": "unblock", "instance": n, "item": str(_int(x["item"])), "blk": str(_int(x["id"])),
                                 "title": str(x.get("title") or x.get("release") or "")[:200], "label": "Unblock…"},
-                               "/queue")
+                               row_back(queue_back_base(q), bid))
                 n_btn += 1
             else:
                 # G1 S7: no title or entry id to send (an older report, a library not set up here): the arr's own page
                 btn = "<span class=mut>in Radarr/Sonarr (Activity → Blocklist)</span>"
-            trs.append(f"<tr><td>{title_link(x.get('title') or '', n, x.get('item'), libs)}"
+            trs.append(f"<tr id={bid}><td>{title_link(x.get('title') or '', n, x.get('item'), libs)}"
                        f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, stalled</td>"
                        f"<td>{_e(str(x.get('date') or '')[:10])}</td>"
                        f"<td class='act fx'><div class=acts>{btn}</div></td></tr>")

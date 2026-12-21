@@ -331,7 +331,7 @@ def metrics(pages):
                for w in ("Queue: headline", "Queue: Needs you group")},
         }),
         ("Staged changes", [
-            R("side menu: Changes badge", "/", lambda h: nav_badge(h, "/changes#staged")),
+            R("side menu: Changes badge", "/", lambda h: nav_badge(h, "/changes")),
             R("Changes: step 1 heading", "/changes", staged_heading),
             R("Changes: step 1 rows", "/changes", staged_rows),
             R("Changes: headline", "/changes", lambda h: data_count(h, r"class='answer", "staged")),

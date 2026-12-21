@@ -387,7 +387,8 @@ class Pages(Base):
     def test_nav_and_pending_banner(self):
         self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
         body = self.req("GET", "/")[1]
-        self.assertIn(b"href='/changes#staged'", body)     # the sidebar's count opens what it counts (1.0.10)
+        # the sidebar's count opens Changes at the top, where the step strip names the step and its button (R2-D)
+        self.assertIn(b"<a href='/changes'>Changes to apply <span class='n warn'", body)
         self.assertIn(b"<b>Plan and apply</b> the 1 staged change", body)  # Status' last step
         self.assertIn(b"Run the library audit", self.req("GET", "/what-if?group=ZZNEW&tier=qxr")[1])
         self.assertIn(b"action='/what-if'", self.req("GET", "/what-if")[1])

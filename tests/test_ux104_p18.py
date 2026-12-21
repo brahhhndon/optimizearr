@@ -156,8 +156,9 @@ class TopAndCard(unittest.TestCase):
     def test_top_line_neutral_while_formats_wait(self):
         h = changes()
         # one answer, not green while something is held back; the optional formats are one line under it, no ⚠
-        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_ELSE_TO_APPLY}</h2><p class=optline><a href='#formats'>6 "
-                      "optional choices about formats you didn't build ↓</a></p>", h)
+        self.assertIn(f"<h2 class='answer plain'>{S.NOTHING_ELSE_TO_APPLY}</h2><div class=optline><p><a "
+                      "href='/changes?at=formats#formats'>6 of your own formats (not made by Optimizearr) to keep or "
+                      "stop scoring ↓</a>", h)
         self.assertNotIn("answer ok", h)
         self.assertNotIn("marked ⚠", h)
 

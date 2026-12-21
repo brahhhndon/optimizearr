@@ -767,7 +767,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("note: OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles", t)
         self.assertIn("2 overlay titles not found live (deleted or renamed)", t)
         self.assertIn("0 of 6 decided", t)
-        self.assertIn("6 optional choices about formats you didn't build", t)
+        self.assertIn("6 of your own formats (not made by Optimizearr) to keep or stop scoring", t)
         cs = APPLIED.svc.changes_status()
         self.assertTrue(S.plan_has_nothing(cs["plan_details"], cs["plan"]))     # still nothing to apply
         self.assertEqual(sum(len(v) for v in S.fmt_undecided(cs["plan_details"]).values()), 6)
