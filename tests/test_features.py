@@ -602,8 +602,9 @@ class Pages(CH.Base):
             {"group": "ZZGOOD", "trash": ["radarr/hd-bluray-tier-02"], "ours": [], "kind": "unknown_tier",
              "note": "n", "new": False}]})
         body = self.req("GET", "/trash")[1]
-        self.assertIn(b"value='lq'", body)
-        self.assertIn(b"value='t2'", body)
+        # 1.1.2: TRaSH only reads; each row links to the Ladder's Move a release group form, its rank filled in
+        self.assertIn(b"group=ZZBAD&amp;tier=lq", body)
+        self.assertIn(b"group=ZZGOOD&amp;tier=t2", body)
         self.write("import-check.json", {"at": "t", "instances": {"radarr": {"checked": 3, "no_mediainfo": 0, "rows": [
             {"title": "Fast Five", "season": None, "file": "f.mkv", "problems": ["no audio track"]}]}}})
         body = self.req("GET", "/mismatches")[1]
@@ -730,8 +731,8 @@ class Pages(CH.Base):
             {"group": "MIX", "trash": ["radarr/hd-bluray-tier-03", "radarr/web-tier-01"], "ours": [],
              "kind": "unknown_tier", "note": "n"}]})
         body = self.req("GET", "/trash")[1]
-        self.assertIn(b"value='t1'", body)
-        self.assertNotIn(b"value='t3'", body)
+        self.assertIn(b"group=MIX&amp;tier=t1", body)              # the Ladder link, the best tier filled in
+        self.assertNotIn(b"tier=t3", body)
 
     def test_explain_single_title_and_head(self):
         one = {"title": "A", "instances": [{"instance": "radarr", "app": "radarr",

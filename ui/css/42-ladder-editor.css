@@ -18,6 +18,14 @@
 .lband{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .8em;margin:0 0 .4em;font-size:.9em}
 .lband ul{display:flex;flex-wrap:wrap;gap:.2em 1.2em;margin:0;padding:0;list-style:none}
 .lband li{white-space:nowrap}
+/** the threshold quick form and its note: a row of their own under the profile line (a container-type form in a flex
+    row has no width of its own, so it would squeeze onto the profile line's end and spill past a phone's edge) */
+.lband>form.lthq,.lband>form.lthq+p{flex:1 1 100%;min-width:0;margin:0}
+/** and the form is one row, the fields then Stage beside them (wrapping under them on a phone), not Profiles' grid of
+    a label column, the fields and the button: it has no label of its own, so the fields would sit in the 170px column */
+.lband>form.lthq{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:4px 0;border-top:0}
+.lband>form.lthq>.ctl{flex:0 1 auto;min-width:0;max-width:100%}
+.lband>form.lthq>button{margin:0}
 .lfiles{margin:.1em 0 .4em;font-size:.88em}
 /** the ladder: one line a row */
 div.lscroll{overflow-x:auto;max-width:100%}
@@ -40,6 +48,9 @@ table.lgrid td.lsrc-own,table.lgrid td.lsrc-top,table.lgrid td.lsrc-with,table.l
 table.lgrid .llvl{font-size:.8em;color:var(--mut);white-space:nowrap}
 /** a row's controls stay on one line where they fit */
 table.lgrid td.lact{white-space:nowrap}
+/** a desktop window with the side menu open and the Files column on: the Move controls wrap under each other
+    rather than push the table past its card's edge */
+@media (max-width:1399px){table.lgrid td.lact{white-space:normal}}
 table.lgrid td.lact form{display:inline-flex;gap:.2em;align-items:center;margin:0 .25em 0 0;vertical-align:middle}
 table.lgrid td.lact button.small{padding:.1em .5em;min-height:0}
 table.lgrid td.lact select{max-width:9.5em;padding:.1em .3em}

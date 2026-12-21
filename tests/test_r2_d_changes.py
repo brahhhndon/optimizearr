@@ -235,7 +235,7 @@ class Links(unittest.TestCase):
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
         # 1.1.2: a link to the Ladder's Move a release group (staged there only), its library carried
         self.assertTrue(h.endswith("</p></section>"))
-        self.assertIn("<p class=wistage data-oa=wistage hidden><a class='btn pri' "
+        self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
                       "href='/ladder?lib=radarr&amp;library=radarr#lmove'>", h)
         self.assertNotIn("<form method=post", h)
         self.assertEqual(S.whatif_stage_into("", "radarr", []), "")

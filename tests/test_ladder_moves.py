@@ -130,13 +130,13 @@ class Steps(CH.Base):
 
 class Group(CH.Base):
     def test_group_move_stages_as_one_change_all_or_none(self):
-        before = open(self.cpath).read()
+        before = _testenv.read(self.cpath)
         done = self.svc.stage_rank_order("sonarr", ["taoe", "tigole"], "above:sev")
         self.assertEqual(len(done), 1)
         s = scores(self.svc)
         self.assertEqual([s[k] for k in ("prof", "taoe", "tigole", "sev", "sartre", "qxr")],
                          [5200, 4700, 4200, 3700, 3200, 2700])
-        self.assertEqual(open(self.cpath).read(), before)                     # only the pending files
+        self.assertEqual(_testenv.read(self.cpath), before)                     # only the pending files
         self.assertEqual(set(self.svc.pending_files()), {"instances.json"})
         n = len(self.svc.pending_edits())
         with self.assertRaises(ValueError):

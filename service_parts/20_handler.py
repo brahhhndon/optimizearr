@@ -4418,7 +4418,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 6.F3: a refused Schedule save comes back as it was typed, the field's group open and its message
                 # beside it (the box at the top says it once too)
                 # a schedule changed since the page was drawn (SCHEDULE_STALE): the fresh form, never the old values
-                vals = schedule_typed_values(f, e) if str(e) != SCHEDULE_STALE else {}
+                vals = schedule_typed_values(f, e) if SCHEDULE_STALE not in e.args else {}
                 tk = svc.keep_typed("schedule", f, vals) if vals else ""
                 job = vals.get("_job") if vals else None
                 said_ = refusal_text(e) + (" What you typed is kept below." if tk else "")

@@ -1355,7 +1355,11 @@ def _wiz_form(i, inner, next_label="Next", back=True, after=""):
     # Enter in a field presses the form's first button: a copy of Next comes first, out of sight, so it is never
     # a step's other button (Find, Use the suggestions, Show key slots)
     fa = f" form=wf{i}" if after else ""
-    nav = ("<div class='wnav saverow'>" + (f"<button{fa} name=go value=back>‹ Back</button> " if back else "")
+    # 1.1.2: Back / Next stick to the window's foot (saverow) only on a step with a field to fill: in a form that
+    # holds nothing but them (step 1 once a password is set) a sticky row has nowhere to move and sat, pinned, under
+    # the phone's bottom bar
+    fields = re.search(r"<(?:select|textarea)\b|<input\b(?![^>]*\btype=['\"]?hidden)", (inner or "") + (after or ""))
+    nav = (f"<div class='wnav{' saverow' if fields else ''}'>" + (f"<button{fa} name=go value=back>‹ Back</button> " if back else "")
            + f"<button{fa} class=pri name=go value=next>{_e(next_label)} ›</button></div>")
     return (f"<form method=post action='{WIZARD_POST}' class=wform id=wf{i}><input type=hidden name=step value={i}>"
             "<button class=sr name=go value=next tabindex=-1 aria-hidden=true>Next</button>" + f"{inner}"

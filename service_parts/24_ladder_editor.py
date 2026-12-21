@@ -255,7 +255,7 @@ def ladder_order_plan(model, lib, keys, to):
             final = ladder_reorder(info, keys, where, t)
             places = ladder_order_places(info, final)
         except ValueError as e:
-            return [], {}, str(e).replace(" Nothing was staged.", "")
+            return [], {}, arrtool.redact(e).replace(" Nothing was staged.", "")
         return ([{"kind": "place", "instance": lib, "key": k, "value": v} for k, v in places.items()], final, "")
     if len(keys) != 1:
         return [], {}, "several ranks move only just above or just below a rank"
@@ -715,7 +715,11 @@ def _ladder_cut_row(c, v, cols):
                 below += f" · with the staged changes: {_e(fmt_n(a))}"
     tag = (" <span class='pill p-warn'>after Apply</span>" if c.get("ghost") else
            " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else "")
-    return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(score)}><td colspan={cols}>"
+    # data-profiles, and on a line the next Apply draws its data-count-after: what tools/numbers_table.py compares with
+    # Profiles' "Upgrade until score" cell (Organize's cutoff lines carried them before it was retired)
+    return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(score)}"
+            f"{data_counts(after=score) if c.get('ghost') else ''} "
+            f"data-profiles='{_e(' | '.join(c.get('profiles') or ()))}'><td colspan={cols}>"
             f"<span class=lcutl>Upgrades stop at <b>{_e(fmt_n(score))}</b>{tag} · {_org_who_html(c)}{below}</span>"
             "</td></tr>")
 
@@ -884,7 +888,7 @@ def _ladder_preset(v):
     lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
     return (f"<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
             f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "
-            f"less is staged just above that rank. It would stage:</p><ul>{lines}</ul>"
+            f"less is staged just above that rank.</p><p class=mut>It would stage:</p><ul>{lines}</ul>"
             + post_form(LEGACY_POST, {"preset": "low", "instance": lib, "back": LADDER_BACK}, f"Stage for {lib}",
                         "small", aria=f"Stage the preset for {lib}") + "</section>")
 
@@ -931,7 +935,9 @@ def _ladder_staged(v):
     for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
         # (index, library, words[, digest]): an older view without the digest still unstages by index
         groups.setdefault(x[1] or "", []).append((x[0], x[2], x[3] if len(x) > 3 else ""))
-    out = [f"<aside class=lstagedp aria-label='Staged changes'><h2>Staged <span class=lbadge>{len(edits)}</span></h2>"]
+    # data-count-staged: the count tools/numbers_table.py compares with Changes and the side menu (Organize's note did)
+    out = [f"<aside class=lstagedp aria-label='Staged changes'{data_counts(staged=len(edits))}><h2>Staged "
+           f"<span class=lbadge>{len(edits)}</span></h2>"]
     for inst, items in groups.items():
         out.append(f"<h3>{_e(inst or 'every library')}</h3><ul>")
         for i, words, dg in items:

@@ -1414,7 +1414,7 @@ def whatif_stage_into(preview, lib, libs):
     if not preview or not preview.endswith("</section>"):
         return preview
     one = lib if lib and len(libs) > 1 and lib in libs else ""
-    link = (f"<p class=wistage data-oa=wistage hidden><a class='btn pri' href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
+    link = (f"<p class=wistage data-oa=wistage hidden><a class=btn href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
             "Stage this move on the Ladder →</a> <span class=mut>fills the move in there. Nothing is staged until "
             "you press Stage move</span></p>")
     return preview[:-len("</section>")] + link + "</section>"
