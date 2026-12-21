@@ -75,9 +75,9 @@ class Docs(unittest.TestCase):
 
     def test_status_page_doc(self):
         doc = _read("docs", "status-page.md")
-        # the Upgrades card is described once (Upgrades); To fix's looping rows point to it
-        self.assertEqual(doc.count("a *Was* / *Now* pair in two aligned columns"), 1)
-        self.assertIn("Each row is laid out as the card on Upgrades", doc)
+        # 1.1.2 (F4-01): the Before / Now pair is described once, on To fix's rows; Upgrades' short rows point there
+        self.assertEqual(doc.count("a *Before* / *Now* pair in two aligned columns"), 1)
+        self.assertIn("**All N on To fix →** opens the whole list", doc)
         # no very long prose lines (tables, the one quoted command and the Missed runs line, which test_docs_sync
         # reads as one line, stay as they are)
         for n, line in enumerate(doc.split("\n"), 1):

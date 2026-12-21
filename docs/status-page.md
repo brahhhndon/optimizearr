@@ -511,9 +511,11 @@ find anything.
   the group and codec) says what helps instead. **Encodes Radarr/Sonarr holds as Remux** says in plain words that they
   are safe to leave, with the command in a **Command line** fold, *File now:* and *Grabbed as:*. **Replaced with worse,
   or back and forth** gives short steps with links (*See the grabs* among them): once above the list, and on
-  Review one by one and the title page. Each row is laid out as the card on Upgrades (below): a one-line verdict, a
-  *Was* / *Now* pair and one **Explain**, with Interactive Search filled. A title whose "worse" copy only beat a
-  legacy import label says *Probably fine*, with no filled button. The title page's *Open on To fix →* lands on the
+  Review one by one and the title page. Each row has a one-line verdict, a *Before* / *Now* pair in two aligned columns
+  (rank, score and the change; *Now* is the file on disk when the last audit scored it after the import), the scores
+  at the grab and import in a fold, and one **Explain**, with Interactive Search filled. A title whose "worse" copy
+  only beat a legacy import label, or whose file now scores at least the copy it replaced, says *Probably fine*,
+  with no filled button, and is filed (not counted in "to do"). The title page's *Open on To fix →* lands on the
   row (its library is in the address, so the library To fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps,
   Command line fold and folded list).
   **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to do" for, and *Review on TRaSH* opens its
@@ -806,23 +808,21 @@ backups, where Optimizearr's own settings are kept.
   found.
 - **Upgrades:** the upgrade report. The lead says how many upgrades the window had and what the replacements saved
   (or grew), and counts the titles under **Replaced with worse, or back and forth** (To fix's name for them) by kind:
-  *going back and forth* or *replaced with a lower-scoring copy*. Each title is one card:
-  - a plain one-line verdict first;
-  - a *Was* / *Now* pair in two aligned columns (rank, score, and the score change as a green + or red − number; the
-    file and release names on quiet lines under them);
-  - the next step beside the buttons: **Interactive Search** (filled, the recommended one) and **Skip in upgrade
-    search**, the same buttons as To fix's row. Stage and Hide are on To fix, behind **More ways to fix them on To
-    fix →**;
-  - **Probably fine** instead when the file it replaced scored only from a legacy label: nothing is needed and no
-    button is filled. Upgrades marks those *replaced a legacy label*, lists real downgrades first and can show
-    either kind alone;
-  - one **Explain** that puts the title's releases side by side.
+  *going back and forth* or *replaced with a lower-scoring copy*. A line under the heading leads with To fix's number
+  ("116 to do · 44 filed as fine · 160 in the report"). The first 8 titles are one line each:
+  - the title, its library and a plain one-line verdict;
+  - *Before* → *Now*: rank and score, and the score change as a green + or red − number. *Now* is the file on disk
+    when the last audit scored it after the import, otherwise the copy at import;
+  - one button, the same as To fix's row (filled when it is the recommended one), and **Explain**, which puts the
+    releases side by side;
+  - **Probably fine** instead when the file it replaced scored only from a legacy label, or when the file on disk now
+    scores at least the copy it replaced: nothing is needed, no button is filled, and To fix files the row (it is not
+    counted in "to do").
 
-  A title with three imports or more also has a small timeline of them, oldest first (the earliest behind a fold past
-  three). Why each kind matters is said once above the cards, with a one-line key to the marks (*new* for a first
-  copy, **?** when the old score isn't on record). A title flagged in more than one library, or a series with several
-  flagged episodes, says so on a quiet line. **Imports** lists one row per import the report keeps (each library's
-  newest 50; every import is in the arr's Activity → History), with Any time / Last 24 h / Last 7 days and Every
+  **All N on To fix →** opens the whole list, with each title's chain of imports, Stage and Hide. Why each kind
+  matters is in a **Why does this happen?** fold. **Imports** lists one row per import the report keeps (each library's
+  newest 50; every import is in the arr's Activity → History): the first 10 show, the rest of the first 25 fold, and
+  **Show all** lists them all. It has Any time / Last 24 h / Last 7 days and Every
   import / Downgrades / File grew filters, sortable columns and a CSV/JSON download in plain values (*upgrade*,
   *downgrade*, *same score*, *unknown*, *first copy*; local times; a *looping* yes/no column). **Per library** folds
   hold each library's numbers (what the words mean is said once, above the folds): space saved by replacements on one

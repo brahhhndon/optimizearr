@@ -5,6 +5,29 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Upgrades is short again:** Replaced with worse lists its first 8 rows, one line each (title, the score before and
+  now, one button and Explain, which has the release names), with **All N on To fix →**. The line under its heading
+  leads with To fix's number ("116 to do · 44 filed as fine · 160 in the report"). Latest imports shows 10 rows,
+  folds the rest of its first 25, and has Show all. The page script no longer opens a folded list by itself.
+- **Replaced with worse is judged on the file on disk now:** when the last audit's file for that title scores at
+  least the copy it replaced, the row is filed as "Probably fine: the file scores X now, above the Y it replaced"
+  and leaves To fix's "to do". The row shows Before and Now. The scores at the grab and at import are in a fold,
+  worded by who scored them (Radarr/Sonarr's own record, or today's rules). No new call to the arr: the audit's
+  file snapshot is scored. A track tagged "any" (any case) names no language.
+- **Leaving Soon:** a title whose Keep is staged says "Keep staged · apply on Changes before <date>" and its button
+  reads Staged.
+- **One disk, one row:** libraries whose free space is within 10 GB (or 0.2%) are one disk on Storage, Trends and
+  Weekly, with one forecast. A Read only library says the audit skips it, not "the next audit records it".
+- **Filters stay:** a button on Upgrades comes back to the page as filtered, and Queue keeps its sort. Upgrades,
+  Queue and Storage say when the library shown is your last pick, with a link to every library.
+- **Weekly** counts Needs you as Status does (broken now, more problems, to decide), gives units ("349 files in 2
+  groups"), heads the current week "This week so far", and words a negative saving as space used.
+- **Activity:** All entries holds last night's job runs too, so it never counts less than Last night, and a job's
+  runs that worked are one row a night. **Trends** draws dashed lines from the 7th library and says the chart
+  needs the page script.
+- Smaller: Strikes rows link their titles and the queue row; TRaSH's "yours" names the rank in words; a kept
+  cross-seed's reason is shorter and names no path; Upgrades' imports table fits under 1280 px; Undo an apply
+  marks and lists first the libraries that Apply changed.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

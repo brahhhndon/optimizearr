@@ -203,8 +203,10 @@ class Marks(unittest.TestCase):
             {"title": f"Made Up {i}", "item": i, "key": f"radarr:{i}", "flags": ["score went down"], "chain": [down]}
             for i in range(1, 40)]}}}
         u = S.render_upgrades(rep, q={})
-        self.assertIn("<div class=fcards data-oa=virt>", u)
-        self.assertIn("class=morel", u)                  # without script the long list still folds, as before
+        # 1.1.2 (F4-01): Upgrades lists a few rows and links to To fix's whole list: nothing long to window
+        sec = u[u.index("id=needs"):u.index("id=titles")]
+        self.assertNotIn("data-oa=virt", sec)
+        self.assertIn("All 39 on To fix →", sec)
         assert_scripts_ok(self, u)
 
     def test_whatif_preview(self):

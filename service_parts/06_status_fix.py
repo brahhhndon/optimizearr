@@ -1348,7 +1348,7 @@ def act_back(b):
     if b in ACT_BACKS or re.match(r"^/why-not\?title=[A-Za-z0-9%._~+-]{1,2000}\Z", b) or TITLE_BACK_RX.match(b) or \
             FLEET_BACK_RX.match(b) or WANTED_BACK_RX.match(b) or STORAGE_BACK_RX.match(b) or \
             QUEUE_BACK_RX.match(b) or MISMATCH_BACK_RX.match(b) or \
-            MISMATCH_FILTER_BACK_RX.match(b):
+            MISMATCH_FILTER_BACK_RX.match(b) or UPGRADES_BACK_RX.match(b):
         return b
     m = FIX_LIB_BACK_RX.match(b)                 # a To fix page shown for one library or a filter
     if m and f"/fix?{m.group(1)}" in FIX_BACKS:

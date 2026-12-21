@@ -42,12 +42,12 @@ class Upgrades(unittest.TestCase):
 
     def test_needs_a_look_comes_first(self):
         h = self.page()
-        self.assertIn("Replaced with worse, or back and forth <span class=mut>(1)</span>", h)
+        self.assertIn("<h2>Replaced with worse, or back and forth</h2>", h)
         self.assertLess(h.index("id=needs"), h.index("id=titles"))
         self.assertLess(h.index("id=titles"), h.index("id='u-radarr'"))
         self.assertIn("<span class='pill lab'>radarr</span>", h)
-        self.assertIn("<tr id='r-u-radarr-25", h)                                     # one card per title
-        self.assertIn("<div class='fcard f-bad'>", h)
+        self.assertIn("<tr id='r-u-radarr-25", h)                                     # one row per title
+        self.assertIn("class='urow f-bad'", h)
         # with two libraries the per-library numbers start folded
         self.assertIn("<section class='fold' id='u-radarr'><details><summary>", h)
         self.assertNotIn("id=needs", self.page(flagged=False))
@@ -57,7 +57,7 @@ class Upgrades(unittest.TestCase):
         self.assertIn("href='/explain?title=Glass.Harbor.2019.x264-BBB&amp;instance=radarr'", h)
         self.assertEqual(h.count("Explain both"), 1)                                   # one Explain per title
         self.assertIn("titles=Glass.Harbor.2019.x265-AAA%0AGlass.Harbor.2019.x264-BBB", h)
-        self.assertIn("<span class=wnl>Was</span>", h)
+        self.assertIn("<span class=mut>Before</span>", h)                       # 1.1.2: Before / Now
 
     def test_minus_signs_and_size_color(self):
         h = self.page()

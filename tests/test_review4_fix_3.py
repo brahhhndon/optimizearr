@@ -125,14 +125,13 @@ class A3ActivityTabs(unittest.TestCase):
         self.assertIn(">All entries<", bar)
         night = re.search(r">Last night<span class=sr> </span><span class=c>(\d+)<", bar)
         every = re.search(r">All entries<span class=sr> </span><span class=c>(\d+)<", bar)
-        # code review 2 (9): the demo's Last night holds more lines than All entries (job runs too), so the line
-        # is checked every run, never skipped by its own condition
+        # 1.1.2 (R19-10): All entries holds Last night's job runs too, so it never counts less than Last night, and
+        # the five runs that worked are one row there (R03-12)
         self.assertIsNotNone(night, bar)
         self.assertIsNotNone(every, bar)
-        self.assertGreater(int(night.group(1)), int(every.group(1)), bar)
-        self.assertIn("Each number counts lines in the list. Last night also lists job runs", text(h))
-        # and on the Last night tab itself the line is not said
-        self.assertNotIn("Each number counts lines", text(get(DEMO.port, "/activity?kind=overnight")[1]))
+        self.assertGreaterEqual(int(every.group(1)), int(night.group(1)), bar)
+        self.assertNotIn("Last night also lists job runs", text(h))
+        self.assertRegex(text(get(DEMO.port, "/activity?kind=overnight")[1]), r": \d+ runs(, all worked| worked)")
 
 
 class A4Setup(unittest.TestCase):

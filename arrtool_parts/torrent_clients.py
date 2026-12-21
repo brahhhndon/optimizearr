@@ -1809,7 +1809,8 @@ def shared_payload_reason(t, snap):
     if not lp:
         return f"its path is outside {pmn}, so a hardlinked cross-seed can't be ruled out"
     if not os.path.exists(lp):
-        return f"its files aren't readable here ({lp}), so a hardlinked cross-seed can't be ruled out"
+        # R22-04: the reason fills a narrow State cell on Queue: no path in it (a long path made the row 566 px tall)
+        return "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
     if os.path.islink(lp):
         return f"its payload here is a symlink ({lp}), so what it shares can't be ruled out"
     others = _local_sharers(h, lp, st)

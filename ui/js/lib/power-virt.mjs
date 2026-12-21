@@ -2,6 +2,7 @@
 // Long lists (Storage's Space hogs, Upgrades' flagged titles): a filter box over the rows, and, past VIRT_FROM rows,
 // only the rows on screen are drawn (the rest wait outside the page, the space they take kept by two empty rows), so
 // a list of thousands scrolls like a short one. "Show every row" puts them all back, for the browser's own find.
+// A list the server folded (Show N more) is left folded until it is opened: only then do its rows join.
 // The rows are the server's own, moved, never rebuilt; without script the list is the server's, paged or folded.
 
 import { setText } from "./dom.mjs";
@@ -24,11 +25,31 @@ function virt(table, box) {
     return;
   }
   const body = /** @type {HTMLTableSectionElement} */ (rows[0].parentElement);
-  // a fold's hidden rows (Show N more) join the first ones: the filter and the window cover every row
-  for (const r of rows) {
-    if (r.parentElement !== body) {
-      body.append(r);
+  // A fold's hidden rows (Show N more) stay folded until the owner opens it (F4-01: pulling them in unfolded 160
+  // cards, 49,000 px): the rows already shown are the server's few, too few to need a filter or a window. Opened,
+  // or named by the address's #fragment, every row joins: the filter and the window then cover them all.
+  const folded = rows.filter((r) => r.parentElement !== body);
+  const fold = box.querySelector("input.moret");
+  if (folded.length && fold instanceof HTMLInputElement && !fold.checked) {
+    const id = hashId(window.location.hash);
+    if (!id || !folded.some((r) => r.id === id)) {
+      const open = () => {
+        if (fold.checked) {
+          fold.removeEventListener("change", open);
+          virt(table, box);
+        }
+      };
+      fold.addEventListener("change", open);
+      return;
     }
+  }
+  for (const r of folded) {
+    body.append(r);
+  }
+  // the rows are all in the list now: the fold's Show fewer has nothing left to fold
+  const foldLabel = box.querySelector("label.morel");
+  if (folded.length && foldLabel instanceof HTMLElement) {
+    foldLabel.hidden = true;
   }
   box.classList.add("virton");
   const cols = Math.max(1, ...rows.map((r) => r.cells.length));

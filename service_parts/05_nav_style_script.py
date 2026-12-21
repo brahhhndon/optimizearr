@@ -1258,11 +1258,9 @@ def disk_rows(guards, lib_free, pool=""):
             loc = f"cache pool {short_path(loc)}"
         total = free / (1 - pct / 100) if free is not None and pct < 100 else None
         rows.append({"location": loc, "free": free, "total": total, "pct": pct})
-    by = collections.OrderedDict()
-    for n, f in sorted((lib_free or {}).items()):
-        if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0:
-            by.setdefault(f, []).append(n)
-    for f, ns in by.items():
+    # R19-01 / F4-11: one disk read by several audits a few minutes apart differs by megabytes: readings within
+    # same_disk_groups' tolerance are one disk, one row (exact equality made one Unraid share six rows)
+    for f, ns in same_disk_groups(lib_free):
         # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
         rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
                      else f"root folders of {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
@@ -1278,14 +1276,21 @@ def disk_rows_note(rows, libs=None, table=True):
     shared = any(len(r.get("names") or ()) > 1 for r in rows or ())
     out = []
     if shared:
-        out.append("Libraries whose root folders report the same free space are on one disk, so they "
-                   + ("share a row." if table else "are counted once."))
+        out.append("Libraries whose root folders report the same free space (within 10 GB) are on one disk, so "
+                   "they " + ("share a row." if table else "are counted once."))
     # only Radarr and Sonarr libraries: the audit (its history line) is what records a root folder's free space
     missing = [n for n, v in sorted((libs or {}).items()) if isinstance(v, dict) and v.get("app") in
                ("radarr", "sonarr") and n not in shown] if isinstance(libs, dict) else []
-    if missing:
-        out.append(f"No free-space reading yet for {', '.join(missing)}: the next audit records "
-                   f"{'it' if len(missing) == 1 else 'them'}.")
+    # R19-09: a Read only library is never audited, so no reading ever comes: said so, never "the next audit"
+    ro = [n for n in missing if (libs.get(n) or {}).get("mode") == "protect"]
+    wait = [n for n in missing if n not in ro]
+    if wait:
+        out.append(f"No free-space reading yet for {', '.join(wait)}: the next audit records "
+                   f"{'it' if len(wait) == 1 else 'them'}.")
+    if ro:
+        out.append(f"{', '.join(ro)} {'is' if len(ro) == 1 else 'are'} Read only: the audit skips "
+                   f"{'it' if len(ro) == 1 else 'them'}, so {'its' if len(ro) == 1 else 'their'} free space isn't "
+                   "read here.")
     return " ".join(out)
 
 
@@ -1544,6 +1549,10 @@ def upgrade_title_rows(rep, q, now=None):
     return rows, within, show, sort, dd
 
 
+UPGRADE_TITLES_OPEN = 10       # Upgrades' Latest imports: the rows shown before Show N more (F4-01)
+UPGRADE_TITLES_PAGE = 25       # ... and the rows the page holds before Show all
+
+
 def upgrade_title_acts(r, libs, back="/upgrades#titles"):
     """a downgraded movie's Interactive Search in the Imports table (the existing safe command); an episode's buttons
     need the episode id, which only the Replaced with worse rows carry"""
@@ -1592,20 +1601,27 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
         out.append("<p class=mut>No import matches these filters.</p></section>")
         return "".join(out)
     trs = []
-    for r in rows[:ROW_CAP]:
+    # F4-01 / F3-13: the newest 10 rows open, the rest of the first UPGRADE_TITLES_PAGE behind Show N more, and
+    # every row (to ROW_CAP) one Show all away; a row's buttons come back to the page as filtered (R14-F6)
+    every = q.get("all") == "1"
+    cap = ROW_CAP if every else UPGRADE_TITLES_PAGE
+    base = upgrades_back_base(q)
+    for r in rows[:cap]:
+        rid = row_id("ut", r.get("instance"), r.get("item"), r.get("date"))
+        back = row_back(base, rid)
         scd, sd = r.get("score_delta"), r.get("size_delta_gb")
         down = r.get("change") == "down" or (scd is not None and scd < 0)
         why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>" if r.get("release") else "")
         # a downgrade gets a button that fixes it here, not only under Replaced with worse, or back and forth
         fix = ""
         if down:
-            acts = upgrade_title_acts(r, libs)
+            acts = upgrade_title_acts(r, libs, back)
             fix = (f"<div class=acts>{acts}</div>" if acts else "") + \
                 f"<div class=mut><a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a></div>"
         # a file that grew is a fact, not something that needs you: its words in the bar's slate (1.0.6)
         sdc = "ok" if sd is not None and sd < 0 else "sgrow" if sd is not None and sd > 0 else "mut"
         trs.append(
-            f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}<div class=mut>{_e(r['instance'])}"
+            f"<tr id='{rid}'><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}<div class=mut>{_e(r['instance'])}"
             f"{why}</div><div>{release_name(r['release'], r.get('tier'))}</div>{fix}</td>"
             f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
             f"<td>{tier_move(r.get('old_tier'), r.get('tier')) or '-'}</td>"
@@ -1615,10 +1631,17 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
-    out.append("<table><tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
+    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
-               sort_th("Size change", "size", sort, dd, href, "num") + "</tr>" + "".join(trs) + "</table>")
-    if len(rows) > ROW_CAP:
+               sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
+    out.append("<div class=utitles>" + fold_rows(("upgrades", "titles"), head_tr, trs, n=UPGRADE_TITLES_OPEN, slack=0,
+                                                 what="imports") + "</div>")
+    if not every and len(rows) > cap:
+        all_href = page_url("/upgrades", **dict(keep, within=within or None, show=show or None,
+                                                sort=sort if sort != "date" else None,
+                                                dir=dd if dd != "desc" else None, all="1")) + "#titles"
+        out.append(f"<p><a href='{_e(all_href)}'>Show all {min(len(rows), ROW_CAP):,} →</a></p>")
+    if every and len(rows) > ROW_CAP:
         # A20: "Showing N of M", as every list that stops short says it, and where the rest are
         # G1 (nice to have 5): the table shows its first rows with "Show N more"; this line says what the list holds
         out.append(f"<p class=mut>This list holds {ROW_CAP:,} of the {len(rows):,} · all {len(rows):,} are in the "
