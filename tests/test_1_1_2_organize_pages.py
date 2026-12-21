@@ -102,7 +102,7 @@ class Organize(CH.Base):
         sec = sec[:sec.index("</section>")]
         t = text(sec)
         self.assertIn("Your formats that change a release&#x27;s score".replace("&#x27;", "'"), t)     # 1.1.2 (F6-9)
-        self.assertIn("1080 +300 in HD-1080p, HD-720p yours, kept on Changes", t)
+        self.assertIn("1080 +300 in HD-1080p, HD-720p your own format (Changes → your own formats)", t)
         self.assertIn("Odd +50 in HD-1080p -20 in HD-720p yours, not decided yet on Changes", t)
         self.assertNotIn("Theirs", sec)
 

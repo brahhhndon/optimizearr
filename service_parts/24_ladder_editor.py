@@ -1085,7 +1085,8 @@ def render_ladder(v, note="", err="", row=None, at=None):
         main.append("<p class='mut lfiles'>No file counts: the last library audit has no files for this library.</p>")
     else:
         main.append(f"<p class='mut lfiles'>{_e(plural(fl['total'], 'file'))} counted from the last library audit"
-                    + (f" ({_e(fl['at'])})" if fl.get("at") else "") + ", scored as today.</p>")
+                    # live review mobile-18: the app's own time words, never a raw ISO stamp
+                    + (f" ({when_text(fl['at'])})" if fl.get("at") else "") + ", scored as today.</p>")
     main.append(_ladder_table(v))
     main.append(_ladder_group_bar(v))
     main.append(_ladder_move(v, flash_html(note, err) if at_move else ""))

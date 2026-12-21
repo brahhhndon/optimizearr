@@ -4747,7 +4747,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # (an empty queue is said once, by the answer's card above)
         moving = len(rep.get("normal") or [])
         out.append(all_clear("The queue is clean.", "Nothing stuck, stalled or suspicious"
-                             + (f". {plural(moving, 'download')} downloading normally." if moving else ".")))
+                             + (f". {moving:,} downloading normally." if moving else ".")))
     if rep.get("delayed"):
         intro = ("<p class=mut>Held back so a better release can turn up first. Grab now sends one to the download "
                  "client at once (as Radarr/Sonarr's own Grab now on the queue).<br>Queue cleaning never touches these.</p>")

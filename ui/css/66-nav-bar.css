@@ -65,7 +65,7 @@ nav label.mback{display:none}
 @media (max-width:1023px){
 nav .links>a{display:none}
 nav input.mtog:checked~label.mback{display:block;position:fixed;inset:0;z-index:39;margin:0;cursor:default;
-background:rgb(0 0 0 / .55)}
+background:var(--sh3)}
 nav .pbar label.pmore.here{color:var(--accent);background:var(--sideact)}
 nav .pbar label.pmore>.n{top:7px;left:calc(50% + 9px);width:10px;min-width:0;height:10px;padding:0;font-size:0;
 line-height:0}

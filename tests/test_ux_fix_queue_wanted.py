@@ -323,7 +323,7 @@ class Queue(unittest.TestCase):
         self.assertIn("private trackers list</a>", h)
         clean = S.render_queue(self.rep(rows=[], normal=[qrow(5, "normal")]), "report only", "cmd", libs=LIBS)
         self.assertIn("The queue is clean.", clean)                     # QW32
-        self.assertIn("1 download moving normally", clean)
+        self.assertIn("1 downloading normally", clean)   # the chip's and heading's words (mobile-8)
         self.assertNotIn("Usenet downloads are only", clean)
 
     def test_row_buttons_name_their_row(self):

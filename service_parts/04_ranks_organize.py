@@ -824,7 +824,7 @@ def rank_place_why(model, lib, key):
 
 # round 2 (S10-03): one heading for the owner's formats on Organize and on the Ladder (they add or take points)
 OWN_ADD_HEADING = "Your formats that change a release's score"
-ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept on Changes",
+ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "your own format (Changes → your own formats)",
                          "later": "yours, not decided yet on Changes"}
 
 
