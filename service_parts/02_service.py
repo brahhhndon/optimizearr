@@ -15577,6 +15577,13 @@ class Service:
         if foot["sweep"] == "running" and self.sweep_waits_cached():
             # 1.1.2 live review (core-1): a check Status read says wait: "waiting", as its tile says, not "running"
             foot["sweep"] = "waiting"
+        if foot["sweep"] == "waiting" and not sw.get("blocked"):
+            # and a config check that passed for other settings holds that wait: "held", as sweep_now says it
+            try:
+                if self.verify_stale() and not self.report_only_on():
+                    foot["sweep"] = "held"
+            except Exception:                    # noqa: BLE001  the sidebar never fails over this
+                pass
         # review 6 (F1-2): an error that is a wait for the config check is "held" (amber), the word Status and Tasks
         # say for it (sweep_reason_words), never "error"
         if foot["sweep"] == "error" or (foot["sweep"] not in ("off", "stopping") and sw.get("blocked")):

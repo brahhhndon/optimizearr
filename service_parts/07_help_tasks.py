@@ -3136,8 +3136,9 @@ def sweep_now(st):
     reasons = [stale_hold, plain] if stale_hold else [plain]
     if stale_hold and word in SWEEP_NORMAL_WAITS:
         reasons = [stale_hold]              # between runs, quiet hours: nothing to say past the hold
-    if held and waits and word not in ("off", "stopping"):
-        reasons.append("It is also waiting on: " + ", ".join(waits) + ".")
+    if held and waits[1 if own else 0:] and word not in ("off", "stopping"):
+        # the check the plain sentence names already is not said again (core-1)
+        reasons.append("It is also waiting on: " + ", ".join(waits[1 if own else 0:]) + ".")
     elif not held and waits[1 if own else 0:]:
         reasons.append("It also waits on: " + ", ".join(w for w in waits[1 if own else 0:]) + ".")
     rs = st.get("recent_searches") or []

@@ -85,6 +85,15 @@ class OneSearchState(unittest.TestCase):
         s0 = st(sweep={"enabled": True, "state": "running", "reason": ""}, guards=[], sweep_day={"searches": 49})
         self.assertEqual(S.sweep_now(s0)["word"], "searching")
 
+    def test_a_held_wait_names_each_check_once(self):
+        s = both()
+        s["verify_stale"] = ["tool"]
+        sn = S.sweep_now(s)
+        said = " ".join(sn["reasons"])
+        self.assertEqual(sn["shown"], "held")
+        self.assertEqual(said.count("3 of 5 indexers"), 1)
+        self.assertIn("It is also waiting on: parity check is running.", said)
+
     def test_setup_and_general_name_the_same_reasons(self):
         s = both()
         self.assertEqual(S.setup_wait_words(s, [PARITY]),
@@ -107,6 +116,10 @@ class SidebarAndHeader(C.ServiceBase):
         svc._guards_cache = (time.monotonic() - S.GUARDS_SIDEBAR_MAX_S - 5, ([PARITY], None))
         self.assertEqual(svc.nav_foot_state()["sweep"], "running")
         self.assertEqual(svc._nav_state_build().get("running"), "upgrade search")
+        # a wait a stale config check holds is "held" there, as Status' tile says
+        svc.sweep.update(state="waiting", reason="parity: parity check is running")
+        svc.verify_stale = lambda: ("tool",)
+        self.assertEqual(svc.nav_foot_state()["sweep"], "held")
 
 
 class ChangesBadgeAndPage(unittest.TestCase):
