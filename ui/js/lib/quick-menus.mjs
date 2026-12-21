@@ -2,7 +2,8 @@
 // Menus and messages, with script (1.1.0 PR 5, quick wins). With script off they are tick boxes and <details> that
 // CSS opens and closes; script adds what a menu is expected to do:
 // - a row's More menu (input.rmr) and the phone menu (input.mtog) say aria-expanded, and only one row menu is open;
-// - Esc closes an open menu or pop-up (About this page) and puts the focus back on its toggle;
+// - Esc closes an open menu or pop-up (About this page) and puts the focus back on its toggle (on its row, for a
+//   To fix row's menu);
 // - a click outside closes it.
 // Dismissed messages: closing a result banner takes its ?msg=, ?error= or ?note= off the address, so a reload or
 // Back doesn't show it again. Nothing is stored and nothing is sent.
@@ -54,6 +55,21 @@ function closeBox(box, focus) {
   }
 }
 
+/**
+ * the keys' row (power-keys.mjs): marked and focused, never scrolled
+ * @param {HTMLTableRowElement} row
+ */
+function focusRow(row) {
+  for (const r of document.querySelectorAll("tr.kfocus")) {
+    r.classList.remove("kfocus");
+  }
+  row.classList.add("kfocus");
+  if (!row.hasAttribute("tabindex")) {
+    row.tabIndex = -1;
+  }
+  row.focus({ preventScroll: true });
+}
+
 function openBoxes() {
   return /** @type {HTMLInputElement[]} */ (
     Array.from(document.querySelectorAll(MENU_BOXES)).filter((b) => b instanceof HTMLInputElement && b.checked)
@@ -97,7 +113,14 @@ function initMenus() {
     let done = false;
     for (const box of openBoxes()) {
       const inside = at instanceof Node && menuOf(box).contains(at);
-      closeBox(box, inside || at === document.body);
+      // 1.1.2 (R18-01): a To fix row's menu gives the focus back to its row, so j and k go on from there
+      const row = box.closest("tr[id^='r-fix-']");
+      if (row instanceof HTMLTableRowElement && (inside || row.classList.contains("kfocus"))) {
+        closeBox(box, false);
+        focusRow(row);
+      } else {
+        closeBox(box, inside || at === document.body);
+      }
       done = true;
     }
     for (const d of openPopups()) {

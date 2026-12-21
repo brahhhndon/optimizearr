@@ -1,0 +1,70 @@
+/* 1.1.2 batch C: To fix's length, its bulk bar and its row focus */
+
+/* F1-03: an advice band on an area's page shows its first rows; "Show N more in this group" opens the rest (its own
+   row is the link's target: no script) */
+table.fixt tr.bmorer:not(:target)~tr.bx{display:none}
+table.fixt tr.bmorer:target{display:none}
+table.fixt tr.bmorer>td{padding:8px 10px}
+
+/* F5-10: a section's What to do shows its first sentence; More opens the rest */
+details.fxmore{display:inline}
+details.fxmore[open]{display:block}
+details.fxmore>summary{display:inline;cursor:pointer;color:var(--link);font-size:13px;white-space:nowrap}
+details.fxmore>summary .mut{font-size:12.5px}
+div.stepsall details.fxmore>summary{display:list-item;list-style:none;margin:2px 0 0 18px}
+
+/* R04-1: Broken now on To fix is Status' own list */
+ol.todo.fxbk{margin:6px 0 4px}
+p.fxlibmem{margin:0 0 8px}
+
+/* R17-3: a section's bar sticks to the window's foot only once one of its rows is ticked, with script or without
+   (a bar with a Set all N… button, which works with nothing ticked, keeps the 1.0.9 choice: it sticks) */
+section:not(:has(input.bsel:checked)) form.bulk.stick:not(:has(button.whole)){position:static;box-shadow:none}
+
+/* R09-3: the bar keeps one height ticked or not: what it hides while nothing is ticked is hidden by visibility, so the
+   rows under it never move on the first tick. "Select all N" sits at the right of the buttons' line */
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar :is(button:not(.whole),span.caps,span.cap){display:revert;visibility:hidden}
+section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>span.mut:first-of-type{display:revert;visibility:hidden}
+@media (min-width:761px){
+  /* every sticky bar (Titles by style's too): its hidden buttons keep their room, so the rows under it never move */
+  html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick :is(button:not(.whole),span.caps,span.cap){
+    display:revert;visibility:hidden}
+  html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{padding:8px 12px;margin:0 -12px;
+    border-top:1px solid transparent}
+  html.js form.bulk.stick>span.qk-sel{display:inline-block;min-width:12em}
+  html.js form.bulk.stick>span.qk-sel:empty{visibility:hidden}
+  form.bulk.bmbar>input.bmt,form.bulk.bmbar>label.bmtl{display:none}
+  form.bulk.bmbar>span.bmx{display:contents}
+  form.bulk.bmbar span.caps{flex-basis:auto}
+  form.bulk.bmbar span.bsall{display:inline;flex:0 0 auto;width:auto;margin:0 0 0 auto;text-align:right}
+  html:has(form.bulk.stick.bmbar){scroll-padding-bottom:96px}
+  section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:96px}
+}
+
+/* R22-01, R10-3, R18-03: on a phone the ticked bar is one line, "N selected · Hide 30 days · More actions"; the
+   other buttons, the staging note and the caps line are behind More actions. Never taller than 96 px closed */
+@media (max-width:760px){
+  form.bulk.bmbar{flex-wrap:wrap;align-items:center;gap:6px 8px}
+  form.bulk.bmbar span.tksel,form.bulk.bmbar span.bxl{display:none}
+  form.bulk.bmbar>span.qk-sel,form.bulk.bmbar>span.tkn{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;
+    text-overflow:ellipsis}
+  form.bulk.bmbar>span.qk-over{order:9}
+  form.bulk.bmbar>button.bfirst{flex:0 0 auto;white-space:nowrap}
+  form.bulk.bmbar>input.bmt{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+  form.bulk.bmbar>label.bmtl{flex:0 0 auto;display:inline-flex;align-items:center;height:40px;padding:0 12px;
+    border:1px solid var(--line2);border-radius:var(--rs);background:var(--surf);color:var(--hi);font-weight:600;
+    white-space:nowrap;cursor:pointer}
+  form.bulk.bmbar>label.bmtl::after{content:' ▾';color:var(--mut)}
+  form.bulk.bmbar>input.bmt:checked+label.bmtl::after{content:' ▴'}
+  form.bulk.bmbar>input.bmt:focus-visible+label.bmtl{outline:2px solid var(--focus);outline-offset:2px}
+  form.bulk.bmbar>span.bmx{display:none}
+  form.bulk.bmbar>input.bmt:checked~span.bmx{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;max-height:45vh;
+    overflow-y:auto}
+  form.bulk.stick.bmbar:has(input.bmt:not(:checked)){max-height:96px;padding-top:6px;padding-bottom:6px}
+  html:has(form.bulk.stick.bmbar){scroll-padding-bottom:72px}
+  section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:72px}
+}
+
+/* R18-11: the focused row is one ring (a bar on its first cell and a light tint), not a bar on every cell */
+html.js tr.kfocus>td{box-shadow:none;background:color-mix(in srgb,var(--focus) 9%,transparent)}
+html.js tr.kfocus>td:first-child{box-shadow:inset 3px 0 0 var(--focus)}

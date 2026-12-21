@@ -15,12 +15,14 @@
 
 import { bulkHandled, formPairs, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
+import { setText } from "./dom.mjs";
 import { pollNow } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, statusWords, urlBase } from "./net.mjs";
 import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
 
 /** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean | number,
- *   undo?: {path?: unknown, label?: unknown, fields?: unknown} | null, link?: {href?: unknown, label?: unknown}}} Answer */
+ *   undo?: {path?: unknown, label?: unknown, fields?: unknown} | null, link?: {href?: unknown, label?: unknown},
+ *   counts?: unknown}} Answer */
 
 /**
  * Ranks → Organize's Up, Down and Place: the staged order shows after a reload. Up and Down (your own ranks', and a
@@ -91,11 +93,21 @@ function afterBulk(form, sent, hide, hidden) {
     ) {
       return false;
     }
+    /** @type {HTMLTableRowElement | null} */
+    let lastRow = null;
+    const had = form.contains(document.activeElement) || document.activeElement === document.body;
     for (const box of ids) {
       const row = box.closest("tr, li");
       if (row instanceof HTMLElement) {
         row.hidden = true;
+        if (row instanceof HTMLTableRowElement && row.id.startsWith("r-fix-")) {
+          lastRow = row;
+        }
       }
+    }
+    // R18-04: the press's button hides with the bar once nothing is ticked: the focus goes on to the next row
+    if (had && lastRow) {
+      keysToNext(lastRow, form.closest("section"));
     }
   }
   for (const box of sent) {
@@ -187,6 +199,12 @@ async function send(form, route, fields, button, sent) {
     showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });
     return;
   }
+  if (route === "/fix/ignore" || route === BULK_HIDE) {
+    // 1.1.2 (R04-6): the section's heading, its chip and the tabs say the new counts (the server's, as text), and
+    // the sidebar's badge is asked for now
+    writeCounts(a.counts);
+    pollNow(false);
+  }
   if (stagesChange(route)) {
     // 1.1.2 (54): the sidebar's Changes to apply count now, and on Changes its staged list (the page loads itself
     // again once the toast is gone). Its typed fields go back as they came, so they don't hold that reload
@@ -211,7 +229,7 @@ async function send(form, route, fields, button, sent) {
     const had = row.contains(document.activeElement) || row.classList.contains("kfocus");
     row.hidden = true; // hidden, or shown again from the Hidden list: either way it leaves this list
     if (had) {
-      keysToNext(row);
+      keysToNext(row, row.closest("section"));
     }
   }
   if (route === "/fix/ignore" && !row && button instanceof HTMLButtonElement) {
@@ -241,11 +259,52 @@ async function send(form, route, fields, button, sent) {
 }
 
 /**
- * The keys' row (power-keys.mjs, tr.kfocus) and the focus move on to the next To fix row still on the list, so j, o
- * and h go on from there, never from a row the press took off.
- * @param {HTMLTableRowElement} row
+ * R04-6: a To fix count from the server's answer, written as text where the page shows it: the section's heading
+ * ("(16 to do, 1 resolved since the scan)"), its chip and each tab's number. Anything odd is left as it was.
+ * @param {unknown} raw
  */
-function keysToNext(row) {
+function writeCounts(raw) {
+  if (!raw || typeof raw !== "object") {
+    return;
+  }
+  const c = /** @type {{area?: unknown, head?: unknown, chip?: unknown, tabs?: unknown}} */ (raw);
+  const area = typeof c.area === "string" && /^[a-z-]{1,40}$/.test(c.area) ? c.area : "";
+  if (area && typeof c.head === "string") {
+    const span = document.getElementById(area)?.querySelector("summary h2 > span.mut");
+    if (span) {
+      setText(span, `(${c.head})`);
+    }
+  }
+  if (area && typeof c.chip === "number") {
+    for (const a of Array.from(document.querySelectorAll("div.sidx a.sp"))) {
+      const href = a.getAttribute("href") || "";
+      const el = a.querySelector(".c");
+      if (el && (href.endsWith(`#${area}`) || href.split("#")[0].split(/[?&]/).includes(`area=${area}`))) {
+        setText(el, c.chip.toLocaleString("en-US"));
+      }
+    }
+  }
+  if (c.tabs && typeof c.tabs === "object") {
+    const tabs = /** @type {Record<string, unknown>} */ (c.tabs);
+    for (const a of Array.from(document.querySelectorAll("div.tabs a[href]"))) {
+      const m = /[?&]tab=([a-z]{1,20})(?:&|#|$)/.exec(a.getAttribute("href") || "");
+      const n = m ? tabs[m[1]] : undefined;
+      const el = a.querySelector("span.c");
+      if (el && typeof n === "number") {
+        setText(el, String(n));
+      }
+    }
+  }
+}
+
+/**
+ * The keys' row (power-keys.mjs, tr.kfocus) and the focus move on to the next To fix row still on the list, so j, o
+ * and h go on from there, never from a row the press took off. With none left in its section, the focus goes to the
+ * section's heading (R18-04).
+ * @param {HTMLTableRowElement} row
+ * @param {Element | null} [section]
+ */
+function keysToNext(row, section = null) {
   row.classList.remove("kfocus");
   let next = row.nextElementSibling;
   while (
@@ -260,6 +319,11 @@ function keysToNext(row) {
       next.tabIndex = -1;
     }
     next.focus({ preventScroll: true });
+    return;
+  }
+  const head = section?.querySelector("summary");
+  if (head instanceof HTMLElement) {
+    head.focus({ preventScroll: true });
   }
 }
 

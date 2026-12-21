@@ -42,8 +42,8 @@ class Normal(Demo):
 
     def test_1_problems_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("<p class=pans><b>13 problems need you</b>: downloads that need you (4), replaced with worse or "
-                      "back and forth (1), mis-scored files (3) and 5 more.", h)
+        # 1.1.2 (F1-11): the count only; the section index under it names each area with its number
+        self.assertIn("<p class=pans><b>13 problems need you</b>. Start at the top.</p>", h)
         self.assertNotIn("worse, or back and forth (", h)
 
     def test_3_run_all_checks_names_the_job_left_out(self):
@@ -136,8 +136,7 @@ class Broken(Demo):
 
     def test_1_broken_headline_names(self):
         h = self.page("/fix")
-        self.assertIn("Broken now comes first, as on <a href='/'>Status</a>. Then downloads that need you (4), replaced "
-                      "with worse or back and forth (1), mis-scored files (3) and 5 more.", h)
+        self.assertIn("Broken now comes first, as on <a href='/'>Status</a>.</p>", h)     # 1.1.2 (F1-11)
         self.assertNotIn("worse, or back and forth (", h)
 
 
@@ -171,7 +170,7 @@ class Empty(Demo):
 class Units(unittest.TestCase):
     def test_lead_split_path(self):
         lead = S.fix_tab_lead("problems", {"loops": 1, "queue": 2}, S.FIX_TABS["problems"][1], split=(0, 3))
-        self.assertIn("replaced with worse or back and forth (1)", lead)
+        self.assertIn("<b>3 problems need you</b>. Start at the top.", lead)        # 1.1.2 (F1-11)
         self.assertNotIn("worse, or", lead)
 
     def test_one_score_words(self):

@@ -112,13 +112,15 @@ class BrokenNowWhole(unittest.TestCase):
 
     def test_broken_demo(self):
         t = text(page("/fix", True))
-        # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it): 10 rows, all shown
-        self.assertIn("Broken now (10)", t)
+        # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it). 1.1.2 (R04-1):
+        # Status' own list, 9 red rows, all shown; the amber one (stopped itself) in its own section below
+        self.assertIn("Broken now (9)", t)
+        self.assertIn("Stopped itself, nothing removed (1)", t)
         self.assertIn("Config check failed", t)
-        self.assertNotIn("Showing 10 of", t)
-        # more than FIX_PREVIEW rows are never cut: Broken now takes the whole page's cap
+        self.assertNotIn("Showing 9 of", t)
+        # more than FIX_PREVIEW rows are never cut: Broken now is Status' whole list
         with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
-            self.assertIn('cap = FIX_PAGE if area or a == "problem" else FIX_PREVIEW', fh.read())
+            self.assertIn('cap = max(1, len(rows)) if a == "problem" else FIX_PAGE if area else FIX_PREVIEW', fh.read())
 
 
 class JobCounts(unittest.TestCase):
@@ -214,8 +216,10 @@ class OneRowPerCause(unittest.TestCase):
 
     def test_fix(self):
         t = text(page("/fix", True))
-        self.assertIn("Plex refused its key. Or a proxy in front of it wants its own login. Leaving Soon sync failed "
-                      "because of it too. The exact error: Plex could not be read", t)
+        # 1.1.2 (R04-1): Broken now is Status' own row, its words and its "Failed because of it too" line
+        self.assertRegex(t, r"Plex refused its key ?\. Or a proxy in front of it wants its own login\.")
+        self.assertIn("The exact error: Plex could not be read", t)
+        self.assertIn("Failed because of it too: Leaving Soon sync", t)
         self.assertNotIn("Leaving Soon sync failed Plex refused", t)
 
     def test_unit(self):
@@ -258,8 +262,9 @@ class OrderAndWords(unittest.TestCase):
     def test_empty_fix_says_when(self):
         with big_demo(state=None, unraid=False, big=False, empty=True) as d:
             h = get(d.port, "/fix")[1]
-        self.assertRegex(h, r"<b class=ach>No problems right now\.</b><p><span class=ln>Last checked <time "
-                            r"title='[^']+'>[^<]+</time>\.</span>")
+        # R04-4: the oldest and the newest check, never the newest alone
+        self.assertRegex(h, r"<b class=ach>No problems right now\.</b><p><span class=ln>(Last checked|The checks ran "
+                            r"between <time title='[^']+'>[^<]+</time> and) <time title='[^']+'>[^<]+</time>\.</span>")
 
     def test_empty_fix_with_stale_checks(self):
         old = S.JOB_INFO_FN

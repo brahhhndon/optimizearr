@@ -146,7 +146,9 @@ class Units(unittest.TestCase):
         S.PAGE_AUTH_FN = lambda: True
         h = S.hide_form("/fix?area=search", "/fix?area=search#search", False, fid="bh-x", area="search",
                         extra=S.fix_bulk_extra("search", [row(1)]))
-        self.assertTrue(h.startswith("<form id=bh-x class='bulk inline stick' method=post action='/fix/ignore-bulk'>"))
+        # 1.1.2 (R22-01): a To fix bar is one line on a phone, its other buttons behind More actions (bmbar)
+        self.assertTrue(h.startswith("<form id=bh-x class='bulk inline stick bmbar' method=post "
+                                     "action='/fix/ignore-bulk'>"))
         self.assertIn("<span class=tkn></span>", h)                                     # "N ticked" by CSS
         self.assertIn("Hide selected for good", h)
         self.assertIn("Search the ticked…", h)
@@ -562,7 +564,7 @@ class TickCount(unittest.TestCase):
         # one bar per To fix section: each its own form, inside its own section, so each counts only its own ticks
         S.PAGE_AUTH_FN = lambda: True
         h = S.render_fix([row(1), row(2), row(3, area="subs", acts=[])], tab="all")
-        self.assertEqual(h.count("<span class=tkn></span>"), h.count("class='bulk inline stick'"))
+        self.assertEqual(h.count("<span class=tkn></span>"), h.count("class='bulk inline stick"))
         self.assertGreaterEqual(h.count("<span class=tkn></span>"), 1)
 
     def test_caps_line_comes_from_the_constants(self):
@@ -599,7 +601,8 @@ class TickCount(unittest.TestCase):
         for k in ("search", "unmonitor", "snooze"):
             self.assertIn(f"at most {S.FIX_BULK_ACTS[k]['max']} a press", h)
         h = S.hide_form("/fix", "/fix?area=x#x", False, ov={"radarr": ["Keep"]}, stageable=["radarr"], area="x")
-        self.assertIn(f"title='At most {S.BULK_HIDE_MAX} rows a press'>Hide selected for 30 days", h)
+        self.assertIn(f"title='At most {S.BULK_HIDE_MAX} rows a press'>Hide<span class=bxl> selected for</span> 30 "
+                      "days", h)
         self.assertIn(f"At most {S.BULK_MAX} titles a press", h)
         self.assertIn(f"{S.BULK_MAX} to stage", h)
 

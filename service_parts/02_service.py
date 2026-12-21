@@ -11880,6 +11880,8 @@ class Service:
         verify_age = round((now - va).total_seconds() / 3600, 1) if va else None
         # the Read only libraries the audit doesn't score (weekly_data's list): absent from the numbers, not 0
         not_checked = list(read_only_libs(self.cfg)[0])
+        tf = self._safe_fix_counts()
+        old_ = old_fix_areas(tf, JOB_INFO_FN)
         return {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
                 "misscored": sum(v["misscored_now"] or 0 for v in scored.values()),
@@ -11891,7 +11893,9 @@ class Service:
                 # the same two in the page's words, for a dashboard or a phone (the two above are stable ids)
                 "failing_jobs_text": [job_label(n)[0] for n in failing],
                 "open_problems_text": [alert_title(k) for k in probs],
-                "to_fix": sum((tf := self._safe_fix_counts()).values()), "to_fix_by_area": tf,
+                # 1.1.2 (R04-11): the lists from before the update are left out, as Status and the badge leave them
+                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_),
+                "to_fix_old": sum(_int(tf.get(a)) for a in old_), "to_fix_by_area": tf,
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
@@ -12529,18 +12533,24 @@ class Service:
                 sn = upgrade_snooze(n, v.get("app"), r, self.libs(), skipped)
                 skipping = bool(sn and sn.get("snoozed"))
                 tname = re.sub(r" S\d+E\d+$", "", str(r.get("title") or ""))
-                # short steps, each with its place (the row's own buttons, Settings, the chain on Upgrades)
-                steps = [("Interactive Search", None, ": pick one release yourself.")]
-                steps.append(("Keep this copy", None, " (More): the copy you have stops being replaced.")
+                # short steps, each with its place (the row's own buttons, Settings, the chain on Upgrades). 1.1.2
+                # (R14-F13): a one-time drop leads with Search (its first button), a back-and-forth loop with
+                # Interactive Search. R05-18: the words name no menu, so they read the same on a title's page
+                kind_ = loop_kind(r.get("flags"), loop_chain_pick(r))
+                steps = ([("Interactive Search", None, ": a back-and-forth loop: pick one release yourself (a plain "
+                           "search would grab the same copies again).")] if kind_ == "loop" else
+                         [("Search", None, ": today's scores pick a better copy."),
+                          ("Interactive Search", None, ": pick one release yourself.")])
+                steps.append(("Keep this copy", None, ": the copy you have stops being replaced.")
                              if has_keep else
                              (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
                               f"Set the profile in {arr_word(n)} yourself, or make the library Managed.")
                              if ro else
                              ("Settings → Libraries", f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}",
-                              f": tick a Keep profile for {n} first; Keep this copy then shows here."))
-                steps.append(("Stop skipping", None, " (More): lets the upgrade search try it again.")
+                              f": Keep this copy is off until {n} has a Keep profile: tick one there."))
+                steps.append(("Stop skipping", None, ": lets the upgrade search try it again.")
                              if skipping else
-                             ("Skip in upgrade search", None, " (More): stops the loop for a while."))
+                             ("Skip in upgrade search", None, ": stops the loop for a while."))
                 # the chain of grabs: a step with its link (Upgrades, filtered to this title), and the row's own link
                 grabs = page_url("/upgrades", lib=n, q=tname) + "#needs"
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
@@ -14051,6 +14061,15 @@ class Service:
         self.save()
         return len(ids)
 
+    def fix_answer_counts(self, area, lib=None, q=""):
+        """1.1.2 (R04-6): after a Hide in place, the counts the page shows that it changed: {"area", "head": the
+        section heading's words (head_n), "chip": the area's count, "tabs": {tab: n} as the tab bar says them, "badge":
+        the sidebar's (broken now, more problems)}. None when they can't be read (the page then keeps its own)"""
+        try:
+            return fix_answer_counts(self.fix_items(), area, self.broken_now(), lib, q)
+        except Exception:                        # noqa: BLE001  the hide is done: only the counts are left out
+            return None
+
     def fix_bulk_plan(self, kind, ids, only=None):
         """a To fix bulk press (FIX_BULK_ACT_POST) -> {"kind", "ids", "cmds": [(row id, title, library, /act form)],
         "left": [(title, why)], "over"}. Each ticked row's commands come from this service's own To fix list (its own
@@ -14077,7 +14096,11 @@ class Service:
             title = str(row.get("what") or "")[:200]
             fs = fix_row_bulk_fs(row, kind)
             if not fs:
-                left.append((title, "this row has no " + spec["verb"] + " button" +
+                loop_ = row.get("area") == "loops" and spec["verb"] == "Search" and \
+                    loop_row_kind(row) == "loop"
+                left.append((title, "a back-and-forth loop: a plain search would grab the same copies again, so it "
+                                    "has Interactive Search only (on its row)" if loop_ else
+                             "this row has no " + spec["verb"] + " button" +
                              (" (hidden rows and Broken now rows are left out)" if row.get("ignored") or
                               row.get("area") == "problem" else "")))
                 continue
@@ -14804,6 +14827,30 @@ class Service:
                 return None
         sp = getattr(self, "_status_split", None)
         return sp if isinstance(sp, tuple) and len(sp) == 2 else None
+
+    def broken_now(self):
+        """1.1.2 (R04-1, F5-1): Status' Broken now, built once for every page that says it: {"red": [the red rows,
+        status_lists' own <li> html], "amber": [the amber ones (AMBER_ALERTS: a stop that worked), said with the
+        Problems], "split": (broken now, more problems) as problem_split counts them, "setup": the Setup steps still
+        open (setup_left), "setup_next": Setup's next-step line}. To fix's Broken now section, its tab count, chip and
+        headline and /api/summary read this, and the sidebar badge (problem_split_now) is status_split of the same lists.
+        Rebuilt with Status when older than SETUP_BADGE_MAX_AGE (a POST resets the time); None when it can't be built"""
+        at = getattr(self, "_setup_progress_at", None)
+        memo = getattr(self, "_broken_now_memo", None)
+        if at is not None and time.monotonic() - at <= SETUP_BADGE_MAX_AGE and memo and memo[0] == at:
+            return memo[1]
+        try:
+            st = self.status()
+            broken, _p, _d, counts, _s = status_lists(st)
+            red, amber = broken_red_amber(broken)
+            left = setup_left(st)
+            cl = setup_counted(st.get("checklist"), st.get("setup_na"))
+            bn = {"red": list(red), "amber": list(amber), "split": problem_split(broken, counts),
+                  "setup": list(left), "setup_done": (sum(1 for x in cl if x[1]), len(cl))}
+        except Exception:                        # noqa: BLE001  the page falls back to its own rows
+            return None
+        self._broken_now_memo = (getattr(self, "_setup_progress_at", None), bn)
+        return bn
 
     def _plan_waits(self):
         """a plan or staged change waits (the advice's "The plan must be applied first." then stays): staged edits,

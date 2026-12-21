@@ -298,7 +298,8 @@ class Words(unittest.TestCase):
 
 class KeepAdvice(unittest.TestCase):
     def test_loops_advise_keep_only_where_it_exists(self):
-        self.assertIn('f": tick a Keep profile for {n} first; Keep this copy then shows here."', SRC)
+        # 1.1.2 (F3-06): the row shows Keep this copy… off, with the place to turn it on
+        self.assertIn('f": Keep this copy is off until {n} has a Keep profile: tick one there."', SRC)
 
 
 class Queue(unittest.TestCase):

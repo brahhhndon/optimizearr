@@ -23,6 +23,32 @@ minor, and 2.0.0 is kept for a major update.
 - **Explain** answers the same release from memory for 10 minutes and waits for another lookup instead of refusing.
 - **Find** offers the page whose name you typed ("queue", "keys", "to fix") first, and says how old the audit is.
 - Local discovery (`connection: local`) reads a named library's config.xml directly instead of walking appdata.
+- **To fix is shorter:** a tab shows 4 rows a section (was 10) and only its first section open; an area's page shows
+  25 rows a page (was 200), and an advice band over more than 10 rows shows its first 10 with *Show N more in this
+  group* (a link, no script). A section's What to do and its steps show their first sentence, the rest behind
+  *More*. The Problems headline says the count only: the section index under it names each area. Each footer
+  counts in the heading's own unit (*Showing 4 of 17 to do (+1 resolved) · All 18 →*).
+- **One Broken now:** To fix's Broken now is Status' own list, the same rows and words, every one shown; a stop that
+  worked (nothing removed) is its own section under it, counted with the problems as Status counts it. The tab,
+  its chip, the headline, the sidebar badge and `/api/summary` say one number on every demo state. Before Setup's
+  keys are saved an empty To fix says *Nothing to fix yet: finish Setup first* with the next step. A check whose last
+  run failed is named (*its last run failed*), never an all-clear, and the time says the oldest and newest check.
+- **Bulk bar:** on a phone it is one line: the count, the first button (*Hide 30 days*) and *More actions* for the
+  rest. With nothing ticked it no longer sticks to the window's foot. On a wide screen it keeps its place when a row
+  is ticked (no jump).
+- **Stays in place:** after Hide (one row or the ticked ones, with script) the section's heading, its chip and the
+  tab numbers are rewritten from the server's answer, the sidebar badge redraws, and the focus goes to the next row
+  (or the section heading when none is left). Without script, Hide and a row's button come back with the result
+  first and *Back to the row ↓* (`&row=`, checked against the row id's shape), and the keys go on from that row.
+- **Keys:** `x` ticks or unticks the row (a tick sends nothing), `u` goes to the newest message's button (Undo),
+  Escape from a row's More menu goes back to the row, and `j`/`k` work while a tick box has the focus. Past a
+  button's cap the bar offers *Keep the first N ticked*; *Select all N in this section* ticks in place with script;
+  the bar says Shift-click ticks a run of rows.
+- **Words:** a back-and-forth loop's row says *Hide this loop*; its steps lead with Interactive Search, a one-time
+  drop's with Search, and the bulk Search's left-out line says why a loop has no plain Search. A Replaced with worse
+  row in a library with no Keep profile shows *Keep this copy…* off, with *Tick one on Settings → Libraries →*. The
+  steps name no menu, so they read the same on a title's page. An episode's Search and Interactive Search buttons
+  name their episode to a screen reader.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

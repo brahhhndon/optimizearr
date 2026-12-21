@@ -3,6 +3,9 @@
 // of rows, and no ticking past the bar's cap. Each button whose own cap is lower than the count is paused, with the
 // number to untick beside it. The server checks every cap again when a form comes in: this only saves a wasted press.
 // Nothing here sends a form or presses a button: the owner still presses the bar's button.
+// 1.1.2 (R14-F3, R14-F4): a paused button offers "Keep the first N ticked" (it unticks the rest, in the page's order),
+// "Select all N in this section" ticks the boxes in place (the link still works with script off), and the bar says
+// that Shift-click ticks a run of rows.
 
 /**
  * A bar button's cap: its data-cap, else the "at most N" its tip says. null when it has none.
@@ -107,7 +110,10 @@ export function rangeBoxes(now, last, box) {
 /** @param {HTMLFormElement} form */
 function boxes(form) {
   return /** @type {HTMLInputElement[]} */ (
-    Array.from(form.elements).filter((el) => el instanceof HTMLInputElement && el.type === "checkbox" && !el.disabled)
+    Array.from(form.elements).filter(
+      // the bar's own More actions switch (input.bmt, a phone's fold) is no row's tick
+      (el) => el instanceof HTMLInputElement && el.type === "checkbox" && !el.disabled && !el.classList.contains("bmt"),
+    )
   );
 }
 
@@ -189,13 +195,55 @@ function initBar(form) {
         b.disabled = false;
         delete b.dataset.qkCap;
       }
-      if (past) {
+      if (past && cap !== null) {
         const p = document.createElement("span");
-        p.textContent = `${buttonName(b)}: at most ${cap} a press. Untick ${ticked.length - (cap ?? 0)}.`;
+        p.textContent = `${buttonName(b)}: at most ${cap} a press. Untick ${ticked.length - cap}, or `;
+        const keep = document.createElement("button");
+        keep.type = "button"; // no submit: it only unticks boxes on this page
+        keep.className = "small qk-keep";
+        keep.textContent = `Keep the first ${cap} ticked`;
+        keep.addEventListener("click", () => {
+          keepFirst(cap);
+        });
+        p.append(keep);
         over.append(p);
       }
     }
   };
+
+  /**
+   * untick every ticked box after the first n (on show, in the page's order); a tick is no write
+   * @param {number} n
+   */
+  const keepFirst = (n) => {
+    for (const b of shownTicked(boxes(form), rowHidden).slice(n)) {
+      b.checked = false;
+    }
+    update();
+  };
+
+  // "Select all N in this section" ticks this bar's boxes in place, up to its cap; pressed again it clears them.
+  // With script off it is the same link, a page that comes back with them ticked
+  for (const a of Array.from(form.querySelectorAll("span.bsall a[href]"))) {
+    a.addEventListener("click", (e) => {
+      const list = boxes(form).filter((b) => !rowHidden(b));
+      if (!list.length) {
+        return;
+      }
+      e.preventDefault();
+      const all = list.every((b) => b.checked);
+      let n = 0;
+      for (const b of list) {
+        b.checked = !all && (maxCap === null || n < maxCap);
+        n += b.checked ? 1 : 0;
+      }
+      update();
+    });
+  }
+  const hint = document.createElement("span");
+  hint.className = "mut qk-hint";
+  hint.textContent = "Shift-click ticks a run of rows.";
+  (form.querySelector("span.bmx") ?? form).append(hint);
 
   /** @param {string} words */
   const tell = (words) => {

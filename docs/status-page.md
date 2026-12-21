@@ -361,6 +361,12 @@ on Activity log → Undo; `repair-quality` does the same from a terminal, see [c
 stored wrong, undersized encodes, titles replaced with worse or going back and forth, new groups, TRaSH and Dictionarry differences, and titles that never
 find anything.
 
+- **Length and Broken now (1.1.2):** a tab shows 4 rows a section, its first section open; an area's page shows 25
+  rows a page, and a group of more than 10 rows shows its first 10 with *Show N more in this group*. Broken now is
+  Status' own list, every row; a stop that worked (*Stopped itself, nothing removed*) is a section of its own under
+  it. Hide keeps your place: with script the counts are rewritten in place and the focus goes to the next row;
+  without it the result shows first with *Back to the row ↓*. Keys: `j`/`k` move, `x` ticks the row, `u` goes to the
+  newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
