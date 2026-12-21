@@ -2390,6 +2390,41 @@ def profile_form_edit(f):
             "value": None if f.get("remove") == "1" else dict(val)}
 
 
+
+def profile_stage_merge(e, base):
+    """1.1.2 (R08-1): a profile form's edit with its fields laid over the entry the staged config has (base: the
+    library's entry, staged edits included, or None): a field left blank keeps its value. Stop managing (value None)
+    stays as it is: the only way to take an entry out"""
+    if e.get("value") is None or not isinstance(base, dict):
+        return e
+    return dict(e, value=_profile_merged(base, e["value"]))
+
+
+def profile_stage_words(e, base, live_qp=None):
+    """the flash after a profile Stage, naming the change: 'Staged: radarr · 1080p · Upgrades yes → no'. e: the
+    form's own edit (only the fields it set); base: the entry before (staged config); live_qp: the profile as the Apps check read it (for a value the config didn't
+    name). Each field the form set that differs, at most four"""
+    sec, m, inst = e.get("section"), e.get("match"), e.get("instance")
+    name = (("default (no tags)" if not m else "tags " + ", ".join(m)) if sec == "delay_profiles" else str(m))
+    if e.get("value") is None:
+        return f"Staged: {inst} · {name} · stop managing it (Radarr/Sonarr's own setting stays)"
+    base = base if isinstance(base, dict) else {}
+    live_qp = live_qp if isinstance(live_qp, dict) else {}
+    bits = []
+    for k, v in e["value"].items():
+        if k in ("tags", "name"):
+            continue
+        was = base.get(k)
+        if k not in base and sec == "quality_profiles" and QP_LIVE_KEY.get(k) in live_qp:
+            was = live_qp.get(QP_LIVE_KEY[k])
+            was = _live_allowed(live_qp) if k == "qualities" else was
+        if _same_json(was, v) and k in base:
+            continue
+        w = _pv(v)
+        bits.append(f"{profile_field_words(k)} {_pv(was)} → {w[:60]}" if was is not None or k in base
+                    else f"{profile_field_words(k)} → {w[:60]}")
+    return f"Staged: {inst} · {name} · " + ("; ".join(bits[:4]) if bits else "no change from what is staged")
+
 FIX_REVIEW_ALL = "all"          # /fix/review?area=all: every open problem, area by area, in the Problems tab's order
 # M12: every tab has its Review all; the area value of each (letters only, never an area's name) -> its tab
 FIX_REVIEW_TABS = {FIX_REVIEW_ALL: "problems", "allsuggestions": "suggestions", "allstorage": "storage"}

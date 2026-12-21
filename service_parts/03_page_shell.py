@@ -203,16 +203,50 @@ PROFILE_LABEL = {"quality_profiles": "quality profile", "quality_sizes": "qualit
                  "release_profiles": "release profile"}
 
 
+def _profile_merged(old, val):
+    """1.1.2 (R08-1): a staged profile value laid over the entry the config (or an earlier staged edit) has, key by
+    key: a field the edit leaves out keeps its value ("blank fields are left as they are"). Only Stop managing (value
+    None) takes the entry out"""
+    if not isinstance(old, dict) or not isinstance(val, dict):
+        return val
+    out = collections.OrderedDict(old)
+    out.update(val)
+    return out
+
+
+def _profile_same(sec, x, match):
+    """is entry x of a list section (delay or release profiles) the one an edit names? A delay profile by its tags
+    (lowercased, sorted), a release profile by its name"""
+    if not isinstance(x, dict):
+        return False
+    if sec == "delay_profiles":
+        return sorted(str(t).strip().lower() for t in x.get("tags") or []) == \
+            sorted(str(t).strip().lower() for t in match or [])
+    return x.get("name") == match
+
+
+def profile_entry(ic, sec, match):
+    """the entry one library config has for a profile edit's section and match (a copy), or None"""
+    ic = ic if isinstance(ic, dict) else {}
+    if sec in ("quality_profiles", "quality_sizes"):
+        got = (ic.get(sec) or {}).get(match) if isinstance(ic.get(sec), dict) else None
+    else:
+        got = next((x for x in ic.get(sec) or [] if _profile_same(sec, x, match)), None) \
+            if isinstance(ic.get(sec), list) else None
+    return copy.deepcopy(got) if isinstance(got, dict) else None
+
+
 def materialize_profile(ic, e):
     """one staged profile edit applied to one instance's config (in place). value None takes the entry out of the
-    config: the tool stops managing it, and the arr's own profile stays as it is"""
+    config: the tool stops managing it, and the arr's own profile stays as it is. Any other value is laid over the
+    entry the config has, key by key (_profile_merged): a field the edit doesn't name stays"""
     sec, val = e["section"], e.get("value")
     if sec in ("quality_profiles", "quality_sizes"):           # both keyed by name: a profile, or a quality
         qp = ic.get(sec) if isinstance(ic.get(sec), dict) else collections.OrderedDict()
         if val is None:
             qp.pop(e["match"], None)
         else:
-            qp[e["match"]] = val
+            qp[e["match"]] = _profile_merged(qp.get(e["match"]), val)
         if [k for k in qp if not str(k).startswith("_")]:
             ic[sec] = qp
         else:
@@ -233,7 +267,7 @@ def materialize_profile(ic, e):
     elif at is None:
         lst.append(val)
     else:
-        lst[at] = val
+        lst[at] = _profile_merged(lst[at], val)
     if lst:
         ic[sec] = lst
     else:

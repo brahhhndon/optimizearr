@@ -4530,10 +4530,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = {}
             elif path == "/changes/profile":
                 f = self._form(PROFILE_FORM_MAX)
-                dest = "/profiles"
+                inst_ = str(f.get("instance") or "")
+                lib_ok = arrtool.INSTANCE_NAME_RX.match(inst_)
+                dest = page_url("/profiles", lib=inst_ if lib_ok else None)
                 e = profile_form_edit(f)
-                svc.stage(e)
-                msg = "Staged on Changes: plan, read it, then Apply to make it real."
+                # 1.1.2 (R08-1): the form's fields laid over the entry as staged now, so a blank field keeps its
+                # value; (R08-3) back to the library's comparison, the flash naming the change
+                m_ = sorted({str(t).strip().lower() for t in e["match"]}) if isinstance(e.get("match"), list) \
+                    else str(e.get("match") or "").strip()
+                base = svc.profile_entry_staged(inst_, e["section"], m_)
+                live_qp = None
+                if e["section"] == "quality_profiles":
+                    fi_ = ((svc.report("fleet") or {}).get("instances") or {}).get(inst_) or {}
+                    live_qp = next((p for p in ((fi_.get("profiles") or {}).get("quality") or [])
+                                    if isinstance(p, dict) and p.get("name") == m_), None) \
+                        if isinstance(fi_, dict) and isinstance(fi_.get("profiles"), dict) else None
+                words = profile_stage_words(e, base, live_qp)
+                svc.stage(profile_stage_merge(e, base))
+                if lib_ok:
+                    dest += f"#lib-{inst_}-cmp"
+                msg = words + ". Nothing changes until you plan and Apply on Changes."
+                fixkey = "changes_review"
                 f = {}
             elif path in (TRASH_FORMAT_POST, TRASH_SIZES_POST):
                 f = self._form()
