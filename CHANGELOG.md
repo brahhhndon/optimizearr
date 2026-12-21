@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
+  not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
+  it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.
 - **The Ladder is the only place a rank change is staged** (owner decision, 2026-12-21). The Ladder gains **Move a
   release group** (a group, its new rank or "this version's rank", every library or one), each rank's groups as
   chips that fill it in, **Suggested ranks** and **Ranks in use** with their Stage buttons, all the same

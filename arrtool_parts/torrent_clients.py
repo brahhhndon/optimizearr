@@ -2086,13 +2086,16 @@ def classify_files(files, rules, app=None):
         base = name.rsplit("/", 1)[-1]
         ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         size = f.get("size") or 0
-        if f.get("priority") == 0:
-            continue                                  # not downloaded: qB skips it
+        skipped = f.get("priority") == 0
         if ext in blocked or re.search(DANGEROUS_EXT + r"\s*$", base, re.I) or \
                 malware_pattern_hit(name, rules.get("malware_globs")):
             if not (ext == "jar" and "/BDMV/" in "/" + name):     # Blu-ray menus carry .jar under BDMV/JAR
+                # 2026-12-21 (owner): a blocked file marks the whole release as fake even when the client is set not
+                # to download it (qBittorrent's excluded file names): the rest of such a torrent is bait too
                 bad.append(name)
                 continue
+        if skipped:
+            continue                                  # not downloaded: qB skips it (never junk)
         if ext in video:
             if re.search(r"\bsample\b", base, re.I) and size < rules["sample_mb"] * 1048576:
                 junk.append(name)
