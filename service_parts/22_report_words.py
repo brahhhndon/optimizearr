@@ -860,26 +860,46 @@ def plex_lead(d, jobs, now=None, card=False):
             "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>")
 
 
-def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0):
+def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(), read=(), split=None):
     """Wanted: its plain answer, how many titles are missing and how many are below the quality goal, and who works
     through them. tab: the list shown; Calendar and Collection gaps get their own answer (n_tab: how many it holds),
-    since their rows have no Search now (1.0.6 M21)"""
+    since their rows have no Search now (1.0.6 M21). failed: libraries that couldn't be read (read: those that were):
+    never "Nothing is wanted" then, but which ones the counts leave out. split: (cutoff in Managed libraries, in
+    Read only ones), said when both have some (Trends counts the first only)"""
     where = f"in {lib}" if lib else f"across {plural(n_libs, 'library', 'libraries')}" if n_libs > 1 else ""
+    where_ = f" {_e(where)}" if where else ""
+    failed = [str(x) for x in failed or ()]
+    if failed and not read and not lib:
+        names = ", ".join(failed[:6]) + (f" and {len(failed) - 6} more" if len(failed) > 6 else "")
+        return (f"<p class=pans><b>No library could be read</b>: {_e(names)}. The reasons are below, each with its "
+                "Check again.</p>")
+    gap = ""
+    if failed:
+        names = ", ".join(failed[:6]) + (f" and {len(failed) - 6} more" if len(failed) > 6 else "")
+        only = ", ".join(str(x) for x in list(read)[:6]) + (f" and {len(read) - 6} more" if len(read) > 6 else "")
+        gap = (f"<span class=ln>{_e(names)} couldn't be read, so this covers only "
+               f"{_e(only) if only else 'the others'}.</span>")
     if tab == "calendar":
         if not n_tab:
-            return f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days {_e(where)}.</p>"
-        return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days "
-                f"{_e(where)}. Radarr/Sonarr grab each one on their own once it is out. Until then there is nothing to "
-                "search.</p>")
+            return (f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days{where_}."
+                    + (f" {gap}" if gap else "") + "</p>")
+        return (f"<p class=pans><b>{plural(n_tab, 'release')}</b> in the next {arrtool.CALENDAR_DAYS} days"
+                f"{where_}. Radarr/Sonarr grab each one on their own once it is out. Until then there is nothing to "
+                "search." + (f" {gap}" if gap else "") + "</p>")
     if tab == "gaps":
-        return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b> {_e(where)}. This page "
+        return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b>{where_}. This page "
                 "never adds titles: add one in Radarr if you want it.</p>" if n_tab else
-                f"<p class=pans><b>No collection gaps</b> {_e(where)}.</p>")
+                f"<p class=pans><b>No collection gaps</b>{where_}.</p>")
     if not missing and not cutoff:
-        return f"<p class=pans><b>Nothing is wanted {_e(where)}</b>: every monitored title has a file at its goal.</p>"
+        if gap:
+            return (f"<p class=pans><span class=ln><b>Nothing is wanted in the libraries that were read</b>: every "
+                    f"monitored title there has a file at its goal.</span> {gap}</p>")
+        return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
+    sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
+    parts = (f" ({_int(sc):,} in scored libraries, {_int(ro):,} in Read only ones)" if _int(sc) and _int(ro) else "")
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below the quality you set</b> "
-            f"(Cutoff unmet in Radarr and Sonarr) {_e(where)}.</span> "
+            f"<b>{cutoff:,} below the quality you set</b>{parts} "
+            f"(Cutoff unmet in Radarr and Sonarr){where_}.</span> " + (f"{gap} " if gap else "") +
             "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 

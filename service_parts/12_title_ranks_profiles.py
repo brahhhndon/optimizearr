@@ -216,7 +216,23 @@ DELETE_REASON_WORDS = {"upgrade": "Replaced by an upgrade", "missingfromdisk": "
 NO_SCORE_EVENTS = ("movieFileRenamed", "episodeFileRenamed", "movieFileDeleted", "episodeFileDeleted")
 
 
-def title_history_row(h, lib):
+def title_history_prev(hist):
+    """R14-F7: for each import row of a title's history (newest first), the release imported before it for the same
+    episode (a movie: the one before), else None -> a list as long as hist"""
+    rows = [h for h in hist or [] if isinstance(h, dict)]
+    out = []
+    for i, h in enumerate(rows):
+        prev = None
+        if h.get("event") in IMPORT_EVENTS and h.get("release"):
+            ep = str(h.get("ep") or "")
+            prev = next((str(o.get("release")) for o in rows[i + 1:] if o.get("event") in IMPORT_EVENTS
+                         and o.get("release") and str(o.get("ep") or "") == ep and o.get("release") != h.get("release")),
+                        None)
+        out.append(prev)
+    return out
+
+
+def title_history_row(h, lib, prev=None):
     """one row of a title page's arr history. A rename or a delete scores nothing and has no Explain (its name is a
     file's, not a release's): the file name shows, its path on hover; the old file an upgrade replaced reads
     "Replaced by an upgrade" in a neutral tone"""
@@ -239,6 +255,10 @@ def title_history_row(h, lib):
         score = score_pill(h.get("score"))
         explain = (f"<a href='{_e(explain_href(rel, lib))}' aria-label='Explain {_e(rel[:200])}'>Explain</a>"
                    if rel else "")
+        if rel and prev:                       # the copy it replaced, scored side by side (Explain's own batch)
+            explain += (f" <a href='{_e(page_url('/explain', titles=rel[:300] + chr(10) + str(prev)[:300], instance=lib))}'"
+                        f" title='Explain this release and the one imported before it, side by side'>"
+                        "Compare with the copy before</a>")
     ep = f"<div class=mut>{_e(h['ep'])}</div>" if h.get("ep") else ""
     dash = "<span class=mut>-</span>"          # an empty cell says so, never a blank
     return (f"<tr class='ev-{tone}'><td>{when_text(h.get('date'))}</td><td>{_e(words)}{ep}</td><td>{cell or dash}</td>"
@@ -392,6 +412,18 @@ def title_state(res, ctx=None):
             words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
         else:
             words.append("No episode file yet: Sonarr and the upgrade search look for them.")
+    elif (movie and unmon) or (not movie and (unmon or (_eps_with_files(res) and all(
+            e.get("monitored") is False for e in _eps_with_files(res))))):
+        # R06-1: a title (or every episode with a file) that isn't monitored: nothing looks for a better copy, so
+        # never "the upgrade search still looks" beside "not monitored"
+        key = "held"
+        who = "Radarr" if movie else "Sonarr"
+        if movie and cut and score is not None:
+            words.append(f"Score {score:,} (target {cut:,}).")
+        words.append(f"It isn't monitored, so neither {who} nor the upgrade search looks for a better copy "
+                     "(Monitor… changes that)." if movie or unmon else
+                     "Its episodes with files aren't monitored, so neither Sonarr nor the upgrade search looks for "
+                     "better copies (Monitor… on a season changes that).")
     elif res.get("upgrades") is False:
         key = "held"
         words.append("Upgrades are off for its profile, so it stays as it is.")
@@ -456,8 +488,22 @@ def title_state(res, ctx=None):
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint}
 
 
-def title_state_tail(st, lib=""):
-    """what the owner does next, after the verdict's sentences (hero and Why card)"""
+def title_queue_words(queue):
+    """R22-08: the title's downloads in the queue, as the hero's next step ("2 downloads stuck in the queue"), '' when
+    there are none. A row queue-clean flagged (stalled, failed, slow…) counts as stuck"""
+    rows = [r for r in queue or [] if isinstance(r, dict)]
+    if not rows:
+        return ""
+    stuck = [r for r in rows if r.get("category")]
+    if stuck:
+        return (f"<b class=warn>{plural(len(stuck), 'download')} stuck in the queue</b>: see "
+                "<a href='#queue'>In the queue</a> below.")
+    return f"{plural(len(rows), 'download')} in the queue: see <a href='#queue'>In the queue</a> below."
+
+
+def title_state_tail(st, lib="", queue=None):
+    """what the owner does next, after the verdict's sentences (hero and Why card). queue: the title's queue rows
+    (title_context's): "N downloads stuck in the queue" instead of "Nothing to do." """
     if st["key"] == "unreachable":
         return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
                 + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>, or give a rank a higher score.")
@@ -465,7 +511,7 @@ def title_state_tail(st, lib=""):
         return "<b class=warn>Needs you:</b> see <a href='#diag'>Diagnostics</a> below."
     if st.get("hint"):
         return ("Check the target on <a href='" + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
-    return "Nothing to do."
+    return title_queue_words(queue) or "Nothing to do."
 
 
 def title_event_words(res):
@@ -494,11 +540,12 @@ def title_event_words(res):
         prev = next((x for x in hist[1:] if ep and (x.get("ep_id") == h.get("ep_id") and h.get("ep_id") is not None
                                                      or ep_of(x) == ep)), None)
     when = _when(h["date"])
-    if prev is None:
+    gone = replaced_event(res, h, ep)
+    if prev is None and gone is None:
         return f"New episode {_e(ep)} added {when}." if ep else ("Added " + when + "." if movie else
                                                                  f"New episodes added {when}.")
-    a, b = _score_int(prev.get("score")), _score_int(h.get("score"))
-    ca, cb = release_codec(prev.get("release")), release_codec(h.get("release"))
+    a, b = replaced_score(prev, gone), _score_int(h.get("score"))
+    ca, cb = release_codec((prev or gone or {}).get("release")), release_codec(h.get("release"))
     what = f"{_e(ep)} " if ep else ""
     if a is not None and b is not None and b > a:
         move = f" from {ca} to {cb}" if ca and cb and ca != cb else ""
@@ -506,8 +553,37 @@ def title_event_words(res):
     if a is not None and b is not None and b < a:
         return f"{what}Replaced by a lower-scoring copy {when} (score {a:,} → {b:,})."
     if a is None or b is None:
+        if gone is not None:                            # the arr itself logged it as an upgrade
+            return f"{what}Replaced by a new copy {when} (an upgrade in {APP_NAMES.get(res.get('app'), 'the app')}'s eyes)."
         return f"{what}Imported a new copy {when}."     # an older arr's history has no scores: no claim either way
     return f"{what}Replaced by another copy {when}."
+
+
+def replaced_event(res, h, ep=""):
+    """R06-6: the arr's own "deleted because of an upgrade" event for the copy the import h replaced (the same movie,
+    or the same episode), logged around the import; None when its history has none"""
+    if not local_dt(h.get("date")):
+        return None
+    t = local_dt(h["date"])
+    for x in res.get("history") or []:
+        if not (isinstance(x, dict) and str(x.get("event") or "").endswith("FileDeleted")
+                and str(x.get("reason") or "").lower() == "upgrade" and local_dt(x.get("date"))):
+            continue
+        if ep and not (x.get("ep_id") is not None and x.get("ep_id") == h.get("ep_id") or x.get("ep") == ep):
+            continue
+        if abs((local_dt(x["date"]) - t).total_seconds()) <= 6 * 3600:
+            return x
+    return None
+
+
+def replaced_score(prev, gone=None):
+    """the replaced copy's score, one way for the hero: the arr's deleted event's score, then the import before
+    it, else None (never a guess)"""
+    for x in (gone, prev):
+        sc = _score_int((x or {}).get("score")) if isinstance(x, dict) else None
+        if sc is not None:
+            return sc
+    return None
 
 
 def title_verdict_html(res, ctx=None, st=None):
@@ -518,7 +594,7 @@ def title_verdict_html(res, ctx=None, st=None):
     bits = [x for x in [title_event_words(res)] if x]
     if st.get("base", st["key"]) == "not_out":
         bits = []                          # an announced film: no upgrade facts
-    tail = title_state_tail(st, res.get("instance") or "")
+    tail = title_state_tail(st, res.get("instance") or "", (ctx or {}).get("queue"))
     if st.get("base", st["key"]) == "missing":
         imp = latest_import(res) if bits else None
         if imp and st.get("label") != "Not aired yet":
@@ -579,7 +655,104 @@ def title_skip_pill(ctx, lib, item, libs=None, app=None, title="", back=None):
     return " ".join(out[:6])
 
 
-def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err="", note="", err="", came=None):
+def age_words(at, now=None):
+    """how old a report is, short: "40 min", "3 h", "2 days"; '' when the time can't be read"""
+    t = local_dt(at) if at else None
+    if not t:
+        return ""
+    sec = max(0, ((now or datetime.datetime.now()) - t).total_seconds())
+    if sec < 3600:
+        return f"{max(1, int(sec // 60))} min"
+    if sec < 2 * 86400:
+        return f"{int(sec // 3600)} h"
+    return f"{int(sec // 86400)} days"
+
+
+def report_age_words(ats, what="reports", now=None):
+    """R06-11: one way to say how old the report rows on a title page are: "from a report 2 h old", "from reports
+    1–3 h old" (the youngest and oldest). ats: the reports' times; '' when none can be read"""
+    ts = sorted((local_dt(a) for a in ats or () if a and local_dt(a)), reverse=True)
+    if not ts:
+        return ""
+    lo, hi = age_words(ts[0].isoformat(), now), age_words(ts[-1].isoformat(), now)
+    if lo == hi:
+        return f"from {'a report' if what == 'reports' else 'the ' + what} {lo} old"
+    a, b = lo.split(" ", 1), hi.split(" ", 1)
+    span = f"{a[0]}–{hi}" if a[1:] == b[1:] else f"{lo} to {hi}"
+    return f"from {what} {span} old"
+
+
+_ROW_SE_RX = re.compile(r"(?i)\bS(\d{1,3})E(\d{1,4})\b")
+_ROW_SEASON_RX = re.compile(r"(?i)\bseason (\d{1,4})\b")
+
+
+def title_row_stale(res, texts=(), name=None, season=None, at=None):
+    """R06-2: why a report row about this title no longer matches what the page just read from the arr, or '': the
+    file it names isn't on disk, the episodes it names have no file or aren't monitored now, its season isn't
+    monitored now, or a new copy was imported since the report (at)"""
+    files = [f for f in res.get("files") or [] if isinstance(f, dict)]
+    whole = _int(res.get("files_total")) <= len(files)
+    if name and whole:
+        base = os.path.basename(str(name).replace("\\", "/"))
+        known = set()
+        for f in files:
+            known |= {str(f.get(k) or "") for k in ("name", "scene", "path", "relative")}
+            known.add(os.path.basename(str(f.get("path") or "").replace("\\", "/")))
+        if base and str(name) not in known and base not in known and \
+                os.path.splitext(base)[0] not in {os.path.splitext(k)[0] for k in known if k}:
+            return "the file it names isn't on disk now"
+    text = " ".join(str(t or "") for t in texts)
+    eps = [e for e in res.get("episodes") or [] if isinstance(e, dict)]
+    named = {(int(a), int(b)) for a, b in _ROW_SE_RX.findall(text)}
+    mine = [e for e in eps if (_int(e.get("season")), _int(e.get("episode"))) in named]
+    if named and mine and len(mine) == len(named):
+        if not any(e.get("has_file") for e in mine):
+            return "those episodes have no file now"
+        if all(e.get("monitored") is False for e in mine):
+            return "those episodes aren't monitored now"
+    seasons = {_int(x.get("season")): x for x in res.get("seasons") or [] if isinstance(x, dict)}
+    sns = ({_int(season)} if isinstance(season, int) and not isinstance(season, bool) else set()) | \
+        {int(x) for x in _ROW_SEASON_RX.findall(text)} | {a for a, _b in named}
+    if sns and all(n in seasons for n in sns):
+        if all(seasons[n].get("monitored") is False for n in sns):
+            return ("Season " + ", ".join(str(n) for n in sorted(sns)) + (" isn't" if len(sns) == 1 else " aren't")
+                    + " monitored now")
+        if not named and all(not _int(seasons[n].get("files")) for n in sns):
+            return "that season has no files now"
+    t = local_dt(at) if at else None
+    if t:
+        movie = res.get("app") != "sonarr"
+        for h in res.get("history") or []:
+            if isinstance(h, dict) and h.get("event") in IMPORT_EVENTS and local_dt(h.get("date")) and \
+                    local_dt(h["date"]) > t:
+                ep = str(h.get("ep") or "")
+                m = _ROW_SE_RX.search(ep or str(h.get("release") or ""))
+                if movie or (m and (int(m.group(1)), int(m.group(2))) in named):
+                    return "a new copy was imported since"
+    return ""
+
+
+def stale_note_html(why, at=None):
+    """the line under a report row the page found out of date (title_row_stale)"""
+    age = age_words(at) if at else ""
+    return (f"<span class=stnote>From the report {age + ' ago' if age else 'before this read'}: {_e(why)}, so it may no "
+            "longer apply.</span>")
+
+
+_SCORE_NUM_RX = re.compile(r"(?i)\b(scores?|score now|score then|reaches|target)( of)? (-?\d{4,9})\b")
+
+
+def report_text(t):
+    """R06-14: a report's sentence as the page prints scores: "scores -9930" as "scores -9,930", and a list cut short
+    ("x265 Tier 8 compact (NeoNoir, HODL, EmHD") closed with "…)" """
+    t = _SCORE_NUM_RX.sub(lambda m: f"{m.group(1)}{m.group(2) or ''} {int(m.group(3)):,}", str(t or ""))
+    if t.count("(") > t.count(")"):
+        t = t.rstrip(" ,") + "…)"
+    return t
+
+
+def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err="", note="", err="", came=None,
+                 read_age=None, season=None):
     """/title: one movie or series as the arr apps show it: a toolbar of safe commands, the title (monitored,
     library, profile and its variant, path, size), its files with MediaInfo, its seasons, what the reports know
     (To fix, queue, upgrade search, Leaving Soon, Plex, commands sent, the arr's history) and Why not on request"""
@@ -686,23 +859,44 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
             out.append(f"<p class=mut>The first {len(files)} of {_int(res['files_total'])} files.</p>")
         out.append("</section>")
     else:
-        out.append(render_seasons(res, back, libs, snoozed))
-    # diagnostics: what the reports already know
+        out.append(render_seasons(res, back, libs, snoozed, season))
+    # diagnostics: what the reports already know, each part with how old its report is, and every row checked
+    # against what was just read from the arr (R06-2, R06-5, R06-11): one whose file or season changed since is
+    # grayed with the reason
+    rat = ctx.get("report_at") if isinstance(ctx.get("report_at"), dict) else {}
     d = []
-    mis = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
+    mis_all = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
+    mis = [x for x in mis_all if not title_row_stale(res, (x.get("title"),), x.get("name"), x.get("season"))]
+    if mis_all and not mis:
+        why_ = title_row_stale(res, (mis_all[0].get("title"),), mis_all[0].get("name"), mis_all[0].get("season"))
+        d.append(f"<div class=mut><p><b>Scores wrong</b> ({plural(len(mis_all), 'file')}, "
+                 f"{_e(report_age_words([rat.get('audit')], 'audit') or 'from the audit')}): "
+                 f"{_e(why_)} for each, so it no longer applies. The next audit drops it.</p></div>")
     if mis:
         x = mis[0]
         fix = (" <a href='#seasons'>Rename… is on each season</a>" if not movie else
                " Rename… is under Files." if rename_ok(libs, lib) else "")
+        age_ = report_age_words([rat.get("audit")], "audit")
+        gone_ = len(mis_all) - len(mis)
         d.append(f"<div class=warn><p><b>Scores wrong:</b> {_e(arrtool.MISMATCH_CAUSES.get(x.get('cause'), x.get('cause')))}"
-                 f" ({plural(len(mis), 'file')}). {mismatch_now_should(x)}</p><p>{fix} "
+                 f" ({plural(len(mis), 'file')}{', ' + _e(age_) if age_ else ''}). {mismatch_now_should(x)}"
+                 + (f" <span class=mut>{plural(gone_, 'more file')} it named {'is' if gone_ == 1 else 'are'} gone "
+                    "since.</span>" if gone_ else "") + f"</p><p>{fix} "
                  f"<a href='{_e(page_url('/mismatches', lib=lib, q=name))}'>On Mis-scored files →</a> · "
                  "<a href='/naming'>Naming fix →</a></p></div>")
     fx = ctx.get("fix") or []
     if fx:
-        d.append(f"<h3>To fix <span class=mut>({len(fx)})</span></h3><table><tr><th>what</th><th>area</th>"
+        fx_at = {"loops": rat.get("upgrades"), "search": rat.get("search"), "misscored": rat.get("audit")}
+        stale_ = [title_row_stale(res, (i.get("what"), i.get("detail")), None, None, fx_at.get(i.get("area")))
+                  for i in fx[:TITLE_FIX_SHOWN]]
+        age_ = report_age_words([fx_at[a] for a in {i.get("area") for i in fx} if fx_at.get(a)] or
+                                [rat.get("upgrades"), rat.get("search")])
+        d.append(f"<h3>To fix <span class=mut>({len(fx)}){' · ' + _e(age_) if age_ else ''}</span></h3>"
+                 "<table><tr><th>what</th><th>area</th>"
                  "<th class=act><span class=sr>Actions</span></th></tr>" + "".join(
-                     f"<tr><td>{_e(i['what'])}<div class=mut>{_e(str(i.get('detail') or '')[:300])}</div>"
+                     f"<tr{' class=stale' if st_ else ''}><td>{_e(i['what'])}"
+                     + (stale_note_html(st_, fx_at.get(i.get("area"))) if st_ else "") +
+                     f"<div class=mut>{_e(report_text(str(i.get('detail') or '')[:300]))}</div>"
                      # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
                      f"<div class='mut fxadv'><b>What to do:</b> {advice_lines_html(i.get('fix'))}</div>"
                      f"{fix_steps_html(i.get('steps'))}</td>"
@@ -715,13 +909,14 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                                                                                                  REMUX_POST,
                                                                                                  REALLOW_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
-                     + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>" for i in fx[:TITLE_FIX_SHOWN])
+                     + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"
+                     for i, st_ in zip(fx[:TITLE_FIX_SHOWN], stale_))
                  + "</table>")
     qs = ctx.get("queue") or []
     if qs:
         marks = ctx.get("queue_marks") or {}
         # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
-        d.append("<h3>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
+        d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(
             f"<tr><td>{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
             + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
             + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div></td>"
@@ -741,11 +936,14 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                 "the series"
             state_ = (f"you let the upgrade search replace it ({_e(sweep_allow_words(_strs(r.get('allowed'))))} "
                       "lifted) until its files change" if r.get("allowed") else
-                      f"held: {_e(held_words(r.get('why')))}")
+                      f"held: {_e(report_text(held_words(r.get('why'))))}")
             btns = "".join(" " + act_form(a, back, "small") for a in sweep_allow_target(
                 lib, app, item, "" if sn in (None, "") else sn, name, r.get("holds") or [], bool(r.get("allowed")),
                 libs, held=bool(r.get("guard")) and not r.get("allowed")))
-            rows.append(f"<tr><td>{_e(tgt)}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+            st_ = title_row_stale(res, (), None, sn if isinstance(sn, int) else None)
+            rows.append(f"<tr{' class=stale' if st_ else ''}><td>{_e(tgt)}"
+                        + (stale_note_html(st_, rat.get("plan")) if st_ else "") +
+                        f"</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
                         f"<td>{state_}<div class=acts>{btns}</div></td></tr>")
         for r in sr:
             until = ("you press Stop skipping" if _int(r.get("next")) >= arrtool.SNOOZE_FOREVER else
@@ -760,10 +958,14 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         for r in up:
             if fixed:                                       # To fix above already shows this one
                 continue
-            rows.append(f"<tr><td>{_e(r.get('title'))}</td><td>imports</td>"
-                        f"<td class=bad>{_e('; '.join(_strs(r.get('flags'))))}</td></tr>")
+            st_ = title_row_stale(res, (r.get("title"),), None, None, rat.get("upgrades"))
+            rows.append(f"<tr{' class=stale' if st_ else ''}><td>{_e(r.get('title'))}"
+                        + (stale_note_html(st_, rat.get("upgrades")) if st_ else "") + "</td><td>imports</td>"
+                        f"<td class=bad>{_e(report_text('; '.join(_strs(r.get('flags')))))}</td></tr>")
         # the table only with rows: a looping title's grabs are already under To fix above
-        d.append("<h3>Upgrade search</h3>" + (
+        age_ = report_age_words([rat.get(k) for k in (("plan",) if hd else ()) + (("search",) if sr else ()) +
+                                 (("upgrades",) if up else ()) if rat.get(k)])
+        d.append(f"<h3>Upgrade search{' <span class=mut>· ' + _e(age_) + '</span>' if age_ else ''}</h3>" + (
             "<table><tr><th>target</th><th>lane</th><th>state</th></tr>" + "".join(rows) + "</table>" if rows else
             "<p class=mut>The looping grabs are under To fix above.</p>"))
     ls = ctx.get("leaving") or []
@@ -796,7 +998,8 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
             ("hist", lib, res.get("id")), "<tr><th>when</th><th>event</th>"
                  "<th>release</th><th>quality</th><th class=num title='The score Radarr/Sonarr gave it then (at the grab or "
                  "import). The score now is under Files'>score then</th><th class=act></th></tr>",
-            [title_history_row(h, lib) for h in hist if isinstance(h, dict)]))
+            [title_history_row(h, lib, p) for h, p in zip([h for h in hist if isinstance(h, dict)],
+                                                          title_history_prev(hist))]))
     elif hist is None:
         d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
@@ -813,6 +1016,10 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         ts = [t for t in why.get("titles") or [] if isinstance(t, dict)] if isinstance(why.get("titles"), list) \
             else []
         wy += [why_not_card(t, libs, ov, back, buttons=False, link=False, state=st, lib=lib) for t in ts[:1]]
+        age_ = report_age_words([rat.get("search"), rat.get("plan")])
+        if ts and age_:
+            # the card reads the arr now; its upgrade search facts come from the search's own report and the plan
+            wy.append(f"<p class='mut tread'>The upgrade search's part of this answer is {_e(age_)}.</p>")
         if not ts:
             wy.append("<section id=whynot class=warn><p>Why not found nothing to say about this title.</p></section>")
     elif why_err:
@@ -825,6 +1032,12 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     crumb = (f"<a href='{_e(came[0])}'>‹ {_e(came[1])}</a> · " if came else "") + \
         f"<span class=mut>{_e(lib)} (<a href='{_e(page_url('/storage', lib=lib))}' title='{_e(lib)} on Storage'>" \
         f"disk use →</a>) › {_e(name + yr)}</span>"
+    if read_age is not None:
+        # R15-4: the page reuses a read for TITLE_TTL seconds; how old this one is, and Read again (reads it now)
+        ago = ("just now" if read_age < 5 else f"{int(read_age)} s ago" if read_age < 90 else
+               f"{int(read_age // 60)} min ago")
+        crumb += (f" <span class=mut>· read from {_e(APP_NAMES.get(app, 'Radarr/Sonarr'))} {ago}</span> <a href='"
+                  f"{_e(back + (f'&season={_int(season)}' if season is not None else '') + '&fresh=1')}'>Read again</a>")
     return page(name + yr, f"<p class=crumb>{crumb}</p>" + "".join(out), h1=name + yr, tools="".join(tb), intro="Title")
 
 

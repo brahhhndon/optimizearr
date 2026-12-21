@@ -1,0 +1,14 @@
+/* 1.1.2 batch B: a closed season on a series' title page is its header line as a link (the page with that season
+   open), Wanted's folded episodes of one long show, the library tabs' count word, and the stale-row note */
+section.seasons a.ssn-shut{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 10px;padding:10px 12px;
+border:1px solid var(--line);border-radius:4px;background:var(--panel2);color:var(--hi);font-size:14px;text-decoration:none}
+section.seasons a.ssn-shut::before{content:'';display:inline-block;width:6px;height:6px;margin-right:2px;
+border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(-45deg)}
+section.seasons a.ssn-shut:hover,section.seasons a.ssn-shut:focus-visible{border-color:var(--line2);background:var(--panel)}
+section.seasons a.ssn-shut b{font-weight:600}section.seasons a.ssn-shut .mut{font-size:12.5px}
+tr.wgx>td{padding:2px 8px 8px}details.wgm>summary{cursor:pointer;color:var(--accent);font-size:13px}
+details.wgm>table.wgt{margin-top:6px;width:100%}
+div.hub.wtabs .cw{margin-left:4px;color:var(--mut);font-size:12px}div.hub.wtabs .c.cmut{color:var(--mut)}
+.qf .c.cmut{font-weight:400;color:var(--mut)}
+tr.stale>td{opacity:.6}tr.stale .stnote{display:block;color:var(--warn);font-size:12.5px;opacity:1}
+p.tread{margin:4px 0 0;font-size:12.5px}

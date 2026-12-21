@@ -149,8 +149,11 @@ def main(argv=None):
     sp.add_argument("--why-not", action="store_true", help="also why-not for exactly this title")
     sp = p("wanted", help="only reads: one library's missing and cutoff-unmet lists (one page), 14-day calendar and "
                           "Radarr collection gaps, as one JSON line")
-    sp.add_argument("--instance", required=True); sp.add_argument("--page", type=int, default=1)
+    sp.add_argument("--instance"); sp.add_argument("--page", type=int, default=1)
     sp.add_argument("--no-collections", action="store_true")
+    sp.add_argument("--all", action="store_true", help="page 1 of several libraries in one run (every Radarr/Sonarr, "
+                                                       "or --libs)")
+    sp.add_argument("--libs", help="with --all: the libraries to read, comma-separated")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
     sp = p("discover", help="only reads: every app the local or SSH discovery finds (app, version, address, "

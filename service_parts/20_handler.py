@@ -1149,9 +1149,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             titles = svc.find_titles(text) if text else None
             others = svc.find_other_titles(text, {(t["lib"], t["item"]) for t in titles[0]} |
                                            {(t["lib"], find_name_key(t["title"])) for t in titles[0]}) if text else None
-            return self._send(200, render_find(text, svc.fix_items() if text else [], counts, svc.libs(),
-                                               titles, others, svc.audit_at()),
-                              "text/html; charset=utf-8")
+            body = render_find(text, svc.fix_items() if text else [], counts, svc.libs(), titles, others,
+                               svc.audit_at())
+            # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
+            hit = find_page_match(text)
+            if hit:
+                body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
+                                    f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path in ("/why-not", "/api/why-not"):
             title, season = q.get("title", ""), q.get("season", "")
             if not title.strip():
@@ -1283,11 +1288,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             inst = q.get("instance", "") or None
             off = q.get("offline") == "1"
             try:
-                b = self.service.explain_batch(q["titles"].splitlines(), inst, off)
+                b = self.service.explain_batch(q["titles"].splitlines(), inst, off, wait=LOOKUP_WAIT)
             except (ValueError, BlockingIOError) as e:       # the form again, with the names and what's wrong
-                return self._send(400 if isinstance(e, ValueError) else 429, render_explain(
-                    None, "", inst if inst in libs else None, libs, arrtool.redact(e), titles=q["titles"][:20000],
-                    offline=off), "text/html; charset=utf-8")
+                body = render_explain(None, "", inst if inst in libs else None, libs, arrtool.redact(e),
+                                      titles=q["titles"][:20000], offline=off)
+                return self._send(400 if isinstance(e, ValueError) else 429,
+                                  body if isinstance(e, ValueError) else self._try_again(body, q),
+                                  "text/html; charset=utf-8")
             except subprocess.TimeoutExpired:
                 return self._send(200, render_explain(None, "", inst, libs, "timed out: try fewer names, or tick "
                                                       "\"this tool's formats only\"", titles=q["titles"],
@@ -1305,13 +1312,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not title and path == "/explain":
                 return self._send(200, render_explain(None, "", None, libs), "text/html; charset=utf-8")
             try:
-                res = self.service.explain(title, inst, app)
+                # R15-6: the same release in the same library is answered from memory until the formats change
+                res = self.service.explain_cached(title, inst, app, q.get("fresh") == "1")
             except (ValueError, BlockingIOError) as e:
                 code = 400 if isinstance(e, ValueError) else 429
                 if path == "/api/explain":
                     return self._send(code, arrtool.redact(e))
-                return self._send(code, render_explain(None, title[:300], inst if inst in libs else None, libs,
-                                                       arrtool.redact(e)), "text/html; charset=utf-8")
+                body = render_explain(None, title[:300], inst if inst in libs else None, libs, arrtool.redact(e))
+                return self._send(code, body if code == 400 else self._try_again(body, q), "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, IndexError) as e:
                 # TimeoutExpired's text is the whole command line: say "timed out" instead
                 why = (timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired)
@@ -1518,7 +1526,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(404, "not found")
 
     def _wanted_page(self, q, api=False):
-        """GET /wanted?lib=&page=: one library's Wanted lists and calendar (a read-only arrtool subprocess, cached)"""
+        """GET /wanted?lib=&page=: one library's Wanted lists and calendar (a read-only arrtool subprocess, cached);
+        no library: every library at once from what was read last (one background read gets anything older again)"""
         svc = self.service
         libs = svc.wanted_libs()
         lib = q.get("lib") if q.get("lib") in libs else None
@@ -1528,6 +1537,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if tab in ("calendar", "gaps"):
             p = 1
         d, err, every = None, "", None
+        if api and not lib:
+            # the JSON is one library's: say which names there are, never a 502 with an empty error
+            return self._send(400, json.dumps({"error": "lib: one of " + (", ".join(libs) or "(no Radarr or Sonarr "
+                                                                                       "library in the config)")},
+                                              indent=1), "application/json")
         # no library named: one library opens itself; with more, every library together (the sidebar's link
         # carries the last one opened, so coming back lands where the owner was)
         if not lib and not api and len(libs) == 1:
@@ -1536,59 +1550,95 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc.wanted_last = lib
         elif not api and q.get("all") == "1":
             svc.wanted_last = None
-        if q.get("fresh") == "1":
+        fresh = q.get("fresh") == "1"
+        if fresh:
             svc.wanted_forget(lib)             # Read again: the next read goes to the arr (a read; nothing changes)
         if (q.get("all") == "1" or not q.get("lib")) and not lib and not api and len(libs) > 1:
-            every = []                 # every library: page 1 of each, read one after another (cached)
-            for n in libs:
-                try:
-                    every.append((n, svc.wanted(n, 1, sort)))
-                except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
-                        json.JSONDecodeError) as e:
-                    every.append((n, timeout_words(n) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)))
+            # every library: page 1 of each from the last read, at once (the order is sorted here, never a read)
+            every = svc.wanted_every(fresh)
         if lib:
             try:
-                d = svc.wanted(lib, p, sort)
+                d = svc.wanted(lib, p, sort)    # after Check again (fresh) it reads even a library Apps found down
+                if tab == "gaps" and isinstance(d, dict) and d.get("app") == "radarr":
+                    try:
+                        g = svc.wanted_gaps(lib, fresh)
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
+                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")))
+                    except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
+                            json.JSONDecodeError) as e:
+                        d = dict(d, errors=_strs(d.get("errors")) + ["collections: " + (
+                            timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
+                elif isinstance(d, dict) and d.get("app") == "radarr":
+                    g = svc.wanted_gaps_cached(lib)
+                    if g:                      # read before: its count on the tab, without reading again
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"))
+            except WantedDown as e:
+                err = e
             except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 err = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
         if api:
-            return self._send(200 if d else 502, json.dumps(d if d else {"error": err}, indent=1), "application/json")
+            return self._send(200 if d else 502, json.dumps(d if d else {"error": str(err) or "no answer"}, indent=1),
+                              "application/json")
         return self._send(200, render_wanted(d, lib, libs, svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                              err or svc.flash.get(q.get("error", ""), ""), tab, every, sort,
                                              svc.wanted_unlisted(),
                                              {n: a.get("ui") for n, a in svc.arr_links().items()}),
                           "text/html; charset=utf-8")
 
+    def _try_again(self, body, q):
+        """a page refused because another lookup was running: a Try again link (the same GET) in its message"""
+        href = urllib.parse.urlparse(self.path).path + "?" + urllib.parse.urlencode(
+            [(k, v) for k, v in q.items() if k not in ("fresh",)])
+        link = f"<p><a class='btn nav' href='{_e(href)}'>Try again</a></p>"
+        i = body.find("id=msg role=alert")
+        j = body.find("</section>", i) if i >= 0 else -1
+        return body[:j] + link + body[j:] if j >= 0 else body
+
     def _title_page(self, q):
-        """GET /title?lib=&id=: one movie or series (title-info, a read-only subprocess, one lookup at a time); &why=1
-        adds Why not for it. Never a write: its buttons post to /act and the staging endpoints as everywhere else"""
+        """GET /title?lib=&id=: one movie or series (title-info, a read-only subprocess, one lookup at a time, its
+        answer reused for TITLE_TTL seconds; &fresh=1 reads it again); &why=1 adds Why not for it; &season=N opens
+        that season. Never a write: its buttons post to /act and the staging endpoints as everywhere else"""
         svc = self.service
         lib, item, why = q.get("lib", ""), q.get("id", ""), q.get("why") == "1"
+        # back from a button on this page (its flash): read the title again, never the answer from before it
+        fresh = q.get("fresh") == "1" or bool(q.get("msg") or q.get("error"))
+        season = int(q["season"]) if re.match(r"^\d{1,4}\Z", q.get("season", "") or "") else None
         note, err = svc.flash.get(q.get("msg", ""), ""), svc.flash.get(q.get("error", ""), "")
         came = title_back(q.get("from"), self.headers.get("Referer"), self.headers.get("Host"), q.get("row"))
         # a button on this page comes back with the same way back and Why not (title_from_q checks each part)
         if came:
             came = (came[0], came[1], title_from_q(q.get("from") or title_from_referer(came[0]), q.get("row"), why))
+        ok_id = bool(re.match(r"^[1-9]\d{0,8}\Z", str(item or ""))) and lib in svc.libs()
+        again = (title_href(lib, int(item)) + (came[2] if came and len(came) > 2 else "&why=1" if why else "")
+                 + (f"&season={season}" if season is not None else "")) if ok_id else ""
 
-        def fail(code, msg):
+        def fail(code, msg, links=""):
             bk = f"<a class=btn href='{_e(came[0])}'>Back to {_e(came[1])}</a> " if came else ""
+            body = msg if isinstance(msg, Html) else error_fix_html(msg, lib=lib if lib in svc.libs() else None)
             return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><div class=errbox>"
-                                                  f"{error_fix_html(msg, lib=lib if lib in svc.libs() else None)}</div>"
-                                                  f"<p>{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
+                                                  f"{body}</div>"
+                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
                               "text/html; charset=utf-8")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")) or not lib:
             return fail(400, "This link doesn't say which title to show (it needs a library and a title number). "
                              "Find the title by name instead.")
+        age = 0.0
         try:
-            res = svc.title_info(lib, item, why)
+            res, age = svc.title_lookup(lib, item, why, fresh)
         except ValueError as e:
             return fail(400, arrtool.redact(e))
+        except WantedDown as e:
+            # R20-05: the last Apps check couldn't reach the library: said at once, not after a 6 s wait
+            return fail(503, Html(f"<span class=errp>{_e(e.title_words())}</span>"),
+                        f"<a class='btn nav' href='/apps#unreachable'>Check apps again →</a> "
+                        f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try anyway</a> ")
         except BlockingIOError as e:
-            return fail(429, arrtool.redact(e))
+            # R15-5: another lookup held the one slot past the wait: why, and the same address again
+            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ")
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             if why and not isinstance(e, BlockingIOError):         # the page without Why not, and why it failed
                 try:
-                    res = svc.title_info(lib, item, False)
+                    res, age = svc.title_lookup(lib, item, False)
                 except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
                         json.JSONDecodeError):
                     res = None
@@ -1599,12 +1649,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         svc.libs(), svc.safe_overlay_choices(), None,
                         "Why not: " + said_mid(timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired)
                                                else arrtool.redact(e)),
-                        note, err, came), "text/html; charset=utf-8")
-            return fail(502, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))
+                        note, err, came, read_age=age, season=season), "text/html; charset=utf-8")
+            why_ = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if re.search(r"\bno (movie|series) with id \d{1,9}\b", str(why_)):
+                # R01-9: the arr answered and has no such title: 404, never "check the URL Base"
+                return fail(404, why_, f"<a class='btn nav' href='{_e(page_url('/find', q=''))}'>Find it by name →</a> ")
+            return fail(502, why_, f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try again</a> ")
         return self._send(200, render_title(res, svc.title_context(lib, res["id"], res.get("title"), res.get("year"), res.get("app"),
                                                           {k: res.get(k) for k in ("tmdbId", "tvdbId")}),
                                             svc.title_links(lib, res), svc.libs(), svc.safe_overlay_choices(),
-                                            res.get("why_not") if why else None, "", note, err, came),
+                                            res.get("why_not") if why else None, "", note, err, came,
+                                            read_age=age, season=season),
                           "text/html; charset=utf-8")
 
     def _export(self, path, q):

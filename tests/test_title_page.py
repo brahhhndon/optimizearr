@@ -236,8 +236,12 @@ class TitleRender(unittest.TestCase):
     def test_series_page_has_seasons(self):
         html = S.render_title(SERIES, {}, [], self.LIBS, {})
         self.assertIn("id=seasons", html)
-        self.assertIn("Interactive Search season 1", html)
+        # 1.1.2 (R15-4): nothing opens by itself, so the newest season is built in full and the other is a link
         self.assertIn("name='season' value='2'", html)
+        self.assertNotIn("Interactive Search season 1", html)
+        self.assertIn("href='/title?lib=sonarr&amp;id=42&amp;season=1#season-1'", html)
+        html = S.render_title(SERIES, {}, [], self.LIBS, {}, season=1)
+        self.assertIn("Interactive Search season 1", html)
         self.assertIn("class='pill lab c265'>x265</span>", html)
         self.assertIn("href='#seasons'", html)
 
@@ -566,8 +570,10 @@ class Http(D.HttpBase):
         self.svc.explain_runner = lambda args: subprocess.CompletedProcess(
             args, 2, "", "\nSTOP: radarr: no movie with id 5\n")
         code, body, _ = self.req("GET", "/title?lib=radarr&id=5", ck)
-        self.assertEqual(code, 502)
+        self.assertEqual(code, 404)                    # 1.1.2 (R01-9): the arr answered, the title is gone
         self.assertIn("no movie with id 5", body.decode())
+        self.assertIn("is no longer in radarr", body.decode())
+        self.assertNotIn("URL Base", body.decode())
 
     def test_tiers_profiles_and_what_if_group(self):
         self.start()

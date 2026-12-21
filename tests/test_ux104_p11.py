@@ -373,7 +373,9 @@ class ReviewFixes(unittest.TestCase):
         got = [int(x) for x in re.findall(r"<b class=warn>(\d+) not at target yet</b>", h)]
         self.assertEqual(sorted(got), [1, 2])                  # both seasons, not only the first drawn
         self.assertEqual(sum(got), 3)                          # the hero's 3 not at target
-        self.assertEqual(h.count("class=eps-cut"), 3)
+        # 1.1.2 (R15-4): a closed season is its header only; its rows come when it's opened (&season=N)
+        self.assertEqual(h.count("class=eps-cut"), 2)
+        self.assertEqual(S.render_seasons(res, "/title?lib=sonarr&id=9", season=1).count("class=eps-cut"), 3)
 
     def test_in_cinemas_is_not_announced(self):
         res = movie(files=[], files_total=0, status="inCinemas", available=False, release={"cinemas": "2020-01-01"})

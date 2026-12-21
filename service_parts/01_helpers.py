@@ -385,6 +385,10 @@ def stop_line_words(line):
     return None
 
 
+# title-info's own line for an id the arr doesn't have ("radarr: no movie with id 10 (GET /movie/10: HTTP 404)")
+_GONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): no (movie|series) with id \d{1,9}\b")
+
+
 def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
     """the one place a failed arrtool run becomes page words -> a said_with message: its last STOP / BLOCKED line in
     the page's words (stop_line_words; error_words for raw output), else the exit code in words (exit_words). The
@@ -401,7 +405,18 @@ def stop_words(output, button=None, lib=None, rc=None, cmd=None, wrote=False):
         return said_with(f"{lead}{what[:1].upper() if not lead else what[:1]}{what[1:]}.{tail}",
                          f"{cmd}: {rc_}" if cmd else rc_)
     raw = arrtool.redact(re.sub(r"^.*?\bSTOP:\s*", "", line, count=1)).strip()[:ERR_DETAIL_MAX]
-    plain, detail = said_parts(raw, lib)
+    gone = _GONE_RX.match(raw)
+    if gone:
+        # R01-9: the arr answered, it just has no such title: never "the URL Base is missing"
+        plain, detail = (f"This {gone.group(2)} is no longer in {gone.group(1)} (removed or replaced since this link "
+                         "was made). Find it by name instead.", raw)
+    elif re.match(r"^not found / not reachable: ", raw):
+        # R20-06: connect's line in the words Status and Apps use ("radarr took too long to answer: …"), each library
+        # named, never "Not found / not reachable: it …"; the line itself stays the exact error
+        ew = _stop_error_words(raw, lib=lib)
+        plain, detail = (ew.said, ew.detail or raw) if ew is not None and ew.said else said_parts(raw, lib)
+    else:
+        plain, detail = said_parts(raw, lib)
     # a sentence keeps its case (a library's name too); after a lead its first ordinary word goes lower case
     return said_with(lead + (said_mid(plain) if lead else plain), detail)
 
