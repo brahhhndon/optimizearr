@@ -1,0 +1,15 @@
+/** Optimizearr's stylesheet, part 71: the 2026-12-21 live review of the Library pages (library-N findings). Every
+    rule here works with script off too. */
+
+/** library-1: Upgrades' Latest imports. The Rank cell keeps each chip on one line and takes the width it needs; the
+    release name breaks anywhere instead. Below about 1100 px the before → after pair stacks in the cell */
+div.utitles td.urank{min-width:11rem}
+div.utitles td.urank .tier{white-space:nowrap;overflow-wrap:normal}
+div.utitles td:first-child code.rel{overflow-wrap:anywhere}
+@media (max-width:1100px) and (min-width:761px){div.utitles td.urank .tmove{flex-direction:column;align-items:flex-start;
+  flex-wrap:nowrap}div.utitles td.urank{min-width:9rem}#titles div.utitles td:first-child{min-width:12em}
+  div.utitles th{white-space:normal}}
+
+/** library-23: a Replaced with worse row's button and its Explain link sit the same way on every row: the button,
+    then Explain under it */
+table.uneeds div.uacts{flex-direction:column;align-items:flex-start}

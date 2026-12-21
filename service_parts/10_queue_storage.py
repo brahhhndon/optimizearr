@@ -611,7 +611,9 @@ def _storage_hogs(d, q):
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
     # R2-E (S01-7, S07-07): the first STORAGE_OPEN rows open, the rest of the page behind Show N more (as Upgrades'
     # imports); a phone shows each row as two lines (hog_phone_lines), its other cells hidden
-    tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN, what="files" if by == "file" else unit + "s")
+    # live review (library-12): the Per page count picked is the rows shown; only "all" folds past STORAGE_OPEN
+    tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
+                    what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
@@ -1705,7 +1707,8 @@ def loop_explain_link(it, pick, n=None):
         return ""
     if len(names) == 1:
         return f"<a class=fexp href='{_e(explain_href(names[0], n))}'>Explain</a>"
-    words = "Explain both" if len(names) == 2 else f"Explain all {len(names)}"
+    # live review (library-23): say what the count counts
+    words = "Explain both" if len(names) == 2 else f"Explain the {len(names)} releases"
     href = page_url("/explain", titles="\n".join(names), instance=n or None)
     return (f"<a class=fexp href='{_e(href)}' title='How each release scores, side by side'>{words}</a>")
 
@@ -1728,7 +1731,7 @@ def loop_pair_html(pick):
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
     src = loop_score_sources(pick)
     if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
-        out.append(side("Before", pick.get("old_tier"), pick.get("old_score"), "", pick.get("old"),
+        out.append(side("Before", pick.get("old_tier"), src["shown"], "", pick.get("old"),
                         "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
@@ -1749,15 +1752,20 @@ def loop_score_sources(pick):
     -> {"before": [quiet words after Before], "now": the words after Now, "base": the Before score Now's change is
     counted from (None: no change shown, the two scorers aren't comparable)}"""
     pick = pick if isinstance(pick, dict) else {}
+    old = pick.get("old_score")
     if not _is_int(pick.get("now_score")):
-        return {"before": [], "now": "", "base": pick.get("old_score")}
+        return {"before": [], "now": "", "base": old, "shown": old}
     if pick.get("by") == "tool":
-        return {"before": [], "now": "the file on disk", "base": pick.get("old_score")}
+        return {"before": [], "now": "the file on disk", "base": old, "shown": old}
     same = pick.get("old_now_score") if _is_int(pick.get("old_now_score")) else None
-    before = ["Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"]
+    who = "Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"
     if same is not None:
-        before.append(f"{same:,} by this tool today")
-    return {"before": before, "now": "this tool, today: the file on disk", "base": same}
+        # live review (library-5): the bold Before is the score the change is counted from (this tool's, today),
+        # and Radarr/Sonarr's score from the time is the quiet note beside it, so Before, Now and the change add up
+        at = (f"Radarr/Sonarr scored it {old:,} at the time" if pick.get("by") == "arr" else f"{old:,} as recorded")
+        before = ["by this tool today"] + ([at] if _is_int(old) else [])
+        return {"before": before, "now": "this tool, today: the file on disk", "base": same, "shown": same}
+    return {"before": [who], "now": "this tool, today: the file on disk", "base": None, "shown": old}
 
 
 def loop_scores_fold(pick):
@@ -1944,7 +1952,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
     src = loop_score_sources(pick)
     before = (f"{tier_chip(rank_words(pick.get('old_tier')))} " if pick.get("old_tier") else "") + (
-        f"<b>{pick['old_score']:,}</b>" if isinstance(pick.get("old_score"), int) else "?") + "".join(
+        f"<b>{src['shown']:,}</b>" if _is_int(src["shown"]) else "?") + "".join(
         f" <span class='mut usrc'>({_e(x)})</span>" for x in src["before"])
     now = pick.get("now_score") if isinstance(pick.get("now_score"), int) else pick.get("score")
     after = ("" if isinstance(pick.get("now_score"), int) else
@@ -1955,6 +1963,13 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
         {"score": now, "old_score": pick.get("old_score"), "change": pick.get("change")}) \
         if not isinstance(pick.get("now_score"), int) else score_change_html(
         {"score": now, "old_score": src["base"], "change": "same"}) if _is_int(src["base"]) else ""
+    churn = next((str(x) for x in flags or [] if str(x).startswith("imported ")), "")
+    if k == "loop" and churn:
+        # live review (library-5): a title going back and forth shows its churn, not a +/- against one import
+        delta = f"<span class='pill p-warn' title='each import replaced the file again'>{_e(churn)}</span>"
+    elif k == "down" and delta.startswith("<span class='ok"):
+        # Radarr/Sonarr scored the import lower at the time; this tool's rules today score the file on disk higher
+        delta += " <span class='mut usrc'>(lower by Radarr/Sonarr's score at the time)</span>"
     return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")

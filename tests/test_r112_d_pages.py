@@ -54,10 +54,15 @@ class UpgradesShort(unittest.TestCase):
         self.assertNotIn("data-oa=virt", sec)
 
     def test_latest_imports_fold_at_ten_and_page_at_twenty_five(self):
-        h = S.render_upgrade_titles(report(0, recent=40), {}, LIBS)
+        h = S.render_upgrade_titles(report(0, recent=60), {}, LIBS)
         self.assertIn("Show 15 more imports", h)
         self.assertEqual(h.count("<tr id='r-ut-"), S.UPGRADE_TITLES_PAGE)
-        self.assertIn("Show all 40 →", h)
+        self.assertIn("Show all 60 →", h)
+        # live review (library-12): 50 rows or fewer are on the page whole, behind one Show N more
+        h = S.render_upgrade_titles(report(0, recent=40), {}, LIBS)
+        self.assertIn("Show 30 more imports", h)
+        self.assertEqual(h.count("<tr id='r-ut-"), 40)
+        self.assertNotIn("Show all", h)
         self.assertEqual(S.render_upgrade_titles(report(0, recent=40), {"all": "1"}, LIBS).count("<tr id='r-ut-"),
                          40)
 

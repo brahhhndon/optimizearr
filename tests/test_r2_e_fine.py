@@ -88,7 +88,7 @@ class FineNeedsOneScorer(unittest.TestCase):
         # with the replaced copy rescored, the change is counted from that score
         it = row(old_now=4200)
         h = S.loop_pair_html(S.loop_chain_pick(it))
-        self.assertIn("4,200 by this tool today", h)
+        self.assertIn("<b class=wnsc>4,200</b> <span class='mut wnat'>by this tool today</span>", h)
         self.assertIn("−300", h)
 
 
