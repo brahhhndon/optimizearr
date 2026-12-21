@@ -288,9 +288,12 @@ def _findings_table(fs, back=None):
         link = (f"<a href='{_e(f['link'][0])}'>{_e(f['link'][1])}</a>" if isinstance(f.get("link"), tuple) and
                 str(f["link"][0]).startswith("/") else "")
         # F18 (1.0.8): the severity as the state pill the tables above use (amber warning, gray note, red problem)
+        # 1.1.2 (F5-5): what it means folds (it is the longest cell, and the same text on every library)
+        mean_html = (f"<details class=fmean><summary>What it means</summary>{_e(means)}</details>"
+                     if len(str(means)) > 60 else _e(means))
         out.append(f"<tr id='{rid}'><td>{sev_pill_html(sev, checking)}</td>"
                    f"<td>{check_words_html(f.get('check'))}</td>"
-                   f"<td>{_e(means)}</td>"
+                   f"<td>{mean_html}</td>"
                    f"<td>{finding_msg_html(SECRET_RX.sub('[redacted]', str(f.get('msg') or '')), [SECRET_RX.sub('[redacted]', str(x)) for x in f['names'] if isinstance(x, (str, int))] if isinstance(f.get('names'), list) else None)}"
                    + (f"<ol class=steps>{''.join(f'<li>{_e(x)}</li>' for x in f['steps'])}</ol>"
                       if isinstance(f.get("steps"), list) else "")
@@ -897,8 +900,15 @@ def apps_bulk_groups(rep, libs):
                     continue             # fixed just now: offered again only if the Apps check still finds it
                 k = apps_bulk_kind(a)
                 g = groups.setdefault(k, {"kind": k, "do": a["do"], "label": str(a.get("label") or "").rstrip("…"),
-                                          "libs": collections.OrderedDict()})
-                lib = g["libs"].setdefault(n, {"lib": n, "ro": n in ro or bool(r.get("protected")), "acts": []})
+                                          "libs": collections.OrderedDict(), "sev": "info"})
+                # the worst severity among its rows (1.1.2, F5-5): the box orders and colors by it
+                if SEV_ORDER.get(str(f.get("sev")), 3) < SEV_ORDER.get(g["sev"], 3):
+                    g["sev"] = str(f.get("sev"))
+                lib = g["libs"].setdefault(n, {"lib": n, "ro": n in ro or bool(r.get("protected")), "acts": [],
+                                               "checks": []})
+                ck = str(f.get("key") or f.get("check") or "")
+                if ck and ck not in lib["checks"]:
+                    lib["checks"].append(ck)          # the rows it covers (Apps' table links them to the group)
                 act = {x: a[x] for x in ("do", "instance", "target", "value") if a.get(x)}
                 if act not in lib["acts"]:
                     lib["acts"].append(act)
@@ -926,7 +936,9 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
     declined on Recommended setup for the same libraries), each library a tick box (all ticked, Read only ones said),
     and Apply to N libraries…. The last presses with an Undo all. "" when there is nothing to show"""
     rows = []
-    for g in groups or []:
+    # 1.1.2 (F5-5): problems first, then warnings, then notes; each group a count with its libraries folded (the
+    # tick boxes inside the fold are still sent: a closed fold keeps its form fields), a severity pill, the button
+    for g in sorted(groups or [], key=lambda g: SEV_ORDER.get(str(g.get("sev") or "info"), 3)):
         if len(g["libs"]) < 2 or not decision_open(led, f"apps:{g['kind']}", g["fp"]):
             continue
         ticks = "".join(
@@ -936,10 +948,16 @@ def apps_bulk_box(groups, led=None, presses=(), now=None):
         n = min(len(g["libs"]), APPS_BULK_MAX)
         btn = (f"<button class='small'>Apply to {n} libraries…</button>" if PAGE_AUTH_FN() else
                f"<button class=small disabled title='{_e(NOPASS_TIP)}'>Apply to {n} libraries…</button>")
-        rows.append(f"<h3>{_e(APPS_BULK_CHECK.get(g['do'], g['do']))} <span class=mut>({len(g['libs'])})</span></h3>"
-                    f"<p class=mut>{_e(g['label'])}: {_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}</p>"
+        sev = str(g.get("sev") or "info")
+        pill = (state_pill("bad", "problem") if SEV_ORDER.get(sev, 3) < 2 else
+                state_pill("warn", "warning") if SEV_ORDER.get(sev, 3) == 2 else "<span class='pill p-mut'>note</span>")
+        ix = (" <a class=nw href='/indexers#ix-health'>Indexers →</a>" if g["do"] == "arr-retest" else "")
+        rows.append(f"<h3 id='bulk-{_e(g['kind'].replace(':', '-'))}'>{pill} {_e(APPS_BULK_CHECK.get(g['do'], g['do']))}"
+                    f"</h3><p class=mut>{_e(g['label'])}: {_e(after_colon(APPS_BULK_WHY.get(g['do'], '')))}{ix}</p>"
                     f"<form method=post action='{APPS_BULK_POST}'><input type=hidden name=kind "
-                    f"value='{_e(g['kind'])}'><div role=group aria-label='Libraries'>{ticks}</div>"
+                    f"value='{_e(g['kind'])}'><details class=bulklibs><summary>"
+                    f"{_e(plural(len(g['libs']), 'library', 'libraries'))}</summary><div role=group "
+                    f"aria-label='Libraries'>{ticks}</div></details>"
                     f"<div class=acts>{btn}</div></form>")
     undo = []
     for p in presses or []:

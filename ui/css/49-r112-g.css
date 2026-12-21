@@ -1,0 +1,8 @@
+/* 1.1.2 batch G: Status' one line about the upgrade search, the stall line, Apps' folds (49: after batch H's 01-40) */
+section.swnow .btnrow{margin-top:6px}
+p.swstall{margin:0 0 8px;font-weight:600}
+details.bulklibs{margin:4px 0}
+details.bulklibs>summary{cursor:pointer;color:var(--link)}
+details.fmean>summary{cursor:pointer;color:var(--mut);font-size:13px}
+p.ixhealth b.warn{color:var(--warn)}
+ul.logres{list-style:none;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px}

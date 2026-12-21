@@ -1279,6 +1279,15 @@ def desired_hash(model):
                         "tool": sha256_file(TOOL_PATH)})
 
 
+def desired_hash_parts(model):
+    """desired_hash's inputs, each hashed alone, for verified.json: a page can then say which one changed since the
+    check passed (an update or rebuild, the rank data, the owner's rank moves, the settings). Only an explanation:
+    the sweep's gate compares desired_hash itself, as strictly as before"""
+    return {"tool": sha256_file(TOOL_PATH), "data": stable_hash(_desired_data(model)),
+            "moves": stable_hash(getattr(model, "rank_moves", None) or None), "config": stable_hash(model.c),
+            "overlay": stable_hash(model.o)}
+
+
 def banner(model, cmd):
     ti = model.tool_info()
     print(f"Optimizearr {ti['version']}  {cmd}\n  tool    {ti['tool']}  sha {ti['sha']}\n  data    {ti['data']}  "

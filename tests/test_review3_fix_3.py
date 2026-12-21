@@ -156,11 +156,10 @@ class Apps(unittest.TestCase):
         summ = page[page.index("id=summary"):]
         summ = summ[:summ.index("</section>")]
         self.assertIn("id=look", summ)
-        self.assertIn("id=readonly-count", summ)
-        self.assertLess(summ.index("id=look"), summ.index("id=readonly-count"))
-        src = _testenv.service_source()
-        self.assertLess(src.index("f\"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}"),
-                        src.index("'apps')}\"\n           f\"{FLEET_DISK_LINK"))
+        # 1.1.2 (F5-5): the Read only note is a note, in the folded Notes section at the bottom of the page
+        self.assertNotIn("id=readonly-count", summ)
+        self.assertLess(page.index("id=summary"), page.index("id=readonly-count"))
+        self.assertLess(page.index("id='apps-notes'"), page.index("id=readonly-count"))
 
     def test_recommendation_line_has_room(self):
         recs = {"shown": [{"name": "X", "key": "x", "seen": True}]}

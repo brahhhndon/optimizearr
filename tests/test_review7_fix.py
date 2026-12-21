@@ -49,7 +49,7 @@ class TasksHeading(unittest.TestCase):
     """1: Tasks' group heading counted the jobs on while the same group's off jobs sat below without a word"""
 
     def test_demo(self):
-        h = page("/system/tasks")
+        h = page("/system/tasks?show=all")                 # 1.1.2 (F1-08): every job
         self.assertIn("jobs on · 5 more off below", h)
 
 

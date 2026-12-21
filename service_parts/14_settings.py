@@ -2379,6 +2379,16 @@ def _sched_when_words(spec):
     return f"{'every ' + wd.title() if wd else 'daily'} at {spec.get('at') or '04:00'}"
 
 
+# the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
+SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
+                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"))
+
+
+def _pace_val(v):
+    """a pace value in a saved message: "default" when unset"""
+    return "default" if v in (None, "") else str(v)[:40]
+
+
 def schedule_saved_words(before, after, cap=4):
     """5.F3: what a Schedule save changed, in a few words per job ("Format and profile backup: on", "Apps check: every
     12 hours", "upgrade search: pace"); [] when nothing (or it can't be told)"""
@@ -2401,11 +2411,18 @@ def schedule_saved_words(before, after, cap=4):
             bits.append(_sched_when_words(y))
         if bool(x.get("apply")) != bool(y.get("apply")):
             bits.append("changes things" if y.get("apply") else "only reports")
-        out.append(f"{name}: {', '.join(bits) or 'changed'}")
+        if x.get("timeout_min") != y.get("timeout_min"):
+            bits.append(f"time limit {y['timeout_min']} min" if y.get("timeout_min") else "time limit: default")
+        # 1.1.2 (R12-01): a job whose settings only differ in how they are written (a default filled in) is not
+        # named: only the jobs that changed, each with the field
+        if bits:
+            out.append(f"{name}: {', '.join(bits)}")
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
-    if any(sa.get(k) != sb.get(k) for k in ("quiet_hours", "batch", "pause", "max_searches_per_day")):
-        out.append("upgrade search: quiet hours or pace")
+    # 1.1.2 (R12-02): the pace field by name, before → after ("searches a day 30 → 40")
+    for k, w in SCHED_PACE_FIELDS:
+        if sa.get(k) != sb.get(k):
+            out.append(f"Upgrade search: {w} {_pace_val(sa.get(k))} → {_pace_val(sb.get(k))}")
     if arrtool.sweep_priority(sa) != arrtool.sweep_priority(sb):
         pb = arrtool.sweep_priority(sb)
         out.append("upgrade search: searched first " + (", ".join(sorted(pb, key=lambda k: (-pb[k], k))) if pb
@@ -2433,9 +2450,19 @@ def schedule_changed_job(before, after):
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
-    return next((n for n in ["sweep"] + list(JOB_ORDER) if a.get(n) != b.get(n)), None)
+    # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
+    return next((n for n in ["sweep"] + list(JOB_ORDER) if a.get(n) != b.get(n) and _job_changed(n, a.get(n) or {},
+                                                                                         b.get(n) or {})), None)
+
+
+def _job_changed(n, x, y):
+    """the fields schedule_saved_words names differ for job n (on or off, timing, apply, time limit)"""
+    on = (lambda s_: s_.get("enabled") is True) if n == "sweep" else (lambda s_: s_.get("enabled") is not False)
+    return (on(x) != on(y) or (n != "sweep" and any(x.get(k) != y.get(k) for k in TIMING_KEYS))
+            or bool(x.get("apply")) != bool(y.get("apply")) or x.get("timeout_min") != y.get("timeout_min"))
 
 
 def card_next_step(block, cfg, key_rows=()):

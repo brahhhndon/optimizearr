@@ -199,7 +199,26 @@ export function workingPage(listen = onPulse) {
   });
 }
 
+/**
+ * Tasks opens on Needs a look (1.1.2): a link to a job whose row sits in a closed fold ("N more jobs on, nothing to
+ * look at", the off jobs) opens that fold and shows the row. Only a fold on this page is opened: nothing is sent.
+ * @param {string} hash the address's #fragment
+ */
+export function openRowFold(hash) {
+  if (!/^#job-[A-Za-z0-9_-]{1,64}$/.test(hash)) {
+    return;
+  }
+  const row = document.getElementById(hash.slice(1));
+  const fold = row?.closest("details");
+  if (row && fold && !fold.open) {
+    fold.open = true;
+    row.scrollIntoView();
+  }
+}
+
 if (typeof document !== "undefined") {
+  openRowFold(location.hash);
+  window.addEventListener("hashchange", () => openRowFold(location.hash));
   onPulse(drawQueue);
   if (document.getElementById("run-queue")) {
     setInterval(tick, 1000);

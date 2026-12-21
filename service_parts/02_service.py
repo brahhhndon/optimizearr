@@ -599,13 +599,16 @@ class Service:
         return ver if isinstance(ver, dict) else {}
 
     def verify_stale(self):
-        """True when the last passing config check vouched for another tool/data/config/overlay than the one on disk
-        now (a Settings save, a staged change promoted, an update): the upgrade search refuses until a check passes
-        again (arrtool's sweep compares the same desired_hash). False when it matches, no check passed, or the stamp
-        has no hash (an older or hand-made one: nothing to compare); never fails a page"""
-        h = self.read_verified().get("desired_hash")
+        """which parts changed since the last passing config check vouched for this tool/data/config/overlay (a
+        Settings save, a staged change promoted, an update or a rebuild): the upgrade search refuses until a check
+        passes again (arrtool's sweep compares the same desired_hash). A tuple of part names, in VERIFY_PART_ORDER
+        ("tool", "data", "moves", "config", "overlay"; ("unknown",) when the stamp is older than 1.1.2 and has no
+        parts), so it is truthy exactly when the hash differs: the comparison stays the one desired_hash. () when it
+        matches, no check passed, or the stamp has no hash (nothing to compare); never fails a page"""
+        ver = self.read_verified()
+        h = ver.get("desired_hash")
         if not isinstance(h, str) or not h:
-            return False
+            return ()
         key = [h]
         for p in (self.config_path, self.overlay_path, self.data_path, self.moves_path, arrtool.TOOL_PATH):
             try:
@@ -617,12 +620,27 @@ class Service:
         if c and c[0] == key:
             return c[1]
         try:
-            cur = arrtool.desired_hash(self.load_model())
-            stale = cur != h
+            model = self.load_model()
+            stale = ()
+            if arrtool.desired_hash(model) != h:
+                stale = verify_changed_parts(ver.get("parts"), arrtool.desired_hash_parts(model))
         except (arrtool.Abort, Exception):           # noqa: BLE001  a config that won't load says so elsewhere
-            stale = False
+            stale = ()
         self._verify_stale_cache = (key, stale)
         return stale
+
+    def verify_stale_at(self, parts):
+        """when the settings changed (the newest of the config and overlay files' times, for "your settings changed
+        at HH:MM"), or None when the change isn't the settings'"""
+        if not any(p in ("config", "overlay", "unknown") for p in (parts or ())):
+            return None
+        ts = []
+        for p in (self.config_path, self.overlay_path):
+            try:
+                ts.append(os.path.getmtime(p))
+            except (OSError, TypeError):
+                pass
+        return iso(datetime.datetime.fromtimestamp(max(ts))) if ts else None
 
     @property
     def verified_mtime(self):
@@ -1304,11 +1322,44 @@ class Service:
         if now < sw["restart_at"]:
             sw["state"], sw["reason"] = "waiting", f"restarts at {sw['restart_at']:%H:%M}"
             return
+        stale = self._sweep_stale_hold(now)
+        if stale:
+            # 1.1.2 (R03-03): arrtool's sweep would refuse after minutes of reads ("searching" for nothing): held here,
+            # with the same words, and no process starts until a config check passes again
+            self._block("STOP: verify passed for a different tool/data/config. Run plan/apply/verify first.")
+            sw["state"], sw["reason"] = "error", sw["blocked"]
+            return
         if os.path.exists(self.stop_file):
             os.remove(self.stop_file)
         sw["proc"] = self.runner.spawn(self.flags() + ["sweep", "--apply"], self.log("sweep"), self.on_sweep_line)
         sw["started"], sw["state"], sw["reason"] = now, "running", ""
         self.resolve("sweep stopped on an error", "the upgrade search is running again")
+
+    def _sweep_stale_hold(self, now):
+        """the last passing config check is for another tool/data/config (verify_stale), and the sweep would check it
+        (a Managed library, or no sweep.protected_libraries, as arrtool's own gate): -> the changed parts, else ().
+        When only Optimizearr itself or its rank data changed (an update or a rebuild, nothing of the owner's), the
+        read-only config check is queued by itself, once per stamp, as the after-update rechecks are"""
+        try:
+            parts = self.verify_stale()
+        except Exception:                        # noqa: BLE001  never stops the tick: arrtool's own gate still holds
+            return ()
+        if not parts:
+            return ()
+        cfg = self.cfg or {}
+        managed = any(isinstance(i, dict) and i.get("mode", "tiered") != "protect"
+                      for i in (cfg.get("instances") or {}).values())
+        if not managed and (cfg.get("sweep") or {}).get("protected_libraries"):
+            return ()
+        stamp = self.read_verified().get("desired_hash")
+        if set(parts) <= {"tool", "data"} and getattr(self, "_stale_verify_for", None) != stamp \
+                and "verify" not in self.queue and self.running != "verify" and self._recheck_on("verify"):
+            self._stale_verify_for = stamp
+            self.recheck_due.setdefault("verify", now + datetime.timedelta(seconds=UPDATE_STAGGER))
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} Optimizearr or its rank data changed since the config "
+                                      "check passed: the config check runs again by itself\n")
+        return parts
 
     # -- jobs
     def run_job(self, name, manual=False):
@@ -14718,9 +14769,14 @@ class Service:
             badges["/apps"] = (n_look, "bad" if bad else "warn", named_count_words(
                 n_look, "thing to look at on Apps", "things to look at on Apps",
                 look_names(probs, (self.report("fleet") or {}).get("unreachable"))), "/apps#look")
-        if ix:
-            badges["/indexers"] = (ix, "warn", named_count_words(ix, "indexer to look at", "indexers to look at",
-                                                                 indexers_to_look_names(self.report("fleet"))))
+        # 1.1.2 (F5-3): and the apps' own indexer health messages, which Indexers' lead lists first
+        ixh = indexer_health_lines(self.report("fleet"))
+        if ix or ixh:
+            badges["/indexers"] = (ix + len(ixh), "bad" if any(x[2] == "error" for x in ixh) else "warn",
+                                   named_count_words(ix + len(ixh), "indexer thing to look at",
+                                                     "indexer things to look at",
+                                                     indexers_to_look_names(self.report("fleet"))
+                                                     + sorted({x[0] for x in ixh})))
         with self.lock:
             views = {n: self._job_view(n) for n in JOB_ORDER}
             failing = sorted(n for n, v in views.items() if (v["enabled"] or n == "verify")
@@ -14987,7 +15043,8 @@ class Service:
                          "data_sha": ti and ti["data_sha"], "config_sha": ti and ti["config_sha"]},
             "verify_passed": ver.get("at"),
             # it passed for other settings (a save since): the upgrade search waits for the next check
-            "verify_stale": bool(ver.get("at")) and self.verify_stale(),
+            # 1.1.2 (R03-01): which parts changed ([] when none): an update is never "your settings changed"
+            "verify_stale": list(self.verify_stale()) if ver.get("at") else [],
             # Setup's step 6 when Apply left nothing to do but no config check passed: Run the check, not Changes
             "plan_nothing_left": False if ver.get("at") else self.plan_nothing_left(),
             "connection": (self.cfg.get("connection") or {}).get("method"),
@@ -15032,6 +15089,9 @@ class Service:
             "notify_on": bool((self.cfg.get("notify") or {}).get("ntfy_url") or
                               [t for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)]),
         }
+        st["verify_stale_at"] = self.verify_stale_at(st["verify_stale"])
+        # 1.1.2 (R20-16): when the failed Apply ran, so the config check's tile can say its pass is from before it
+        st["apply_failed_at"] = (self.apply_result or {}).get("at") if st.get("apply_failed") else None
         st["checklist"] = self.checklist(st)
         st["setup_na"] = self.setup_not_needed()
         # decision 5: Setup links the formats-and-ladder map while a saved library isn't Read only (not a step)

@@ -191,7 +191,7 @@ class LastAndNextRun(unittest.TestCase):
                  "sweep": {"quiet_hours": "23:00-07:00"}}
         self.assertEqual(S.schedule_saved_words(before, after),
                          ["Apps check: every 12 hours", "Format and profile backup: on",
-                          "upgrade search: quiet hours or pace"])
+                          "Upgrade search: quiet hours default → 23:00-07:00"])      # 1.1.2 (R12-02): the field
         self.assertEqual(S.schedule_saved_words(after, after), [])
         many = {"service": {"jobs": {n: {"enabled": False} for n in ("verify", "drift", "fleet", "audit", "groups-report",
                                                                       "upgrade-report")}}}

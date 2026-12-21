@@ -552,6 +552,55 @@ def indexers_lead_counts(rep, fleet):
             "pending": len(scorecard_batch_list(rep))}
 
 
+# the arrs' own health checks that are about indexers (1.1.2, F5-3): Indexers says them, not only Apps
+INDEXER_HEALTH_SOURCES = ("IndexerStatusCheck", "IndexerLongTermStatusCheck", "IndexerRssCheck", "IndexerSearchCheck",
+                          "IndexerProxyStatusCheck", "IndexerNoDefinitionCheck", "IndexerVIPCheck",
+                          "IndexerVIPExpiredCheck")
+
+
+def indexer_health_lines(fleet):
+    """the indexer health messages of the last Apps check, each as (who: Prowlarr or the library, the check's source,
+    error or warning, the app's message): Prowlarr's errors (any source) and indexer warnings, and each Radarr's and
+    Sonarr's indexer warnings ("indexers unavailable"). Notes never count; the order is errors first"""
+    if not isinstance(fleet, dict):
+        return []
+    out = []
+    pr = fleet.get("prowlarr") if isinstance(fleet.get("prowlarr"), dict) else {}
+    ih = pr.get("indexer_health") if isinstance(pr.get("indexer_health"), dict) else {}
+    for h in pr.get("health") or [] if isinstance(pr.get("health"), list) else []:
+        if isinstance(h, dict) and h.get("source") == "IndexerNoDefinitionCheck" and ih.get("rows"):
+            continue                 # the lead counts those itself ("2 can't work: their definition is gone")
+        if isinstance(h, dict) and h.get("type") in ("error", "warning") and not health_is_note(h) and (
+                h.get("type") == "error" or str(h.get("source") or "") in INDEXER_HEALTH_SOURCES):
+            out.append(("Prowlarr", str(h.get("source") or ""), h["type"], str(h.get("message") or "")))
+    insts = fleet.get("instances") if isinstance(fleet.get("instances"), dict) else {}
+    for n, v in sorted(insts.items()):
+        for h in (v.get("health") or []) if isinstance(v, dict) and isinstance(v.get("health"), list) else []:
+            if isinstance(h, dict) and h.get("type") in ("error", "warning") and not health_is_note(h) \
+                    and str(h.get("source") or "") in INDEXER_HEALTH_SOURCES:
+                out.append((str(n), str(h.get("source") or ""), h["type"], str(h.get("message") or "")))
+    out.sort(key=lambda x: (x[2] != "error", x[0] != "Prowlarr"))
+    return out
+
+
+def indexer_health_lead(lines):
+    """the Indexers lead's first lines: each indexer health message with the app or library that raised it, the
+    errors red. "" when there is none"""
+    if not lines:
+        return ""
+    out = []
+    for who, src, typ, msg in lines[:6]:
+        said = health_words(src) if src and health_words(src) != src else ""
+        text = msg.rstrip(".") or said or src
+        out.append(f"<span class=ln><b class={'bad' if typ == 'error' else 'warn'}>{_e(who)}</b>: {_e(text)}."
+                   + (f" <span class=mut>({_e(said)})</span>" if said and msg else "") + "</span>")
+    if len(lines) > 6:
+        out.append(f"<span class=ln>And {len(lines) - 6} more: <a href='/apps'>Apps</a> lists them.</span>")
+    return ("<p class='pans ixhealth' id=ix-health><span class=ln><b>"
+            f"{plural(len(lines), 'indexer health message')} from the apps</b> (their own checks, as of the last Apps "
+            "check):</span>" + "".join(out) + "</p>")
+
+
 def indexers_lead_tail(c, named=(), off_said=False):
     """the lead's counts after its first sentence: the turned-off indexers (and how many can't work), the enabled
     indexers whose grabs seldom import that the first sentence didn't name, and the suggested priorities waiting.
@@ -583,8 +632,9 @@ def indexers_lead(rep, fleet):
     hrows = [r for r in ih.get("rows") or [] if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
     score = {str(r.get("indexer")): r for r in (rep or {}).get("indexers") or [] if isinstance(r, dict)} \
         if isinstance(rep, dict) and isinstance(rep.get("indexers"), list) else {}
+    hl = indexer_health_lines(fleet)
     if not hrows and not score:
-        return ""
+        return indexer_health_lead(hl)
     c = indexers_lead_counts(rep, fleet)
     bad = c["look"]
     batch_names = scorecard_batch_names(rep)
@@ -607,8 +657,9 @@ def indexers_lead(rep, fleet):
             works = f"<b>{plural(n, en)} {'works' if n == 1 else 'work'} normally</b>"
         else:
             works = f"<b>No {en} works normally</b>"
-        done = ": nothing to do here." if not c["low"] and not c["pending"] and n else "."
-        return f"<p class=pans><span class=ln>{works}{done}</span>" + tail + pend + "</p>"
+        # never "nothing to do here" beside a health message about an indexer (F5-3)
+        done = ": nothing to do here." if not c["low"] and not c["pending"] and n and not hl else "."
+        return indexer_health_lead(hl) + f"<p class=pans><span class=ln>{works}{done}</span>" + tail + pend + "</p>"
     words = {"SLOW": "is slow to answer", "FAILING": "fails many of its searches", "ZERO-YIELD":
              "is searched but nothing is grabbed from it", "DISABLED": "is being backed off by Prowlarr"}
     one, said_batch = [], False
@@ -642,7 +693,7 @@ def indexers_lead(rep, fleet):
     # one fact a line (review 5, C6): the count and the first indexer, each other one, the rest, the others, the tail
     head = f"<b>{plural(len(bad), 'indexer')} need{'s' if len(bad) == 1 else ''} a look</b>: "
     lines = [head + one[0]] + one[1:] + ([f"And {_e(len(bad) - 3)} more."] if len(bad) > 3 else [])
-    return ("<p class=ixlead>" + "".join(f"<span class=ln>{x}</span>" for x in lines) + fine + tail
+    return (indexer_health_lead(hl) + "<p class=ixlead>" + "".join(f"<span class=ln>{x}</span>" for x in lines) + fine + tail
             + ("" if said_batch else pend) + "</p>")
 
 

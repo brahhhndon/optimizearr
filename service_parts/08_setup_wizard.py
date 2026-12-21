@@ -3566,35 +3566,45 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         within = "in this run" if run_whole else "in the last " + count_words(len(lines), "line")
         body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines) +
                 f"<p class=mut><a href='/system/logs'>All logs</a> · {span} of the {_e(name)} log ({_e(job)}.log), "
-                f"newest at the bottom.{cut}</p>"
+                f"newest at the bottom.{cut} <a class=nw href='#log-end'>Newest line ↓</a></p>"
                 + log_legend(job)
                 # a short log is read at a glance: no find box or filter (a link with ?q= or ?level= still shows them)
                 + (pills + showing + form if len(lines) >= LOG_FIND_MIN or level or q else "")
                 # the page script adds the lines written from here on (only with no filter: a filtered view stays as read)
                 + (f"<section><pre class=full>{html_}</pre>"
                    + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
-                   + "</section>" if kept or not (level or q) else
+                   # 1.1.2 (F1-06): where Newest line ↓ lands (live-log.mjs opens a plain view there)
+                   + "<span id=log-end></span></section>" if kept or not (level or q) else
                    f"<section class=empty><h2>No line matches</h2><p>Nothing {within}"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
         return page(f"Log: {name}", body, h1=f"Logs · {name}")
     rows, empty = [], []
-    for n in log_names():
+    for i, n in enumerate(log_names()):
         p = os.path.join(d, f"{n}.log")
         nm = log_label(n)
         idn = f" <span class=mut>{_e(n)}.log</span>" if nm != n else ""
+        # 1.1.2 (F1-06): each log's last result as Tasks' pill says it; a failed one first
+        j = (jobs or {}).get(n) if isinstance((jobs or {}).get(n), dict) else None
+        try:
+            kind, pill = job_pill(n, j) if j else ("", "<span class=mut>-</span>")
+        except Exception:                        # noqa: BLE001  an odd job view only loses its pill
+            kind, pill = "", "<span class=mut>-</span>"
         try:
             st_ = os.stat(p)
         except OSError:
             # every job's log is listed: one that hasn't written yet is gray, after the others
             empty.append(f"<tr class=mut><td><a class=mut href='/system/logs?job={_e(n)}'>{_e(nm)}</a>{idn}</td>"
-                         "<td>nothing yet</td><td>-</td></tr>")
+                         f"<td>{pill}</td><td>nothing yet</td><td>-</td></tr>")
             continue
         when = datetime.datetime.fromtimestamp(st_.st_mtime).isoformat(timespec="seconds")
-        rows.append(f"<tr><td><a href='/system/logs?job={_e(n)}'>{_e(nm)}</a>{idn}</td><td>{when_text(when, now)}</td>"
-                    f"<td>{st_.st_size / 1024:.0f} KB</td></tr>")
+        rows.append((0 if kind in ("failed", "setup") else 1, i,
+                     f"<tr><td><a href='/system/logs?job={_e(n)}'>{_e(nm)}</a>{idn}</td><td>{pill}</td>"
+                     f"<td>{when_text(when, now)}</td><td>{st_.st_size / 1024:.0f} KB</td></tr>"))
+    rows = [r[2] for r in sorted(rows)]
     rows += empty if rows else []
-    body = ("<section><table><tr><th>log</th><th>last updated</th><th>size</th></tr>" + "".join(rows) +
+    body = ("<section><table><tr><th>log</th><th>last result</th><th>last updated</th><th>size</th></tr>"
+            + "".join(rows) +
             "</table><p class=mut>Each log keeps about 5 MB and three old copies. Keys and tokens are blanked.</p>"
             "</section>" if rows else "<section class=empty><h2>No logs yet</h2><p>Each job saves one when it "
             "first runs.</p></section>")

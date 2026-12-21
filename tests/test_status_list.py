@@ -104,7 +104,9 @@ class OneList(unittest.TestCase):
         self.assertIn("action='/changes/plan'><button class='small'>Run plan again</button></form> <a class='btn small' "
                       "href='/changes#plan'>Changes →</a>", broken)
         self.assertIn("cache is 96% full", broken)
-        page = S.render(dict(s, sweep={"waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
+        # 1.1.2: an upgrade search that is on and waits (one that is off says "off" in its tile, never "waiting")
+        page = S.render(dict(s, sweep={"enabled": True, "state": "waiting", "reason": "parity: parity check is running",
+                                       "waiting_on": "parity", "waiting_since": "2026-12-10T09:00:00"}))
         self.assertIn("The upgrade search is waiting since", page)
         self.assertIn("parity check is running", page)
 
@@ -149,8 +151,8 @@ class Tiles(unittest.TestCase):
         self.assertTrue(bad)
         self.assertEqual(ix, S.indexers_to_look(rep))
         h = S.status_tiles(st(fleet=S.fleet_summary(rep), apps_look=(probs, bad, ix)))
-        # review 6 (F1-7): and the flagged indexer its line names, as System's badge counts it
-        self.assertIn(f"<b>{len(probs) + ix} to look at</b>", h)
+        # 1.1.2 (R04-10): the big number is Apps' own (its heading and sidebar badge); the indexer stays on its line
+        self.assertIn(f"<b>{len(probs)} to look at</b>", h)
         self.assertEqual(S.summary_look(S.fleet_summary(rep))[2], ix)       # the same indexer count without the report
         if ix:
             self.assertIn("1 indexer to look at", h)

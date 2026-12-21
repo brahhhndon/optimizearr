@@ -128,7 +128,7 @@ class JobCounts(unittest.TestCase):
     card, is named where Tasks counts the writers; Status, Tasks and Schedule say one number of jobs on"""
 
     def test_tasks(self):
-        t = text(page("/system/tasks"))
+        t = text(page("/system/tasks?show=all"))          # 1.1.2 (F1-08): every job (no show= is Needs a look)
         self.assertIn("Writers: they change things 8 Off", t)
         self.assertIn("Writers: they change things · 3 jobs on · 5 more off below · the upgrade search has its own card above", t)
         self.assertIn("Writers: they change things · 5 jobs", t)
@@ -166,8 +166,9 @@ class AppsToLookAt(unittest.TestCase):
 
     def test_status_tile(self):
         h = page("/")
-        self.assertIn("data-count-look='2'><span>Apps</span><b>2 to look at</b>", h)
-        self.assertIn("<p data-count-look='2'>", page("/apps"))
+        # 1.1.2 (R04-10): the apps' own number on both (the flagged indexer is said on the tile's line)
+        self.assertIn("data-count-look='1'><span>Apps</span><b>1 to look at</b>", h)
+        self.assertIn("<p data-count-look='1'>", page("/apps"))
 
 
 class PlacedGroups(unittest.TestCase):
@@ -238,7 +239,7 @@ class OrderAndWords(unittest.TestCase):
     def test_problem_order(self):
         # 10: Status' problem tiles in To fix's order
         h = page("/")
-        names = re.findall(r"<a href='/fix\?area=([a-z-]+)'>[^<]*</a> <b class=tn>", h)
+        names = re.findall(r"<a href='/fix\?area=([a-z-]+)(?:&amp;lib=)?'>[^<]*</a> <b class=tn>", h)
         self.assertEqual(names, sorted(names, key=S.problem_rank))
         self.assertEqual(names, ["queue", "loops", "misscored", "import", "language", "effrefuse"])
         # and To fix's Problems chips and sections in that order too

@@ -3059,9 +3059,11 @@ def set_library_mode(c, n, mode, lad, pack=None):
     elif (mode, pack) in (("tiered", None), ("addon", None)) and (was, prev_pack) != (mode, pack):
         # an anime library turned Managed or Language guards only: dual audio and Hi10P (x264 10-bit) are what
         # anime releases are (anime_features, the rule the first start and the wizard use)
+        # 1.1.2 (R12-04): only when the features block is made here (the library's first time Managed). A block
+        # kept from before (Managed → Read only → Managed) holds the owner's own choice: never reset
         if _wiz_anime(n) and "features" not in i:
             i["features"] = collections.OrderedDict()
-        anime_features(n, i.get("features"))
+            anime_features(n, i["features"])
 
 
 # the per-title copies a Managed library may take, as Settings → Libraries ticks them (Lossless is the wizard's)

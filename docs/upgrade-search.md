@@ -158,6 +158,16 @@ Status' tile:
 | stopped by you | you pressed **Stop upgrade search**; it starts again after the next nightly config check | gray |
 | off | it doesn't search until you turn it on on **Settings → Schedule** | gray |
 
+A held search names every reason it waits: the first, then "It is also waiting on: …" for the rest. It never says
+it goes on by itself while something holds it. When it hasn't searched for a day or more while on, the page says how
+long (*No upgrade searches for 3 days*) and what holds it.
+
+The config check stamps each part it checked: the tool, its data, your config, the overlay and your rank moves. When
+one of them changes, the page says which (*the update changed the tool*, *the config changed*) and offers **Check
+config again**. On a stale check the service holds the search with arrtool's own STOP line instead of starting it,
+and after an update (only the tool or its data changed) it queues the config check by itself. arrtool's sweep
+refuses on a stale check before it reads the libraries.
+
 While it is held, stopped, paused or off, or waits on a check that isn't set up or can't be read, the page shows no
 hit rate and no time estimate. An empty Upgrade search log
 says where to turn it on; the first lines appear after its first batch.
