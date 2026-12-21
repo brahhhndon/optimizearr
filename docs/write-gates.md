@@ -117,7 +117,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     is gone or isn't Managed is shown as not active with no Stage button (`/changes/move` refuses a library that isn't
     Managed); it is taken out by making the library Managed again and staging it back, or by Roll back….
     Undo: **Stage: every library's rank** on Ranks in use, or Roll back….
-  - **Your own ranks** (Ranks → Organize, 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
+  - **Your own ranks** (the Ladder's Your own ranks, the old Organize page's until 1.1.2; 1.0.9: `POST /changes/custom-tier`, `instance`, `do` = add | edit |
     remove | up | down | place, `key` (the rank's name, for all but add), `name`, `groups` (space or comma
     separated), `codec` = any | x265 | x264, `place` (a place token of that library's ladder, as Rank it like)) stages
     one entry of that library's `custom_tiers` into the pending `instances.json`, never an arr call. Only a Managed
@@ -136,17 +136,36 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Remove… doesn't take back the rank moves to `none` that adding the rank staged: its groups stay on "no rank" in
     that library until the owner moves them back (What if, or Stage: every library's rank). The remove confirm page
     says so.
-  - **A shipped rank's place in one library** (Ranks → Organize, 1.1.1: `POST /changes/rank-place`, `do` = up |
-    down | place, `instance`, `key` (an x265 rank key), and `place` only with `do=place`: `top`, `with:<rank>` or
-    `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field) stages one entry of that
-    library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a rank the
-    library scores by hand (`score_overrides`) or one another rank is placed with is refused. Up and Down step from
-    where the rank sits now (staged changes included), worked out by the server; Place takes only a token from the
-    rank's own list (`rank_place_options`). The staged config must load (`rank_place_errors`), build and pass the
-    ladder invariants. It stages at once, no confirm page (a place, as Rank it like); not a page-script route (not in
-    `JS_POSTS`). Undo: Unstage on Changes before Apply; after Apply, Place → this version's own place, or Roll back….
-    The plan's FILES DEMOTED gate lists any file a place lowers. Preferences (1.1.1) shows the same Place form on
-    each x265 rank, posting the same fields to the same route; it is the page's only form that posts.
+  - **A shipped rank's place in one library** (the Ladder, the old Organize page until 1.1.2; 1.1.1: `POST
+    /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder (or
+    preferences, an older page's form) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
+    `below:<rank>`, `own` or `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
+    stages that library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a
+    rank the library scores by hand (`score_overrides`) or one another rank is placed with is refused. Place takes only
+    a token from the rank's own list (`rank_place_options`). 1.1.2 (the owner's decision 2 of 2026-12-21): `above:` and
+    `below:` are form tokens, never stored: the server takes the rank out of its level and puts it just above or just
+    below the named rank's level, and every level then takes, best first, the default scores the levels had
+    (`ladder_reorder`), so nothing ties that didn't; each rank whose score moves is staged `slot:<rank>` (that rank's
+    default score, `rank_places`; `rank_place_errors` checks it) or back to its default, all in one write, all or none.
+    Up and Down swap the rank with the level above or below it (the same reorder), drawn only where the swap keeps the
+    ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
+    is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
+    stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
+    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply; after
+    Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
+    lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
+  - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
+    2026-12-21: `POST /changes/rank-order`, `RANK_ORDER_POST`: exactly `instance`, `keys` (one to twelve x265 rank
+    keys, comma-separated), `to` (`above:<rank>` or `below:<rank>`; for one rank also `top`, `with:<rank>` or
+    `default`), `from=ladder`, and `every=1` only when ticked; `rank_order_refusal`, each field by a pattern ending in
+    `\Z`, no other field) stages the same reorder as just above / just below for the ticked ranks, in that library or,
+    with `every=1`, in every Managed library where the ranks are (`ladder_order_libraries`; a Read only, Language
+    guards only or rename-only library is skipped and the preview says so). The owner ticks ranks, picks a place and
+    presses Preview the move (a GET of the Ladder: the new order, the libraries it stages in and the ones it skips,
+    nothing staged); Stage this move on that preview is the only form that posts it. Every library's entries go in one
+    write, all or none, recomputed from the staged config when pressed. Not a page-script route (not in `JS_POSTS`).
+    Never an arr call. Undo: Unstage each line on Changes or the Ladder before Apply; after Apply, move the ranks back
+    or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
@@ -2339,7 +2358,7 @@ starting app said it, and the arr may have applied the write.
     page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
-    `/changes/custom-tier`, `/changes/legacy` and `/changes/legacy-step` (Ranks → Organize's Up, Down and Place), the staging buttons
+    `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
     `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
     `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
@@ -2425,7 +2444,7 @@ starting app said it, and the arr may have applied the write.
   - `POST /settings/rollback`, `/settings/rollback-moves`, `/settings/notify-mute` (`_ops_post`'s confirm):
     `confirmed=1`; Roll back… a config backup or rank moves, Mute… an alert.
   - `POST /settings/rollback` when the backup turns a writer back on: `confirmed=1` and `understood=1`.
-  - `POST /changes/custom-tier` (Organize → your own ranks: add, change, remove): `confirmed=1`; it only stages.
+  - `POST /changes/custom-tier` (the Ladder → Your own ranks: add, change, remove): `confirmed=1`; it only stages.
   - `POST /changes/discard` (Discard staged changes…): `confirmed=1`; a client without HTML gets 400 until it sends it.
   A browser sends Fetch Metadata on all of them over HTTPS and localhost, so the gate above covers a browser there;
   a non-browser client sends none and is judged only by the login, the Origin check and the endpoint's own checks.

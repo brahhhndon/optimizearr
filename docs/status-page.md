@@ -204,7 +204,7 @@ Pages that belong together are one hub with tabs across the top:
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Files · Naming fix |
 | Trends | Trends · Weekly report |
-| Ranks | Ranks (headed Rank ladder) · Organize · What if · Explain a release · TRaSH compare · Dictionarry |
+| Ranks | Ranks (headed Rank ladder, read only) · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
 | Setup | Setup · Setup wizard · Recommended setup |
@@ -1018,26 +1018,35 @@ back to the page it was opened from and its library (with a **disk use →** lin
 
 ## Ranks and profiles
 
-- **Ladder** (`/ladder?lib=…`, 1.1.2, **preview**): one Managed library's ranks on one page, best first. Each row
-  shows its score (with the score it has today when a staged change moves it), where the score comes from (as
-  shipped, this version, placed at the top or level with another rank, your score, a legacy label, a size rule), its
-  score in each profile copy that scores it differently, and its Up, Down and Move list. The upgrade lines of each
-  profile cross the ladder where they stop, and the profiles' stop at / minimum / step sit above it, with three
-  fields that stage the library's score thresholds (1.1.2; the same staging as Profiles' Score thresholds). Type a
-  score and press Set to stage your own score (blank it to clear yours); on a rank
-  placed with another rank this also lifts that place. Formats of yours that add to the ladder sit under it with Keep
-  or Stop scoring. **Staged** (beside the ladder, above it on a narrow screen) lists every staged change in every
-  library with Unstage, and **Review and plan…** opens Changes. Every press only stages (the same staging routes as
-  Organize and Preferences, the same pending entries); nothing reaches Radarr or Sonarr until plan and Apply. With
-  script on, a press is sent in place, a Move pick sends at once, and a rank can be dragged by its grip (⠿) or moved
-  with the keyboard (Space, the arrow keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own Up and
-  Down). With script off every control is a plain form. The page reads no file: **Count files** reads the last
-  library audit once (up to a minute on a big library) and keeps the counts until the library's data changes.
+- **Ladder** (`/ladder?lib=…`, 1.1.2): the rank editor, one Managed library's ranks on one page, best first (the old
+  Organize page sends you here with its library). Each row shows its score (with the score it has today
+  when a staged change moves it), where the score comes from (as shipped, this version, placed at the top, moved to
+  another rank's place, level with another rank, your score, a legacy label, a size rule), its score in each profile
+  copy that scores it differently, its files once counted, and its ▲, ▼ and Move list. ▲ and ▼ swap a rank with the
+  rank above or below it (drawn only where the swap keeps the ladder's checks; a rank that shares its level has
+  none). **Move to…** offers **Just above** and **Just below** each other rank (the ranks between move one place;
+  nothing ties) and, as its own group, **Same level as** (a tie, only when you pick it), the top, its default place
+  and your own score…. **Group move**: tick several ranks in the first column, pick a place under the table and press
+  **Preview the move**: the preview lists the new order and the libraries it stages in; **Stage this move** there
+  stages it as one change. **In every Managed library** (a tick box in the group move, or **Every library…** in a
+  row's Move form) previews and stages the same place in each Managed library that has those ranks, and says which
+  libraries it skips (Read only, Language guards only, rename only). The upgrade lines of each profile cross the
+  ladder where they stop, and the profiles' stop at / minimum / step sit above it, with three
+  fields that stage the library's score thresholds (the same staging as Profiles' Score thresholds). Type a score and press Set to
+  stage your own score (blank it to clear yours); on a placed rank this also lifts that place. Under the ladder:
+  formats of yours that add to it (Keep or Stop scoring), **Prefer legacy files over low ranks** (the preset, Stage
+  for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
+  the ladder, under it on a narrow screen) lists every staged change in every library with Unstage, and **Review and
+  plan…** opens Changes. Every press only stages; nothing reaches Radarr or Sonarr until plan and Apply. With script
+  on, a press is sent in place, and a rank can be dragged by its grip (⠿) or moved with the keyboard (Space, the arrow
+  keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own ▲ and ▼); a drop between two ranks picks
+  just above or just below by name. With script off every control is a plain form. The page reads no file: **Count
+  files** reads the last library audit once and keeps the counts until the library's data changes.
 - **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
   there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
   score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else
-  "as shipped"), and on each x265 rank a **Place** list, the same staging as Organize's (`/changes/rank-place`: it
-  comes back on Organize with the result). The scores in points are in a closed fold. **Titles with a list of their
+  "as shipped"), and on each row **Edit on Ladder** (1.1.2: Preferences only reads; ranks move on the Ladder). The
+  scores in points are in a closed fold. **Titles with a list of their
   own**: Standard, Keep, Efficient, Lossless and each of your styles, what each does (a style: built from Standard or
   Efficient, and its own places, scores), where its upgrades stop, and how many titles the last audit found in it and
   how many `overlay.json` lists. **The upgrade search's guards**: each one on or off, with its config key; the page
@@ -1078,21 +1087,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     version's rank**; until then the group has this version's rank.
   - **Ranks in use:** the image's ranks or your edited copy in `/config` (see
     [What a rank move writes](#changes-to-apply)).
-- **Organize** (`/tiers/organize`): one Managed library's ladder by score, with this tool's ranks, your legacy
-  labels, your own ranks and a dashed line for each cutoff read from the last Apps check. Each row counts its files
-  from the last audit, and the count once staged changes are applied. A staged score, place or step counts at once;
-  a staged group move, conversion or rank of your own is counted in the background, so the ladder shows first and
-  its staged counts follow on a later load. Your own rows and your legacy labels have
-  **Up**, **Down** and **Place** (staged at once). Up and Down move a row one place from where it sits now, staged
-  changes included: a second press moves it again, and a page another tab has changed still moves from the stored
-  place (the message says from where to where). At the top or bottom place, Up or Down stages nothing and says so.
-  **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing reaches the arr before plan
-  and Apply. Up and Down sit in fixed columns (an empty slot where a step doesn't exist), and a row with no buttons
-  says why in a short line (a rank another rank is placed with, your own score, the x264 ranks, the size rule). An
-  x265 rank's Place list ends in **your own score…**: the rank keeps the score it has as your score override, its place
-  comes off in the same step, and Changes opens at Score override with it picked so you type the number. Under the
-  ladder, **Your formats that add to the ladder** lists your formats that still score (kept, not decided yet, or made
-  in your config) with their points in each profile. See [tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
+- **Organize** (`/tiers/organize`): retired in 1.1.2. The address sends you to the Ladder (its library kept), which
+  has everything Organize had: the file counts per rank now and after the staged changes, the cutoff lines, the copy
+  columns, your own ranks, and Up, Down and Place. See [tiers.md](tiers.md#the-ladder-and-your-own-ranks).
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
   button to stage it. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
   same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed
@@ -1908,9 +1905,9 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
 
 Everything here also works without script. The script only makes it quicker, and it never presses a button for you.
 
-- **Drag to rank.** On Ranks → Organize, drag a rank of your own (or a legacy label) by its grip to a new place on the
-  ladder. A live preview shows how many files would sit under each cutoff line.
-  - Dropping a row only picks its **Place**. You still press that row's **Place** button, which stages the change.
+- **Drag to rank.** On the Ladder, drag a rank (or a legacy label, or a rank of your own) by its grip to a new place
+  on the ladder. Dropping it stages the place it picked (between two x265 ranks: just above or just below, by name),
+  the same request its Move button sends.
   - By keyboard: focus the grip, press Space to pick the row up, the arrow keys to move it, Space or Enter to drop it,
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
@@ -1938,7 +1935,7 @@ Everything here also works without script. The script only makes it quicker, and
   an undo:
   - Hide and Show again, Hide selected and Stage selected, a review card's Hide, and Setup's Hide.
   - Run now, Run all and Check again (jobs that only read), and Stop upgrade search.
-  - On Ranks → Organize: Up, Down and Place.
+  - On the Ladder: ▲, ▼ and Move (`/changes/rank-place`, approved 2026-12-21, staging only).
   - The Changes staging buttons, and the theme and page width switches.
   - Search now of one title, season or episode.
   Anything that needs a confirm stays a form you press.

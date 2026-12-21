@@ -20,7 +20,7 @@ Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download
 
 ## Below your quality
 
-What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. Organize counts something else: files below a score cutoff.
+What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: files below a score cutoff.
 
 ## Blocklist
 
@@ -192,7 +192,7 @@ A Setup step any server may skip, such as phone alerts. It has no number and isn
 
 ## Organize
 
-Ranks → Organize: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Your own rows move there. Each move is staged on Changes.
+The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is staged on Changes.
 
 ## Overlay
 
@@ -332,4 +332,4 @@ A read-only page, linked from Setup, that shows for each library what the next p
 
 ## Your own rank
 
-A rank you make on Ranks → Organize: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library. If you remove the rank later, they stay on no rank until you move them back.
+A rank you make on the Ladder, under Your own ranks: release groups you pick, at a score you pick, in one library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in that library. If you remove the rank later, they stay on no rank until you move them back.

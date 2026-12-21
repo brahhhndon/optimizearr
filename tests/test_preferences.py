@@ -52,10 +52,12 @@ class View(OS_.Base):
         self.assertIn("Upgrades stop here.", h)
         self.assertIn("Style Cartoons", h)
         self.assertIn("placed at the top: over every rank", h)
-        self.assertIn(f"action='{S.RANK_PLACE_POST}'", h)
-        # the guards are shown, never a switch: no form posts anywhere but the rank-place staging and the GET picker
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Preferences only reads; ranks move on the Ladder. The guards
+        # are shown, never a switch: no form posts at all (the library picker is a GET)
+        self.assertNotIn(f"action='{S.RANK_PLACE_POST}'", h)
+        self.assertIn("Edit on Ladder →", h)
         posts = set(re.findall(r"<form[^>]*method=post[^>]*action='([^']+)'", h))
-        self.assertLessEqual(posts, {S.RANK_PLACE_POST})
+        self.assertEqual(posts, set())
         self.assertNotIn("respect_compact_collections=", h)
         self.assertIn("(sweep.respect_compact_collections)", h)
         # a phone gets one card per rank, the Place form under it (it sat off the right edge as a wide table)

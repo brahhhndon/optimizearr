@@ -70,7 +70,7 @@ class Cache(unittest.TestCase):
 
 class KeepLib(unittest.TestCase):
     def test_organize_links_keep_the_library(self):
-        st, page = get(DEMO.port, "/tiers/organize?lib=sonarr")
+        st, page = get(DEMO.port, "/ladder?lib=sonarr")              # 1.1.2: Organize is the Ladder
         self.assertEqual(st, 200)
         self.assertIn("href='/what-if?lib=sonarr'", page)
         self.assertIn("href='/preferences?lib=sonarr'", page)
@@ -78,7 +78,7 @@ class KeepLib(unittest.TestCase):
         self.assertNotIn("href='/preferences?lib=sonarr'", page)
 
     def test_a_bad_lib_is_never_carried(self):
-        st, page = get(DEMO.port, "/tiers/organize?lib=%3Cx%3E")
+        st, page = get(DEMO.port, "/ladder?lib=%3Cx%3E")
         self.assertNotIn("lib=%3Cx", page)
         self.assertNotIn("lib=<x", page)
 

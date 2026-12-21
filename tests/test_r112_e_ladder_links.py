@@ -63,22 +63,22 @@ class Pages(CH.Base):
         self.assertIn("Planning now (only reads Radarr and Sonarr)", h)          # round 2: the plan queued itself
 
     def test_organize_rows_link_to_the_ladder_and_carry_an_anchor(self):
-        h = self.get("/tiers/organize?lib=sonarr")
-        self.assertRegex(h, r"<tr (?:role=row )?id='or-megusta'")
-        self.assertIn("href='/ladder?lib=sonarr#lr-megusta'>Edit on Ladder →</a>", h)
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder; its rows and chips live there
+        code, _, r = self.req("GET", "/tiers/organize?lib=sonarr")
+        self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=sonarr"))
+        h = self.get("/ladder?lib=sonarr")
+        self.assertRegex(h, r"<tr (?:role=row )?id='lr-megusta'")
         self.assertIn("<span class='gchip mut'>", h)                     # the group count, a chip on the name line
         self.assertNotIn("as shipped", h)
         self.assertNotIn("this version&#x27;s place", h)
-        # See also names the Ladder first, for this library
-        self.assertIn("See also: <a href='/ladder?lib=sonarr'>Ladder</a>", h)
 
     def test_place_lists_one_entry_per_score_in_words(self):
-        h = self.get("/tiers/organize?lib=sonarr")
-        sel = re.findall(r"<select name=place aria-label='[^']*MeGusta[^']*'[^>]*>(.*?)</select>", h, re.S)
+        h = self.get("/ladder?lib=sonarr")
+        sel = re.findall(r"<select name=place (?:required )?aria-label='[^']*MeGusta[^']*'[^>]*>(.*?)</select>", h, re.S)
         self.assertTrue(sel, "MeGusta's Place list")
         vals = re.findall(r"<option value='([^']*)'", sel[0])
-        scores = re.findall(r"<option value='(?!own')[^']*' data-score=(\d+)", sel[0])   # own: a box, not a place
-        self.assertEqual(len(scores), len(set(scores)), scores)          # one entry a score
+        # 1.1.2: one entry a place (just above, just below and same level as a rank may share a score)
+        self.assertEqual(len(vals), len(set(vals)), vals)
         self.assertNotIn("as shipped", sel[0])
         self.assertEqual(vals[0], "")                                     # the disabled "pick a place…"
         self.assertTrue(all(v for v in vals[1:]), vals)
@@ -88,7 +88,7 @@ class Pages(CH.Base):
                                                           "place": "top"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.endswith("#or-megusta"), loc)
+        self.assertTrue(loc.endswith("#lr-megusta"), loc)
         body = self.get(loc.split("#")[0])
         # round 2 (S02-R2-03): the plan queues itself, said instead of "Nothing changes until you plan"
         self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only. Planning now (only reads "
@@ -117,7 +117,7 @@ class Pages(CH.Base):
 
     def test_run_plan_where_the_change_was_staged(self):
         self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
-        for path in ("/tiers/organize?lib=sonarr", "/ladder?lib=sonarr"):
+        for path in ("/ladder?lib=sonarr",):
             h = self.get(path)
             self.assertIn("<form class='inline runplan' method=post action='/changes/plan'><button class=pri>Run "
                           "plan</button></form>", h, path)

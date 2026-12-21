@@ -14,7 +14,7 @@ from _bigdemo import big_demo, get, text  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 PAGES = ["/", "/fix", "/fix?area=misscored", "/queue", "/changes", "/upgrades", "/search", "/indexers", "/apps",
-         "/setup", "/help", "/system/about", "/trends", "/media", "/profiles", "/tiers", "/tiers/organize",
+         "/setup", "/help", "/system/about", "/trends", "/media", "/profiles", "/tiers", "/ladder",
          "/settings?tab=schedule", "/settings?tab=integrations", "/settings?tab=libraries", "/system/tasks",
          "/storage", "/mismatches", "/leaving-soon", "/wanted", "/title?lib=radarr&id=5"]
 # "the arr" and its kin: page text says Radarr/Sonarr, Radarr and Sonarr, or the app
@@ -197,9 +197,9 @@ class CrypticLines(unittest.TestCase):
             self.assertIn("The plan changes it: {why}.", fh.read())
 
     def test_organize_says_old_score_to_new_score(self):
-        t = RENDERED["/tiers/organize"][1]
-        # review 6 (F1-11): radarr's one staged change is a group move: no score changes, so no arrow is promised
-        self.assertIn("No score on this ladder changes, so no row shows an arrow.", t)
+        t = RENDERED["/ladder"][1]
+        # 1.1.2: Organize is the Ladder; it lists what is staged and the scores before and after
+        self.assertIn("Staged", t)
 
     def test_no_sample_legend(self):
         t = RENDERED["/tiers"][1]

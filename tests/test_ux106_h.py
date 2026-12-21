@@ -233,12 +233,10 @@ class Block(CH.Base):
         # where it sits, what replaces it, what doesn't: a line each (1.0.10)
         self.assertIn("<span class=ln>sits above x264 Tier 1:</span><span class=ln>a release ranked x265 Tier 7 (all "
                       "three rows) or higher replaces it</span>", h)
-        self.assertIn("<option value='above:mid'>just above x265 Tier 7 (all three rows) · 2,350</option>", h)
-        self.assertIn("<option value='below:mid'>just below x265 Tier 7 (all three rows) · 2,100</option>", h)
-        self.assertIn("<option value='never'>never replaced · 3,700</option>", h)
-        self.assertIn("<option value=default>the default · 1,990</option>", h)
-        self.assertIn("<option value='*'>all Managed libraries</option>", h)
-        self.assertIn(f"action='{S.LEGACY_POST}'", h)
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; a label is placed and the preset staged
+        # on the Ladder
+        self.assertNotIn("<form", h)
+        self.assertIn("<li><a href='/ladder?lib=radarr#lpreset'>for radarr</a></li>", h)
         self.assertIn("radarr-disney 1,550 <span class=mut>your override</span>", h)
         self.assertIn("Not listed: radarr-4k, radarr-archive, sonarr-4k, sonarr-cartoons", h)
         self.assertIn("Prefer legacy files over low ranks", h)
@@ -313,7 +311,7 @@ class Pages(CH.Base):
                       "(LEGACY264) · varies by library · default 1,990</option>", sc)
         self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
         # a legacy label is placed against the ranks on Organize, where its score is worked out
-        self.assertIn("is easier to move on <a href='/tiers/organize'>Ranks → Organize</a>: pick the rank it should "
+        self.assertIn("is easier to move on the <a href='/ladder'>Ladder</a>: pick the rank it should "
                       "beat", sc)
 
 

@@ -1291,13 +1291,13 @@ def parse_moves(items):
 
 
 def parse_places(items):
-    """--place RANK=PLACE (1.1.1): [(rank key, place)], each place top, with:<rank> or default"""
+    """--place RANK=PLACE (1.1.1): [(rank key, place)], each place top, with:<rank>, slot:<rank> or default"""
     out = []
     for m in items or []:
         k, sep, v = m.partition("=")
         k, v = k.strip().lower(), v.strip().lower()
         if not sep or not (RANK_PLACE_RX.match(v) or v == "default"):
-            die(f"what-if: --place takes RANK=top, RANK=with:OTHER or RANK=default, got '{m}'")
+            die(f"what-if: --place takes RANK=top, RANK=with:OTHER, RANK=slot:OTHER or RANK=default, got '{m}'")
         out.append((k, v))
     return out
 
@@ -1338,7 +1338,7 @@ def cmd_what_if(model, args):
             print(f"  WARNING: {c.get('files_stacked', 0)} file(s) and {c.get('grabs_stacked', 0)} grab(s) would match "
                   "two ranks at once (their score is both ranks added together)")
     print("\nwhat-if only: nothing was changed. To make it real, stage the move on the page's What if (it goes live "
-          "through plan and Apply on Changes; a rank's place on Ranks → Organize), or change scores per library "
+          "through plan and Apply on Changes; a rank's place on the Ladder), or change scores per library "
           "with rank_places or score_overrides in config/instances.json. Don't edit data/tiers.json: an update replaces it.")
     return 0
 

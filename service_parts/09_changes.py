@@ -3106,10 +3106,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                    "</button><span class=hint>Sets one format's score in one library. The list shows each score "
                    "now. Leave the score blank to remove the override."
                    + (f" Other scores that differ from the default:{placed}" if placed else "") +
-                   # the legacy labels: placed against the ranks on Organize, where the number is worked out
+                   # the legacy labels: placed against the ranks on the Ladder, where the number is worked out
                    (" A <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy label</span> (the label a file "
-                    f"with no release group gets) is easier to move on <a href='{ORGANIZE_PATH}'>Ranks → "
-                    "Organize</a>: pick the rank it should beat and the score is worked out for you."
+                    f"with no release group gets) is easier to move on the <a href='{LADDER_PATH}'>"
+                    "Ladder</a>: pick the rank it should beat and the score is worked out for you."
                     if set(keys) & set(legacy_label_keys(tiers_data())) else "") +
                    "</span></form>")
         out.append(override_rows_html(ovs, cs.get("edits"), libs))

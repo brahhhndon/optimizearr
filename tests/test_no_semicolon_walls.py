@@ -166,7 +166,7 @@ def demo_pages():
     ps = sorted(S.NAV_PAGES - {"/explain"})
     ps += ["/fix?area=" + a for a in S.FIX_AREAS] + ["/fix?tab=suggestions", "/fix?tab=problems"]
     ps += ["/settings?tab=" + t for t, _ in S.SETTINGS_TABS]
-    ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/tiers/organize?lib=radarr",
+    ps += ["/title?lib=radarr&id=5", "/title?lib=sonarr&id=1", "/media?server=plex", "/ladder?lib=radarr",
            "/wizard", "/why-not?title=Severance&season=1", "/system/about", "/system/tasks", "/system/logs",
            # code review 2 (9): live pages only (bare /why-not moved to Upgrade search, /system/activity is /activity)
            "/activity?kind=overnight"]

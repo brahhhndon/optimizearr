@@ -64,8 +64,8 @@ class Thresholds(unittest.TestCase):
         self.assertIn(("1080p · Efficient", "Upgrade until score", "4,800", "2,200"), S.profile_tool_changes(lb))
 
     def test_profiles_says_what_organize_says(self):
-        org, prof = page("/tiers/organize?lib=radarr"), page("/profiles")
-        self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", text(org))
+        org, prof = page("/ladder?lib=radarr"), page("/profiles")      # 1.1.2: Organize is the Ladder
+        self.assertIn("upgrades stop at 4,800 today → 2,200 after Apply", text(org))
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)
@@ -257,10 +257,8 @@ class OrderAndWords(unittest.TestCase):
                       "again and again with nothing found (1) and 1 more.", lead)
 
     def test_organize_arrows(self):
-        self.assertIn("No score on this ladder changes, so no row shows an arrow. A moved group's files count on its "
-                      "new rank once you apply it.", text(page("/tiers/organize")))
-        self.assertIn("Below, each staged move shows as its old score → its new score.",
-                      text(page("/tiers/organize?lib=sonarr")))
+        # 1.1.2: Organize is the Ladder; a staged score shows "now N" under it there (test_ladder_editor)
+        self.assertEqual(get(DEMO.port, "/tiers/organize")[0], 303)
 
     def test_empty_fix_says_when(self):
         with big_demo(state=None, unraid=False, big=False, empty=True) as d:
@@ -283,12 +281,12 @@ class OrderAndWords(unittest.TestCase):
 
     def test_upgrade_counts_named(self):
         # 14: each count by what it counts
-        self.assertIn("below the score where upgrades stop (", text(page("/tiers/organize")))
-        self.assertNotIn("upgrade candidate", page("/tiers/organize"))
+        self.assertIn("Upgrades stop at", text(page("/ladder")))
+        self.assertNotIn("upgrade candidate", page("/ladder"))
         self.assertIn("Below your quality: files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr). "
-                      "Organize counts something else: files below a score cutoff.", text(page("/trends")))
+                      "The Ladder counts something else: files below a score cutoff.", text(page("/trends")))
         self.assertIn("titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking "
-                      "for an upgrade to them. Organize counts something else: files below a score cutoff.",
+                      "for an upgrade to them. The Ladder counts something else: files below a score cutoff.",
                       text(page("/help")))
         self.assertNotIn("quality (and score) the profile wants", page("/help"))
 

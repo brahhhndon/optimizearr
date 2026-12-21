@@ -1,5 +1,5 @@
 // @ts-check
-// The Ladder (1.1.2 preview, the page /ladder): one library's ranks on one page. With script on:
+// The Ladder (1.1.2, the page /ladder, the rank editor): one library's ranks on one page. With script on:
 // - a staging form on the ladder the server marked data-inplace (▲ ▼, Move, Set, Keep or Stop scoring) is sent in
 //   place, and the page loads itself again once the server says it is staged, so the new order shows at once; the
 //   control pressed has the focus again after that load (round 2, S03-09). A Move list's pick is sent by its Move
@@ -11,6 +11,7 @@
 // Script off, the page is the same forms, each a page load. The server checks every request again.
 
 import { formPairs, routeOf } from "./dialog-rules.mjs";
+import { UNSTAGE, unstageInPlace } from "./dialog-inplace.mjs";
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
@@ -166,10 +167,27 @@ function ladder(table) {
   root.addEventListener("submit", (e) => {
     const ev = /** @type {SubmitEvent} */ (e);
     const form = ev.target;
+    if (form instanceof HTMLFormElement && !ev.defaultPrevented && form.closest(".lstagedp") &&
+        routeOf(form.getAttribute("action") ?? "", urlBase()) === UNSTAGE) {
+      // 1.1.2 (decision 5): Unstage in place (dialog-inplace.mjs); once its row is gone the page loads again, so the
+      // ladder's scores show the list as it is now
+      ev.preventDefault();
+      const btn = ev.submitter instanceof HTMLButtonElement ? ev.submitter : null;
+      void unstageInPlace(form, btn).then(() => {
+        if (!form.isConnected) {
+          location.reload();
+        }
+      });
+      return;
+    }
     if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-inplace") || ev.defaultPrevented) {
       return;
     }
     const by = ev.submitter instanceof HTMLButtonElement ? ev.submitter : null;
+    if (by?.hasAttribute("formaction")) {
+      // 1.1.2: "Every library…" opens the preview (a GET), as without script; it stages nothing
+      return;
+    }
     ev.preventDefault();
     if (form.dataset.busy) {
       return;
@@ -217,10 +235,25 @@ function ladder(table) {
       return null;
     }
     const o = others();
+    // 1.1.2 (the owner's decision 2 of 2026-12-21): a drop between two x265 ranks picks "just above" the rank under
+    // it (or "just below" the one over it) by name, never a tie; other rows go by score as before
+    const lvlBelow = at < o.length ? o[at].getAttribute("data-lvl") : null;
+    const lvlAbove = at > 0 ? o[at - 1].getAttribute("data-lvl") : null;
+    const named = lift.places.find(
+      (p) => (lvlBelow !== null && p.token === `above:${lvlBelow}`) || (lvlAbove !== null && p.token === `below:${lvlAbove}`),
+    );
+    if (named) {
+      return named;
+    }
     const above = at > 0 ? scoreOf(o[at - 1]) : null;
     const below = at < o.length ? scoreOf(o[at]) : null;
     const cur = scoreOf(lift.row) ?? 0;
-    return ladderPick(lift.places, above, below, cur);
+    return ladderPick(
+      lift.places.filter((p) => !p.token.startsWith("with:")),
+      above,
+      below,
+      cur,
+    );
   }
 
   /** Mark the gap on the page and say what a drop there stages. */

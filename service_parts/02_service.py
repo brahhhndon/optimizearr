@@ -8632,13 +8632,71 @@ class Service:
                 if st is None:
                     raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
             else:
-                st = rank_place_step(opts, cur, do == "up")
+                # 1.1.2 (the owner's decision 2 of 2026-12-21): ▲ and ▼ swap places with the level above or below,
+                # never a tie with it
+                st = (ladder_steps(m, instance, {key: opts}).get(key) or (None, None))[0 if do == "up" else 1]
                 if not st:
+                    if rank_place_step(opts, cur, do == "up"):
+                        raise ValueError(f"{tier_word(key)} can't swap places with the rank "
+                                         f"{'above' if do == 'up' else 'below'} it: it shares its level, or the swap "
+                                         "would break a scoring rule. Pick a place in its Move list. Nothing was "
+                                         "staged.")
                     raise ValueError(f"{tier_word(key)} is at the {'top' if do == 'up' else 'bottom'} place already: "
                                      "nothing was staged.")
+            if LADDER_ORDER_RX.match(st[0]):
+                # just above or just below a rank: every rank whose level moves takes its new place, in one step
+                done = self._stage_order(m, instance, [key], st[0], every=False)
+                return done[0], cur, st[1]
             edit = {"kind": "place", "instance": instance, "key": key, "value": None if st[0] == "default" else st[0]}
             self._stage(edit)
             return describe_edit(edit), cur, st[1]
+
+    def _stage_order(self, m, lib, keys, to, every):
+        """the edits one Ladder move makes (ladder_order_libraries), staged in one write, all or none; the caller holds
+        pending_lock. -> [words of what was staged, a line a library], with "skipped: …" lines for the rest"""
+        plan = ladder_order_libraries(self, m, lib, keys, to, every)
+        new = [e for _, ed, _, _ in plan for e in ed]
+        if not new:
+            why = next((w for n, _, _, w in plan if n == lib and w), "") or "nothing to move"
+            raise ValueError(f"Nothing was staged: {why.rstrip('.')}.")
+        live = self.load_model()
+        before = self.pending_edits()
+        keyset = {self._edit_key(e) for e in new}
+        edits = [e for e in before if self._edit_key(e) not in keyset]
+        for e in new:
+            if not LEGACY_KEY_RX.match(e["key"]) or (e["value"] is not None
+                                                     and not RANK_PLACE_VALUE_RX.match(str(e["value"]))):
+                raise ValueError(STALE_FORM)
+            live_p = arrtool.rank_places_of(live.inst(e["instance"]) or {}).get(e["key"])
+            if e["value"] != live_p:
+                edits.append(e)              # the same as live: the staged one (if any) just goes
+        try:
+            self._write_pending(edits)
+        except ValueError:
+            self._write_pending(before) if before else None
+            raise
+        words = []
+        for n, ed, fin, why in plan:
+            if ed:
+                moved = ", ".join(f"{tier_word(k)} {fmt_n(fin.get(k))}" for k in keys if k in fin)
+                words.append(f"{n}: {moved}" + (f" ({plural(len(ed), 'rank')} take a new place)" if len(ed) > 1
+                                                  else ""))
+            elif why:
+                words.append(f"{n}: {why}")
+        return words
+
+    def stage_rank_order(self, instance, keys, to, every=False):
+        """1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): the Ladder's group move (RANK_ORDER_POST): the ranks
+        `keys` of Managed library `instance` just above or just below a rank (to: "above:<rank>"/"below:<rank>"), or
+        one rank to a place of its list; with every, the same in every Managed library where the ranks are. Staged in
+        one step, all or none (rank_places in the pending instances.json), never an arr. -> [words, a line a library]"""
+        model = self.load_model()
+        if (model.inst(instance) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Nothing was staged.")
+        with self.pending_lock:
+            edits = self.pending_edits()
+            m = self._staged_model(edits) if edits else model
+            return self._stage_order(m, instance, list(keys), to, every)
 
     def stage_rank_own(self, key, instance):
         """1.1.2 (51): Place's "your own score…" for one of this version's x265 ranks in one Managed library: the
@@ -8775,7 +8833,7 @@ class Service:
                 raise
         return out
 
-    # -- Ranks → Organize: one library's ladder with the owner's own ranks, the cutoff lines and before / after counts
+    # -- Organize (the Ladder since 1.1.2): one library's ladder with the owner's own ranks, the cutoff lines and before / after counts
     def organizer_libs(self):
         """the Managed libraries the Organize page shows (their ranks are planned); [] when the config doesn't load"""
         try:
@@ -9170,7 +9228,8 @@ class Service:
                 p_ = str(val or "")
                 out[k] = ("at the top" if p_ == arrtool.RANK_PLACE_TOP else
                           "level with " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("with:") else
-                          "its default place")
+                          "in the place of " + rank_level_name(d, p_[5:]).split(" (")[0] if p_.startswith("slot:")
+                          else "its default place")
         return out
 
     def _preferences_compute(self, model, lib):

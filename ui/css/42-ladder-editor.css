@@ -1,4 +1,4 @@
-/** Optimizearr's stylesheet, part 42: the Ladder (1.1.2 preview), one library's ranks, scores and profiles on one
+/** Optimizearr's stylesheet, part 42: the Ladder (1.1.2, the rank editor), one library's ranks, scores and profiles on one
     page. Every rule here works with script off too; the grip, the drop line and the status line come with script. */
 .llead{margin:0 0 .5em;max-width:62em}
 /** the library switcher: one row of links, sideways on a phone */
@@ -92,3 +92,22 @@ ul.ladd li form{margin:0}
 }
 table.lgrid td.lact button.lstep{width:2.05em;padding:.1em 0;margin:0}
 table.lgrid .lsame{font-size:.8em}
+/** 1.1.2 (the owner's decisions 2 and 12 of 2026-12-21): a rank's tick box for a group move, the group move under the
+    table, its preview over the ladder, "Every library…" in a row's Move form, the legacy preset, your own ranks */
+table.lgrid input.ltick{margin:0 .3em 0 0;vertical-align:middle}
+table.lgrid .gchip{font-size:.8em;white-space:nowrap}
+table.lgrid .lowng{font-size:.85em}
+table.lgrid td.lact button.lever{padding:.1em .45em;min-height:0;font-size:.85em}
+form.lgroup{display:flex;flex-wrap:wrap;gap:.35em .6em;align-items:center;margin:.6em 0;padding:.45em .6em;
+  border:1px solid var(--line2);border-radius:var(--r);font-size:.9em}
+form.lgroup select{max-width:18em}
+form.lgroup .mut{flex-basis:100%;font-size:.92em}
+section.lprev{border:1px solid var(--accent);border-radius:var(--r);padding:.5em .8em;margin:0 0 .7em;font-size:.92em}
+section.lprev h2{margin:0 0 .3em;font-size:1.02em}
+ol.lplist{margin:.2em 0 .4em;padding-left:1.6em;columns:2 18em;column-gap:2em}
+ol.lplist li{break-inside:avoid;padding:.05em 0}
+ol.lplist li.lpmv{color:var(--accent)}
+section.lprev p{margin:.3em 0}
+.lpreset{margin-top:.8em}
+.lpreset h2{margin:.2em 0 .3em;font-size:1em}
+.lpreset ul{margin:.2em 0 .4em}

@@ -13,8 +13,9 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
                          ("/storage", "Storage"), ("/trends", "Trends"))),
-            # 1.1.2 preview: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py)
-            ("Ranks and profiles", (("/ladder", "Ladder (preview)"), ("/preferences", "Preferences"), ("/tiers", "Ranks"),
+            # 1.1.2: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py), the rank
+            # editor (the owner's decision 1 of 2026-12-21: Organize retired into it, Ranks reads only)
+            ("Ranks and profiles", (("/ladder", "Ladder"), ("/preferences", "Preferences"), ("/tiers", "Ranks"),
                                     ("/profiles", "Profiles"))),
             ("Media server", (("/media", "Media servers"), ("/leaving-soon", "Leaving Soon"))),
             ("System", (("/setup", "Setup"), ("/apps", "Apps"), ("/indexers", "Indexers"),
@@ -27,7 +28,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
-            ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/tiers/organize", "Organize"), ("/what-if", "What if"),
+            ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/what-if", "What if"),
                                  ("/explain", "Explain a release"),
                                  ("/trash", "TRaSH compare"), ("/dict", "Dictionarry"))),
             # 1.1.2 (backlog 45): Titles by style is Preferences' second tab (the sidebar keeps its 20 links)
@@ -45,7 +46,6 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades": "/upgrades", "Search": "/search",
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
-                  "Organize ranks": "/tiers/organize",
                   "Preferences": "/preferences", "Titles by style": "/styles",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
@@ -925,7 +925,7 @@ def hub_tabs(title, current=None):
 # 1.1.2 (R07-08, R13-F4): the pages that show one library's ranks, preferences or ladder (each reads ?lib=). On one of
 # them with a valid ?lib=, its tab row and the sidebar's links to the others carry the library, so Ranks, Organize,
 # What if, Ladder and Preferences keep the one picked. Added when the links are drawn: HUB_TABS stays plain paths
-LIB_KEEP_PATHS = frozenset({"/tiers", "/tiers/organize", "/what-if", "/ladder", "/preferences", "/styles"})
+LIB_KEEP_PATHS = frozenset({"/tiers", "/what-if", "/ladder", "/preferences", "/styles"})
 
 
 def request_lib(query):
@@ -1865,11 +1865,13 @@ PAGE_INTRO = {
                  "row gets Retest…, Set priority to 50 (lowest)… (Prowlarr then uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
-                "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
+                "Stage a change below (or from What if, the Ladder, TRaSH compare or To fix), run the plan, read it, then "
                 "press Apply. "
                 "Nothing reaches Radarr and Sonarr before Apply."),
-    "Ladder": ("A preview: one library's ranks, scores and profiles on one page, with every staged change beside it.",
-               "Move a row or type its score. Each press is staged. Nothing reaches Radarr and Sonarr before you plan "
+    "Ladder": ("One library's ranks, scores and profiles on one page, with every staged change beside it: the rank "
+               "editor.",
+               "Move a row, tick several and move them together, type a score or add a rank of your own. Each press is "
+               "staged. Nothing reaches Radarr and Sonarr before you plan "
                "and Apply on Changes."),
     "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
                        "the cutoff, with the files on each.",
@@ -2058,9 +2060,9 @@ JUMP_WORDS = {
     "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
-    "/report/weekly": "week summary", "/tiers": "ladder ranks tiers groups", "/tiers/organize": "organize move groups",
+    "/report/weekly": "week summary", "/tiers": "ranks tiers groups",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
-    "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores",
+    "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores organize move ranks",
     "/preferences": "prefer keep efficient style", "/styles": "titles by style keep efficient",
     "/profiles": "quality profiles cutoff delay release", "/templates": "templates custom formats",
     "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
@@ -2202,7 +2204,7 @@ PAGE_TOOLS = {
     "Profiles": (("/changes", "Changes", "changes"), ("/tiers", "Ranks", "tiers")),
     "Lidarr": (("/apps", "Apps", "fleet"), ("/system/logs?job=lidarr-report", "Logs", "logs")),
     "Rank ladder": (("/what-if", "What if", "what-if"), ("/profiles", "Profiles", "profiles")),
-    "Preferences": (("/tiers/organize", "Organize", "tiers"), ("/changes", "Changes", "changes")),
+    "Preferences": (("/ladder", "Ladder", "tiers"), ("/changes", "Changes", "changes")),
     "Storage": (("/fix?tab=storage", "To fix", "fix"), ("/system/logs?job=storage-audit", "Logs", "logs")),
 }
 # each page's toolbar actions, left of its links: ("job", name, label, icon) queues that page's read-only job (only a
@@ -4277,8 +4279,8 @@ _CFG_CTIER_RX = re.compile(r"^instance (\S+) has ranks of your own \(custom_tier
 _CFG_RULES = (
     (_CFG_CTIER_RX,
      lambda m: f"library {m.group(1)} has ranks of your own, and only a Managed library can have them. Set it back "
-               "to Managed, remove its ranks on Ranks → Organize (Remove… on each) and apply that on Changes to "
-               "apply, then change its type."),
+               "to Managed, remove its ranks on the Ladder (Your own ranks: Remove… on each) and apply that on "
+               "Changes, then change its type."),
     # 3.8: a library Leaving Soon lists made Read only while it is on: where to take it out, said once
     (_CFG_LS_RO_RX,
      lambda m: f"{m.group(1)} is Read only and is in Leaving Soon's libraries (Settings → Rules): a library can't be "
@@ -4315,8 +4317,8 @@ def ctier_type_refusal(msg):
     if not m:
         return None
     return said_with(f"Not saved: {m.group(1)} has ranks of your own, and only a Managed library can have them. To "
-                     "make it Read only or Language guards only, first remove its ranks on Ranks → Organize (Remove… "
-                     "on each) and apply that on Changes to apply, then change its type here. Your other changes "
+                     "make it Read only or Language guards only, first remove its ranks on the Ladder (Your own ranks: "
+                     "Remove… on each) and apply that on Changes to apply, then change its type here. Your other changes "
                      "weren't saved either: make them again.", raw)
 
 

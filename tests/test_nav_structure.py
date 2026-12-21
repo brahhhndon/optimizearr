@@ -41,7 +41,7 @@ class Sidebar(unittest.TestCase):
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab
         # Explain a release is a tab of Ranks, with the Rank ladder, What if and TRaSH compare
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")),
-                         ["/tiers", "/tiers/organize", "/what-if", "/explain", "/trash", "/dict"])
+                         ["/tiers", "/what-if", "/explain", "/trash", "/dict"])
         self.assertIn("<a href='/tiers'>Ranks</a>", S.nav_html())
 
     def test_setup_badge(self):

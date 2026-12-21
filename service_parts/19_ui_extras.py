@@ -2306,7 +2306,7 @@ FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
                 "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
-                LEGACY_STEP_POST, RANK_PLACE_POST)
+                LEGACY_STEP_POST, RANK_PLACE_POST, RANK_ORDER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
 # back needs a page login), Roll back… itself, and Discard (a staged change blocks a roll back). Nothing else, so no
 # button, Run now or webhook can start a job or an arrtool write until the service restarts on a config that loads
@@ -2333,11 +2333,11 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # in later PRs (Hide / Show again, Run now of a RUN_NOW job, Stop upgrade search, Ranks Up/Down, Changes staging,
 # Search now), each with its own review.
 # 1.1.0 PR 7 (fewer page loads) adds, from decision 4: Hide / Show again of one To fix row (/fix/ignore), Run now of a
-# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Ranks → Organize's Up and Down (CTIER_POST,
+# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Organize's (now the Ladder's) Up and Down (CTIER_POST,
 # LEGACY_POST) and the Changes staging buttons (/changes/move, FMTKEEP_POST, /changes/overlay). Each is this tool's
 # own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
 # also fit script_form_refusal (one row, one read-only job, one place), checked after the login.
-# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
+# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Organize's (now the Ladder's) Place for your own ranks (CTIER_POST
 # do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
 # "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
 # only), and the staging buttons Keep all formats, Use the recommendations, /changes/score, /changes/decision and
@@ -3446,7 +3446,7 @@ for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/change
            "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
            "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
-           "/changes/rank-place"):
+           "/changes/rank-place", "/changes/rank-order"):
     RECHECK_POSTS[_p] = ((), _STAGES_ONLY)
 RECHECK_FIX_JOBS = {a: n for n, areas in FIX_SOURCES.items() for a in areas}     # To fix area -> its check
 RECHECK_FIX_JOBS["mislabeled-remux"] = "audit"     # the audit's mismatches report lists them (not an alerting area)

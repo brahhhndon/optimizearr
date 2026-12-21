@@ -567,7 +567,7 @@ class Model:
                 if cfg["mode"] != "tiered":
                     # fail closed, but say what to do (final review 1.0.9 L4): the page reads this line back
                     die(f"config: instance {inst} has ranks of your own (custom_tiers), which only a Managed (tiered) "
-                        f"library can have, not this {cfg['mode']} one: remove them first (Ranks → Organize, Remove… on "
+                        f"library can have, not this {cfg['mode']} one: remove them first (the Ladder, Your own ranks: Remove… on "
                         "each, then apply on Changes; or take custom_tiers out of the config), then change its type")
                 cte = custom_tier_errors(cfg["custom_tiers"])
                 if cte:

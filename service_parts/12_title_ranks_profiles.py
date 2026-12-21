@@ -1423,6 +1423,14 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     profs = [p for p in d.get("profiles") or [] if isinstance(p, str)]
     notes = d.get("notes") or {}
     out.append(tiers_lead(d, lib, vs))
+    # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; each library's ranks move on its Ladder
+    elibs = [n for n in (d.get("libraries") or []) if isinstance(n, str)] or ([lib] if lib else [])
+    if elibs:
+        out.append("<p class='mut tedl'>This page only reads. "
+                   + " · ".join(f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Edit {_e(n)} on the Ladder</a>"
+                                if len(elibs) > 1 else
+                                f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Edit on the Ladder</a>" for n in elibs)
+                   + "</p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone. E32:
     # the notes on one library and Organize are in it too: the page opens on two lines. B12 (1.1.0 review): the
     # studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
@@ -1432,7 +1440,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         + [Html(f"To change a rank in one library only, place it or type its score on the <a href='"
                 f"{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a>. It moves every group in that rank."),
            Html("Your legacy labels, your own ranks and the cutoff, placed by score, with file counts before and "
-                f"after a staged change: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize →</a>")],
+                f"after a staged change: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder →</a>")],
         lead=Html(f"Library <b>{_e(lib)}</b>: its ranks and its score overrides, from the rank data and your config "
                   "(no app call)."))
     if notes and any(notes.get(v) for v in vs):

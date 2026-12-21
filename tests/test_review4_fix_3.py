@@ -91,8 +91,11 @@ class A1Units(unittest.TestCase):
         self.assertNotIn("Changes counts", text(p))
 
     def test_demo_organize_lists_what_it_counts(self):
-        w = text(get(DEMO.port, "/tiers/organize?lib=radarr")[1])
-        self.assertIn("2 changes staged. 1 of them changes radarr's ladder:", w)
+        # 1.1.2: Organize is the Ladder; its Staged list counts every staged change and names each library's
+        self.assertEqual(get(DEMO.port, "/tiers/organize?lib=radarr")[0], 303)
+        w = text(get(DEMO.port, "/ladder?lib=radarr")[1])
+        self.assertIn("Staged 2 sonarr set x265 Tier 8 compact", w)
+        self.assertIn("every library move PixelForge to x264 Tier 2", w)
 
 
 class A3ActivityTabs(unittest.TestCase):

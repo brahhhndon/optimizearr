@@ -22,6 +22,8 @@ RETIRED = (
     r"\*\*Guided setup\*\*", r"(?:wait for|Watch for|must say|once|until) `?\*{0,2}VERIFY PASSED",
     # To fix areas the words sweep renamed (code review round 2, item 10)
     r"Encodes the arr holds as Remux", r"\bArr settings changed\b",
+    # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is part of the Ladder, which is no preview any more
+    r"Ranks → Organize\b", r"`/tiers/organize`\)? shows", r"Ladder \(preview\)", r"1\.1\.2, \*\*preview\*\*",
 )
 
 
@@ -51,7 +53,8 @@ class DocsPageNames(unittest.TestCase):
 
     def test_help_and_messages_use_the_sidebar_names(self):
         src = _testenv.service_source()
-        for old in ("TRaSH compare (Profiles)", "(Changes page)", "the Backups page lists"):
+        for old in ("TRaSH compare (Profiles)", "(Changes page)", "the Backups page lists", "Ranks → Organize",
+                    "Ladder (preview)", "href='/tiers/organize'"):
             self.assertNotIn(old, src)
         self.assertIn("TRaSH compare (Ranks)", src)
 

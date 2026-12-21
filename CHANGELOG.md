@@ -5,6 +5,25 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The Ladder is the one rank editor** (owner decision 1). It is no longer a preview, and it is the first page under
+  Ranks and profiles. The old Organize address (`/tiers/organize`) sends you to the Ladder for the same library.
+  Ranks only reads now, with an **Edit on the Ladder** link for each library. Preferences keeps its lists, guards
+  and other libraries, and its ranks link to their Ladder rows instead of having their own Place forms. Your own
+  ranks, their groups and codec line, the group count and the legacy preset moved to the Ladder first.
+- **Ladder: just above and just below** (owner decision 2). A rank's Move list offers "just above X" and "just
+  below X" places that never make a tie. Only "same level as X" makes one. ▲ and ▼ swap a rank with the one above or
+  below it, and show only where the swap keeps the ladder's checks. A rank that takes another's place is saved as
+  `slot:<rank>` in `rank_places`.
+- **Ladder: move several ranks at once** (owner decision 2). Tick ranks in the first column, pick where they go and
+  press Preview the move. The preview shows the new order, and **Stage this move** stages it as one change, all or
+  nothing. It works the same without script.
+- **Ladder: in every Managed library** (owner decision 12). A move can stage the same placement in every Managed
+  library that has the rank. It is off by default, and the preview lists the libraries it stages for and the ones it
+  skips (Read only, Language guards only or rename only) before anything is staged.
+- **Ladder: Unstage in place.** With script on, Unstage on the Ladder's staged list works like it does on Changes,
+  then the page reloads to show the new scores.
+- `/changes/rank-place` is listed in AGENTS.md as an owner-approved script route (2026-12-21). It only stages. The
+  new group move (`/changes/rank-order`) is a plain form and never sent by script.
 - **Queue:** a torrent row has **Remove from the queue, keep the torrent…**: Radarr or Sonarr forgets the download,
   and the torrent, its files and its seeding stay in the download client. Nothing is blocklisted and no search
   starts. Its confirm page is amber, and it refuses anything that isn't a torrent.

@@ -211,13 +211,13 @@ FLASH_FIXES = {
     "tasks": ("/system/tasks", "Tasks"),
     "notify_test": ("/settings?tab=notifications#notify-targets", "Notifications → Send test"),
     "ls_libraries": ("/settings?tab=rules&open=leaving_soon#ls-libraries", "Leaving Soon's libraries"),
-    "organize": (ORGANIZE_PATH, "Ranks → Organize"),
+    "organize": ("/ladder", "the Ladder"),
 }
 # a flash's one button instead of a link: an existing read-only POST, fixed path and no fields (Run plan only reads
 # the arrs and writes a plan file)
 FLASH_FIX_BUTTONS = {"replan": ("/changes/plan", "Run plan again")}
 # words in a message that name one of those places (the code's own wording), for messages raised without a fix key
-FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("on Ranks → Organize", "organize"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
+FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("on the Ladder pick", "organize"), ("on the Ladder (Your own ranks", "organize"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
                    ("Config backups", "config_backups"),
                    ("Settings → Schedule", "schedule"),
                    ("service.jobs.", "schedule"), ("password first", "login"), ("page password", "login"),

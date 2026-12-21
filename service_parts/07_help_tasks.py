@@ -14,10 +14,10 @@ HELP_PAGE_WORDS = {
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     # review 8 (11): what Trends shows, by its own names
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
-    "/tiers": "The ranks of release groups, their scores, What if (move a group to another rank) and Organize (one "
-              "library's whole ladder, with your own ranks and the cutoff).",
-    "/ladder": "A preview: one library's ranks, scores and profiles on one page. Move a rank or type its score, and "
-               "see every staged change beside it.",
+    "/tiers": "The ranks of release groups and their scores, to read, and What if (move a group to another rank). "
+              "Ranks are moved and scored on the Ladder.",
+    "/ladder": "One library's ranks, scores and profiles on one page: move a rank (or several), type its score, add a "
+               "rank of your own, and see every staged change beside it.",
     "/preferences": "Your taste in one place: what wins in each library, where upgrades stop, Keep, Efficient and your "
                     "own styles with their titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles, and templates.",
@@ -85,7 +85,7 @@ WHATIF_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
 WHATIF_INTRO = ("<p class=mut>Pick a release group and a rank to see which files would score up or down, before "
                 "staging anything.</p>"
                 "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the cutoff, "
-                "and to move your own rows: <a href='/tiers/organize'>Organize →</a></p>")
+                "and to move ranks: <a href='/ladder'>Ladder →</a></p>")
 
 
 def whatif_options(tiers, cur="", now="", by_lib=None):

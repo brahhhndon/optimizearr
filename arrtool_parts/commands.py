@@ -1643,7 +1643,7 @@ def writer_suspect_line(n, app, back, times):
             f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). If a tool syncs it, stop "
             f"its schedule for this library. Or it was changed by hand in {arr_word_of(app)}: the next Apply puts "
             "Optimizearr's value back, so make the change in Optimizearr instead (a score override or a rank's place, "
-            "on Changes or Ranks → Organize).")
+            "on Changes or the Ladder).")
 
 
 def cmd_drift(model, args):

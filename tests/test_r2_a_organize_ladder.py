@@ -186,7 +186,7 @@ class LadderCache(CH.Base):
             S.ladder_view(self.svc, "sonarr")
             S.ladder_view(self.svc, "sonarr")
             self.assertEqual(lc.call_count, 1)
-            self.svc.stage_rank_place("megusta", "sonarr", "up")
+            self.svc.stage_rank_place("qxr", "sonarr", "up")       # 1.1.2: ▲ swaps QxR and Sartre
             for _ in range(12):                              # many stages never wipe another library's entry
                 S.ladder_view(self.svc, "sonarr")
             S.ladder_view(self.svc, "radarr")
@@ -246,24 +246,25 @@ class Pages(CH.Base):
 
     def test_in_place_answer_carries_the_staged_count(self):
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
-        code, body, _ = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta"},
+        # 1.1.2: ▼ swaps QxR with TAoE (two places staged); Organize is the Ladder
+        code, body, _ = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "qxr"},
                                  dict(self.origin, **JS))
         self.assertEqual(code, 200, body)
         a = json.loads(body)
         self.assertTrue(a["ok"])
-        self.assertEqual(a["staged"], 2)
-        self.assertEqual(a["row"], "or-megusta")
+        self.assertEqual(a["staged"], 3)
+        self.assertEqual(a["row"], "lr-qxr")
         self.assertRegex(a["score"], r"^[\d,-]+ → [\d,-]+ staged\Z")
         self.assertIn("Planning now", a["message"])
-        h = self.get("/tiers/organize?lib=sonarr")
-        self.assertIn("<span class=stgn>2 changes</span>", h)
-        self.assertRegex(h, r"<tr (?:role=row )?id='or-megusta'[^>]*>.*?<td (?:role=cell )?[^>]*class='num osc'>")
+        h = self.get("/ladder?lib=sonarr")
+        self.assertIn("Staged <span class=lbadge>3</span>", h)
+        self.assertIn("id='lr-qxr'", h)
 
     def test_edit_on_ladder_anchors_exist(self):
         for lib in [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") == "tiered"]:
             with self.subTest(lib=lib):
                 ids = set(re.findall(r" id='([^']+)'", self.get(f"/ladder?lib={lib}")))
-                for path in (f"/tiers?lib={lib}", f"/tiers/organize?lib={lib}", f"/preferences?lib={lib}"):
+                for path in (f"/tiers?lib={lib}", f"/preferences?lib={lib}"):     # 1.1.2: Organize is the Ladder
                     h = self.get(path)
                     for want in re.findall(r"href='/ladder\?lib=" + re.escape(lib) + r"#([^']+)'", h):
                         self.assertIn(want, ids, path)
@@ -278,7 +279,7 @@ class Pages(CH.Base):
         self.assertFalse(re.fullmatch(S.LADDER_SCORE_PATTERN, "20001"))
 
     def test_rank_routes_queue_the_plan(self):
-        for path, body in ((S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta"}),
+        for path, body in ((S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "qxr"}),
                            (S.LEGACY_STEP_POST, {"do": "up", "instance": "sonarr", "key": "legacy264"}),
                            (S.LEGACY_POST, {"key": "legacy264", "instance": "sonarr", "place": "above:mid"})):
             with self.subTest(path=path):
