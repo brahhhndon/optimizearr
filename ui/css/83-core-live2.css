@@ -38,3 +38,8 @@ html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.qk-sel{d
 div.filed p.fsum a::before{content:'';display:inline-block;width:6px;height:6px;margin:0 9px 2px 1px;border:solid currentColor;
 border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.7;vertical-align:middle}
 div.filed p.fsum a.fclose::before{content:'';transform:rotate(45deg)}
+/** layout check (after the live review): a phone's ticked bar is one line, "3 selected: · Hide 30 days · More actions".
+    A flex line wraps on its items' own widths before any of them shrinks, so the first button (S05-10: it gives way)
+    starts from no width and grows to at most its own: it never pushes More actions onto a second line, past the
+    bar's 96 px and under the phone's bottom bar */
+@media (max-width:760px){form.bulk.bmbar>button.bfirst{flex:1 1 0;max-width:max-content}}
