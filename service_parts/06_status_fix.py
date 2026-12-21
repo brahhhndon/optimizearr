@@ -3219,6 +3219,26 @@ def queue_item(r):
     return None
 
 
+def queue_name(r):
+    """1.1.2 (overnight review 17): a queued download's name for the page: the title Radarr/Sonarr matched, else its
+    release name (a download it couldn't match has no title), never a bare question mark"""
+    t = str((r or {}).get("title") or "").strip()
+    if t and t != "?":
+        return t[:200]
+    rel = str((r or {}).get("release") or "").strip()
+    return rel[:200] if rel else "Unmatched download"
+
+
+def fix_named(i):
+    """a To fix row whose name is missing ("?" from a download Radarr/Sonarr couldn't match): the release name its
+    buttons carry, else plain words. Other rows as they are"""
+    if not isinstance(i, dict) or i.get("area") != "queue" or str(i.get("what") or "").strip() not in ("", "?"):
+        return i
+    rel = next((str(a.get("release") or "").strip() for a in i.get("acts") or []
+                if isinstance(a, dict) and str(a.get("release") or "").strip()), "")
+    return dict(i, what=rel[:200] or "Unmatched download")
+
+
 def queue_acts(r, libs, marks=None):
     """a queued download's buttons: Grab now (one held by a delay profile), Import… (a needs-you row on a library
     that isn't protected; a Usenet one only with Remove Completed known off), Remove…, and for a torrent Remove and blocklist… (each asks first). None once the page has
@@ -3227,7 +3247,7 @@ def queue_acts(r, libs, marks=None):
     if r.get("removed") or n not in (libs or {}) or queue_mark(r, marks):
         return []
     item = r.get("movieId") if isinstance(r.get("movieId"), int) else r.get("seriesId")
-    base = {"instance": n, "title": str(r.get("title") or "?")[:200], "release": str(r.get("release") or "")[:300]}
+    base = {"instance": n, "title": queue_name(r), "release": str(r.get("release") or "")[:300]}
     out = []
     if str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES and isinstance(item, int) and \
             not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int) and \
@@ -4888,6 +4908,7 @@ def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=Non
     section and every count of it (1.1.2, R04-1); None: the rows of the problem area, as before. lib_remembered: the
     library filter came from the remembered cookie, not the address (said at the top, R04-5)"""
     q = filter_q(q)
+    items = [fix_named(i) for i in items or []]
     # the mis-scored files in all, before a filter, Hide or Stage leaves rows out: To fix says "shown (T in all)"
     mis = [i for i in items if i.get("area") == "misscored" and i.get("nfiles") and not i.get("resolved")]
     mis_all = {"files": sum(_int(i.get("nfiles")) for i in mis), "groups": len(mis)}
@@ -5144,10 +5165,15 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     if tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN and not lib and not q:
         # G1 S5: the cards are every open row, the ones from before the update too: said, so N matches the tab's
         old_t = tabs[tab] - shown_n.get(tab, tabs[tab])
+        # 1.1.2 (overnight review 14): on Problems the tab counts Broken now's rows (Status' own) in place of the
+        # rows they stand for; the cards are To fix's own rows, so a number that differs from the tab's says why
+        bk_n = len(bk_red) + len(bk_amber)
+        bk_w = (f"; Broken now ({bk_n:,}) above isn't in the cards" if tab == "problems" and bk_n
+                and shown_n.get(tab, 0) != tabs[tab] and old_t <= 0 else "")
         out.append(f"<p class=rvall><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_TAB_AREA[tab]}'>Review all "
                    f"{tabs[tab]} one by one</a> <span class=mut>(one card per screen"
                    + (f": {shown_n.get(tab, 0):,} and the {old_t:,} from before the update" if old_t > 0 else "")
-                   + ")</span></p>")
+                   + f"{bk_w})</span></p>")
     out.append(fix_check_all_html())
     # A2: the main tab's order (Storage ideas: the biggest saving first, A6); an area's own page sorts by its headings
     tab_sort = fix_tab_sort(tab, sort) if not area else None

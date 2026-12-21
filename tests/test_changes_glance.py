@@ -260,7 +260,7 @@ class SameForms(unittest.TestCase):
     def test_every_form_with_its_fields(self):
         pd = dict(CS.PD, deletes=[{"instance": "binhex-radarr", "name": "Old", "why": "x", "scored": ["HD"]}])
         fc = {("/changes/format-choice", ("all",)), ("/changes/format-choice", ("choice", "instance", "name"))}
-        staged = {("/changes/discard", ()), ("/changes/remove", ("index",))}
+        staged = {("/changes/discard", ()), ("/changes/remove", ("digest", "index"))}   # overnight review 11: + digest
         cases = {
             "ready": (CS.page(), {("/changes/apply", ("plan",))} | fc),
             "six formats": (FC.page(), {("/changes/apply", ("plan",))} | fc),

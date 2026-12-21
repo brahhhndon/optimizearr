@@ -224,7 +224,7 @@ class Search(unittest.TestCase):
         self.assertNotIn("id='u-radarr'", h)
         # no filter: the totals and the per-library folds
         h = S.render_upgrades(rep)
-        self.assertIn("Last 30 days: 31 upgrades", h)
+        self.assertIn("Last 30 days: 46 imports, 31 of them upgrades", h)    # overnight review 14
         self.assertIn("id=per-library", h)
 
 

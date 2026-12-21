@@ -237,7 +237,16 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         return ""
     if updated and ap.get("rc") == 0 and not ap.get("promote_error"):
         run, earlier = apply_log_runs(ap.get("log"))
-        return (f"<div class=sc><ul class=sc-facts><li><span class='pill p-warn'>out of date</span> {updated}</li></ul>"
+        # 1.1.2 (overnight review 5): the Apply's own result first (it went through), then why its plan is out of
+        # date now, so the card says OK without opening What Apply printed
+        said = ("Every change was made and read back." if APPLY_WORDS[0][0].match(str(ap.get("summary") or "").strip())
+                else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I).strip())
+        vrc = ap.get("verify_rc")
+        chk = ("" if vrc is None else " The config check right after it <span class='pill p-ok'>passed</span>."
+               if vrc == 0 else " The config check right after it <span class='pill p-bad'>failed</span>.")
+        return (f"<div class=sc><ul class=sc-facts><li>Last Apply {_when(ap['at'])}: <span class='pill p-ok'>"
+                f"applied OK</span> {_e(said if not said or said[-1] in '.!?' else said + '.')}{chk}</li>"
+                f"<li><span class='pill p-warn'>out of date</span> {updated}</li></ul>"
                 "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
                 "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
                             f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
@@ -372,6 +381,10 @@ def plan_tool_moved(tool):
     now = _file_fp(arrtool.TOOL_PATH, "sha")
     if isinstance(sha, str) and sha and now and now[:16] != sha:
         old, new = tool.get("version"), arrtool.VERSION
+        if isinstance(old, str) and old and old == new:
+            # 1.1.2 (overnight review 6): a test build or rebuild keeps the version number: never "was updated to"
+            # the version it already ran
+            return f"Optimizearr's code changed (still version {new}) after this plan was made"
         return ("Optimizearr was updated" + (f" ({old} → {new})" if isinstance(old, str) and old != new else "")
                 + " after this plan was made")
     dsha, data = tool.get("data_sha"), tool.get("data")
@@ -2089,6 +2102,26 @@ def formats_fold_html(fb, own, f_open, f_total, open_=False):
             f"<summary>{_e(' · '.join(bits))}</summary>{fb}{own}</details></section>")
 
 
+UNSTAGE_DIGEST_RX = re.compile(r"^[0-9a-f]{12}\Z")
+UNSTAGE_MOVED = "The staged list changed: reload and try again."
+
+
+def edit_digest(e):
+    """1.1.2 (overnight review 11): a short fingerprint of one staged change (12 hex of sha256 over its JSON, keys
+    sorted). Unstage sends it with the list index, so a page made before the list changed (another tab, a press that
+    rewrote the list) can't unstage a different change than the one it shows"""
+    try:
+        raw = json.dumps(e, sort_keys=True, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        raw = repr(e)
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def unstage_fields(i, e, **extra):
+    """the fields of one change's Unstage form: its index and its digest (plus extra, e.g. the Ladder's back)"""
+    return dict({"index": i, "digest": edit_digest(e)}, **extra)
+
+
 def plan_total_words(pd):
     """step 2's count of the plan, the same way changes_ready_words and the Apply confirm count it: "7 changes planned
     in 3 libraries; 1 format delete". "" when the plan file lists no library"""
@@ -2206,9 +2239,35 @@ def stale_after_update_words(pl, ap):
     tm = str((pl or {}).get("tool_moved") or "")
     if not tm or not (ap or {}).get("at") or (ap or {}).get("rc") != 0:
         return ""
-    what = f"the update to {arrtool.VERSION}" if tm.startswith("Optimizearr was updated") else "the rank data changed"
-    return (f"Applied {_when(ap['at'])}, before {_e(what)}: run plan again to see what the new version changes, "
+    # 1.1.2 (overnight review 6): "the update to 1.1.1" only when the version number changed; a rebuild with the same
+    # number says the code changed
+    if tm.startswith("Optimizearr was updated") and "→" in tm:
+        what, it = f"the update to {arrtool.VERSION}", "the new version"
+    elif tm.startswith("Optimizearr"):
+        what, it = "Optimizearr's code changed", "the new code"
+    else:
+        what, it = "the rank data changed", "the new rank data"
+    return (f"Applied {_when(ap['at'])}, before {_e(what)}: run plan again to see what {it} changes, "
             "then Apply.")
+
+
+def plan_applied_words(pd, ap):
+    """1.1.2 (overnight review 5): step 2's count once this plan was applied: "Applied 6 h ago: 194 titles moved"
+    (one library), "Applied 6 h ago: 12 changes in 3 libraries" (more), never "planned". Plain text (escaped where
+    shown); "" when the plan file lists no library with a change"""
+    libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and plan_lib_changes(x)]
+    if not libs:
+        return ""
+    at = (ap or {}).get("at")
+    ago = f"{age_words(at)} ago" if age_words(at) else when_plain(at)
+    if len(libs) == 1:
+        s = libs[0].get("summary")
+        what = plan_counts_words(s) if isinstance(s, dict) else plural(_int(libs[0].get("changes")), "change")
+        what += f" in {libs[0].get('instance')}"
+    else:
+        what = (f"{plural(sum(_int(x.get('changes')) for x in libs), 'change')} in "
+                f"{plural(len(libs), 'library', 'libraries')}")
+    return f"Applied {ago}: {what}"
 
 
 def top_answer(cs, pl, pd, fresh, card):
@@ -2949,7 +3008,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
             d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
             li = (f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
-                  f"{post_form('/changes/remove', {'index': i}, 'Unstage', 'small')}</li>")
+                  f"{post_form('/changes/remove', unstage_fields(i, e), 'Unstage', 'small')}</li>")
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")
         if fk_:
@@ -3101,7 +3160,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 "stale": "<span class='pill p-warn'>out of date</span>"}.get(fresh[0], "") if not busy else ""
         pd = cs.get("plan_details") or {}
         # the count from the plan file, as the answer at the top and the Apply confirm count it (not the printed line)
-        counted = plan_total_words(pd) if pl.get("rc") == 0 else ""
+        # 1.1.2 (overnight review 5): a plan already applied says so, never "N changes planned"
+        counted = ((plan_applied(cs, pl) and plan_applied_words(pd, cs.get("apply"))) or plan_total_words(pd)) \
+            if pl.get("rc") == 0 else ""
         out.append(plan_result_html(pl, counted, pill, busy))
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
@@ -4199,11 +4260,25 @@ def queue_import_withheld(r):
     return r.get("protocol") == "usenet" and r.get("remove_completed_off") is not True
 
 
-def queue_act_cell(r, libs, marks, rid):
+def queue_title_cell(r, libs):
+    """a queue row's name (linked to its title page when known) and its release under it. 1.1.2 (overnight review
+    17): a download Radarr/Sonarr couldn't match is named by its release, said once"""
+    if str(r.get("title") or "").strip() not in ("", "?"):
+        return title_link(queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
+    # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
+    return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
+            "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
+
+
+def queue_act_cell(r, libs, marks, rid, q=None):
     """a queue row's buttons: at most two plus Explain; a torrent's Remove and blocklist… and Force import… go under
-    More when the row also has Import…, Grab now or Remove… (the row stays on one line)"""
+    More when the row also has Import…, Grab now or Remove… (the row stays on one line). q: the page's filters; with
+    them, the way back keeps them and opens the row's own group (open=), so the result is said in that group
+    (render_queue) where the owner lands"""
     acts = queue_acts(r, libs, marks)
-    back = row_back("/queue", rid)
+    cat = str(r.get("category") or "")
+    back = row_back(queue_back_base(dict(q, open=cat if QUEUE_OPEN_RX.match(cat) else None)) if q is not None
+                    else "/queue", rid)
     main, extra = acts, []
     if r.get("category") == "needs_you" and acts:
         # a download waiting for a person: Import… is the one button; removing it is under More. Without Import…, why
@@ -4401,7 +4476,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             f" Next runs: {_e(hold)} ({sched}).") + "</p>")
     answer_at = len(out) - 1
     out.append(bar)
-    if note or err:
+    # 1.1.2 (overnight review 10): a row's button comes back with its group open (open=, queue_act_cell) and Remove…
+    # lands on that group (queue_remove_landing): its result is said there, at the top of the group, not at the top
+    # of the page out of view. Anything else (no group, or the group is empty now) says it here as before
+    flash_cat = str(q.get("open") or "") if (note or err) and any(
+        str(r.get("category") or "?") == str(q.get("open") or "") for r in rep["rows"]) else ""
+    if (note or err) and not flash_cat:
         out.append(flash_html(note, err))
     if paused:
         # the way out, right here: the check to run, or the config backups when the config can't be read
@@ -4606,20 +4686,20 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             why_html = (f"{_e(plain_)}<div class=mut>{_e(arr_word(r.get('instance')))} says: "
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
-            trs.append(f"<tr id='{rid}'><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                       f"{queue_rel_html(r.get('release'))}</td>"
+            trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
                        f"<td>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
                        # V14: Why reads label over value on a phone on every row, short or long
                        f"<td data-stk>{why_html}{notes_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
                        f"{queue_state_html(state, r, mark)}</td><td class='act fx'><div class=acts>"
-                       + queue_act_cell(r, libs, marks, rid) + "</div></td></tr>")
+                       + queue_act_cell(r, libs, marks, rid, q) + "</div></td></tr>")
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too
         hot = cat in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rows)
-        out.append(fold_section(f"q-{cat}", _e(head), intro + fold_rows(
+        out.append(fold_section(f"q-{cat}", _e(head), (flash_html(note, err) if cat == flash_cat else "")
+                                + intro + fold_rows(
             ("queue", cat), thead, trs, n=FOLD_ROWS if hot else 8)
             + more_rows(len(rows), 200, "Sort the table to bring others to the top."), count=len(rows),
-            open_=hot or q.get("open") == cat))
+            open_=hot or q.get("open") == cat or cat == flash_cat))
     if not rep["rows"] and not filt and (rep.get("normal") or rep.get("delayed")):
         # (an empty queue is said once, by the answer's card above)
         moving = len(rep.get("normal") or [])
@@ -4632,8 +4712,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         for r in rep["delayed"][:200]:
             mark = queue_mark(r, marks)
             rid = row_id("qd", r.get("instance"), r.get("downloadId") or r.get("title"))
-            trs.append(f"<tr id='{rid}'><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                       f"{queue_rel_html(r.get('release'))}</td>"
+            trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
                        f"<td>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td><td></td>"
                        f"<td>{queue_state_html(mark or delay_words(r), r, mark)}</td><td class='act fx'><div class=acts>"
                        + queue_act_cell(r, libs, marks, rid) + "</div></td></tr>")

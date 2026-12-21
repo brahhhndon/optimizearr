@@ -5007,14 +5007,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     i_ = int(f.get("index", -1))
                 except (TypeError, ValueError):
                     i_ = -1
-                was = svc.pending_edits()
-                try:
-                    svc.unstage(i_)
-                except ValueError as e:
-                    if e.args[:1] == ("no such change",):
-                        raise ValueError("That change was already unstaged (the list changed in another tab). "
-                                         "Reload Changes.")
-                    raise
+                # 1.1.2 (overnight review 11): the form's digest names the change it showed; a list that changed
+                # since (another tab, a press that rewrote it) is refused, never a different change unstaged. A form
+                # from before the digest (none sent) still unstages by index
+                dg = str(f.get("digest") or "")
+                if dg and not UNSTAGE_DIGEST_RX.match(dg):
+                    raise ValueError(UNSTAGE_MOVED)
+                with getattr(svc, "pending_lock", None) or contextlib.nullcontext():
+                    was = svc.pending_edits()
+                    if dg and not (0 <= i_ < len(was) and edit_digest(was[i_]) == dg):
+                        raise ValueError(UNSTAGE_MOVED)
+                    try:
+                        svc.unstage(i_)
+                    except ValueError as e:
+                        if e.args[:1] == ("no such change",):
+                            raise ValueError("That change was already unstaged (the list changed in another tab). "
+                                             "Reload Changes.")
+                        raise
                 left = len(svc.pending_edits())
                 msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))

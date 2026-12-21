@@ -197,8 +197,9 @@ def ladder_view(svc, lib=None, count=False):
         lib = libs[0] if libs else None
     edits = svc.pending_edits()
     out = {"library": lib, "libraries": libs,
-           "edits": [(i, e.get("instance") if isinstance(e.get("instance"), str) else "", describe_edit(e))
-                     for i, e in enumerate(edits)],
+           # (index, library, words, digest): the digest rides with Unstage (overnight review 11)
+           "edits": [(i, e.get("instance") if isinstance(e.get("instance"), str) else "", describe_edit(e),
+                      edit_digest(e)) for i, e in enumerate(edits)],
            # 1.1.2 (R21-03): the groups a staged move sends to a rank here (a move for every library or for this one)
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
@@ -217,7 +218,7 @@ def ladder_view(svc, lib=None, count=False):
 # ---- the page
 def _ladder_chips(v):
     """the library switcher: one link a library, with its staged count"""
-    by = collections.Counter(inst for _, inst, _ in v.get("edits") or ())
+    by = collections.Counter(x[1] for x in v.get("edits") or ())
     out = []
     for n in v.get("libraries") or ():
         cur = n == v.get("library")
@@ -495,17 +496,19 @@ def _ladder_staged(v):
         return ("<aside class=lstagedp aria-label='Staged changes'><h2>Staged</h2><p class=mut>Nothing staged yet. Each "
                 "move or score you set here waits in this list until you plan and Apply it on Changes.</p></aside>")
     groups = collections.OrderedDict()
-    for i, inst, words in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
-        groups.setdefault(inst or "", []).append((i, words))
+    for x in sorted(edits, key=lambda x: (x[1] != lib, x[1] or "~", x[0])):
+        # (index, library, words[, digest]): an older view without the digest still unstages by index
+        groups.setdefault(x[1] or "", []).append((x[0], x[2], x[3] if len(x) > 3 else ""))
     out = [f"<aside class=lstagedp aria-label='Staged changes'><h2>Staged <span class=lbadge>{len(edits)}</span></h2>"]
     for inst, items in groups.items():
         out.append(f"<h3>{_e(inst or 'every library')}</h3><ul>")
-        for i, words in items:
+        for i, words, dg in items:
             w = re.sub(r" \((?:[a-z_, ]*)?(?:instances|overlay|rank-moves)\.json\)\s*\Z", "", str(words))
             if inst and w.startswith(inst + ": "):
                 w = w[len(inst) + 2:]
             out.append(f"<li><span>{_e(w[:200])}</span>"
-                       + post_form("/changes/remove", {"index": i, "back": LADDER_BACK, "lib": lib or ""}, "Unstage",
+                       + post_form("/changes/remove", dict({"index": i, "back": LADDER_BACK, "lib": lib or ""},
+                                                           **({"digest": dg} if dg else {})), "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")
         out.append("</ul>")
     out.append(f"<div class=lrun>{staged_run_plan_html()}</div><p class=mut>Nothing reaches Radarr or Sonarr until you plan and "

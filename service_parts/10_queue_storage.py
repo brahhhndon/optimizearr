@@ -2268,7 +2268,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
         return (f"<p class=pans><b>{head}.</b>{loops} "
                 f"<span class=mut>Totals are left out while you search. <a href='{_e(clear_url('/upgrades'))}'>"
                 f"Show all</a> · as of {when_text(rep.get('at'))}.</span></p>")
-    rows, t_up, t_saved, sized = [], 0, 0, False
+    rows, t_up, t_imp, t_saved, sized = [], 0, 0, 0, False
     for n, r in insts.items():
         c = r.get("counts") if isinstance(r.get("counts"), dict) else {}
         sp = r.get("space") if isinstance(r.get("space"), dict) else {}
@@ -2276,6 +2276,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
         saved = _int(sp[keys[-1]].get("saved")) if keys else None
         imp, up, down = _int(r.get("imports")), _int(c.get("up")), _int(c.get("down"))
         t_up += up
+        t_imp += imp
         if saved is not None:
             sized, t_saved = True, t_saved + saved
         cell = ("-" if saved is None else f"<b class=ok>{_e(bytes_signed(saved))}</b>" if saved >= 0
@@ -2297,7 +2298,11 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
     nxt = upgrade_todo_words(todo or upgrade_todo_info(None, nflag), upgrade_flag_counts(insts), see)
     where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""
     # round 2: one fact a line (the saved space, the titles to look at and the date were one chained sentence)
-    lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {count_words(t_up, 'upgrade')}.</b></span> "
+    # 1.1.2 (overnight review 14): the imports first, the upgrades among them, so "1,217 upgrades" beside the
+    # titles' "50 of 1,387 imports" reads as part of it, not a second count of the same thing
+    head_ = (f"{count_words(t_imp, 'import')}, {t_up:,} of them upgrades" if t_imp > t_up else
+             count_words(t_up, "upgrade"))
+    lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {head_}.</b></span> "
             + (f"<span class=ln>{saved_w}</span> " if saved_w else "")
             + f"<span class=ln>{nxt}</span> "
             f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")

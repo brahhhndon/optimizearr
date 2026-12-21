@@ -1339,6 +1339,23 @@ def task_name_html(n, jlog="", j=None):
     return f"<b title='job id: {_e(n)}'>{_e(name)}</b>{badge}{desc}{jlog}"
 
 
+def report_todo_note(n, kind, j, counts=None):
+    """1.1.2 (overnight review 14): the upgrade report counts every title it flagged ("163 titles looping or
+    downgraded"); To fix lists only the ones still to do. When To fix holds fewer, one quiet line says which number is
+    which, so Tasks and To fix don't seem to disagree. "" otherwise"""
+    if n != "upgrade-report" or kind != "findings" or counts is None:
+        return ""
+    m = REPORT_COUNT_RX[n][0].search(str((j or {}).get("summary") or ""))
+    # its rows are To fix's Replaced with worse, or back and forth (FINDINGS_LINK: /fix?area=loops)
+    todo = _int(counts.get("loops"))
+    found = _int(m.group(1)) if m else 0
+    if not m or todo >= found:
+        return ""
+    return (f"<div class=mut>The report counts every title it flagged ({found:,}); "
+            + (f"To fix lists the {todo:,} still to do. The rest were" if todo else "none is still to do on To fix: "
+               "they were") + " resolved, hidden or filed as fine since.</div>")
+
+
 def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
@@ -1400,7 +1417,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
                 f"<td>{pill}{result}"
-                f"{job_findings_link(n, kind, fix_counts)}{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
+                f"{job_findings_link(n, kind, fix_counts)}{report_todo_note(n, kind, j, fix_counts)}"
+                f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)
                 + "</td>" + ("" if short else f"<td{sort_at(j.get('last'))}>{when_cell(j.get('last'), now)}</td>"
                                f"<td class='num m-hide took'>{_e(fmt_secs(j.get('duration')))}</td>")

@@ -5,6 +5,20 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Changes** says an applied plan was applied: step 2 reads "Applied 6 h ago: 194 titles moved in sonarr", not
+  "194 changes planned", and the Apply card says "applied OK" (and the config check after it) before why the plan is
+  out of date now. A rebuild that keeps the version number says "Optimizearr's code changed (still version 1.1.1)",
+  never "the update to 1.1.1".
+- **Queue:** a row's result is said inside the row's own group, where Remove… comes back to, not at the top of the
+  page out of view. The rows' buttons come back with their group open.
+- **Unstage** (Changes and the Ladder) carries a short digest of the change it shows; when the staged list changed
+  since (another tab, a press that rewrote it), it is refused with "The staged list changed: reload and try again"
+  and nothing is unstaged. A form without the digest still unstages by its place in the list.
+- **Counts say what they count:** Upgrades' lead reads "1,387 imports, 1,217 of them upgrades"; Tasks says why the
+  upgrade report's count is above To fix's (the rest were resolved, hidden or filed as fine since); To fix's Review
+  all says when Broken now, counted in the Problems tab, isn't one of the cards.
+- **Unmatched downloads** (Queue, To fix → Downloads that need you) are named by their release, with "Radarr/Sonarr
+  couldn't match it to a title", never "?".
 - **Wanted** opens at once from the last read: a read older than 5 minutes is shown, marked "reading again…", while
   one background read (one `arrtool.py wanted --all` process for every library) gets it again. Sorting never reads,
   collection gaps are read only on their own tab (kept 30 minutes; "not counted yet" until then), a failed library is
