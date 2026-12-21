@@ -315,7 +315,7 @@ class WhatIfPage(C.ServiceBase):
         code, h = self.get("/tiers")
         self.assertNotIn("href='/what-if?group=Prof'", h)
         self.assertIn("title='Prof is the only group in x265 Prof", h)
-        self.assertIn("href='/what-if?group=Tigole'", h)
+        self.assertIn("href='/what-if?group=Tigole&amp;lib=", h)         # 1.1.2 (S04-R2-10): with its library
 
     def test_every_managed_rank_is_listed_once(self):
         code, h = self.get("/what-if")
@@ -360,7 +360,7 @@ class RankChips(unittest.TestCase):
         h = S.render_tiers(d)
         self.assertIn("<span class='chip' title='Matched by a pattern", h)
         self.assertNotIn("what-if?group=de", h)
-        self.assertIn("href='/what-if?group=NTb'", h)
+        self.assertIn("href='/what-if?group=NTb&amp;lib=radarr'", h)
 
     def test_the_only_group_in_its_rank_is_no_what_if_link(self):
         d = {"library": "radarr", "libraries": ["radarr"], "variants": [], "notes": {}, "sole": {"sartre": "x265 Sartre"},

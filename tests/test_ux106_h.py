@@ -294,7 +294,7 @@ class Pages(CH.Base):
         self.assertEqual(body.count("id=msg"), 1)
         ch = self.req("GET", "/changes")[1].decode()
         self.assertIn("radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) (score 2,350) "
-                      "<a class=small href='/tiers?lib=radarr#legacy'>Ranks →</a>", ch)
+                      "<a class=small href='/ladder?lib=radarr#lr-legacy264'>Ladder →</a>", ch)
         # the preset button and a refusal (a read-only library) land back on the block
         code, _, r = self.req("POST", S.LEGACY_POST, {"preset": "low", "instance": "radarr-4k"},
                               dict(self.origin, Accept="text/html"))

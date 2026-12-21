@@ -85,8 +85,10 @@ class OneAnswer(unittest.TestCase):
     def test_at_most_one_line_under_the_answer(self):
         h = top(nothing_page(HELD))
         after = h[h.index("</h2>") + 5:]
-        self.assertTrue(after.startswith("<p class=optline><a href='#formats'>6 optional choices about formats you "
-                                         "didn't build ↓</a></p><div class=heldmoves"), after[:200])
+        # 1.1.2 (S10-13, S01-1): "your own formats (not made by Optimizearr)", with the one Use all N on the line
+        self.assertTrue(after.startswith("<div class=optline><p><a href='/changes?at=formats#formats'>6 of your own "
+                                         "formats (not made by Optimizearr) to keep or stop scoring ↓</a>"), after[:200])
+        self.assertIn("Use all 6 recommendations</button></form></div><div class=heldmoves", after)
         self.assertEqual(h.count("class=optline"), 1)
 
 

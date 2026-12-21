@@ -179,7 +179,7 @@ class NumbersAgree(unittest.TestCase):
         _, ch = get(DEMO.port, "/changes")
         self.assertIn("id=profiles-vs-plan", ch)
         n = len(S.profile_diffs(DEMO.svc.profiles_page()["libraries"]))
-        self.assertIn(f"lists {n} profile settings", text(ch))
+        self.assertIn("Profiles match your config (checked by the plan", text(ch))     # R2-D (S10-13): one sentence
         # 1.1.2 (F1-01): Profiles read before the last Apply says it in one line, with what the later plan found
         if "id=profiles-before-apply" in pr:
             self.assertIn("found them matching", text(pr))

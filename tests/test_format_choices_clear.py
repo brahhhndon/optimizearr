@@ -232,15 +232,20 @@ class Table(unittest.TestCase):
         h = page([{"kind": "move", "group": "X", "tier": "t1"}])
         # the plan is out of date: the answer says so, and the optional choices stay under it
         self.assertIn("<h2 class='answer warn'>Plan is out of date: the staged changes differ from this plan.", h)
-        self.assertIn("<h3>Optional: formats you didn't build</h3>", h)
+        self.assertIn("<h3>Optional: your own formats (not made by Optimizearr)</h3>", h)
         self.assertIn("id='fmt-lib-a-0'", h)
+        # 1.1.2 (S01-1): their rows fold after step 3, the line under the answer points there
+        self.assertLess(h.index("<section id=apply"), h.index("id='fmt-lib-a-0'"))
+        self.assertIn("<div class=optline>", h[:h.index("<section id=staged")])
         self.assertNotIn("What Apply changes</h3>", h)
 
     def test_plan_step_has_one_line_not_the_table(self):
         h = page()
         step2 = h[h.index("<section id=plan"):h.index("<section id=apply")]
-        self.assertIn("<a href='#formats'>6 optional choices about formats you didn't build ↑</a> (leaving them is "
-                      "safe)", step2)
+        # 1.1.2 (S01-1): the line is under the answer at the top, the rows fold after step 3: step 2 has neither
+        self.assertNotIn("formats (not made by Optimizearr)", step2)
+        self.assertIn("6 of your own formats (not made by Optimizearr) to keep or stop scoring ↓",
+                      h[:h.index("<section id=staged")])
         self.assertNotIn("⚠", step2)
         self.assertNotIn("turn the other sync tool off", h)
         self.assertNotIn("<th>library</th><th>format</th><th>scores</th>", step2)
@@ -639,7 +644,8 @@ class FromSetupPost(PR.Base):
     def test_stage_it_lands_on_step_2(self):
         code, _, h = self.post("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].endswith("#plan"), h["Location"])
+        # 1.1.2 (S02-R2-01): it lands at the top, where the strip says the result
+        self.assertTrue(h["Location"].startswith("/changes?at=plan&msg="), h["Location"])
         # 1.1.2 (F3-01): the plan runs by itself after a stage press
         self.assertEqual(self.flash(h), "Staged: Require x264 in the name. Planning now (only reads Radarr and "
                                         "Sonarr): Changes reloads when it is done, then Apply…")

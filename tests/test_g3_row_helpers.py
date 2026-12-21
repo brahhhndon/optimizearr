@@ -209,7 +209,7 @@ class ProfilesNote(unittest.TestCase):
                            "plan": {"at": "2026-12-16T02:00:00", "nothing": True}}}
         h = S.changes_profiles_note(cs)
         self.assertIn("id=profiles-vs-plan", h)
-        self.assertIn("lists 5 profile settings in 2 libraries", h)
+        self.assertIn("Profiles match your config (checked by the plan", h)     # R2-D (S10-13): one sentence
 
 
 class NoButton(unittest.TestCase):

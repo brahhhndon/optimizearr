@@ -327,11 +327,12 @@ def profiles_plan_note(n, libs_n, read_at, plan):
         return (f"<p class=warn id=profiles-vs-plan>Profiles lists {what} that differ from your config (read "
                 f"{when_text(read_at)}), after the last plan ({when_text(plan['at'])}) found nothing to "
                 "change: run the plan again on <a href='/changes'>Changes</a> to include them.</p>")
-    seen = when_text(read_at) if read_at else "an older one"
-    # nothing to do here (the newer read found them matching): a plain note, one fact a line
-    return (f"<div class=note id=profiles-vs-plan><p>Profiles' last read ({seen}) lists {what} that differ from your "
-            f"config.</p><p>The plan from {when_text(plan['at'])} read Radarr and Sonarr later and found them matching.</p>"
-            "<p>Check again on <a href='/profiles'>Profiles</a> reads them now.</p></div>")
+    seen = f" ({when_text(read_at)})" if read_at else ""
+    # nothing to do here (the newer read found them matching): what holds first, then why Profiles still lists them,
+    # never two sentences that read as a contradiction (1.1.2, S10-13)
+    return (f"<div class=note id=profiles-vs-plan><p>Profiles match your config (checked by the plan "
+            f"{when_text(plan['at'])}). Profiles' own list{seen} is older: Check again on "
+            f"<a href='/profiles'>Profiles</a> to refresh it.</p></div>")
 
 
 def changes_profiles_note(cs):
@@ -377,11 +378,13 @@ def profiles_stale_line(read_at, before_apply, plan):
     each happened, what the later plan found, and Check again (the toolbar's own read-only job)"""
     plan = plan if isinstance(plan, dict) else {}
     ra, pa = parse_iso(read_at), parse_iso(plan.get("at"))
-    later = " The plan from " + when_text(plan["at"]) + " read them later and found them matching." \
+    later = " The plan " + when_text(plan["at"]) + " found them matching." \
         if plan.get("nothing") and pa and ra and pa > ra else ""
     ap = f" ({when_text(before_apply)})" if isinstance(before_apply, str) and before_apply else ""
-    return (f"<p class='mut pfstale' id=profiles-before-apply>Last read{' ' + when_text(read_at) if read_at else ''}, "
-            f"before the last Apply{ap}.{later} "
+    # 1.1.2 (S10-01): the sentence is one span, so the flex row holds two items (it and Check again), never a gap
+    # around each time
+    return (f"<p class='mut pfstale' id=profiles-before-apply><span>Read{' ' + when_text(read_at) if read_at else ''}"
+            f", before the last Apply{ap}.{later}</span> "
             + post_form("/jobs/run", {"job": "fleet", "back": "/profiles", "via": "toolbar"}, "Check again", "small",
                         aria="Check again: read the profiles from Radarr and Sonarr now")
             + "</p>")

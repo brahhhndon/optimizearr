@@ -1379,6 +1379,25 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
     return "".join(out)
 
 
+TIERS_BACK_RX = re.compile(r"^/tiers(?:\?lib=" + arrtool.INSTANCE_NAME_RX.pattern[:-2] + r")?\Z")
+
+
+def whatif_stage_into(preview, lib, libs):
+    """1.1.2 (S02-R2-05): Ranks' inline What if gets What if's own Stage this move (POST /changes/move: group, tier,
+    library), hidden: the page script fills its fields from the box (value only) and shows it under an answer, so a
+    move is staged in place. Without script it stays hidden and the chips open What if, as before"""
+    if not preview or not preview.endswith("</section>"):
+        return preview
+    one = lib if lib and len(libs) > 1 and lib in libs else ""
+    form = ("<form method=post action='/changes/move' class=wistage data-oa=wistage hidden>"
+            "<input type=hidden name=group value=''><input type=hidden name=tier value=''>"
+            + (f"<input type=hidden name=library value='{_e(one)}'>" if one else "")
+            + f"<input type=hidden name=back value='{_e(page_url('/tiers', lib=lib if one else None))}'>"
+            "<button class=pri>Stage this move</button> <span class=mut>adds it to the staged changes on Changes. "
+            "Nothing is applied</span></form>")
+    return preview[:-len("</section>")] + form + "</section>"
+
+
 def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
     opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
@@ -1420,7 +1439,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
         guide += ("<ul class=mut>" + "".join(f"<li><b>{_e(v)}</b>: {_e(notes[v])}</li>" for v in vs if notes.get(v))
                   + "</ul>")
     out.append(f"<details class='hfold ladguide'><summary>How to read the ladder</summary>{guide}</details>")
-    out.append(preview)
+    out.append(whatif_stage_into(preview, lib, (d or {}).get("libraries") or []))
     low = q.lower()
     samples = tier_samples(app) if app else {}
     # the ladder rail: each rank's Standard score as a rung, against the top score, in its ladder color
@@ -1492,10 +1511,14 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                         f"group at a time'>{_e(g)}</span>")
             if g.lower() in sole:
                 # the only group in its rank: no move is possible, so no What if link (it would refuse every rank)
-                why = (f"{g} is the only group in {sole[g.lower()]}, so it can't be moved: change that rank's score "
-                       "on Changes instead")
+                # 1.1.2 (S10-05): the score is set on the Ladder now: the chip opens that rank's row there
+                why = f"{g} is the only group in {sole[g.lower()]}, so it can't be moved. Set that rank's score on the Ladder"
+                if r.get("tier") and r.get("tier") not in LQ_ROW_WORDS:
+                    return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+                            f"{_e(ladder_row_id(r['tier']))}' title='{_e(why)}'>{_e(g)}</a>")
                 return f"<span class='chip{' on' if g in hit else ''}' title='{_e(why)}'>{_e(g)}</span>"
-            return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url('/what-if', group=g))}' "
+            # 1.1.2 (S02-R2-09): What if opens with this page's library picked
+            return (f"<a class='chip{' on' if g in hit else ''}' href='{_e(page_url('/what-if', group=g, lib=lib))}' "
                     f"title='What if {_e(g)} had another rank?'>{_e(g)}</a>")
         first = [g for g in gs if g in hit] + [g for g in gs if g not in hit]
         chips = "".join(chip(g) for g in first[:LADDER_CHIPS])
@@ -2369,7 +2392,8 @@ def profiles_lib_state(lb):
     if lb.get("staged") is not None:
         return "staged", "p-run"
     if k and lb.get("before_apply"):
-        return "checking", "p-mut"
+        # 1.1.2 (S10-02): a state, not an action: nothing is checking it now
+        return "not re-read since Apply", "p-mut"
     if k:
         return plural(k, "setting"), "p-warn"
     return ("Read only" if lb.get("protected") else "matches"), "p-mut"
@@ -2391,7 +2415,10 @@ def render_profiles(d, note="", err=""):
     """/profiles: one library at a time (1.1.2, ?lib=): its live quality, delay and release profiles (as the fleet
     job last read them) next to what instances.json asks for, and the forms that stage an override into the pending
     instances.json. The other libraries are one line each"""
-    out = [flash_html(note, err)]
+    # 1.1.2 (S02-R2-02): a Stage press lands on the library's comparison (?at=cmp#lib-<name>-cmp): its result is
+    # said there, under that heading, not 1,900 px above it
+    cmp_flash = flash_html(note, err) if d.get("flash_at") == "cmp" and (note or err) else ""
+    out = ["" if cmp_flash else flash_html(note, err)]
     stale = bool(d.get("at") and d.get("before_apply"))
     if d.get("at") and not stale:
         out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
@@ -2561,6 +2588,8 @@ def render_profiles(d, note="", err=""):
             # review 8 (13): the size suggestion under a Quality sizes heading when no sizes fold above gives it one
             out.append(("<h3>Quality sizes</h3>" if sug_ and not qs_ else "") + sug_)
         cmp = profile_compare(lb)
+        if cmp and cmp_flash:
+            cmp, cmp_flash = cmp.replace("</h3>", "</h3>" + cmp_flash, 1), ""
         if cmp:
             out.append(cmp)
             if lb.get("staged") is not None:
@@ -2611,6 +2640,8 @@ def render_profiles(d, note="", err=""):
                          f"{_e(mode_words(lb.get('mode')))}</span> <span class='pill {pc_}'>{_e(w_)}</span></li>")
         out.append("<section class=pfothers><h2>Other libraries</h2><ul class=pfother>" + "".join(rows_)
                    + "</ul></section>")
+    if cmp_flash:
+        out[0] = cmp_flash              # no comparison drawn to hold it: at the top, as before
     return page("Profiles", "".join(out), current="/profiles")
 
 
@@ -2792,7 +2823,10 @@ def profile_stage_words(e, base, live_qp=None):
         w = _pv(v)
         bits.append(f"{profile_field_words(k)} {_pv(was)} → {w[:60]}" if was is not None or k in base
                     else f"{profile_field_words(k)} → {w[:60]}")
-    return f"Staged: {inst} · {name} · " + (", ".join(bits[:4]) if bits else "no change from what is staged")
+    if not bits:
+        # 1.1.2 (S02-R2-02): nothing changed, so it never reads as a stage
+        return f"Nothing staged: those values are already staged ({inst} · {name})"
+    return f"Staged: {inst} · {name} · " + ", ".join(bits[:4])
 
 FIX_REVIEW_ALL = "all"          # /fix/review?area=all: every open problem, area by area, in the Problems tab's order
 # M12: every tab has its Review all; the area value of each (letters only, never an area's name) -> its tab

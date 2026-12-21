@@ -353,8 +353,8 @@ class Tiers(Base):
     def test_page_chips_filter_and_what_if(self):
         d = self.svc.tier_ladder()
         html = S.render_tiers(d, "", "", "radarr")
-        self.assertIn("href='/what-if?group=Tigole'", html)
-        self.assertNotIn("href='/what-if?group=Prof'", html)                # the only group in its rank: no move
+        self.assertIn("href='/what-if?group=Tigole&amp;lib=radarr'", html)  # 1.1.2 (S04-R2-10): this library's
+        self.assertNotIn("href='/what-if?group=Prof", html)                 # the only group in its rank: no move
         self.assertIn(">Lossless</th>", html)                   # radarr's own copy gets a column
         self.assertNotIn(">Efficient</th>", html)                 # one it doesn't use folds below the table
         self.assertIn("doesn't use: Efficient, Keep</summary>", html)
@@ -593,7 +593,9 @@ class Http(D.HttpBase):
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr", "tags": "", "torrent_delay": "30"})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr&msg="), h["Location"])
+        # 1.1.2 (S02-R2-02): it lands on the compare block, where the result is said
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr&at=cmp&msg="), h["Location"])
+        self.assertTrue(h["Location"].endswith("#lib-radarr-cmp"), h["Location"])
         self.assertIn("instances.json", self.svc.pending_files())
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr-4k", "tags": "", "torrent_delay": "30"})

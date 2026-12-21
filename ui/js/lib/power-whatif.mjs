@@ -3,6 +3,8 @@
 // and answers it in place from GET /api/what-if (read only: the last audit's files and the last release-group
 // report's grabs, scored with the group moved; nothing is staged or sent). A group chip fills in its group. The
 // full What if page is a link away, and with script off the chips open it as before.
+// 1.1.2 (S02-R2-05): under an answer, What if's own Stage this move (the server's hidden POST /changes/move form in
+// the section): its group and rank are filled from the box (value only) and it shows, so the move is staged in place.
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
@@ -15,7 +17,8 @@ const WAIT_MS = 400;
 
 /** @param {HTMLElement} sec */
 function preview(sec) {
-  const f = sec.querySelector("form");
+  const f = sec.querySelector("form.whatif") ?? sec.querySelector("form");
+  const st = sec.querySelector("form[data-oa=wistage]");
   const o = sec.querySelector(".wipo");
   const g = f?.querySelector("input[name=group]");
   const t = f?.querySelector("select[name=tier]");
@@ -41,10 +44,36 @@ function preview(sec) {
   let timer;
 
   /**
+   * The Stage this move form for the group and rank just answered (fields set by value), or hidden again.
+   * @param {Record<string, string> | null} asked
+   */
+  function stageFor(asked) {
+    if (!(st instanceof HTMLFormElement)) {
+      return;
+    }
+    const g = st.querySelector("input[name=group]");
+    const t = st.querySelector("input[name=tier]");
+    if (!(g instanceof HTMLInputElement) || !(t instanceof HTMLInputElement)) {
+      return;
+    }
+    if (!asked) {
+      st.hidden = true;
+      return;
+    }
+    g.value = asked.group;
+    t.value = asked.tier;
+    // its fields now fit /changes/move's one shape (a group and a rank): sent in place (dialog-inplace.mjs); the
+    // server checks the shape again
+    st.setAttribute("data-inplace", "");
+    st.hidden = false;
+  }
+
+  /**
    * @param {string[]} lines
    * @param {string} [link]
    */
   function say(lines, link) {
+    stageFor(null);
     out.replaceChildren();
     if (!lines.length && !link) {
       out.append(...example);
@@ -111,6 +140,7 @@ function preview(sec) {
         lines.length ? [...lines, ...notes] : ["No file or grab of this group would score differently.", ...notes],
         `${urlBase()}/what-if?${new URLSearchParams(params)}`,
       );
+      stageFor(params);
     } catch (e) {
       if (n === asked && !again) {
         say([whatIfFailWords(e)], `${urlBase()}/what-if?${new URLSearchParams(params)}`);

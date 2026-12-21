@@ -1453,7 +1453,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                          (d or {}).get("library") if q.get("lib") else None) + \
                 ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
                                   svc.rank_moves_view(), svc.conversion_view())
-            pv = whatif_preview_html(svc.whatif_tiers(), svc.whatif_by_lib(), (d or {}).get("library"),
+            # 1.1.2 (S02-R2-17, S03-18): one list, best first by score with the data's order breaking a tie, the same
+            # builder as Changes' rank picker (tier_option_rows); the page is one library's, so no per-ladder groups
+            pv = whatif_preview_html(rank_order(svc.whatif_tiers()), None, (d or {}).get("library"),
                                      svc.whatif_libs()) if d and d.get("rows") else ""
             return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv), "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
@@ -1539,6 +1541,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
             # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
             d["lib"] = str(q.get("lib") or "")[:120]
+            d["flash_at"] = "cmp" if q.get("at") == "cmp" else ""     # a Stage's result, in its comparison card
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -1559,14 +1562,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # no rank would be shown for this group (a pattern entry, or the only group in its rank): said at
                 # once, with the empty form for another group, not after Show
                 return self._send(200, page("What if", f"<p class=warn>Can't show this: {_e(why)}.</p>" + whatif_form(
-                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
             lib_ = q.get("lib", "") if q.get("lib", "") in self.service.whatif_libs() else ""
             now = self.service.whatif_now(g_, lib_ or None)
             where = (f"<p>{_e(g_)} is now in: <b>{_e(whatif_now_words(now))}</b>{_e(' in ' + lib_ if lib_ else '')}. Pick another rank to see which "
                      "files would score up or down, before staging anything.</p>" if now else
                      "<p class=mut>Pick a rank for this group to see which files would score up or down, before "
                      "staging anything.</p>")
-            return self._send(200, page("What if", where + whatif_form(self.service.whatif_tiers(), g_, now=now,
+            return self._send(200, page("What if", where + whatif_form(rank_order(self.service.whatif_tiers()), g_, now=now,
                                                                       by_lib=self.service.whatif_by_lib(), lib=lib_,
                                                                       libs=self.service.whatif_libs())),
                               "text/html; charset=utf-8")
@@ -1575,7 +1578,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lib_, libs_ = q.get("lib", "").strip(), self.service.whatif_libs()
             if path == "/what-if" and not group and not tier:       # the sidebar link: the form, nothing asked yet
                 return self._send(200, page("What if", WHATIF_INTRO + whatif_form(
-                    self.service.whatif_tiers(), by_lib=self.service.whatif_by_lib(), libs=libs_)),
+                    rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib(), libs=libs_)),
                     "text/html; charset=utf-8")
             who = None
             if path == "/api/what-if":
@@ -1589,7 +1592,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 if path == "/what-if":            # the form again, with what was typed and what's wrong with it
                     return self._send(400, page("What if", flash_html(err=f"Can't show this: {arrtool.redact(e)}.") +
-                                                whatif_form(self.service.whatif_tiers(), group[:40], tier[:20],
+                                                whatif_form(rank_order(self.service.whatif_tiers()), group[:40], tier[:20],
                                                             by_lib=self.service.whatif_by_lib(),
                                                             lib=lib_ if lib_ in libs_ else "", libs=libs_)),
                                       "text/html; charset=utf-8")
@@ -1601,7 +1604,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.service.whatif_limit.leave(who)
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
-            return self._send(200, render_whatif(r, self.service.whatif_tiers(), group, tier,
+            return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
                                                  now=self.service.whatif_now(group, lib_ or None),
                                                  by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
                               "text/html; charset=utf-8")
@@ -4730,8 +4733,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 words = profile_stage_words(e, base, live_qp)
                 svc.stage(profile_stage_merge(e, base))
                 if lib_ok:
-                    dest += f"#lib-{inst_}-cmp"
-                msg = words + ". Nothing changes until you plan and Apply on Changes."
+                    # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
+                    dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
+                # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
+                msg = words + "." if words.startswith("Nothing staged") else \
+                    words + ". " + plan_after_stage(svc, away=True)[1]
                 fixkey = "changes_review"
                 f = {}
             elif path in (TRASH_FORMAT_POST, TRASH_SIZES_POST):
@@ -4742,7 +4748,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     what = svc.stage_trash_formats(f)
                 else:
                     what = svc.stage_trash_sizes(f, svc.live_quality_names(str(f.get("instance") or "")))
-                msg = f"Staged {what} on Changes: plan, read it, then Apply to make it real."
+                msg = f"Staged {what} on Changes. " + plan_after_stage(svc, away=True)[1]     # S06-04
                 f = {}
             elif path == CTIER_POST:
                 # Organize → your own ranks (custom_tiers): add, change and remove go through a confirm page; up,
@@ -4856,12 +4862,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             str(f.get("back") or "")):
                     dest = f["back"]
                 name = svc.stage_template(f)
-                msg = f"Staged {name} on Changes: plan, read it, then Apply to make it real."
+                msg = f"Staged {name} on Changes. " + plan_after_stage(svc, away=True)[1]       # S06-04
                 f = {}
             else:
                 f = self._form()
             if path in ("/changes/move", "/changes/score", "/changes/decision"):
                 dest = "/changes?at=add#add"     # a refusal comes back to the form it came from
+            # 1.1.2 (S02-R2-05): Ranks' inline What if's Stage this move comes back to Ranks (a fixed shape, \Z)
+            tiers_back = str(f.get("back") or "") if path == "/changes/move" and \
+                TIERS_BACK_RX.match(str(f.get("back") or "")) else None
+            dest = tiers_back or dest
             built = None
             ladder_score = path == "/changes/score" and f.get("back") == LADDER_BACK
             if ladder_score:
@@ -4891,24 +4901,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except NothingToStage as e:
                     # 1.1.2 (R05-01): nothing changes, so nothing is staged: a result, not an error
                     edits, msg = None, arrtool.redact(e)
-                dest = "/changes?at=staged#staged"
+                dest = tiers_back or "/changes?at=staged#staged"
                 if edits is not None:
                     mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
                     note_ = getattr(edits, "note", "")
+                    st_, pw_ = plan_after_stage(svc)      # S06-06: one answer, said as it is
                     if getattr(edits, "nothing", False):
-                        msg = note_ + " " + staged_plan_words(svc.queue_plan_staged())
+                        msg = note_ + " " + pw_
                     else:
-                        msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. "
-                               + staged_plan_words(svc.queue_plan_staged())
+                        msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. " + pw_
                                + (f"\nCareful: {note_}" if note_ else ""))
                     if path == "/changes/decision" and f.get("then") == "plan":
-                        # Setup's focused card: straight on to step 2, where the plan runs by itself
-                        dest = "/changes?at=plan#plan"
-                        msg = f"Staged: {decision_word(built['key'])}. " + staged_plan_words("queued")
+                        # Setup's focused card: straight on to the top of Changes, where the step strip shows the plan
+                        # (or the Apply it waits for) and its next button (S02-R2-01)
+                        dest = "/changes?at=plan"
+                        msg = f"Staged: {decision_word(built['key'])}. " + pw_
             elif path == TRASH_ACK_POST:
                 dest = "/trash"
                 svc.stage({"kind": "ack", "key": f.get("key", ""), "on": f.get("on") == "1"})
-                msg = "Staged on Changes: plan and Apply to make it real (only this tool's config changes)."
+                msg = ("Staged on Changes (only this tool's config changes). "
+                       + plan_after_stage(svc, away=True)[1])                                  # S06-04
             elif path == FMTKEEP_POST:
                 # one format's choice, "all" of a library's foreign formats kept, or the recommended choice for every
                 # undecided one: each staged and checked alone. The press lands back on its own row
@@ -4923,14 +4935,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     for n_, nm, c_ in picks:
                         svc.stage({"kind": "fmtkeep", "instance": n_, "name": nm, "choice": c_})
                     k_ = sum(c_ == "keep" for _, _, c_ in picks)
+                    pw_ = plan_after_stage(svc, bool(ladder_dest(f, key="")))[1]     # S06-04: once, after the loop
                     msg = (f"Staged the recommendations for {plural(len(picks), 'format')}: {k_} kept scored as "
-                           f"{'it is' if k_ == 1 else 'they are'}, {len(picks) - k_} to stop scoring. Change any row "
-                           "below; when you're done, run plan again once.")
+                           f"{'it is' if k_ == 1 else 'they are'}, {len(picks) - k_} to stop scoring. {pw_}")
                     if self._script():
                         # in place (the owner's answer of 2026-12-18): the count first; the rows show it on reload
                         msg = (f"Staged {plural(len(picks), 'recommendation')}: {k_} kept scored, "
-                               f"{len(picks) - k_} to stop scoring. Reload to see them on each row; run plan again "
-                               "once you're done.")
+                               f"{len(picks) - k_} to stop scoring. {pw_}")
                 elif f.get("all") == "1":
                     if choice != "keep":
                         raise ValueError("choice: Keep all only")
@@ -4943,8 +4954,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                          "its own to keep (Run plan again to look)")
                     for nm in names:
                         svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
-                    msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. Run plan again once you're "
-                           "done choosing.")
+                    msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. "
+                           + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
                 else:
                     nm = f.get("name", "")
                     a_ = fmt_anchor(pd, inst, nm)
@@ -4955,8 +4966,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "later": "let the tool's format take it over"} if own else
                             {"keep": "keep it scored as it is", "zero": "stop scoring it",
                              "later": "decide later"}).get(choice, choice)
-                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until you run plan again "
-                           "and Apply; you can decide the rest first.")
+                    msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until Apply. "
+                           + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
             elif path == "/changes/overlay":
                 try:
                     ov_ed = svc.stage_one({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
@@ -5034,7 +5045,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = (f"Discarded {plural(n_, 'staged change')}. Nothing reached Radarr/Sonarr." if n_ else
                            "Nothing was staged, so nothing was discarded.")
             elif path == "/changes/plan":
-                dest = "/changes?at=plan#plan"   # lands on step 2, where "Plan is running…" shows
+                # 1.1.2 (S02-R2-01): the top of Changes, where the step strip says Planning…, then holds Apply…
+                dest = "/changes?at=plan"
                 if svc.running == "apply" or "apply" in svc.queue:
                     raise ValueError("Apply is running: run plan again once it finishes")
                 svc.queue_plan()

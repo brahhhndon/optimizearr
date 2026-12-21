@@ -150,7 +150,9 @@ class Summary(unittest.TestCase):
 
     def test_foreign_formats_get_choices_and_the_recommended_bulk(self):
         h = page()
-        warn = h[h.index("Optional: formats you didn't build"):h.index("<section id=staged")]
+        # 1.1.2 (S01-1): the rows fold after step 3; the one Use all N is on the line under the answer
+        warn = h[h.index("Optional: your own formats (not made by Optimizearr)"):]
+        top = h[:h.index("<section id=staged")]
         self.assertIn("its points still add to or take away from this tool's rank scores", warn)
         for c, label, cls, rec in (("keep", "Keep it scored as it is", "small pri rowpri fkrec", " (recommended)"),
                                    ("zero", "Stop scoring it", "small", "")):
@@ -159,10 +161,11 @@ class Summary(unittest.TestCase):
                           f"binhex-radarr'>{label}</button>" + (f"<span class=fkrecb>{rec.strip()}</span>" if rec else ""),
                           warn)     # round 2: "(recommended)" in words, no tick; 1.1.2 (R09-4): beside the button
         self.assertNotIn("value='later'", warn)                           # the default needs no button
-        self.assertIn("name='all' value='recommended'", warn)
+        self.assertIn("name='all' value='recommended'", top)
+        self.assertNotIn("name='all' value='recommended'", warn)
         self.assertNotIn("Keep all of these", warn)
         self.assertIn(f"action='{S.FMTKEEP_POST}'", warn)
-        own = h[h.index("Formats of yours this tool takes over"):h.index("What Apply does")]
+        own = h[h.index("Formats of yours this tool takes over"):]
         self.assertIn("Yours: <b>HD Bluray Tier 01</b> → becomes the tool's <b>x264 Tier 1</b>", own)
         self.assertIn(">Keep mine separate</button>", own)
 
