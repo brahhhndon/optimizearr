@@ -14,9 +14,9 @@ minor, and 2.0.0 is kept for a major update.
 - **Every page does less work a load:** the page cache's key is worked out once a request (Status worked it out five
   times, each a look at every state file), each report file is read once a request, and a job's log is read again
   only when it changed (Status read all of them on every load, while holding the lock the jobs wait on).
-- The Ladder count worker no longer drops a count queued just as it finishes; the log page's live stream is no
-  longer written to the service log as a slow page; a download the arr couldn't match is named by its release (or
-  "Unmatched download"), never "?", on To fix and in its alert; a page button that changes a title makes its title
+- The Ladder count worker no longer drops a count queued just as it finishes. The log page's live stream is no
+  longer written to the service log as a slow page. A download the arr couldn't match is named by its release (or
+  "Unmatched download"), never "?", on To fix and in its alert. A page button that changes a title makes its title
   page read it again.
 
 - **Wanted** opens at once from the last read: a read older than 5 minutes is shown, marked "reading again…", while
