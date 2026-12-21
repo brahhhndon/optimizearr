@@ -656,6 +656,13 @@ everywhere.
   `test-client nzbget --client=NAME`, the name checked against the config's own server names (`block_confs`) in the
   service and again in arrtool:
   one allowlisted version read through the client's class that only reads. Undo: none needed.
+- **Broken now → Check again** (`POST /problem/check-again`, `key` and `back` only; 1.1.2) is on a failed job's row
+  when that job has no Run again (a writer such as `qbit-signals` or `mover-pause`), its error says its download
+  client couldn't be reached, and the client is one the Test above reads. The client's kind comes from the service's
+  own record of the failure, never from the request; it runs the same `arrtool.py test-client KIND` (one read, the
+  test lock, at most once every 15 seconds a row). It never runs the job and sends nothing else to the client; the
+  row then says the client answers again and clears at the job's next run. Same-origin only (no bearer token).
+  Undo: none needed.
 - **Keys → Remove…** (`POST /settings/remove`, `env` only) deletes one saved key from `secrets.json`, behind its own
   amber confirm (`confirmed=1` and, 1.1.0, that page's own single-use token; the key can be saved again); only a
   name already saved there. Keys also lists the saved keys no setting names

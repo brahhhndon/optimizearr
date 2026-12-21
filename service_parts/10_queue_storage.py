@@ -1459,7 +1459,8 @@ def loop_chain_pick(r):
     return {"date": str(c.get("date") or "")[:40], "tier": rank_words(c.get("tier")), "score": _score_int(c.get("score")),
             "change": str(c.get("change") or "")[:8], "old_tier": rank_words(c.get("old_tier")),
             "old_score": _score_int(c.get("old_score")), "old": str(c.get("old") or "")[:300],
-            "release": str(c.get("release") or "")[:300], "latest": c is ch[-1], "legacy": chain_replaced_legacy(c)}
+            "release": str(c.get("release") or "")[:300], "latest": c is ch[-1], "legacy": chain_replaced_legacy(c),
+            "grab_score": _score_int(c.get("grab_score"))}
 
 
 def chain_replaced_legacy(c):
@@ -1579,7 +1580,15 @@ def loop_pair_html(pick):
                         pick.get("old")))
     out.append(side("Now" if latest else "After", pick.get("tier"), pick.get("score"), score_change_html(pick),
                     pick.get("release")))
+    g = pick.get("grab_score")
+    if isinstance(g, int) and not isinstance(g, bool) and isinstance(pick.get("score"), int) and g != pick["score"]:
+        # 1.1.2 (70): what the arr scored it at the grab, beside today's score, when they differ
+        out.append(f"<span class=wnl></span><span class='wnf mut'>{_e(GRAB_SCORE_WORDS.format(g=f'{g:,}'))}</span>")
     return "<div class=wasnow>" + "".join(out) + "</div>"
+
+
+GRAB_SCORE_WORDS = ("Scored differently when grabbed: {g} then. The scores above are today's, for both copies as "
+                    "files.")
 
 
 def finding_card(head, verdict, facts="", side="", why="", nxt="", acts="", tone=""):

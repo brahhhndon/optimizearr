@@ -1,3 +1,14 @@
+SLOW_PAGE_SECS = 2.0         # a request slower than this is written to the service log (1.1.2, 64)
+_SLOW_PATH_RX = re.compile(r"[^A-Za-z0-9/_.~%-]")
+
+
+def slow_page_path(raw):
+    """a request's path for the slow-page log: the path only (no query, no fragment), odd characters as ?, at most
+    120 characters"""
+    p = urllib.parse.urlsplit(str(raw or "")).path or "?"
+    return _SLOW_PATH_RX.sub("?", p)[:120]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     server_version = "optimizearr"
@@ -43,7 +54,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def handle_one_request(self):
+        self._t0 = None
+        try:
+            super().handle_one_request()
+        finally:
+            t0 = getattr(self, "_t0", None)
+            if t0 is not None:
+                self._t0 = None
+                took = time.monotonic() - t0
+                if took > SLOW_PAGE_SECS:
+                    self._log_slow(took)
+
+    def _log_slow(self, took):
+        """1.1.2 (64): a request that took over SLOW_PAGE_SECS -> one line in the service log: its method, its path
+        (never the query, which can hold a title or a search), the seconds, and what the service was running"""
+        try:
+            path = slow_page_path(self.path)
+            busy = self.service.busy_now() if self.service is not None else []
+            self.service.log("service").write(
+                f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path} {took:.1f} s "
+                f"while: {', '.join(busy) if busy else 'nothing else running'}\n")
+        except Exception:                # noqa: BLE001  the log line is a note: a failure never hurts the reply
+            pass
+
     def parse_request(self):
+        self._t0 = time.monotonic()      # from the request line on: a keep-alive connection's idle wait isn't counted
         ok = super().parse_request()
         timer = getattr(self, "_header_timer", None)
         if timer is not None:
@@ -1659,6 +1695,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "page and press it again.\n")
         return True
 
+    def _recheck_post(self):
+        """Broken now's Check again (1.1.2, 72): one read-only connection test of the client a failed writer job
+        couldn't reach (Service.problem_recheck), then back to the page it was pressed on with the answer"""
+        try:
+            f = self._form()
+        except ValueError as e:
+            return self._refused_page(400, arrtool.redact(e), "/")
+        back = recheck_back(f.get("back"))
+        try:
+            ok, words = self.service.problem_recheck(str(f.get("key", ""))[:200])
+        except ValueError as e:
+            return self._send(303, "refused", extra={"Location": back_with(back, "error", self.service.flash_error(
+                arrtool.redact(e)))})
+        msg = (f"It answers again: {words} The row clears at the job's next run." if ok else
+               f"Still not answering: {words}")
+        return self._send(303, "ok" if ok else "refused", extra={"Location": back_with(
+            back, "msg" if ok else "error", self.service.flash_error(msg))})
+
     def _press_gate(self, path):
         """the "a person pressed this" gate on a confirmed POST (confirmed_form): where the browser sends Fetch Metadata,
         the final POST of a confirm must be a navigation a person started (fetch_metadata_unpressed), so a script on
@@ -1836,7 +1890,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_BULK_POST, UNDO_POST, RELABEL_POST, RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST) + \
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
+                        PROBLEM_RECHECK_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
@@ -1958,6 +2013,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_post(search_now=True)
         if path == LS_DELETE_POST:
             return self._ls_delete_post()
+        if path == PROBLEM_RECHECK_POST:
+            return self._recheck_post()
         if path == QUEUE_BULK_POST:
             return self._queue_bulk_post()
         if path in BULK_SETUP_POSTS:
