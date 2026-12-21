@@ -1,7 +1,9 @@
 // @ts-check
 // The Ladder (1.1.2 preview, the page /ladder): one library's ranks on one page. With script on:
 // - a staging form on the ladder the server marked data-inplace (▲ ▼, Move, Set, Keep or Stop scoring) is sent in
-//   place, and the page loads itself again once the server says it is staged, so the new order shows at once;
+//   place, and the page loads itself again once the server says it is staged, so the new order shows at once; the
+//   control pressed has the focus again after that load (round 2, S03-09). A Move list's pick is sent by its Move
+//   button, as without script (S03-10: an arrow key on a closed list never stages);
 // - each row with a Move list gets a grip (⠿): drag it to a new place, or focus it, press Space, move with the arrow
 //   keys and press Space again (Escape puts it back). The drop picks a place from that row's own Move list
 //   (power-calc.mjs ladderPick) and stages it, the same request its Move button sends;
@@ -42,13 +44,86 @@ function placesOf(sel) {
   return out;
 }
 
+/** The history entry's own state key: the row and the control to focus after the page loads again (round 2,
+ * S03-09). A reload keeps the entry's state; nothing is stored anywhere else. */
+const FOCUS_KEY = "ladderFocus";
+
+/**
+ * Which control of its row a form is, in a word the next load finds again: "up", "down", "place", "score", or "".
+ * @param {HTMLFormElement} form
+ * @returns {string}
+ */
+function controlOf(form) {
+  const d = form.querySelector("input[name=do]");
+  const v = d instanceof HTMLInputElement ? d.value : "";
+  if (v === "up" || v === "down") {
+    return v;
+  }
+  if (form.classList.contains("lplace")) {
+    return "place";
+  }
+  return form.classList.contains("lscore") ? "score" : "";
+}
+
+/**
+ * Keep the row and the control in this history entry's state, for the next load.
+ * @param {HTMLFormElement} form
+ * @param {string} ctl
+ */
+function keepFocus(form, ctl) {
+  const id = form.closest("tr")?.id ?? "";
+  try {
+    history.replaceState({ ...(history.state ?? {}), [FOCUS_KEY]: { row: id, ctl } }, "");
+  } catch {
+    // no state: the focus starts at the top, as without script
+  }
+}
+
+/**
+ * After a load: focus the control kept by keepFocus in its row (moved to its new place), else that row's grip.
+ * @param {HTMLTableElement} table
+ */
+function restoreFocus(table) {
+  const st = history.state && typeof history.state === "object" ? history.state : null;
+  const got = st ? st[FOCUS_KEY] : null;
+  if (!got) {
+    return;
+  }
+  try {
+    const rest = { ...st };
+    delete rest[FOCUS_KEY];
+    history.replaceState(rest, "");
+  } catch {
+    // left as it was: harmless, the next stage replaces it
+  }
+  const id = got && typeof got.row === "string" && /^lr-[a-z0-9_-]{1,60}$/.test(got.row) ? got.row : "";
+  const row = id ? document.getElementById(id) : null;
+  if (!row || !table.contains(row)) {
+    return;
+  }
+  /** @type {Record<string, string>} */
+  const sel = {
+    up: "form:has(input[name=do][value=up]) button",
+    down: "form:has(input[name=do][value=down]) button",
+    place: "form.lplace select",
+    score: "form.lscore input[name=value]",
+    grip: "button.lgrip",
+  };
+  const want = typeof got.ctl === "string" && sel[got.ctl] ? sel[got.ctl] : sel.grip;
+  const el = row.querySelector(want) ?? row.querySelector(sel.grip) ?? row.querySelector("button, input, select");
+  if (el instanceof HTMLElement) {
+    el.focus();
+  }
+}
+
 /**
  * Send one staging form's fields to its own route, then load the page again (or say why not).
  * @param {HTMLFormElement} form
  * @param {[string, string][]} fields
  * @param {HTMLElement | null} status
+ * @param {string} [ctl] the control pressed, focused again after the load
  */
-async function stage(form, fields, status) {
+async function stage(form, fields, status, ctl) {
   const route = routeOf(form.getAttribute("action") ?? "", urlBase());
   if (!route || !JS_POSTS.includes(route)) {
     return false;
@@ -65,6 +140,7 @@ async function stage(form, fields, status) {
     a = { ok: false, error: "The page couldn't be reached. Check the connection, then reload the page." };
   }
   if (a?.ok) {
+    keepFocus(form, ctl ?? controlOf(form));
     location.reload();
     return true;
   }
@@ -110,25 +186,6 @@ function ladder(table) {
   /** @type {HTMLTableRowElement[]} */
   const rows = Array.from(table.querySelectorAll("tbody tr[data-score]"));
 
-  // a Move list's pick is sent at once (its Move button is hidden with script on): the pick is the press
-  table.addEventListener("change", (ev) => {
-    const sel = ev.target;
-    if (!(sel instanceof HTMLSelectElement) || !sel.value) {
-      return;
-    }
-    const form = sel.form;
-    if (!form?.classList.contains("lplace") || !form.hasAttribute("data-inplace")) {
-      return;
-    }
-    if (form.dataset.busy) {
-      return;
-    }
-    form.dataset.busy = "1";
-    void stage(form, formPairs(new FormData(form), null), status).then(() => {
-      delete form.dataset.busy;
-    });
-  });
-
   // Alt+↑ / Alt+↓ on a row: its own ▲ or ▼ form
   table.addEventListener("keydown", (ev) => {
     if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) {
@@ -139,7 +196,7 @@ function ladder(table) {
     const form = tr?.querySelector(`form:has(input[name=do][value=${want}])`);
     if (form instanceof HTMLFormElement && form.hasAttribute("data-inplace")) {
       ev.preventDefault();
-      void stage(form, formPairs(new FormData(form), null), status);
+      void stage(form, formPairs(new FormData(form), null), status, want);
     }
   });
 
@@ -217,7 +274,7 @@ function ladder(table) {
     }
     const fields = formPairs(new FormData(form), null).filter(([k]) => k !== "place");
     fields.push(["place", p.token]);
-    void stage(form, fields, status);
+    void stage(form, fields, status, "grip");
   }
 
   /**
@@ -260,9 +317,12 @@ function ladder(table) {
     grip.addEventListener("keydown", (ev) => {
       if (ev.key === " " || ev.key === "Enter") {
         ev.preventDefault();
-        if (lift) {
+        if (lift && lift.row === row) {
           drop();
         } else {
+          if (lift) {
+            cancel(); // another row was lifted: put it back first
+          }
           pickUp(row, form, grip);
         }
       } else if (lift && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
@@ -279,8 +339,14 @@ function ladder(table) {
         return;
       }
       ev.preventDefault();
+      grip.focus(); // round 2 (S03-09): a mouse press focuses the grip too, so the keys go on from it
       grip.setPointerCapture(ev.pointerId);
       pickUp(row, form, grip);
+    });
+    grip.addEventListener("blur", () => {
+      if (lift && lift.row === row) {
+        cancel(); // focus left the lifted row's grip: put it back, as Organize's drag does
+      }
     });
     grip.addEventListener("pointermove", (ev) => {
       if (!lift || lift.row !== row) {
@@ -313,5 +379,6 @@ if (typeof document !== "undefined") {
   const t = document.querySelector("table[data-oa=ladder]");
   if (t instanceof HTMLTableElement) {
     ladder(t);
+    restoreFocus(t);
   }
 }

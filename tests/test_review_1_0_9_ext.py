@@ -124,9 +124,9 @@ class OrganizePure(unittest.TestCase):
 
     def test_l9_and_m12_counts_name_what_they_count(self):
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 1, "below": 1})
-        self.assertIn("1 of 1 file is below this score cutoff now.", row)
+        self.assertIn("1 of 1 file is below the score where upgrades stop (500) now.", row)
         row = S._org_cut_row({"arr": 500, "apply": 500, "read": True, "profiles": ["HD"], "files": 5, "below": 2})
-        self.assertIn("2 of 5 files are below this score cutoff now.", row)
+        self.assertIn("2 of 5 files are below the score where upgrades stop (500) now.", row)
         self.assertEqual(S._org_files_cell({"files": 1}), "1<span class=fwd> file</span>")
         self.assertEqual(S._org_files_cell({"files": 5, "files_after": 1}), "5 → <b>1</b><span class=fwd> file</span>")
         self.assertNotIn("::after{content:' files'}", S.CSS)

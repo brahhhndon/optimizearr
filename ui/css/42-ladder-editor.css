@@ -10,7 +10,9 @@
   color:var(--onfill);font-size:.78em;font-weight:600;text-align:center;line-height:1.45}
 /** the page: the ladder, and the staged changes beside it (under it on a narrow screen) */
 .ledit{display:grid;grid-template-columns:minmax(0,1fr) 16.5em;gap:1em;align-items:start}
-@media (max-width:1100px){.ledit{grid-template-columns:minmax(0,1fr)}.ledit>.lstagedp{order:-1}}
+/** round 2 (S03-08): on a narrow screen the staged changes come after the ladder, so its first rank isn't pushed
+    down by every staged change */
+@media (max-width:1100px){.ledit{grid-template-columns:minmax(0,1fr)}}
 .lmain{min-width:0}
 /** the profiles' thresholds, one thin line */
 .lband{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .8em;margin:0 0 .4em;font-size:.9em}
@@ -26,8 +28,9 @@ table.lgrid td{padding:.18em .45em;border-bottom:1px solid var(--line);vertical-
 table.lgrid td.num,table.lgrid th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 table.lgrid td.lname{min-width:15em}
 table.lgrid td.lsc{white-space:nowrap}
-table.lgrid td.lsc form{display:inline-flex;gap:.2em;align-items:center;margin:0}
-table.lgrid .lnow{font-size:.82em;color:var(--mut);white-space:nowrap}
+table.lgrid td.lsc form{display:inline-flex;gap:.2em;align-items:center;margin:0;justify-content:flex-end}
+/** round 2 (S03-12): "now N" under the score box, so the box keeps its place on a staged row */
+table.lgrid .lnow{display:block;font-size:.82em;color:var(--mut);white-space:nowrap}
 table.lgrid td.lsc input[name=value]{width:5.2em;padding:.1em .3em;text-align:right}
 table.lgrid td.lsc button.small{padding:.1em .45em;min-height:0}
 table.lgrid td.lname .lgrp{font-size:.85em}
@@ -52,8 +55,6 @@ table.lgrid .lcopy{color:var(--mut)}
 .lgrip{display:inline-block;width:1.2em;cursor:grab;touch-action:none;border:0;background:none;color:var(--mut);
   padding:0;margin:0 .2em 0 0;font-size:1em;line-height:1;text-align:left}
 span.lgrip{cursor:default}
-/** script sends a Move list's pick at once, so its Move button goes (script off, it stays) */
-html.js table.lgrid form.lplace[data-inplace]>button{display:none}
 .lgrip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 table.lgrid tr.llift>td{opacity:.55}
 table.lgrid tr.ldrop-above>td{box-shadow:inset 0 3px 0 var(--accent)}
@@ -61,9 +62,11 @@ table.lgrid tr.ldrop-below>td{box-shadow:inset 0 -3px 0 var(--accent)}
 .lstatus{min-height:1.3em;margin:.2em 0;font-size:.9em;color:var(--accent)}
 /** the formats that add to a rank */
 .ladds{margin-top:.8em}
-.ladds h3{margin:.2em 0 .3em;font-size:1em}
+.ladds h2{margin:.2em 0 .3em;font-size:1em}
 ul.ladd{margin:0;padding:0;list-style:none}
-ul.ladd li{display:flex;flex-wrap:wrap;gap:.3em .6em;align-items:center;padding:.15em 0}
+/** round 2 (S09-14): the Keep and Stop buttons in fixed columns at the right, so they line up row to row */
+ul.ladd li{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:.3em .6em;align-items:center;
+  padding:.15em 0}
 ul.ladd li form{margin:0}
 /** the staged changes */
 .lstagedp{position:sticky;top:.5em;border:1px solid var(--line2);border-radius:var(--r);padding:.6em .8em;

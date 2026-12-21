@@ -281,7 +281,7 @@ class OrderAndWords(unittest.TestCase):
 
     def test_upgrade_counts_named(self):
         # 14: each count by what it counts
-        self.assertIn("below this score cutoff now", text(page("/tiers/organize")))
+        self.assertIn("below the score where upgrades stop (", text(page("/tiers/organize")))
         self.assertNotIn("upgrade candidate", page("/tiers/organize"))
         self.assertIn("Below your quality: files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr). "
                       "Organize counts something else: files below a score cutoff.", text(page("/trends")))

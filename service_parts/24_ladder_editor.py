@@ -103,8 +103,9 @@ def _ladder_profiles(R, b, d, cfg):
 
 
 def _ladder_copy_cols(R, b, cfg, rows):
-    """the profile copies whose score differs from the library's own on at least one row: [(copy, {cf: score})]. A
-    copy that scores every row the same needs no column"""
+    """the profile copies whose score differs from the library's own on at least one row: [(copy, {cf: score})], every
+    row's score in that copy (round 2, S10-10: a number in each cell, the same ones muted). A copy that scores every
+    row the same needs no column"""
     feats = cfg.get("features") if isinstance(cfg.get("features"), dict) else {}
     copies = [v for v in feats.get("variants") or [] if v in ("Keep", "Efficient", "Lossless")] \
         if isinstance(feats.get("variants"), list) else []
@@ -114,9 +115,8 @@ def _ladder_copy_cols(R, b, cfg, rows):
             sc = b.variant_scores(R, v)[0] or {}
         except (arrtool.Abort, KeyError, TypeError, ValueError):
             continue
-        col = {r["cf"]: sc[r["cf"]] for r in rows if r["cf"] in sc and isinstance(sc[r["cf"]], int)
-               and sc[r["cf"]] != R["scores"].get(r["cf"])}
-        if col:
+        col = {r["cf"]: sc[r["cf"]] for r in rows if r["cf"] in sc and isinstance(sc[r["cf"]], int)}
+        if any(x != R["scores"].get(cf) for cf, x in col.items()):
             out.append((v, col))
     return out[:3]
 
@@ -160,7 +160,7 @@ def _ladder_compute(svc, model, lib):
             "own_scores": sorted(k for k in ov_s if isinstance(k, str)),
             "profiles": _ladder_profiles(Rs, bs, d, bs.cfg), "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
             "own_add": svc._organizer_own_add(model, lib), "staged": staged is not None, "stage_error": stage_err,
-            "fleet_at": (fl_ or {}).get("at")}
+            "fleet_at": (fl_ or {}).get("at"), "planned": bool((svc.plan_result or {}).get("file"))}
 
 
 def ladder_files(svc, lib, count=False):
@@ -269,8 +269,23 @@ def _ladder_place_form(action, fields, opts, r, name="place"):
             f"</select><button class=small aria-label='Stage the place of {_e(r['name'])}'>Move</button></form>")
 
 
-# a copy's cell where it scores the row as the library's own profile does
-LADDER_SAME = "<span class='mut lsame'>same</span>"
+def _ladder_copy_cell(r, col):
+    """a row's score in one copy: muted where it is the row's own score (round 2, S10-10)"""
+    x = col.get(r["cf"])
+    own = r["after"] if r.get("after") is not None else r["score"]
+    if not isinstance(x, int):
+        return ""
+    return _e(fmt_n(x)) if x != own else f"<span class='mut lsame' title='Same as its score'>{_e(fmt_n(x))}</span>"
+
+
+def _ladder_copy_note(v):
+    """one line under the table for the copy columns' zeros: that copy gives those ranks no points"""
+    zeros = [c for c, col in v.get("copies") or () if any(x == 0 for x in col.values())]
+    if not zeros:
+        return ""
+    names = " and ".join(f"the {c} copy" for c in zeros)
+    return (f"<p class='mut lcopyn'>A 0 in {_e(names)}: that copy gives the rank no points, so a file it keeps (lossless "
+            "audio, for one) isn't replaced by that rank's releases.</p>")
 
 # where a row has no step up (or down): an empty slot the size of the button, so the Move lists line up
 LADDER_NO_STEP = "<span class=lnostep aria-hidden=true></span>"
@@ -307,10 +322,11 @@ def _ladder_controls(r, v):
         out.append(f"<a class=small href='{_e(organizer_own_href(lib, k))}'>Edit</a>")
     elif r["kind"] == "rank":
         why = (v.get("rank_why") or {}).get(k) or ""
-    elif r["kind"] == "x264":
-        why = "x264 ranks keep their order"
-    elif r["kind"] == "none":
-        why = "a group no list knows"
+    elif r["kind"] in ("x264", "none"):
+        # round 2 (S03-03): Organize's words and its link: a group moves between ranks on What if, this library
+        why = organizer_no_buttons_words(r, v)
+        return (f"<span class='mut lwhy'>{_e(why)} <a class=nw href='{_e(organizer_why_href(r, v))}'>What if "
+                f"({_e(lib)}) →</a></span>")
     if r["kind"] == "rank" and k in (v.get("own_scores") or ()):
         why = "your score: blank it to move"   # its own score is the control: blank puts it back in its place
     elif why and r["kind"] == "rank":
@@ -368,8 +384,7 @@ def _ladder_table(v):
     cols = 4 + len(copies) + (1 if has_files else 0)
     head = ("<thead><tr><th>rank</th><th class=num title='Type a score of your own and press Set (or Enter)'>score"
             "</th><th class=lsrc>score from</th>"
-            + "".join(f"<th class='num lcopy' title='Its score in the {_e(c)} copy of the profile'>{_e(c)} copy</th>"
-                      for c, _ in copies)
+            + "".join(f"<th class='num lcopy'>Score in the {_e(c)} copy</th>" for c, _ in copies)
             + ("<th class=num>files</th>" if has_files else "")
             + "<th>move</th></tr></thead>")
     out = [f"<div class=lscroll><table class=lgrid data-oa=ladder>{head}<tbody>"]
@@ -398,6 +413,7 @@ def _ladder_table(v):
         else:
             score = form or _e(fmt_n(sc))
             if changed:
+                # round 2 (S03-12): under the box, so the box keeps its place on a staged row
                 score += (" <span class=lnow>new</span>" if r.get("new") else
                           f" <span class=lnow title='Its score today'>now {_e(fmt_n(r['score']))}</span>")
         lvl = " <span class=llvl title='Same score as the row above: neither replaces the other'>= level</span>" \
@@ -408,17 +424,19 @@ def _ladder_table(v):
             # 1.1.2 (R21-03): a staged group move shows on the rank that receives it
             src_html += "".join(f" <span class='pill p-run'>+{_e(g)} (staged)</span>" for g in gin[:4]) + \
                 (f" <span class=mut>+{len(gin) - 4} more</span>" if len(gin) > 4 else "")
-        copy_cells = "".join(f"<td class='num lcopy'>{_e(fmt_n(col[r['cf']])) if r['cf'] in col else LADDER_SAME}</td>"
-                             for _, col in copies)
+        copy_cells = "".join(f"<td class='num lcopy' data-label='Score in the {_e(c)} copy'>"
+                             f"{_ladder_copy_cell(r, col)}</td>" for c, col in copies)
         attrs = (f" id='{_e(ladder_row_id(r.get('key') or r['cf']))}' data-score={_int(sc)} "
                  f"data-name='{_e(r['name'])}'" + (" class=lstaged" if changed or moved_src else ""))
-        out.append(f"<tr{attrs}><td class=lname>{name}</td><td class='num lsc'>{score}</td>"
-                   f"<td class='lsrc{src_cls}'>{src_html}{lvl}</td>{copy_cells}"
-                   + (f"<td class=num>{_ladder_files_cell(r, v)}</td>" if has_files else "")
+        # round 2 (S03-07): data-label: each cell's heading on a narrow screen, where the rows stack
+        out.append(f"<tr{attrs}><td class=lname>{name}</td><td class='num lsc' data-label=score>{score}</td>"
+                   f"<td class='lsrc{src_cls}' data-label='score from'>{src_html}{lvl}</td>{copy_cells}"
+                   + (f"<td class='num lfl' data-label=files>{_ladder_files_cell(r, v)}</td>" if has_files else "")
                    + f"<td class=lact>{_ladder_controls(r, v)}</td></tr>")
     for c in cuts:
         out.append(_ladder_cut_row(c, v, cols))
     out.append("</tbody></table></div>")
+    out.append(_ladder_copy_note(v))
     return "".join(out)
 
 
@@ -427,7 +445,9 @@ def _ladder_adds(v):
     tool didn't build (FMTKEEP_POST, back=ladder)"""
     rows = [r for r in v.get("own_add") or [] if isinstance(r, dict) and r.get("name")]
     if not rows:
-        return ""
+        # round 2 (S12-N1): the formats this tool didn't build come from the last plan's read
+        return ("" if v.get("planned") else "<p class='mut ladd0'>Your other formats show here after the next plan "
+                "reads them.</p>")
     lib = v["library"]
     lis = []
     for r in rows:
@@ -445,7 +465,7 @@ def _ladder_adds(v):
                    f"{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</span> {btn}</li>")
     # round 2 (S10-03): Organize's heading (one constant), and LQ spelled out once
     lq = any("LQ" in str(r.get("name")) for r in rows)
-    return (f"<section class=ladds id=ladd><h3>{OWN_ADD_HEADING}</h3>"
+    return (f"<section class=ladds id=ladd><h2>{OWN_ADD_HEADING}</h2>"
             "<p class=mut>A release that matches one scores its rank plus or minus these points"
             + (" (LQ = low quality)" if lq else "") + f".</p><ul class=ladd>{''.join(lis)}</ul></section>")
 

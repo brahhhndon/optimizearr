@@ -62,7 +62,7 @@ class ColdLoad(AC.Base):
             h = S.render_organizer(v)
             self.assertIn("Counting the files on each rank (a few seconds). This page updates by itself.", h)
             self.assertIn("<meta http-equiv=refresh content=5>", h.replace("<noscript>", ""))
-            self.assertIn("Counting the files below this score cutoff…", h)
+            self.assertIn("Counting the files below the score where upgrades stop (", h)
             self.assertNotIn("No file counts yet", h)
             self.assertEqual([k[0] for k, _ in queued], ["organize-now"])
             queued[0][1]()                                   # the worker's run
@@ -167,7 +167,7 @@ class Words(unittest.TestCase):
         self.assertEqual(S._org_files_cell(r, now_pending=True).count("…"), 1)
         c = {"arr": 3700, "profiles": ["HD"], "read": True, "files": 10, "below": 4, "below_after": None}
         h = S._org_cut_row(c, lib="radarr", counting=True)
-        self.assertIn("4 of 10 files are below this score cutoff now.", h)
+        self.assertIn("4 of 10 files are below the score where upgrades stop (3,700) now.", h)
         self.assertIn("With the staged changes: counting…", h)
         self.assertNotIn("counting…", S._org_cut_row(c, lib="radarr"))
 

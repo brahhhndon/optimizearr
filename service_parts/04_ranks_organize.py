@@ -812,7 +812,7 @@ def organizer_own_add_html(rows, lib):
               else "<br>".join(f"{_e(signed_n(p[1]))} <span class=mut>in {_e(p[0])}</span>" for p in ps))
         trs.append(f"<tr><td><b>{_e(r['name'])}</b></td><td class=num>{sc}</td>"
                    f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
-    return (f"<section class=ownadd id=own-add><h3>{OWN_ADD_HEADING}</h3>"
+    return (f"<section class=ownadd id=own-add><h2>{OWN_ADD_HEADING}</h2>"
             f"<p class=mut>A release that matches one of these scores its rank plus or minus these points in "
             f"{_e(lib)}'s profiles, so it can land above or below the rank it has here. Keep or stop one on "
             "<a href='/changes#formats'>Changes</a>. Its score is set in Radarr/Sonarr: Optimizearr doesn't change "
@@ -870,11 +870,13 @@ def _org_cut_row(c, total_cols=5, lib="", counting=False, now_pending=False):
         lines.append(f"{arr_word(lib)} has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
     if now_pending:
         # round 2 (S12-O1): the live counts are worked out in the background; the page updates by itself
-        lines.append("Counting the files below this score cutoff…")
+        lines.append(f"Counting the files below the score where upgrades stop ({fmt_n(c['arr'])})…")
     elif c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
         # review 6 (F1-14): what it counts, by name: the score cutoff, not Trends' quality cutoff (Cutoff unmet)
-        w = f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below this score cutoff now"
+        # round 2 (S10-11): one name for it, with its number: never "cutoff" alone (Wanted's is the quality one)
+        w = (f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below the score where "
+             f"upgrades stop ({fmt_n(c['arr'])}) now")
         if a is None and counting:
             # round 2 (S12-R3): the staged count is still being worked out, said rather than left out
             lines.append(w + ".")
@@ -949,6 +951,11 @@ def organize_staged_html(lib, n, here, arrows=True, counting=False):
         # batch A's contract (organizer_view counting=True): the files after the staged changes are still counted.
         # Round 2 (S04-R2-03): said plainly, and the page reloads itself meanwhile (render_organizer)
         lines.append(f"<p class=mut>{_e(ORGANIZE_COUNTING_WORDS)}</p>")
+    elif k and arrows == "files":
+        # round 2 (S04-R2-04): only the files column has arrows
+        lines.append("<p>No score changes. The files column shows where files land once you apply (old → new).</p>")
+    elif k and arrows == "both":
+        lines.append("<p>Below, scores and file counts show as old → new.</p>")
     elif k and arrows:
         lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
     elif k:
@@ -1021,8 +1028,10 @@ def render_organizer(v, note="", err=""):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     if v.get("staged"):
         rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
-        arrows = any(r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r.get("score"))
-                     or (r.get("files_after") is not None and r["files_after"] != r.get("files")) for r in rows_)
+        sc_ar = any(r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r.get("score"))
+                    for r in rows_)
+        fl_ar = any(r.get("files_after") is not None and r["files_after"] != r.get("files") for r in rows_)
+        arrows = "both" if sc_ar and fl_ar else "files" if fl_ar else sc_ar
         out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows,
                                         counting=bool(v.get("counting"))))
     out.append(organize_counting_html(v))
@@ -1689,10 +1698,10 @@ def _describe_edit(e):
                                                                  else "")
     if e["kind"] == "place":
         if e.get("value") is None:
-            return (f"{e['instance']}: {tier_word(e['key'])} back to this version's place, in {e['instance']} only "
-                    "(rank_places, instances.json)")
-        return (f"{e['instance']}: {tier_word(e['key'])} {arrtool.rank_place_words(tiers_data(), e['value'])}, in "
-                f"{e['instance']} only (rank_places, instances.json)")
+            # round 2 (S04-R2-08): plain words; the plan's own text names the file it changes
+            return f"{e['instance']}: {tier_word(e['key'])} back to its default place ({e['instance']} only)"
+        return (f"{e['instance']}: {tier_word(e['key'])} {arrtool.rank_place_words(tiers_data(), e['value'])} "
+                f"({e['instance']} only)")
     if e["kind"] == "score":
         where = legacy_place_words(tiers_data(), e.get("place")) if e["value"] is not None else None
         if where:                     # placed on Ranks → Legacy labels: where it now ranks, then the number
