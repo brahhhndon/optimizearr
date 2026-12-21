@@ -1380,7 +1380,8 @@ def render_simulate(sim, first=False, nothing=False):
     if noup:
         # files on a profile with upgrades off that the plan doesn't turn on can't upgrade: not counted
         out.append("<p class=mut>Not counted: " + "; ".join(
-            f"{_e(n)}: {plural(c, 'file')} on <a href='/profiles#lib-{_e(n)}'>profiles with upgrades off</a>"
+            f"{_e(n)}: {plural(c, 'file')} on <a href='{_e(page_url('/profiles', lib=n))}#lib-{_e(n)}'>profiles with "
+            "upgrades off</a>"
             for n, c in noup.items()) + " (the plan turns Upgrades Allowed on only for the profiles a library "
             "scores).</p>")
     if unknown:

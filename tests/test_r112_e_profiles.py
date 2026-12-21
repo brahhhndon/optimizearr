@@ -161,3 +161,20 @@ class OneLibrary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinksIntoProfilesPickTheLibrary(unittest.TestCase):
+    """review of batch E: Profiles draws one library a page, so a link from another page to one library's card names
+    it with ?lib= (an anchor alone would land on another library, with no such card on the page)"""
+
+    def test_title_tail_links_name_the_library(self):
+        for st in ({"key": "unreachable", "needs": False}, {"key": "ok", "needs": False, "hint": "x"}):
+            got = S.title_state_tail(st, "radarr4k")
+            self.assertIn("/profiles?lib=radarr4k#lib-radarr4k", got)
+
+    def test_no_bare_profiles_anchor_links(self):
+        src = "".join(open(os.path.join(os.path.dirname(HERE), "service_parts", f)).read()
+                      for f in sorted(os.listdir(os.path.join(os.path.dirname(HERE), "service_parts")))
+                      if f.endswith(".py"))
+        self.assertNotIn("'/profiles#lib-", src)
+        self.assertNotIn('"/profiles" + (f"#lib-', src)

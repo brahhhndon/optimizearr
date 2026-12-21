@@ -460,11 +460,13 @@ def title_state_tail(st, lib=""):
     """what the owner does next, after the verdict's sentences (hero and Why card)"""
     if st["key"] == "unreachable":
         return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
-                + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>, or give a rank a higher score.")
+                + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else ""))
+                + "'>Profiles</a>, or give a rank a higher score.")
     if st["needs"]:
         return "<b class=warn>Needs you:</b> see <a href='#diag'>Diagnostics</a> below."
     if st.get("hint"):
-        return ("Check the target on <a href='" + _e("/profiles" + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
+        return ("Check the target on <a href='"
+                + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
     return "Nothing to do."
 
 

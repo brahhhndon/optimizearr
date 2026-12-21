@@ -127,7 +127,7 @@ class EstimatePage(unittest.TestCase):
 
     def test_not_counted_line(self):
         html = S.render_simulate(self.sim(noup=3))
-        self.assertIn("Not counted: radarr: 3 files on <a href='/profiles#lib-radarr'>profiles with upgrades off</a>",
+        self.assertIn("Not counted: radarr: 3 files on <a href='/profiles?lib=radarr#lib-radarr'>profiles with upgrades off</a>",
                       html)
 
 

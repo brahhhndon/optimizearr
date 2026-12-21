@@ -99,7 +99,7 @@ class Estimate(unittest.TestCase):
         h = S.render_simulate(self.SIM)
         self.assertIn("1 x264 file would upgrade", h)
         self.assertNotIn("1 x264 files", h)
-        self.assertIn("<a href='/profiles#lib-radarr'>profiles with upgrades off</a>", h)
+        self.assertIn("<a href='/profiles?lib=radarr#lib-radarr'>profiles with upgrades off</a>", h)
         self.assertIn("#how-much-space' target=_blank rel=noopener>How much space? ↗</a>", h)
         self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
 
