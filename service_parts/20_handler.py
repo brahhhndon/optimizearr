@@ -1460,8 +1460,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # a press in the Legacy labels block lands back on it, its result in the block
             fl = (getattr(PAGE_FLASH, "v", None) or ("", "")) if q.get("at") == "legacy" else None
             ranks = legacy_labels_html(lv, fl) + \
-                suggested_ranks_html(svc.rank_suggestions(), q.get("sug") == "all", q.get("q", ""),
-                                         (d or {}).get("library") if q.get("lib") else None) + \
+                suggested_ranks_line(svc.rank_suggestions(), q.get("q", ""), (d or {}).get("library")) + \
                 ranks_in_use_html(svc.tiers_source(), svc.tiers_diff(), svc.upstream_commands() if copy else None,
                                   svc.rank_moves_view(), svc.conversion_view())
             # 1.1.2 (S02-R2-17, S03-18): one list, best first by score with the data's order breaking a tie, the same

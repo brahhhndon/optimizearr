@@ -149,7 +149,7 @@ class Demo(unittest.TestCase):
         self.assertIn("href='/ladder?lib=sonarr&amp;group=NTb&amp;tier=t1&amp;library=sonarr#lmove'", h)
         _, _, h = self.req("/tiers")
         self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
-        self.assertIn("Edit radarr on the Ladder", h)
+        self.assertIn(">Edit on the Ladder →</a>", h)                       # ranks-16: one link
         _, _, h = self.req("/changes?at=add")
         self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)
         _, _, h = self.req("/fix?tab=suggestions")

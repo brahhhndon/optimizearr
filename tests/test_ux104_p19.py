@@ -119,9 +119,9 @@ class OwnColumns(unittest.TestCase):
         self.assertIn("Standard <br><span class=mut>1080p</span>", head)
         self.assertNotIn("Efficient", head)
         self.assertNotIn("Lossless", head)
-        fold = h[h.index("<details class=hfold><summary>Copies radarr"):]
+        fold = h[h.index("<details class=hfold><summary>Per-title copies off in radarr"):]
         fold = fold[:fold.index("</details>")]
-        self.assertIn("doesn't use: Efficient, Lossless</summary>", fold)
+        self.assertRegex(fold, r"Per-title copies off in [^:<]+: Efficient, Lossless</summary>")  # ranks-3
         self.assertIn("Per-title copies on <a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>", fold)
         self.assertIn("1 rank scores differently:<ul class=alist><li>x265 Tier 8 compact: 2,200</li></ul>", fold)
         self.assertIn("2 ranks score differently:<ul class=alist><li>x265 Tier 5 (TAoE): 0</li><li>x265 Tier 8 compact: "
@@ -143,14 +143,14 @@ class OwnColumns(unittest.TestCase):
         h = S.render_tiers(ladder(own=[], profiles=[]))
         self.assertIn(">Standard</th>", h)
         self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section class='ladder fold'>")])
-        self.assertIn("doesn't use: Efficient, Lossless, Keep</summary>", h)
+        self.assertRegex(h, r"Per-title copies off in [^:<]+: Efficient, Lossless, Keep</summary>")  # ranks-3
 
     def test_an_old_shape_without_own_keeps_every_column(self):
         d = ladder()
         del d["own"]
         h = S.render_tiers(d)
         self.assertIn(">Efficient <br>", h)
-        self.assertNotIn("Copies radarr doesn't use", h)
+        self.assertNotIn("Per-title copies off in radarr", h)  # ranks-3
 
     def test_lossless_counts_the_ranks_on_this_ladder(self):
         d = S.tiers_data()
@@ -170,7 +170,7 @@ class LadderFromTheService(C.ServiceBase):
         self.assertEqual(d["profiles"], ["HD-1080p"])
         h = S.render_tiers(d)
         self.assertIn("HD-1080p · Efficient", h)
-        self.assertIn("doesn't use: Lossless</summary>", h)
+        self.assertRegex(h, r"Per-title copies off in [^:<]+: Lossless</summary>")  # ranks-3
         r = svc.tier_ladder("radarr")
         self.assertEqual(r["own"], ["Lossless"])
         on = {x["tier"] for x in r["rows"]}
@@ -428,7 +428,7 @@ class BigDemo(unittest.TestCase):
         # review 8 (7): the copy's whole name on hover, its base profile under the kind
         self.assertIn("title='1080p · Keep'>Keep <br><span class=mut>1080p</span>", head)
         self.assertIn("title='1080p · Efficient'>Efficient <br><span class=mut>1080p</span>", head)
-        self.assertIn("doesn't use: Lossless</summary>", h)
+        self.assertRegex(h, r"Per-title copies off in [^:<]+: Lossless</summary>")  # ranks-3
         st, h = get(self.demo.port, "/tiers")
         self.assertEqual(st, 200)
         t = text(h)
@@ -445,9 +445,10 @@ class BigDemo(unittest.TestCase):
         from _bigdemo import get
         st, h = get(self.demo.port, "/tiers?q=Lumen")
         self.assertEqual(st, 200)
+        # ranks-19 (1.1.2): Ranks' one line counts the suggested groups the search matches (the list is the Ladder's)
         sec = h[h.index("id=suggested-ranks"):]
-        sec = sec[:sec.index("</section>")]
-        self.assertIn(">Lumenfall</a>", sec)                                  # 1.F75
+        sec = sec[:sec.index("</p>")]
+        self.assertIn("1 of 18 match “Lumen”", sec)                          # 1.F75
         self.assertNotIn("PixelForge", sec)
 
     def test_find_sends_a_movie_release_to_radarr_libraries(self):

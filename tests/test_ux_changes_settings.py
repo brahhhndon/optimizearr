@@ -178,7 +178,7 @@ class WhatIfAnswers(unittest.TestCase):
     def test_stage_after_the_evidence_and_grabs_button(self):
         files = [wi_row("Fjord Show", 1, "Fjord.Show.S01E01.x265-Fjordrip")]
         html = S.render_whatif(self.result(files), ["prof", "t1"], "Fjordrip", "t1")
-        self.assertGreater(html.index("Stage this move"), html.index("Files on disk"))
+        self.assertGreater(html.rindex("Stage this move"), html.index("Files on disk"))   # ranks-12: the button; a link also tops the page
         self.assertIn("Read recent grabs", html)
         # files are x265 and the rank is x264: the note counts files too
         many = [wi_row("Fjord Show", 1, f"Fjord.Show.S01E{i:02d}.x265-Fjordrip") for i in range(1, 5)]

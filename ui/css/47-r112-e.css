@@ -99,6 +99,8 @@ form.frow.pstage{container-type:inline-size}
 
 /** ---- Profiles: the library picker, one card, the other libraries one line each, and the one stale line */
 .chips a.chip.on{border-color:var(--accent);font-weight:600}
+/** ranks-19: the picked library is the Ladder's outlined pill (.lchip.on), not a solid one */
+div.chips[role=navigation][aria-label=Libraries]>a.chip.on{background:var(--wash);color:var(--text);border-color:var(--accent)}
 p.pflinks{margin:.1em 0 .6em;font-size:.9em}
 ul.pfother{margin:0;padding:0;list-style:none;columns:2 22em;column-gap:2em}
 ul.pfother li{padding:.15em 0;break-inside:avoid}

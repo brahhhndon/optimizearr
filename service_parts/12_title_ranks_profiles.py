@@ -1407,6 +1407,24 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
     return "".join(out)
 
 
+def suggested_ranks_line(rows, q="", lib=None):
+    """Ranks' one line about the suggested ranks (1.1.2, ranks-19): the list itself, with its Stage buttons, is on the
+    Ladder only; this says how many there are (and how many match the page's search) and links there. '' when there is
+    nothing to suggest"""
+    if not rows:
+        return ""
+    total = len(rows)
+    low = str(q or "").strip()[:60].lower()
+    grabbed = sum(1 for r in rows if _int(r.get("grabs")) > 0 and not noise_group(r.get("group")))
+    hit = [r for r in rows if low in str(r.get("group") or "").lower()] if low else rows
+    what = (f"{len(hit)} of {total} match “{q.strip()[:60]}”" if low else
+            f"{plural(total, 'release group')} your ranks don't place" + (f", {grabbed} grabbed lately" if grabbed
+                                                                           else ""))
+    return (f"<p class='mut sugline' id=suggested-ranks><b>Suggested ranks</b>: {_e(what)}. "
+            f"<a class=nw href='{_e(page_url(LADDER_PATH, lib=lib or None))}#suggested-ranks'>See and stage them on "
+            "the Ladder →</a></p>")
+
+
 TIERS_BACK_RX = re.compile(r"^/tiers(?:\?lib=" + arrtool.INSTANCE_NAME_RX.pattern[:-2] + r")?\Z")
 
 
@@ -1451,12 +1469,10 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     out.append(tiers_lead(d, lib, vs))
     # 1.1.2 (the owner's decision 1 of 2026-12-21): Ranks only reads; each library's ranks move on its Ladder
     elibs = [n for n in (d.get("libraries") or []) if isinstance(n, str)] or ([lib] if lib else [])
+    # ranks-16: one link, to the library this page shows (the library select above picks it)
     if elibs:
         out.append("<p class='mut tedl'>This page only reads. "
-                   + " · ".join(f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Edit {_e(n)} on the Ladder</a>"
-                                if len(elibs) > 1 else
-                                f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Edit on the Ladder</a>" for n in elibs)
-                   + "</p>")
+                   f"<a href='{_e(page_url(LADDER_PATH, lib=lib or elibs[0]))}'>Edit on the Ladder →</a></p>")
     # R5 (1.0.6): the reading guide folded (closed), so the ladder itself starts on the first screen of a phone. E32:
     # the notes on one library and Organize are in it too: the page opens on two lines. B12 (1.1.0 review): the
     # studio note (OWN_ARR_NOTE) is on What if, under More about this, not printed twice
@@ -1512,7 +1528,8 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
     # 1.1.2 (F1-05): the score matrix folded to one line with its counts (open while a filter is on); each rank links
     # to its row on the Ladder, the one place its score changes
     nr = len(d["rows"])
-    out.append(f"<section class='ladder fold'><details{' open' if q else ''}><summary><h2>Ranks and scores "
+    # ranks-16 (1.1.2): open, the page's main content on the first screen
+    out.append(f"<section class='ladder fold'><details open><summary><h2>Ranks and scores "
                f"<span class=mut>· {_e(plural(nr, 'rank'))} in {_e(lib)}"
                + (f" · {_e(plural(len(vs) + 1, 'profile column'))}" if vs else "") + "</span></h2></summary>"
                + legend + "<table><tr><th class=num>#</th><th>rank</th><th>groups</th>"
@@ -1614,8 +1631,11 @@ def ladder_other_variants(d, others, notes):
     if not others:
         return ""
     rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
-    out = [f"<details class=hfold><summary>Copies {_e(d.get('library') or 'this library')} doesn't use: "
-           f"{_e(', '.join(others))}</summary><p class=mut>Turn one on under Per-title copies on "
+    # ranks-3: it measures the library's Per-title copies setting, not the profiles' names (a profile named
+    # "1080p · Lossless" can exist while the Lossless copy is off), so it says the setting
+    out = [f"<details class=hfold><summary>Per-title copies off in {_e(d.get('library') or 'this library')}: "
+           f"{_e(', '.join(others))}</summary><p class=mut>These copies are off in this library's settings, whatever "
+           "its profiles are named. Turn one on under Per-title copies on "
            "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
     for v in others:
         diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]
@@ -2770,10 +2790,13 @@ def render_profiles(d, note="", err=""):
         rows_ = []
         for lb in others:
             w_, pc_ = profiles_lib_state(lb)
+            mw_ = mode_words(lb.get("mode"))
+            # ranks-19: a pill that only repeats the mode ("Read only · Read only") is left off
             rows_.append(f"<li><a href='{_e(page_url('/profiles', lib=lb['instance']))}'>{_e(lb['instance'])}</a> "
                          f"<span class=mut>{_e(APP_NAMES.get(lb['app'], lb['app']))} · "
-                         f"{_e(mode_words(lb.get('mode')))}</span>"
-                         + ("" if stale and w_ == PROFILES_NOT_REREAD else f" <span class='pill {pc_}'>{_e(w_)}</span>")
+                         f"{_e(mw_)}</span>"
+                         + ("" if (stale and w_ == PROFILES_NOT_REREAD) or w_ == mw_ else
+                            f" <span class='pill {pc_}'>{_e(w_)}</span>")
                          + "</li>")
         out.append("<section class=pfothers><h2>Other libraries</h2><ul class=pfother>" + "".join(rows_)
                    + "</ul></section>")

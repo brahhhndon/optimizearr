@@ -357,7 +357,7 @@ class Tiers(Base):
         self.assertNotIn("href='/what-if?group=Prof", html)                 # the only group in its rank: no move
         self.assertIn(">Lossless</th>", html)                   # radarr's own copy gets a column
         self.assertNotIn(">Efficient</th>", html)                 # one it doesn't use folds below the table
-        self.assertIn("doesn't use: Efficient, Keep</summary>", html)
+        self.assertRegex(html, r"Per-title copies off in [^:<]+: Efficient, Keep</summary>")  # ranks-3
         self.assertIn("/explain?title=", html)                            # a fixture sample
         one = S.render_tiers(d, "prof", "", "radarr")
         self.assertIn("class='chip on'", one)
