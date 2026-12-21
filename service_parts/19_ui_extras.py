@@ -1254,7 +1254,10 @@ def render_load_report(rep, job=None):
         out.append(f"<tr><td>{_e(n)}</td><td class=num>{_int(v.get('monitored')):,}</td><td>{every}</td>"
                    f"<td class=num>{_int(v.get('rss_indexers'))}</td><td class=num>"
                    f"{'-' if iv == 0 else '~' + format(_int(v.get('rss_calls_per_day')), ',')}</td><td class=num>{_e(int(g)) if g is not None else '?'}</td><td>{todo}</td></tr>")
-    out.append("</table></section>")
+    # live review 2026-12-21 (system-13): why its grab total is higher than Grab results by indexer's on the same page
+    out.append("</table><p class=mut>Grabs in 30 days counts every grab Radarr/Sonarr recorded: Sonarr records a "
+               "season pack once for each episode in it. Grab results by indexer counts each download once, so its "
+               "total is lower.</p></section>")
     return "".join(out)
 
 

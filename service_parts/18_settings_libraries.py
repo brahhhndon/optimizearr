@@ -3432,13 +3432,22 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     # the button's count is arrtool's own rule (one Prowlarr id per name, 1..50, at most FIX_TARGETS_MAX)
     n_set = len(scorecard_batch_list(rep))
     batch = bool(stamp and n_set)
+    # live review 2026-12-21 (system-12): a suggestion the button leaves out is gray and says so in its cell, so the
+    # arrows shown match the button's count
+    try:
+        left_by = {str(n): str(w) for n, w in scorecard_left_out(rep)}
+    except Exception:                            # noqa: BLE001  only words
+        left_by = {}
     for r in ix_shown:
         rem = ", ".join(f"{_e(k)} {_int(v)}" for k, v in sorted((r.get("removed_by") if isinstance(r.get("removed_by"), dict) else {}).items())) or "-"
         pr = r.get("priority")
         sug = r.get("suggest")
         # the suggestion in the page's neutral accent: a move up (a smaller number) and a move down look alike on
         # purpose, neither is a problem; the header says lower is tried first
-        prs = f"{_e(pr if pr is not None else '?')}" + (f" <b class=sugp>→ {_e(sug)}</b>" if sug is not None and
+        lw = left_by.get(str(r.get("indexer")))
+        arrow = (f" <span class='mut sugoff' title='{_e(lw)}'>→ {_e(sug)} <span class=nw>(left out)</span></span>"
+                 if lw else f" <b class=sugp>→ {_e(sug)}</b>")
+        prs = f"{_e(pr if pr is not None else '?')}" + (arrow if sug is not None and
                                                          sug != pr and not r.get("set_now") else "") + \
             (" <span class='ok small'>set just now</span>" if r.get("set_now") else "")
         pid = pids.get(str(r.get("indexer")))

@@ -142,5 +142,23 @@ class Sidebar(unittest.TestCase):
         self.assertEqual(S.nav_group_spec("the menu", ["/apps"], {"/apps": (2, "warn")})["pg"], "")
 
 
+class Indexers(unittest.TestCase):
+    def test_rss_grabs_say_why_they_differ(self):
+        h = S.render_load_report({"at": "2026-12-21T10:00:00", "instances": {
+            "sonarr": {"rss_interval": 15, "grabs_30d": 5, "monitored": 3, "rss_indexers": 2}}})
+        self.assertIn("Sonarr records a season pack once for each episode in it", h)
+
+
+    def test_left_out_suggestions_are_gray(self):
+        rep = {"at": "2026-12-18T10:00:00", "indexers": [
+            {"indexer": "A", "priority": 25, "suggest": 10, "grabs": 9},
+            {"indexer": "B", "priority": 25, "suggest": 40, "grabs": 9}],
+            "indexer_health": {"rows": [{"name": "A", "id": 1}, {"name": "B", "id": 2, "enable": False}]}}
+        h = S.render_scorecard(rep)
+        self.assertIn("<b class=sugp>→ 10</b>", h)
+        self.assertIn("<span class='mut sugoff' title='off in Prowlarr'>→ 40 <span class=nw>(left out)</span></span>", h)
+        self.assertNotIn("<b class=sugp>→ 40</b>", h)
+
+
 if __name__ == "__main__":
     unittest.main()
