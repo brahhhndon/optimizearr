@@ -4641,15 +4641,20 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         trs = []
         for r in rows[:200]:
             mark = queue_mark(r, marks)
-            state = mark if mark else "removed" if r.get("removed") else \
+            kept = r.get("protocol") == "torrent" and bool(r.get("keep_in_client"))
+            # 2026-12-21: a removal that left the torrent in the client says so: "removed" alone read as gone from it
+            state = mark if mark else ("removed from the queue only" if kept else "removed") if r.get("removed") else \
                 f"could not remove: {r['error']}" if r.get("error") else \
                 ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
                  r.get("waiting") or ("waiting for you" if cat == "needs_you" else "kept"))
-            if r.get("not_blocklisted"):
-                state += "; not blocklisted (kept in the client)"
             if r.get("keep_in_client"):
-                state += f"; kept in the client: {r['keep_in_client']}"
+                where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
+                where = where if isinstance(where, str) and where else r.get("client") \
+                    if isinstance(r.get("client"), str) and r.get("client") else "the download client"
+                state += f"; {'still' if r.get('removed') else 'kept'} in {where[:60]}: {r['keep_in_client']}"
+            if r.get("not_blocklisted"):
+                state += "; not blocklisted" + ("" if r.get("keep_in_client") else " (kept in the client)")
             if r.get("no_research"):
                 state += f"; no new search: {r['no_research']}"
             notes = [str(r[k]) for k in ("junk_files", "score_gap", "unpack_waited") if r.get(k)]

@@ -1748,6 +1748,10 @@ it wrongly.
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
     client's Remove Failed is known to be off.
+  - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
+    `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
+    files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or
+    another client holding the same hash still keep it.
   - On a protected library (`queue_clean.protected_libraries`), `Client._rename_write` allows only the one queue
     `DELETE` shape, and the bound post-import category move (`Client._move_category_ok`, below) when
     `queue_clean.change_category` is on, and reads the record's protocol before any `removeFromClient=true` or `blocklist=true`: a torrent

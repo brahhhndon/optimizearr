@@ -5,6 +5,11 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Queue cleaning** blocklists a torrent that never got its metadata, and removes it from the torrent client. It
+  has no files and nothing downloaded, so its unknown private flag no longer keeps it there; Sonarr or Radarr then
+  tries another release instead of the same dead magnet. Anything with files keeps every guard it had.
+- **Queue:** a removal that left the torrent in the client says "removed from the queue only" and "still in
+  qBittorrent: why", not "removed".
 - **Changes** says an applied plan was applied: step 2 reads "Applied 6 h ago: 194 titles moved in sonarr", not
   "194 changes planned", and the Apply card says "applied OK" (and the config check after it) before why the plan is
   out of date now. A rebuild that keeps the version number says "Optimizearr's code changed (still version 1.1.1)",

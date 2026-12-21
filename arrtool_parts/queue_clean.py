@@ -983,7 +983,8 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         return why
     if t.get("private") is True:
         return "private torrent"
-    if t.get("private") is not False:
+    meta_only = metadata_only_torrent(t)
+    if t.get("private") is not False and not meta_only:
         return "private flag unknown"
     if (ctx.get("private_indexers") or {}).get(indexer):
         return f"private indexer ({ctx['private_indexers'][indexer]} in Prowlarr)"
@@ -996,7 +997,30 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         sr, st = targets.get(indexer, (None, None))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"
+    if meta_only:
+        # no metadata yet: no files, nothing downloaded or seeded, so no cross-seed and no seed target to keep
+        if t.get("also_in"):
+            return "also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
+        return other_queue_reason(ctx, t.get("hash"), instance)
     return shared_payload_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
+
+
+def metadata_only_torrent(t):
+    """True for a torrent still fetching its metadata (qBittorrent metaDL / forcedMetaDL, or has_metadata false)
+    with nothing downloaded and no size known: it has no files yet, so its private flag being unknown (qBittorrent
+    learns it from the metadata) keeps nothing safe. Owner-approved exception, 2026-12-21: such a torrent may be
+    blocklisted and removed from the client. A private indexer (Prowlarr), another library's queue or another client
+    holding it still keeps it"""
+    if not isinstance(t, dict):
+        return False
+    state = str(t.get("state") or "")
+    if state not in ("metaDL", "forcedMetaDL") and t.get("has_metadata") is not False:
+        return False
+    prog, size = t.get("progress"), t.get("size")
+    for v in (prog, size):
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            return False
+    return (prog or 0) == 0 and (size or 0) <= 0
 
 
 # a library's connect error when its appdata folder is gone or archived: said on Setup, Apps, To fix and by doctor

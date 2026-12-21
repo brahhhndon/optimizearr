@@ -410,7 +410,12 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(snap["label"], "Transmission")
         t = snap["torrents"]["bbbb" * 10]
         self.assertEqual(t["client_kind"], "transmission")
-        self.assertEqual(T.torrent_keep_reason("I", t, snap, {"private_indexers": {}}, dict), "private flag unknown")
+        # still fetching its metadata (no files, nothing downloaded): its unknown private flag doesn't keep it
+        # (2026-12-21); an unread second queue still does
+        self.assertIn("could not be read", T.torrent_keep_reason("I", t, snap, {"private_indexers": {}}, dict))
+        self.assertEqual(T.torrent_keep_reason("I", t, snap, {"private_indexers": {}, "queue_owners": {}}, dict), "")
+        self.assertEqual(T.torrent_keep_reason("I", dict(t, state="stalledDL", has_metadata=True, size=10), snap,
+                                               {"private_indexers": {}}, dict), "private flag unknown")
         dead = T.tracker_errors(snap, None)
         self.assertEqual([(x["kind"], x["client"]) for x in dead], [("unregistered", "Transmission")])
 
