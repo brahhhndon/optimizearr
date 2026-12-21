@@ -76,7 +76,7 @@ class Chain(unittest.TestCase):
 
     def test_one_explain_per_title(self):
         it = {"chain": [{"release": "a"}, {"release": "b"}, {"release": "c"}]}
-        self.assertIn("Explain all 4", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
+        self.assertIn("Explain the 4 releases", S.loop_explain_link(it, {"old": "old.mkv"}, "radarr"))
         self.assertIn("Explain both", S.loop_explain_link({"chain": [{"release": "a"}]}, {"old": "o"}))
         self.assertIn(">Explain</a>", S.loop_explain_link({"chain": [{"release": "a"}]}, {}))
         self.assertEqual(S.loop_explain_link({}, {}), "")

@@ -530,7 +530,10 @@ def _storage_hogs(d, q):
                         "Stage: Efficient makes a title prefer smaller files: the upgrade search asks for a smaller "
                         "copy (Changes → plan → Apply).",
                         "A row marked replaced had a newer file imported after this list was made. The next "
-                        "storage report drops it."]) + "</details>",
+                        "storage report drops it.",
+                        # live review (library-8): why Trends' file count can be a little different
+                        "These counts are the storage report's. Trends counts the nightly audit's files, so the two "
+                        "can differ by the files added or replaced between the two reads."]) + "</details>",
            # A4: the Stage: Efficient fold sits with About this list, above the Download line (filled in below)
            "", export_links("/storage/export", **dict(keep, sort=sort, dir=dd, view="hogs"))]
     eff_at = len(out) - 2
@@ -616,14 +619,16 @@ def _storage_hogs(d, q):
         acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(w_)}</span>")
         trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
                    f"{hog_phone_lines(r, bits, hrs, by)}"
-                   f"{rep}{under}</td><td class='lib sc'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
+                   f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
                    f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td><td class='num sc'>{hrs}</td>"
                    f"<td class='num sc'>{gbh}</td><td class='num sc'>{score_pill(r.get('score')) if r.get('score') is not None else ''}"
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
     # R2-E (S01-7, S07-07): the first STORAGE_OPEN rows open, the rest of the page behind Show N more (as Upgrades'
     # imports); a phone shows each row as two lines (hog_phone_lines), its other cells hidden
-    tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN, what="files" if by == "file" else unit + "s")
+    # live review (library-12): the Per page count picked is the rows shown; only "all" folds past STORAGE_OPEN
+    tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
+                    what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
     out.append("<section>" + pager(lambda n: href(sort, dd, n), p, pages) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
@@ -1358,10 +1363,18 @@ def remembered_lib_html(path, lib):
     """R04-5 / R19-08 / F4-14: one line at the top of a page whose library filter came from the cookie (the owner's
     last pick on that page), not the address: which library, and the way to every library (lib= empty clears the
     memory, _remember_lib). "" when the filter wasn't remembered"""
-    if not lib or path not in ("/upgrades", "/queue", "/storage"):
+    if not lib or path not in ("/upgrades", "/queue", "/storage", "/mismatches"):
         return ""
-    return (f"<p class='remlib' role=status>Showing <b>{_e(lib)}</b> only <span class=mut>(your last pick)</span> · "
-            f"<a href='{_e(path)}?lib='>Show every library</a></p>")
+    return lib_filter_note(path, lib, last=True)
+
+
+def lib_filter_note(path, lib, last=False):
+    """live review (library-13): the one notice every library page shows for its library filter, the same words and
+    box on each: "Showing radarr only (your last pick) · Show every library" (last: the filter came from the cookie).
+    The link's empty lib= also clears the remembered pick"""
+    return (f"<p class='remlib' role=status>Showing <b>{_e(lib)}</b> only"
+            + (" <span class=mut>(your last pick)</span>" if last else "")
+            + f" · <a href='{_e(path)}?lib='>Show every library</a></p>")
 
 
 def render_storage(d, q, note="", err="", disk=None, remembered=""):
@@ -1378,8 +1391,24 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar
-                + (render_disk(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
+                + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
                 current="/storage", doc_title=f"{STORAGE_VIEWS[view]} · Storage")
+
+
+def storage_disk_strip(disk, libs=None):
+    """live review (library-19): Space hogs' disk space as one line, its table in a fold under it, so the first hog
+    is on the first screen. The fold opens by itself when a location is 80% used or more (amber or red)"""
+    card = render_disk(disk, libs)
+    if "<section id=disk>" not in card:
+        return card                     # no total known: render_disk's own one line
+    bits = []
+    for r in disk[:6]:
+        pct = r.get("pct")
+        bits.append(f"{_gb(r.get('free'))} free <span class=mut>({_e(r.get('location'))}"
+                    + (f", {pct}% used" if isinstance(pct, int) else "") + ")</span>")
+    hot = any(isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
+    return (f"<details class='hfold diskstrip' id=disk{' open' if hot else ''}><summary><b>Disk space:</b> "
+            + " · ".join(bits) + "</summary>" + card.replace("<section id=disk>", "<section>", 1) + "</details>")
 
 
 LANE_WORDS = {"cutoff": "Cutoff unmet", "missing": "Missing", "upgrade": "Upgrades", "recent": "Recently added"}
@@ -1717,7 +1746,8 @@ def loop_explain_link(it, pick, n=None):
         return ""
     if len(names) == 1:
         return f"<a class=fexp href='{_e(explain_href(names[0], n))}'>Explain</a>"
-    words = "Explain both" if len(names) == 2 else f"Explain all {len(names)}"
+    # live review (library-23): say what the count counts
+    words = "Explain both" if len(names) == 2 else f"Explain the {len(names)} releases"
     href = page_url("/explain", titles="\n".join(names), instance=n or None)
     return (f"<a class=fexp href='{_e(href)}' title='How each release scores, side by side'>{words}</a>")
 
@@ -1741,14 +1771,8 @@ def loop_pair_html(pick):
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
     src = loop_score_sources(pick)
     if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
-        # 1.1.2 live review (core-5): with the replaced copy rescored, Before's big number is that score (the one
-        # Now's change counts from), Radarr/Sonarr's score at the time a quiet word after it
-        b_sc, b_words = pick.get("old_score"), src["before"]
-        if _is_int(src["base"]) and src["base"] != b_sc and len(b_words) == 2:
-            b_words = ["by this tool today"] + ([f"{b_sc:,} {b_words[0]}"] if _is_int(b_sc) else [])
-            b_sc = src["base"]
-        out.append(side("Before", pick.get("old_tier"), b_sc, "", pick.get("old"),
-                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in b_words)))
+        out.append(side("Before", pick.get("old_tier"), src["shown"], "", pick.get("old"),
+                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
         # core-5: no change chip from 0 (it would only say the Now number again)
@@ -1771,16 +1795,20 @@ def loop_score_sources(pick):
     -> {"before": [quiet words after Before], "now": the words after Now, "base": the Before score Now's change is
     counted from (None: no change shown, the two scorers aren't comparable)}"""
     pick = pick if isinstance(pick, dict) else {}
+    old = pick.get("old_score")
     if not _is_int(pick.get("now_score")):
-        return {"before": [], "now": "", "base": pick.get("old_score")}
+        return {"before": [], "now": "", "base": old, "shown": old}
     if pick.get("by") == "tool":
-        return {"before": [], "now": "the file on disk", "base": pick.get("old_score")}
+        return {"before": [], "now": "the file on disk", "base": old, "shown": old}
     same = pick.get("old_now_score") if _is_int(pick.get("old_now_score")) else None
-    before = ["Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"]
+    who = "Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"
     if same is not None:
-        before.append(f"{same:,} by this tool today")
-    return {"before": before, "now": "this tool, today: the file on disk", "base": same,
-            "today": same is not None and same != pick.get("old_score")}
+        # live review (library-5): the bold Before is the score the change is counted from (this tool's, today),
+        # and Radarr/Sonarr's score from the time is the quiet note beside it, so Before, Now and the change add up
+        at = (f"Radarr/Sonarr scored it {old:,} at the time" if pick.get("by") == "arr" else f"{old:,} as recorded")
+        before = ["by this tool today"] + ([at] if _is_int(old) else [])
+        return {"before": before, "now": "this tool, today: the file on disk", "base": same, "shown": same}
+    return {"before": [who], "now": "this tool, today: the file on disk", "base": None, "shown": old}
 
 
 def signed_score(n):
@@ -1866,6 +1894,17 @@ def loop_row_item(i):
 
 
 # a kind of upgrade search as Upgrades' table names it, and what its imports per search suggest
+def per_search_words(imports, searches):
+    """imports against searches in words: "87%" while there are fewer imports than searches, "5.5 per search" when a
+    season search imported more episodes than there were searches (live review, library-7)"""
+    imports, searches = _int(imports), _int(searches)
+    if searches <= 0:
+        return ""
+    if imports <= searches:
+        return f"{imports * 100 / searches:.0f}%"
+    return f"{imports / searches:,.1f}".rstrip("0").rstrip(".") + " per search"
+
+
 def lane_suggest_words(v):
     """a lane's suggestion in words (the report's own words name a config key): "" when there are too few searches
     to say, or the lane is neither poor nor good"""
@@ -1962,6 +2001,27 @@ def upgrade_needs_lead(lt, nflag, searching=False):
     return "<p class=ulead>" + " · ".join(parts) + "</p>"
 
 
+def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False):
+    """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
+    do, on one line: "41 imports scored lower → 17 titles in the report (12 really worse, 5 replaced a legacy label)
+    → 2 to do, 15 filed as fine". "" while searching, or with nothing to explain"""
+    if searching or not nflag:
+        return ""
+    steps = []
+    if _int(lower):
+        steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
+    kinds = [f"{nflag - n_leg:,} really worse"] + ([f"{n_leg:,} replaced a legacy label"] if n_leg else [])
+    steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
+                 + ", ".join(kinds) + ")")
+    if lt is not None:
+        rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
+                                                         ("resolved", "resolved since the scan"), ("staged", "staged"),
+                                                         ("grouped", "counted in a group row"), ("notes", "notes"))
+                if _int(lt.get(k))]
+        steps.append(", ".join([f"{_int(lt.get('todo')):,} to do"] + rest))
+    return "<p class='mut ufunnel'>" + " → ".join(steps) + ".</p>"
+
+
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     """one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
     score before → now, and its one recommended button with Explain (the release names are there)"""
@@ -1973,7 +2033,7 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
     src = loop_score_sources(pick)
     before = (f"{tier_chip(rank_words(pick.get('old_tier')))} " if pick.get("old_tier") else "") + (
-        f"<b>{pick['old_score']:,}</b>" if isinstance(pick.get("old_score"), int) else "?") + "".join(
+        f"<b>{src['shown']:,}</b>" if _is_int(src["shown"]) else "?") + "".join(
         f" <span class='mut usrc'>({_e(x)})</span>" for x in src["before"])
     now = pick.get("now_score") if isinstance(pick.get("now_score"), int) else pick.get("score")
     after = ("" if isinstance(pick.get("now_score"), int) else
@@ -1984,6 +2044,13 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
         {"score": now, "old_score": pick.get("old_score"), "change": pick.get("change")}) \
         if not isinstance(pick.get("now_score"), int) else score_change_html(
         {"score": now, "old_score": src["base"], "change": "same"}) if _is_int(src["base"]) else ""
+    churn = next((str(x) for x in flags or [] if str(x).startswith("imported ")), "")
+    if k == "loop" and churn:
+        # live review (library-5): a title going back and forth shows its churn, not a +/- against one import
+        delta = f"<span class='pill p-warn' title='each import replaced the file again'>{_e(churn)}</span>"
+    elif k == "down" and delta.startswith("<span class='ok"):
+        # Radarr/Sonarr scored the import lower at the time; this tool's rules today score the file on disk higher
+        delta += " <span class='mut usrc'>(lower by Radarr/Sonarr's score at the time)</span>"
     return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")
@@ -2089,7 +2156,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 "picked. Each row's Explain puts its releases side by side.</p></details>")
         # F4-05 / A8: To fix's number for the same titles leads (one source: Service.fix_area_tally), then where
         # the others went, then the report's own count
-        lead = upgrade_needs_lead(lt, nflag, searching)
+        lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
+            sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
+                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching)
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
@@ -2134,7 +2203,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        f"<span class=ust title='the upgrade searches of the last {days + 3} days'><b>{s_:,}</b> "
                        f"upgrade searches ({days + 3} days)</span>"
                        f"<span class=ust title='an upgrade imported {within} of a search'><b class=ok>→ "
-                       f"{u_:,}</b> upgrades imported ({u_ * 100 / s_:.0f}%)</span>"
+                       f"{u_:,}</b> upgrades imported ({per_search_words(u_, s_)})</span>"
                        + (f"<span class=ust><b>{_int(y.get('new')):,}</b> first copies imported</span>"
                           if _int(y.get("new")) else "")
                        + (f"<span class=ust><b class=ok>{_e(bytes_signed(_int(y.get('saved'))))}</b> saved by "
@@ -2143,13 +2212,20 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if lrows:
                 lane_tip = lane_tip or any(lane_suggest_words(v) for _, v in lrows)
+                # live review (library-7): imports per search is a ratio (a season search imports many episodes),
+                # never a percentage over 100
                 sec.append("<table><tr><th>kind of search</th><th class=num>searches</th><th class=num>imports</th>"
-                           "<th class=num>per search</th><th>suggestion</th></tr>" + "".join(
+                           "<th class=num>imports per search</th><th>suggestion</th></tr>" + "".join(
                                f"<tr><td>{_e(SWEEP_LANE_WORDS.get(k) or LANE_WORDS.get(k) or ('not recorded' if k == '?' else k))}"
                                f"</td><td class=num>{_int(v.get('searches')):,}</td>"
                                f"<td class=num>{_int(v.get('earned')):,}</td><td class=num>"
-                               + (f"{v['rate'] * 100:.1f}%" if isinstance(v.get("rate"), (int, float)) else "")
-                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>")
+                               + (_e(f"{v['rate']:,.2f}".rstrip("0").rstrip(".") if v["rate"] else "0")
+                                  if isinstance(v.get("rate"), (int, float)) and not isinstance(v.get("rate"), bool)
+                                  else "")
+                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
+                           + ("<p class=mut>One season search can import a whole season, so a kind can import more "
+                              "episodes than it made searches.</p>" if r.get("app") == "sonarr" or any(
+                                  _int(v.get("earned")) > _int(v.get("searches")) for _, v in lrows) else ""))
         if r.get("moves"):
             mrows = []
             for m in r["moves"]:
@@ -2323,6 +2399,23 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
         grown = "library" if len(insts) == 1 else "libraries"
         saved_w = (f"Replacements saved {_e(bytes_signed(t_saved))}." if t_saved >= 0
                    else f"Replacements grew the {grown} by {_e(bytes_signed(-t_saved))}.")
+        # live review (library-6): the headline is net, the per-library detail says the upgrades' own: name both
+        u_s, o_s, split_ok = 0, 0, True
+        for r in insts.values():
+            sp = r.get("space") if isinstance(r, dict) and isinstance(r.get("space"), dict) else {}
+            keys = sorted((k for k in sp if isinstance(sp[k], dict) and _int(sp[k].get("sized"))), key=_int)
+            if not keys:
+                continue
+            w = sp[keys[-1]]
+            if not (isinstance(w.get("up"), dict) and isinstance(w.get("other"), dict)):
+                split_ok = False
+                break
+            u_s += _int(w["up"].get("saved"))
+            o_s += _int(w["other"].get("saved"))
+        if split_ok and o_s and t_saved >= 0:
+            saved_w = (f"Replacements saved {_e(bytes_signed(t_saved))} net: {_e(bytes_signed(u_s))} by upgrades, "
+                       + (f"{_e(bytes_signed(o_s))} more" if o_s > 0 else f"minus {_e(bytes_signed(-o_s))} grown")
+                       + " by other replacements.")
     # R2-E (S07-03): the lead counts what To fix counts (todo: upgrade_todo_info), the report's others said apart
     nxt = upgrade_todo_words(todo or upgrade_todo_info(None, nflag), upgrade_flag_counts(insts), see)
     where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""

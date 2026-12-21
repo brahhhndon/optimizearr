@@ -138,7 +138,7 @@ def rename_ok(libs, lib):
 def title_files_table(res, files, back, libs):
     lib, item = res["instance"], res["id"]
     base = {"instance": lib, "item": str(item), "title": str(res.get("title") or "")[:200]}
-    out = ["<table class=tfiles><tr><th>file</th><th>quality</th><th>codec</th><th>audio</th><th>subtitles</th><th>group</th>"
+    out = ["<table class=tfiles><tr><th>file</th><th>quality</th><th>codec</th><th class=tfa>audio</th><th class=tfa>subtitles</th><th>group</th>"
            "<th class=num title='The score Radarr/Sonarr gives this file now'>score now</th>"
            "<th class=act><span class=sr>Actions</span></th></tr>"]
     for f in files:
@@ -157,13 +157,17 @@ def title_files_table(res, files, back, libs):
                                       label="Replace file…",
                                       aria=f"Replace file {str(f.get('name') or '')[:200]}…"), back, "small"))
         fm = ", ".join(_strs(f.get("formats"))[:8])
+        # live review (library-18): on a laptop the Audio and Subtitles columns fold into the file cell (tfas)
+        aud = " ".join(x for x in (str(f.get("audio") or ""), langs) if x)
+        tfas = (f"<div class='mut tfas'>Audio: {_e(aud or '-')} · Subtitles: "
+                f"{_e(lang_words(subs) if subs else 'none')}</div>")
         out.append(f"<tr><td><span class=t>{wrap_name(f.get('name') or '?')}</span><div class=mut>{_e(' · '.join(bits))}"
-                   f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}</td>"
+                   f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}{tfas}</td>"
                    f"<td>{quality_pill(f.get('quality'))}</td><td>{codec_pill(f.get('codec'))}"
-                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td>{_e(f.get('audio'))}"
+                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td class=tfa>{_e(f.get('audio'))}"
                    f"<div class=mut>{_e(langs)}</div></td>"
-                   f"<td title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
-                   f"<td>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"
+                   f"<td class=tfa title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
+                   f"<td class=tgrp>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"
                    f"<td class='act fx'><div class=acts>{''.join(acts)}</div></td></tr>")
     out.append("</table>")
     return "".join(out)
@@ -315,6 +319,11 @@ def title_goal_words(res):
     ladders say them): "upgrade until <quality> · score target N (this file: M)", or for a series
     "… · score target N · a of b episodes there"; just the quality when the score isn't known"""
     q = f"upgrade until {res['cutoff']}"
+    # live review (library-17): a title with no file has nothing to upgrade: it wants the quality
+    if res.get("app") != "sonarr" and not any(isinstance(f, dict) for f in res.get("files") or []):
+        q = f"wants {res['cutoff']}"
+    elif res.get("app") == "sonarr" and not _eps_with_files(res):
+        q = f"wants {res['cutoff']}"
     cut = title_cut(res)
     if not cut:
         return q
@@ -367,7 +376,8 @@ def title_not_out(res):
 
 # the one verdict a title page gives, in the hero, the Why card and Diagnostics
 TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At its target",
-                "below": "Below its target", "unreachable": "Target can't be reached", "held": "Held",
+                "below": "Below its target", "unreachable": "Target can't be reached",
+                "held": "Held by the upgrade search",
                 "needs_you": "Needs you", "no_target": "No target score", "unknown": "Not known"}
 
 
@@ -441,6 +451,7 @@ def title_state(res, ctx=None):
         # R06-1: a title (or every episode with a file) that isn't monitored: nothing looks for a better copy, so
         # never "the upgrade search still looks" beside "not monitored"
         key = "held"
+        label = "Not monitored: not searched"      # live review (library-17): plain words, never a bare "Held"
         who = "Radarr" if movie else "Sonarr"
         if movie and cut and score is not None:
             words.append(f"Score {score:,} (target {cut:,}).")
@@ -450,6 +461,7 @@ def title_state(res, ctx=None):
                      "better copies (Monitor… on a season changes that).")
     elif res.get("upgrades") is False:
         key = "held"
+        label = "Upgrades off: kept as it is"
         words.append("Upgrades are off for its profile, so it stays as it is.")
     elif movie:
         if cut and score is not None and score >= cut:
@@ -820,14 +832,19 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     not_out = st["base"] == "not_out"
     # the toolbar: the commands for the whole title, then Why not and the arr's own page. An announced film has no
     # file to rescan
-    tb = ([] if not_out else [tb_act(dict(base, do="refresh", label="Rescan files"), back, "refresh")]) + \
-        [tb_act(dict(base, do="search", label="Search now"), back, "search")]
+    tb = ([] if not_out else [tb_act(dict(base, do="refresh", label="Rescan files"), back, "refresh")])
+    finds = [tb_act(dict(base, do="search", label="Search now"), back, "search")]
     if movie:
-        tb.append(tb_act(dict(base, do="releases", label="Interactive Search"), back, "releases"))
-    if isinstance(mon, bool):
-        tb.append(tb_act(dict(base, do="monitor" if not mon else "unmonitor",
-                              label="Monitor…" if not mon else "Unmonitor…"), back,
-                         "unmonitored" if not mon else "unmonitor"))
+        finds.append(tb_act(dict(base, do="releases", label="Interactive Search"), back, "releases"))
+    if mon is False:
+        # live review (library-17): an unmonitored title's verdict says nothing looks for it: Monitor… comes first
+        # and the searches after it, quiet (a search still works, once)
+        tb.append(tb_act(dict(base, do="monitor", label="Monitor…"), back, "unmonitored"))
+        tb += [x.replace("<form class='inline tba'", "<form class='inline tba tbquiet'", 1) for x in finds]
+    else:
+        tb += finds
+        if isinstance(mon, bool):
+            tb.append(tb_act(dict(base, do="unmonitor", label="Unmonitor…"), back, "unmonitor"))
     tb.append("<i></i>")
     if not movie:     # a series searches one season at a time: Interactive Search is on each row of its Seasons table
         tb.append(tb_link("#seasons", "Seasons ↓", "releases", "Interactive Search, one season at a time"))
@@ -857,7 +874,10 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     elif res.get("cutoff") and res.get("upgrades") is not False:
         # 1.1.1: a profile with upgrades off (a Keep copy) has no goal: "upgrades off" below says it, never
         # "upgrade until … · 96 of 744 episodes there"
-        facts.append(title_goal_words(res))
+        goal = title_goal_words(res)
+        if any("(target " in str(w) for w in st.get("words") or []):
+            goal = goal.split(" · score target")[0]        # library-17: the verdict already said score and target
+        facts.append(goal)
     if res.get("upgrades") is False and not not_out:
         facts.append("upgrades off")
     # the size and the file count are one pair ("12.3 GB on disk · 1 file"); every other fact its own line

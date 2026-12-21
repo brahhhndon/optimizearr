@@ -65,7 +65,7 @@ class ShowAllKeepsItsPlace(unittest.TestCase):
         self.assertEqual(S.act_back(b + "#r-ut-radarr-1-x"), b + "#r-ut-radarr-1-x")
         self.assertIsNone(S.UPGRADES_BACK_RX.match("/upgrades?all=2"))
         # without Show all: the first 10 open
-        self.assertIn("Show 15 more imports", S.render_upgrade_titles(rep, {}, LIBS))
+        self.assertIn("Show 30 more imports", S.render_upgrade_titles(rep, {}, LIBS))
 
 
 class QueueRemoveLands(unittest.TestCase):
@@ -92,8 +92,12 @@ class StorageFolds(unittest.TestCase):
     def test_ten_rows_open_and_a_phone_line_per_row(self):
         d = {"view": "hogs", "files": {"files": hog_files(25)}, "libs": {"radarr": {"app": "radarr"}}}
         h = S.render_storage(d, {})
-        self.assertIn("Show 15 more files", h)
+        # live review (library-12): Per page 25 shows the 25 rows, no Show N more
+        self.assertNotIn("more files", h)
         self.assertIn("class='cards hogs'", h)
+        h = S.render_storage(d, {"per": "all"})
+        self.assertIn("Show 15 more files", h)
+        h = S.render_storage(d, {})
         self.assertEqual(h.count("class='mut hogm'"), 25)
         self.assertIn("radarr · x264 · 1,965 points", h)
         self.assertIn("<summary>File details</summary>", h)

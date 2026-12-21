@@ -2338,10 +2338,11 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
                       + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
                                     + "".join(out[lanes_at + 1:]),
-                                    f"{today_n:,} titles searched in {plural(len(lanes_), 'kind')}"
-                                    # live review mobile-11: the report's 24 h, not the last 24 h Now counts
-                                    + (f", in the report from {rel_time(local_dt(rep.get('at')), datetime.datetime.now())}"
-                                       if local_dt(rep.get("at")) else ""))]
+                                    # live review (library-22): what it counts and from when, never "0
+                                    # searched" beside Now's searches of the last 24 h
+                                    "today's plan, from the search report"
+                                    + (f" {age_words(rep.get('at'))} old" if age_words(rep.get("at")) else "")
+                                    + f": {today_n:,} titles queued in {plural(len(lanes_), 'kind')}")]
     fxl = rep.get("fix_lanes")
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}

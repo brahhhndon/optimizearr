@@ -262,7 +262,7 @@ class DemoStory(unittest.TestCase):
 
     def test_wanted_lists_every_missing_one(self):
         h = page("/wanted")
-        self.assertIn("Missing, every library <span class=mut>(11)</span>", h)
+        self.assertIn("Missing, every library <span class=mut>(4 titles · 11 episodes and movies)</span>", h)
         self.assertNotIn("newest 2 of 11", text(h))
         self.assertNotIn("Spirited Away", h[h.find("id=missing"):h.find("</section>", h.find("id=missing"))])
 

@@ -814,8 +814,8 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     filt = filt or {}
     lib = filt.get("lib") if filt.get("lib") and (filt.get("lib") in (libs or {}) or
                                                    filt.get("lib") in allc["libs"]) else None
-    showing = (f"<p class=filt>Showing <b>{_e(lib)}</b> only · <a href='{_e(clear_url('/mismatches'))}'>show all</a>"
-               "</p>" if lib else "")
+    # live review (library-13): the shared library notice (lib_filter_note), as Upgrades, Queue and Storage say it
+    showing = lib_filter_note("/mismatches", lib, last=bool(filt.get("_rem"))) if lib else ""
     if lib and lib in allc["unchecked"]:
         why = allc["unchecked"][lib]
         return showing + (
@@ -826,21 +826,24 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     total = here["files"]
     if not total and (filt.get("q") or filt.get("kind")):
         return showing + nothing_matches(filt.get("q"), clear_url("/mismatches"), f" in {lib}" if lib else "") + src
+    tail = mismatches_source_line(at, allc["unchecked"])
     if not total and lib:
+        # an empty filtered list never reads as the whole answer: what the other libraries hold is said too
+        others = (f" The other libraries have {plural(allc['files'], 'mis-scored file')}: "
+                  f"<a href='/mismatches?lib='>show every library</a>." if allc["files"] else "")
         return showing + (
             f"<p class=pans><b>No mis-scored files in {_e(lib)}</b> at the last audit, which ran before the last "
-            "Apply.</p>" if before else
-            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says.</p>") + src
-    tail = mismatches_source_line(at, allc["unchecked"])
+            f"Apply.{others}</p>" if before else
+            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says."
+            f"{others}</p>") + tail
     if not total:
         return (f"<p class=pans{data_counts(files=0, groups=0)}><b>No mis-scored files</b>: every file scores as its "
                 f"name says.</p>{tail}")
     if lib or filt.get("q") or filt.get("kind"):
         # one line names the filter: "Showing 1 of the 3 mis-scored files (radarr only) · show all"
-        head = (f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>"
-                + (f" ({_e(lib)} only) · <a href='{_e(clear_url('/mismatches'))}'>show all</a>" if lib else "."))
-        tail = src                       # the other libraries are filtered out, not unchecked
-        showing = ""
+        head = f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>."
+        # live review (library-13): the libraries the audit doesn't check are named here too (a filtered-out
+        # library is never among them: allc counts the whole report)
     else:
         head = (f"<b>{_e(mismatch_count_words(allc))} score{'s' if allc['files'] == 1 else ''} wrong</b> "
                 "<span class=mut>(a group is one library and one cause)</span>.")
@@ -991,10 +994,14 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
                     f"monitored title there has a file at its goal.</span> {gap}</p>")
         return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
     sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
-    parts = (f" ({_int(sc):,} in scored libraries, {_int(ro):,} in Read only ones)" if _int(sc) and _int(ro) else "")
+    # live review (library-11, library-8): one name ("below cutoff", Radarr/Sonarr's Cutoff unmet), one
+    # parenthesis-free line, and where the number comes from: Radarr/Sonarr now, where Trends has its last night
+    parts = (f"<span class=ln>Below cutoff: {_int(sc):,} in scored libraries (Trends counts these, as of its last "
+             f"nightly point, so its number can differ by what changed since), {_int(ro):,} in Read only "
+             "ones.</span> " if _int(sc) and _int(ro) else "")
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below the quality you set</b>{parts} "
-            f"(Cutoff unmet in Radarr and Sonarr){where_}.</span> " + (f"{gap} " if gap else "") +
+            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say now.</span> " + parts
+            + (f"{gap} " if gap else "") +
             "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 

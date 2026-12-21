@@ -10908,6 +10908,9 @@ class Service:
         up = self.report("upgrades") or {}
         act["upgrade_libs"] = sorted(str(k) for k in (up.get("instances") or {})) \
             if isinstance(up.get("instances"), dict) else []
+        # live review (library-2): the upgrades Upgrades traces to the searches (an import within a few days of
+        # one), per library, so this page never says "no better copy" while Upgrades counts imports from them
+        act["imported"] = upgrade_search_imports(up)
         return act
 
     def realow_rows(self, groups=None):

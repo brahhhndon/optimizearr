@@ -1663,6 +1663,7 @@ def upgrade_title_rows(rep, q, now=None):
 
 UPGRADE_TITLES_OPEN = 10       # Upgrades' Latest imports: the rows shown before Show N more (F4-01)
 UPGRADE_TITLES_PAGE = 25       # ... and the rows the page holds before Show all
+UPGRADE_TITLES_WHOLE = 50      # live review (library-12): a list this short is on the page whole, one Show N more
 
 
 def upgrade_title_acts(r, libs, back="/upgrades#titles"):
@@ -1717,7 +1718,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     trs = []
     # F4-01 / F3-13: the newest 10 rows open, the rest of the first UPGRADE_TITLES_PAGE behind Show N more, and
     # every row (to ROW_CAP) one Show all away; a row's buttons come back to the page as filtered (R14-F6)
-    cap = ROW_CAP if every else UPGRADE_TITLES_PAGE
+    cap = ROW_CAP if every else len(rows) if len(rows) <= UPGRADE_TITLES_WHOLE else UPGRADE_TITLES_PAGE
     base = upgrades_back_base(q)
     for r in rows[:cap]:
         rid = row_id("ut", r.get("instance"), r.get("item"), r.get("date"))
@@ -1738,7 +1739,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"{why}</div><div>{release_name(r['release'], r.get('tier'))}</div>{fix}</td>"
             f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
-            f"<td>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}</td>"
+            # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
+            f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}</td>"
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"

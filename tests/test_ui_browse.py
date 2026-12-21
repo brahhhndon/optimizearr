@@ -452,7 +452,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("Hacksaw", h)
         assert_scripts_ok(self, h)
         h = S.render_wanted(d, "radarr", ["radarr", "sonarr"], libs, tab="cutoff")
-        self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Cutoff unmet", h)
+        self.assertIn("<a href='/wanted?lib=radarr&amp;tab=cutoff' aria-current=page>Below cutoff", h)
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=cutoff&page=2"), "/wanted?lib=radarr&tab=cutoff&page=2")
         self.assertEqual(S.act_back("/wanted?all=1"), "/wanted?all=1")
         self.assertEqual(S.act_back("/wanted?lib=radarr&tab=x"), "/fix")
