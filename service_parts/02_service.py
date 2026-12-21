@@ -8736,7 +8736,7 @@ class Service:
                 raise
         return out
 
-    # -- Ranks → Organize: one library's ladder with the owner's own ranks, the cutoff lines and before / after counts
+    # -- Organize (the Ladder since 1.1.2): one library's ladder with the owner's own ranks, the cutoff lines and before / after counts
     def organizer_libs(self):
         """the Managed libraries the Organize page shows (their ranks are planned); [] when the config doesn't load"""
         try:

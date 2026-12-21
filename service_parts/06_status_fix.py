@@ -5907,10 +5907,10 @@ GLOSSARY = (
     ("Recommendation", "A card on Apps → Recommendations: another tool you run that does one of Optimizearr's jobs "
      "too, so the two can cause each other's warnings. It says what turning that part off would change, and how, in "
      "that app. Only a suggestion: Optimizearr never changes another app. This is mine, stop telling me hides it."),
-    ("Your own rank", "A rank you make on the Ladder (Your own ranks): release groups you pick, at a score you pick, in one "
+    ("Your own rank", "A rank you make on the Ladder, under Your own ranks: release groups you pick, at a score you pick, in one "
      "library. After plan and Apply it is one custom format, Your rank: NAME. Its groups leave the ranks they had in "
      "that library. If you remove the rank later, they stay on no rank until you move them back."),
-    ("Organize", "The old Ranks → Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
+    ("Organize", "The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
      "(this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is "
      "staged on Changes."),
     ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When Radarr/Sonarr "

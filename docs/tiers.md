@@ -256,10 +256,10 @@ Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) wha
 
 `repair-imports` fixes recent imports that lost their release group (the group is stored but missing from the file name, or the reverse) and renames them. The upgrade search runs it after every batch.
 
-## Organize ranks and your own ranks
+## The Ladder and your own ranks
 
-**Ranks → Organize** (`/tiers/organize`) shows one Managed library's whole ladder by score, worked out offline by
-the same builder the plan uses:
+The **Ladder** (`/ladder`, 1.1.2: the rank editor; the old Organize page was folded into it) shows one Managed
+library's whole ladder by score, worked out offline by the same builder the plan uses:
 
 - this tool's ranks (x265, x264, Large x264), each with a link to its groups on Ranks
 - your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
@@ -273,25 +273,33 @@ The cutoff comes from the last Apps check: each scored profile's "Upgrade until 
 with the same cutoff share one line. When the arr's number differs from what the next Apply sets, the line says
 both. Before the first Apps check it shows your config's cutoff and says so.
 
-Only your own rows move here. A legacy label's **Up**, **Down** and **Place** stage the same score override as
-**Rank it like** (above); your own rank's stage its new score. Each press is staged on Changes at once, with no
+A legacy label's **▲**, **▼** and **Move** stage the same score override as **Rank it like** (above); your own
+rank's stage its new score. Each press is staged on Changes at once, with no
 confirm page, and nothing reaches the arr before you plan and Apply. Up and Down move a row one place from where it
 sits now, with the changes already staged, so pressing Up twice moves it two places, even without reloading the page.
 
 ### Placing this version's x265 ranks in one library (1.1.1)
 
-An x265 rank of this version's (x265 Prof down to MeGusta and Tier 8 compact, not the fallback) has **Up**, **Down**
-and **Place** on Organize too. They place the whole rank in that library only, and stage its `rank_places` entry in
+An x265 rank of this version's (x265 Prof down to MeGusta and Tier 8 compact, not the fallback) has **▲**, **▼**
+and **Move** on the Ladder too. They place the whole rank in that library only, and stage its `rank_places` entry in
 `instances.json`: a place, never a number. The tool works the score out, so the ladder keeps its 500-point spacing
 and verify's promises:
 
 - **at the top**: over every rank by the tier gap, and never under the library's until score. A file of that rank is
   never replaced, and a new release of it is grabbed first. On a Sonarr library of reality shows where MeGusta is the
   house group: `"rank_places": {"megusta": "top"}` (MeGusta 5,700 there; every other library keeps 650).
-- **with another rank**: the same score as that rank, one level with it (`"with:qxr"`).
+- **just above or just below another rank** (1.1.2): the rank leaves its level and stands right above (or below)
+  that rank's level; the ranks in between move one place, and every level keeps one of this version's scores, so
+  nothing ties. Each rank whose score moves is stored as `"slot:<rank>"` (it takes that rank's default score), or
+  goes back to its own place.
+- **same level as another rank**: the same score as that rank, a tie, only when you pick it (`"with:qxr"`).
 - **this version's own place**: the entry comes out.
 
-Up and Down go to the next of those places from where the rank sits now. A rank whose score you set yourself
+▲ and ▼ swap the rank with the rank above or below it (just above or just below it). A rank that shares its level
+with others (x265 Tier 7's three rows) has no swap: tick the whole level and move it together, or pick a place. A
+swap that would break the ladder's checks (Tier 7 under MeGusta) isn't offered. Tick several ranks and **Preview the
+move** to see the new order before it is staged; **In every Managed library** stages the same place in each
+Managed library that has those ranks. A rank whose score you set yourself
 (`score_overrides`) has no buttons: a rank is placed or scored by hand, never both (the config check refuses both).
 The Efficient copy keeps a placed rank where it is if that is higher than Efficient's own line. Before you stage one,
 `arrtool.py what-if --place megusta=top --library NAME` shows the files and grabs that would score differently and
@@ -301,7 +309,7 @@ how many reach the until score; after it, the plan's FILES DEMOTED lists any fil
 ### Your own ranks
 
 A rank of your own puts release groups you pick at a score you pick, in one library. Add one at the foot of
-Organize (**Add a rank of your own**): a name, the groups, a codec (any, x265 only or x264 only) and a place on the
+the Ladder (**Add a rank of your own**): a name, the groups, a codec (any, x265 only or x264 only) and a place on the
 ladder (the same places as Rank it like). A confirm page shows what will be staged.
 
 - Each rank becomes one custom format, named `Your rank: NAME`, after you plan and Apply on Changes.
@@ -543,7 +551,7 @@ in three ways. They are not the same, and which one you use is your call:
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
 | **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
-| **Place a whole x265 rank in one library:** Up, Down or Place on its row on Ranks → Organize, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
+| **Place a whole x265 rank in one library:** ▲, ▼ or Move on its row on the Ladder, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`, `{"qxr": "slot:sartre"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
 | **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)

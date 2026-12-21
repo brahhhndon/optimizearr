@@ -244,7 +244,7 @@ These are design choices, not missing features:
   as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
   clients aren't read.
 - **No poster overlays or countdown badges.** Kometa can draw them on the Leaving Soon collection.
-- **Drag to rank and live updates need the page script.** With script on, Ranks → Organize lets you drag a rank, and
+- **Drag to rank and live updates need the page script.** With script on, the Ladder lets you drag a rank, and
   the sidebar and logs update as things happen and a page reloads itself once a job it waits on is done
   ([what the script adds](status-page.md#what-the-page-script-adds)).
   With script off, every page still works. Pages keep their timed refresh, so they reload on their own as before.

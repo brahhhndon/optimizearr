@@ -28,9 +28,9 @@ Only the keys you write are managed. Every other field stays as the arr sent it 
 sizes inside a profile). Nothing is deleted: a delay or release profile the config doesn't name is left as it is and
 listed as a `note:` in the plan.
 
-To see where each profile's cutoff falls on a library's ladder, open **Ranks → Organize**: a dashed line per cutoff,
+To see where each profile's cutoff falls on a library's ladder, open the **Ladder**: a dashed line per cutoff,
 read from the last Apps check, with the files below it (upgrade candidates) counted. See
-[tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
+[tiers.md](tiers.md#the-ladder-and-your-own-ranks).
 
 ## Ranks and a studio's own library (Disney)
 

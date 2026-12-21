@@ -2333,11 +2333,11 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # in later PRs (Hide / Show again, Run now of a RUN_NOW job, Stop upgrade search, Ranks Up/Down, Changes staging,
 # Search now), each with its own review.
 # 1.1.0 PR 7 (fewer page loads) adds, from decision 4: Hide / Show again of one To fix row (/fix/ignore), Run now of a
-# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Ranks → Organize's Up and Down (CTIER_POST,
+# RUN_NOW job (/jobs/run), Stop upgrade search (/api/stop-sweep), Organize's (now the Ladder's) Up and Down (CTIER_POST,
 # LEGACY_POST) and the Changes staging buttons (/changes/move, FMTKEEP_POST, /changes/overlay). Each is this tool's
 # own state or a staged change (nothing reaches an arr until plan → Apply). A script's request to one of them must
 # also fit script_form_refusal (one row, one read-only job, one place), checked after the login.
-# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Ranks → Organize's Place for your own ranks (CTIER_POST
+# 1.1.0 in place, part 2 (the owner's answers of 2026-12-18): Organize's (now the Ladder's) Place for your own ranks (CTIER_POST
 # do=place), To fix's bulk Hide (BULK_HIDE_POST), a review card's Hide, Setup's banner Hide (SETUP_HIDE_POST) and its
 # "No thanks" (phone alerts), Check all again / Run all / Check again (RUN_ALL_RX, RECHECK_APPS: read-only checks
 # only), and the staging buttons Keep all formats, Use the recommendations, /changes/score, /changes/decision and

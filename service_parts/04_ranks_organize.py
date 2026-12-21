@@ -460,7 +460,7 @@ def legacy_labels_html(v, flash=None):
     return "".join(out)
 
 
-# ------------------------------------------------------------ Ranks → Organize (/tiers/organize) and its gate
+# ------------------------------------------- Organize (/tiers/organize, the Ladder since 1.1.2) and its gate
 ORGANIZE_PATH = "/tiers/organize"
 # Organize's own Run the library audit comes back to Organize with its library still picked (/jobs/run's back)
 ORGANIZE_BACK_RX = re.compile(r"/tiers/organize(?:\?lib=" + arrtool.INSTANCE_NAME_RX.pattern[:-2] + r")?\Z")

@@ -154,7 +154,9 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
   an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
   now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
-  itself never joins.
+  itself never joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place`
+  (`RANK_PLACE_POST`: Up, Down and Place of one x265 rank in one library, into the pending `instances.json`, never an
+  app); its group move `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`.
   CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code
