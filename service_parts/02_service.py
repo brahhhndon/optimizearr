@@ -164,7 +164,6 @@ class Service:
         self.simulate_state_lock = threading.Lock()
         self.simulate_running = self.simulate_again = False
         self.whatif_run_lock = threading.Lock()     # what_if: one computation at a time (its cache: view_lru)
-        self.ladder_cache = {}           # the Ladder editor's (24_ladder_editor)
         # 1.1.2: the ladder pages' caches (_view_cached): {view kind: OrderedDict {(kind, library): (stamp, value)}},
         # least recently used out first, one entry a library and kind (a new stamp replaces it); the keys being worked
         # out now ({key: Event}: a second request waits for the first); the file-count worker's queue
@@ -172,6 +171,13 @@ class Service:
         self.view_inflight = {}
         self.ladder_bg_queue = collections.OrderedDict()
         self.ladder_bg_running = None
+        # round 2 (S11-08): a count that failed: {key: (monotonic time, redacted reason)}, kept LADDER_BG_FAIL_KEEP
+        # seconds, so the page says it failed and doesn't queue it again at once
+        self.ladder_bg_failed = {}
+        # round 2 (S12-O1): with the real runner, each Managed library's Organize counts are worked out once soon
+        # after the service starts (the view cache lives in memory), so the first visit after a restart is quick
+        if type(self.runner) is Runner and not self.safe_mode:
+            self.organize_warm_start(time.monotonic(), self.ORGANIZE_WARM_TRIES)
         self.explain_lock = threading.Lock()
         self.explain_runner = self._run_explain
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
@@ -7987,6 +7993,13 @@ class Service:
                         fl.pop(fk, None)
                 ev.set()
 
+    def _view_last(self, kind, lib):
+        """round 2 (S12-O1): (stamp, value) last kept for (kind, lib), whatever its stamp, else None. Never works
+        anything out: the page shows an older answer while the worker makes the new one"""
+        with self._view_lock():
+            lru = self.__dict__.setdefault("view_lru", {}).get(kind)
+            return lru.get((kind, lib)) if lru is not None else None
+
     def _built(self, model, lib, staged_key=None):
         """(Builder, its build()) for one library, kept per library while the files the Model reads are unchanged
         (and, for a staged Model, while its staged edits are: staged_key, _staged_key). Shared: read it, never change
@@ -8011,13 +8024,19 @@ class Service:
         v = getattr(self, "ladder_bg_inline", None)
         return (type(self.runner) is not Runner) if v is None else bool(v)
 
+    LADDER_BG_FAIL_KEEP = 60       # seconds a failed count is remembered: the page says so, and it isn't queued again
+
     def _ladder_bg(self, key, work):
-        """work() in the file-count worker, once for key (a key queued or running already isn't queued again). A fake
-        runner (tests, demos) runs it right here, as compute_simulate_later does"""
+        """work() in the file-count worker, once for key (a key queued or running already isn't queued again, nor one
+        that failed in the last LADDER_BG_FAIL_KEEP seconds). A fake runner (tests, demos) runs it right here, as
+        compute_simulate_later does. Whatever happens in a run (a work or a log write that raises), the worker ends
+        cleanly and the next key starts a new one"""
         if self._ladder_bg_inline():
             work()
             return
         with self._view_lock():
+            if self._ladder_bg_fail_locked(key) is not None:
+                return
             q = self.__dict__.setdefault("ladder_bg_queue", collections.OrderedDict())
             if key in q or key == getattr(self, "ladder_bg_running", None):
                 return
@@ -8027,23 +8046,47 @@ class Service:
             self._ladder_bg_thread = True
 
         def run():
-            while True:
-                with self._view_lock():
-                    if not q or self.shutdown_at is not None:
-                        self._ladder_bg_thread = None
-                        self.ladder_bg_running = None
-                        q.clear()
-                        return
-                    k, w = q.popitem(last=False)
-                    self.ladder_bg_running = k
-                try:
-                    w()
-                except Exception as e:       # noqa: BLE001  a count that fails is only missing on the page
-                    self.log("service").write(f"{self.clock():%m-%d %H:%M} file counts failed: {arrtool.redact(e)}\n")
-                finally:
+            try:
+                while True:
                     with self._view_lock():
-                        self.ladder_bg_running = None
+                        if not q or self.shutdown_at is not None:
+                            return
+                        k, w = q.popitem(last=False)
+                        self.ladder_bg_running = k
+                    try:
+                        w()
+                    except Exception as e:       # noqa: BLE001  a failed count is said on the page, not retried
+                        why = arrtool.redact(e)[:200]
+                        with self._view_lock():
+                            self.__dict__.setdefault("ladder_bg_failed", {})[k] = (time.monotonic(), why)
+                        try:
+                            self.log("service").write(f"{self.clock():%m-%d %H:%M} file counts failed: {why}\n")
+                        except OSError:          # a log that can't be written never stops the worker
+                            pass
+                    finally:
+                        with self._view_lock():
+                            self.ladder_bg_running = None
+            finally:
+                with self._view_lock():
+                    self._ladder_bg_thread = None
+                    self.ladder_bg_running = None
+                    q.clear()
         threading.Thread(target=run, name="ladder-counts", daemon=True).start()
+
+    def _ladder_bg_fail_locked(self, key):
+        """the reason key's count failed in the last LADDER_BG_FAIL_KEEP seconds, else None (the view lock held)"""
+        failed = self.__dict__.setdefault("ladder_bg_failed", {})
+        now = time.monotonic()
+        for k in [k for k, (t, _) in failed.items() if now - t > self.LADDER_BG_FAIL_KEEP]:
+            failed.pop(k, None)
+        got = failed.get(key)
+        return got[1] if got else None
+
+    def ladder_bg_failed_why(self, key):
+        """the redacted reason key's count failed a moment ago, else None: the page says "file counts failed: …"
+        instead of counting for ever"""
+        with self._view_lock():
+            return self._ladder_bg_fail_locked(key)
 
     # -- Ranks → Legacy labels: where each label sits, and placing it (stages the usual score override)
     def _legacy_ladders(self, model):
@@ -8404,8 +8447,12 @@ class Service:
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
         now_stamp = (snap_t,) + self._model_stamp(model)
-        live = self._view_cached("organize-now", lib, now_stamp,
-                                 lambda: self._organizer_now(model, lib, snap_t))
+        # round 2 (S12-O1): never matched in the request. Not cached yet: the file-count worker matches the files, and
+        # the page shows the ladder at once (the last counts made for this library, else none) and says so
+        live = self._view_peek("organize-now", lib, now_stamp)
+        now_wait = None
+        if live is None:
+            live, now_wait = self._organizer_now_later(model, lib, snap_t, now_stamp)
         side, stage_err, fa, sk = None, None, None, None
         if edits:
             sk = self._staged_key(edits, lib)
@@ -8414,16 +8461,51 @@ class Service:
             stage_err = side.get("error")
             if not side.get("tiered"):
                 side = None                    # a staged change makes it Read only: nothing of it to compare
-        if side is not None and live["has_files"]:      # no snapshot files: no staged counts either
+        count_err = (now_wait or {}).get("error")
+        if side is not None and live["has_files"] and now_wait is None:   # no snapshot files: no staged counts either
             fa = self._organizer_files_after(lib, now_stamp, sk, live, side)
+            if fa is None:
+                count_err = self.ladder_bg_failed_why(("organize", lib, (now_stamp, sk)))
         got = self._organizer_compute(model, lib, live, side, fa)
         out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
                    staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
                                 and e.get("kind") in ("move", "score", "ctier", "convert", "place")],
                    own_add=self._organizer_own_add(model, lib),
                    # the staged file counts are being worked out (a change to which formats match): shown without
-                   counting=side is not None and live["has_files"] and fa is None)
+                   counting=not count_err and (now_wait is not None or (side is not None and live["has_files"]
+                                                                        and fa is None)),
+                   # round 2: the live counts are being worked out too (now_counting); shown meanwhile, the last ones
+                   # made for this library (now_stale), else none. count_error: the worker's count failed a moment ago
+                   now_counting=now_wait is not None and not count_err,
+                   now_stale=bool(now_wait and now_wait.get("stale")), count_error=count_err)
         return out
+
+    def organizer_counts_ready(self, lib):
+        """round 2 (S03-16): True when Organize's live file counts for lib are worked out for the current snapshot and
+        config (the Ladder then shows them without a press of Count files). Never works anything out"""
+        model = self.load_model()
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
+        return self._view_peek("organize-now", lib, (snap_t,) + self._model_stamp(model)) is not None
+
+    def _organizer_now_later(self, model, lib, snap_t, now_stamp):
+        """round 2 (S12-O1): Organize's live half when it isn't cached: (live, None) once worked out (a fake runner
+        works it out right here), else (the ladder without fresh counts, {"stale", "error"}) while the file-count worker
+        matches the files. Meanwhile the counts are the last ones matched for this library (an older snapshot or
+        older formats: "stale"), else none; "error": the worker's count failed a moment ago"""
+        key = ("organize-now", lib, now_stamp)
+        self._ladder_bg(key, lambda: self._view_cached("organize-now", lib, now_stamp,
+                                                       lambda: self._organizer_now(model, lib, snap_t)))
+        got = self._view_peek("organize-now", lib, now_stamp)
+        if got is not None:
+            return got, None
+        side = self._organizer_side(model, lib)
+        last = self._view_last("organize-match", lib)
+        matched = last[1] if last and isinstance(last[1], dict) and last[1].get("files") else None
+        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if matched else [])
+        live = dict(side, matched=matched or {"files": [], "sets": []}, counts=counts, files_at=None,
+                    has_files=matched is not None)
+        return live, {"stale": matched is not None, "error": self.ladder_bg_failed_why(key)}
 
     def _organizer_side(self, model, lib, staged_key=None):
         """one side of Organize (the live Model, or the staged one with staged_key): its built formats, ladder rows,
@@ -8450,9 +8532,12 @@ class Service:
         side = self._organizer_side(model, lib)
         snapf = self._files_snapshot() or {}
         files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
+        # round 2 (S12-O1): the formats changed on the same snapshot (an Apply): only the changed ones are matched again
+        last = self._view_last("organize-match", lib)
+        prior = last[1] if last and isinstance(last[0], tuple) and last[0][:1] == (snap_t,) else None
         matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
                                     lambda: arrtool.ladder_file_matches(model, lib, files,
-                                                                        built=(side["b"], side["R"])))
+                                                                        built=(side["b"], side["R"]), prior=prior))
         counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if files else [])
         return dict(side, matched=matched, counts=counts, files_at=snapf.get("at"), has_files=bool(files))
 
@@ -11703,11 +11788,50 @@ class Service:
 
     def organize_warm(self):
         """1.1.2: each Managed library's Organize view worked out in the file-count worker (only there: never on a
-        fake runner's thread), after an audit or a plan, so the next visit reads it from the cache"""
+        fake runner's thread), after an audit or a plan and soon after the service starts, so the next visit reads it
+        from the cache. Round 2: the live half (which formats each file matches) first, then the view"""
         if self._ladder_bg_inline():
             return
         for n in self.organizer_libs():
-            self._ladder_bg(("warm", n), lambda n=n: self.organizer_view(n))
+            self._ladder_bg(("warm", n), lambda n=n: self._organize_warm_one(n))
+
+    def _organize_warm_one(self, lib):
+        """one library's Organize halves, in the file-count worker: the live one worked out here, then the view (its
+        staged counts, when they need matching, queued behind)"""
+        model = self.load_model()
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
+        now_stamp = (snap_t,) + self._model_stamp(model)
+        self._view_cached("organize-now", lib, now_stamp, lambda: self._organizer_now(model, lib, snap_t))
+        self.organizer_view(lib)
+
+    ORGANIZE_WARM_START_S = 15      # seconds after a start before the first warm-up (the page comes up first)
+    ORGANIZE_WARM_TRIES = 8         # times it looks again for the main loop before it gives up (a test's Service)
+
+    def organize_warm_start(self, born, tries):
+        """round 2 (S12-O1): the warm-up after a start, with the real runner: once the main loop ticks (a Service a test
+        makes and never runs is left alone) and the last audit's snapshot exists, organize_warm. Checks again every
+        ORGANIZE_WARM_START_S seconds, at most `tries` times"""
+        def later():
+            if self.shutdown_at is not None:
+                return
+            ticked = (getattr(self, "last_tick", None) or 0) - born > 1
+            if not ticked:
+                if tries > 1:
+                    self.organize_warm_start(born, tries - 1)
+                return
+            if os.path.exists(os.path.join(self.state_dir, "snapshot-files.json.gz")):
+                try:
+                    self.organize_warm()
+                except Exception as e:       # noqa: BLE001  a warm-up that fails leaves the first visit to count
+                    try:
+                        self.log("service").write(f"{self.clock():%m-%d %H:%M} Organize warm-up failed: "
+                                                  f"{arrtool.redact(e)}\n")
+                    except OSError:
+                        pass
+        t = threading.Timer(self.ORGANIZE_WARM_START_S, later)
+        t.daemon = True
+        t.start()
 
     def simulate(self):
         """the kept day-one estimate for the last good plan, read only: None with no good plan, {"pending": True}

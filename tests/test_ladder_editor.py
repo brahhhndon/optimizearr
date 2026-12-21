@@ -117,8 +117,9 @@ class Files(CH.Base):
             dict(OS_.SHOW, season=2, profile="1080p", size=2 * 1024 ** 3, name="Show.S02E01.1080p.WEB.x265-MeGusta.mkv")]})
 
     def test_counted_once_and_kept_after_a_stage(self):
-        real = T.ladder_file_scores
-        with mock.patch("arrtool.ladder_file_scores", side_effect=real) as lfs:
+        # round 2 (S03-16): the counts are Organize's (one worker, one cache): files are matched once
+        real = T.ladder_file_matches
+        with mock.patch("arrtool.ladder_file_matches", side_effect=real) as lfs:
             S.render_ladder(S.ladder_view(self.svc, "sonarr"))
             self.assertEqual(lfs.call_count, 0)
             v = S.ladder_view(self.svc, "sonarr", count=True)

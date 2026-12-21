@@ -593,12 +593,19 @@ def _org_score_cell(r):
     return _e(fmt_n(r["score"]))
 
 
-def _org_files_cell(r):
+def _org_files_cell(r, counting=False, now_pending=False):
     """the files on a row, now and with the staged changes; the word (file or files, by the last count) shows only on
-    a phone's card, where no column heading names it"""
+    a phone's card, where no column heading names it. Round 2 (S04-R2-03): while the staged counts are worked out
+    (counting) the live count stays and only the after side waits ("208 → …"); while the live ones are (now_pending,
+    no earlier count to show) the cell is just "…"."""
+    if now_pending:
+        return "<span class=mut title='Counting the files'>…</span>"
     n, a = r.get("files"), r.get("files_after")
     last = n or 0 if a is None or a == n else a
     word = f"<span class=fwd> {'file' if last == 1 else 'files'}</span>"
+    if a is None and counting:
+        return (f"{_e(fmt_n(n or 0))} → <span class=mut title='Counting the files after the staged changes'>…</span>"
+                + word)
     if a is None or a == n:
         return _e(fmt_n(n or 0)) + word
     return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>{word}"
@@ -814,7 +821,7 @@ def _org_who_html(c):
     return _e(_org_who(c)).replace(" · ", "&nbsp;·&nbsp;")
 
 
-def _org_cut_row(c, total_cols=5, lib=""):
+def _org_cut_row(c, total_cols=5, lib="", counting=False, now_pending=False):
     """one cutoff line across the ladder: where the arr stops upgrading, for which profiles, and how many files sit
     under it (upgrade candidates) now and with the staged changes"""
     # review 5 (B6): its "today" pill sits right after the score, where the ghost line's "after Apply" one does
@@ -831,14 +838,21 @@ def _org_cut_row(c, total_cols=5, lib=""):
     elif c.get("differs"):
         # review 7 (9): the library's own app, not "Radarr/Sonarr", on one library's ladder
         lines.append(f"{arr_word(lib)} has {fmt_n(c['arr'])} today. The next Apply sets {fmt_n(c['apply'])}.")
-    if c.get("files"):
+    if now_pending:
+        # round 2 (S12-O1): the live counts are worked out in the background; the page updates by itself
+        lines.append("Counting the files below this score cutoff…")
+    elif c.get("files"):
         b, a = c.get("below") or 0, c.get("below_after")
         # review 6 (F1-14): what it counts, by name: the score cutoff, not Trends' quality cutoff (Cutoff unmet)
         w = f"{fmt_n(b)} of {plural(c['files'], 'file')} {'is' if b == 1 else 'are'} below this score cutoff now"
-        if a is not None and a != b:
+        if a is None and counting:
+            # round 2 (S12-R3): the staged count is still being worked out, said rather than left out
+            lines.append(w + ".")
+            w = "With the staged changes: counting…"
+        elif a is not None and a != b:
             lines.append(w + ".")
             w = f"With the staged changes applied: {fmt_n(a)}"
-        lines.append(w + ".")
+        lines.append(w if w.endswith("…") else w + ".")
     sub = "".join(f"<br><span class=mut>{_e(x)}</span>" for x in lines)
     # data-cut / data-below: the line's score and the files under it, for the drag preview (power-rank.mjs)
     below = c.get("below_after") if c.get("below_after") is not None else c.get("below")
@@ -870,8 +884,9 @@ def _org_cut_lines(cuts):
     return out
 
 
-def _org_cut_html(c, lib=""):
-    return _org_ghost_row(c, lib=lib) if c.get("ghost") else _org_cut_row(c, lib=lib)
+def _org_cut_html(c, lib="", counting=False, now_pending=False):
+    return _org_ghost_row(c, lib=lib) if c.get("ghost") else _org_cut_row(c, lib=lib, counting=counting,
+                                                                         now_pending=now_pending)
 
 
 def staged_run_plan_html(back_words="Changes"):
@@ -900,8 +915,9 @@ def organize_staged_html(lib, n, here, arrows=True, counting=False):
     else:
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
     if counting:
-        # batch A's contract (organizer_view counting=True): the files after the staged changes are still counted
-        lines.append("<p class=mut>Counting files…</p>")
+        # batch A's contract (organizer_view counting=True): the files after the staged changes are still counted.
+        # Round 2 (S04-R2-03): said plainly, and the page reloads itself meanwhile (render_organizer)
+        lines.append(f"<p class=mut>{_e(ORGANIZE_COUNTING_WORDS)}</p>")
     elif k and arrows:
         lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
     elif k:
@@ -911,6 +927,30 @@ def organize_staged_html(lib, n, here, arrows=True, counting=False):
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
             + f"<div class=orun>{staged_run_plan_html()} <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Unstage or "
               "edit on the Ladder →</a></div></section>")
+
+
+ORGANIZE_COUNTING_WORDS = ("Counting the files after the staged changes (a few seconds). This page updates by "
+                           "itself.")
+ORGANIZE_NOW_COUNTING_WORDS = "Counting the files on each rank (a few seconds). This page updates by itself."
+ORGANIZE_STALE_WORDS = ("The file counts below are from the last count. The new ones follow in a few seconds: this "
+                        "page updates by itself.")
+ORGANIZE_REFRESH_S = 5           # seconds between reloads while the counts are worked out (?norefresh=1 stops it)
+
+
+def organize_counting_html(v):
+    """round 2 (S12-O1, S11-08): what the files column shows while the worker counts, or that it failed, above the
+    ladder. "" when the counts are there"""
+    if v.get("count_error"):
+        return (f"<section class=warn><p>File counts failed: {_e(v['count_error'])}. The ladder below is right; "
+                "only its file counts are missing. They are tried again on a later visit.</p></section>")
+    if v.get("now_counting"):
+        return f"<p class='mut ocount'>{_e(organize_now_counting_words(v.get('now_stale')))}</p>"
+    return ""
+
+
+def organize_now_counting_words(stale):
+    """the words while the live counts are worked out: the last count shown meanwhile (stale), or none"""
+    return ORGANIZE_STALE_WORDS if stale else ORGANIZE_NOW_COUNTING_WORDS
 
 
 def render_organizer(v, note="", err=""):
@@ -954,7 +994,10 @@ def render_organizer(v, note="", err=""):
                      or (r.get("files_after") is not None and r["files_after"] != r.get("files")) for r in rows_)
         out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows,
                                         counting=bool(v.get("counting"))))
-    if not v.get("files_total"):
+    out.append(organize_counting_html(v))
+    now_pending = bool(v.get("now_counting") and not v.get("now_stale"))
+    counting = bool(v.get("counting"))
+    if not v.get("files_total") and not now_pending:
         out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},
                                "Run the library audit", "small") + "</div>")
@@ -964,7 +1007,7 @@ def render_organizer(v, note="", err=""):
     for r in rows:
         sc = r["after"] if r.get("after") is not None else r["score"]
         while cuts and isinstance(sc, int) and sc < cuts[0]["at"]:
-            out.append(_org_cut_html(cuts.pop(0), lib))
+            out.append(_org_cut_html(cuts.pop(0), lib, counting, now_pending))
         extra = ""
         if r["kind"] == "own":
             extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
@@ -991,10 +1034,10 @@ def render_organizer(v, note="", err=""):
         rid = f" id='{_e(organizer_row_id(r.get('key') or r.get('cf') or r['name']))}'"
         out.append(f"<tr{rid}{cls}><td>{name}{extra}</td><td>{_e(kind)}</td>"
                    f"<td class=num>{_org_score_cell(r)}</td>"
-                   f"<td class=num>{_org_files_cell(r) if not v.get('counting') else '…'}</td>"
+                   f"<td class=num>{_org_files_cell(r, counting, now_pending)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
-        out.append(_org_cut_html(c, lib))
+        out.append(_org_cut_html(c, lib, counting, now_pending))
     out.append("</table></section>")
     out.append(organizer_own_add_html(v.get("own_add"), lib))
     out.append(organizer_own_html(v))
@@ -1002,7 +1045,8 @@ def render_organizer(v, note="", err=""):
                f"change) · <a href='{_e(page_url('/tiers', lib=lib))}'>Ranks</a> (each rank's groups) · "
                f"<a href='{_e(page_url('/what-if', lib=lib))}'>What if</a> (move one group) · <a href='/changes'>"
                "Changes</a> (plan and Apply).</p>")
-    return page("Organize ranks", "".join(out))
+    # round 2 (S04-R2-03): while the counts are worked out the page reloads itself (Stop auto-refresh: ?norefresh=1)
+    return page("Organize ranks", "".join(out), refresh=ORGANIZE_REFRESH_S if counting else False)
 
 
 # 1.1.1 (backlog 44): Preferences, the owner's taste in one place. It only reads; its buttons are staging that already

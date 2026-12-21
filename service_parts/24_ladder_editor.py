@@ -5,14 +5,13 @@
 # change (all libraries) with its own Unstage. Every control here is an existing staging route (RANK_PLACE_POST,
 # LEGACY_STEP_POST, LEGACY_POST, CTIER_POST, /changes/score, FMTKEEP_POST, /changes/remove): staging writes only
 # Optimizearr's own pending file, never an app, and Changes → plan → Apply stays the only way anything gets there.
-# Speed: the page never scores files. It shows file counts only from its own cache (LADDER_FILES), which a press of
-# "Count files" fills once per audit snapshot and config; a staged change keeps it (pending.json is not in its key).
+# Speed: the page never scores files. Its file counts are Organize's (organizer_view): worked out in the file-count
+# worker once per audit snapshot and config, shown once "Count files" asks or Organize has them already.
 LADDER_PATH = "/ladder"
 LADDER_TITLE = "Ladder"
 # the token a Ladder form sends so its press lands back on the Ladder (back=ladder; from=ladder on RANK_PLACE_POST,
 # whose own field is "from"). Only this word: the library and the row come from the form's own checked fields
 LADDER_BACK = "ladder"
-LADDER_FILES_KEEP = 16                  # cached file counts kept (one per library and snapshot)
 # where a row's score comes from, in a word or two (the "from" column)
 LADDER_SRC_WORDS = {"shipped": "default", "own": "your score", "top": "placed at the top",
                     "rank": "your rank", "label": "legacy label", "size": "size rule", "none": "no rank"}
@@ -164,30 +163,23 @@ def _ladder_compute(svc, model, lib):
             "fleet_at": (fl_ or {}).get("at")}
 
 
-def ladder_files(svc, model, lib, count=False):
-    """the files on each row, from this page's own cache: {labels: {row cf: files}, scores: {(profile, score): files},
-    total, at}. None until "Count files" (count=True) fills it: then every file of the last audit's snapshot is scored
-    once, offline, on the live ladder (what the arr scores today). The key is the snapshot, the rank data, the config,
-    the overlay and the rank moves, never pending.json: a staged change keeps the counts"""
-    snap = os.path.join(svc.state_dir, "snapshot-files.json.gz")
-    stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
-                  (snap, model.data_path, svc.config_path, svc.overlay_path, svc.moves_path))
-    key = (lib, stamp)
-    cache = svc.__dict__.setdefault("ladder_files_cache", collections.OrderedDict())
-    with svc.whatif_lock:
-        got = cache.get(key)
-    if got is not None or not count:
-        return got
-    snapf = svc._files_snapshot() or {}
-    files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
-    now = arrtool.ladder_file_scores(model, lib, files) if files else []
-    got = {"labels": dict(collections.Counter(lb for lb, _, _ in now)),
-           "scores": dict(collections.Counter((pr, sc) for _, sc, pr in now)), "total": len(now), "at": snapf.get("at")}
-    with svc.whatif_lock:
-        cache[key] = got
-        while len(cache) > LADDER_FILES_KEEP:
-            cache.popitem(last=False)
-    return got
+def ladder_files(svc, lib, count=False):
+    """the files on each row, now and with the staged changes, from Organize's own counts (round 2, S03-16 and
+    S03-02: the same file-count worker, cache and counting state, never a file scored in the request): {labels: {row
+    cf: files}, after: {row cf: files once the staged changes apply, None while counted}, cuts: {(score, profiles):
+    (below now, below after)}, total, at, counting, now_counting, now_stale, count_error}. None until "Count files"
+    (count=True) asks, unless Organize has the counts already"""
+    if not count and not svc.organizer_counts_ready(lib):
+        return None
+    ov = svc.organizer_view(lib)
+    rows = [r for r in ov.get("rows") or () if isinstance(r, dict) and r.get("cf")]
+    return {"labels": {r["cf"]: r.get("files") or 0 for r in rows},
+            "after": {r["cf"]: r.get("files_after") for r in rows} if ov.get("staged") else {},
+            "cuts": {(c.get("arr"), tuple(c.get("profiles") or ())): (c.get("below"), c.get("below_after"))
+                     for c in ov.get("cutoffs") or () if isinstance(c, dict)},
+            "total": ov.get("files_total") or 0, "at": ov.get("files_at"), "staged": bool(ov.get("staged")),
+            "counting": bool(ov.get("counting")), "now_counting": bool(ov.get("now_counting")),
+            "now_stale": bool(ov.get("now_stale")), "count_error": ov.get("count_error")}
 
 
 def ladder_view(svc, lib=None, count=False):
@@ -212,16 +204,9 @@ def ladder_view(svc, lib=None, count=False):
     stamp = tuple(os.path.getmtime(x) if x and os.path.exists(x) else 0 for x in
                   (model.data_path, svc.config_path, svc.overlay_path, svc.moves_path,
                    os.path.join(svc.pending_dir, "pending.json"), os.path.join(svc.state_dir, REPORTS["fleet"]), pf))
-    key = ("ladder", lib, stamp, pf)
-    with svc.whatif_lock:
-        got = svc.ladder_cache.get(key)
-    if got is None:
-        got = _ladder_compute(svc, model, lib)
-        with svc.whatif_lock:
-            if len(svc.ladder_cache) > 10:
-                svc.ladder_cache.clear()
-            svc.ladder_cache[key] = got
-    return dict(out, **got, files=ladder_files(svc, model, lib, count))
+    # round 2 (S03-01): the ladder pages' one cache (per-kind LRU, single flight), never a clear-everything dict
+    got = svc._view_cached("ladder", lib, (stamp, pf), lambda: _ladder_compute(svc, model, lib))
+    return dict(out, **got, files=ladder_files(svc, lib, count))
 
 
 # ---- the page
@@ -331,22 +316,40 @@ def _ladder_controls(r, v):
 
 
 def _ladder_files_cell(r, v):
+    """a row's files now, and with the staged changes ("208 → 190"; "208 → …" while they are counted; "…" while
+    the live ones are, round 2 S03-02)"""
     fl = v.get("files")
     if not fl:
         return ""
+    if fl.get("now_counting") and not fl.get("now_stale"):
+        return "<span class=mut title='Counting the files'>…</span>"
     n = (fl.get("labels") or {}).get(r["cf"], 0)
-    return _e(fmt_n(n)) if n else "<span class=mut>0</span>"
+    now = _e(fmt_n(n)) if n else "<span class=mut>0</span>"
+    if not fl.get("staged") or r["cf"] not in (fl.get("after") or {}):
+        return now
+    a = fl["after"][r["cf"]]
+    if a is None:
+        return now + (" → <span class=mut title='Counting the files after the staged changes'>…</span>"
+                      if fl.get("counting") else "")
+    return now if a == n else f"{now} → <b>{_e(fmt_n(a))}</b>"
 
 
 def _ladder_cut_row(c, v, cols):
     """one cutoff line across the ladder: where upgrades stop, for which profiles, and (with counted files) how many
-    files sit under it today"""
+    files sit under it today and with the staged changes"""
     score = c["at"]
     fl = v.get("files")
     below = ""
     if fl and not c.get("ghost"):
-        n = sum(x for (pr, s_), x in (fl.get("scores") or {}).items() if pr in c["profiles"] and s_ < c["arr"])
-        below = f" · {_e(plural(n, 'file'))} below it today"
+        n, a = (fl.get("cuts") or {}).get((c.get("arr"), tuple(c.get("profiles") or ())), (None, None))
+        if fl.get("now_counting") and not fl.get("now_stale"):
+            below = " · counting the files below it…"
+        elif isinstance(n, int):
+            below = f" · {_e(plural(n, 'file'))} below it today"
+            if fl.get("staged") and a is None and fl.get("counting"):
+                below += "; with the staged changes: counting…"
+            elif fl.get("staged") and isinstance(a, int) and a != n:
+                below += f"; with the staged changes: {_e(fmt_n(a))}"
     tag = (" <span class='pill p-warn'>after Apply</span>" if c.get("ghost") else
            " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else "")
     return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(score)}><td colspan={cols}>"
@@ -485,7 +488,15 @@ def render_ladder(v, note="", err=""):
     fl = v.get("files")
     if fl is None:
         main.append(f"<p class='mut lfiles'><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>Count files</a> "
-                    "on each rank: it reads the last library audit once, up to a minute on a big library.</p>")
+                    "on each rank: it reads the last library audit once, in the background (a few seconds; the page "
+                    "updates by itself).</p>")
+    elif fl.get("count_error"):
+        main.append(f"<section class=warn><p>File counts failed: {_e(fl['count_error'])}. They are tried again on a "
+                    "later visit.</p></section>")
+    elif fl.get("now_counting"):
+        main.append(f"<p class='mut lfiles'>{_e(organize_now_counting_words(fl.get('now_stale')))}</p>")
+    elif fl.get("counting"):
+        main.append(f"<p class='mut lfiles'>{_e(ORGANIZE_COUNTING_WORDS)}</p>")
     elif not fl.get("total"):
         main.append("<p class='mut lfiles'>No file counts: the last library audit has no files for this library.</p>")
     else:
@@ -506,4 +517,5 @@ def render_ladder(v, note="", err=""):
         "now.",
         "Your own ranks are added, changed and removed on Organize (Edit)."]))
     out.append(f"<div class=ledit><div class=lmain>{''.join(main)}</div>{_ladder_staged(v)}</div>")
-    return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
+    counting = bool(fl and fl.get("counting") and not fl.get("count_error"))
+    return page(LADDER_TITLE, "".join(out), current=LADDER_PATH, refresh=ORGANIZE_REFRESH_S if counting else False)
