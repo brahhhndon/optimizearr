@@ -116,7 +116,7 @@ class ConfigCheck(Base):
         """1.1.2 (53): which two settings clash, and where on the page (or in the config) to take either one off"""
         w = self.refused(rank_places={"megusta": "with:qxr"}, score_overrides={"megusta": 3600})
         for part in ("x265 MeGusta is placed with x265 QxR", "a score of your own (3600)", "on the Ladder",
-                     "your own score…", "rank_places.megusta", "Changes → Score override", "leave the score blank",
+                     "your own score…", "rank_places.megusta", "score box and press Set", "leave the score blank",
                      "score_overrides.megusta"):
             self.assertIn(part, w)
 

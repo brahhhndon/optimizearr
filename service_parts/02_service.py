@@ -2164,7 +2164,7 @@ class Service:
                 else:
                     mv = self.materialize_moves(self.pending_edits())
                     if mv is None:
-                        raise ValueError("an old full copy of the tier data is in use: convert it on Changes first, "
+                        raise ValueError("an old full copy of the tier data is in use: convert it on the Ladder first, "
                                          "then move a group for one library. Nothing was staged.")
                     d_ = self.library_rank_data(mv, lib)
                 why = arrtool.move_refusal(d_, edit["group"], edit["tier"])
@@ -8712,7 +8712,7 @@ class Service:
             m = self._staged_model(before) if before else model
             if not rank_place_options(m, instance, key):
                 raise ValueError(f"{tier_word(key)} can't take a score of yours here: it isn't one of {instance}'s x265 "
-                                 "ranks, it has a score of yours already (change it on Changes → Score override), or "
+                                 "ranks, it has a score of yours already (change its score box on the Ladder), or "
                                  "another rank is placed with it. Nothing was staged.")
             cur = arrtool.Builder(m, instance).scores().get(key)
             if not isinstance(cur, int) or isinstance(cur, bool):

@@ -346,8 +346,8 @@ def both_set_words(d, inst, k, place, score):
     return (f"instance {inst} sets {k} in both score_overrides and rank_places: {cf} is placed "
             f"{rank_place_words(d, place)} and has a score of your own{sc}. Keep one. For your own score, take the "
             f"place off: on the Ladder pick \"your own score…\" in {cf}'s Move list, or remove "
-            f"rank_places.{k} from instances.{inst} in the config. For the place, take your score off: on Changes → "
-            f"Score override pick {inst} and {cf} and leave the score blank, or remove score_overrides.{k} there")
+            f"rank_places.{k} from instances.{inst} in the config. For the place, take your score off: on the Ladder "
+            f"for {inst}, empty {cf}'s score box and press Set, or remove score_overrides.{k} there")
 
 
 def rank_place_errors(d, inst, cfg, ladder):

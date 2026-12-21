@@ -578,8 +578,8 @@ def move_refusal(d, g, t):
         cf = d["x265_tiers"][k].get("cf") or k
         return (f"{g} is the only group in {cf}. Moving it out would leave that rank with no group, and a rank with "
                 "no group would match every x265 release, so files would score two ranks at once. Leave this group "
-                f"where it is and change the rank's score instead: on Changes, Add a change, Score override, {cf} "
-                "for a library (-10000 blocks it: its releases are never grabbed)")
+                f"where it is and change the rank's score instead: on the Ladder, type a score in {cf}'s score box "
+                "for that library (-10000 blocks it: its releases are never grabbed)")
     return None
 
 
