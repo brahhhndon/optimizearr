@@ -170,7 +170,7 @@ class ProblemsAndDecide(unittest.TestCase):
         self.assertGreater(len(areas), 4, areas)
         h = S.needs_you_html(st(to_fix={a: 1 for a in areas}))
         self.assertRegex(h, r"<span class=dl><a href='/fix\?area=[\w-]+'>[^<]+</a></span> <span class=dn>1</span>")
-        self.assertRegex(h, r"<span class=dl><a href='/fix\?tab=suggestions'>\d+ more</a></span>")
+        self.assertRegex(h, r"<span class=dl><a href='/fix\?tab=suggestions'>\d+ more lists?</a></span>")  # R2 S05-12
 
     def test_counts_stay_with_their_words(self):
         h = self.lists()

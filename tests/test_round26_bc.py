@@ -170,7 +170,7 @@ class StatusBroken(unittest.TestCase):
         h = S.needs_you_html(st)
         self.assertIn("broken now", h)
         self.assertIn("· </span>11 more problems", h)
-        self.assertIn("Problems <b>11</b> <span class=mut>wrong now</span>", h)
+        self.assertIn("Problems <b>11</b> <span class=mut>things to fix</span>", h)   # R2 S05-16: never "wrong now"
         self.assertNotIn("18", re.sub(r"<[^>]+>", "", h))
         self.assertNotIn("of them under Broken now", h)
 

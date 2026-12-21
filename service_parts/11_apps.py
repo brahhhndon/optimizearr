@@ -2259,15 +2259,43 @@ def lanes_count_note(rep, lanes_, st):
     return "<p class='mut lanesum'>" + "<br>".join(out) + "</p>"
 
 
+def search_fold(h, summary="", opened=False):
+    """R2 S01-3, S05-11: one of Upgrade search's statistic sections folded to its heading and a one-line count
+    (server-made html in, the same section as a section.fold with its <details>). h unchanged when it isn't one
+    section with an <h2> first"""
+    m = re.match(r"(<section\b[^>]*>)(<h2>)(.*?)(</h2>)(.*)</section>\Z", h or "", re.S)
+    if not m:
+        return h or ""
+    tag = m.group(1).replace("<section", "<section class=fold", 1) if "class=" not in m.group(1) else m.group(1)
+    said = f" <span class=mut>· {_e(summary)}</span>" if summary else ""
+    return (f"{tag}<details{' open' if opened else ''}><summary><h2>{m.group(3)}{said}</h2></summary>{m.group(5)}"
+            "</details></section>")
+
+
+def search_index(parts):
+    """the jump chips over Upgrade search's sections, as To fix's (section_index): [(id, label, count or None)]"""
+    return section_index([(f"#{i}", lbl, n, False, False) for i, lbl, n in parts if i], "Upgrade search: sections")
+
+
 def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
     apart from Stop and Snooze / Unsnooze (this tool's own sweep state)."""
     top = ""
+    # R2 S02-R2-11: #sweep (the sidebar foot's link, Status' and Tasks') lands on the lead sentence when there is one
+    summ = search_summary_html(st, activity) if rep else ""
+    if summ:
+        summ = summ.replace("<p class=pans", "<p class=pans id=sweep", 1)
     if st:
-        top = render_sweep_block(st, libs, lead_said=bool(rep)) + render_safety(st.get("guards"), st.get("sweep") or {})
+        top = render_sweep_block(st, libs, lead_said=bool(rep), cap=((rep or {}).get("caps") or {}).get("per_day")
+                                 if isinstance((rep or {}).get("caps"), dict) else None, anchor=not summ) \
+            + render_safety(st.get("guards"), st.get("sweep") or {})
     tail_ = render_sweep_activity(activity)
+    act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
+    act_n = sum(_int(v.get("searches")) for v in act_libs.values() if isinstance(v, dict))
+    tail_ = search_fold(tail_, f"{act_n:,} searches, {sum(_int(v.get('grabbed')) for v in act_libs.values() if isinstance(v, dict)):,} grabbed"
+                        if act_libs else "")
     if not rep:
         # Schedule's "See the kinds" links to #lanes: the place is there before the first report too
         return page("Search", flash_html(note, err) + top + why_not_form() + empty_state(
@@ -2276,7 +2304,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             "The kinds of search (Upgrade and Fix) and how many of each it runs a day show here after the first "
             "search report.</p></section>" + tail_)
     now_ts = time.time()
-    out = [flash_html(note, err), search_summary_html(st, activity), top, why_not_form(),
+    out = [flash_html(note, err), summ, "", top, why_not_form(),
            f"<p class=mut>Search report as of {when_text(rep.get('at'))}</p><section id=lanes><h2>What it searches "
            "today</h2><p class=mut><b>Upgrade</b> kinds look for a better copy of a file that is fine, or a first copy "
            # review 8 (12): Missing is an upgrade kind with no file yet
@@ -2302,10 +2330,23 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")
-    out.append(render_fix_lanes(rep.get("fix_lanes"), libs))
-    out.append(render_search_caps(rep.get("caps")))
+    # R2 S01-3, S05-11: Now and Safety checks stay open; the statistic sections fold to a one-line count each
+    lanes_at = next(k for k in range(len(out)) if "<section id=lanes>" in str(out[k]))
+    today_n = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
+    out[lanes_at:] = [out[lanes_at].split("<section id=lanes>")[0]
+                      + search_fold("<section id=lanes>" + out[lanes_at].split("<section id=lanes>", 1)[1]
+                                    + "".join(out[lanes_at + 1:]),
+                                    f"{today_n:,} titles searched in {plural(len(lanes_), 'kind')}")]
+    fxl = rep.get("fix_lanes")
+    out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
+    cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
+    out.append(search_fold(render_search_caps(rep.get("caps")),
+                           f"{_int(cp_.get('last_24h')):,} searches in the last 24 h"
+                           + (f" of {_int(cp_.get('per_day')):,}" if _int(cp_.get("per_day")) else "")
+                           if cp_ else ""))
     give = rep.get("give_up") or []
-    out.append(f"<section><h2>Titles the search gave up on <span class=mut>({len(give)})</span></h2>")
+    out.append(f"<section id=gave-up class=fold><details><summary><h2>Titles the search gave up on <span class=mut>"
+               f"({len(give)})</span></h2></summary>")
     # its lead always shows, so an empty list still says what would be here
     out.append("<p class=mut>Titles searched again and again with nothing better found. For each: <b>keep the copy "
                "you have</b> (recommended, where its library has a Keep profile), or skip it for 90 days."
@@ -2321,14 +2362,18 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             top = nr[0][0] if nr and isinstance(nr[0], list) and nr[0] else ""
             inst, item = key_item(r.get("key"))
             rid = row_id("s", r.get("key"))
-            sn = give_up_skip(key_snooze(r.get("key"), libs, _int(r.get("next")) > now_ts), row_back("/search", rid))
+            nx_ = _int(r.get("next"))
+            sn = give_up_skip(key_snooze(r.get("key"), libs, nx_ > now_ts), row_back("/search", rid),
+                              until=_date(nx_) if now_ts < nx_ < arrtool.SNOOZE_FOREVER else
+                              "you press Stop skipping" if nx_ >= arrtool.SNOOZE_FOREVER else "")
             keep = overlay_buttons({inst: ["Keep"]} if "Keep" in ((ov or {}).get(inst) or ()) else None, inst, item)
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), inst, item, libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(r.get('streak'))}</td>"
                        f"<td class=mut>{_e(str(top)[:120])}</td><td>{keep}{sn}</td></tr>")
         out.append("</table>")
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
-    out.append(f"</section><section><h2>Skipped in upgrade search <span class=mut>({len(sz)})</span></h2>"
+    out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
+               f"<span class=mut>({len(sz)})</span></h2></summary>"
                "<p class=mut>Titles resting after empty searches (a grab or a rank-data change ends that), and ones "
                "you skipped (only Stop skipping ends those). As of the last search report.</p>")
     if sz:
@@ -2343,15 +2388,25 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>")
-    out.append("</section>")
+    out.append("</details></section>")
     nr = [x for x in rep.get("near_miss_reasons") or [] if isinstance(x, list) and len(x) == 2]
     if nr:
-        out.append("<section><h2>Why releases were rejected</h2><table><tr><th>reason</th><th>count</th></tr>"
-                   + "".join(f"<tr><td>{_e(str(r)[:160])}</td><td>{_e(c)}</td></tr>" for r, c in nr) + "</table></section>")
+        out.append(search_fold("<section id=rejected><h2>Why releases were rejected</h2><table><tr><th>reason</th>"
+                               "<th>count</th></tr>" + "".join(f"<tr><td>{_e(str(r)[:160])}</td><td>{_e(c)}</td></tr>"
+                                                               for r, c in nr) + "</table></section>",
+                               f"{sum(_int(c) for _r, c in nr):,} in {plural(len(nr), 'reason')}"))
     b = rep.get("budget")
     if b:
-        out.append(render_budget(b))
+        out.append(search_fold(render_budget(b), "Prowlarr's queries against each indexer's limit"))
     out.append(tail_)
+    # the jump chips, as To fix's: the open cards first, then each folded section with its count
+    out[2] = search_index([("sweep" if not summ else "sweep-now", "Now", None), ("safety", "Safety checks", None),
+                           ("lanes", "What it searches", None),
+                           ("fix-lanes" if fxl else "", "Fix searches", None),
+                           ("caps" if cp_ else "", "Caps", None), ("gave-up", "Gave up", len(give)),
+                           ("skipped", "Skipped", len(sz)), ("rejected" if nr else "", "Rejected", None),
+                           ("budget" if b else "", "Prowlarr budget", None),
+                           ("searches-30d" if tail_ else "", "Last days", None)])
     return page("Search", "".join(out))
 
 

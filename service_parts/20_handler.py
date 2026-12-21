@@ -3020,7 +3020,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=True))
             if not html_:
                 return self._send(200, json.dumps(fn()), "application/json")
-            tok, done = svc.act_start(job_f, back, fn)
+            # R2 S02-R2-07: the result comes back inside the section the rows were ticked in, open (at=)
+            tok, done = svc.act_start(job_f, fix_bulk_at(back, ids), fn)
             if not done:
                 return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
             return self._act_result(svc.act_take(tok))

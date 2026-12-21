@@ -607,7 +607,8 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertIn("exists ✓", text(get(APPLIED.port, "/settings?tab=rules")[1]))
         self.assertIn("Set it to what the formats reach…", text(get(APPLIED.port, "/apps")[1]))
         self.assertIn("LQ, blocked is picked for you", text(get(APPLIED.port, "/fix?area=newgroups")[1]))
-        self.assertIn("Passed, but the settings changed since", text(get(APPLIED.port, "/system/tasks")[1]))
+        self.assertIn("Passed, but something changed since (an update, the rank data or your settings)",  # R2 S05-05
+                      text(get(APPLIED.port, "/system/tasks")[1]))
 
     def test_fix_the_label_has_a_dry_run(self):
         # V18: the demo answers repair-quality --page, so Fix the label… shows its confirm, not "nothing to fix"

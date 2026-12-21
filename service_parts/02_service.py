@@ -12151,7 +12151,11 @@ class Service:
                 "upgrades_7d": ups, "x265_pct": libs_x265_share(scored),
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
                 "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in scored.values()), "open_alerts": open_alerts,
-                "failing_jobs": failing, "open_problems": (probs := sorted(self.problems_now())),
+                # R2 S05-15: a job's alert only while the job fails as Status says it (a job that exits non-zero to
+                # mean findings is Findings there, not Broken now)
+                "failing_jobs": failing, "open_problems": (probs := sorted(
+                    k for k in self.problems_now() if not str(k).startswith("job failed: ")
+                    or str(k)[len("job failed: "):] in failing)),
                 # the same two in the page's words, for a dashboard or a phone (the two above are stable ids)
                 "failing_jobs_text": [job_label(n)[0] for n in failing],
                 "open_problems_text": [alert_title(k) for k in probs],
@@ -15027,6 +15031,7 @@ class Service:
             for n in JOB_ORDER:
                 j = self._job_view(n)
                 j["log"] = tail(os.path.join(self.state_dir, "logs", f"{n}.log"))
+                j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
                      "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]),
