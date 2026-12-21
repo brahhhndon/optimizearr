@@ -61,10 +61,10 @@ class OtherPages(unittest.TestCase):
 
     def test_a_shared_disk_folds_its_libraries(self):
         rows = S.disk_rows([], {f"lib{i}": 5e12 for i in range(5)})
-        self.assertEqual([(r["location"], len(r["libs"])) for r in rows], [("root folders of 5 libraries", 5)])
+        self.assertEqual([(r["location"], len(r["libs"])) for r in rows], [("one share for 5 libraries", 5)])
         self.assertEqual(S.disk_rows([], {"a": 5e12, "b": 5e12})[0]["location"], "a, b root folders")
         r = rows[0]
         h = S.disk_location_html(r)
-        self.assertTrue(h.startswith("<details class=hmore><summary>root folders of 5 libraries</summary>"))
+        self.assertTrue(h.startswith("<details class=hmore><summary>one share for 5 libraries</summary>"))
         self.assertEqual(h.count("<li>"), 5)
         self.assertEqual(S.disk_location_html({"location": "a, b root folders"}), "a, b root folders")

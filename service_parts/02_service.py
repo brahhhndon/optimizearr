@@ -12264,7 +12264,10 @@ class Service:
         split = self.problem_split_now()
         broken, more = (split if split else (_int(fixc.get("problem")), max(0, ftc["problems"]
                                                                           - _int(fixc.get("problem")))))
-        decide = ftc["suggestions"] + ftc["storage"]
+        # R2-E (S10-07, S07-04): a Suggestions or Storage list from before the update is left out of To decide, as
+        # Status leaves it out (old_fix_areas), and said apart in the list
+        old_dec = old_fix_areas(fixc, lambda n: {"old": self.result_is_old(n)}, ("suggestions", "storage"))
+        decide = ftc["suggestions"] + ftc["storage"] - sum(_int(fixc.get(a)) for a in old_dec)
 
         def need_count(a, n):
             # R19-05: the unit a count is in: mis-scored rows are groups of files, said as Status says them
@@ -12276,6 +12279,7 @@ class Service:
             return f"{n:,}"
         needs = [f"{FIX_AREAS[a]}: {need_count(a, n)}" + (f" ({k} new this week)" if (k := sum(
             1 for x in items if x["area"] == a and not x["ignored"] and x.get("new"))) else "")
+                 + (" (from before the update, not counted)" if a in old_dec else "")
                  for a, n in fixc.items()]
         needs_areas = list(fixc)
         if broken and "problem" not in fixc:
@@ -12285,8 +12289,8 @@ class Service:
                   if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("7"), dict)]
         # the upgrade report counts its own window (30 days by default): its numbers say so, never "this week"
         up_days = _int(up.get("days")) if _int(up.get("days")) > 0 else 30
-        robots = [f"titles searched by the upgrade search in 7 days: {searched}",
-                  f"upgrades imported in {up_days} days: " + (", ".join(f"{cnt[k]} {w}" for k, w in UPGRADE_KIND_WORDS
+        robots = [f"titles searched by the upgrade search in 7 days: {searched:,}",
+                  f"upgrades imported in {up_days} days: " + (", ".join(f"{cnt[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS
                                                                      if cnt.get(k)) or "nothing imported")]
         links = ["/search", "/upgrades"]
         if removals:
@@ -12368,7 +12372,8 @@ class Service:
                  + f" · {decide} to decide")
         return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
-                "needs_split": {"broken": broken, "problems": more, "decide": decide}, "robots": robots,
+                "needs_split": {"broken": broken, "problems": more, "decide": decide},
+                "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "robots": robots,
                 "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now)}
@@ -15356,6 +15361,22 @@ def upgrade_flags(r):
     return fl
 
 
+def recent_no_rank_link(h):
+    """R2-E (S07-09): no_rank_link's Help link worded "no rank", as Upgrades and To fix say it (no parentheses)"""
+    return no_rank_link(h).replace(">(no rank)</a>", ">no rank</a>")
+
+
+def recent_upgrades_from(rows, now=None):
+    """R2-E (S10-15): where Status' Latest imports come from, by the rows' own newest time (the upgrade report also
+    runs on Run now and after an Apply, so "last night" was not always true)"""
+    ts = [str(r.get("date") or "") for r in rows or () if isinstance(r, dict) and r.get("date")]
+    if not ts:
+        return "From the upgrade report."
+    newest = max(ts)
+    when = rel_time(newest, now if now is not None else datetime.datetime.now()) or when_plain(newest)
+    return f"From the upgrade report: the newest import {when}." if when else "From the upgrade report."
+
+
 def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     """Status: the recent upgrades feed (read-only); each title links to its title page, a downgrade to Explain.
     limit: show only the newest that many, with a count of the rest and the link to all of them. total: how many the
@@ -15372,6 +15393,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     out = [f"<section id=recent><h2>{head}</h2><table><!--nofold--><tr><th>title</th><th>when</th><th class=num>size</th><th>codec</th>"
            "<th class=num title='The score Radarr/Sonarr gave the new file when it was imported; its title page shows the "
            "score now'>score at import</th></tr>"]
+    said_from = recent_upgrades_from(rows, now)
     for r in rows:
         sd = r.get("size_delta_gb")
         # the bar goes first, so every row's size ends at the column's right edge, under its "size" header
@@ -15402,19 +15424,19 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
                  if r.get("score") is not None else "-") + (
             f" <span class={'ok' if scd > 0 else 'bad' if scd < 0 else 'mut'}>({_e(signed(scd))})</span>" if scd is not None
             else " <span class=mut>(new)</span>" if r.get("change") == "new" else "")
-        tier = (f"<div>{no_rank_link(tier_move(r['old_tier'], r['tier']))}</div>" if r.get("old_tier") and
+        tier = (f"<div>{recent_no_rank_link(tier_move(r['old_tier'], r['tier']))}</div>" if r.get("old_tier") and
                 r.get("tier") and r["old_tier"] != r["tier"] else "")
         if not tier and zero and not ranked:
             tier = ("<div class=mut>no rank matched · <a href='/help#release-group-rank'>what ranks are</a></div>")
         elif not tier and zero and not (r.get("gained") or r.get("lost")):
-            tier = (f"<div class=mut>{no_rank_link(_e(str(r.get('tier'))))} · the formats that matched add up to 0"
+            tier = (f"<div class=mut>{recent_no_rank_link(_e(str(r.get('tier'))))} · the formats that matched add up to 0"
                     "</div>")
         if not tier and (r.get("gained") or r.get("lost")):
             # same tier (or none either side): the change came from the other formats
             tier = "<div class=mut>" + _e(", ".join(["+" + x for x in r.get("gained") or []] +
                                                    ["−" + x for x in r.get("lost") or []])) + "</div>"
         elif not tier and scd:
-            tier = f"<div class=mut>{no_rank_link(_e(str(r.get('tier') or '(no rank)').replace('(no tier)', '(no rank)')))}, same rank</div>"
+            tier = f"<div class=mut>{recent_no_rank_link(_e(str(r.get('tier') or '(no rank)').replace('(no tier)', '(no rank)')))}, same rank</div>"
         down = r.get("change") == "down" or (scd is not None and scd < 0)
         why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
                if down and r.get("release") else "")
@@ -15428,7 +15450,7 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
             "replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar is "
             "10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
-    out.append(f"</table><p class=mut><span class=ln>From last night's upgrade report.</span>{key_} " +
+    out.append(f"</table><p class=mut><span class=ln>{_e(said_from)}</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
                "<a class=nw href='/upgrades'>All upgrades →</a></p></section>")
     return "".join(out)

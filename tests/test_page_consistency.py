@@ -275,7 +275,7 @@ class RoundFourRest(unittest.TestCase):
         self.assertIn("<summary>Advanced: the right track is in the file", S.fix_area_cmd("language"))
 
     def test_jargon_lines(self):
-        self.assertIn("From last night's upgrade report.", SRC)
+        self.assertIn("From the upgrade report: the newest import", SRC)    # R2-E (S10-15): the rows' own time
         self.assertNotIn("Writes only /config/pending/", SRC)
         ev = [{"at": "2026-12-03T10:00:00", "kind": "write", "what": "plex: changed the Leaving Soon collection",
                "result": "ok", "bad": False, "call": "PUT /library/collections/1/items"}]

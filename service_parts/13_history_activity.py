@@ -143,7 +143,7 @@ SAME_DISK_SHARE = 0.002
 def same_disk_groups(lib_free):
     """[(free bytes, [library, ...])] from {library: free bytes}: readings within max(10 GB, 0.2%) of the group's
     first (largest) one are one disk (R19-01: each audit reads a shared array minutes apart, so the bytes never
-    match exactly). The group's free space is its newest-looking largest reading; names sorted. Readings that are
+    match exactly). The group's free space is its largest reading; names sorted. Readings that are
     not positive numbers are left out"""
     vals = sorted(((f, str(n)) for n, f in (lib_free or {}).items()
                    if isinstance(f, (int, float)) and not isinstance(f, bool) and f > 0), key=lambda x: (-x[0], x[1]))
@@ -397,8 +397,10 @@ def render_weekly(d, ago=0):
                     + [f"{n_d:,} to decide"])
                 need_n = n_b + n_m + n_d
             else:
-                need_n = sum(ftc.values())
-                sub = f"{plural(ftc['problems'], 'problem')}, {ftc['suggestions'] + ftc['storage']} to decide"
+                # R2-E (S10-07): the lists from before the update left out of To decide, as Status does
+                dec_ = max(0, ftc["suggestions"] + ftc["storage"] - _int(d.get("old_decide")))
+                need_n = ftc["problems"] + dec_
+                sub = f"{plural(ftc['problems'], 'problem')}, {dec_:,} to decide"
             tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
                       ("Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
@@ -480,7 +482,8 @@ def render_weekly(d, ago=0):
     so_far = weekly_so_far(d) if not d.get("past") and not ago else ""
     if so_far:
         h1 = f"This week so far ({so_far}) · {week_label(d['week'])}"
-    return page("Weekly report", "".join(out), h1=h1, doc_title=f"Week of {week_label(d['week'])}")
+    # R2-E (S07-10): the browser tab says what the heading says
+    return page("Weekly report", "".join(out), h1=h1, doc_title=h1)
 
 
 def weekly_so_far(d):
@@ -1151,7 +1154,7 @@ def ls_staged_keys(edits):
 
 def ls_keep_cell(n, x, libs, ov=None, staged=()):
     """a Leaving Soon row's action: Keep this copy, or, once staged and not applied yet, what is left to do (apply on
-    Changes before the grace period ends) with the button greyed to Staged (R14-F10)"""
+    Changes before the grace period ends) with the button grayed to Staged (R14-F10)"""
     if f"{n}:{x.get('key')}" in staged or f"{n}:{_int(x.get('id'))}" in staged:
         dl = x.get("deadline")
         before = f" before {_date(dl)}" if isinstance(dl, (int, float)) and not isinstance(dl, bool) else ""

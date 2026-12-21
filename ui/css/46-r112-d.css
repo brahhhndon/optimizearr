@@ -22,7 +22,7 @@ details.wnfold{margin:4px 0 0;font-size:13px}
 details.wnfold>p{margin:2px 0}
 span.wnat{font-size:12px}
 
-/** R14-F10: a Leaving Soon row whose Keep is staged: the button greyed to Staged */
+/** R14-F10: a Leaving Soon row whose Keep is staged: the button grayed to Staged */
 button.lsdone[disabled]{opacity:.55;cursor:default}
 
 /** R17-8: the chart across libraries needs the page script: the line saying so is for a page without it */

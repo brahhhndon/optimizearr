@@ -442,7 +442,7 @@ class NewGroups(unittest.TestCase):
         st = S.new_group_pick("Kxz", {"example": "Film.2001.1080p.WEB-DL.H.264-Kxz"})
         self.assertEqual(st["pick"], ["t1", "t2", "t3", "lq", "none"])
         self.assertEqual(st["default"], "")
-        self.assertEqual(st["blank"], "pick a rank… (or leave the row: unranked scores 0)")
+        self.assertEqual(st["blank"], "pick a rank… (or leave the row: no rank, 0 points)")
         st = S.new_group_pick("Kxz", {"example": "Film.2001.1080p.BluRay.x265-Kxz"})
         self.assertNotIn("t1", st["pick"])
         self.assertIn("qxr", st["pick"])
@@ -491,7 +491,7 @@ class Dictionarry(unittest.TestCase):
 
     def test_button_says_what_it_stages_and_links_what_if(self):
         h = S.render_dict(self.REP)
-        self.assertIn(">Stage: no rank at all (scores 0)</button>", h)
+        self.assertIn(">Stage: no rank (0 points)</button>", h)
         self.assertIn(">Stage: block this group</button>", h)
         self.assertIn("href='/what-if?group=Zed&amp;tier=none'>Open What if →</a>", h)
         self.assertIn("href='/what-if?group=Yew&amp;tier=lq'>Open What if →</a>", h)
@@ -645,7 +645,7 @@ class BigDemo(unittest.TestCase):
         for tag in ("GERMAN", "DDP5", "AAC2", "HEVC"):
             self.assertNotIn(f"{tag} ", t.replace("WEB-DL.", ""))
         self.assertLess(h.index("Lumenfall"), h.index("PixelForge"))           # 9 grabs before 2
-        self.assertIn("pick a rank… (or leave the row: unranked scores 0)", h)
+        self.assertIn("pick a rank… (or leave the row: no rank, 0 points)", h)
 
     def test_tasks_counts_the_new_groups_to_fix_lists(self):
         from _bigdemo import get
