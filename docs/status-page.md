@@ -1882,7 +1882,10 @@ Everything here also works without script. The script only makes it quicker, and
   - By keyboard: focus the grip, press Space to pick the row up, the arrow keys to move it, Space or Enter to drop it,
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
-  The arrow keys pick, Enter opens. Enter with nothing picked searches as before.
+  It knows every page and tab by name and by the words people use for it, the Settings places it can open (Report
+  only, Quarantine, the safety checks, each integration), each Schedule row, and every rank and release group (each
+  opens Ranks with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked already.
+  Enter with nothing picked searches as before.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
   - Every page: `/` goes to the Find box, `?` shows the keys.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the

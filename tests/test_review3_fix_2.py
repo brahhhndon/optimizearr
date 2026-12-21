@@ -72,7 +72,7 @@ class FormatsMap(unittest.TestCase):
     def test_steps_tab_short_links_and_fixed_columns(self):
         h = S.render_wizard_map(PD, CFG, plan_rc=0)
         hub = re.search(r"<div class=hub role=navigation aria-label='Setup pages'>.*?</div>", h).group(0)
-        self.assertIn("<a href='/setup' aria-current=page>Steps</a>", hub)
+        self.assertIn("<a href='/setup' aria-current=page>Setup</a>", hub)      # 1.1.2: the hub's first tab is named as the hub
         self.assertNotIn("<a href='/wizard' aria-current=page>", hub)
         self.assertIn(">Choose on Changes →</a>", h)
         self.assertNotIn(">Keep it scored as it is, or Stop scoring it, on Changes</a>", h)

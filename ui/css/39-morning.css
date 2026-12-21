@@ -8,8 +8,10 @@ div.st-staged .st-btns{display:inline-flex;flex-wrap:wrap;align-items:center;gap
 header.top a.pill.heldpill{--c:var(--swarn);display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto}
 header.top a.pill.heldpill::before{content:'';flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}
 header.top a.runpill+a.heldpill{margin-left:4px}
-header.top a.pill.heldpill+.hl{margin-left:4px}
-@media (min-width:1024px){header.top a.pill.heldpill{display:none}}
+/** 1.1.2 (R10-4): only where the pill shows. At 1024 px and wider it is hidden, and this rule took .hl's auto margin
+    away there, so the header's right-hand controls jumped about 430 px left beside the search box */
+@media (max-width:1023px){header.top a.pill.heldpill+.hl{margin-left:4px}}
+@media (min-width:1024px){header.top a.pill.heldpill{display:none}header.top a.runpill+a.pill.heldpill+.hl{margin-left:4px}}
 @media (max-width:760px){header.top a.pill.heldpill{order:2;min-height:40px;margin:0;padding:0 10px;font-size:13px}
 header.top a.pill.heldpill .hpw{display:none}}
 /** 7: an amber row on Status (queue cleaning's safety stop, a restored library; it leads the Problems): the amber bar and head, the

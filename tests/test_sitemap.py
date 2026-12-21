@@ -95,7 +95,9 @@ class Summary(unittest.TestCase):
 
     def test_undo_an_apply_and_the_undo_filter(self):
         h = S.render_backups([], arr_backups="<section id=arr-backups></section>")
-        self.assertIn("<h1>Changes to apply</h1>", h)                    # the hub, as every tabbed page
+        # 1.1.2 (R13-F4): the tab's own name, the hub a crumb before it, as every tabbed page
+        self.assertIn("<span class=hubc>Changes to apply<span class=crsep aria-hidden=true> › </span><span class=sr>: "
+                      "</span></span>Undo an apply</h1>", h)
         self.assertIn("id=arr-backups", h)
         self.assertIn("href='/activity?kind=undo'", h)
         self.assertIn(("undo", "Undo"), S.HISTORY_KINDS)

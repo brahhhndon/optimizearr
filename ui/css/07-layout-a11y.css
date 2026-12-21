@@ -319,7 +319,7 @@ ul.lsr{margin:4px 0 10px;padding-left:18px}
 a.chip.on{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
 .sbar.up>span{background:var(--x264)}
 td.sc.diff{color:var(--hi);font-weight:700}
-a.rdot.rd-findings,span.rdot.gone.rd-findings{background:var(--link)}
+a.rdot.rd-findings,span.rdot.gone.rd-findings{background:var(--warn)}
 div.sortp{display:none}form.wsel{display:none}details.hmore>ul.cksum{margin:6px 0;padding-left:18px;color:var(--text);font-size:13px}
 dl.gloss dt:target,dl.gloss dt:target+dd{background:color-mix(in srgb,var(--link) 14%,transparent)}
 dl.gloss dt:target{box-shadow:inset 3px 0 var(--link);padding-left:8px}

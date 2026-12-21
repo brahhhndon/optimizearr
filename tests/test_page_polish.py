@@ -138,7 +138,9 @@ class EmptyStates(unittest.TestCase):
             self.assertNotIn("<div class=tabs>", out, tab)
             self.assertIn("<div class=hub role=navigation aria-label='Settings pages'>", out)
             self.assertIn(f"<a href='/settings?tab={tab}' aria-current=page>{lbl}</a>", out)
-            self.assertIn("<h1>Settings</h1>", out)
+            # 1.1.2 (R11-08): the heading names the open tab, Settings a small crumb before it
+            self.assertIn("<h1><span class=hubc>Settings<span class=crsep aria-hidden=true> › </span><span class=sr>: "
+                          f"</span></span>{lbl}</h1>", out)
             self.assertIn(f"<title>{lbl} · Settings · Optimizearr</title>", out)
         self.assertIn("<title>Libraries · Settings · Optimizearr</title>", S.render_settings([], True))   # 1.0.5
         self.assertIn("<title>Login · Settings · Optimizearr</title>", S.render_settings([], None))     # no password yet: Login first

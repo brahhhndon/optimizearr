@@ -23,6 +23,19 @@ export function dialogOffered(meta, secure) {
   return meta === "on" && secure === true;
 }
 
+/**
+ * 1.1.2 (R16-1): whether a move of the top page is the confirm's own "Cancel, back to <page>": its link opens the
+ * page the dialog was opened from (target=_top), so the tab only scrolls to a fragment of the same page (a hashchange)
+ * and the dialog would stay open. The same address but its fragment: the dialog closes.
+ * @param {string} before the address when the dialog opened
+ * @param {string} after the address now
+ * @returns {boolean}
+ */
+export function backToOpener(before, after) {
+  const cut = (/** @type {string} */ u) => String(u || "").split("#")[0];
+  return Boolean(before) && cut(before) === cut(after);
+}
+
 /** @returns {boolean} the server offered the dialog on this page, and the page is a secure context */
 function offered() {
   const m = document.querySelector('meta[name="confirm-dialog"]');
@@ -62,7 +75,19 @@ function openDialog(label, form, by) {
     note.textContent = "Nothing is done unless you press a button on the page below.";
   });
   dlg.append(bar, frame);
+  // the confirm's Cancel lands on this same page (its back link plus a #row fragment): that move closes the dialog.
+  // Listened to only while the dialog is open
+  const opened = window.location.href;
+  const onMove = () => {
+    if (backToOpener(opened, window.location.href)) {
+      dlg.close();
+    }
+  };
+  window.addEventListener("hashchange", onMove);
+  window.addEventListener("popstate", onMove);
   dlg.addEventListener("close", () => {
+    window.removeEventListener("hashchange", onMove);
+    window.removeEventListener("popstate", onMove);
     dlg.remove();
     clearBusy(form); // the page stayed: its button works again (quick-forms.mjs marked it busy)
     // the browser puts focus back on the button before clearBusy, while it is still disabled, so it lands on the
