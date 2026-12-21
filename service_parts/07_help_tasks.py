@@ -3282,9 +3282,9 @@ def held_todo(reason):
                 f"If it finds a format or score that differs, {_HELD_CHANGES} shows it.</p>")
     if cause == "scores":
         return (("/changes#plan", "Open Changes"),
-                "<p><b>What to do:</b> a format or score in Radarr/Sonarr differs from your config (someone edited it in "
-                f"Radarr/Sonarr, or the last plan wasn't applied). {_HELD_CHANGES} shows the difference and Apply puts your "
-                f"values back; the config check runs again after Apply. {_HELD_LOG}</p>")
+                # live review: two short sentences, not a wall (layout check)
+                f"<p><b>What to do:</b> Radarr/Sonarr's formats or scores differ from your config. {_HELD_CHANGES} "
+                f"shows how, and Apply puts yours back. {_HELD_LOG}</p>")
     if cause == "down":
         return (("/apps", "Open Apps"),
                 "<p><b>What to do:</b> a library didn't answer, so the config check couldn't finish. Check that it is "

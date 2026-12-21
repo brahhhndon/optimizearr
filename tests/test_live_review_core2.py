@@ -183,5 +183,15 @@ class OneBarAndBanner(unittest.TestCase):
         self.assertIn("section.applysum>h2.answer:only-child{margin-bottom:-14px;border-bottom:0}", c)
 
 
+class SearchHeldWords(unittest.TestCase):
+    """/search: the held search's What to do for a score difference is two short sentences (a wall before)"""
+
+    def test_short(self):
+        _, p = S.held_todo("verify failed (VERIFY FAILED: 2 formats)")
+        self.assertIn("Radarr/Sonarr's formats or scores differ from your config.", p)
+        import re
+        self.assertLess(len(re.sub(r"<[^>]+>", "", p)), 220)
+
+
 if __name__ == "__main__":
     unittest.main()
