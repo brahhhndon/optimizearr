@@ -439,8 +439,11 @@ def _ladder_adds(v):
                              aria=f"Stop scoring {r['name']} in {lib}")
         lis.append(f"<li><b>{_e(r['name'])}</b> <span class=mut>{_e(pts)} · "
                    f"{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</span> {btn}</li>")
-    return ("<section class=ladds id=ladd><h3>Formats that add to a rank's score</h3>"
-            f"<ul class=ladd>{''.join(lis)}</ul></section>")
+    # round 2 (S10-03): Organize's heading (one constant), and LQ spelled out once
+    lq = any("LQ" in str(r.get("name")) for r in rows)
+    return (f"<section class=ladds id=ladd><h3>{_e(OWN_ADD_HEADING)}</h3>"
+            "<p class=mut>A release that matches one scores its rank plus or minus these points"
+            + (" (LQ = low quality)" if lq else "") + f".</p><ul class=ladd>{''.join(lis)}</ul></section>")
 
 
 def _ladder_staged(v):

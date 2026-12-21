@@ -252,10 +252,39 @@ async function send(form, route, fields, button, sent) {
     return;
   }
   if (RANK_ROUTES.includes(route)) {
-    showToast(a.message, { action: { label: "Show the new order", run: () => location.reload() } });
+    // round 2 (S04-R2-02): the staged count and the moved row's score from the answer, as text; the order itself
+    // shows after a reload, and the toast says so
+    writeRankAnswer(a);
+    const words = typeof a.message === "string" ? a.message : "";
+    showToast(`${words} The ladder below still shows the old order:`.trim(), {
+      action: { label: "Show the new order", run: () => location.reload() },
+    });
     return;
   }
   showToast(a.message, { link: a.link ?? undefined });
+}
+
+/**
+ * Round 2 (S04-R2-02): an in-place Up, Down or Place's answer written where the page shows it, as text only: the
+ * staged count (Organize's staged note, the Ladder's Staged badge) and the moved row's score cell ("3,200 → 2,700
+ * staged"). Anything odd is left as it was.
+ * @param {Answer & {staged?: unknown, row?: unknown, score?: unknown}} a
+ */
+function writeRankAnswer(a) {
+  if (typeof a.staged === "number" && a.staged >= 0) {
+    const n = a.staged;
+    for (const el of Array.from(document.querySelectorAll("section.note .stgn"))) {
+      setText(el, `${n.toLocaleString("en-US")} ${n === 1 ? "change" : "changes"}`);
+    }
+    for (const el of Array.from(document.querySelectorAll("aside.lstagedp h2 .lbadge"))) {
+      setText(el, n.toLocaleString("en-US"));
+    }
+  }
+  const id = typeof a.row === "string" && /^(?:or|pr|lr)-[a-z0-9_-]{1,60}$/.test(a.row) ? a.row : "";
+  const cell = id ? document.getElementById(id)?.querySelector("td.osc") : null;
+  if (cell && typeof a.score === "string" && a.score.length < 80) {
+    setText(cell, a.score);
+  }
 }
 
 /**

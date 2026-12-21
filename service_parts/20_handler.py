@@ -4735,8 +4735,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 done = svc.stage_custom_tier(req)
                 if not ladder_dest(f) and req["do"] in ("up", "down", "place") and req.get("key"):
                     dest += "#" + organizer_row_id(req["key"])     # 1.1.2 (F3-16): back at the row it moved
-                msg = f"Staged: {done}. Nothing changes until you plan and Apply on Changes."
+                # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                msg = f"Staged: {done}. " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
+                # round 2 (S04-R2-02): the in-place answer carries the staged count and the row's new score (text)
+                self._rank_reply = rank_inplace_reply(svc, f, req.get("key"), None,
+                                                      (req.get("value") or {}).get("score"))
                 f = {}
             elif path == LEGACY_POST:
                 # Ranks → Legacy labels: a label's place, or the preset, staged as score overrides (stage(), the
@@ -4756,10 +4760,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not f.get("place"):
                         raise ValueError("Pick a place for the label first: nothing was staged")
                     done = svc.stage_legacy(str(f.get("key") or ""), inst, str(f.get("place") or ""))
-                msg = ("Staged: " + "; ".join(done) + ". Nothing changes until you plan and Apply on Changes."
-                       if any(not w.endswith("already") for w in done) else "Nothing to stage: " + "; ".join(done) + ".")
-                if msg.startswith("Staged"):
+                if any(not w.endswith("already") for w in done):
+                    # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                    msg = "Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged())
                     fixkey = "changes_review"        # S6: Changes as a link under the message
+                    self._rank_reply = rank_inplace_reply(svc, f, f.get("key"))
+                else:
+                    msg = "Nothing to stage: " + "; ".join(done) + "."
                 f = {}
             elif path == RANK_PLACE_POST:
                 # 1.1.1 (backlog 40): Organize's Up, Down and Place for this version's x265 ranks, in one library.
@@ -4780,11 +4787,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     done, now = svc.stage_rank_own(str(f["key"]), inst)
                     dest = page_url(LADDER_PATH, lib=inst) + "#" + ladder_row_id(str(f["key"]))
                     msg = (f"Staged: {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own score and is no "
-                           "longer placed. Type the score you want in its box here and press Enter.")
+                           "longer placed. Type the score you want in its box here and press Enter. "
+                           + staged_plan_words(svc.queue_plan_staged()))
                     fixkey = "changes_review"
+                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
                 else:
                     done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
-                    msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"))
+                    # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
+                    msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
+                                                  plan=staged_plan_words(svc.queue_plan_staged()))
+                    self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:
@@ -4801,8 +4813,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     dest += "#" + organizer_row_id(f["key"])     # 1.1.2 (F3-16): back at the row it moved
                 msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
                        f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
-                       "only. Nothing changes until you plan and Apply on Changes.")
+                       "only. " + staged_plan_words(svc.queue_plan_staged()))
                 fixkey = "changes_review"
+                self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                 f = {}
             elif path == TEMPLATE_POST:
                 f = self._form()
@@ -4825,7 +4838,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 dest = ladder_dest(f)
                 done, was = svc.stage_ladder_score(str(f.get("key") or ""), str(f.get("instance") or ""),
                                                    str(f.get("value") or ""))
-                msg = f"Staged: {done} (it was {fmt_n(was)}). Next: Review and plan on Changes once you're done."
+                msg = f"Staged: {done} (it was {fmt_n(was)}). " + staged_plan_words(svc.queue_plan_staged())
                 fixkey = "changes_review"
             elif path == "/changes/move":
                 built = {"kind": "move", "group": f.get("group", "").strip(), "tier": f.get("tier", "").lower()}
@@ -5007,7 +5020,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, arrtool.redact(e))
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
-            return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"})
+            return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},
+                                  **(self.__dict__.pop("_rank_reply", None) or {}))
         if "text/html" in (self.headers.get("Accept") or ""):
             return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
                                                 if msg else dest})

@@ -60,7 +60,7 @@ class Pages(CH.Base):
         h = self.get(loc.split("#")[0])
         self.assertIn("<section id=legacy class='legacy fold'><details open>", h)
         self.assertIn("Staged: ", h)
-        self.assertIn("Nothing changes until you plan and Apply on Changes.", h)
+        self.assertIn("Planning now (only reads Radarr and Sonarr)", h)          # round 2: the plan queued itself
 
     def test_organize_rows_link_to_the_ladder_and_carry_an_anchor(self):
         h = self.get("/tiers/organize?lib=sonarr")
@@ -90,8 +90,9 @@ class Pages(CH.Base):
         loc = r.getheader("Location")
         self.assertTrue(loc.endswith("#or-megusta"), loc)
         body = self.get(loc.split("#")[0])
-        self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only. Nothing changes until "
-                      "you plan and Apply on Changes.", body)
+        # round 2 (S02-R2-03): the plan queues itself, said instead of "Nothing changes until you plan"
+        self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only. Planning now (only reads "
+                      "Radarr and Sonarr)", body)
         self.assertNotIn("instances.json", body[body.index("id=msg"):body.index("id=msg") + 600])
         # from Preferences: back at the Preferences row
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "down", "instance": "sonarr", "key": "megusta",
@@ -122,7 +123,7 @@ class Pages(CH.Base):
                           "plan</button></form>", h, path)
             self.assertNotRegex(h, r"<p>[^<]*<form class='inline runplan'")   # never a form inside a <p>
         h = S.organize_staged_html("sonarr", 1, ["x"], counting=True)
-        self.assertIn("Counting files…", h)
+        self.assertIn("Counting the files after the staged changes (a few seconds). This page updates by itself.", h)
         self.assertIn("action='/changes/plan'", h)
 
     def test_preferences_says_where_upgrades_stop_and_links_rows(self):

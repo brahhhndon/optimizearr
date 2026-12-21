@@ -90,14 +90,32 @@ def rank_place_options(model, lib, key):
     return out
 
 
-def rank_place_staged_words(key, lib, was, now, place=None):
+def rank_place_staged_words(key, lib, was, now, place=None, plan=None):
     """1.1.2 (R05-09): the flash after Up, Down or Place on an x265 rank, in plain words: 'Staged: x265 QxR goes from
-    3,700 to 4,200 (level with x265 Sartre), radarr only. Nothing changes until you plan and Apply on Changes.'"""
+    3,700 to 4,200 (level with x265 Sartre), radarr only. Nothing changes until you plan and Apply on Changes.'
+    plan: round 2 (S02-R2-03), what the plan the press queued does (staged_plan_words), said instead"""
     p = str(place or "")
     where = (" (at the top)" if p == arrtool.RANK_PLACE_TOP else " (its default place)" if p == "default" else
              f" (level with {rank_level_name(tiers_data(), p[5:])})" if p.startswith("with:") else "")
-    return (f"Staged: {tier_word(key)} goes from {fmt_n(was)} to {fmt_n(now)}{where}, {lib} only. Nothing changes "
-            "until you plan and Apply on Changes. The plan lists any file that would score lower.")
+    nxt = plan or "Nothing changes until you plan and Apply on Changes."
+    return (f"Staged: {tier_word(key)} goes from {fmt_n(was)} to {fmt_n(now)}{where}, {lib} only. {nxt} The plan "
+            "lists any file that would score lower.")
+
+
+def rank_inplace_reply(svc, f, key, was=None, now=None):
+    """round 2 (S04-R2-02): what an in-place Up, Down or Place answers besides its words, so the page shows the truth
+    without a reload (dialog-inplace.mjs writes it as text): the staged count, the moved row's id on the page it came
+    from, and its score as 'was → now staged'. Plain text and numbers only"""
+    f = f if isinstance(f, dict) else {}
+    k = str(key or "")
+    row = (ladder_row_id(k) if ladder_dest(f) else pref_row_id(k) if f.get("from") == "preferences" else
+           organizer_row_id(k))
+    out = {"staged": len(svc.pending_edits()), "row": row}
+    num = (lambda x: isinstance(x, int) and not isinstance(x, bool))
+    if num(now):
+        out["score"] = (f"{fmt_n(was)} → {fmt_n(now)} staged" if num(was) and was != now else
+                        f"{fmt_n(now)} staged")
+    return out
 
 
 def pref_row_id(key):
@@ -372,11 +390,12 @@ def legacy_labels_html(v, flash=None):
             line = ("" if sc is None else f"{_e(fmt_n(sc))} ") + f"<span class=mut>{_e(how)}</span>{st}"
             who = f"<b>{_e(n)}</b>" if n == lib else _e(n)
             cells.append(line if len(libs) == 1 else f"<span class=nw>{who} {line}</span>")
-        name = (f"<b>{_e(r['name'])}</b> <span class=mut>({_e(r['tag'])})</span>"
-                f"<br><span class=mut>default {_e(fmt_n(r['default']))}</span>"
-                f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#{_e(ladder_row_id(r['key']))}'>"
-                "Edit on Ladder →</a>")
+        # round 2 (S11-07): the link only where the label is on this library's ladder (the Ladder has its row)
         used = r["libs"].get(lib, {}).get("score") is not None
+        edl = (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#{_e(ladder_row_id(r['key']))}'>"
+               "Edit on Ladder →</a>" if used else f" <span class='mut nw'>not on {_e(lib)}'s ladder</span>")
+        name = (f"<b>{_e(r['name'])}</b> <span class=mut>({_e(r['tag'])})</span>"
+                f"<br><span class=mut>default {_e(fmt_n(r['default']))}</span>{edl}")
         dflt = f"<option value=default>the default · {_e(fmt_n(r['default']))}</option>"
         form = (f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name=key "
                 f"value='{_e(r['key'])}'><select name=place required aria-label='rank {_e(r['tag'])} like'>{places}"
@@ -758,6 +777,8 @@ def rank_place_why(model, lib, key):
     return "No place to pick for it in this library."
 
 
+# round 2 (S10-03): one heading for the owner's formats on Organize and on the Ladder (they add or take points)
+OWN_ADD_HEADING = "Your formats that change a release's score"
 ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept on Changes",
                          "later": "yours, not decided yet on Changes"}
 
@@ -782,7 +803,7 @@ def organizer_own_add_html(rows, lib):
               else "<br>".join(f"{_e(signed_n(p[1]))} <span class=mut>in {_e(p[0])}</span>" for p in ps))
         trs.append(f"<tr><td><b>{_e(r['name'])}</b></td><td class=num>{sc}</td>"
                    f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
-    return ("<section class=ownadd id=own-add><h3>Your formats that change a release's score</h3>"
+    return (f"<section class=ownadd id=own-add><h3>{_e(OWN_ADD_HEADING)}</h3>"
             f"<p class=mut>A release that matches one of these scores its rank plus or minus these points in "
             f"{_e(lib)}'s profiles, so it can land above or below the rank it has here. Keep or stop one on "
             "<a href='/changes#formats'>Changes</a>. Its score is set in Radarr/Sonarr: Optimizearr doesn't change "
@@ -904,7 +925,8 @@ def organize_staged_html(lib, n, here, arrows=True, counting=False):
     library or every library that move a rank or a score (describe_edit's words)"""
     here = [str(x) for x in here or []]
     k = len(here)
-    lines = [f"<p><b>{_e(plural(n, 'change'))} staged.</b></p>"]
+    # round 2 (S04-R2-02): stgn, the count an in-place press rewrites (dialog-inplace.mjs, text only)
+    lines = [f"<p><b><span class=stgn>{_e(plural(n, 'change'))}</span> staged.</b></p>"]
     items = "<ul>" + "".join(f"<li>{_e(x)}</li>" for x in here[:12]) + "</ul>"
     if k and k >= n:
         lines.append(f"<p>{'It changes' if k == 1 else 'They change'} {_e(lib)}'s ladder:</p>" + items)
@@ -1033,7 +1055,7 @@ def render_organizer(v, note="", err=""):
                     f"{name}</a>")
         rid = f" id='{_e(organizer_row_id(r.get('key') or r.get('cf') or r['name']))}'"
         out.append(f"<tr{rid}{cls}><td>{name}{extra}</td><td>{_e(kind)}</td>"
-                   f"<td class=num>{_org_score_cell(r)}</td>"
+                   f"<td class='num osc'>{_org_score_cell(r)}</td>"
                    f"<td class=num>{_org_files_cell(r, counting, now_pending)}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
