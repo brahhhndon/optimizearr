@@ -3,6 +3,28 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.2)
+
+- No heavy work in the page's process: the job thread's own hooks (To fix scan, disk check, housekeeping, the
+  weekly report, the digest) measured on the big demo, each well under half a second; a test keeps them there.
+- Slow pages are logged: a request over 2 seconds writes one line to the service log with its path (never the
+  query), its time and what was running ("GET /fix 19.5 s while: queue-clean, estimate").
+- Replaced with worse: Hide is for that downgrade, not the title. A new import of the title brings the row back,
+  and the buttons say so ("Hide until a new import").
+- Replaced with worse: a one-time "score went down" row gets a plain Search, so Search the ticked… works on Radarr
+  rows too; a real loop (back and forth) keeps Interactive Search only. A drop smaller than the profile's upgrade
+  step (minUpgradeFormatScore, 100 when unknown) is no longer listed.
+- Replaced with worse: a title a later import put right (at or above the copy it first lost) is no longer listed.
+- Downgrade rows score the new copy as the file it became (its file name and size, as audit does), so files-only
+  formats such as Large x264 count; the arr's own score at the grab is shown beside today's when they differ.
+- Let the upgrade search replace… confirms: "Left as they are" lists a title or season once, with its file count,
+  not once per episode.
+- Broken now: a writer job that failed because its download client wasn't answering (qbit-signals, mover-pause…)
+  gets Check again, a read-only connection test of that client; the row then says it answers again and clears at
+  the job's next run. The job itself never runs from it.
+- Audio language: Let the upgrade search replace the ticked… on the "English is in the file, just not first" titles
+  says which rows have no such button and why (their files score normally: a player setting or MKVToolNix fixes it).
+
 ## Version 1.1.1 (2026-12-20)
 
 Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the
