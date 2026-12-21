@@ -173,5 +173,44 @@ class ExplainHeadlineAndWayBack(unittest.TestCase):
         self.assertEqual(S.explain_back_html(None), "")
 
 
+class TitlePagePlainAndFits(unittest.TestCase):
+    """library-17, library-18"""
+
+    def movie(self, **kw):
+        r = {"instance": "radarr", "id": 7, "app": "radarr", "title": "Oak Tree", "year": 2020,
+             "cutoff": "Bluray-1080p", "cutoff_score": 3700, "upgrades": True, "monitored": True,
+             "files": [{"id": 1, "name": "Oak.Tree.2020.1080p.x265-LEGACY265.mkv", "score": 5600,
+                        "group": "LEGACY265", "audio": "EAC3 5.1", "audio_langs": ["English"], "subs": ["English"]}],
+             "files_total": 1, "status": "released", "history": []}
+        r.update(kw)
+        return r
+
+    def test_unmonitored_says_it_plainly_and_searches_come_after_monitor(self):
+        S.PAGE_AUTH_FN = lambda: "password"
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        res = self.movie(monitored=False)
+        st = S.title_state(res)
+        self.assertEqual(st["label"], "Not monitored: not searched")
+        self.assertNotEqual(S.TITLE_STATES["held"], "Held")
+        h = S.render_title(res, {})
+        tb = h[h.index("aria-label='Monitor…'"):]
+        self.assertIn("aria-label='Search now'", tb)
+        self.assertIn("<form class='inline tba tbquiet'", tb[:tb.index("aria-label='Search now'")])
+        # the verdict says "Score 5,600 (target 3,700)": the goal line doesn't repeat the score target
+        self.assertNotIn("score target 3,700", h[h.index("class=pills"):h.index("Files")])
+
+    def test_a_missing_title_wants_its_quality(self):
+        res = self.movie(files=[], files_total=0)
+        self.assertTrue(S.title_goal_words(res).startswith("wants Bluray-1080p · score target 3,700"))
+
+    def test_files_table_folds_audio_and_keeps_group_apart(self):
+        h = S.title_files_table(self.movie(), self.movie()["files"], "/title?lib=radarr&id=7", {"radarr": {}})
+        self.assertIn("<td class=tgrp>", h)
+        self.assertIn("Audio: EAC3 5.1 English · Subtitles: English", words(h))
+        css = S.load_css()
+        self.assertIn("table.tfiles td.tgrp{white-space:nowrap;padding-right:14px}", css)
+        self.assertIn("table.tfiles :is(th,td).tfa{display:none}", css)
+
+
 if __name__ == "__main__":
     unittest.main()

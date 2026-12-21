@@ -55,3 +55,17 @@ ul.sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 10p
 
 /** library-16: Explain's way back to the Library page it was opened from */
 p.backl{margin:0 0 10px;font-size:14px}
+
+/** library-17: an unmonitored title's searches, after Monitor…: still there, quieter */
+.tb form.tbquiet>button{color:var(--mut)}.tb form.tbquiet>button:hover{color:var(--hi)}
+
+/** library-18: a title's Files table. The group never runs into the score beside it; between a phone and 1100 px the
+    Audio and Subtitles columns fold into the file cell's quiet lines (tfas), so the file name gets the width */
+table.tfiles td.tgrp{white-space:nowrap;padding-right:14px}
+div.tfas{display:none}
+@media (min-width:761px) and (max-width:1100px){table.tfiles :is(th,td).tfa{display:none}table.tfiles div.tfas{display:block}
+  table.tfiles tr{grid-template-columns:minmax(0,3fr) minmax(0,1.25fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,.9fr)}}
+/** the title page's toolbar between a phone and 1100 px: its buttons and links are their icons (each keeps its name
+    for a screen reader and on hover), so the title and its actions share one row */
+@media (min-width:761px) and (max-width:1100px){main:has(section.hero) .toolbar .tb :is(a,form.tba>button){
+  font-size:0;min-width:40px}main:has(section.hero) .toolbar .tb form.tba>button .wt{display:none}}

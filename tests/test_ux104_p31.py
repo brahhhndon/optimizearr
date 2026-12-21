@@ -131,7 +131,7 @@ class PhoneLayout(unittest.TestCase):
 
     def test_2_f16_wanted_libraries_fold_into_a_select(self):
         h = get(DEMO.port, "/wanted?lib=radarr")[1]
-        self.assertIn("<div class='hub wtabs'", h)
+        self.assertRegex(h, r"<div class='hub wtabs( wmany)?'")
         self.assertIn("<form class=wsel method=get action='/wanted'>", h)
         self.assertRegex(h, r"<select name=lib>.*<option value=''>All libraries</option>.*<option value='radarr' selected>")
         self.assertIn("div.hub.wtabs{display:none}", S.CSS)
