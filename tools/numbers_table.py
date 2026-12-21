@@ -404,11 +404,12 @@ def metrics(pages):
             R("Trends: Libraries tile", "/trends", lambda h: data_count(h, r"class=wtiles", "read-only")),
             R("Trends: Library audit", "/trends", audit_read_only),
         ], {}),
-        ("Below your quality (Cutoff unmet)", [
+        ("Below your quality (below cutoff)", [
             R("Wanted: headline", "/wanted", lambda h: data_count(h, r"class=pans", "cutoff")),
-            R("Wanted: Cutoff unmet tab", "/wanted",
+            # live review (library): Wanted's one name for the list is Below cutoff
+            R("Wanted: Below cutoff tab", "/wanted",
               lambda h: (lambda m: _n(m.group(1)) if m else None)(
-                  re.search(r"tab=cutoff'>Cutoff unmet<span class=sr> </span><span class=c>([\d,]+)", h))),
+                  re.search(r"tab=cutoff'>Below cutoff<span class=sr> </span><span class=c>([\d,]+)", h))),
             R("Trends: Below your quality tile", "/trends", lambda h: data_count(h, r"class=wtiles", "cutoff")),
             R("Trends: table, summed", "/trends",
               lambda h: cells_sum(h, "Below your quality", r"<table class=cards data-oa=trends")),
@@ -450,8 +451,10 @@ def metrics(pages):
         ], {}),
         ("Suggested indexer priority changes", [
             R("Indexers: Set the suggested priorities (N)", "/indexers", suggest_button),
+            # live review (ab8e4fbe): a left-out suggestion is a gray "→ N (left out)" (sugoff), still in the table
             R("Indexers: suggestions in the table", "/indexers",
-              lambda h: len(re.findall(r"<b class=sugp>", h)) if suggest_button(h) is not None else None),
+              lambda h: len(re.findall(r"<b class=sugp>|<span class='mut sugoff'", h))
+              if suggest_button(h) is not None else None),
         ], {
             # review5-crowding: the button leaves out an indexer off in Prowlarr or without a definition, and the
             # page says so beside it ("X is left out: off in Prowlarr."): the table less those is the button's count
