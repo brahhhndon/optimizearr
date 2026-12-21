@@ -512,6 +512,26 @@ class Service(Live):
         self.assertIsNone(getattr(svc, "_lookup_worker_obj", None))
 
 
+@unittest.skipUnless(os.environ.get("OPTIMIZEARR_TIME_LOOKUPS"), "timing: OPTIMIZEARR_TIME_LOOKUPS=N runs it")
+class Timing(Live):
+    """N sequential title-info lookups, one-shot runs and then the worker (one start): wall times printed, nothing
+    asserted on them (a shared machine). OPTIMIZEARR_TIME_LOOKUPS=20 python3 -m unittest tests.test_lookup_worker.Timing"""
+
+    def test_time_title_info(self):
+        n = max(1, int(os.environ["OPTIMIZEARR_TIME_LOOKUPS"]))
+        res = {}
+        for mode in (False, True):
+            self.svc.svc["lookup_worker"] = mode
+            t = time.monotonic()
+            for i in range(n):
+                self.svc.title_info("radarr" if i % 2 == 0 else "sonarr", "7" if i % 2 == 0 else "9")
+            res[mode] = time.monotonic() - t
+        print(f"\n{n} title-info lookups: one-shot {res[False]:.2f} s ({res[False] / n * 1000:.0f} ms each), "
+              f"worker {res[True]:.2f} s ({res[True] / n * 1000:.0f} ms each, first one included), "
+              f"{self.worker().spawns} worker start(s)")
+        self.assertEqual(self.worker().spawns, 1)
+
+
 class Config(unittest.TestCase):
     def test_service_lookup_worker_switch(self):
         self.assertIs(S.service_config({})["lookup_worker"], True)

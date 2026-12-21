@@ -17,6 +17,9 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   them in `secrets.json`, next to the config, mode `0600`.
 - The page process never holds a key. Anything that talks to an arr, a media server or a client runs `arrtool.py`
   as a subprocess.
+- The page's lookups (a title page, Explain, Why not, Wanted) go to one long-lived `arrtool.py lookup-worker`
+  subprocess (1.1.2). It holds the keys while it runs, answers only those four reads with checked fields, and ends
+  after 10 minutes without a lookup. `service.lookup_worker: false` makes each lookup a run of its own instead.
 - Keys are redacted from logs, plans, journals, error messages and the support bundle.
 
 **The page:**

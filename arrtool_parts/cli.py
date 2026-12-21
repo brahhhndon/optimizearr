@@ -510,6 +510,8 @@ def lookup_worker_answer(a, req, base_env):
             print(redact(traceback.format_exc()), file=sys.stderr)
             print("\nCRASHED: see the traceback above", file=sys.stderr)
             rc = 3
+    os.environ.clear()                       # and nothing of it left between requests
+    os.environ.update(base_env)
     return {"id": rid, "rc": rc, "stdout": out.getvalue(), "stderr": err.getvalue()}
 
 
