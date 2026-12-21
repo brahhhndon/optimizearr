@@ -212,5 +212,23 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertIn("table.tfiles :is(th,td).tfa{display:none}", css)
 
 
+class SearchPageSaysWhatItCounts(unittest.TestCase):
+    """library-22"""
+
+    def test_read_only_libraries_are_named_under_searched_first(self):
+        cfg = {"instances": {"radarr": {"app": "radarr"}, "radarr-4k": {"app": "radarr", "mode": "protect"},
+                             "sonarr": {"app": "sonarr"}}}
+        h = S.search_first_html(cfg)
+        self.assertIn("Read only libraries aren't searched by the upgrade search, so they aren't listed: radarr-4k.",
+                      h)
+        self.assertNotIn("Read only libraries", S.search_first_html({"instances": {"radarr": {"app": "radarr"}}}))
+
+    def test_the_kinds_fold_says_it_is_the_plan(self):
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service_parts",
+                                "11_apps.py"), encoding="utf-8").read()
+        self.assertIn("today's plan, from the search report", src)
+        self.assertNotIn("titles searched in {plural(len(lanes_)", src)
+
+
 if __name__ == "__main__":
     unittest.main()

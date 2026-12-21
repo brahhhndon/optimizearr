@@ -64,7 +64,9 @@ class Units(unittest.TestCase):
         self.assertIn(">Search this library first…</button>", h)
         self.assertIn(">Stop searching first…</button>", h)
         self.assertNotIn("lidarr", h)
-        self.assertNotIn("radarr-kids", h)
+        # a Read only library has no row and no button; live review (library-22) names it under the table
+        self.assertNotIn("value='radarr-kids'", h)
+        self.assertIn("so they aren't listed: radarr-kids.", h)
         self.assertEqual(S.search_first_html({"instances": {}}), "")
         c = S.search_first_confirm(cfg({"sonarr": 1}), "radarr", "first", seen)
         self.assertIn("Search radarr first?", c)

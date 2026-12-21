@@ -2809,10 +2809,15 @@ def search_first_html(cfg):
         btn = post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
                         aria=f"{label.rstrip('…')}: {n}")
         rows.append(f"<tr><td>{_e(n)}</td><td>{state}</td><td>{btn}</td></tr>")
+    # live review (library-22): the libraries left out are named, so a short list never looks like a bug
+    left = [n for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict)
+            and i.get("app") in ("radarr", "sonarr") and n not in libs and not str(n).startswith("_")]
+    left_p = (f"<p class=mut>Read only libraries aren't searched by the upgrade search, so they aren't listed: "
+              f"{_e(', '.join(left))}.</p>" if left else "")
     return ("<section id=searched-first><h2>Searched first</h2><p class=mut>A library searched first goes before "
             "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p>Now: "
             f"{_e(search_first_order_words(sw.get('library_priority')))}.</p><table><tr><th>library</th>"
-            f"<th>order</th><th></th></tr>{''.join(rows)}</table></section>")
+            f"<th>order</th><th></th></tr>{''.join(rows)}</table>{left_p}</section>")
 
 
 def search_first_confirm(cfg, lib, do, seen):
