@@ -1,4 +1,6 @@
 SLOW_PAGE_SECS = 2.0         # a request slower than this is written to the service log (1.1.2, 64)
+# round 3: the requests that stay open by design (the log page's Server-Sent Events stream): never logged as slow
+SLOW_LOG_SKIP = frozenset({"/ui/api/log-stream"})
 _SLOW_PATH_RX = re.compile(r"[^A-Za-z0-9/_.~%-]")
 
 
@@ -59,6 +61,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             super().handle_one_request()
         finally:
+            Service.page_request_end()
             t0 = getattr(self, "_t0", None)
             if t0 is not None:
                 self._t0 = None
@@ -71,6 +74,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         (never the query, which can hold a title or a search), the seconds, and what the service was running"""
         try:
             path = slow_page_path(self.path)
+            if path in SLOW_LOG_SKIP:    # round 3: held open on purpose (a stream), never a slow page
+                return
             busy = self.service.busy_now() if self.service is not None else []
             self.service.log("service").write(
                 f"{self.service.clock():%m-%d %H:%M} slow page: {str(self.command or '?')[:8]} {path} {took:.1f} s "
@@ -87,6 +92,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if getattr(self, "_cut", False):          # too slow: the half-read request is dropped, never answered
             self.close_connection = True
             return False
+        if ok and self.command in ("GET", "HEAD"):
+            Service.page_request_begin()          # round 3: one page_state_key for the whole request
         srv = getattr(self, "server", None)
         if ok and srv is not None and id(self.request) in getattr(srv, "reserved", ()) and \
                 urllib.parse.urlsplit(self.path).path != "/healthz":

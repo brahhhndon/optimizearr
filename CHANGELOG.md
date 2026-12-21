@@ -5,6 +5,20 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Plain pages stay quick while Organize counts files.** The file counts' matching (after a start, after every audit
+  and plan, and after a staged group move) ran inside the page's own process and held Python's lock while it worked,
+  so Status, To fix, Changes and Queue took 5 to 10 times longer (and Organize and the page's live updates up to
+  30 seconds) whenever a count ran. It is now a read-only arrtool run of its own (`arrtool.py ladder-matches`,
+  offline: it reads the config, the rank data and the last audit's snapshot, and changes nothing), one at a time,
+  stopped past 10 minutes. The page shows the ladder with the last counts, or "counting…", meanwhile.
+- **Every page does less work a load:** the page cache's key is worked out once a request (Status worked it out five
+  times, each a look at every state file), each report file is read once a request, and a job's log is read again
+  only when it changed (Status read all of them on every load, while holding the lock the jobs wait on).
+- The Ladder count worker no longer drops a count queued just as it finishes; the log page's live stream is no
+  longer written to the service log as a slow page; a download the arr couldn't match is named by its release (or
+  "Unmatched download"), never "?", on To fix and in its alert; a page button that changes a title makes its title
+  page read it again.
+
 - **Wanted** opens at once from the last read: a read older than 5 minutes is shown, marked "reading again…", while
   one background read (one `arrtool.py wanted --all` process for every library) gets it again. Sorting never reads,
   collection gaps are read only on their own tab (kept 30 minutes; "not counted yet" until then), a failed library is

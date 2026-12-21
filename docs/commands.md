@@ -40,6 +40,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `verify` | The config check: the arr's parser, the rules, an empty re-plan | Reads | Tasks and logs: Config check |
 | `drift` | Edits made in the arrs since the last apply | Reads | Tasks and logs: Edits in Radarr or Sonarr |
 | `simulate` | Day-one estimate of upgrades and GB saved | Reads (offline) | Changes to apply → Estimate |
+| `ladder-matches --library NAME --out FILE` | Which formats each of one Managed library's files (from the last audit) matches: the page's own run for the Organize and Ladder file counts | Reads (offline) | Ranks → Organize and Ladder (their file counts) |
 | `backup` / `restore DIR` | Snapshot each library's settings / put one back (on the page: Format and profile backup) | `restore` writes | Changes to apply → Undo an apply |
 | `backup-check` | Opens each arr's newest backup and checks its database | Reads | Tasks and logs: Radarr and Sonarr backup check |
 | `arr-settings` | Snapshots each arr's settings and lists what changed (on the page: Radarr and Sonarr settings snapshot) | Reads | Tasks and logs: Arr connections snapshot |

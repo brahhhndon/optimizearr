@@ -232,6 +232,12 @@ def main(argv=None):
     sp = p("simulate", help="estimate, before apply: tier mix, upgrade candidates and GB saved (offline, only reads)")
     sp.add_argument("--plan", metavar="PLAN"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--out", metavar="FILE", help="1.1.2: write the estimate as JSON to FILE (the page's own run)")
+    sp = p("ladder-matches", help="only reads (offline): which formats each of one Managed library's snapshot files "
+                                  "matches, for the page's Organize file counts")
+    sp.add_argument("--library", required=True, metavar="NAME"); sp.add_argument("--out", required=True, metavar="FILE")
+    sp.add_argument("--prior", metavar="FILE", help="an earlier answer for the same snapshot")
+    sp.add_argument("--state-dir", dest="state_dir", metavar="DIR", help="where the audit snapshot is (default: the "
+                                                                      "config's state folder)")
     p("backup")
     sp = p("queue-review"); sp.add_argument("--apply", action="store_true")
     sp = p("import-as", help="import a stuck download as the title you name, when its only problem is the match")
@@ -343,7 +349,7 @@ def main(argv=None):
               "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
-              "what-if": cmd_what_if, "simulate": cmd_simulate, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
+              "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
               "qbit-signals": cmd_qbit_signals, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
