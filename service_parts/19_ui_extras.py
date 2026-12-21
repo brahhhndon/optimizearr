@@ -3501,16 +3501,28 @@ def recheck_state(job, scope=None, do=None, item=None, row=None):
     return st if isinstance(st, dict) and st.get("state") in ("checking", "after") else None
 
 
-def recheck_fix_line(st):
-    """the line a row that was just fixed shows: checking (amber-free, neutral) or still found after the fix"""
+# 1.1.2 live review (core-2): a To fix section one job checks along with others names its own check first, so an
+# Audio language row never says only "Broken file check" (import-check checks both)
+RECHECK_AREA_WORDS = {"language": "the audio language check"}
+
+
+def recheck_fix_line(st, area=None):
+    """the line a row that was just fixed shows: checking (amber-free, neutral) or still found after the fix. area: the
+    To fix section the row is in, for its own check's name (RECHECK_AREA_WORDS): "the audio language check (part of
+    the Broken file check)" """
     if not st:
         return ""
-    name = _e(job_label(st.get("job"))[0])
+    job = job_label(st.get("job"))[0]
+    own = RECHECK_AREA_WORDS.get(str(area or ""))
+    name = _e(f"{own}, part of the {job}" if own else job)
     if st["state"] == "checking":
         return (f"<div class=fixnow><span class='pill p-run'>Fixed just now</span> <span class=mut>checking again "
                 f"({name}, within a few minutes)…</span></div>")
     d = local_dt(st.get("ran"))
-    return (f"<div class='fixnow warn'>Still found after the fix: {name} ran again"
+    return (f"<div class='fixnow warn'>Still found after the fix: {name}"
+            + (f", ran again at {d:%H:%M}" if d else ", ran again") + " and found it again.</div>"
+            if own else
+            f"<div class='fixnow warn'>Still found after the fix: {name} ran again"
             + (f" at {d:%H:%M}" if d else "") + " and found it again.</div>")
 
 

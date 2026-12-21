@@ -713,6 +713,7 @@ SHUTDOWN_WAIT = 60
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
+GUARDS_SIDEBAR_MAX_S = 600      # the sidebar and header use a safety-check reading this young, never a new one
 HEALTH_TICK_MAX = 300    # /healthz fails when the scheduler hasn't ticked for this long (and no job explains it)
 
 class _Redactor:

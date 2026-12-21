@@ -5592,7 +5592,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7); a
                 # bulk or slow button names the row by its id
                 what += recheck_fix_line((recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]) if ref else None)
-                                         or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]))
+                                         or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]), a)
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
             cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
                 else ""

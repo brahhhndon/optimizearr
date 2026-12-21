@@ -1344,8 +1344,11 @@ def plan_result_html(pl, counted="", pill="", busy=False):
     said = [x for x in (str(counted).split("; ") if counted else
                         [summary_text(pl.get("changes") or pl.get("summary"))]) if str(x or "").strip()]
     return (f"<div class='sc planres'><ul class=sc-facts><li>{'Previous plan' if busy else 'Last plan'} "
-            f"{_when(pl.get('at'))}: <b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>"
-            f"{' ' + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
+            f"{_when(pl.get('at'))}: "
+            # 1.1.2 live review (core-8): out of date is the plan's state now, never "ok" beside it
+            + ("" if "out of date" in pill and pl.get("rc") == 0 else
+               f"<b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>")
+            + f"{(' ' if 'out of date' not in pill else '') + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
             + "</ul></div>")
 
 
@@ -2259,13 +2262,13 @@ def stale_after_update_words(pl, ap):
     # 1.1.2 (overnight review 6): "the update to 1.1.1" only when the version number changed; a rebuild with the same
     # number says the code changed
     if tm.startswith("Optimizearr was updated") and "→" in tm:
-        what, it = f"the update to {arrtool.VERSION}", "the new version"
+        what = f"the update to {arrtool.VERSION}"
     elif tm.startswith("Optimizearr"):
-        what, it = "Optimizearr's code changed", "the new code"
+        what = "Optimizearr's code changed"
     else:
-        what, it = "the rank data changed", "the new rank data"
-    return (f"Applied {_when(ap['at'])}, before {_e(what)}: run plan again to see what {it} changes, "
-            "then Apply.")
+        what = "the rank data changed"
+    # 1.1.2 live review (core-8): what to do is said once, at the top; this line says only when and before what
+    return f"Applied {_when(ap['at'])}, before {_e(what)}."
 
 
 def plan_applied_words(pd, ap):
@@ -2276,7 +2279,8 @@ def plan_applied_words(pd, ap):
     if not libs:
         return ""
     at = (ap or {}).get("at")
-    ago = f"{age_words(at)} ago" if age_words(at) else when_plain(at)
+    # 1.1.2 live review (core-9): rounded as step 3's "Last Apply 17 h ago" (when_text), never 16 h beside it
+    ago = rel_time(at, datetime.datetime.now()) or when_plain(at)
     if len(libs) == 1:
         s = libs[0].get("summary")
         what = plan_counts_words(s) if isinstance(s, dict) else plural(_int(libs[0].get("changes")), "change")
@@ -3161,8 +3165,12 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         # primary). An out-of-date plan says why on this one line, with its button
         btn = post_form("/changes/plan", {}, "Run plan again" if pl.get("at") else "Run plan", "") + \
             " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>"
-        if fresh[0] == "stale" and not moved:
+        if fresh[0] == "stale" and not moved and not fresh[1]:
             out.append(f"<div class='pline stale'><p class=warn><b>Out of date:</b> {_e(fresh[2])}</p>{btn}</div>")
+        elif fresh[0] == "stale" and not moved:
+            # 1.1.2 live review (core-8): the answer at the top says why ("Plan is out of date: …") once; here the
+            # button, and the pill on the last plan's line
+            out.append(f"<div class='pline stale'>{btn}</div>")
         else:
             out.append(btn)
         if pl.get("only") and pl.get("rc") == 0:

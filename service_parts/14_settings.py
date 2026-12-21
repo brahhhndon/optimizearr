@@ -2847,6 +2847,7 @@ def settings_view(svc):
             "host": (cfg.get("connection") or {}).get("host") or "", "seeded": bool(cfg.get("_seeded_by")),
             "appdata": (cfg.get("connection") or {}).get("appdata") or "",
             "host_guards": host_guard_conf(cfg), "guard_state": settings_guard_state(svc),
+            "sweep_waits": settings_sweep_waits(svc),
             "key_rows": svc.key_rows() if hasattr(svc, "key_rows") else [],
             "client_checks": client_checks(svc),
             "preview": _safe_preview(svc), "live_profiles": live, "target_saved": targets,
@@ -2895,6 +2896,21 @@ def settings_guard_state(svc):
         return {g["guard"]: g for g in rows or [] if isinstance(g, dict) and g.get("guard") in HOST_GUARD_ROWS}
     except Exception:                    # noqa: BLE001  the field still shows; "not read yet"
         return {}
+
+
+def settings_sweep_waits(svc):
+    """1.1.2 live review (system-1): the checks the upgrade search waits on now, whole, as Status' tile, Setup and
+    Upgrade search name them (sweep_wait_list over the same cached readings): [] when none, or it is off"""
+    try:
+        sw = dict(getattr(svc, "sweep", None) or {})
+        if not sw.get("enabled") or sweep_report_only_now(sw):
+            return []
+        got = svc.guards() if hasattr(svc, "guards") else None
+        rows = got[0] if isinstance(got, tuple) else got
+        return [t for _k, t, _s in sweep_wait_list({"sweep": {"state": sw.get("state"), "reason": sw.get("reason")},
+                                                     "guards": rows or []})]
+    except Exception:                    # noqa: BLE001  the form still shows
+        return []
 
 
 # each media server's date fix jobs: (snapshot, date fix, libraries check), and the page that shows their runs

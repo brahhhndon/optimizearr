@@ -5,6 +5,17 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The upgrade search says one state everywhere** (live review): Status' tile, its line, the sidebar, the header,
+  Setup, Settings → General, Tasks and Upgrade search name the same checks that say wait (the search's own first,
+  then each one Status read), never "searching" beside one, and an indexer reason is whole ("3 of 5 indexers un" was
+  cut at 40 letters); the indexer check is a row of its own in the Safety checks table.
+- **Changes** (live review): its badge shows "!" with its words when the one thing to do is a step (the plan out of
+  date), never "1" beside "Nothing staged"; the out-of-date reason is said once at the top, the last plan never reads
+  "ok" beside "out of date", and step 2 and step 3 round the Apply's age the same way. The held-titles note is two
+  plain sentences without the overlay file's name.
+- **To fix**: a row still found after its fix names its own check ("the audio language check, part of the Broken file
+  check"), not only the job's name.
+
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

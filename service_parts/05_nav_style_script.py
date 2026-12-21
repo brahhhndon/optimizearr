@@ -604,6 +604,8 @@ def badge_words(u, raw, b):
     return own or plural(b[0], one, many)
 
 
+# the words of Changes' badge when it is a step to do, not a count of changes (Service.changes_badge)
+CHANGES_STEP_WORDS = "1 step to do: "
 NAMED_COUNT_MAX = 8          # names a count's words list before "and N more"
 
 
@@ -658,6 +660,10 @@ def nav_badge_spec(u, fix_count, badges):
     b = nav_badge(u, badges)
     if b:
         spec = {"n": b[0], "c": b[1], "w": badge_words(u, badges.get(u), b)}
+        if u == "/changes" and str(spec["w"]).startswith(CHANGES_STEP_WORDS):
+            # 1.1.2 live review (core-8, mobile-10): a step to do (the plan out of date, an update to apply) is no
+            # count of changes: "!", its words on hover, so "1" never sits beside a page that says nothing staged
+            spec["n"] = "!"
     # Setup shows its progress ("9/10") until every step is done (not added to System's badge: not a problem)
     sp = badges.get("setup") if u == "/setup" else None
     if sp and isinstance(sp, tuple) and len(sp) == 2 and 0 <= _int(sp[0]) < _int(sp[1]):
@@ -695,7 +701,7 @@ def nav_badge_html(spec):
         return (f" <span class='n mut' title='{d} of {t} setup steps done'>"
                 f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{d}/{t}</span>")
     # the number to see, and the sentence (its hover text) for a screen reader
-    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{spec['n']}</span>"
+    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{_e(spec['n'])}</span>"
             f"<span class=sr>{_e(spec['w'])}</span></span>")
 
 
@@ -793,7 +799,8 @@ def nav_bar_badge_html(spec):
     item holds no hidden sentence of its own). "" for None"""
     if not spec:
         return ""
-    return f" <span class='n {spec['c']}' title='{_e(spec['w'])}' aria-hidden=true>{_int(spec['n']):,}</span>"
+    n = spec["n"] if isinstance(spec["n"], str) else f"{_int(spec['n']):,}"      # "!": a step, not a count
+    return f" <span class='n {spec['c']}' title='{_e(spec['w'])}' aria-hidden=true>{_e(n)}</span>"
 
 
 def nav_bar_html(current=None, fix_count=None, badges=None):

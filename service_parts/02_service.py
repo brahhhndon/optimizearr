@@ -12648,7 +12648,7 @@ class Service:
              (guard_choices_words(guard_gaps(guards)[0]) if len(guard_gaps(guards)) == 1 else
               " ".join(guard_gap_words(g) for g in guards if g.get("state") not in ("ok", "n/a")
                        and guard_not_set_up(g)))
-             or ("waiting: " + ", ".join(str(w) for w in waiting)) if waiting else
+             or ("waiting: " + "; ".join(setup_wait_words(st, guards))) if waiting else
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
@@ -15484,7 +15484,8 @@ class Service:
         if running is None and sweep_on and not sweep_enabled:
             # 1.1.1: turned off while a run winds down: "stopping" (amber), never "Searching for upgrades"
             running = UPGRADE_SEARCH_STOPPING
-        elif running is None and sweep_on and not os.path.exists(self.stop_file):
+        elif running is None and sweep_on and not os.path.exists(self.stop_file) and not self.sweep_waits_cached():
+            # 1.1.2 live review (core-1): never "Searching for upgrades" while a safety check says wait
             running = "upgrade search"
         # downloads waiting for you are To fix problems already (its badge counts them): no second count on Queue
         # amber, like To fix's warn count (1.0.7): changes staged, a plan out of date or not applied, or an update
@@ -15549,6 +15550,18 @@ class Service:
         badges["foot"] = self.nav_foot_state()
         return {"badges": badges, "running": running}
 
+    def sweep_waits_cached(self):
+        """the safety checks that say wait in the last reading Status took (the guards() cache, never a new read: the
+        sidebar and header are drawn on every page), as sweep_guard_waits says them; [] when there is none yet"""
+        c = getattr(self, "_guards_cache", None)
+        try:
+            # a reading older than GUARDS_SIDEBAR_MAX_S says nothing about now
+            fresh = c and time.monotonic() - c[0] < GUARDS_SIDEBAR_MAX_S
+            rows = c[1][0] if fresh and isinstance(c[1], tuple) else []
+            return sweep_guard_waits({"guards": rows}) if isinstance(rows, list) else []
+        except Exception:                    # noqa: BLE001  the sidebar never fails over a reading
+            return []
+
     def nav_foot_state(self):
         """the sidebar foot's numbers (nav_foot): read from what the service holds; the free space from the audit
         history, read at most every NAV_FOOT_DISK_S seconds"""
@@ -15557,6 +15570,9 @@ class Service:
             sw = dict(self.sweep)
         foot["sweep"] = ("off" if not sw.get("enabled") else "stopping" if os.path.exists(self.stop_file)
                          else str(sw.get("state") or ""))
+        if foot["sweep"] == "running" and self.sweep_waits_cached():
+            # 1.1.2 live review (core-1): a check Status read says wait: "waiting", as its tile says, not "running"
+            foot["sweep"] = "waiting"
         # review 6 (F1-2): an error that is a wait for the config check is "held" (amber), the word Status and Tasks
         # say for it (sweep_reason_words), never "error"
         if foot["sweep"] == "error" or (foot["sweep"] not in ("off", "stopping") and sw.get("blocked")):
@@ -16254,10 +16270,14 @@ def guard_of(reason):
         return "pool"
     if "root folder" in r:
         return "root folder"
+    # 1.1.2 live review (mobile-2): arrtool's indexer guard ("radarr: 3 of 5 indexers unavailable …", "cannot read
+    # radarr indexers (…)") is the indexer check, never its first 40 letters ("3 of 5 indexers un")
+    if re.search(r"\bindexers?\b", r):
+        return "indexers"
     for k, words in (("queue", ("queued", "queue")), ("cache", ("full", "cache")), ("mover", ("mover",)),
                      ("parity", ("parity",)), ("ssh", ("ssh",))):
         if any(w in r for w in words):
             return k
-    return r[:40]
+    return r if len(r) <= 40 else r[:40].rsplit(" ", 1)[0]       # a key: whole words, never "indexers un"
 
 
