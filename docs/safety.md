@@ -90,8 +90,10 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   - Capped per press: 10 searches or unmonitors, 20 rescans or Plex refreshes, 40 skips. The page sends at most 40
     commands in 10 minutes, all buttons together.
   - A blue confirm page lists every command first, and the rows left out and why. It sends nothing.
-  - Its button needs the tick box *I checked the list: search these 3 titles* (the count in the words, and on the
-    button). Without the tick nothing is sent and the confirm shows again; arrtool refuses a bulk command without it.
+  - Unmonitor, Monitor, Skip and Allow upgrades need the tick box *I checked the list: unmonitor these 3 titles* (the
+    count in the words, and on the button). Without the tick nothing is sent and the confirm shows again; arrtool
+    refuses those bulk commands without it. Search, Search subtitles, Rescan and Refresh in Plex delete nothing, so
+    their confirm has no tick box (1.1.2, the owner's decision).
   - A forged list, a command twice, or more than the cap refuses the whole press.
   - Each command is checked again right before it is sent: a row fixed or hidden since is left out.
   - Each is logged in the Activity log, as the single button is. [write-gates.md](write-gates.md) has the details.
