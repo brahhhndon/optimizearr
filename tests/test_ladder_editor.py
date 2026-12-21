@@ -131,7 +131,7 @@ class Files(CH.Base):
             v = S.ladder_view(self.svc, "sonarr")
             self.assertEqual(lfs.call_count, 1)                    # the stage kept the counts
             self.assertEqual(v["files"]["total"], 2)
-            self.assertIn("<th class=num>files</th>", S.render_ladder(v))
+            self.assertIn("<th class=num title='Files in every profile, by the rank each matches'>files</th>", S.render_ladder(v))
 
     def test_fast_after_a_stage(self):
         S.ladder_view(self.svc, "sonarr")

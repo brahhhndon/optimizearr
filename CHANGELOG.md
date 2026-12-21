@@ -5,6 +5,21 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The Ladder, from the live review of 2026-12-21:** it now shows the whole ladder, down to the LQ formats as read-only
+  rows. The Staged list sits right above the table at every width, so the table gets the full width and each copy's
+  scores show at 1440 px. There is one line for each score where upgrades stop, naming every profile that stops there
+  (a profile only your config names gets its line too, with 0 files). Each line says its file count covers the
+  profiles it names, and a last "Other files" row makes the Files column add up to the total. Profiles are a small
+  table (each name in quotes, its copy in its own column), folded to one line, and the same fold holds the thresholds
+  form. A rank's group count opens its groups under the name. x264 rows link to their groups on the same page. Each
+  Move to… choice says "just above", "just below" or "same level as". A format of yours that adds points gets a line
+  over the table and a badge on the rank it names. The audit time reads "10 h ago". Suggested ranks are folded with a
+  count. On a phone each rank is a card with its controls on one line, and the library chips scroll sideways.
+- **Ranks, What if, Preferences and Profiles point at the Ladder:** Ranks has one "Edit on the Ladder" link, opens
+  "Ranks and scores", and puts suggested ranks on one line that links to the Ladder. What if repeats its Stage link at
+  the top, folds each library's tables, uses a shorter heading and explains a file's whole score. Preferences says
+  thresholds are staged on the Ladder, draws its cutoff in the Ladder's amber, and drops the empty "your choice"
+  column. Profiles drops the repeated "Read only" pill and uses the Ladder's style for the selected library.
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

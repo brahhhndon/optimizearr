@@ -824,8 +824,10 @@ def rank_place_why(model, lib, key):
 
 # round 2 (S10-03): one heading for the owner's formats on Organize and on the Ladder (they add or take points)
 OWN_ADD_HEADING = "Your formats that change a release's score"
-ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept on Changes",
-                         "later": "yours, not decided yet on Changes"}
+# mobile-18 (1.1.2): Keep scoring and Stop scoring are on the Ladder, beside each format: the words don't send the
+# owner to Changes for them
+ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept scoring",
+                         "later": "yours, not decided yet: Keep scoring or Stop scoring"}
 
 
 def signed_n(v):

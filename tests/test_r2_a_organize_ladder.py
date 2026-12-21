@@ -221,7 +221,9 @@ class LadderCache(CH.Base):
         self.assertIn("with the staged changes: counting…", S._ladder_cut_row(c, v, 5))
         v["files"]["cuts"] = {(3700, ("HD",)): (4, 2)}
         v["files"]["counting"] = False
-        self.assertIn("4 files below it today · with the staged changes: 2", S._ladder_cut_row(c, v, 5))
+        # ranks-7 (1.1.2): what the count counts, said: the files in the profile the line names
+        self.assertIn("4 files in this profile score below it today</span> · with the staged changes: 2",
+                      S._ladder_cut_row(c, v, 5))
 
 
 class Pages(CH.Base):
