@@ -1037,7 +1037,7 @@ def verify_changed_html(n, j, back="/system/tasks"):
     # the pill above is the warning (amber); the words under it are a plain line
     cc = j.get("config_changed")
     cc = tuple(cc) if isinstance(cc, (list, tuple)) else ()
-    what = ("Optimizearr was updated or rebuilt since" if "tool" in cc and set(cc) <= {"tool", "data"} else
+    what = ("Optimizearr was updated or rebuilt since" if "tool" in cc and set(cc) <= {"tool", "data", "moves"} else
             "the rank data changed since" if cc and set(cc) <= {"data", "moves"} else "the settings changed since")
     return (f"<div class='mut oldres'>Passed, but {_e(what)}, so the upgrade search waits for the next "
             f"check.</div><div class=oldres>{btn}</div>")
@@ -2390,8 +2390,10 @@ def status_tiles(st):
         # it passed, for the settings as they were: the search refuses until the next one passes. 1.1.2 (R03-01): the
         # line names what changed (an update or rebuild is never "settings changed")
         vw = verify_changed_words(verify_changed_now(st), st.get("verify_stale_at"))
-        vsub = ("Optimizearr updated since it passed" if verify_changed_now(st) == ("tool",) else
-                "rank data changed since it passed" if set(verify_changed_now(st)) <= {"data", "moves"} else
+        vparts = verify_changed_now(st)
+        vsub = ("Optimizearr updated since it passed" if "tool" in vparts
+                and set(vparts) <= {"tool", "data", "moves"} else
+                "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
                 "settings changed since it passed")
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
     else:

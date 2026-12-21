@@ -90,6 +90,15 @@ class OneState(unittest.TestCase):
         self.assertEqual(S.verify_changed_parts({"tool": "a", "data": "b"}, {"tool": "c", "data": "b"}), ("tool",))
         self.assertEqual(S.verify_changed_parts(None, {"tool": "c"}), ("unknown",))
 
+    def test_an_update_with_new_rank_data_is_never_settings_changed(self):
+        # an update usually ships tiers.json too: the tool and the data parts both differ
+        jobs = {"verify": {"enabled": True, "rc": 0, "run_now": True, "config_changed": ["tool", "data"]}}
+        s = st(verify_stale=["tool", "data"], jobs=jobs, strip={"verify_age_h": 2})
+        tiles = S.status_tiles(s)
+        self.assertIn("Optimizearr updated since it passed", tiles)
+        self.assertNotIn("settings changed since it passed", tiles)
+        self.assertIn("Optimizearr was updated or rebuilt since", S.verify_changed_html("verify", jobs["verify"]))
+
 
 class StaleParts(C.ServiceBase):
     def setUp(self):
