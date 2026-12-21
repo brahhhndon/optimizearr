@@ -200,7 +200,7 @@ class Labels(unittest.TestCase):
         self.assertNotIn(f"href='/fix?tab={S.FIX_NEW_TAB}'", h)
 
     def test_find_hides_pages_with_nothing(self):
-        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0))
+        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")
         self.assertNotIn("On other pages", h)
         self.assertNotIn("<h2>To fix", h)
         self.assertIn("Nothing about <b>dune</b> needs you: it&#x27;s not in the queue and nothing on To fix.", h)

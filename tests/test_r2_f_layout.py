@@ -176,11 +176,14 @@ class Words(unittest.TestCase):
     def test_find_without_an_audit_does_not_say_nothing_needs_you(self):
         h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, None)
         self.assertNotIn("Nothing about", h)
+        # as the handler calls it with no audit yet: find_titles answers ([], 0), audit_at is None
+        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), None, None)
+        self.assertNotIn("Nothing about", h)
         self.assertIn("Optimizearr hasn&#x27;t read your libraries yet", h.replace("'", "&#x27;"))
         self.assertIn("/system/tasks#job-audit", h)
 
     def test_find_with_an_audit_keeps_its_sentence(self):
-        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0))
+        h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")
         self.assertIn("Nothing about <b>dune</b> needs you", h)
 
     def test_to_fix_about_names_the_hide_buttons(self):

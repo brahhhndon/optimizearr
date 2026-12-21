@@ -2975,7 +2975,9 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
             [[("Page", _e(lbl), ""), ("Matches", plural(n, 'match', 'matches'), ""),
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
-        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=titles is not None)}</p>")
+        # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
+        read = bool(audit_at or (titles and titles[0]))
+        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read)}</p>")
 
     def why(i):
         # the hit came from the row's detail (a file name, a release group), not its title: say so
