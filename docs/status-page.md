@@ -27,7 +27,7 @@ starts on step 1, Welcome); Settings → Keys and Libraries offer it too while t
 Every step's footer says what waits: nothing in the config changes until Save on the last step (and the apps only at
 Apply on Changes), while a key is stored sooner (on step 2 at Save and test, on step 5 at Next). While Changes to
 apply holds staged changes, step 1 and Review (when it has something to save) say how many wait and that Save
-waits for them, with **Review on Changes** and **Discard staged changes…** beside it. The Steps tab says it in one quiet
+waits for them, with **Review on Changes** and **Discard staged changes…** beside it. The Setup tab says it in one quiet
 line with a link to Changes, an **Apply on Changes →** button (it opens Changes' What Apply changes, where Apply… and
 its confirm page are) and a smaller **Discard staged changes…** beside it.
 
@@ -207,7 +207,7 @@ Pages that belong together are one hub with tabs across the top:
 | Ranks | Ranks (headed Rank ladder) · Organize · What if · Explain a release · TRaSH compare · Dictionarry |
 | Profiles | Profiles · Templates · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
-| Setup | Steps · Setup wizard · Recommended setup |
+| Setup | Setup · Setup wizard · Recommended setup |
 | Tasks and logs | Tasks · Logs · About and support |
 
 A few things work the same on every page:

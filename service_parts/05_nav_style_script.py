@@ -1772,8 +1772,9 @@ PAGE_INTRO = {
                # review 8 (13): one fact a line ("\0" splits them, intro_html); the row buttons stay named (R8)
                "Work down Problems first.\0A row's first button fixes it here (Search now, Interactive Search, Search "
                "subtitles, Import…, Rename…, Replace file…, Unmonitor…, Stage this rank or Stage: block this group) or, "
-               "for some areas, opens the place it's fixed.\0Hide this row puts away one you've decided to leave.\0Buttons that change something ask "
-               "first.\0Tick rows to use the section's bar: Hide, Stage, Search the ticked…, Unmonitor the ticked…, "
+               "for some areas, opens the place it's fixed.\0Hide 30 days or Hide for good puts away a row you've decided "
+               "to leave (only here).\0Buttons ending in … ask first. Search now, Rescan files and Skip act at once."
+               "\0Tick rows to use the section's bar: Hide, Stage, Search the ticked…, Unmonitor the ticked…, "
                "Skip the ticked for 30 days… and others.\0Each lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
@@ -1862,7 +1863,8 @@ PAGE_INTRO = {
                  "as in Radarr/Sonarr apps)."),
     "Naming fix": ("Sets Radarr and Sonarr's file naming so every new file name carries its codec and release group, then "
                    "renames the files already there, a pilot title first.",
-                   "Set the naming, rename one pilot title and check it in your media server, then rename the rest."),
+                   "Preview the renames, set the naming, rename one pilot title and check it in your media server, then "
+                   "rename the rest in batches."),
     "Lidarr": ("Each Lidarr's quality profiles, size limits and Wanted totals, as the Lidarr profiles report last read "
                "them. It only reads: Optimizearr never changes Lidarr.",
                "Read them. Change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
@@ -3329,6 +3331,7 @@ INDEX_PAGES = {"Help": 2, "Rank ladder": 3, "Apps": 3, "Settings": 4}
 _SIDX_SEC_RX = re.compile(r"<section\b[^>]*?\bid=['\"]?([\w-]+)['\"]?[^>]*>(?:<details[^>]*><summary>)?\s*<h2[^>]*>(.*?)"
                           r"</h2>", re.S)
 _SIDX_COUNT_RX = re.compile(r"\s*\(([\d,]+)\)\s*\Z")
+_SIDX_MUT_RX = re.compile(r"<span\s+class=['\"]?mut['\"]?>(.*?)</span>", re.S)
 
 
 def auto_section_index(title, body):
@@ -3339,13 +3342,29 @@ def auto_section_index(title, body):
         return ""
     items = []
     for sid, h in _SIDX_SEC_RX.findall(body):
-        text = html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
-        m = _SIDX_COUNT_RX.search(text)
-        n = _int(m.group(1).replace(",", "")) if m else None
-        text = _SIDX_COUNT_RX.sub("", text).strip()
+        text, n = sidx_label(h)
         if text and all(sid != x[0][1:] for x in items):
-            items.append((f"#{sid}", text[:40], n, False, False))
+            items.append((f"#{sid}", text, n, False, False))
     return section_index(items) if len(items) >= least else ""
+
+
+def sidx_label(h, most=40):
+    """a section heading's HTML -> (the chip's words, its count or None). The heading's muted part ("Legacy labels
+    <span class=mut>· 5 labels · placed on the Ladder</span>") is left off the chip; a number it starts with becomes
+    the chip's badge when the heading has no "(N)"; a heading still longer than most is cut at a word, with "…" (R2
+    S10-04: a cut at 40 letters read "Legacy labels · 5 labels · placed on the")"""
+    mut = " ".join(html.unescape(re.sub(r"<[^>]+>", "", x)) for x in _SIDX_MUT_RX.findall(h))
+    text = html.unescape(re.sub(r"<[^>]+>", "", _SIDX_MUT_RX.sub("", h))).strip()
+    m = _SIDX_COUNT_RX.search(text)
+    n = _int(m.group(1).replace(",", "")) if m else None
+    text = _SIDX_COUNT_RX.sub("", text).strip().rstrip("·:—- ").strip()
+    if n is None and mut:
+        m = re.match(r"[\s·:—(-]*(\d[\d,]*)\b", mut)
+        n = _int(m.group(1).replace(",", "")) if m else None
+    if len(text) > most:
+        cut = text[:most].rsplit(" ", 1)[0].rstrip(" ·,:;—-")
+        text = (cut or text[:most]) + "…"
+    return text, n
 
 
 def fold_rows(key, head, rows, n=FOLD_ROWS, slack=5, what=""):

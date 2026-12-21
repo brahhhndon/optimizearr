@@ -154,13 +154,31 @@ export function matchEntries(entries, q, max) {
 
 /**
  * Which entry starts picked: the first when the list holds one page and nothing else (Enter opens it), else none
- * (Enter sends the box as typed).
+ * (Enter sends the box as typed). Before Find has answered (settled false) the list may still gain titles, so a
+ * page is picked then only when its name is exactly what was typed (exact): "quiet" never opens Upgrade search's
+ * settings while "The Quiet Archive" is on its way (R2 S12-R4, S08-05).
  * @param {number} pages
  * @param {number} others
+ * @param {boolean} [settled] Find has answered, failed, or is not asked (one letter)
+ * @param {boolean} [exact] the one page's name is the typed words
  * @returns {number}
  */
-export function firstPick(pages, others) {
-  return pages === 1 && others === 0 ? 0 : -1;
+export function firstPick(pages, others, settled = true, exact = false) {
+  if (pages !== 1 || others !== 0) {
+    return -1;
+  }
+  return settled || exact ? 0 : -1;
+}
+
+/**
+ * The entry's name (or its last part, the tab's own name) is exactly the typed words.
+ * @param {JumpEntry} e
+ * @param {string} q
+ * @returns {boolean}
+ */
+export function exactLabel(e, q) {
+  const w = words(q).join(" ");
+  return Boolean(w) && (words(e.label).join(" ") === w || words(e.label.split("›").pop() || "").join(" ") === w);
 }
 
 /**
@@ -270,8 +288,9 @@ function jump(form, box) {
   /**
    * @param {string} q
    * @param {FindAnswer | null} found
+   * @param {boolean} [settled] no answer from Find is still to come (it answered, failed, or was not asked)
    */
-  function draw(q, found) {
+  function draw(q, found, settled = found !== null) {
     list.replaceChildren();
     const base = urlBase();
     if (found?.release && SAME_SITE.test(found.release)) {
@@ -291,8 +310,9 @@ function jump(form, box) {
     const n = options().length;
     list.hidden = !n;
     box.setAttribute("aria-expanded", n ? "true" : "false");
-    // one page and nothing else: it is picked, so Enter opens it; else nothing picked: Enter sends the box as typed
-    pick(firstPick(hits.length, n - hits.length));
+    // one page and nothing else: it is picked, so Enter opens it; else nothing picked: Enter sends the box as typed.
+    // While Find is still answering, only a page named exactly as typed is picked
+    pick(firstPick(hits.length, n - hits.length, settled, hits.length === 1 && exactLabel(hits[0], q)));
   }
 
   async function ask() {
@@ -306,17 +326,20 @@ function jump(form, box) {
     if (n !== asked) {
       return;
     }
-    draw(q, null);
+    draw(q, null, q.length < 2);
     if (q.length < 2) {
       return;
     }
     try {
       const found = /** @type {FindAnswer} */ (await getJSON("/ui/api/find", { q }));
-      if (n === asked && found && Array.isArray(found.titles)) {
-        draw(q, found);
+      if (n === asked) {
+        draw(q, found && Array.isArray(found.titles) ? found : null, true);
       }
     } catch {
-      // the pages still show; Enter still submits the box as before
+      // the pages still show, now with a lone page picked; Enter still submits the box as before
+      if (n === asked) {
+        draw(q, null, true);
+      }
     }
   }
 

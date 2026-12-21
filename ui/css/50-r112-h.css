@@ -49,12 +49,19 @@ ol.todo>li.th{display:block}
 @media (max-width:760px){.toolbar .tb:has(>:nth-child(6)),.toolbar .tb:has(>:nth-child(6)):has(>:nth-child(7)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:visible;padding-right:0;-webkit-mask-image:none;mask-image:none;animation:none;width:100%}
 .toolbar .tb:has(>:nth-child(6))>i{display:none}
 .toolbar .tb:has(>:nth-child(6))>*{min-width:0;width:auto;max-width:none}
-.toolbar .tb:has(>:nth-child(6))>form>button,.toolbar .tb:has(>:nth-child(6))>a{width:100%;min-width:0;white-space:normal;justify-content:center}}
+.toolbar .tb:has(>:nth-child(6))>form>button,.toolbar .tb:has(>:nth-child(6))>a{width:100%;min-width:0;white-space:normal;justify-content:center}
+/* R2 S09-13: Interactive Search sits in the grid like the others (no side margin, centered), its "(1–2 min)" a small
+   line under its name */
+.toolbar .tb:has(>:nth-child(6))>form.tba>button:has(>.wt){margin:0;flex-wrap:wrap;align-items:center;text-align:center;
+column-gap:6px}
+.toolbar .tb:has(>:nth-child(6))>form>button>.wt{flex-basis:100%;font-size:11px;line-height:1.2}}
 /** R22-11: touch targets of 44 px on a phone or a touch screen: a title's Stage buttons 8 px apart (they touched),
     Tasks' log and schedule links, and Settings' switches (their labels were 21 px tall) */
 @media (pointer:coarse),(max-width:760px){div.ovb{display:flex;flex-wrap:wrap;gap:8px}div.ovb button{min-height:44px}
 table.tasks div.jlog a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
-label.nw:has(>input.sw){display:inline-flex;align-items:center;min-height:44px}}
+label:has(>input.sw){display:inline-flex;align-items:center;min-height:44px}
+/* R2 S09-05: every switch's label, Schedule's and General's too (they have no .nw), and Trends' legend buttons */
+button.tcleg{min-height:44px}}
 /** R17-1: Full width changes nothing until the page is wider than its normal cap (.content max-width 1600 px) plus
     the sidebar (--sidew 210 px), 1810 px: the header's width button shows only there (a test computes the number from
     those two values). Settings → General keeps the setting for a wider screen */

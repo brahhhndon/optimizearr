@@ -2927,9 +2927,13 @@ FIND_NONE_WORDS = {"Queue": "it's not in the queue", UPGRADE_FIND_LABEL: "not re
                    "Mis-scored files": "not mis-scored", "Mismatches": "not mis-scored", "To fix": "nothing on To fix"}
 
 
-def find_none_words(q, none, some):
+def find_none_words(q, none, some, read=True):
     """Find's line for the pages with nothing about the title, as a sentence: "Nothing about Dune needs you: it's not
-    in the queue, not looping and not mis-scored." (some: other pages did find it)"""
+    in the queue, not looping and not mis-scored." (some: other pages did find it). read False: no library audit has
+    read the libraries yet, so "nothing needs you" can't be said (R20-17): it says so, with the audit's Run now"""
+    if not read and not some:
+        return (f"Optimizearr hasn't read your libraries yet, so it can't tell whether <b>{_e(q)}</b> needs you. "
+                f"<a href='{_e(page_url('/system/tasks'))}#job-audit'>Run the library audit →</a>")
     ws = [FIND_NONE_WORDS.get(x, f"not on {x}") for x in none]
     if not some and ws and not ws[0].startswith("it's"):
         ws[0] = "it's " + ws[0]
@@ -2971,7 +2975,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
             [[("Page", _e(lbl), ""), ("Matches", plural(n, 'match', 'matches'), ""),
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
-        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits))}</p>")
+        out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=titles is not None)}</p>")
 
     def why(i):
         # the hit came from the row's detail (a file name, a release group), not its title: say so

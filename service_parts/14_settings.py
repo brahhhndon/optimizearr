@@ -4269,8 +4269,12 @@ def _render_config_tab(tab, v, auth):
             legend = [f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}"]
             if not v.get("static"):
                 legend.append("<b>Found</b>: the address each library answered at, at the last Apps check.")
+            # R2 S10-18: the libraries that share every 4K line get one line, not two that both start with their names
+            by_libs = {}
             for w_, libs_ in fourk.items():
-                legend.append(f"<b>{_e(', '.join(libs_))}</b>: {_e(w_)}")
+                by_libs.setdefault(tuple(libs_), []).append(w_)
+            for libs_, ws_ in by_libs.items():
+                legend.append(f"<b>{_e(', '.join(libs_))}</b>: {_e(' '.join(ws_))}")
             ro_rows = [n for n in insts if ((modes.get(n) or {}).get("staged") or
                                             ((modes.get(n) or {}).get("mode"),))[0] == "protect"]
             if ro_rows:
