@@ -51,7 +51,7 @@ class RanksLadder(unittest.TestCase):
 
     def test_h10_phone_scores_one_line(self):
         h = S.render_tiers(ladder())
-        self.assertIn("<section class=ladder>", h)
+        self.assertIn("<section class='ladder fold'>", h)              # 1.1.2: the matrix folds
         self.assertIn("data-k='Standard' title='Standard: HD'", h)
         self.assertIn("data-k='Keep'", h)
         self.assertEqual(h.count(" class=lfull><div class=v>"), 2)

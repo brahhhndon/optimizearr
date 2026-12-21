@@ -242,7 +242,7 @@ class Stage(CH.Base):
 
     def test_a_score_override_keeps_its_rank_unplaceable(self):
         self.svc.stage({"kind": "score", "instance": "sonarr-kids", "key": "compact", "value": "2200"})
-        with self.assertRaisesRegex(ValueError, "score override"):
+        with self.assertRaisesRegex(ValueError, "Your own score \\(2,200\\), so it has no place to move"):  # R05-06
             self.svc.stage_rank_place("compact", "sonarr-kids", "up")
 
 
@@ -330,7 +330,8 @@ class Pages(CH.Base):
         loc = r.getheader("Location")
         self.assertTrue(loc.startswith("/tiers/organize?lib=sonarr"), loc)
         body = self.req("GET", loc)[1].decode()
-        self.assertIn("Moved from 650 to 5,700.", body)
+        self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only.", body)   # 1.1.2 (R05-09)
+        self.assertIn("#or-megusta", loc)                         # back at the row it moved
         self.assertEqual(staged_place(self.svc), "top")
 
     def test_your_own_score_lands_on_score_override_with_it_picked(self):
@@ -342,9 +343,15 @@ class Pages(CH.Base):
                                                           "place": "own"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.startswith("/changes?at=add&ovlib=sonarr&ovkey=megusta"), loc)
+        # 1.1.2 (F6-2): on to the rank's own score box on the Ladder, to type the number and press Enter
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&msg="), loc)
+        self.assertTrue(loc.endswith("#lr-megusta"), loc)
         body = self.req("GET", loc)[1].decode()
         self.assertIn("keeps 650 as your own score and is no longer placed", body)
+        self.assertIn("Type the score you want in its box here and press Enter.", body)
+        self.assertIn("id='lr-megusta'", body)
+        # Changes' Score override still picks it from a link (?ovlib=&ovkey=)
+        body = self.req("GET", "/changes?at=add&ovlib=sonarr&ovkey=megusta")[1].decode()
         form = body[body.index("action='/changes/score'"):]
         form = form[:form.index("</form>")]
         self.assertIn("<option selected>sonarr</option>", form)

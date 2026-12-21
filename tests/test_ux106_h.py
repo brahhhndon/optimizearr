@@ -228,7 +228,7 @@ class Staging(CH.Base):
 class Block(CH.Base):
     def test_block_words(self):
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))
-        self.assertIn("<section id=legacy class=legacy><h2>Legacy labels</h2>", h)
+        self.assertIn("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels <span class=mut>", h)  # 1.1.2
         self.assertIn("<b>Legacy import x265</b> <span class=mut>(LEGACY265)</span>", h)
         # where it sits, what replaces it, what doesn't: a line each (1.0.10)
         self.assertIn("<span class=ln>sits above x264 Tier 1:</span><span class=ln>a release ranked x265 Tier 7 (all "
@@ -289,7 +289,7 @@ class Pages(CH.Base):
         self.assertRegex(loc, r"^/tiers\?lib=radarr&at=legacy&msg=[0-9a-f]{12}#legacy\Z")
         body = self.req("GET", loc.split("#")[0])[1].decode()
         blk = body[body.index("<section id=legacy"):]
-        self.assertIn("Staged on Changes: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
+        self.assertIn("Staged: radarr: Legacy import x264 (LEGACY264) ranks just above x265 Tier 7 (dkore, GRiMM, TimeDistortion) "
                       "(score 2,350).", blk)
         self.assertEqual(body.count("id=msg"), 1)
         ch = self.req("GET", "/changes")[1].decode()

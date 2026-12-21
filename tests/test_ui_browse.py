@@ -525,8 +525,9 @@ class Render(unittest.TestCase):
         d = {"libraries": [{"instance": "a", "app": "radarr", "mode": "tiered", "live": None},
                            {"instance": "b", "app": "radarr", "mode": "tiered", "live": None}]}
         h = S.render_profiles(d)
-        # 1.1.0 review 2: how staging works sits inside each library's "Stage a profile setting" fold
-        self.assertEqual(h.count("Each form changes one setting"), 2)
+        # 1.1.0 review 2: how staging works sits inside each library's "Stage a profile setting" fold. 1.1.2: one
+        # library's card a page (the other one is a line under "Other libraries")
+        self.assertEqual(h.count("Each form changes one setting"), 1)
 
 
 # --------------------------------------------------------------------------------------------- service + HTTP

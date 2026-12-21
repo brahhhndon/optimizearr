@@ -2450,6 +2450,22 @@ class Service:
         return {"kind": "profile", "instance": n, "section": sec, "match": m, "value": val,
                 "key": f"{sec}:{label}"}
 
+    def profile_entry_staged(self, inst, sec, match):
+        """1.1.2 (R08-1): the entry a profile edit would change, as the staged config has it now: the live config's,
+        with every staged profile edit for that library laid over it in order (materialize_profile). A copy, or None
+        when neither names it. Profiles' Stage merges its form onto it, so a field left blank keeps its value"""
+        ic = copy.deepcopy(((self.cfg or {}).get("instances") or {}).get(inst))
+        if not isinstance(ic, dict) or sec not in PROFILE_KEYS:
+            return None
+        for e in self.pending_edits():
+            if isinstance(e, dict) and e.get("kind") == "profile" and e.get("instance") == inst \
+                    and e.get("section") == sec:
+                try:
+                    materialize_profile(ic, e)
+                except (KeyError, TypeError, AttributeError):
+                    continue                     # an odd hand-made edit: the model check names it
+        return profile_entry(ic, sec, match)
+
     def stage_bulk(self, variant, picks, keep_guard=False):
         """Stage selected as Keep / Efficient: several (library, arr id) at once into the pending overlay.json, each
         resolved and checked as one /changes/overlay is, then one model check. -> (staged, [why each was skipped]).
@@ -7954,9 +7970,12 @@ class Service:
             m = self._staged_model(edits) if edits else model
             opts = rank_place_options(m, instance, key)
             if not opts:
-                raise ValueError(f"{tier_word(key)} can't be placed in {instance}: it isn't one of its x265 ranks, it "
-                                 "has a score of yours (score override: change or remove it on Changes), or another "
-                                 "rank is placed with it. Nothing was staged.")
+                # 1.1.2 (R05-06): the one cause, in words (rank_place_why), never a list of maybes
+                try:
+                    why = rank_place_why(m, instance, key) or "No place to pick for it in this library."
+                except (arrtool.Abort, KeyError, TypeError, ValueError):
+                    why = "No place to pick for it in this library."
+                raise ValueError(f"{tier_word(key)} can't be placed in {instance}. {why} Nothing was staged.")
             cur = arrtool.Builder(m, instance).scores().get(key)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)

@@ -175,11 +175,16 @@ class NumbersAgree(unittest.TestCase):
         # the demo: Profiles lists differences, the plan found nothing; both pages say the same note
         _, pr = get(DEMO.port, "/profiles")
         _, ch = get(DEMO.port, "/changes")
-        for h in (pr, ch):
-            self.assertIn("id=profiles-vs-plan", h)
+        self.assertIn("id=profiles-vs-plan", ch)
         n = len(S.profile_diffs(DEMO.svc.profiles_page()["libraries"]))
-        self.assertIn(f"{n} settings in", text(pr))
         self.assertIn(f"lists {n} profile settings", text(ch))
+        # 1.1.2 (F1-01): Profiles read before the last Apply says it in one line, with what the later plan found
+        if "id=profiles-before-apply" in pr:
+            self.assertIn("found them matching", text(pr))
+            self.assertIn(f"What differed when they were read ({n})", text(pr))
+        else:
+            self.assertIn("id=profiles-vs-plan", pr)
+            self.assertIn(f"{n} settings in", text(pr))
 
 
 class SmallerFindings(unittest.TestCase):

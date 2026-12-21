@@ -359,25 +359,64 @@ def profiles_score_lines(diffs, plan_profiles):
     return out
 
 
+def profiles_unread_line(libs):
+    """1.1.2 (R20-13): the libraries the last Apps check couldn't read (no live profiles), named first: '' when every
+    library was read"""
+    bad = [str(lb.get("instance")) for lb in libs if isinstance(lb, dict) and not lb.get("live")
+           and not lb.get("protected")]
+    if not bad:
+        return ""
+    who = bad[0] if len(bad) == 1 else ", ".join(bad[:-1]) + " and " + bad[-1]
+    return (f"<p class=warn id=profiles-unread><b>{_e(who)} couldn't be read</b> by the last Apps check, so "
+            f"{'its' if len(bad) == 1 else 'their'} profiles aren't shown. Fix {'it' if len(bad) == 1 else 'them'} on "
+            "<a href='/apps'>Apps</a>, then press Check again.</p>")
+
+
+def profiles_stale_line(read_at, before_apply, plan):
+    """1.1.2 (F1-01): one line in place of three when the Apps check read the profiles before the last Apply: when
+    each happened, what the later plan found, and Check again (the toolbar's own read-only job)"""
+    plan = plan if isinstance(plan, dict) else {}
+    ra, pa = parse_iso(read_at), parse_iso(plan.get("at"))
+    later = " The plan from " + when_text(plan["at"]) + " read them later and found them matching." \
+        if plan.get("nothing") and pa and ra and pa > ra else ""
+    ap = f" ({when_text(before_apply)})" if isinstance(before_apply, str) and before_apply else ""
+    return (f"<p class='mut pfstale' id=profiles-before-apply>Last read{' ' + when_text(read_at) if read_at else ''}, "
+            f"before the last Apply{ap}.{later} "
+            + post_form("/jobs/run", {"job": "fleet", "back": "/profiles", "via": "toolbar"}, "Check again", "small",
+                        aria="Check again: read the profiles from Radarr and Sonarr now")
+            + "</p>")
+
+
 def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_apply=False):
     """Profiles: the plain answer: how many managed settings the next Apply changes, each in words (now → after),
     and where the scored profiles are chosen. plan: {"at", "nothing"} of the last good plan (profiles_plan_note).
     plan_profiles: {library: quality profiles the plan changes} (profiles_score_lines). before_apply: the profiles
-    were read before the last Apply that passed (1.1.1): the settings that differed then, never "will change on the
-    next Apply" """
+    were read before the last Apply that passed (1.1.1; its time, or True): one line says so (profiles_stale_line),
+    never "will change on the next Apply". 1.1.2 (R20-13): the libraries that couldn't be read come first, and
+    "match" is said only about the ones that were read"""
     diffs = profile_diffs(libs)
+    unread = profiles_unread_line(libs)
     where = (" Which profiles get scored is chosen on <a href='/settings?tab=libraries'>Settings → Libraries</a>.")
-    if not diffs:
+    stale = profiles_stale_line(read_at, before_apply, plan) if before_apply else ""
+    read = [lb for lb in libs if isinstance(lb, dict) and lb.get("live")]
+    if not diffs and not stale:
+        if not read:
+            return unread or ("<p class=pans><b>No library's profiles have been read yet.</b> The Apps check reads "
+                              f"them: press Check again.{where}</p>")
         # "managed" is a library's type too (Read only / Managed): the lead says what it checked instead
         # the upgrades / language clause only where Optimizearr sets one of them in some profile
-        sets = {k for lb in libs if isinstance(lb, dict) and lb.get("live")
-                for p in (lb["live"].get("quality") or []) if isinstance(p, dict)
+        sets = {k for lb in read for p in (lb["live"].get("quality") or []) if isinstance(p, dict)
                 for k, v in profile_tool_sets(lb, p).items() if v and k != "scored"}
         what = " and ".join(w for k, w in (("upgrades", "upgrades"), ("language", "language")) if k in sets)
-        return ("<p class=pans><b>The next Apply changes no profile setting</b>: the settings your config names match"
-                + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
-                + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
+        of = "" if len(read) == len([lb for lb in libs if isinstance(lb, dict)]) else \
+            f" in the {plural(len(read), 'library', 'libraries')} read"
+        return unread + ("<p class=pans><b>The next Apply changes no profile setting</b>" + of
+                         + ": the settings your config names match"
+                         + (f", and the scored profiles already have the {what} Optimizearr sets" if what else "")
+                         + f". Their format scores are planned on <a href='/changes'>Changes</a>.{where}</p>")
     libs_n = len({n for n, _ in diffs})
+    if not diffs and stale:
+        return unread + stale
 
     def one(n, x):
         what, label, field, now, after = x
@@ -392,19 +431,18 @@ def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_appl
     cap = 30
     items = "".join(f"<li>{_e(one(n, x))}</li>" for n, x in diffs[:cap]) + (
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
+    if stale:
+        # 1.1.2 (F1-01): read before the last Apply: one line, what differed then folded under it
+        return (unread + stale + f"<details class='hfold pchg'><summary>What differed when they were read "
+                f"({len(diffs)})</summary><ul class=help>{items}</ul></details>")
     # round 2: one fact a line, not one chained sentence
-    # 1.1.1: read before the last Apply that passed: what differed then, never "will change on the next Apply"
-    head = (f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} differed from your config "
-            "when they were read, before the last Apply</b>.</span> <span class=ln>The Apps check reads them again a "
-            "few minutes after an Apply.</span> " if before_apply else
-            f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
+    head = (f"{plural(len(diffs), 'setting')} in {plural(libs_n, 'library', 'libraries')} "
             f"will change on the next Apply</b> on <a href='/changes'>Changes</a>.</span> "
             "<span class=ln>Everything else already matches.</span> ")
-    return (f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>" + head
+    return (unread + f"<p class=pans{data_counts(settings=len(diffs), libraries=libs_n)}><span class=ln><b>" + head
             + "".join(f"<span class=ln>{_e(x)}</span> " for x in profiles_score_lines(diffs, plan_profiles))
             + f"<span class=ln>{where.strip()}</span></p>" + profiles_plan_note(len(diffs), libs_n, read_at, plan)
-            + f"<details class='hfold pchg'><summary>{'What differed' if before_apply else 'What changes'} "
-            f"({len(diffs)})</summary>"
+            + f"<details class='hfold pchg'><summary>What changes ({len(diffs)})</summary>"
             f"<ul class=help>{items}</ul></details>")
 
 

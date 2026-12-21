@@ -170,7 +170,7 @@ class Pages(CH.Base):
         self.assertRegex(loc, r"^/tiers/organize\?lib=radarr&msg=[0-9a-f]{12}")
         self.assertEqual(staged(self.svc), one)
         body = self.req("GET", loc)[1].decode()
-        self.assertIn(f"Moved up one place, from 1,990 to {S.fmt_n(one)}.", body)
+        self.assertIn(f"goes up one place, from 1,990 to {S.fmt_n(one)}, radarr only.", body)   # 1.1.2 (R05-09)
         # the same form again (the page's own, unchanged): it moves on from where it sits now
         code, _, _ = self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
@@ -184,11 +184,11 @@ class Pages(CH.Base):
         self.assertEqual(code, 200, body)
         a = json.loads(body)
         self.assertTrue(a["ok"])
-        self.assertIn(f"Moved up one place, from 1,990 to {S.fmt_n(one)}.", a["message"])
+        self.assertIn(f"goes up one place, from 1,990 to {S.fmt_n(one)}, radarr only.", a["message"])
         two = Step.nxt(self, one, True)
         a = json.loads(self.req("POST", S.LEGACY_STEP_POST, OK, dict(self.origin, **JS))[1])
         self.assertTrue(a["ok"])
-        self.assertIn(f"from {S.fmt_n(one)} to {S.fmt_n(two)}.", a["message"])
+        self.assertIn(f"from {S.fmt_n(one)} to {S.fmt_n(two)}, radarr only.", a["message"])
         self.assertEqual(staged(self.svc), two)
 
     def test_top_says_so_and_stages_nothing(self):

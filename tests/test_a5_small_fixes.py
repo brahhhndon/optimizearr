@@ -118,7 +118,7 @@ class Pages(unittest.TestCase):
     def test_ranks_carries_the_one_library_note(self):
         st, h = get(DEMO.port, "/tiers")
         self.assertEqual(st, 200)
-        self.assertIn("To change one library only, override the rank&#39;s score on", h.replace("rank's", "rank&#39;s"))
+        self.assertIn("To change a rank in one library only, place it or type its score on the", h)   # 1.1.2: the Ladder
         # B12 (1.1.0 review): the studio note is printed once, on What if under More about this, not on Ranks too
         self.assertNotIn("A library here is one whole Radarr or Sonarr", h)
         st, w = get(DEMO.port, "/what-if")

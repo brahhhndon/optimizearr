@@ -1,0 +1,82 @@
+/** Optimizearr's stylesheet, part 47: 1.1.2 batch E. Ranks, Organize, Preferences, Profiles and Titles by style:
+    shorter pages, one ladder by links, rows on one line. Every rule here works with script off too. */
+
+/** ---- R09-2: a wide table switches to its stacked card layout by the width of its own card, not the window's, so
+    between 761 and about 1,100 px it never scrolls sideways with its buttons cut off (the same card rules as
+    01-base.css's phone ones, for these tables only) */
+section.organize,section.ladder,section.legacy{container-type:inline-size}
+@container (max-width:900px){
+  :is(section.organize,section.ladder,section.legacy) table.cards tr:first-child:has(th){position:absolute;left:0;
+    width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  :is(section.organize,section.ladder,section.legacy) :is(table.cards,table.cards tbody,table.cards tr,table.cards td){
+    display:block;width:auto}
+  :is(section.organize,section.ladder,section.legacy) table.cards tr{border-top:1px solid var(--line);padding:6px 0}
+  :is(section.organize,section.ladder,section.legacy) table.cards td{border:0;padding:2px 0;display:grid;
+    grid-template-columns:34% 1fr;column-gap:3%;align-items:start;white-space:normal}
+  :is(section.organize,section.ladder,section.legacy) table.cards td::before{content:attr(data-label);grid-column:1;
+    grid-row:1/span 6;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+  :is(section.organize,section.ladder,section.legacy) table.cards td>.v{grid-column:2}
+  :is(section.organize,section.ladder,section.legacy) table.cards :is(td:first-child,td.act,td[data-span]){display:block}
+  :is(section.organize,section.ladder,section.legacy) table.cards :is(td:first-child,td.act,td[data-span])::before{
+    display:none}
+  :is(section.organize,section.ladder,section.legacy) table.cards td.act{text-align:left;width:auto;margin-top:2px}
+  :is(section.organize,section.ladder,section.legacy) table.cards tr.cutrow>td{display:block}
+  :is(section.organize,section.ladder,section.legacy) table.cards td.num{text-align:left}
+}
+
+/** ---- R07-07, R09-1: Organize's Up, Down and Place are one three-track grid at every width (Up | Down | Place):
+    an empty slot keeps its size, so every row's buttons line up, and the row stays one line where it fits */
+section.organize td.act .btnrow{display:grid;grid-template-columns:3.4em 4.8em;grid-auto-flow:column;
+  grid-auto-columns:max-content;align-items:center;column-gap:6px;justify-content:start;margin:0}
+section.organize td.act .btnrow>.bslot{min-height:1px}
+section.organize td.act{white-space:nowrap}
+section.organize td.act .btnrow>form.lgpick{display:inline-flex;gap:4px;align-items:center;margin:0}
+html.js section.organize td.act .btnrow>form.lgpick.folded{display:none}
+section.organize td.act .btnrow>form.lgpick select{max-width:14em}
+section.organize table tr:not(.cutrow)>td{vertical-align:middle;padding-top:4px;padding-bottom:4px}
+/** a rank's group count is a small chip on the name's line; the Ladder link beside it */
+.gchip{display:inline-block;padding:0 .45em;border:1px solid var(--line2);border-radius:999px;font-size:.78em;
+  line-height:1.5;white-space:nowrap;vertical-align:middle}
+a.edl{font-size:.82em;margin-left:.35em;white-space:nowrap}
+section.organize td.act .nobtn{white-space:normal}
+
+/** ---- R09-6, R18-08: with script, Place ▾ opens its list over the row (a small panel under the button), so the
+    row never grows on a phone; the button stays to close it, and Escape closes it too */
+html.js section.organize td.act{position:relative}
+html.js section.organize td.act form.lgpick:not(.folded){position:absolute;z-index:5;left:0;top:100%;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:var(--surf);
+  border:1px solid var(--line2);border-radius:var(--r);box-shadow:0 4px 14px var(--sh2,rgba(0,0,0,.25));
+  white-space:nowrap}
+html.js section.organize td.act button.plopen[aria-expanded=true]{border-color:var(--accent)}
+@media (max-width:760px){html.js section.organize td.act form.lgpick:not(.folded){max-width:92vw}}
+
+/** ---- R08-11: Profiles' Stage forms: the fields take the card's width and the button its own row below them once
+    the card is narrower than the three field columns and the button need (about 1,100 px of window) */
+form.frow.pstage{container-type:inline-size}
+@container (max-width:860px){
+  form.frow.pstage>.ctl{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+  form.frow.pstage .ctl>label.fl>:is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+}
+@media (max-width:1180px){
+  form.frow.pstage{grid-template-columns:minmax(0,1fr)}
+  form.frow.pstage>b{padding-top:0}
+  form.frow.pstage>button{justify-self:start;margin-top:4px}
+  form.frow.pstage .hint{grid-column:1}
+}
+
+/** ---- Profiles: the library picker, one card, the other libraries one line each, and the one stale line */
+.chips a.chip.on{border-color:var(--accent);font-weight:600}
+p.pflinks{margin:.1em 0 .6em;font-size:.9em}
+ul.pfother{margin:0;padding:0;list-style:none;columns:2 22em;column-gap:2em}
+ul.pfother li{padding:.15em 0;break-inside:avoid}
+p.pfstale{display:flex;flex-wrap:wrap;gap:.3em .8em;align-items:center}
+p.pfstale form{margin:0}
+
+/** ---- Ranks: the score matrix and the legacy labels fold to one line each */
+section.ladder.fold>details>summary h2,section.legacy.fold>details>summary h2{display:inline;margin:0;font-size:1.05em}
+
+/** ---- Run plan where a change was staged (Organize's staged box, the Ladder's Staged list) */
+form.runplan{display:inline-flex;margin:0 .4em 0 0;vertical-align:middle}
+
+/** ---- Preferences: where upgrades stop, one line a profile */
+ul.prefu{margin:.2em 0 .3em;padding-left:1.2em}

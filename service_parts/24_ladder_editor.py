@@ -14,7 +14,7 @@ LADDER_TITLE = "Ladder"
 LADDER_BACK = "ladder"
 LADDER_FILES_KEEP = 16                  # cached file counts kept (one per library and snapshot)
 # where a row's score comes from, in a word or two (the "from" column)
-LADDER_SRC_WORDS = {"shipped": "this version", "own": "your score", "top": "placed at the top",
+LADDER_SRC_WORDS = {"shipped": "default", "own": "your score", "top": "placed at the top",
                     "rank": "your rank", "label": "legacy label", "size": "size rule", "none": "no rank"}
 
 
@@ -201,7 +201,11 @@ def ladder_view(svc, lib=None, count=False):
     edits = svc.pending_edits()
     out = {"library": lib, "libraries": libs,
            "edits": [(i, e.get("instance") if isinstance(e.get("instance"), str) else "", describe_edit(e))
-                     for i, e in enumerate(edits)]}
+                     for i, e in enumerate(edits)],
+           # 1.1.2 (R21-03): the groups a staged move sends to a rank here (a move for every library or for this one)
+           "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
+                     and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
+                     and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED]}
     if lib is None:
         return out
     pf = str((svc.plan_result or {}).get("file") or "")        # the formats that add come from the last plan
@@ -247,7 +251,8 @@ def _ladder_band(v):
         items.append(f"<li><b>{_e(p['name'])}</b> " + " · ".join(x for x in nums if x) + "</li>")
     if not items:
         return ""
-    return ("<div class=lband><span class=mut>Profiles (upgrades, from your config's thresholds):</span>"
+    return ("<div class=lband><span class=mut>Profiles (where upgrades stop, the minimum and the step: set in the "
+            "config file for now):</span>"
             f"<ul>{''.join(items)}</ul></div>")
 
 
@@ -391,6 +396,11 @@ def _ladder_table(v):
         lvl = " <span class=llvl title='Same score as the row above: neither replaces the other'>= level</span>" \
             if tie and src_key != "with" else ""                # "level with X" says it already
         src_html = _e(src) + (" <span class='pill p-run'>staged</span>" if moved_src else "")
+        gin = [g for g, t in v.get("moves") or () if t == r.get("key") and r["kind"] in ("rank", "x264")]
+        if gin:
+            # 1.1.2 (R21-03): a staged group move shows on the rank that receives it
+            src_html += "".join(f" <span class='pill p-run'>+{_e(g)} (staged)</span>" for g in gin[:4]) + \
+                (f" <span class=mut>+{len(gin) - 4} more</span>" if len(gin) > 4 else "")
         copy_cells = "".join(f"<td class='num lcopy'>{_e(fmt_n(col[r['cf']])) if r['cf'] in col else LADDER_SAME}</td>"
                              for _, col in copies)
         attrs = (f" id='{_e(ladder_row_id(r.get('key') or r['cf']))}' data-score={_int(sc)} "
@@ -452,8 +462,8 @@ def _ladder_staged(v):
                        + post_form("/changes/remove", {"index": i, "back": LADDER_BACK, "lib": lib or ""}, "Unstage",
                                    "small", aria=f"Unstage: {w[:80]}") + "</li>")
         out.append("</ul>")
-    out.append("<p><a class='btn pri' href='/changes?at=plan#plan'>Review and plan…</a></p><p class=mut>Nothing "
-               "reaches Radarr or Sonarr until you plan and Apply on Changes.</p></aside>")
+    out.append(f"<div class=lrun>{staged_run_plan_html()}</div><p class=mut>Nothing reaches Radarr or Sonarr until you plan and "
+               "Apply on Changes.</p></aside>")
     return "".join(out)
 
 
@@ -490,9 +500,10 @@ def render_ladder(v, note="", err=""):
         "focus the grip and use Space and the arrow keys.",
         "Typing a score gives that rank a score of your own and takes its place off. Leave it blank to put the rank "
         "back in its place.",
-        "Score from: this version (as shipped), placed at the top or level with another rank, your score, or your own "
+        "Score from: default, placed at the top or level with another rank, your score, or your own "
         "rank. = level marks a row with the same score as the one above it.",
-        "The until score, minimum and step come from your config's thresholds and are set there.",
+        "The until score, minimum and step come from your config's thresholds and are set in the config file for "
+        "now.",
         "Your own ranks are added, changed and removed on Organize (Edit)."]))
     out.append(f"<div class=ledit><div class=lmain>{''.join(main)}</div>{_ladder_staged(v)}</div>")
     return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
