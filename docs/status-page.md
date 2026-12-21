@@ -1110,7 +1110,7 @@ no key enters the page). It starts with the way back to the page it was opened f
   `trash_watch.acknowledged`, so it stops being listed once you plan and Apply. The **Acknowledged** list at the
   bottom has **Un-acknowledge** for each entry.
 - **Dictionarry** (`/dict`): where Dictionarry's group lists differ from yours (dict-watch): a group it bans that you
-  rank → **Stage: block this group**; a group it ranks that you list as LQ → **Stage: no rank at all (scores 0)**,
+  rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → **Stage: no rank (0 points)**,
   which takes the group out of every list, its x264 ranks too. Each row has **Open What if →** to see the move first,
   and **yours:** names your ranks as the Rank ladder does.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps

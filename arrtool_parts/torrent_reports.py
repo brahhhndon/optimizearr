@@ -919,8 +919,9 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
                           "item": it.get("id"), "year": it.get("year"),
                           "season": None if app == "radarr" else ep.get("seasonNumber"),
                           "chain": [{x: c.get(x) for x in ("date", "release", "score", "tier", "change", "old",
-                                                            "old_score", "old_tier", "by", "grab_score", "small_drop")
-                                     if x not in ("grab_score", "small_drop") or x in c}
+                                                            "old_score", "old_tier", "by", "grab_score", "small_drop",
+                                                            "old_size")
+                                     if x not in ("grab_score", "small_drop", "old_size") or x in c}
                                     for c in chain]})
     return rows, items
 
@@ -987,6 +988,30 @@ def flagged_now_scores(model, n, app, items, snap):
         it["now_score"] = _whatif_score(b, R, names, str(f.get("profile") or ""))
         it["now_file"] = os.path.basename(str(stored_file_name(f) or f.get("name") or ""))[:300]
         it["now_at"] = at[:40]
+        flagged_old_now_score(b, R, cfs, app, chain, res or 1080, str(f.get("profile") or ""))
+
+
+_RES_TAG_RX = re.compile(r"\b(?:2160|1080|720|576|480)p\b", re.I)
+
+
+def flagged_old_now_score(b, R, cfs, app, chain, res, profile):
+    """R2-E (S07-02): the copy the flagged import replaced, scored by the same rules, formats and profile as the file
+    now (its name as a file, .mkv when it has no extension, and its size when the arr kept it), so the page compares
+    one scorer with itself. Sets old_now_score on the chain entry the page picks (the newest import that scored
+    lower, else the newest); a chain entry with no replaced name gets none"""
+    down = [c for c in chain if c.get("change") == "down"]
+    c = (down or chain or [None])[-1]
+    old = os.path.basename(str((c or {}).get("old") or ""))
+    if not old:
+        return
+    over = {"release_type": 1}
+    osz = c.get("old_size")
+    if isinstance(osz, (int, float)) and not isinstance(osz, bool) and osz > 0:
+        over["size_gib"] = osz / 1024 ** 3
+    if not _RES_TAG_RX.search(old):
+        over["resolution"] = res          # a name with no resolution tag: the title's file now stands in
+    names = evaluate(cfs, old, app, filename=old if ARR_MEDIA_EXT_RX.search(old) else old + ".mkv", **over)
+    c["old_now_score"] = _whatif_score(b, R, names, profile)
 
 
 def _when_aware(v):

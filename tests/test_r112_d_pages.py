@@ -44,7 +44,9 @@ class UpgradesShort(unittest.TestCase):
         sec = h[h.index("id=needs"):h.index("id=titles")]
         self.assertEqual(sec.count("<tr id='r-u-"), S.UPGRADE_NEEDS_ROWS)
         self.assertIn("<p class=ulead><b>20</b> to do · 10 filed as fine · 30 in the report</p>", sec)
-        self.assertIn("All 30 on To fix →", sec)
+        # R2-E (S07-03): the button counts To fix's to-do rows, "more" what this list doesn't show
+        self.assertIn("All 20 on To fix →", sec)
+        self.assertIn("12 more titles there", sec)
         self.assertIn("href='/fix?area=loops#loops'", sec)
         # the release names are behind Explain, not printed on the row
         self.assertNotIn("Made.<wbr>Up.<wbr>0", sec)
@@ -164,7 +166,7 @@ class OneDiskOneRow(unittest.TestCase):
         self.assertEqual(len(next(ns for _f, ns in g if "binhex-sonarr" in ns)), 7)
         rows = S.disk_rows([], self.FREE)
         self.assertEqual(len(rows), 2)
-        self.assertIn("root folders of 7 libraries", [r["location"] for r in rows])
+        self.assertIn("one share for 7 libraries", [r["location"] for r in rows])
         # 10 GB apart and more, at 0.2 %: two disks
         self.assertEqual(len(S.same_disk_groups({"a": 1e12, "b": 1e12 - 11e9})), 2)
         self.assertEqual(len(S.same_disk_groups({"a": 100e12, "b": 100e12 - 150e9})), 1)

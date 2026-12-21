@@ -237,9 +237,10 @@ class Weekly(C.ServiceBase):
         self.assertTrue(any(x.startswith("upgrades imported in 30 days") for x in w["robots"]))
         self.assertEqual(len(w["robots"]), len(w["robot_links"]))
         h = S.render_weekly(w)
-        # the browser tab names the week; 1.1.2 (R19-12): the h1 says the current week is still running
-        self.assertEqual(h.count("Week of"), 1)
-        self.assertIn("This week so far (", h)
+        # 1.1.2 (R19-12): the h1 says the current week is still running; R2-E (S07-10): the browser tab says the same
+        self.assertEqual(h.count("Week of"), 0)
+        self.assertEqual(h.count("This week so far ("), 2)
+        self.assertIn("2,870 better", " ".join(w["robots"]))
         self.assertNotIn("<h2>Week of", h)
         self.assertIn("(one share for every library).</p>", h)                # one share: a line, not a column
         self.assertNotIn("<th>Disk full in</th>", h)

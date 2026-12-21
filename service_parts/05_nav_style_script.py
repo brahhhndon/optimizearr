@@ -1295,7 +1295,8 @@ def disk_rows(guards, lib_free, pool=""):
     for f, ns in same_disk_groups(lib_free):
         # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
         rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
-                     else f"root folders of {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
+                     # R2-E (S07-08): the words Trends and Weekly use for one disk under many libraries
+                     else f"one share for {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
                      "total": None, "pct": None, "names": list(ns)})
     return rows
 
@@ -1308,8 +1309,9 @@ def disk_rows_note(rows, libs=None, table=True):
     shared = any(len(r.get("names") or ()) > 1 for r in rows or ())
     out = []
     if shared:
-        out.append("Libraries whose root folders report the same free space (within 10 GB) are on one disk, so "
-                   "they " + ("share a row." if table else "are counted once."))
+        # R2-E (S07-08): the tolerance as same_disk_groups has it (10 GB, or 0.2% of a bigger disk)
+        out.append("Libraries whose root folders report the same free space (within 10 GB, or 0.2% of a bigger "
+                   "disk) are on one share, so they " + ("share a row." if table else "are counted once."))
     # only Radarr and Sonarr libraries: the audit (its history line) is what records a root folder's free space
     missing = [n for n, v in sorted((libs or {}).items()) if isinstance(v, dict) and v.get("app") in
                ("radarr", "sonarr") and n not in shown] if isinstance(libs, dict) else []
@@ -1598,7 +1600,9 @@ def upgrade_title_acts(r, libs, back="/upgrades#titles"):
 def render_upgrade_titles(rep, q, libs=None, now=None):
     """Upgrades: every import, one row per title, with 24 h / 7 d / downgrades / grew filters, sortable, CSV"""
     rows, within, show, sort, dd = upgrade_title_rows(rep, q, now)
-    keep = {"q": q.get("q") or None, "lib": q.get("lib") or None}
+    # R2-E (S07-05): Show all is kept by every filter, sort and row button on the page it opens
+    every = q.get("all") == "1"
+    keep = {"q": q.get("q") or None, "lib": q.get("lib") or None, "all": "1" if every else None}
 
     def link(label, **kw):
         p = dict(keep, within=within or None, show=show or None, sort=sort if sort != "date" else None,
@@ -1635,7 +1639,6 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     trs = []
     # F4-01 / F3-13: the newest 10 rows open, the rest of the first UPGRADE_TITLES_PAGE behind Show N more, and
     # every row (to ROW_CAP) one Show all away; a row's buttons come back to the page as filtered (R14-F6)
-    every = q.get("all") == "1"
     cap = ROW_CAP if every else UPGRADE_TITLES_PAGE
     base = upgrades_back_base(q)
     for r in rows[:cap]:
@@ -1656,7 +1659,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             f"<tr id='{rid}'><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}<div class=mut>{_e(r['instance'])}"
             f"{why}</div><div>{release_name(r['release'], r.get('tier'))}</div>{fix}</td>"
             f"<td{sort_at(r['date'])}>{_e(rel_time(r['date'], now if now is not None else datetime.datetime.now()) or when_plain(r['date']))}</td>"
-            f"<td>{tier_move(r.get('old_tier'), r.get('tier')) or '-'}</td>"
+            # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
+            f"<td>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}</td>"
             f"<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
@@ -1666,7 +1670,9 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
-    out.append("<div class=utitles>" + fold_rows(("upgrades", "titles"), head_tr, trs, n=UPGRADE_TITLES_OPEN, slack=0,
+    # Show all opens every row it holds (no second Show N more)
+    out.append("<div class=utitles>" + fold_rows(("upgrades", "titles"), head_tr, trs,
+                                                 n=len(trs) if every else UPGRADE_TITLES_OPEN, slack=0,
                                                  what="imports") + "</div>")
     if not every and len(rows) > cap:
         all_href = page_url("/upgrades", **dict(keep, within=within or None, show=show or None,
@@ -1786,7 +1792,9 @@ PAGE_INTRO = {
                  "Look at Replaced with worse, or back and forth. Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
                  "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
-                 "scored only from a legacy label. Hide it on To fix."),
+                 "scored only from a legacy label, or the file on disk now is another copy that scores at least what "
+                 "the replaced one scores, both by this tool's rules today (Radarr/Sonarr's score from the time is "
+                 "never compared with this tool's). Hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. It only reads, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "

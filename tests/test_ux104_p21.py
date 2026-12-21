@@ -333,9 +333,9 @@ class Disk(unittest.TestCase):
         self.assertEqual(S.disk_rows(g2, {})[0]["location"], "cache pool /mnt/cache")
 
     def test_one_line_form_ends_its_sentence_before_the_note(self):
-        rows = [{"location": "root folders of 2 libraries", "free": 4e12, "names": ["radarr", "sonarr"]}]
+        rows = [{"location": "one share for 2 libraries", "free": 4e12, "names": ["radarr", "sonarr"]}]
         h = S.render_disk(rows, {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}})
-        self.assertIn("(root folders of 2 libraries)</span>. <span class=mut>Libraries whose root folders report", h)
+        self.assertIn("(one share for 2 libraries)</span>. <span class=mut>Libraries whose root folders report", h)
 
     def test_service_names_the_pool_from_the_config(self):
         class B(C.ServiceBase):

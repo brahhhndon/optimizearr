@@ -1322,9 +1322,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        self.service.flash.get(q.get("msg", ""), ""),
                                        self.service.flash.get(q.get("error", ""), ""), q, self.service.clock(),
                                        skipped=self.service.sweep_skipped_keys(),
-                                       loops=self.service.fix_area_tally(
-                                           ("loops",), q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or ""))
-                                           else None).get("loops"))
+                                       loops=upgrades_loops_tally(self.service, q))
             else:
                 body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
                                     self.service.flash.get(q.get("msg", ""), ""),
@@ -2609,8 +2607,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if f.get("do") in ("releases", "episode-releases"):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
-        return self._send(303, "ok", extra={"Location": flash_to(back, "msg",
-                                                                 svc.flash_error(str(res.get("message"))))})
+        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
+        if f.get("do") == "queue-remove":
+            loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
+        return self._send(303, "ok", extra={"Location": loc})
 
     def _search_now_reply(self, f, back):
         """Search now in place: the same slow-button run as /act's (Service.act_start, so act(): act_args, the rate

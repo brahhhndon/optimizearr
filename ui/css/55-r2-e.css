@@ -1,0 +1,30 @@
+/** Optimizearr's stylesheet, part 55 (1.1.2, round-2 batch E): Upgrades' Replaced with worse rows and Storage's
+    space hogs on a phone. Every rule works with script off. */
+
+/** S07-01: a rank chip in a Replaced with worse row stays on one line (td .tier wraps anywhere, which broke
+    "x264 Tier 1" a letter a line in the squeezed Before / Now cell) */
+table.uneeds td .tier{white-space:nowrap;overflow-wrap:normal;flex:none}
+table.uneeds span.usrc{font-size:12px;white-space:normal}
+@media (max-width:760px){
+  table.uneeds,table.uneeds tbody,table.uneeds tr{display:block;width:100%}
+  table.uneeds tr:first-child:has(>th){display:none}
+  table.uneeds td{display:block;border:none;padding:2px 8px}
+  table.uneeds tr.urow{border-bottom:1px solid var(--line);border-left:3px solid var(--line2);padding:6px 0}
+  table.uneeds tr.urow.f-bad{border-left-color:var(--bad)}
+  table.uneeds tr.urow.f-warn{border-left-color:var(--warn)}
+  table.uneeds tr.urow[class]>td:first-child{border-left:none}
+  table.uneeds span.ubn{display:flex;flex-wrap:wrap;margin:2px 0;white-space:normal}
+}
+
+/** S01-7 / S07-07: Space hogs on a phone: each file two lines (its title and size; library · codec · score, quiet),
+    its name and media info behind File details, its button under them. A wide screen has the columns instead */
+@media (min-width:761px){table.hogs .hogsz,table.hogs div.hogm,table.hogs details.hogx{display:none}}
+@media (max-width:760px){
+  table.hogs.cards tr>td:not(:first-child):not(.act){display:none}
+  table.hogs.cards td:first-child div.hpb,table.hogs.cards td:first-child details.hp{display:none}
+  table.hogs.cards span.hogsz{margin-left:6px;font-weight:600;font-variant-numeric:tabular-nums}
+  table.hogs.cards div.hogm{font-size:13px;margin-top:2px}
+  table.hogs.cards details.hogx{font-size:13px;margin-top:2px}
+  table.hogs.cards details.hogx>summary{cursor:pointer}
+  table.hogs.cards details.hogx>div{overflow-wrap:anywhere}
+}
