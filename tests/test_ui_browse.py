@@ -328,7 +328,7 @@ class Render(unittest.TestCase):
                                                        {"sonarr": {"app": "sonarr", "mode": "tiered"}}, season=2))
         self.assertIn("name='episode' value='102'", h)
         self.assertIn("value='episode-releases'", h)
-        self.assertRegex(h, r"name=back value='/title\?lib=sonarr&amp;id=42#r-ep-sonarr-102-[0-9a-f]{6}'")
+        self.assertRegex(h, r"name=back value='/title\?lib=sonarr&amp;id=42&amp;season=1#r-ep-sonarr-102-[0-9a-f]{6}'")
         # the movie page has no grid, and the title's name is the page heading only (once)
         m = S.render_title(P3.TITLE, {}, [], {"radarr": {"app": "radarr"}})
         self.assertNotIn("class=seasons", m)

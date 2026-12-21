@@ -226,7 +226,7 @@ class Filters(unittest.TestCase):
             S.PAGE_AUTH_FN = lambda: None
         self.assertIn("href='/queue?lib=sonarr&amp;open=stalled#q-stalled'", h)
         self.assertIn("id='q-stalled'><details open>", h)
-        self.assertIn("name=back value='/queue?lib=sonarr#r-q-", h)
+        self.assertIn("name=back value='/queue?lib=sonarr&amp;open=stalled#r-q-", h)  # the back URL keeps the open fold too
 
     def test_delay_group_takes_the_search(self):
         rep, _ = S.filter_queue(self.queue(), {"q": "slow tree"})
