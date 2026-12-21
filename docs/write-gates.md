@@ -146,6 +146,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
+  - **Score thresholds** (1.1.2, owner decision 3): the same `POST /changes/profile`, section `thresholds`
+    (`instance`, `min_score`, `until_score`, `min_upgrade`, optional `remove=1`, `back=ladder` from the Ladder's
+    profile line), stages the library's `thresholds` (`minFormatScore`, `cutoffFormatScore`,
+    `minUpgradeFormatScore`, no other key) into the pending `instances.json` (`Service._threshold_edit`): whole
+    numbers in range (step at least 1), the minimum never over the until score, never a protected library or an add-on
+    library without a pack; then the model check and, on a Managed library, the ladder's invariants. `remove=1` takes
+    the three keys out (back to the defaults). No arr call; plan → Apply writes them in every scored profile. Undo:
+    Unstage on Changes before Apply; after Apply, stage the old values (or back to the defaults), or Roll back….
   - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
     the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
     script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
