@@ -3360,6 +3360,12 @@ def explain_verdict(r):
         tier = explain_rank(r["expected"])
         what = " · " + (f"<b>{_e(tier)}</b>" if tier else "no rank matched: Radarr/Sonarr treats it as unranked")
     if arrtool.explain_unscored(r):         # the full reason is said once, above the libraries (explain_unscored_note)
+        e = r.get("expected") if isinstance(r.get("expected"), dict) else None
+        if e is not None and isinstance(e.get("score"), int) and not isinstance(e.get("score"), bool):
+            # live review (library-15): the arr's 0 means only "not a title in this library": the headline is the
+            # score this tool expects, the 0 a quiet note
+            return (f"<p class=verdict>Expected score <b class=vscore>{_e(signed(e['score']))}</b>{what} "
+                    f"<span class=mut>({_e(explain_app_word([r]))} says 0: the title isn't in this library)</span></p>")
         what += f" <span class=mut>(not in this library, so {_e(explain_app_word([r]))} says 0)</span>"
     return (f"<p class=verdict>Scores <b class=vscore>{_e(signed(sc) if isinstance(sc, int) else sc)}</b>"
             f"{what}</p>")
@@ -3421,14 +3427,39 @@ def explain_staged_move(staged, group, instance):
     return None
 
 
+# live review (library-16): the Library pages an Explain link is followed from, and the words of the way back
+EXPLAIN_BACK_PAGES = {"/upgrades": "Upgrades", "/mismatches": "Mis-scored files", "/storage": "Storage",
+                      "/wanted": "Wanted", "/trends": "Trends", "/search": "Upgrade search", "/title": "the title"}
+
+
+def explain_back(referer, host):
+    """the Library page an Explain was opened from (the same-origin Referer, its query checked as theme_back checks a
+    back), as (address, words), or None"""
+    try:
+        path = urllib.parse.urlparse(str(referer or "")).path
+    except ValueError:
+        return None
+    if path not in EXPLAIN_BACK_PAGES:
+        return None
+    back = changes_came_from(referer, host, path)
+    return (back, EXPLAIN_BACK_PAGES[path]) if back else None
+
+
+def explain_back_html(back):
+    """"← Back to Upgrades" above an Explain result opened from a Library page ("" for none)"""
+    if not (isinstance(back, tuple) and len(back) == 2 and str(back[0]).startswith("/")):
+        return ""
+    return f"<p class=backl><a href='{_e(back[0])}'>← Back to {_e(back[1])}</a></p>"
+
+
 def render_explain(res, title, instance, libs, err="", batch=None, titles="", offline=False, fallback=False,
-                   dev=False, app=None, staged=None):
+                   dev=False, app=None, staged=None, back=None):
     """fallback: Radarr/Sonarr could not be asked (err says why); batch is this tool's own scoring of the name;
     dev: the contributors' fixtures fold (?dev=1); app: only that app's libraries were asked (a release from Find).
     staged: the staged changes (a staged move of the parsed group is said instead of the What if offer)"""
     opts = "<option value=''>all libraries</option>" + "".join(
         f"<option{' selected' if n == instance else ''}>{_e(n)}</option>" for n in libs)
-    out = [explain_switch(), "<section><form method=get action='/explain' class=lfl><label>Release name <input name=title size=60 maxlength=300 "
+    out = [explain_back_html(back) + explain_switch(), "<section><form method=get action='/explain' class=lfl><label>Release name <input name=title size=60 maxlength=300 "
            f"value='{_e(title)}' required placeholder='{EXAMPLE_RELEASE}'></label><label>Library <select name=instance>{opts}</select></label>"
            "<button>Explain</button></form><p class=mut>Asks Radarr/Sonarr how it reads the name (only reads) "
            "and compares it with what this tool's formats expect. To try titles or a regex of your own without asking "
@@ -3495,7 +3526,9 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
             rk_html = "" if rk and rk in sc else _e(rk or "no rank")
             out.append(f"<tr><td>Optimizearr expects</td><td class=num>{_e(int_text(e.get('score', '')))}</td>"
                        f"<td>{rk_html}<div>" + (" ".join(
-                           f"{format_pill(k)}{(' ' + score_pill(v)) if isinstance(v, int) else ''}"
+                           # library-15: a format's points are quiet words beside it, never a pill like a format
+                           f"<span class=nw>{format_pill(k)}"
+                           f"{(' <span class=mut>' + _e(signed(v)) + '</span>') if isinstance(v, int) else ''}</span>"
                            for k, v in sc.items()) or "<span class=mut>(none)</span>") + "</div></td></tr>")
         out.append("</table>")
         kw = explain_kept_words(r.get("expected"))

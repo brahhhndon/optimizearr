@@ -52,3 +52,6 @@ p.remlib{max-width:none}
 /** library-14: a list of library chips outside a summary card (Mis-scored's "No mis-scored files in these") is one
     wrapping row, no bullets */
 ul.sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 10px;padding:0}ul.sc-chips>li{margin:0}
+
+/** library-16: Explain's way back to the Library page it was opened from */
+p.backl{margin:0 0 10px;font-size:14px}

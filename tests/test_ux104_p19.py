@@ -287,7 +287,7 @@ class ExplainPage(unittest.TestCase):
         h = S.render_explain(self.one("", 0, False), "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
         self.assertIn("Radarr scores a name only for a title that is in the library. This name isn't tied to one of "
                       "the titles in radarr, so it says 0", html.unescape(text(h)))
-        self.assertIn("(not in this library, so Radarr says 0)", h[h.index("<p class=verdict>"):])
+        self.assertIn("(Radarr says 0: the title isn't in this library)", h[h.index("<p class=verdict>"):])
 
     def test_the_reason_is_said_once_for_every_library(self):
         res = self.one("", 0, False)
@@ -297,7 +297,7 @@ class ExplainPage(unittest.TestCase):
         h = S.render_explain(res, "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
         self.assertEqual(h.count("scores a name only"), 1)
         self.assertIn("the titles in 3 libraries (radarr, radarr-kids, radarr-4k), so they say 0", text(h))
-        self.assertEqual(h.count("(not in this library, so Radarr says 0)"), 3)
+        self.assertEqual(h.count("(Radarr says 0: the title isn't in this library)"), 3)
         self.assertLess(h.index("scores a name only"), h.index("<h2>radarr</h2>"))
 
     def test_a_library_this_tool_does_not_score_gets_the_score_only(self):

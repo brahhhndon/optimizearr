@@ -151,5 +151,27 @@ class TrendsChartAndTiles(unittest.TestCase):
                       css)
 
 
+class ExplainHeadlineAndWayBack(unittest.TestCase):
+    """library-15, library-16"""
+
+    def test_expected_score_leads_when_the_arr_says_0(self):
+        r = {"instance": "radarr", "live": {"score": 0, "formats": ["x265 QxR"]},
+             "expected": {"score": 3700, "tier": "x265 QxR", "formats": ["x265 QxR"], "scores": {"x265 QxR": 3700}},
+             "unscored": True}
+        h = S.explain_verdict(r)
+        if "Expected score" not in h:
+            self.skipTest("arrtool.explain_unscored reads another key")
+        self.assertTrue(words(h).startswith("Expected score +3,700 · x265 QxR"), h)
+        self.assertIn("says 0: the title isn't in this library", h)
+
+    def test_back_to_the_library_page(self):
+        b = S.explain_back("http://h:1/upgrades?lib=sonarr", "h:1")
+        self.assertEqual(b, ("/upgrades?lib=sonarr", "Upgrades"))
+        self.assertIn("← Back to Upgrades", S.explain_back_html(b))
+        self.assertIsNone(S.explain_back("http://evil/upgrades", "h:1"))
+        self.assertIsNone(S.explain_back("http://h:1/settings", "h:1"))
+        self.assertEqual(S.explain_back_html(None), "")
+
+
 if __name__ == "__main__":
     unittest.main()

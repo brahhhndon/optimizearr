@@ -1387,7 +1387,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_explain(None, "", inst, libs, arrtool.redact(e), titles=q["titles"], offline=off),
                                   "text/html; charset=utf-8")
             return self._send(200, render_explain(None, "", inst, libs, batch=b, titles=q["titles"], offline=off,
-                                                  dev=q.get("dev") == "1"),
+                                                  dev=q.get("dev") == "1",
+                                                  back=explain_back(self.headers.get("Referer"),
+                                                                    self.headers.get("Host"))),
                               "text/html; charset=utf-8")
         if path in ("/explain", "/api/explain"):
             libs = sorted((self.service.cfg.get("instances") or {}))
@@ -1422,7 +1424,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/explain":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
             return self._send(200, render_explain(res, title, inst, libs, app=app,
-                                                  staged=self.service.pending_edits()), "text/html; charset=utf-8")
+                                                  staged=self.service.pending_edits(),
+                                                  back=explain_back(self.headers.get("Referer"),
+                                                                    self.headers.get("Host"))),
+                              "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)
         if path in ("/mismatches", "/api/mismatches"):
