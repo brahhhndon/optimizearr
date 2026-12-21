@@ -4182,14 +4182,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f"&open={job}" if job else "") + "&error=" + svc.flash_error(said_) + (
                     f"&typed={tk}" if tk else "") + (f"#job-{job}" if job else "")})
             if html_:
+                # 1.1.2 (R18-07): to the message, which is focused and read out
                 return self._send(303, "refused", extra={"Location": f"/settings?tab={tab}&"
-                                                         + "error=" + svc.flash_error(refusal_text(e), efix)})
+                                                         + "error=" + svc.flash_error(refusal_text(e), efix)
+                                                         + "#msg"})
             return self._send(400, f"{arrtool.redact(e)}\n")
         if html_ and path == "/settings/password" and wiz:
             return self._send(303, "ok", extra=dict(extra, Location="/wizard?step=2&msg=" + svc.flash_error(
                 "Password set: this browser stays logged in.")))
         if html_:
-            anchor = extra.pop("_anchor", "")
+            # 1.1.2 (R18-07): a save with no place of its own to come back to lands on its message (id=msg)
+            anchor = extra.pop("_anchor", "") or "#msg"
             return self._send(303, "ok", extra=dict(extra, Location=f"/settings?tab={tab}&"
                                                     + "msg=" + svc.flash_error(msg, fix_key) + open_q + anchor))
         extra.pop("_anchor", None)

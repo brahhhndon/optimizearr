@@ -1285,7 +1285,13 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
         out.append(f"<section class=bad id=msg role=alert tabindex=-1>{flash_err_html(err)}{flash_fix_html(err)}"
                    "</section>")
     if msg:
-        out.append(f"<section class=ok><p>{_e(msg)}</p>{flash_fix_html(msg)}</section>")
+        # 1.1.2 (R18-07): the message is the anchor a save comes back to and is read out (id=msg, role=status), as
+        # every other page's button result is (flash_html); with an error above it, the error keeps the anchor
+        out.append(f"<section class=ok{'' if err else ' id=msg'} role=status tabindex=-1><p>{_e(msg)}</p>"
+                   f"{flash_fix_html(msg)}</section>")
+    if err:
+        # 1.1.2 (R12-03): a save that failed never shows "Saved at …" beside its card
+        view = dict(view or {}, card_saved={})
     if tab in ("keys", "libraries") and (view or {}).get("seeded"):
         out.append(WIZARD_OFFER)                         # the wizard is offered on Setup; here only while seeded
     if tab == "import":
