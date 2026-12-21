@@ -108,7 +108,8 @@ class FindApiServed(OX.Base):
 
     def test_no_route_of_its_own(self):
         # PR 8 adds no POST for script: dropping a rank picks a Place the owner presses (PR 7 sends that press in
-        # place, through CTIER_POST / LEGACY_POST, already on JS_POSTS); keys only move the focus or open a link
+        # place, through CTIER_POST / LEGACY_POST, already on JS_POSTS); keys only move the focus or open a link.
+        # The Ladder (1.1.2 preview) is its own module, lib/ladder-edit.mjs: its drop stages (test_ladder_editor)
         self.assertNotIn(S.FIND_API, S.JS_POSTS)
         self.assertIn(S.CTIER_POST, S.JS_POSTS)
         for n in S.JS_FILES:

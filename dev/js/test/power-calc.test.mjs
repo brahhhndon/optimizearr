@@ -10,6 +10,7 @@ import {
   holdsAll,
   keyIsOurs,
   keyRow,
+  ladderPick,
   matchPages,
   midValue,
   nearestIndex,
@@ -38,6 +39,27 @@ const PLACES = [
   { token: "above:b", score: 900 },
   { token: "below:b", score: 700 },
 ];
+
+test("the Ladder: a drop takes a place between its neighbors, never past the drop", () => {
+  // an x265 rank's list: top, level with each rank, its own place
+  const opts = [
+    { token: "top", score: 5700 },
+    { token: "with:qxr", score: 3700 },
+    { token: "with:mid", score: 2200 },
+    { token: "default", score: 650 },
+  ];
+  // moving up between QxR (3,700) and Tier 7 (2,200): level with the row it passed, not past QxR
+  assert.equal(ladderPick(opts, 3700, 2200, 650)?.token, "with:mid");
+  // moving down between them from the top: level with the row above, not past Tier 7
+  assert.equal(ladderPick(opts, 3700, 2200, 5700)?.token, "with:qxr");
+  // above the first row: the top
+  assert.equal(ladderPick(opts, null, 5200, 650)?.token, "top");
+  // a place strictly between wins over a level one (a legacy label's "just above")
+  const lab = [...opts, { token: "above:mid", score: 2300 }];
+  assert.equal(ladderPick(lab, 3700, 2200, 650)?.token, "above:mid");
+  // its own score is never a move; nothing fits: null
+  assert.equal(ladderPick([{ token: "default", score: 650 }], 700, 600, 650), null);
+});
 
 test("a drop under a row takes the highest place below it", () => {
   assert.equal(placeBetween(PLACES, { score: 1500 }, { score: 800 })?.token, "below:a");

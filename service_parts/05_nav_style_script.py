@@ -13,7 +13,9 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
                          ("/storage", "Storage"), ("/trends", "Trends"))),
-            ("Ranks and profiles", (("/preferences", "Preferences"), ("/tiers", "Ranks"), ("/profiles", "Profiles"))),
+            # 1.1.2 preview: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py)
+            ("Ranks and profiles", (("/ladder", "Ladder (preview)"), ("/preferences", "Preferences"), ("/tiers", "Ranks"),
+                                    ("/profiles", "Profiles"))),
             ("Media server", (("/media", "Media servers"), ("/leaving-soon", "Leaving Soon"))),
             ("System", (("/setup", "Setup"), ("/apps", "Apps"), ("/indexers", "Indexers"),
                         ("/system/tasks", "Tasks and logs"), ("/activity", "Activity log"))))
@@ -160,7 +162,7 @@ UI_ICONS = {
 }
 NAV_ICON = {"/": "status", "/fix": "fix", "/queue": "queue", "/changes": "changes", "/apps": "fleet",
             "/indexers": "scorecard", "/report/weekly": "weekly", "/system/tasks": "tasks", "/system/logs": "logs",
-            "/system/about": "about", "/settings": "settings", "/setup": "verify"}
+            "/system/about": "about", "/settings": "settings", "/setup": "verify", "/ladder": "tiers"}
 
 
 def nav_icon(u):
@@ -1749,6 +1751,9 @@ PAGE_INTRO = {
                 "Stage a change below (or from What if, Organize, TRaSH compare or To fix), run the plan, read it, then "
                 "press Apply. "
                 "Nothing reaches Radarr and Sonarr before Apply."),
+    "Ladder": ("A preview: one library's ranks, scores and profiles on one page, with every staged change beside it.",
+               "Move a row or type its score. Each press is staged. Nothing reaches Radarr and Sonarr before you plan "
+               "and Apply on Changes."),
     "Organize ranks": ("One library's ladder by score: this tool's ranks, your legacy labels, your own ranks and "
                        "the cutoff, with the files on each.",
                        "Move your own rows with Up, Down or Place, or add a rank of your own. Each press is staged "
@@ -2513,6 +2518,8 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
             "lib/power-calc.mjs", "lib/power-rank.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",
+            # 1.1.2 preview: the Ladder's drag, keys and in-place staging
+            "lib/ladder-edit.mjs",
             "vendor/preact.mjs", "vendor/hooks.mjs", "vendor/htm.mjs")
 JS_ENTRY = "app.mjs"
 # a name is lower-case words joined by "-" (lib/quick-table.mjs), in at most one folder: no dot, no "..", no "//"

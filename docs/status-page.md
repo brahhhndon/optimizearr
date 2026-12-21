@@ -994,6 +994,20 @@ no key enters the page). It starts with the way back to the page it was opened f
 
 ## Ranks and profiles
 
+- **Ladder** (`/ladder?lib=…`, 1.1.2, **preview**): one Managed library's ranks on one page, best first. Each row
+  shows its score (with the score it has today when a staged change moves it), where the score comes from (as
+  shipped, this version, placed at the top or level with another rank, your score, a legacy label, a size rule), its
+  score in each profile copy that scores it differently, and its Up, Down and Move list. The upgrade lines of each
+  profile cross the ladder where they stop, and the profiles' stop at / minimum / step sit above it (read only here:
+  change them on Profiles). Type a score and press Set to stage your own score (blank it to clear yours); on a rank
+  placed with another rank this also lifts that place. Formats of yours that add to the ladder sit under it with Keep
+  or Stop scoring. **Staged** (beside the ladder, above it on a narrow screen) lists every staged change in every
+  library with Unstage, and **Review and plan…** opens Changes. Every press only stages (the same staging routes as
+  Organize and Preferences, the same pending entries); nothing reaches Radarr or Sonarr until plan and Apply. With
+  script on, a press is sent in place, a Move pick sends at once, and a rank can be dragged by its grip (⠿) or moved
+  with the keyboard (Space, the arrow keys, Space again; Escape puts it back; Alt+↑ / Alt+↓ press a row's own Up and
+  Down). With script off every control is a plain form. The page reads no file: **Count files** reads the last
+  library audit once (up to a minute on a big library) and keeps the counts until the library's data changes.
 - **Preferences** (`/preferences`, 1.1.1): your taste in plain words, one Managed library at a time (a picker when
   there are several). **What wins**: the ladder best first, the until line across it ("Upgrades stop here", with its
   score), each row's own choice (placed at the top or level with another rank, your own score, your own rank; else

@@ -7495,6 +7495,52 @@ class Service:
                 raise
             return describe_edit(edit), cur
 
+    def stage_ladder_score(self, key, instance, value):
+        """1.1.2 preview (the Ladder): a score of the owner's own for one rank or label of one Managed library, typed
+        in place. A rank with a place (live or staged) loses it in the same step, all or none (a library can't set one
+        rank in both rank_places and score_overrides: stage_rank_own's rule). Blank takes the score of the owner's own
+        off (the rank goes back to its place). The same score edit as Changes → Score override, checked by stage().
+        -> (staged-change words, the score it had)"""
+        model = self.load_model()
+        if (model.inst(instance) or {}).get("mode") != "tiered":
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores. Nothing was staged.")
+        v = str(value if value is not None else "").strip()
+        if v and not re.match(r"^-?\d{1,5}\Z", v):
+            raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your score. "
+                             "Nothing was staged.")
+        with self.pending_lock:
+            before = self.pending_edits()
+            m = self._staged_model(before) if before else model
+            cfg_s = m.inst(instance) or {}
+            ov_s = cfg_s.get("score_overrides") if isinstance(cfg_s.get("score_overrides"), dict) else {}
+            ov_l = (model.inst(instance) or {}).get("score_overrides")
+            ov_l = ov_l if isinstance(ov_l, dict) else {}
+            cur = arrtool.Builder(m, instance).scores().get(key)
+            if not v and key not in ov_s:
+                raise ValueError(f"{score_key_word(key)} has no score of yours in {instance} to clear: nothing was "
+                                 "staged.")
+            if v and int(v) == cur and key in ov_s:
+                raise ValueError(f"{score_key_word(key)} is at {fmt_n(cur)} already: nothing was staged.")
+            try:
+                if not v and key not in ov_l:
+                    # only a staged score of yours: it comes off the list
+                    self._write_pending([e for e in before if self._edit_key(e) != ("score", "", instance, key)])
+                    return f"{instance}: {score_key_word(key)} back to its place", cur
+                if v and key in arrtool.rank_places_of(cfg_s):
+                    if key in arrtool.rank_places_of(model.inst(instance) or {}):
+                        self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
+                    else:                        # only a staged place: it comes off the list
+                        self._write_pending([e for e in self.pending_edits()
+                                             if self._edit_key(e) != ("place", "", instance, key)])
+                edit = {"kind": "score", "instance": instance, "key": key, "value": v or None}
+                edits = self._stage(edit)
+            except (ValueError, arrtool.Abort):
+                self._write_pending(before)
+                raise
+            mine = [x for x in edits if self._edit_key(x) == self._edit_key(edit)]
+            return describe_edit(mine[-1] if mine else edit), cur
+
     def stage_legacy_preset(self, instance):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
         staged the same way. -> [staged-change words]"""

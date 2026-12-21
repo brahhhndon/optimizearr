@@ -67,14 +67,15 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
-- Page script may POST only to a short fixed list of 17 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and
+- Page script may POST only to a short fixed list of 18 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and
   the same list in `ui/js/lib/net.mjs`; a test compares them):
   - the page-width and theme cookies (`/ui/width`, `/ui/theme`);
   - Hide and Show again on To fix, one row or the ticked rows (`/fix/ignore`, `/fix/ignore-bulk`), and Setup's Hide
     (`/status/hide-setup`);
   - Run now, Run all and Check again of jobs that only read (`/jobs/run`), and Stop upgrade search
     (`/api/stop-sweep`);
-  - Up, Down and Place on Ranks → Organize (`/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step`);
+  - Up, Down and Place on Ranks → Organize and the Ladder (`/changes/custom-tier`, `/changes/legacy`,
+    `/changes/legacy-step`, `/changes/rank-place`);
   - the Changes staging buttons (`/changes/move`, `/changes/format-choice`, `/changes/overlay`,
     `/changes/overlay-bulk`, `/changes/score`, `/changes/decision`);
   - Search now (`/act/search-now`).

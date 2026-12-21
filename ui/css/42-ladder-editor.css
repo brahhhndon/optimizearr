@@ -1,0 +1,91 @@
+/** Optimizearr's stylesheet, part 42: the Ladder (1.1.2 preview), one library's ranks, scores and profiles on one
+    page. Every rule here works with script off too; the grip, the drop line and the status line come with script. */
+.llead{margin:0 0 .5em;max-width:62em}
+/** the library switcher: one row of links, sideways on a phone */
+.lchips{display:flex;gap:.35em;flex-wrap:wrap;margin:0 0 .75em}
+.lchips .lchip{display:inline-flex;align-items:center;gap:.3em;padding:.2em .7em;border:1px solid var(--line2);
+  border-radius:999px;text-decoration:none;color:var(--text);white-space:nowrap;font-size:.92em}
+.lchips .lchip.on{border-color:var(--accent);background:var(--wash);font-weight:600}
+.lbadge{display:inline-block;min-width:1.4em;padding:0 .35em;border-radius:999px;background:var(--accent);
+  color:var(--onfill);font-size:.78em;font-weight:600;text-align:center;line-height:1.45}
+/** the page: the ladder, and the staged changes beside it (under it on a narrow screen) */
+.ledit{display:grid;grid-template-columns:minmax(0,1fr) 16.5em;gap:1em;align-items:start}
+@media (max-width:1100px){.ledit{grid-template-columns:minmax(0,1fr)}.ledit>.lstagedp{order:-1}}
+.lmain{min-width:0}
+/** the profiles' thresholds, one thin line */
+.lband{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .8em;margin:0 0 .4em;font-size:.9em}
+.lband ul{display:flex;flex-wrap:wrap;gap:.2em 1.2em;margin:0;padding:0;list-style:none}
+.lband li{white-space:nowrap}
+.lfiles{margin:.1em 0 .4em;font-size:.88em}
+/** the ladder: one line a row */
+div.lscroll{overflow-x:auto;max-width:100%}
+table.lgrid{width:100%;border-collapse:collapse;font-size:.92em}
+table.lgrid th{text-align:left;font-weight:600;font-size:.86em;color:var(--mut);padding:.25em .45em;
+  border-bottom:1px solid var(--line2);white-space:nowrap}
+table.lgrid td{padding:.18em .45em;border-bottom:1px solid var(--line);vertical-align:middle}
+table.lgrid td.num,table.lgrid th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.lgrid td.lname{min-width:15em}
+table.lgrid td.lsc{white-space:nowrap}
+table.lgrid td.lsc form{display:inline-flex;gap:.2em;align-items:center;margin:0}
+table.lgrid .lnow{font-size:.82em;color:var(--mut);white-space:nowrap}
+table.lgrid td.lsc input[name=value]{width:5.2em;padding:.1em .3em;text-align:right}
+table.lgrid td.lsc button.small{padding:.1em .45em;min-height:0}
+table.lgrid td.lname .lgrp{font-size:.85em}
+table.lgrid tr.lstaged>td{background:var(--wash)}
+table.lgrid td.lsrc{font-size:.86em;color:var(--mut);max-width:14em;line-height:1.3}
+table.lgrid td.lsrc-own,table.lgrid td.lsrc-top,table.lgrid td.lsrc-with,table.lgrid td.lsrc-rank{color:var(--text)}
+table.lgrid .llvl{font-size:.8em;color:var(--mut);white-space:nowrap}
+/** a row's controls stay on one line where they fit */
+table.lgrid td.lact{white-space:nowrap}
+table.lgrid td.lact form{display:inline-flex;gap:.2em;align-items:center;margin:0 .25em 0 0;vertical-align:middle}
+table.lgrid td.lact button.small{padding:.1em .5em;min-height:0}
+table.lgrid td.lact select{max-width:9.5em;padding:.1em .3em}
+table.lgrid .lnostep{display:inline-block;width:2.05em;margin:0 .25em 0 0;vertical-align:middle}
+table.lgrid td.lact .lwhy{font-size:.85em}
+/** a cutoff line across the ladder */
+table.lgrid tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed var(--amber);font-size:.86em}
+table.lgrid tr.lcut.ghost>td{border-top-style:dotted;opacity:.85}
+table.lgrid tr.lcut .lcutl{color:var(--amber)}
+/** the copies that score some rows differently */
+table.lgrid .lcopy{color:var(--mut)}
+/** script: the grip, the row lifted, where it would drop, and what it would stage */
+.lgrip{display:inline-block;width:1.2em;cursor:grab;touch-action:none;border:0;background:none;color:var(--mut);
+  padding:0;margin:0 .2em 0 0;font-size:1em;line-height:1;text-align:left}
+span.lgrip{cursor:default}
+/** script sends a Move list's pick at once, so its Move button goes (script off, it stays) */
+html.js table.lgrid form.lplace[data-inplace]>button{display:none}
+.lgrip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+table.lgrid tr.llift>td{opacity:.55}
+table.lgrid tr.ldrop-above>td{box-shadow:inset 0 3px 0 var(--accent)}
+table.lgrid tr.ldrop-below>td{box-shadow:inset 0 -3px 0 var(--accent)}
+.lstatus{min-height:1.3em;margin:.2em 0;font-size:.9em;color:var(--accent)}
+/** the formats that add to a rank */
+.ladds{margin-top:.8em}
+.ladds h3{margin:.2em 0 .3em;font-size:1em}
+ul.ladd{margin:0;padding:0;list-style:none}
+ul.ladd li{display:flex;flex-wrap:wrap;gap:.3em .6em;align-items:center;padding:.15em 0}
+ul.ladd li form{margin:0}
+/** the staged changes */
+.lstagedp{position:sticky;top:.5em;border:1px solid var(--line2);border-radius:var(--r);padding:.6em .8em;
+  background:var(--surf);font-size:.9em}
+.lstagedp h2{margin:0 0 .3em;font-size:1.05em}
+.lstagedp h3{margin:.5em 0 .2em;font-size:.92em;color:var(--mut)}
+.lstagedp ul{margin:0;padding:0;list-style:none}
+.lstagedp li{display:flex;gap:.4em;align-items:flex-start;justify-content:space-between;padding:.2em 0;
+  border-bottom:1px solid var(--line)}
+.lstagedp li>span{min-width:0;overflow-wrap:anywhere}
+.lstagedp li form{flex:none;margin:0}
+.lstagedp p{margin:.5em 0 0}
+@media (max-width:1100px){.lstagedp{position:static}}
+/** a phone: the table scrolls sideways inside its card; the controls wrap under the name */
+@media (max-width:760px){
+  table.lgrid td.lact{white-space:normal}
+  table.lgrid td.lact form{margin:.1em .25em .1em 0}
+  table.lgrid td.lsrc,table.lgrid th.lsrc,table.lgrid th.lcopy,table.lgrid td.lcopy{display:none}
+  table.lgrid td.lname{min-width:7.5em}
+  table.lgrid td.lact select{max-width:7.5em}
+  table.lgrid td.lsc input[name=value]{width:4.2em}
+  .lband li{white-space:normal}
+}
+table.lgrid td.lact button.lstep{width:2.05em;padding:.1em 0;margin:0}
+table.lgrid .lsame{font-size:.8em}

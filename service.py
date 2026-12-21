@@ -66,6 +66,7 @@ _load_part("20_handler")
 _load_part("21_server")
 _load_part("22_report_words")
 _load_part("23_main")
+_load_part("24_ladder_editor")
 
 
 if __name__ == "__main__":

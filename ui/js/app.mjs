@@ -31,3 +31,4 @@ import "./lib/power-keys.mjs";
 import "./lib/power-trends.mjs";
 import "./lib/power-whatif.mjs";
 import "./lib/power-virt.mjs";
+import "./lib/ladder-edit.mjs";
