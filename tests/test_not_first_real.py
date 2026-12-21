@@ -183,7 +183,8 @@ class PageRows(B1.Base):
         tip = next(i for i in items if i["id"].startswith("language:-:first-tip:"))
         self.assertEqual(tip["gate"]["action"], S.REALLOW_POST)
         self.assertEqual(tip["gate"]["fields"], {"id": tip["id"]})
-        self.assertEqual(tip["gate"]["label"], "Let the upgrade search find copies with English first for these 3…")
+        # 1.1.2 live review (core-4): 3 of the group's 4 titles can (one is in a Read only library): said as such
+        self.assertEqual(tip["gate"]["label"], "Find copies with English first for 3 of these 4…")
         ids = svc.fix_group_members([tip["id"]])
         self.assertEqual(len(ids), 4)
         argv, left, over = svc.realow_argv(ids)

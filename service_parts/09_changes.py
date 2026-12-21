@@ -2271,6 +2271,25 @@ def stale_after_update_words(pl, ap):
     return f"Applied {_when(ap['at'])}, before {_e(what)}."
 
 
+_QUEUE_WAIT_RX = re.compile(r"strike (\d{1,4})/(\d{1,4}), (\d{1,6})/([\d.]{1,8}) h")
+
+
+def queue_wait_words(w):
+    """queue cleaning's wait ("strike 7/3, 3/6 h") in words: "7 strikes (limit 3), stuck 3 of the 6 h it needs",
+    never a "7/3" that reads like a bug (1.1.2 live review, core-10). Other waits stay as they are"""
+    def say(m):
+        n, lim, h, need = int(m.group(1)), int(m.group(2)), m.group(3), m.group(4)
+        lead = f"{plural(n, 'strike')} (limit {lim}{' reached' if n >= lim else ''})"
+        return f"{lead}, stuck {h} of the {need} h it needs"
+    return _QUEUE_WAIT_RX.sub(say, str(w or "")) if w else w
+
+
+def rel_wbr(name):
+    """a release name, escaped, with a break chance after each dot, dash and underscore: it wraps there, never inside
+    a word (1.1.2 live review, core-3)"""
+    return re.sub(r"([._-])", r"\1<wbr>", _e(name))
+
+
 def plan_applied_words(pd, ap):
     """1.1.2 (overnight review 5): step 2's count once this plan was applied: "Applied 6 h ago: 194 titles moved"
     (one library), "Applied 6 h ago: 12 changes in 3 libraries" (more), never "planned". Plain text (escaped where
@@ -4627,6 +4646,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
             f"<a href='{_e(jhref(i))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
+    biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
         if not rows:
             continue
@@ -4675,7 +4695,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 f"could not remove: {r['error']}" if r.get("error") else \
                 ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
-                 r.get("waiting") or ("waiting for you" if cat == "needs_you" else "kept"))
+                 queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             if r.get("keep_in_client"):
                 where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
                 where = where if isinstance(where, str) and where else r.get("client") \
@@ -4727,7 +4747,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                        + queue_act_cell(r, libs, marks, rid, q) + "</div></td></tr>")
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too
-        hot = cat in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rows)
+        # 1.1.2 live review (core-12): the biggest flagged group opens too (13 stalled, never folded under 1 open)
+        hot = cat in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rows) or cat == biggest
         out.append(fold_section(f"q-{cat}", _e(head), (flash_html(note, err) if cat == flash_cat else "")
                                 + intro + fold_rows(
             ("queue", cat), thead, trs, n=FOLD_ROWS if hot else 8)
@@ -4804,7 +4825,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                           for w in whys) or "queue cleaner" in str(x.get("hint") or "")
             hint = rec_line(x.get("hint"), REC_APPS_HREF if outside else None) if x.get("hint") else ""
             rels = "".join(f"<div><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
-                           f"title='how this release name scores'>{_e(str(r)[:160])}</a></div>"
+                           f"title='how this release name scores'>{rel_wbr(str(r)[:160])}</a></div>"
                            for r in _strs(x.get("releases"))[:3])
             acts = ""
             if n in (libs or {}) and (libs[n] or {}).get("app") == "radarr" and re.match(r"^[1-9]\d{0,8}\Z", item):
@@ -4814,7 +4835,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
             trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
-                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class=mut>{rels}</td>",
+                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"
                         + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
                         + "</div></td>"))
@@ -4826,8 +4847,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             [Html("<b>Why</b> says what took each grab out of the queue, and what Radarr/Sonarr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
              "A title imported since (a season pack too) is left out.",
-             Html("Titles that import and then keep being replaced are on <a href='/upgrades#needs'>Upgrades → "
-                  "Replaced with worse, or back and forth</a>.")],
+             # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
+             Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
+                  f"{_e(LOOPS_NAME)}</a>.")],
             lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))

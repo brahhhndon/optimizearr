@@ -52,6 +52,11 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
+def strike_count_words(r):
+    """a download's strikes against its limit: "7 (limit 3)" (1.1.2 live review, core-10)"""
+    return f"{_int(r.get('strikes'))} <span class=mut>(limit {_int(r.get('strikes_need'))})</span>"
+
+
 def _strike_time(ts, now=None):
     """V12: the app's own time words (today 05:00, 12 min ago; the full date on hover), never a mono ISO stamp"""
     d = local_dt(ts) if ts else None
@@ -67,9 +72,12 @@ def render_strike_recent(rep, hold):
     if not ents:
         return ""
     # the download first: on a phone each row is a card headed by its title, not by a time
-    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span></td>"
+    # 1.1.2 live review (core-10): the release under the title, so two strikes on one title can be told apart, and
+    # the count against its limit in words ("7 (limit 3)"), never "7/3"
+    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}"
+                  + (f" · {_e(str(r.get('release'))[:160])}" if r.get("release") else "") + "</span></td>"
                   f"<td>{strike_pill(r.get('category'))}</td>"
-                  f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}</tr>"
+                  f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}</tr>"
                   for ts, r, _ in ents[:STRIKES_RECENT])
     return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><p class=mut>A strike is one check that still finds a download stuck.</p><table class=strikes><tr>"
             "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
@@ -103,7 +111,7 @@ def render_queue_strikes(rep, hold, libs=None):
                    + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
-                   f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}"
+                   f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
                 "<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"

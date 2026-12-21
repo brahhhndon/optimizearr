@@ -526,10 +526,11 @@ class Service:
             wait = len(rs) - ready
             add("torrents", None, f"signal:{k}", f"{plural(len(rs), 'torrent')} {arrtool.SIGNAL_WORDS[k]}",
                 # H5: the tag's name in quotes, and what the no-hardlink one means
-                f"as of {self._ago(last.get('at'))}" + (f" · {ready} ready for the tag “{tag}”" + (
-                    " (no hardlink)" if k == "nohl" else "") if ready else "") +
-                (f" · {wait} seen {k if k != 'tracker_error' else 'with a tracker error'} so far: "
-                 f"{'it is' if wait == 1 else 'they are'} tagged after "
+                # 1.1.2 live review (core-16): the two parts in words, no sum to work out: which get the tag at the
+                # job's next run, and which are still being counted
+                f"as of {self._ago(last.get('at'))}" + (f" · {ready} get the tag “{tag}”" + (
+                    " (no hardlink)" if k == "nohl" else "") + " on the job's next run" if ready else "") +
+                (f" · {wait} still being counted: {'it is' if wait == 1 else 'they are'} tagged once seen "
                  + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else ""),
                 # the job's name in quotes, never read as a verb; no place inside brackets inside brackets (D8)
                 ("The \"Tag dead and unlinked torrents\" job tags these once it is on (Settings → Schedule) and %s "
@@ -14604,7 +14605,10 @@ class Service:
         for r in wa.get("rows") or [] if isinstance(wa.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("kind") not in ("efficient", "keep", "transcoded_4k", "rule"):
                 continue
-            seen = f"last watched {r['last_watched']}" if r.get("last_watched") else "not watched in the window"
+            # core-16: the app's own time words ("8 months ago"), never an ISO date
+            lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
+            seen = (f"last watched {lw or r['last_watched']}" if r.get("last_watched") else
+                    "not watched in the window")
             if r["kind"] == "rule":
                 v = r.get("variant") if r.get("variant") in OVERLAY_VARIANTS else None
                 name = str(r.get("rule") or "a rule")[:60]
@@ -16187,7 +16191,8 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
             bar_ = (f"<span class=sbart title='{_e(size_bar_title(sd))}'>{bar_}</span>")
         size = bar_ + (
             _e(size_text(r['size_gb'] * 1e9)) if isinstance(r.get("size_gb"), (int, float)) else "-") + (
-            f" <span class={'ok' if sd < 0 else 'sgrow' if sd > 0 else 'mut'}>({_e(size_delta(sd * 1e9))})</span>"
+            # core-17: "(same size)" is gray whichever way a rounding-small change went
+            f" <span class={size_delta_cls(sd)}>({_e(size_delta(sd * 1e9))})</span>"
             if isinstance(sd, (int, float)) else "")
         codec = (f"{_e(r['old_codec'])} → {_e(r['codec'])}" if r.get("old_codec") and r["old_codec"] != r["codec"]
                  else _e(r.get("codec") or "-"))
@@ -16230,14 +16235,21 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
                    f"<td class=nw>{codec}</td><td class=num>{score}{tier}</td></tr>")
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table
-    key_ = ("<span class=ln>The bar beside a size: left (green) means the new file is smaller than the one it "
-            "replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar is "
-            "10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+    # 1.1.2 live review (core-17): one line, hidden with the bars where they are hidden (#recent .sbkey, under 1200 px)
+    key_ = ("<span class='ln sbkey'>The bar beside a size: green to the left is smaller than the file it replaced, "
+            "amber to the right bigger, half the bar 10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
     out.append(f"</table><p class=mut><span class=ln>{_e(said_from)}</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +
                "<a class=nw href='/upgrades'>All upgrades →</a></p></section>")
     return "".join(out)
+
+
+def size_delta_cls(sd):
+    """a size change's color: smaller green (ok), bigger amber (sgrow), "same size" gray whichever way it rounded"""
+    if "same" in size_delta(sd * 1e9):
+        return "mut"
+    return "ok" if sd < 0 else "sgrow" if sd > 0 else "mut"
 
 
 def size_bar_title(sd):

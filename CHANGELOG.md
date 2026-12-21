@@ -13,6 +13,14 @@ minor, and 2.0.0 is kept for a major update.
   date), never "1" beside "Nothing staged"; the out-of-date reason is said once at the top, the last plan never reads
   "ok" beside "out of date", and step 2 and step 3 round the Apply's age the same way. The held-titles note is two
   plain sentences without the overlay file's name.
+- **Queue** (live review): strikes read "7 (limit 3)" and a stalled row's wait "7 strikes (limit 3 reached), stuck 3 of
+  the 6 h it needs", never "7/3"; Recent strikes shows each release under its title; the biggest flagged group opens;
+  Grab loops' release names break at dots and dashes and its button wraps in its own cell at 1024 px, and its link to
+  the replaced-titles list goes to To fix.
+- **Audio language**: the group row's button says "for 5 of these 25" when only some of its titles can be changed.
+- **Status → Latest imports**: the size-bar legend is one line and hides with the bars; "(same size)" is always gray.
+- **Storage ideas**: a torrent row says how many get the tag on the job's next run and how many are still being
+  counted, and "last watched" is a relative time.
 - **To fix**: a row still found after its fix names its own check ("the audio language check, part of the Broken file
   check"), not only the job's name.
 

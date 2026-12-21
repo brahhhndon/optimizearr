@@ -303,7 +303,9 @@ class Queue(unittest.TestCase):
         self.assertIn("href='/title?lib=radarr&amp;id=7'", h)
         self.assertIn("Interactive Search", h)
         self.assertIn("href='/explain?title=Harbor.Lights.2001.1080p-GRP", h)
-        self.assertIn("Upgrades → Replaced with worse, or back and forth", h)
+        # 1.1.2 live review (core-13): the list is on To fix now
+        self.assertIn("<a href='/fix?area=loops'>To fix → Replaced with worse, or back and forth</a>", h)
+        self.assertIn("Harbor.<wbr>Lights.<wbr>2001.<wbr>1080p-<wbr>GRP", h)                  # core-3
         self.assertIn("After 4 failed grabs (Queue cleaning rules)", h)
         self.assertNotIn("queue_clean.grab_loop_max", h)
 

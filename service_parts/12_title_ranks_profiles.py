@@ -3147,9 +3147,13 @@ def fix_group_row(gid, ms, cfg=None):
         who = str(gs.get("who") or "") or "your language"
         k = sum(_int(m.get("realow_n")) or 1 for m in ms
                 if isinstance(m.get("gate"), dict) and m["gate"].get("action") == REALLOW_POST)
-        g["gate"] = {"action": REALLOW_POST, "fields": {"id": gid}, "cls": "",
-                     "label": (f"Let the upgrade search find copies with {who} first for the first {REALLOW_MAX}…"
-                               if k > REALLOW_MAX else realow_lang_gate(gid, k, who)["label"])}
+        # 1.1.2 live review (core-4): the button's number is never set beside the row's own without saying which is
+        # which: "for 5 of these 25" when only some can (a Read only library, a legacy label), short enough to show
+        lbl = (f"Let the upgrade search find copies with {who} first for the first {REALLOW_MAX}…"
+               if k > REALLOW_MAX else realow_lang_gate(gid, k, who)["label"])
+        if k < len(ms):
+            lbl = f"Find copies with {who} first for {min(k, REALLOW_MAX)} of these {len(ms)}…"
+        g["gate"] = {"action": REALLOW_POST, "fields": {"id": gid}, "cls": "", "label": lbl}
         g["realow_n"] = k
         g["fix"] += LANG_REALOW_FIX.format(who=who).replace("this copy", "these copies").replace(
             "a whole new copy", "whole new copies").replace("the new copy may", "a new copy may")

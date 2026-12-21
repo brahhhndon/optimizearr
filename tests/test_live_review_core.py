@@ -145,5 +145,24 @@ class RecheckLine(unittest.TestCase):
         self.assertIn("Broken file check ran again at 05:15", S.recheck_fix_line(st_, "import"))
 
 
+class QueueAndImports(unittest.TestCase):
+    def test_strikes_in_words(self):
+        self.assertEqual(S.queue_wait_words("strike 7/3, 3/6 h"),
+                         "7 strikes (limit 3 reached), stuck 3 of the 6 h it needs")
+        self.assertEqual(S.queue_wait_words("strike 1/3, 0/0 h; active 0.2 d ago"),
+                         "1 strike (limit 3), stuck 0 of the 0 h it needs; active 0.2 d ago")
+        self.assertEqual(S.queue_wait_words(""), "")
+        self.assertEqual(S.strike_count_words({"strikes": 7, "strikes_need": 3}), "7 <span class=mut>(limit 3)</span>")
+
+    def test_release_names_break_at_dots(self):
+        self.assertEqual(S.rel_wbr("A.B-C"), "A.<wbr>B-<wbr>C")
+        self.assertNotIn("<script", S.rel_wbr("<script>.x"))
+
+    def test_same_size_is_gray(self):
+        self.assertEqual(S.size_delta_cls(-0.01), "mut")
+        self.assertEqual(S.size_delta_cls(-2.0), "ok")
+        self.assertEqual(S.size_delta_cls(2.0), "sgrow")
+
+
 if __name__ == "__main__":
     unittest.main()
