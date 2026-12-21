@@ -72,7 +72,9 @@ class UndoList(LE.Pages):
         self.assertIn("name=journal value='res-label-20261221-090000.jsonl'", us[0])
         self.assertNotIn("confirmed", us[0])
         # a run with no undo says so plainly
-        self.assertIn("No undo: None: a download removed from the queue stays removed.", t)
+        self.assertIn("No undo: a download removed from the queue stays removed.", t)       # live review core-19
+        self.assertNotIn("None:", t)
+        self.assertIn("what happened", t)
         # the config save's Roll back… (its own confirm page)
         cf = forms(h, S.ROLLBACK_POST)
         self.assertEqual(len(cf), 1)

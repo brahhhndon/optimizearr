@@ -21,6 +21,10 @@ minor, and 2.0.0 is kept for a major update.
 - **Status → Latest imports**: the size-bar legend is one line and hides with the bars; "(same size)" is always gray.
 - **Storage ideas**: a torrent row says how many get the tag on the job's next run and how many are still being
   counted, and "last watched" is a relative time.
+- **Replaced with worse** cards: with the replaced copy rescored, Before's big number is this tool's score today (the
+  one Now's change counts from), Radarr/Sonarr's at the time quiet after it; no change chip counted from 0.
+- **Undo**: the column says "what happened", a config save reads "Settings saved: Schedule, 1 change" and a run with
+  no undo "No undo: a download removed …", never "None:".
 - **To fix**: a row still found after its fix names its own check ("the audio language check, part of the Broken file
   check"), not only the job's name.
 

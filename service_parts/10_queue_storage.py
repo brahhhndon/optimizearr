@@ -1736,12 +1736,19 @@ def loop_pair_html(pick):
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
     src = loop_score_sources(pick)
     if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
-        out.append(side("Before", pick.get("old_tier"), pick.get("old_score"), "", pick.get("old"),
-                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
+        # 1.1.2 live review (core-5): with the replaced copy rescored, Before's big number is that score (the one
+        # Now's change counts from), Radarr/Sonarr's score at the time a quiet word after it
+        b_sc, b_words = pick.get("old_score"), src["before"]
+        if _is_int(src["base"]) and src["base"] != b_sc and len(b_words) == 2:
+            b_words = ["by this tool today"] + ([f"{b_sc:,} {b_words[0]}"] if _is_int(b_sc) else [])
+            b_sc = src["base"]
+        out.append(side("Before", pick.get("old_tier"), b_sc, "", pick.get("old"),
+                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in b_words)))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
+        # core-5: no change chip from 0 (it would only say the Now number again)
         delta = score_change_html({"score": now, "old_score": src["base"], "change": "same"}) \
-            if _is_int(src["base"]) else ""
+            if _is_int(src["base"]) and src["base"] != 0 else ""
         out.append(side("Now", "", now, delta, pick.get("now_file") or pick.get("release"),
                         f" <span class='mut wnat'>{_e(src['now'])}</span>"))
     else:

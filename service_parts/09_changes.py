@@ -4976,7 +4976,9 @@ def undo_list_rows(svc):
             cell, has = ("<span class=mut>Its undo runs on the server, a dry run first:</span>"
                          + undo_cmd(svc.cli_line(cmd), "add --apply to do it", HISTORY_CMD_FOLD)), False
         else:
-            cell, has = f"<span class=mut>No undo: {_e(journal_undo_words(name))}</span>", False
+            # 1.1.2 live review (core-19): "No undo: a download removed …", never "No undo: None: …"
+            why_ = re.sub(r"^(?i:none)[:.]?\s*", "", journal_undo_words(name))
+            cell, has = f"<span class=mut>No undo: {_e(why_)}</span>", False
         out.append({"at": undo_stamp_iso(name), "kind": "Run", "what": journal_html(name)
                     + f" <span class=mut>({plural(_int(f.get('writes', f.get('rows'))), 'change')})</span>",
                     "undo": cell, "has": has, "html": True})
@@ -5017,7 +5019,9 @@ def undo_list_rows(svc):
         btn = ("<button disabled title='Off while Changes holds staged edits'>Roll back…</button>" if staged else
                post_form(ROLLBACK_POST, {"backup": r["name"]}, "Roll back…", "small"))
         out.append({"at": str(r.get("at") or ""), "kind": "Config save",
-                    "what": _e("Settings save" + (f": {r['summary']}" if r.get("summary") else "")),
+                    # core-19: "Settings saved: Schedule, 1 change", never "Settings save: Before a save: …"
+                    "what": _e("Settings saved" + (": " + re.sub(r"^Before a save:? *", "", str(r["summary"]))
+                                                   if r.get("summary") else "")),
                     "undo": btn + " <span class=mut>puts back the config from before this save (later saves "
                                   "go too)</span>", "has": not staged, "html": True})
     out.sort(key=lambda r: str(r.get("at") or ""), reverse=True)
@@ -5044,7 +5048,7 @@ def render_undo_list(rows, now=None):
         what = r["what"] if r.get("html") else _e(r["what"])
         trs.append(f"<tr class='{'uhas' if r.get('has') else 'unone'}'><td class=nw>{when}</td>"
                    f"<td>{_e(r.get('kind'))}</td><td>{what}</td><td>{r['undo']}</td></tr>")
-    out.append("<section id=undo-list><table><tr><th>when</th><th>type</th><th>what it undoes</th><th>undo</th></tr>"
+    out.append("<section id=undo-list><table><tr><th>when</th><th>type</th><th>what happened</th><th>undo</th></tr>"
                + "".join(trs) + "</table>"
                + (f"<p class=mut>{plural(len(rows) - len(shown), 'older row')} not listed.</p>"
                   if len(rows) > len(shown) else "") + "</section>")
