@@ -101,7 +101,7 @@ class Verdict(unittest.TestCase):
         h = S.title_verdict_html(res)
         self.assertIn("The most its profile can give a release is 5,300", h)
         self.assertIn("<b class=warn>Needs you:</b>", h)
-        self.assertIn("href='/profiles#lib-radarr'>Profiles</a>", h)
+        self.assertIn("href='/profiles?lib=radarr#lib-radarr'>Profiles</a>", h)
         # a reachable target, or one the file already reaches, gives no such warning
         self.assertNotIn("Profiles", S.title_verdict_html(movie(profile_best=5700, profile_top=6000)))
         # the best rank below the target but bonus formats could reach it: a hint, not "Needs you"
@@ -426,7 +426,7 @@ class ReviewFixes(unittest.TestCase):
         h = S.title_verdict_html(res)
         self.assertIn(f"Its best-ranked group scores {best:,} here, below the target of 5,600: a release reaches it "
                       "only with bonus formats.", h)
-        self.assertIn("Check the target on <a href='/profiles#lib-radarr'>Profiles</a>.", h)
+        self.assertIn("Check the target on <a href='/profiles?lib=radarr#lib-radarr'>Profiles</a>.", h)
         self.assertNotIn("Nothing to do", h)
         # the target within the best rank: no such line
         self.assertNotIn("bonus formats", S.title_verdict_html(movie(profile_best=5700, profile_top=top)))

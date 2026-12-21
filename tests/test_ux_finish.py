@@ -101,7 +101,8 @@ class SmallPieces(unittest.TestCase):
         self.assertIn("a.gl{", S.CSS)
 
     def test_sticky_bars(self):
-        self.assertIn("class='bulk inline stick'", S.hide_form("/fix?tab=problems", "/fix", False))
+        # 1.1.2 (batch C): the sticky bar is also the one-line phone bulk bar (bmbar)
+        self.assertIn("class='bulk inline stick bmbar'", S.hide_form("/fix?tab=problems", "/fix", False))
         self.assertIn("form.bulk.stick{position:sticky;bottom:0", S.CSS)
         self.assertIn("form .saverow{position:sticky;bottom:0", S.CSS)
 

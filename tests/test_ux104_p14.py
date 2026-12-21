@@ -209,6 +209,10 @@ class TurnedOffIndexers(unittest.TestCase):
         self.assertNotIn("Prowlarr health", t)
         a = text(get(DEMO.port, "/apps")[1])
         self.assertNotIn("Harborline has been failing", a)
+        self.assertNotIn("Indexers have no definition and will not work", a)
+        # 1.1.2 (F5-5): Prowlarr opens on its warnings; the note is under Every finding
+        a = text(get(DEMO.port, "/apps?psev=all")[1])
+        self.assertNotIn("Harborline has been failing", a)
         self.assertIn("DriftNZB: turned off, and Prowlarr no longer has its definition", a)
         self.assertNotIn("Indexers have no definition and will not work", a)
 

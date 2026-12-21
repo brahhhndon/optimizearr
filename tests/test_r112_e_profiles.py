@@ -159,10 +159,6 @@ class OneLibrary(unittest.TestCase):
         self.assertEqual(w.count("<p"), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LinksIntoProfilesPickTheLibrary(unittest.TestCase):
     """review of batch E: Profiles draws one library a page, so a link from another page to one library's card names
     it with ?lib= (an anchor alone would land on another library, with no such card on the page)"""
@@ -178,3 +174,7 @@ class LinksIntoProfilesPickTheLibrary(unittest.TestCase):
                       if f.endswith(".py"))
         self.assertNotIn("'/profiles#lib-", src)
         self.assertNotIn('"/profiles" + (f"#lib-', src)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -121,7 +121,8 @@ class Profiles(unittest.TestCase):
         h = page("/profiles")
         if "details class='hfold pchg'" in h:
             # 1.1.1: "What differed" when the profiles were read before the last Apply and no newer plan finds a change
-            self.assertRegex(h, r"<summary>What (changes|differed) \(\d+\)</summary>")
+            # 1.1.2 (batch E): read before the last Apply, it says when: "What differed when they were read (N)"
+            self.assertRegex(h, r"<summary>What (changes|differed|differed when they were read) \(\d+\)</summary>")
         self.assertNotIn("your settings ✓", h)
         # review 2 (19): how staging works opens each library's Stage a profile setting fold, not a second fold
         self.assertNotIn("How to stage a profile setting", h)

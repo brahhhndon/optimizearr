@@ -209,8 +209,9 @@ class GetRoutes(Base):
                      "/api/media", "/api/profiles", "/api/scorecard", "/api/search", "/api/trash", "/api/upgrades",
                      "/api/wanted"):
             code, body, h = self.get(path)
-            # /api/wanted runs arrtool (stubbed here to fail): its refusal is JSON too
-            self.assertEqual(code, 502 if path == "/api/wanted" else 200, path)
+            # /api/wanted with no lib= is refused before any read (1.1.2 batch B: a 400 naming the libraries, not
+            # a 502 with an empty error): its refusal is JSON too
+            self.assertEqual(code, 400 if path == "/api/wanted" else 200, path)
             text = body.decode("utf-8", "replace")
             if path.startswith("/api/") and path != "/api/metrics":
                 self.assertIn("json", h.get("Content-Type", ""), path)

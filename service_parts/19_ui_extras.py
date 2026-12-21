@@ -1598,12 +1598,26 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
 
 def _wanted_ep_row(lib, r, back, libs, future=False):
     """an episode under its show's heading row: the number and title only (the show and poster are above it)"""
+    rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
+    return (f"<tr id='{rid}' class=wsub><td>{ep}</td><td>{date}</td><td class='act fx'><div class=acts>{acts}</div>"
+            "</td></tr>")
+
+
+def _wanted_ep_parts(lib, r, back, libs, future=False):
+    """an episode row's id and its three parts (number and title, date, buttons), as Html"""
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (f"<tr id='{rid}' class=wsub><td><div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}"
-            f"</span></div></td><td>{wanted_date(r)}</td><td class='act fx'><div class=acts>"
-            f"{wanted_acts('sonarr', lib, r, row_back(back, rid), libs, future)}</div></td></tr>")
+    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>",
+            wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
+
+
+def _wanted_ep_li(lib, r, back, libs, future=False):
+    """a folded episode (Show N more episodes): the row's parts as a list item, so the list's table holds no table
+    inside it (a phone's cards and the table's roles stay on the whole list)"""
+    rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
+    return (f"<li id='{rid}' class=wsub><div class=wgc>{ep}</div><div class=wgc>{date}</div>"
+            f"<div class='wgc act'><div class=acts>{acts}</div></div></li>")
 
 
 def wanted_future(r, today=None):
@@ -1699,12 +1713,13 @@ WANTED_GROUP_SHOWN = 5         # a show's episodes listed under its heading befo
 def _wanted_group_eps(lib, grp, back, libs, future=False):
     """a show's episode rows under its heading: the first WANTED_GROUP_SHOWN, the rest folded in the row after them
     (a plain <details>, no script), so one long-running show doesn't push every other title down the list"""
-    rows = [_wanted_ep_row(lib, x, back, libs, future) for x in grp]
-    if len(rows) <= WANTED_GROUP_SHOWN + 1:
-        return "".join(rows)
-    rest = rows[WANTED_GROUP_SHOWN:]
-    return ("".join(rows[:WANTED_GROUP_SHOWN]) + f"<tr class=wgx><td colspan=3><details class=wgm><summary>Show "
-            f"{len(rest):,} more episodes</summary><table class=wgt>{''.join(rest)}</table></details></td></tr>")
+    if len(grp) <= WANTED_GROUP_SHOWN + 1:
+        return "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp)
+    rest = [_wanted_ep_li(lib, x, back, libs, future) for x in grp[WANTED_GROUP_SHOWN:]]
+    # a list, not a table inside the table: a nested table keeps the whole list from being a phone's cards
+    return ("".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp[:WANTED_GROUP_SHOWN])
+            + f"<tr class=wgx><td colspan=3><details class=wgm><summary>Show {len(rest):,} more episodes</summary>"
+            f"<ul class=wgt>{''.join(rest)}</ul></details></td></tr>")
 
 
 def _wanted_list_html(items, back, libs, show_lib=False, date_head="air date", first_head="title", more=""):

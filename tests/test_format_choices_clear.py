@@ -290,6 +290,8 @@ class NoLadderOnChanges(unittest.TestCase):
         for h in (page(pd=pd), page([keep("lib-a", "MP4")], pd=pd), page([{"kind": "move", "group": "X",
                                                                           "tier": "t1"}], pd=pd),
                   S.render_changes(changes_cs(), CHOICES)):
+            # the page's own words: the site menu names the Ladder (preview) page, which is not Changes' wording
+            h = re.sub(r"<nav\b.*?</nav>", " ", h, flags=re.S)
             self.assertNotRegex(visible(h), r"(?i)\bladder", re.findall(r".{40}ladder.{20}", visible(h), re.I))
             self.assertNotRegex(" ".join(re.findall(r"aria-label='([^']*)'", h)), r"(?i)\bladder")
 

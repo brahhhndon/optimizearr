@@ -138,11 +138,15 @@ class One4KRule(unittest.TestCase):
         f = c["instances"]["sonarr-anime"]["features"]
         self.assertIs(f["language_guards"], False)
         self.assertIs(f["codec_rules"], False)
+        fresh = c
         c = anime_cfg()
         c["instances"]["sonarr-anime"]["features"] = {"language_guards": True, "codec_rules": True}
         S.set_library_mode(c, "sonarr-anime", "tiered", "tv")              # a features block already there
-        self.assertEqual(c["instances"]["sonarr-anime"]["features"], {"language_guards": False,
-                                                                       "codec_rules": False})
+        # 1.1.2 (batch G, item 5): a features block the owner already has is theirs and is kept; the anime rule is
+        # written only on a block made then (tests/test_r112_g_settings.py)
+        self.assertEqual(c["instances"]["sonarr-anime"]["features"], {"language_guards": True,
+                                                                       "codec_rules": True})
+        c = fresh
         w = " ".join(S.managed_features_words("sonarr-anime", {"app": "sonarr"},
                                               S.managed_feats(anime_cfg(), "sonarr-anime")))
         self.assertIn("anime, so the language guards and codec rules stay off", w)

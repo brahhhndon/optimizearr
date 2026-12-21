@@ -3,8 +3,6 @@ the other navigation and layout rules (no demo server: page() and the CSS as ser
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import unittest
 
@@ -177,25 +175,8 @@ class Script(unittest.TestCase):
             self.assertIn(f'addEventListener("{ev}"', js)
             self.assertIn(f'removeEventListener("{ev}"', js)
 
-    @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_jump_matching(self):
-        code = (
-            "import {indexEntries,matchEntries,firstPick,bareLabel} from './ui/js/lib/power-jump.mjs';"
-            "const ix={p:[['Ranks › Organize','/tiers/organize','order'],['Undo an apply','/backups','restore'],"
-            "['Settings › Quarantine','/settings?tab=general#quarantine','expire']],j:[['verify','Config check']],"
-            "g:'Tigole QxR',r:['x265 Tier 1']};const e=indexEntries(ix);"
-            "const one=matchEntries(e,'organ',6);const g=matchEntries(e,'tigole',6);"
-            "console.log(JSON.stringify({one:one.map(x=>x.href),g:g.map(x=>x.href),q:matchEntries(e,'quaran',6)"
-            ".map(x=>x.href),pick:firstPick(one.length,0),b:bareLabel('To fix 9')}));")
-        out = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, capture_output=True, text=True,
-                             timeout=60)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        r = json.loads(out.stdout)
-        self.assertEqual(r["one"], ["/tiers/organize"])
-        self.assertEqual(r["pick"], 0)
-        self.assertTrue(r["g"] and r["g"][0].startswith("/tiers?q=Tigole"), r["g"])
-        self.assertEqual(r["q"][0], "/settings?tab=general#quarantine")
-        self.assertEqual(r["b"], "To fix")
+    # the jump box's matching (ui/js/lib/power-jump.mjs) is a node:test in dev/js/test/power-jump.test.mjs, run by
+    # the CI js job: never a skip here when node is missing
 
 
 if __name__ == "__main__":

@@ -15,13 +15,16 @@ Each metric has its readings, one per place a page shows it. The first reading a
 reading that differs is either explained (an EXCEPTION below: some differences are by design, each with its reason and
 a check that the difference is the designed one) or a DISAGREEMENT. It exits 1 on any disagreement.
 tests/test_numbers_table.py runs it on both demos."""
-import argparse, html as _html, json, os, re, sys
+import argparse, html as _html, json, os, re, sys, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
          "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps")
+# 1.1.2 (batch E): Profiles draws one library a page (?lib=); this pseudo-page is every library's page from its
+# Libraries chips, joined, so a reading of "every library's section" still reads them all
+PROFILES_EVERY = "/profiles?lib=*"
 DEMOS = {"normal": dict(state=None, unraid=False, big=False), "big": dict(state=None),
          # review 8 (2): the review shots' empty state (tools/review_shots.py: --empty --state applied)
          "empty": dict(state="applied", unraid=False, big=False, empty=True)}
@@ -61,7 +64,9 @@ def section_titles(html, sec_id):
 
 def todo_count(html, area):
     """Status' To do row for a To fix area: the count beside its link"""
-    m = re.search(r"<a href='/fix\?area=" + re.escape(area) + r"'>[^<]*</a> <b class=tn>([\d,]+)</b>", html)
+    # 1.1.2 (batch H): library pages keep ?lib=, so the link may carry &lib= (empty: every library)
+    m = re.search(r"<a href='/fix\?area=" + re.escape(area) + r"(?:&amp;lib=[^']*)?'>[^<]*</a> <b class=tn>([\d,]+)</b>",
+                  html)
     return _n(m.group(1)) if m else None
 
 
@@ -147,8 +152,10 @@ def left_out(html):
 
 def wanted_missing_rows(html):
     """Wanted's every-library Missing list: its rows, a season's heading row (class=grp) apart"""
-    m = re.search(r"<section class='fold' id=missing>.*?</section>", html, re.S)
-    return len(re.findall(r"<tr role=row id='r-w-[^']*'(?! class=grp)", m.group(0))) if m else None
+    # folded or not: a section folds by its heading only past FOLD_SECTION_ROWS table rows (auto_fold)
+    m = re.search(r"<section(?: class='fold')? id=missing>.*?</section>", html, re.S)
+    # 1.1.2 (batch B): a long show's episodes past the first five are list items in its Show N more episodes fold
+    return len(re.findall(r"<(?:tr role=row|li) id='r-w-[^']*'(?! class=grp)", m.group(0))) if m else None
 
 
 def staged_heading(html):
@@ -186,6 +193,37 @@ def profiles_libs(html):
     """{library: settings the next Apply changes} from Profiles' library sections"""
     return {m.group(1): int(m.group(2)) for m in
             re.finditer(r"<section id='lib-([\w.-]+)' class=fold data-count-settings='(\d+)'", html)}
+
+
+def apps_tile_indexers(html):
+    """Status' Apps tile: the indexers to look at its line names ("…, 2 indexers to look at"), 0 when it names none"""
+    m = re.search(r"<a class='tile[^>]*data-count-look=[^>]*>(.*?)</a>", html, re.S)
+    if not m:
+        return None
+    n = re.search(r"([\d,]+)\sindexers?\sto\slook\sat", m.group(1))       # the tile keeps no-break spaces
+    return _n(n.group(1)) if n else 0
+
+
+def apps_summary_indexers(html):
+    """Apps' summary line: its link to Indexers ("2 indexers to look at"), 0 when it has none"""
+    m = re.search(r"<p data-count-look=[^>]*>(.*?)</p>", html, re.S)
+    if not m:
+        return None
+    n = re.search(r"href='/indexers#health'>([\d,]+) indexers? to look at<", m.group(1))
+    return _n(n.group(1)) if n else 0
+
+
+def profiles_fold_count(html):
+    """Profiles' What changes (N) fold ("What differed (N)", "What differed when they were read (N)")"""
+    m = re.search(r"<details class='hfold pchg'><summary>What (?:changes|differed|differed when they were read) "
+                  r"\(([\d,]+)\)</summary>", html)
+    return _n(m.group(1)) if m else None
+
+
+def profiles_chips(html):
+    """the libraries Profiles' Libraries chips link to (each its own page, ?lib=)"""
+    m = re.search(r"<div class=chips role=navigation aria-label='Libraries'>(.*?)</div>", html, re.S)
+    return [_html.unescape(x) for x in re.findall(r"href='/profiles\?lib=([^'#&]+)", m.group(1))] if m else []
 
 
 def profiles_entries(html):
@@ -307,12 +345,16 @@ def metrics(pages):
               lambda h: rows_in(h, r"<table class='cards applytab'", row_rx=r"<tr role=row><td")),
         ], {}),
         ("Profile settings the next Apply changes", [
-            R("Profiles: headline", "/profiles", lambda h: data_count(h, r"class=pans", "settings")),
-            R("Profiles: library sections, summed", "/profiles", lambda h: sum(profiles_libs(h).values()) or None),
+            R("Profiles: headline", "/profiles",
+              lambda h: data_count(h, r"class=pans|id=profiles-before-apply", "settings")),
+            # 1.1.2 (batch E): read before the last Apply, Profiles' line has no count; its fold's heading has
+            R("Profiles: What changes fold", "/profiles", profiles_fold_count),
+            R("Profiles: library sections, summed", PROFILES_EVERY, lambda h: sum(profiles_libs(h).values()) or None),
         ], {}),
         ("Libraries whose profile settings change", [
-            R("Profiles: headline", "/profiles", lambda h: data_count(h, r"class=pans", "libraries")),
-            R("Profiles: library sections", "/profiles",
+            R("Profiles: headline", "/profiles",
+              lambda h: data_count(h, r"class=pans|id=profiles-before-apply", "libraries")),
+            R("Profiles: library sections", PROFILES_EVERY,
               lambda h: len([1 for v in profiles_libs(h).values() if v]) or None),
             R("Changes: table rows with Profiles or Other", "/changes",
               lambda h: len([x for x in changes_libs(h) if lib_cell(h, x, "Profiles") or lib_cell(h, x, "Other")])
@@ -381,10 +423,16 @@ def metrics(pages):
         ], {}),
         # review 6 (F1-7): Apps' things to look at and the flagged indexers, as Status' tile, Apps and the side
         # menu's Apps and Indexers badges (its System group adds them up) count them
-        ("Apps and indexers to look at", [
+        ("Apps: things to look at (the apps' own)", [
             R("Status: Apps tile", "/", lambda h: data_count(h, r"<a class='tile[^>]*>?", "look")),
             R("Apps: summary line", "/apps", lambda h: data_count(h, r"<p data-count-look", "look")),
-            R("side menu: Apps + Indexers badges", "/", lambda h: nav_badge(h, "/apps#look") + nav_badge(h, "/indexers")),
+            # 1.1.2 (batch G): Apps counts the apps' own things; the indexers to look at are Indexers' count
+            R("side menu: Apps badge", "/", lambda h: nav_badge(h, "/apps#look")),
+        ], {}),
+        ("Indexers to look at", [
+            R("Status: Apps tile's line", "/", apps_tile_indexers),
+            R("Apps: summary's Indexers link", "/apps", apps_summary_indexers),
+            R("side menu: Indexers badge", "/", lambda h: nav_badge(h, "/indexers")),
         ], {}),
         # review 6 (F1-5): the jobs on, as Status, Tasks and Settings → Schedule count them
         ("Jobs on (the upgrade search apart)", [
@@ -427,11 +475,11 @@ def metrics(pages):
             R("To fix: empty list's button", "/fix", update_button),
         ], {}))
     # per library: the profiles Profiles lists a changing setting in against Changes' Profiles and Other columns
-    for lib, n in sorted(profiles_libs(g("/profiles") or "").items()):
+    for lib, n in sorted(profiles_libs(g(PROFILES_EVERY) or "").items()):
         if not n:
             continue
         out.append((f"Profiles whose settings change, {lib}", [
-            R("Profiles: library section", "/profiles", lambda h, lib=lib: profiles_entries(h).get(lib)),
+            R("Profiles: library section", PROFILES_EVERY, lambda h, lib=lib: profiles_entries(h).get(lib)),
             R("Changes: table, Profiles + Other", "/changes",
               lambda h, lib=lib: _sum(lib_cell(h, lib, "Profiles"), lib_cell(h, lib, "Other"))
               if lib in changes_libs(h) else None),
@@ -446,11 +494,11 @@ def metrics(pages):
     olib = organize_library(g("/tiers/organize") or "")
     if olib:
         names = sorted(set(organize_after(g("/tiers/organize") or "")) |
-                       {p for p in profiles_until_after(g("/profiles") or "", olib) if not p.endswith(" · Keep")})
+                       {p for p in profiles_until_after(g(PROFILES_EVERY) or "", olib) if not p.endswith(" · Keep")})
         for pn in names:
             out.append((f"Upgrade until score after Apply, {olib} {pn}", [
                 R("Organize: after Apply line", "/tiers/organize", lambda h, pn=pn: organize_after(h).get(pn)),
-                R("Profiles: Upgrade until score", "/profiles",
+                R("Profiles: Upgrade until score", PROFILES_EVERY,
                   lambda h, pn=pn: profiles_until_after(h, olib).get(pn)),
             ], {}))
     # per indexer: what its health row's button sets against what the scorecard suggests
@@ -535,6 +583,12 @@ def read_demo(variant):
         for p in PAGES:
             st, h = get(d.port, p)
             pages[p] = h if st == 200 else None
+        libs = profiles_chips(pages.get("/profiles") or "")
+        every = []
+        for lib in libs:
+            st, h = get(d.port, "/profiles?lib=" + urllib.parse.quote(lib))
+            every.append(h if st == 200 else "")
+        pages[PROFILES_EVERY] = "".join(every) if libs else pages.get("/profiles")
         return pages
 
 

@@ -162,7 +162,8 @@ class ProblemsAndDecide(unittest.TestCase):
         broken, *_ = S.status_lists(st(fleet=fleet))
         row = next(r for r in broken if "Prowlarr health" in r)
         self.assertEqual(row.count("<a "), 1)
-        self.assertIn(">Open Apps →<", row)
+        # 1.1.2 (batch G): Prowlarr's indexer health is Indexers' to show, so its one button goes there
+        self.assertIn("<a class='btn small' href='/indexers#ix-health'>Indexers →</a>", row)
 
     def test_to_decide_sub_rows_and_more_are_links(self):
         areas = [a for a in S.FIX_AREAS if S.FIX_TAB_OF.get(a, "suggestions") == "suggestions"]

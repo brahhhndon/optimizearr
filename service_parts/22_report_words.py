@@ -433,6 +433,9 @@ def profiles_lead(libs, plan=None, read_at=None, plan_profiles=None, before_appl
         f"<li class=mut>and {len(diffs) - cap} more</li>" if len(diffs) > cap else "")
     if stale:
         # 1.1.2 (F1-01): read before the last Apply: one line, what differed then folded under it
+        # the counts ride on the line, as on the lead they replace (tools/numbers_table.py reads them there)
+        stale = stale.replace("id=profiles-before-apply>",
+                              f"id=profiles-before-apply{data_counts(settings=len(diffs), libraries=libs_n)}>", 1)
         return (unread + stale + f"<details class='hfold pchg'><summary>What differed when they were read "
                 f"({len(diffs)})</summary><ul class=help>{items}</ul></details>")
     # round 2: one fact a line, not one chained sentence

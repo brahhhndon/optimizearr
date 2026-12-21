@@ -75,7 +75,9 @@ class OutOfStep(unittest.TestCase):
             st, page = get(DEMO.port, path)
             self.assertEqual(st, 200, path)
         t = text(get(DEMO.port, "/fix?area=problem")[1])
-        self.assertIn("radarr-classics doesn't match the plan yet: 29 changes not applied.", t)    # a line each
+        # 1.1.2 (batch C): Broken now is Status' own list, so the same lead and one library a line as Status
+        self.assertIn("These libraries don't match the plan yet:", t)
+        self.assertIn("radarr-classics 29 changes not applied", t)                                  # a line each
         self.assertIn("database disk image is malformed", t)
         t = text(get(DEMO.port, "/fix?area=drift")[1])
         self.assertIn("radarr-classics: 29 formats or scores differ from what Optimizearr set", t)

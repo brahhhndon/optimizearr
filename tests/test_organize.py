@@ -338,7 +338,8 @@ class Pages(CH.Base):
         h = body.decode()
         self.assertEqual(code, 200)
         self.assertIn("Your own ranks", h)
-        self.assertIn("href='/tiers/organize'", h)                       # the Ranks hub's tab
+        # the Ranks hub's tab (1.1.2 batch H: a library page's tabs keep ?lib=)
+        self.assertIn("href='/tiers/organize?lib=radarr' aria-current=page>Organize</a>", h)
         assert_scripts_ok(self, h)
         self.assertIn(S.CTIER_POST, S.CHANGE_POSTS)
         form = {"do": "add", "instance": "radarr", "name": "Fav", "groups": "ZZTOP", "codec": "any",

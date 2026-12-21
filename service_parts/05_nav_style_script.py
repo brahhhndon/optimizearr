@@ -2007,7 +2007,7 @@ JUMP_WORDS = {
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
-    ("Upgrade search: searches a day", "/settings?tab=schedule&open=sweep#job-sweep-pace",
+    ("Upgrade search: searches a day", schedule_url("sweep") + "-pace",                 # its pace row's anchor
      "pace cap limit daily batch quiet hours"),
     ("Report only", "/settings?tab=general#report-only", "dry run nothing sent"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
@@ -2039,7 +2039,7 @@ _JUMP_CACHE = {}
 
 def jump_index():
     """the jump box's index as data: {"p": [[label, address, words]], "j": [[job, its name]] (each a Schedule row,
-    /settings?tab=schedule&open=<job>#job-<job>), "g": the release groups, space-separated, "r": the ranks' names}.
+    schedule_url(job)), "g": the release groups, space-separated, "r": the ranks' names}.
     Fixed: made from the lists above and data/tiers.json, the same for every page and request"""
     out = []
     seen = set()

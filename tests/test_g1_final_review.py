@@ -121,10 +121,12 @@ class TasksBadge(unittest.TestCase):
     def test_off_jobs_fold_has_its_label(self):
         _, h = get(DEMO.port, "/system/tasks")
         # the on jobs' table, then the off ones in their fold with its label (never a bare second table)
+        # 1.1.2 (batch G): Tasks opens on Needs a look; the jobs that worked fold to one labeled line before the off
+        # jobs' fold. Every table after the first sits in its own labeled fold.
         tables = [m.start() for m in re.finditer(r"<table class='cards tasks'", h)]
-        self.assertEqual(len(tables), 2)
-        between = h[tables[0]:tables[1]]
-        self.assertRegex(between, r"<details[^>]*><summary>\d+ jobs? off")
+        self.assertEqual(len(tables), 3)
+        self.assertRegex(h[tables[0]:tables[1]], r"<details[^>]*><summary>\d+ more jobs? on, nothing to look at")
+        self.assertRegex(h[tables[1]:tables[2]], r"<details[^>]*><summary>\d+ jobs? off")
 
 
 class NumbersAgree(unittest.TestCase):

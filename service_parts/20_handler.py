@@ -4845,7 +4845,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     edits = svc.stage_one(built) or []
                 except NothingToStage as e:
                     # 1.1.2 (R05-01): nothing changes, so nothing is staged: a result, not an error
-                    edits, msg = None, str(e)
+                    edits, msg = None, arrtool.redact(e)
                 dest = "/changes?at=staged#staged"
                 if edits is not None:
                     mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
@@ -4918,7 +4918,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                            "item": f.get("item"), "title": f.get("title", "")[:300],
                                            "year": f.get("year")})
                 except NothingToStage as e:
-                    ov_ed, msg = None, str(e)
+                    ov_ed, msg = None, arrtool.redact(e)
                 # 1.1.2 (R05-15): from the Upgrade search page, back there with what was staged; else the staged list
                 came = changes_came_from(self.headers.get("Referer"), self.headers.get("Host"), "/search")
                 dest = came or "/changes?at=staged#staged"
@@ -4955,7 +4955,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 try:
                     svc.unstage(i_)
                 except ValueError as e:
-                    if str(e) == "no such change":
+                    if e.args[:1] == ("no such change",):
                         raise ValueError("That change was already unstaged (the list changed in another tab). "
                                          "Reload Changes.")
                     raise

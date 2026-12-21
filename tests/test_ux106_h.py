@@ -307,10 +307,14 @@ class Pages(CH.Base):
         h = self.req("GET", "/changes")[1].decode()
         sc = h[h.index("action='/changes/score'"):]
         sc = sc[:sc.index("</form>")]
+        # 1.1.2 (52, f95b7f22): each format's score now; a label placed in one library (radarr here) differs by
+        # library, with its default
         self.assertIn("<optgroup label='Legacy labels (older files)'><option value='legacy264'>Legacy import x264 "
-                      "(LEGACY264) · 1,990</option>", sc)
+                      "(LEGACY264) · varies by library · default 1,990</option>", sc)
         self.assertIn("<option value='legacy264lo'>Legacy import x264 (low bitrate, LEGACY264LO) · 1,050</option>", sc)
-        self.assertIn("<a href='/tiers#legacy'>Ranks → Legacy labels</a>", sc)
+        # a legacy label is placed against the ranks on Organize, where its score is worked out
+        self.assertIn("is easier to move on <a href='/tiers/organize'>Ranks → Organize</a>: pick the rank it should "
+                      "beat", sc)
 
 
 if __name__ == "__main__":

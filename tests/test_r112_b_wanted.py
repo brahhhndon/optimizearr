@@ -190,6 +190,11 @@ class Chips(unittest.TestCase):
         libs = {"sonarr": {"app": "sonarr", "mode": "tiered"}, "radarr": {"app": "radarr", "mode": "protect"}}
         h = S.render_wanted(None, None, ["sonarr", "radarr"], libs, every=[("sonarr", d)])
         self.assertIn("<summary>Show 31 more episodes</summary>", h)
+        # the folded episodes are a list, never a table inside the list's table (that kept the whole list from being
+        # a phone's cards and from the table's roles)
+        self.assertIn("<ul class=wgt><li id='r-w-sonarr-7-", h)
+        self.assertEqual(h.count("<table"), 1)
+        self.assertEqual(S.cardify(h).count("<table class=cards"), 1)
         self.assertIn("<span class=c>36</span><span class=cw> missing</span>", h)
 
     def test_cutoff_split_by_scored_and_read_only(self):
