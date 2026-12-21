@@ -1368,8 +1368,9 @@ STORED_TWICE_GENERIC_RX = re.compile(r"(?i)^(movies?|films?|tv|tv[ -]?shows?|sho
 FLEET_BACK_RX = re.compile(r"^/(?:apps|fleet)#(i-[A-Za-z0-9_.-]{1,100}|prowlarr|changed)\Z")    # an Apps section
 
 
+# R2 (S08-03): a button inside a season comes back with that season open (&season=N)
 TITLE_BACK_RX = re.compile(r"^/title\?lib=[A-Za-z0-9%._~-]{1,100}&id=[1-9]\d{0,8}(&from=[a-z-]{1,20}"
-                           r"(&row=r-[A-Za-z0-9_-]{1,80})?)?(&why=1)?\Z")
+                           r"(&row=r-[A-Za-z0-9_-]{1,80})?)?(&why=1)?(&season=\d{1,4})?\Z")
 # a list's filters kept on a row button's way back (one library on To fix; Mis-scored files' search, library
 # and cause)
 # a To fix page shown for one library and/or a text filter (the order page_url writes them in; percent-encoded only)
@@ -1473,6 +1474,9 @@ def flash_to(back, key, value):
     base, _h, frag = back.partition("#")
     if base.startswith("/fix?") and frag.startswith("r-fix-") and ROW_FRAG_RX.match(frag) and "&row=" not in base:
         base += f"&row={frag}"
+    if base.startswith("/title?") and ROW_FRAG_RX.match(frag) and TITLE_BACK_RX.match(base):
+        # R2 (S08-03): a title page's row (an episode) is where the owner was: land on it (its season is open)
+        return back_with(base, key, value) + "#" + frag
     return back_with(base, key, value) + "#msg"
 
 

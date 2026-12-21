@@ -156,7 +156,7 @@ class Failures(Base):
         self.assertTrue(all(down not in x.split("=", 1)[1].split(",") for x in asked))   # never read
         h = S.render_wanted(None, None, self.libs, self.svc.libs(), every=list(got.items()))
         self.assertIn(f"{down}: not read (not answering at the last Apps check", h)
-        self.assertIn(f"/wanted?lib={down}&amp;fresh=1'>Check again</a>", h)
+        self.assertIn(f"/wanted?all=1&amp;check={down}'>Check again</a>", h)   # R2 S08-08: back to every library
         with self.assertRaises(S.WantedDown):
             self.svc.wanted(down, 1, "newest")
         self.svc.wanted_forget(down)                                   # Check again: read it anyway

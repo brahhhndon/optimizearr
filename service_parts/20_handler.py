@@ -1213,28 +1213,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if path == "/api/why-not":
                     return self._send(400, "title: a movie or series name\n")
                 return self._send(301, "moved", extra={"Location": "/search#why-not"})
+            fresh = q.get("fresh") == "1"
+            age = 0.0
+            # R2 (S08-04): the same title answered from memory for a while (Read again: &fresh=1), another lookup
+            # waited for, a failure a 502 on the page too
+            again = page_url("/why-not", title=title[:WHY_NOT_MAX], season=season or None)
             try:
-                res = self.service.why_not(title, season)
+                res, age = self.service.why_not_cached(title, season, fresh)
             except ValueError as e:
                 if path == "/api/why-not":
                     return self._send(400, f"{arrtool.redact(e)}\n")
                 return self._send(400, render_why_not(None, title[:WHY_NOT_MAX], None, arrtool.redact(e)),
                                   "text/html; charset=utf-8")
+            except WantedDown as e:
+                if path == "/api/why-not":
+                    return self._send(503, f"{arrtool.redact(e)}\n")
+                body = render_why_not(None, title, season, e.title_words().replace("this title", "it"))
+                return self._send(503, self._why_again(body, again + "&fresh=1", "Try anyway"),
+                                  "text/html; charset=utf-8")
             except BlockingIOError as e:
                 if path == "/api/why-not":
                     return self._send(429, f"{arrtool.redact(e)}\n")
-                return self._send(429, render_why_not(None, title, season, arrtool.redact(e)), "text/html; charset=utf-8")
+                return self._send(429, self._try_again(render_why_not(None, title, season, arrtool.redact(e)), q),
+                                  "text/html; charset=utf-8")
             except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 why = timeout_words("Radarr/Sonarr") if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
                 if path == "/api/why-not":
                     return self._send(502, "timed out\n" if isinstance(e, subprocess.TimeoutExpired) else f"{why}\n")
-                return self._send(200, render_why_not(None, title, season, why), "text/html; charset=utf-8")
+                return self._send(502, self._try_again(render_why_not(None, title, season, why), q),
+                                  "text/html; charset=utf-8")
             if path == "/api/why-not":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
-            return self._send(200, render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
-                                                  self.service.safe_overlay_choices(), self.service.libs(),
-                                                  self.service.flash.get(q.get("msg", ""), "")),
-                              "text/html; charset=utf-8")
+            body = render_why_not(res, title, season, self.service.flash.get(q.get("error", ""), ""),
+                                  self.service.safe_overlay_choices(), self.service.libs(),
+                                  self.service.flash.get(q.get("msg", ""), ""))
+            if age >= 1:                       # from memory: how old, and Read again
+                body = body.replace("<div class=content>", "<div class=content><p class='mut wfresh'>Read "
+                                    f"{int(age)} s ago · <a href='{_e(again)}&amp;fresh=1'>Read again</a></p>", 1)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path in ("/search", "/api/search"):
             rep = self.service.report("search")
             if path == "/api/search":
@@ -1622,6 +1638,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fresh = q.get("fresh") == "1"
         if fresh:
             svc.wanted_forget(lib)             # Read again: the next read goes to the arr (a read; nothing changes)
+        elif not lib and q.get("check") in libs:
+            # R2 (S08-08): Check again for one library on the all-libraries view reads it now and stays on every library
+            svc.wanted_check(q["check"])
         if (q.get("all") == "1" or not q.get("lib")) and not lib and not api and len(libs) > 1:
             # every library: page 1 of each from the last read, at once (the order is sorted here, never a read)
             every = svc.wanted_every(fresh)
@@ -1654,6 +1673,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                              {n: a.get("ui") for n, a in svc.arr_links().items()}),
                           "text/html; charset=utf-8")
 
+    def _why_again(self, body, href, label):
+        """a Why not refused before any read (R2, S08-04): one link in its message (Try anyway reads it now)"""
+        link = f"<p><a class='btn nav' href='{_e(href)}'>{_e(label)}</a> <a class=btn href='/apps#unreachable'>Apps →</a></p>"
+        i = body.find("id=msg role=alert")
+        j = body.find("</section>", i) if i >= 0 else -1
+        return body[:j] + link + body[j:] if j >= 0 else body
+
     def _try_again(self, body, q):
         """a page refused because another lookup was running: a Try again link (the same GET) in its message"""
         href = urllib.parse.urlparse(self.path).path + "?" + urllib.parse.urlencode(
@@ -1669,8 +1695,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         that season. Never a write: its buttons post to /act and the staging endpoints as everywhere else"""
         svc = self.service
         lib, item, why = q.get("lib", ""), q.get("id", ""), q.get("why") == "1"
-        # back from a button on this page (its flash): read the title again, never the answer from before it
-        fresh = q.get("fresh") == "1" or bool(q.get("msg") or q.get("error"))
+        # back from a button on this page (its flash): read the title again, never the answer from before it. R2
+        # (S08-07): only after something was sent (msg); an error flash sent nothing, so the answer still holds
+        fresh = q.get("fresh") == "1" or bool(q.get("msg"))
         season = int(q["season"]) if re.match(r"^\d{1,4}\Z", q.get("season", "") or "") else None
         note, err = svc.flash.get(q.get("msg", ""), ""), svc.flash.get(q.get("error", ""), "")
         came = title_back(q.get("from"), self.headers.get("Referer"), self.headers.get("Host"), q.get("row"))

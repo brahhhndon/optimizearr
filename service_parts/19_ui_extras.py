@@ -40,6 +40,11 @@ class WantedDown(RuntimeError):
         when = f" ({rel_time(local_dt(at), datetime.datetime.now())})" if at and local_dt(at) else ""
         return (f"{self.lib} wasn't answering at the last Apps check{when}, so this title can't be read now. Nothing "
                 "was sent.")
+
+
+class WantedBatchStop(str):
+    """the words for a library when the whole Wanted read of every library stopped (a time limit, busy, a STOP for
+    the run): not that library's own failure, so the last Apps check isn't trusted again because of it (R2)"""
 DISCOVER_TTL = 300             # seconds Find libraries reuses the last discovery
 NOW_PLAYING_TTL = 60           # seconds Plex's now-playing answer is reused
 FIND_MAX = 100                 # titles one Find lists
@@ -970,21 +975,23 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
                        f"{''.join(head)}</a>")
             continue
         body = []
+        # R2 (S08-03): this season's buttons come back with this season open
+        sback = back.partition("#")[0] + (f"&season={_int(sn)}" if sn is not None and "&season=" not in back else "")
         if x:
             s_ = str(sn)
             sb = dict(base, season=s_)
             # one per season: the tonal row primary, so a page with several seasons shows no row of filled buttons
-            acts = [act_form(dict(sb, do="search", label=f"Search season {s_}"), back, "pri rowpri"),
-                    act_form(dict(sb, do="releases", label=f"Interactive Search season {s_}"), back)]
+            acts = [act_form(dict(sb, do="search", label=f"Search season {s_}"), sback, "pri rowpri"),
+                    act_form(dict(sb, do="releases", label=f"Interactive Search season {s_}"), sback)]
             more = [act_form(dict(sb, do="unmonitor" if x.get("monitored") else "monitor",
                                   label="Unmonitor…" if x.get("monitored") else "Monitor…",
-                                  aria=f"{'Unmonitor' if x.get('monitored') else 'Monitor'} season {s_}…"), back,
+                                  aria=f"{'Unmonitor' if x.get('monitored') else 'Monitor'} season {s_}…"), sback,
                              "small")]
             if rename_ok(libs, lib) and _int(x.get("files")):
-                more.append(act_form(dict(sb, do="rename", label="Rename…", aria=f"Rename season {s_}…"), back,
+                more.append(act_form(dict(sb, do="rename", label="Rename…", aria=f"Rename season {s_}…"), sback,
                                      "small"))
             more.append(snooze_menu(snooze_target(lib, app, item, s_, name, libs, f"{lib}:{item}:{s_}" in snoozed),
-                                    back))
+                                    sback))
             # 1.0.6 R8: on a phone the season's other buttons fold under "Season N actions" (the two searches stay
             # out); a wide screen shows them in the row as before (CSS, where the browser can style the fold)
             body.append(f"<div class=ssn-acts>{''.join(acts)}<details class=ssn-more><summary>{_e(label)} actions"
@@ -995,7 +1002,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
             mcol = any(not e.get("monitored") for e in es)
             for e, (word, cls) in zip(es, states):
                 rid = row_id("ep", lib, e["id"])
-                b = row_back(back, rid)
+                b = row_back(sback, rid)
                 ep = dict(base, episode=str(_int(e["id"])))
                 # nothing to find before it airs: no search menu (its file cell says not aired yet)
                 acts = "" if word == "not aired yet" else \
@@ -1024,7 +1031,7 @@ def render_seasons(res, back, libs=None, snoozed=(), season=None):
         if fs:
             body.append(f"<details class=files{'' if es else ' open'}><summary>{plural(len(fs), 'file')} · "
                         f"{_e(size_text(sum(_num(f.get('size')) for f in fs)))}: MediaInfo, Explain, Replace file…"
-                        "</summary>" + title_files_table(res, fs, back, libs) + "</details>")
+                        "</summary>" + title_files_table(res, fs, sback, libs) + "</details>")
         elif not es:
             body.append("<p class=mut>No files on disk.</p>")
         out.append(f"<details class=ssn id='season-{_e(sid)}'{' open' if op or sn == season else ''}>"
@@ -1879,6 +1886,25 @@ def wanted_fresh_html(at, fresh_href, link=True, reading=False):
     return f"<p class=mut>Checked {when} (<a href='{_e(fresh_href)}'>Check again</a>).</p>"
 
 
+def wanted_failed_html(lib, x, href):
+    """R2 (S08-01): a library's read shown with the read that failed since it, as a note on its age, never in its
+    place: "radarr: read 14 min ago · the last read failed: <why> · Check again". '' when nothing failed"""
+    if not isinstance(x, dict) or not x.get("failed"):
+        return ""
+    at = x.get("at")
+    when = when_text(at) if at and local_dt(at) else "earlier"
+    tried = f" ({when_text(x['failed_at'])})" if x.get("failed_at") and local_dt(x.get("failed_at")) else ""
+    return (f"<p class='mut wfail'><b>{_e(lib)}</b>: read {when} · the last read failed{tried}: "
+            f"{_e(said_mid(str(x['failed'])[:300]))} · <a href='{_e(href)}'>Check again</a></p>")
+
+
+def wanted_all_check_href(lib, tab=None, sort=None):
+    """R2 (S08-08): Check again for one library on the all-libraries view: reads that library now and comes back to
+    every library (the same read-only GET as its own tab's Check again)"""
+    return page_url("/wanted", all=1, tab=tab if tab in ("cutoff", "calendar") else None,
+                    sort=_wsort(sort) if tab in (None, "missing", "cutoff") else None, check=lib)
+
+
 def wanted_down_html(e, href):
     """a library Wanted didn't read because the last Apps check couldn't reach it, with Check again (reads it now)"""
     why = str((getattr(e, "down", None) or {}).get("why") or "")
@@ -1901,7 +1927,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     failed = [n for n, x in every if not isinstance(x, dict)]
     # a library that didn't answer: why, what to check, and its own tab to try again. One the last Apps check
     # couldn't reach isn't waited on: Check again reads it now
-    errs = [wanted_down_html(x, wanted_href(n, None, tab, sort) + "&fresh=1") if isinstance(x, WantedDown) else
+    errs = [wanted_down_html(x, wanted_all_check_href(n, tab, sort)) if isinstance(x, WantedDown) else
             Html(f"{lib_error_html(n, x)} <a href='{_e(wanted_href(n, None, tab, sort))}'>Try again</a>")
             for n, x in every if not isinstance(x, dict)]
 
@@ -1927,6 +1953,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     out.append(wanted_fresh_html(min((str(x.get("at")) for _n, x in reads if local_dt(x.get("at"))), default=None),
                                  wanted_all_href(tab, sort) + "&fresh=1", link=False,
                                  reading=any(x.get("reading") for _n, x in reads)))
+    out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) for n, x in reads]
     back = wanted_all_href(tab, sort)
     if tab == "calendar":
         items = cal_items
@@ -2094,6 +2121,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab) or 0))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
     out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=bool(d.get("reading"))))
+    out.append(wanted_failed_html(lib, d, fresh))
     sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
                 if tab in ("missing", "cutoff") else "")
     for e in _strs(d.get("errors")):
