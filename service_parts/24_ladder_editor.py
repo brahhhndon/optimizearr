@@ -453,6 +453,10 @@ def _ladder_table(v):
     for c in cuts:
         out.append(_ladder_cut_row(c, v, cols))
     out.append("</tbody></table></div>")
+    if copies:
+        # 1.1.2 layout check: shown only where the copy columns fold away (a column 721 to 1,100 px wide, CSS)
+        out.append(f"<p class='mut lcopyhint'>Each copy's scores ({_e(' and '.join(c for c, _ in copies))}) show on a "
+                   "wider window.</p>")
     out.append(_ladder_copy_note(v))
     return "".join(out)
 

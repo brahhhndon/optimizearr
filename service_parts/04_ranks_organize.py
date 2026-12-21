@@ -364,8 +364,9 @@ def legacy_labels_html(v, flash=None):
         out.append(flash_html(*flash))
     out.append(help_list(
         [Html("Files imported before you had ranks carry a label in place of a release group (LEGACY264, "
-              "LEGACY265 …), so they score as the kind of file they are. Here is where each label sits on <b>"
-              + _e(lib) + "</b>'s ladder. Move one by picking the rank it should beat."),
+              "LEGACY265 …), so they score as the kind of file they are."),
+         Html("Here is where each label sits on <b>" + _e(lib) + "</b>'s ladder. Move one by picking the rank it "
+              "should beat."),
          Html("Stage puts a score override on <a href='/changes'>Changes</a>. Nothing changes in Radarr or Sonarr "
               "until you plan and Apply there. Unstage or Discard takes it back.")],
         more=[f"A release replaces a file only when it scores at least {fmt_n(v['gap'])} more. A file at "
@@ -426,9 +427,9 @@ def legacy_labels_html(v, flash=None):
                 (post_form(LEGACY_POST, {"preset": "low", "instance": "*"}, "Stage for every library listed")
                  if len({x[0] for x in pre}) > 1 or not mine else "") + "</div>") if pre else ""
         out.append("<div class=lgpre><h3>Prefer legacy files over low ranks</h3><p class=mut>Keeps LEGACY264, "
-                   f"LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each of those labels that "
-                   f"scores less is staged just above {_e(at)}, so only a release ranked higher replaces the file. A "
-                   "label already higher stays as it is. Low-bitrate files (LEGACY264LO) are still replaced as "
+                   f"LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank.</p><p class=mut>Each of "
+                   "those labels that scores less is staged just above that rank, so only a release ranked higher "
+                   "replaces the file. A label already higher stays as it is. Low-bitrate files (LEGACY264LO) are still replaced as "
                    "today.</p>"
                    + (f"<p>It would stage:</p><ul>{lines}</ul>{btns}" if pre else
                       "<p class='mut emptyl'>Nothing to stage: each of those labels already ranks above "
@@ -828,7 +829,7 @@ def organizer_own_add_html(rows, lib):
                    f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
     return (f"<section class=ownadd id=own-add><h2>{OWN_ADD_HEADING}</h2>"
             f"<p class=mut>A release that matches one of these scores its rank plus or minus these points in "
-            f"{_e(lib)}'s profiles, so it can land above or below the rank it has here. Keep or stop one on "
+            f"{_e(lib)}'s profiles, so it can land above or below the rank it has here.</p><p class=mut>Keep or stop one on "
             "<a href='/changes#formats'>Changes</a>. Its score is set in Radarr/Sonarr: Optimizearr doesn't change "
             "formats it didn't build.</p><table><tr><th>format</th><th class=num>points</th><th>where it is set</th></tr>"
             + "".join(trs) + "</table></section>")
