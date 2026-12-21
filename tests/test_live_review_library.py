@@ -41,5 +41,46 @@ class BeforeNowAndTheChangeAddUp(unittest.TestCase):
         self.assertNotIn("−140", r)
 
 
+class SearchCountsAgreeWithUpgrades(unittest.TestCase):
+    """library-2: Upgrade search never says "no better copy found" while Upgrades traces imports to its searches"""
+    UP = {"days": 30, "instances": {"sonarr": {"sweep": {"searches": 129, "upgrades": 112, "yield_days": 3}}}}
+
+    def test_one_source_for_both_pages(self):
+        imp = S.upgrade_search_imports(self.UP)
+        self.assertEqual(imp, {"sonarr": {"upgrades": 112, "searches": 129, "yield_days": 3, "days": 33}})
+        act = {"days": 30, "libraries": {"sonarr": {"searches": 402, "grabbed": 0, "remaining": 5}}, "imported": imp}
+        h = words(S.render_sweep_activity(act))
+        self.assertIn("better copies grabbed (search log)", h)
+        self.assertIn("upgrades imported after a search (Upgrades)", h)
+        self.assertIn("sonarr 402 0 0% 112 5", h)
+        st = {"sweep": {"state": "running", "enabled": True}}
+        s_ = words(S.search_summary_html(st, act))
+        self.assertNotIn("no better copy found", s_)
+        self.assertIn("112 upgrades imported within a few days of its searches (Upgrades' count)", s_)
+        # with nothing traced either, the old words stay true
+        act["imported"] = {}
+        self.assertIn("no better copy found yet", S.search_summary_html(st, act))
+
+
+class ImportsPerSearchIsARatio(unittest.TestCase):
+    """library-7: a season search imports many episodes: never "550.0%" """
+
+    def test_ratio_words(self):
+        self.assertEqual(S.per_search_words(112, 129), "87%")
+        self.assertEqual(S.per_search_words(11, 2), "5.5 per search")
+        self.assertEqual(S.per_search_words(8, 1), "8 per search")
+        rep = {"days": 30, "instances": {"sonarr": {"app": "sonarr", "imports": 20, "counts": {"up": 19}, "sweep": {
+            "searches": 3, "upgrades": 19, "yield_days": 3, "lanes": {
+                "cf_score": {"searches": 2, "earned": 11, "rate": 5.5},
+                "missing": {"searches": 1, "earned": 8, "rate": 8.0}}}}}}
+        h = S.render_upgrades(rep)
+        self.assertNotIn("550.0%", h)
+        self.assertNotIn("800.0%", h)
+        self.assertIn("imports per search", h)
+        self.assertIn("<div class=v>5.5</div>", h)
+        self.assertIn("One season search can import a whole season", h)
+        self.assertIn("(6.3 per search)", h)
+
+
 if __name__ == "__main__":
     unittest.main()

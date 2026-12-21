@@ -193,7 +193,7 @@ class Flagged(unittest.TestCase):
                       S.upgrade_chain_html(loop(kinds=("up", "down", "same", "?", "up")), "radarr"))
         # 1.1.2 (F4-01): the chain and its key are on To fix's row; Upgrades' row keeps its one Explain
         page = S.render_upgrades(report([loop()]))
-        self.assertEqual(page.count("Explain all"), 1)
+        self.assertEqual(page.count("Explain the 3 releases") + page.count("Explain the 4 releases"), 1)
 
     def test_one_library_grew_the_library(self):
         sp = {"30": {"sized": 2, "saved": -3_000_000_000, "grew": 1, "grew_bytes": 4e9}}

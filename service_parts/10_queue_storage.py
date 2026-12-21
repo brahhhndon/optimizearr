@@ -604,7 +604,7 @@ def _storage_hogs(d, q):
         acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(w_)}</span>")
         trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
                    f"{hog_phone_lines(r, bits, hrs, by)}"
-                   f"{rep}{under}</td><td class='lib sc'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
+                   f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
                    f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td><td class='num sc'>{hrs}</td>"
                    f"<td class='num sc'>{gbh}</td><td class='num sc'>{score_pill(r.get('score')) if r.get('score') is not None else ''}"
@@ -1368,8 +1368,24 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar
-                + (render_disk(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
+                + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
                 current="/storage", doc_title=f"{STORAGE_VIEWS[view]} · Storage")
+
+
+def storage_disk_strip(disk, libs=None):
+    """live review (library-19): Space hogs' disk space as one line, its table in a fold under it, so the first hog
+    is on the first screen. The fold opens by itself when a location is 80% used or more (amber or red)"""
+    card = render_disk(disk, libs)
+    if "<section id=disk>" not in card:
+        return card                     # no total known: render_disk's own one line
+    bits = []
+    for r in disk[:6]:
+        pct = r.get("pct")
+        bits.append(f"{_gb(r.get('free'))} free <span class=mut>({_e(r.get('location'))}"
+                    + (f", {pct}% used" if isinstance(pct, int) else "") + ")</span>")
+    hot = any(isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
+    return (f"<details class='hfold diskstrip' id=disk{' open' if hot else ''}><summary><b>Disk space:</b> "
+            + " · ".join(bits) + "</summary>" + card.replace("<section id=disk>", "<section>", 1) + "</details>")
 
 
 LANE_WORDS = {"cutoff": "Cutoff unmet", "missing": "Missing", "upgrade": "Upgrades", "recent": "Recently added"}
@@ -1845,6 +1861,17 @@ def loop_row_item(i):
 
 
 # a kind of upgrade search as Upgrades' table names it, and what its imports per search suggest
+def per_search_words(imports, searches):
+    """imports against searches in words: "87%" while there are fewer imports than searches, "5.5 per search" when a
+    season search imported more episodes than there were searches (live review, library-7)"""
+    imports, searches = _int(imports), _int(searches)
+    if searches <= 0:
+        return ""
+    if imports <= searches:
+        return f"{imports * 100 / searches:.0f}%"
+    return f"{imports / searches:,.1f}".rstrip("0").rstrip(".") + " per search"
+
+
 def lane_suggest_words(v):
     """a lane's suggestion in words (the report's own words name a config key): "" when there are too few searches
     to say, or the lane is neither poor nor good"""
@@ -2120,7 +2147,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        f"<span class=ust title='the upgrade searches of the last {days + 3} days'><b>{s_:,}</b> "
                        f"upgrade searches ({days + 3} days)</span>"
                        f"<span class=ust title='an upgrade imported {within} of a search'><b class=ok>→ "
-                       f"{u_:,}</b> upgrades imported ({u_ * 100 / s_:.0f}%)</span>"
+                       f"{u_:,}</b> upgrades imported ({per_search_words(u_, s_)})</span>"
                        + (f"<span class=ust><b>{_int(y.get('new')):,}</b> first copies imported</span>"
                           if _int(y.get("new")) else "")
                        + (f"<span class=ust><b class=ok>{_e(bytes_signed(_int(y.get('saved'))))}</b> saved by "
@@ -2129,13 +2156,20 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if lrows:
                 lane_tip = lane_tip or any(lane_suggest_words(v) for _, v in lrows)
+                # live review (library-7): imports per search is a ratio (a season search imports many episodes),
+                # never a percentage over 100
                 sec.append("<table><tr><th>kind of search</th><th class=num>searches</th><th class=num>imports</th>"
-                           "<th class=num>per search</th><th>suggestion</th></tr>" + "".join(
+                           "<th class=num>imports per search</th><th>suggestion</th></tr>" + "".join(
                                f"<tr><td>{_e(SWEEP_LANE_WORDS.get(k) or LANE_WORDS.get(k) or ('not recorded' if k == '?' else k))}"
                                f"</td><td class=num>{_int(v.get('searches')):,}</td>"
                                f"<td class=num>{_int(v.get('earned')):,}</td><td class=num>"
-                               + (f"{v['rate'] * 100:.1f}%" if isinstance(v.get("rate"), (int, float)) else "")
-                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>")
+                               + (_e(f"{v['rate']:,.2f}".rstrip("0").rstrip(".") if v["rate"] else "0")
+                                  if isinstance(v.get("rate"), (int, float)) and not isinstance(v.get("rate"), bool)
+                                  else "")
+                               + f"</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
+                           + ("<p class=mut>One season search can import a whole season, so a kind can import more "
+                              "episodes than it made searches.</p>" if r.get("app") == "sonarr" or any(
+                                  _int(v.get("earned")) > _int(v.get("searches")) for _, v in lrows) else ""))
         if r.get("moves"):
             mrows = []
             for m in r["moves"]:

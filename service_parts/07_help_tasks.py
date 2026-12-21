@@ -3307,15 +3307,31 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     return "".join(out)
 
 
+def upgrade_search_imports(up):
+    """{library: {"upgrades", "searches", "yield_days", "days"}} from the upgrade report: the upgrades imported within
+    a few days of an upgrade search, as Upgrades' per-library tile counts them (one source for both pages)"""
+    out = {}
+    insts = (up or {}).get("instances") if isinstance(up, dict) else None
+    for n, r in (insts.items() if isinstance(insts, dict) else ()):
+        y = r.get("sweep") if isinstance(r, dict) and isinstance(r.get("sweep"), dict) else None
+        if y and _int(y.get("searches")):
+            out[str(n)] = {"upgrades": _int(y.get("upgrades")), "searches": _int(y.get("searches")),
+                           "yield_days": _int(y.get("yield_days")), "days": (_int(up.get("days")) or 30) + 3}
+    return out
+
+
 def render_sweep_activity(sw):
     """Upgrade search: each library's searches and grabs over the last days (sweep_activity), and the days a safety
     check paused it"""
     sw = sw or {}
     if not (sw.get("libraries") or sw.get("held")):
         return ""
+    imp = sw.get("imported") if isinstance(sw.get("imported"), dict) else {}
     out = [f"<section id=searches-30d><h2>Last {_e(sw.get('days'))} days</h2><table><tr>"
-           "<th>library</th><th class=num>searches</th><th class=num>better copies grabbed</th>"
-           "<th class=num>grabbed per search</th><th class=num>titles left</th></tr>"]
+           "<th>library</th><th class=num>searches</th><th class=num>better copies grabbed (search log)</th>"
+           "<th class=num>grabbed per search</th>"
+           + ("<th class=num>upgrades imported after a search (Upgrades)</th>" if imp else "")
+           + "<th class=num>titles left</th></tr>"]
     for n, v in sorted((sw.get("libraries") or {}).items()):
         s_, g_ = _int(v.get("searches")), _int(v.get("grabbed"))
         rate = f"{g_ * 100 / s_:.0f}%" if s_ else "-"
@@ -3326,7 +3342,9 @@ def render_sweep_activity(sw):
         out.append(f"<tr><td>{name_}</td>"
                    f"<td class=num>{_e(v.get('searches'))}</td><td class=num>{_e(v.get('grabbed'))}</td>"
                    f"<td class=num>{rate}</td>"
-                   f"<td class=num>{_e(v['remaining'] if v.get('remaining') is not None else '-')}</td></tr>")
+                   + (f"<td class=num>{_int((imp.get(n) or {}).get('upgrades')):,}</td>" if imp and n in imp else
+                      "<td class=num>-</td>" if imp else "")
+                   + f"<td class=num>{_e(v['remaining'] if v.get('remaining') is not None else '-')}</td></tr>")
     out.append("</table>")
     if sw.get("held"):
         # one line per check, its days after it; past a few days the count, with the dates folded under it
@@ -3338,9 +3356,10 @@ def render_sweep_activity(sw):
             head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
-    out.append("<p class=mut>Better copies grabbed: sent to the download client. <a href='/upgrades#per-library'>"
-               "Upgrades</a> counts the upgrades imported within a few days of a search instead, so its number "
-               "differs: a grab can fail, or be replaced before it imports.</p></section>")
+    out.append("<p class=mut>Better copies grabbed (search log): the grabs a search saw at once (a search at the "
+               "minimum rank). Most searches hand the search to Radarr/Sonarr, which grabs later, so the log can't "
+               "count those. <a href='/upgrades#per-library'>Upgrades</a> counts the upgrades imported within a few "
+               "days of a search instead, so its number differs.</p></section>")
     return "".join(out)
 
 
@@ -3374,6 +3393,9 @@ def search_summary_html(st, activity):
     libs_ = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
     s_ = sum(_int(v.get("searches")) for v in libs_.values() if isinstance(v, dict))
     g_ = sum(_int(v.get("grabbed")) for v in libs_.values() if isinstance(v, dict))
+    imp = (activity or {}).get("imported") if isinstance(activity, dict) else None
+    imp = imp if isinstance(imp, dict) else {}
+    u_ = sum(_int(v.get("upgrades")) for v in imp.values() if isinstance(v, dict))
     bits = []
     # a check that isn't set up holds it until the owner acts: no pace or estimate either
     if not stopped_now(word) and not sweep_wait_unset(sw.get("reason") if state == "waiting" else ""):
@@ -3381,6 +3403,11 @@ def search_summary_html(st, activity):
             n = max(1, round(s_ / g_))
             bits.append(f"about 1 in {n} searches finds a better copy"
                         + (" (that's normal)" if 3 <= n <= 30 else ""))
+        elif s_ and u_:
+            # live review (library-2): the search log recorded no grab, but Upgrades traces imports to the searches:
+            # say Upgrades' number, never "no better copy found"
+            bits.append(f"{u_:,} upgrade{'' if u_ == 1 else 's'} imported within a few days of its searches "
+                        "(Upgrades' count)")
         elif s_:
             bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days, no better copy found yet")
         left = _int(sw.get("remaining"))

@@ -13,3 +13,16 @@ div.utitles td:first-child code.rel{overflow-wrap:anywhere}
 /** library-23: a Replaced with worse row's button and its Explain link sit the same way on every row: the button,
     then Explain under it */
 table.uneeds div.uacts{flex-direction:column;align-items:flex-start}
+
+/** library-4: Space hogs between a phone and 1200 px: a library name stays on one line (its whole name in the cell's
+    title), the value bars go, and the row's Stage: Efficient button may wrap its words, so the table fits its card */
+@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;overflow-wrap:normal;max-width:8em}table.hogs td.num .vbar{display:none}
+  table.hogs td.act button{white-space:normal;line-height:1.2;max-width:7em}}
+
+/** library-19: the disk space line above Space hogs, its table in the fold */
+details.diskstrip{margin:4px 0 12px}details.diskstrip>summary{font-size:14px}details.diskstrip>section{margin-top:8px}
+
+/** library-25: a title that opens its title page looks like a link in every table (a quiet underline) */
+td a.tl{text-decoration:underline;text-decoration-color:var(--line2);text-decoration-thickness:1px;
+  text-underline-offset:3px}td a.tl:hover{text-decoration-color:currentColor}
