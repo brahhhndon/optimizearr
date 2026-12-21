@@ -1503,27 +1503,58 @@ def loop_chain_pick(r):
             # R04-3 / R06-4: who scored the pair ("arr": Radarr/Sonarr at import; "tool": today's rules, as files)
             "by": str(c.get("by") or "")[:8] if c.get("by") in ("arr", "tool") else "",
             # F3-05: the title's file now, scored from the audit's file snapshot (the report's now_score)
-            "now_score": _score_int(r.get("now_score")), "now_file": str(r.get("now_file") or "")[:300]}
+            "now_score": _score_int(r.get("now_score")), "now_file": str(r.get("now_file") or "")[:300],
+            # R2-E (S07-02): the replaced copy scored by the same rules as now_score (flagged_old_now_score)
+            "old_now_score": _score_int(c.get("old_now_score"))}
 
 
-def loop_fine_now(pick):
-    """F3-05: the file on disk now scores at least what the replaced copy scored: the lower import was put right (or
-    its import score undersold the file). -> (now, old) when so, else None"""
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+_MEDIA_STEM_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|ts|webm|wmv|mov|mpg|mpeg|m2ts)\Z", re.I)
+
+
+def _file_stem(v):
+    """a release or file name without its folder and media extension, lowercased, to tell one copy from another"""
+    return _MEDIA_STEM_RX.sub("", os.path.basename(str(v or "").replace("\\", "/")).strip()).lower()
+
+
+def loop_old_now(pick):
+    """the replaced copy's score by this tool's rules today, to compare with now_score (one scorer on both sides):
+    old_now_score when the report rescored it, else old_score when this tool scored the pair (by "tool"); None
+    when the only score on record is Radarr/Sonarr's own from the time it was replaced"""
     pick = pick if isinstance(pick, dict) else {}
-    now, old = pick.get("now_score"), pick.get("old_score")
-    if pick.get("change") == "down" and isinstance(now, int) and not isinstance(now, bool) and \
-            isinstance(old, int) and not isinstance(old, bool) and now >= old:
-        return now, old
+    if _is_int(pick.get("old_now_score")):
+        return pick["old_now_score"]
+    if pick.get("by") == "tool" and _is_int(pick.get("old_score")):
+        return pick["old_score"]
     return None
 
 
+def loop_fine_now(pick):
+    """F3-05 / R2-E (S07-02): the file on disk now scores at least what the replaced copy scores, both by this tool's
+    rules today, and the file now is another copy than the lower import brought: the lower import was put right.
+    Fails closed: when the replaced copy has only Radarr/Sonarr's score from the time (no rescore), or the file now
+    is the lower import itself (only the scorer changed), it is never fine. -> (now, old) when so, else None"""
+    pick = pick if isinstance(pick, dict) else {}
+    now, old = pick.get("now_score"), loop_old_now(pick)
+    if pick.get("change") != "down" or not _is_int(now) or old is None:
+        return None
+    rel, nf = _file_stem(pick.get("release")), _file_stem(pick.get("now_file"))
+    if not rel or not nf or rel == nf:
+        return None
+    return (now, old) if now >= old else None
+
+
 def loop_fine_words(pick):
-    """"Probably fine: the file scores 2,530 now, above the 1,875 it replaced", or "" """
+    """"Probably fine: the file on disk scores 2,530, above the 1,875 the copy it replaced scores (both by this
+    tool's rules today)", or "" """
     f = loop_fine_now(pick)
     if not f:
         return ""
-    return (f"Probably fine: the file scores {f[0]:,} now, " + ("above" if f[0] > f[1] else "as much as")
-            + f" the {f[1]:,} it replaced")
+    return (f"Probably fine: the file on disk scores {f[0]:,}, " + ("above" if f[0] > f[1] else "as much as")
+            + f" the {f[1]:,} the copy it replaced scores (both by this tool's rules today)")
 
 
 def loop_filed_words(r):
@@ -1603,7 +1634,8 @@ LOOP_NEXT = {
              "look for an x265 release with Interactive Search, or keep this one."),
     "legacy": ("Probably fine", "the file it replaced had no release group. Its score came only from the label "
                "Optimizearr gave it, so this is no real downgrade.", "nothing is needed. Hide it on To fix."),
-    "fine": ("Probably fine", "the file on disk now scores at least what the copy it replaced did.",
+    "fine": ("Probably fine", "the file on disk now (another copy than the lower import) scores at least what the "
+             "copy it replaced scores, both by this tool's rules today.",
              "nothing is needed. To fix files it as fine."),
     "other": ("Other", "its imports didn't climb steadily.", "look at its imports. Interactive Search picks a release."),
 }
@@ -1656,19 +1688,38 @@ def loop_pair_html(pick):
                                  delta) if x)
         return (f"<span class=wnl>{lbl}</span><span class=wnv>{v}{sub}</span>"
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
+    src = loop_score_sources(pick)
     if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
-        out.append(side("Before", pick.get("old_tier"), pick.get("old_score"), "", pick.get("old")))
+        out.append(side("Before", pick.get("old_tier"), pick.get("old_score"), "", pick.get("old"),
+                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
-        delta = score_change_html({"score": now, "old_score": pick.get("old_score"), "change": "same"}) \
-            if isinstance(pick.get("old_score"), int) else ""
+        delta = score_change_html({"score": now, "old_score": src["base"], "change": "same"}) \
+            if _is_int(src["base"]) else ""
         out.append(side("Now", "", now, delta, pick.get("now_file") or pick.get("release"),
-                        " <span class='mut wnat'>the file on disk</span>"))
+                        f" <span class='mut wnat'>{_e(src['now'])}</span>"))
     else:
         out.append(side("Now", pick.get("tier"), pick.get("score"), score_change_html(pick), pick.get("release"),
                         " <span class='mut wnat'>at import</span>" if pick.get("latest", True) is not False
                         else " <span class='mut wnat'>at that import</span>"))
     return "<div class=wasnow>" + "".join(out) + "</div>" + loop_scores_fold(pick)
+
+
+def loop_score_sources(pick):
+    """R2-E (S07-02): who scored each side of the Before / Now pair, said beside the numbers when the two come from
+    different scorers (Before: Radarr/Sonarr's record at the time; Now: this tool's rules today, the file on disk).
+    -> {"before": [quiet words after Before], "now": the words after Now, "base": the Before score Now's change is
+    counted from (None: no change shown, the two scorers aren't comparable)}"""
+    pick = pick if isinstance(pick, dict) else {}
+    if not _is_int(pick.get("now_score")):
+        return {"before": [], "now": "", "base": pick.get("old_score")}
+    if pick.get("by") == "tool":
+        return {"before": [], "now": "the file on disk", "base": pick.get("old_score")}
+    same = pick.get("old_now_score") if _is_int(pick.get("old_now_score")) else None
+    before = ["Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"]
+    if same is not None:
+        before.append(f"{same:,} by this tool today")
+    return {"before": before, "now": "this tool, today: the file on disk", "base": same}
 
 
 def loop_scores_fold(pick):
@@ -1706,7 +1757,7 @@ GRAB_SCORE_WORDS = {
     "arr_nograb": "{arr} scored the file {score} at import (its own record).",
     "tool": "Scored {score} by today's rules, as the file it became (Radarr/Sonarr kept no score for it).",
     "grab": "{arr} scored the release {g} at the grab.",
-    "now": "Now is the file on disk as the last audit saw it, scored by today's rules.",
+    "now": "Now is the file on disk as the last audit saw it, scored by this tool's rules today.",
 }
 
 
@@ -1853,14 +1904,19 @@ def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     btn = act_form(acts[0], b, "small pri rowpri" if k not in ("legacy", "fine") else "small") if acts else ""
     exp = loop_explain_link(it, pick, n)
     leg = bool(pick.get("legacy")) and pick.get("change") == "down"
+    src = loop_score_sources(pick)
     before = (f"{tier_chip(rank_words(pick.get('old_tier')))} " if pick.get("old_tier") else "") + (
-        f"<b>{pick['old_score']:,}</b>" if isinstance(pick.get("old_score"), int) else "?")
+        f"<b>{pick['old_score']:,}</b>" if isinstance(pick.get("old_score"), int) else "?") + "".join(
+        f" <span class='mut usrc'>({_e(x)})</span>" for x in src["before"])
     now = pick.get("now_score") if isinstance(pick.get("now_score"), int) else pick.get("score")
     after = ("" if isinstance(pick.get("now_score"), int) else
              f"{tier_chip(rank_words(pick.get('tier')))} " if pick.get("tier") else "") + (
-        f"<b>{now:,}</b>" if isinstance(now, int) else "?")
-    delta = score_change_html({"score": now, "old_score": pick.get("old_score"), "change": pick.get("change")}) \
-        if isinstance(now, int) else ""
+        f"<b>{now:,}</b>" if isinstance(now, int) else "?") + (
+        f" <span class='mut usrc'>({_e(src['now'].split(':')[0])})</span>" if src["before"] else "")
+    delta = "" if not isinstance(now, int) else score_change_html(
+        {"score": now, "old_score": pick.get("old_score"), "change": pick.get("change")}) \
+        if not isinstance(pick.get("now_score"), int) else score_change_html(
+        {"score": now, "old_score": src["base"], "change": "same"}) if _is_int(src["base"]) else ""
     return (f"<tr id='{rid}' class='urow f-{LOOP_TONE.get(k, 'quiet')}'><td>"
             f"{title_link(it.get('title') or '?', n, it.get('item'), libs)} <span class='pill lab'>{_e(n)}</span>"
             + (f" {LEGACY_CHIP}" if leg else "")

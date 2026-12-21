@@ -84,13 +84,15 @@ class LedgerSaysWhoScored(unittest.TestCase):
         self.assertFalse(T._file_holds_episode("Show.S13E11.mkv", 3, 11))
 
 
-def flagged(now=None, old=1875, new=1080):
+def flagged(now=None, old=1875, new=1080, old_now=None):
     it = {"title": "Made Up Moana", "item": 7, "key": 7, "flags": ["score went down"],
           "chain": [{"date": "2026-12-16T10:00:00Z", "release": "Made.Up.Moana.x264-AAA", "score": new,
                      "old_score": old, "change": "down", "tier": "(no rank)", "old_tier": "x264 Tier 3",
                      "old": "Made.Up.Moana.mkv", "by": "arr"}]}
     if now is not None:
         it.update(now_score=now, now_file="Made.Up.Moana.x265-QxR.mkv")
+    if old_now is not None:
+        it["chain"][0]["old_now_score"] = old_now      # R2-E (S07-02): the replaced copy by this tool's rules
     return it
 
 
@@ -100,10 +102,11 @@ class FileNowHigher(B1.Base):
             "radarr": {"app": "radarr", "flagged": list(items)}}})
 
     def test_the_kind_verdict_and_pair(self):
-        pick = S.loop_chain_pick(flagged(2530))
+        pick = S.loop_chain_pick(flagged(2530, old_now=1875))
         self.assertEqual(S.loop_kind(["score went down"], pick), "fine")
         self.assertEqual(S.loop_verdict(["score went down"], pick),
-                         "Probably fine: the file scores 2,530 now, above the 1,875 it replaced")
+                         "Probably fine: the file on disk scores 2,530, above the 1,875 the copy it replaced scores "
+                         "(both by this tool&#x27;s rules today)")
         h = S.loop_pair_html(pick)
         # one labeled pair: the replaced copy's score, then the file's score now; one source for the old score
         self.assertIn("<b class=wnsc>1,875</b>", h)
@@ -112,16 +115,19 @@ class FileNowHigher(B1.Base):
         self.assertIn("+655", h)
         self.assertNotIn("1,865", h)
         # at or above only: a file still under the copy it replaced stays "down"
-        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1800))), "down")
-        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1875))), "fine")
+        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1800, old_now=1875))), "down")
+        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(1875, old_now=1875))), "fine")
+        # R2-E (S07-02): Radarr/Sonarr's score from the time alone is never compared with this tool's
+        self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged(2530))), "down")
         self.assertEqual(S.loop_kind(["score went down"], S.loop_chain_pick(flagged())), "down")
 
     def test_to_fix_files_it_as_fine_and_leaves_it_out_of_to_do(self):
         svc = self.service(jobs={})
-        self.report(flagged(2530), dict(flagged(), title="Made Up Other", item=8, key=8))
+        self.report(flagged(2530, old_now=1875), dict(flagged(), title="Made Up Other", item=8, key=8))
         rows = [i for i in svc.fix_items() if i["area"] == "loops"]
         fine = next(i for i in rows if i["what"].startswith("Made Up Moana"))
-        self.assertEqual(fine.get("filed"), "Probably fine: the file scores 2,530 now, above the 1,875 it replaced.")
+        self.assertEqual(fine.get("filed"), "Probably fine: the file on disk scores 2,530, above the 1,875 the copy it "
+                                            "replaced scores (both by this tool's rules today).")
         self.assertTrue(fine.get("info"))
         t = svc.fix_area_tally(("loops",))["loops"]
         self.assertEqual(t["todo"], 1)

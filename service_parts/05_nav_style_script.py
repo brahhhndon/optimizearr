@@ -1786,7 +1786,9 @@ PAGE_INTRO = {
                  "Look at Replaced with worse, or back and forth. Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
                  "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
-                 "scored only from a legacy label. Hide it on To fix."),
+                 "scored only from a legacy label, or the file on disk now is another copy that scores at least what "
+                 "the replaced one scores, both by this tool's rules today (Radarr/Sonarr's score from the time is "
+                 "never compared with this tool's). Hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. It only reads, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "
