@@ -366,6 +366,9 @@ minor, and 2.0.0 is kept for a major update.
   of the others in each turn of the upgrade search, and **Stop searching first…** takes it out. It saves only
   `sweep.library_priority`, after a confirm page, with the old config kept under Config backups. The searches a day,
   each kind's share and every safety check stay as they are.
+- **Settings → Schedule** saves only the fields you changed. A job you didn't touch keeps exactly what the config
+  file says, and a save from a page opened before the schedule changed somewhere else is refused, saying so, instead
+  of putting the old values back. Turning a writer on still asks first on its red confirm page.
 
 ## Version 1.1.1 (2026-12-20)
 

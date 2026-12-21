@@ -296,6 +296,15 @@ everywhere.
 - **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
+- **Schedule saves only what changed (1.1.2, the owner's decision of 2026-12-21).** The Schedule form still posts
+  whole (about 475 fields; it works without script, and the server never depends on script sending fewer), but
+  `config_mutation` compares each job's fields (on, when, the apply tick, the time limit, posters a night) with the
+  config as it is, and writes a job's key only when its field differs: a key the file sets to its default value, or
+  any job the owner didn't touch, stays exactly as written. The form carries `sched_seen` (`schedule_seen`: a
+  fingerprint of `service.jobs` and the Schedule's sweep keys, `SCHEDULE_SEEN_RX` ending in `\Z`); a schedule changed
+  since the page was drawn is refused in words (`SCHEDULE_STALE`) at the confirm and again on the file under the
+  save's lock, and the page comes back fresh, never with the old values typed in. A writer turned on keeps its red
+  confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
   It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
