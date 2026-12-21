@@ -1,8 +1,8 @@
 /* Round 2, batch C: To fix's bulk bar on a narrow window, its room under the rows, Upgrade search's folds */
 
-/* S05-09: up to 1023 px the ticked bar is one line, as on a phone: the count, the first button, More actions (the
-   other buttons, the staging note and the caps line behind it) */
-@media (min-width:761px) and (max-width:1023px){
+/* S05-09: up to 1024 px (a 1024 x 768 window too) the ticked bar is one line, as on a phone: the count, the first
+   button, More actions (the other buttons, the staging note and the caps line behind it) */
+@media (min-width:761px) and (max-width:1024px){
   form.bulk.bmbar{flex-wrap:wrap;align-items:center;gap:6px 8px}
   form.bulk.bmbar span.tksel,form.bulk.bmbar span.bxl{display:none}
   form.bulk.bmbar>span.qk-over{order:9}
@@ -21,7 +21,7 @@
 }
 
 /* S05-10: the count is the one number that matters: it never shrinks to "1 selec…"; the first button gives way */
-@media (max-width:1023px){
+@media (max-width:1024px){
   form.bulk.bmbar>span.qk-sel{flex:none;overflow:visible}
   form.bulk.bmbar>button.bfirst{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 }

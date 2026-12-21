@@ -2678,10 +2678,10 @@ def sweep_day_counts(state_dir, now):
     return out
 
 
-def sweep_next_words(st, sn, back):
+def sweep_next_words(st, sn, back, run=True):
     """when the upgrade search goes on next, in words (HTML: Tasks' "next" cell and Upgrade search's Now card, R2
     S05-04): after the config check passes (with its read-only Run now when that is the way out), when a wait ends,
-    or continuously. back: where Run now comes back to"""
+    or continuously. back: where Run now comes back to; run: False where the card shows its Run now already"""
     sw = st.get("sweep") or {}
     now = st.get("now")
     state, word, plain = sn["state"], sn["word"], " ".join(sn["reasons"])
@@ -2700,7 +2700,7 @@ def sweep_next_words(st, sn, back):
             else ": it is queued" if vj.get("queued") or vj.get("running") else "")
         if sn["unset"] and word not in ("held", "error"):
             nxt += ", then once that check is set up"     # R2 S05-04: both holds, in the order they clear
-        if sn["check_config"]:
+        if sn["check_config"] and run:
             nxt += " " + run_now_cell("verify", vj, back, "Check config now", "small")
     elif state == "paused":
         nxt = ("when that finishes" if str(sw.get("reason") or "") in _SWEEP_PAUSE_REASONS
@@ -2733,7 +2733,7 @@ def render_sweep_task(st):
             + (f"<p class='warn swstall'>{_e(sn['lead'])}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
-            f"<tr><td><b class='{sweep_cls(state, word)}'>{_e(word)}</b>"
+            f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b>"
             f"<div class=mut>{_e(plain if sw.get('reason') or sw.get('blocked') or ro else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" or sn["check_config"]
                else "") + "</div></td>"
@@ -2954,7 +2954,8 @@ def sweep_now(st):
     won't go on by itself), "by_itself" (it will), "waits" (the safety checks saying wait), "age_h" (hours since the
     last search, None when none is known), "stalled" (on, not searching, no search for SWEEP_STALL_H), "lead" (one
     line for a stall: "No upgrade searches for 4 days. Held by: …"), "check_config" (the way out is a config check:
-    the read-only Run now goes beside it), "detail", "unset" (a safety check that isn't set up)}"""
+    the read-only Run now goes beside it), "shown" (the state word a pill shows: "held" while a stale config check
+    holds a wait, R2 S05-04), "detail", "unset" (a safety check that isn't set up)}"""
     sw = st.get("sweep") or {}
     # on: turned on, or a run (or its wait) still going as it winds down, as Status' line has read it since 1.0.8
     on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
@@ -3015,7 +3016,7 @@ def sweep_now(st):
         cls = "warn"
     return {"word": word, "cls": cls, "plain": plain, "reasons": reasons, "held": held, "by_itself": not held,
             "waits": waits, "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "changed": changed,
-            "check_config": changed,
+            "check_config": changed, "shown": "held" if stale_hold else word,
             "detail": detail, "unset": unset, "state": state, "blocked": bool(blocked)}
 
 
@@ -3181,7 +3182,7 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     # a config check to run: its read-only Run now right here, not a link to Tasks (F3-04)
     cc = run_now_cell("verify", (st.get("jobs") or {}).get("verify") or {}, "/search#sweep", "Check config again",
                       "small") if sn["check_config"] else ""
-    out.append(f"<p>{sweep_pill('error' if sn['blocked'] else shown, word)} {_e(plain if not lead_said else '')}"
+    out.append(f"<p>{sweep_pill('error' if sn['blocked'] else shown, sn['shown'])} {_e(plain if not lead_said else '')}"
                + (f" {cc}" if cc else f" <a class='btn small' href='{_e(sfix[0])}'>{_e(nav_words(sfix[1]))}</a>"
                   if sfix else "") + "</p>"
                + todo
@@ -3190,7 +3191,7 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     # R2 S05-04: when it goes on next, and the searches of the last 24 h against its daily cap, one line
     n24 = _int((st.get("sweep_day") or {}).get("searches"))
     cap_ = _int(cap)
-    next_ = (f"<span class=ln>Next: {sweep_next_words(st, sn, '/search#sweep')}.</span> "
+    next_ = (f"<span class=ln>Next: {sweep_next_words(st, sn, '/search#sweep', run=not cc)}.</span> "
              if sw.get("enabled") else "")                  # off: its button above says where to turn it on
     out.append(f"<p class=mut>{next_}<span class=ln>{n24:,}" + (f" of {cap_:,}" if cap_ else "")
                + f" {'search' if n24 == 1 and not cap_ else 'searches'} in the last 24 h"

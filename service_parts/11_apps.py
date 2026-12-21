@@ -2341,9 +2341,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
     out.append(search_fold(render_search_caps(rep.get("caps")),
-                           f"{_int(cp_.get('last_24h')):,} searches in the last 24 h"
-                           + (f" of {_int(cp_.get('per_day')):,}" if _int(cp_.get("per_day")) else "")
-                           if cp_ else ""))
+                           # the cap, not the report's own count: Now above says the searches of the last 24 h
+                           (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
+                            else "no daily cap") if cp_ else ""))
     give = rep.get("give_up") or []
     out.append(f"<section id=gave-up class=fold><details><summary><h2>Titles the search gave up on <span class=mut>"
                f"({len(give)})</span></h2></summary>")
