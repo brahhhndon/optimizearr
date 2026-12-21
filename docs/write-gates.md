@@ -309,6 +309,15 @@ everywhere.
 - **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
+- **Schedule saves only what changed (1.1.2, the owner's decision of 2026-12-21).** The Schedule form still posts
+  whole (about 475 fields; it works without script, and the server never depends on script sending fewer), but
+  `config_mutation` compares each job's fields (on, when, the apply tick, the time limit, posters a night) with the
+  config as it is, and writes a job's key only when its field differs: a key the file sets to its default value, or
+  any job the owner didn't touch, stays exactly as written. The form carries `sched_seen` (`schedule_seen`: a
+  fingerprint of `service.jobs` and the Schedule's sweep keys, `SCHEDULE_SEEN_RX` ending in `\Z`); a schedule changed
+  since the page was drawn is refused in words (`SCHEDULE_STALE`) at the confirm and again on the file under the
+  save's lock, and the page comes back fresh, never with the old values typed in. A writer turned on keeps its red
+  confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
   It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
@@ -693,6 +702,28 @@ everywhere.
   report's grab loops and Check for edits' last summary); it never changes another app's settings or logins.
   Undo: Show again.
 
+### Searched first (Upgrade search, 1.1.2)
+
+- **Search this library first… / Stop searching first…** (`POST /search/first`, `SEARCH_FIRST_POST`; the owner's
+  decision of 2026-12-21) on Upgrade search (`/search#searched-first`), one button per library the upgrade search
+  searches (`sweep_first_libraries`: Radarr and Sonarr libraries that aren't Read only, or are listed in
+  `sweep.protected_libraries`). It writes `sweep.library_priority` and nothing else: **first** sets the library one
+  above the highest number set (at most `SWEEP_PRIORITY_MAX`, 9; refused in words past it), **unfirst** takes it out
+  (the key goes when nothing is left). A value the config file set in another shape is refused, never rewritten.
+- **Not a writer switch:** it changes the order of each turn only; the daily and hourly caps, each lane's share and
+  every guard stay as they are. So it has a plain blue confirm (no tick box), like a Settings save, and works while
+  Report only is on.
+- **Shape:** same origin only (never a bearer token), the owner's login, exactly `lib` (`INSTANCE_NAME_RX`), `do`
+  (`first` / `unfirst`), `seen` and `confirmed`; anything else is refused (400) before anything is read. No `back`
+  field: it always comes back to `/search#searched-first`. Not in `JS_POSTS`.
+- **Re-check at save:** `seen` is a fingerprint of `sweep.library_priority` as the page showed it
+  (`search_first_seen`, `SEARCH_FIRST_SEEN_RX`, ending in `\Z`); the confirm and the save refuse a value changed since
+  (`SEARCH_FIRST_STALE`), the save again on the file under its lock.
+- **Save and journal:** `Service.search_first_save` → `save_config` (the model check first, the old file in
+  `state/config-backups/`, refused while a staged change sets the same key); `journals/page-config-YYYYMMDD.jsonl`
+  gets attempt → ok / error with the key, the new and the old value only.
+- Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
+
 ### Report only (Settings → General)
 
 - `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
@@ -1014,10 +1045,17 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   these 3 titles; each may download a new copy*. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
 - **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
-  go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
-  names the count too (**Search 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows the
-  same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes `--understood`
-  with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads anything.
+  go button needs *I checked the list: unmonitor these 3 titles* (the kind's words and the count, `fix_bulk_check`),
+  and names the count too (**Unmonitor 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows
+  the same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes
+  `--understood` with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads
+  anything.
+- **No tick box for Search, Search subtitles, Rescan and Refresh in Plex (1.1.2, the owner's decision of
+  2026-12-21):** they delete nothing and change no setting, so their confirm page has no tick box
+  (`fix_bulk_ticks`), `confirmed=1` with the confirm's list sends, and `arrtool act` takes `--bulk` without
+  `--understood` for exactly these commands (`BULK_ACT_NO_TICK`: `search`, `episode-search`, `subs`, `refresh`,
+  `plex-refresh`). The confirm page, the list check, the cap, the rate limits and the journal stay as above. Every
+  other kind (Unmonitor, Monitor, Skip, Allow upgrades) keeps its tick box in the service and in arrtool.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and

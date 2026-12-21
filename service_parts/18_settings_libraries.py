@@ -437,6 +437,36 @@ def notify_add_words(kind, t, household, details):
     return w
 
 
+# 1.1.2 (the owner's decision of 2026-12-21, item 11): the Schedule form saves only what was changed on it. Each job's
+# fields (on, when, the apply tick, the time limit, posters a night) are compared with the config the form was drawn
+# from, and a job's key is written only when its field differs; every other key stays exactly as the file has it.
+# The form carries sched_seen, the fingerprint of the keys it shows (schedule_seen): a config changed since (another
+# tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
+SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
+SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
+                       "lanes")
+SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
+                  "file). Nothing was saved: open Settings → Schedule again and make your change there.")
+
+
+def schedule_seen(cfg):
+    """the fingerprint of the config keys the Schedule form shows (service.jobs and its sweep keys), as the file has
+    them"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    sv = cfg.get("service") if isinstance(cfg.get("service"), dict) else {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    raw = json.dumps({"jobs": sv.get("jobs"), "sweep": {k: sw.get(k) for k in SCHEDULE_SWEEP_KEYS}},
+                     sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _sched_on(n, spec):
+    """whether job n is on, as the form shows it (the upgrade search only when set true; any other job unless set
+    false)"""
+    spec = spec if isinstance(spec, dict) else {}
+    return spec.get("enabled") is True if n == "sweep" else spec.get("enabled") is not False
+
+
 def config_mutation(f, cfg):
     """a Settings form -> (mutate(cfg), what), checked here; service_config and the model check the result"""
     sec = f.get("section")
@@ -457,44 +487,65 @@ def config_mutation(f, cfg):
     if sec == "ro_exceptions":
         return ro_exceptions_mutation(f, cfg)
     if sec == "schedule":
+        if "sched_seen" in f and str(f.get("sched_seen")) != schedule_seen(cfg):
+            raise ValueError(SCHEDULE_STALE)
         cur = service_config(cfg)["jobs"]
-        want = {}
+        # each job's fields as the form sent them: only the ones that differ from cur (the config the form was drawn
+        # from) are written below
+        form = {}
         for n in ["sweep"] + list(JOB_ORDER):
             if n not in cur:
                 continue
-            d = DEFAULTS["jobs"].get(n) or {}
-            spec = {}
-            on = f.get(f"en_{n}") == "on"
-            if on != (d.get("enabled") is True if n == "sweep" else d.get("enabled") is not False):
-                spec["enabled"] = on
+            e = cur.get(n) or {}
+            got = {"enabled": f.get(f"en_{n}") == "on"}
             if n != "sweep" and f"kind_{n}" in f:
-                timing = schedule_timing(n, f)
-                if timing != {k: d[k] for k in TIMING_KEYS if k in d}:
-                    spec.update(timing)
-            if n == "leaving-soon" and on and (cur.get(n) or {}).get("enabled") is not True and ls_needs_server(cfg):
+                got["timing"] = schedule_timing(n, f)
+            if n == "leaving-soon" and got["enabled"] and e.get("enabled") is not True and ls_needs_server(cfg):
                 raise ScheduleFieldError(ls_needs_server(cfg), n)
-            if n == "queue-clean" and (f.get("qc_apply") == "on") != bool(d.get("apply")):
-                spec["apply"] = f.get("qc_apply") == "on"
-            if n in APPLY_TICK and f.get(f"apshown_{n}") == "1" and (f.get(f"ap_{n}") == "on") != bool(d.get("apply")):
-                spec["apply"] = f.get(f"ap_{n}") == "on"
+            if n == "queue-clean":
+                got["apply"] = f.get("qc_apply") == "on"
+            if n in APPLY_TICK and f.get(f"apshown_{n}") == "1":
+                got["apply"] = f.get(f"ap_{n}") == "on"
             if n != "sweep":
-                lim_do, lim_v = job_limit_form(n, f, cur.get(n) if isinstance(cur.get(n), dict) else
-                                               (((cfg or {}).get("service") or {}).get("jobs") or {}).get(n))
-                if lim_do == "set":
-                    spec["timeout_min"] = lim_v
-                elif lim_do == "drop":
-                    spec["timeout_min"] = None
+                lim_do, lim_v = job_limit_form(n, f, e)
+                if lim_do in ("set", "drop"):
+                    got["timeout_min"] = lim_v
             if n == "posters" and f.get("po_shown") == "1":
                 raw = f.get("po_per_night", "").strip()
                 if raw and not (re.match(r"^\d{1,5}\Z", raw) and 1 <= int(raw) <= arrtool.POSTER_RUN_CAP):
                     raise ScheduleFieldError(f"New posters a night: a whole number from 1 to "
                                              f"{arrtool.POSTER_RUN_CAP}, or leave it blank.", n)
-                spec["per_night"] = int(raw) if raw else None
-            want[n] = spec
+                got["per_night"] = int(raw) if raw else None
+            form[n] = got
         pace = sweep_pace_form(f, cfg)
         lanes = sweep_lanes_form(f, cfg)
 
+        def job_changes(n, got, e):
+            """-> {key: value or None (take the key out)} for the fields of job n that differ from e (its merged
+            config); {} when the form left it as it was"""
+            d = DEFAULTS["jobs"].get(n) or {}
+            out = {}
+            if got["enabled"] != _sched_on(n, e):
+                out["enabled"] = None if got["enabled"] == _sched_on(n, d) else got["enabled"]
+            if "timing" in got:
+                now_t = {k: e[k] for k in TIMING_KEYS if k in e}
+                if got["timing"] != now_t:
+                    for k in TIMING_KEYS:
+                        out[k] = None
+                    if got["timing"] != {k: d[k] for k in TIMING_KEYS if k in d}:
+                        out.update(got["timing"])
+            if "apply" in got and got["apply"] != bool(e.get("apply")):
+                out["apply"] = None if got["apply"] == bool(d.get("apply")) else got["apply"]
+            if "timeout_min" in got:
+                out["timeout_min"] = got["timeout_min"]
+            if "per_night" in got and got["per_night"] != e.get("per_night"):
+                out["per_night"] = got["per_night"]
+            return out
+
         def mutate(c):
+            if "sched_seen" in f and str(f.get("sched_seen")) != schedule_seen(c):
+                raise ValueError(SCHEDULE_STALE)
+            merged = service_config(c)["jobs"]
             if pace or lanes:
                 sw = c.get("sweep") if isinstance(c.get("sweep"), dict) else {}
                 for k, x in pace.items():
@@ -516,20 +567,18 @@ def config_mutation(f, cfg):
                         sw.pop("lanes", None)
                 if sw or "sweep" in c:
                     c["sweep"] = sw
+            changes = {n: ch for n, got in form.items() for ch in [job_changes(n, got, merged.get(n) or {})] if ch}
+            if not changes:
+                return
             sv = c.setdefault("service", {})
             jobs = sv.setdefault("jobs", {})
-            for n, spec in want.items():
-                old = jobs.get(n) if isinstance(jobs.get(n), dict) else {}
-                # the form carries `apply` for queue-clean, and for a qbit job whose tick it showed; any other
-                # job's stays as it is
-                drop = TIMING_KEYS + (("enabled", "apply") if n == "queue-clean" or
-                                      n in APPLY_TICK and f.get(f"apshown_{n}") == "1" else ("enabled",))
-                keep = {k: x for k, x in old.items() if k not in drop}
-                keep.update(spec)
-                if keep.get("per_night", 0) is None:          # the posters field left blank: its default
-                    keep.pop("per_night")
-                if keep.get("timeout_min", 0) is None:        # the time limit left blank: the built-in one
-                    keep.pop("timeout_min")
+            for n, ch in changes.items():
+                keep = dict(jobs.get(n)) if isinstance(jobs.get(n), dict) else {}
+                for k, x in ch.items():
+                    if x is None:
+                        keep.pop(k, None)
+                    else:
+                        keep[k] = x
                 if keep:
                     jobs[n] = keep
                 else:

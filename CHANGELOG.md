@@ -382,6 +382,16 @@ minor, and 2.0.0 is kept for a major update.
   and 1,279 px. Under 1,024 px only the top bar stays on screen while scrolling, and every switch is a 44 px target
   on a phone. On Status, Check again on "From before the update" ends at the card's edge, and To fix keeps "checked
   N h ago" on one line.
+- **To fix:** Search the ticked…, Search subtitles for the ticked…, Rescan the ticked… and Refresh the ticked in
+  Plex… no longer need the "I checked the list" tick box (they delete nothing). Their confirm page, cap and Activity
+  log line stay; every other bulk button keeps its tick box.
+- **Upgrade search** has a Searched first section: **Search this library first…** on a library's row puts it ahead
+  of the others in each turn of the upgrade search, and **Stop searching first…** takes it out. It saves only
+  `sweep.library_priority`, after a confirm page, with the old config kept under Config backups. The searches a day,
+  each kind's share and every safety check stay as they are.
+- **Settings → Schedule** saves only the fields you changed. A job you didn't touch keeps exactly what the config
+  file says, and a save from a page opened before the schedule changed somewhere else is refused, saying so, instead
+  of putting the old values back. Turning a writer on still asks first on its red confirm page.
 
 ## Version 1.1.1 (2026-12-20)
 

@@ -3735,7 +3735,8 @@ def realow_bulk_button(items):
 FIX_BULK_ACT_POST = "/fix/bulk-act"
 FIX_BULK_ACT_FORM_MAX = BULK_HIDE_FORM_MAX + 16 * 1024   # bytes: the ticked row ids, and the confirm's command list
 FIX_BULK_NONE = "No rows ticked. Tick the rows first, then press the button again."
-# the bulk confirm's tick box (owner's choice, 1.0.9): a second deliberate step, nothing to type. The go button stays
+# the bulk confirm's tick box (owner's choice, 1.0.9; not for Search, subtitles, Rescan and Refresh in Plex since the
+# owner's decision of 2026-12-21, fix_bulk_ticks): a second deliberate step, nothing to type. The go button stays
 # off until it is ticked (required), the service refuses a confirmed press without understood=1 and shows the confirm
 # again, and each command passes --understood with --bulk, which arrtool requires (BULK_ACT_UNTICKED)
 FIX_BULK_CHECK = "I checked the list: "
@@ -3745,6 +3746,14 @@ FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the 
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
                                  r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}"
                                  r"(?:\|[0-9a-f]{16}-[a-z.]{1,40})?\Z")
+def fix_bulk_ticks(kind):
+    """whether kind's bulk confirm has the tick box: every kind but the ones that delete nothing and change no setting
+    (Search, Search subtitles, Rescan, Refresh in Plex: arrtool.BULK_ACT_NO_TICK, the owner's decision of 2026-12-21).
+    Their confirm page, cap and journal stay"""
+    spec = FIX_BULK_ACTS.get(kind) or {}
+    return not (spec.get("dos") and all(d in arrtool.BULK_ACT_NO_TICK for d in spec["dos"]))
+
+
 def fix_bulk_only(kind, raw, err):
     """the confirm page's cmd= list, strict (docs/write-gates.md: a forged or oversized list refuses the whole
     press): any entry that isn't a fingerprint, any entry twice, none, or more than the kind's cap raises
@@ -4015,7 +4024,7 @@ def render_fix_bulk_confirm(p, back, error=None):
         "Confirm", body, FIX_BULK_ACT_POST, {"kind": p["kind"], "back": back},
         spec["go"].format(n=noun) if n else None, cancel, tone="bad" if danger else spec.get("tone") or "info",
         inputs=inputs,
-        check=fix_bulk_check(p["kind"], cmds) if n else None,
+        check=fix_bulk_check(p["kind"], cmds) if n and fix_bulk_ticks(p["kind"]) else None,
         does=_e(spec["does"]) + " Each one is checked again right before it is sent, and a row fixed since is left "
                                "out.",
         keeps=_e(spec["keeps"]), undo=_e(spec["undo"]), risk=_e(spec["risk"]) if spec.get("risk") else None,

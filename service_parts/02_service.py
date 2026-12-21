@@ -3956,6 +3956,46 @@ class Service:
         self.want_verify()                  # the config check runs by itself once nothing is staged
         return backup or True
 
+    def search_first_save(self, lib, do, seen):
+        """Upgrade search → Searched first's confirmed press (SEARCH_FIRST_POST): writes sweep.library_priority and
+        nothing else, through save_config (the model check first, the old file in state/config-backups), journaled
+        attempt → ok / error. seen: the fingerprint of the value the page showed (search_first_seen); a value changed
+        since is refused (SEARCH_FIRST_STALE). Never a writer switch: only the order of each turn. -> words"""
+        if not SEARCH_FIRST_SEEN_RX.match(str(seen or "")):
+            raise ValueError(STALE_FORM)
+        if search_first_seen(self.cfg) != seen:
+            raise ValueError(SEARCH_FIRST_STALE)
+        new, changed = search_first_new(self.cfg, lib, do)     # refuses a library not in the config, in words
+        if not changed:
+            return "Nothing changed: the order was already " + search_first_order_words(new) + "."
+        now = self.clock()
+        jr = arrtool.Journal(os.path.join(self.state_dir, "journals", f"page-config-{now:%Y%m%d}.jsonl"))
+        sw_ = (self.cfg or {}).get("sweep") if isinstance((self.cfg or {}).get("sweep"), dict) else {}
+        old = sw_.get("library_priority")
+        what = f"Searched first: {'put ' + lib + ' first' if do == 'first' else 'took ' + lib + ' out'}"
+        jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="attempt", what=what)
+
+        def mutate(c):
+            # under the write lock, on the file as it is now: the same value the page showed, or refused
+            if search_first_seen(c) != seen:
+                raise ValueError(SEARCH_FIRST_STALE)
+            n_, _ch = search_first_new(c, lib, do)
+            sw = c.setdefault("sweep", {})
+            if not isinstance(sw, dict):
+                raise ValueError(SEARCH_FIRST_STALE)
+            if n_ is None:
+                sw.pop("library_priority", None)
+            else:
+                sw["library_priority"] = n_
+        try:
+            backup = self.save_config(mutate, what)
+        except (ValueError, OSError) as e:
+            jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="error", error=str(e)[:200], what=what)
+            raise
+        jr.write("", "CONFIG", "sweep.library_priority", new, old, phase="ok", what=what,
+                 backup=backup if isinstance(backup, str) else None)
+        return (f"Saved: the upgrade search's order is now {search_first_order_words(new)}. " + BACKUP_KEPT_WORDS)
+
     def staged_paths(self):
         """the config keys the staged edits set (["*"]: they can't be laid on the live config, so every form locks)"""
         edits = self.pending_edits()
@@ -11669,9 +11709,12 @@ class Service:
             why_ = arrtool.bulk_act_refusal(do, n_) if n_ else "bulk: how many commands the press sends"
             if why_:
                 raise ValueError(why_)
-            if f.get("understood") != "1":
-                raise ValueError(FIX_BULK_UNTICKED)     # the bulk confirm's tick box; arrtool requires it too
-            args = args + [f"--bulk={n_}"] + ([] if "--understood" in args else ["--understood"])
+            if do in arrtool.BULK_ACT_NO_TICK:
+                args = args + [f"--bulk={n_}"]          # no tick box for these (owner's decision, 2026-12-21)
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(FIX_BULK_UNTICKED)     # the bulk confirm's tick box; arrtool requires it too
+                args = args + [f"--bulk={n_}"] + ([] if "--understood" in args else ["--understood"])
         now = self.clock()
 
         def limited():
@@ -15038,9 +15081,10 @@ class Service:
         """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
         only the commands the confirm page listed, then sends each as the single command (act(): its own checks, rate
         limits and arrtool's journal line, attempt first). One refusal doesn't stop the others. understood: the
-        confirm's tick box was ticked (refused without it; each command passes --understood with --bulk).
+        confirm's tick box was ticked (refused without it, for a kind that has one, fix_bulk_ticks; each command then
+        passes --understood with --bulk).
         -> {"ok", "message", "refs"}"""
-        if understood is not True:
+        if understood is not True and fix_bulk_ticks(kind):
             raise ValueError(FIX_BULK_UNTICKED)
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and self.report_only_on():
             raise ValueError(REPORT_ONLY_REFUSAL)
@@ -15055,7 +15099,7 @@ class Service:
         ok, bad = [], []
         for _rid, title, _lib, f in p["cmds"]:
             try:
-                res = self.act(dict(f, bulk=str(n), back=back, understood="1"))
+                res = self.act(dict(f, bulk=str(n), back=back, **({"understood": "1"} if understood else {})))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
                 bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])
                 continue

@@ -2277,11 +2277,12 @@ def search_index(parts):
     return section_index([(f"#{i}", lbl, n, False, False) for i, lbl, n in parts if i], "Upgrade search: sections")
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None):
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first=""):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
-    apart from Stop and Snooze / Unsnooze (this tool's own sweep state)."""
+    apart from Stop and Snooze / Unsnooze (this tool's own sweep state) and Searched first (first: its section,
+    search_first_html; a plain confirm, then a save of sweep.library_priority only)."""
     top = ""
     # R2 S02-R2-11: #sweep (the sidebar foot's link, Status' and Tasks') lands on the lead sentence when there is one
     summ = search_summary_html(st, activity) if rep else ""
@@ -2296,6 +2297,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     act_n = sum(_int(v.get("searches")) for v in act_libs.values() if isinstance(v, dict))
     tail_ = search_fold(tail_, f"{act_n:,} searches, {sum(_int(v.get('grabbed')) for v in act_libs.values() if isinstance(v, dict)):,} grabbed"
                         if act_libs else "")
+    tail_ = (first or "") + tail_
     if not rep:
         # Schedule's "See the kinds" links to #lanes: the place is there before the first report too
         return page("Search", flash_html(note, err) + top + why_not_form() + empty_state(

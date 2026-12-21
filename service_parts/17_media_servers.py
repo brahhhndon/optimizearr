@@ -2728,6 +2728,118 @@ def sweep_first_field(sw, libs, typed=None):
             + "</select> searched first</label>" + field_help(SWEEP_FIRST_WORDS, block=True))
 
 
+# 1.1.2 (the owner's decision of 2026-12-21, item 10): Upgrade search (/search) → Searched first: a button per library
+# that saves sweep.library_priority, and only that key. "first" puts the library ahead of every other (one more than
+# the highest number set, at most arrtool.SWEEP_PRIORITY_MAX); "unfirst" takes it out. A config save as Settings'
+# (a plain confirm page, the backup in state/config-backups, the model check first, a journal line before and after),
+# never a writer switch: it changes the order of each turn only (no cap, share or guard)
+SEARCH_FIRST_POST = "/search/first"
+SEARCH_FIRST_DOS = ("first", "unfirst")
+SEARCH_FIRST_BACK = "/search#searched-first"
+SEARCH_FIRST_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
+SEARCH_FIRST_STALE = ("The searched-first order changed since this page was drawn (another tab, Settings → Schedule or "
+                      "the config file). Nothing was saved: look at the order again and press the button again.")
+
+
+def search_first_seen(cfg):
+    """the fingerprint of sweep.library_priority as the page showed it (the confirm carries it; a save over a value
+    changed since is refused, SEARCH_FIRST_STALE)"""
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    raw = json.dumps(sw.get("library_priority"), sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def search_first_new(cfg, lib, do):
+    """-> (the new sweep.library_priority, or None for no key; changed) for one press. ValueError (in words) for a
+    library the upgrade search doesn't search, a value the config file set in another shape, or no room above 9"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if do not in SEARCH_FIRST_DOS:
+        raise ValueError(STALE_FORM)
+    if lib not in sweep_first_libraries(cfg):
+        raise ValueError("Searched first: that isn't one of your libraries the upgrade search searches. Nothing was "
+                         "saved.")
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    raw = sw.get("library_priority")
+    if raw is not None and not isinstance(raw, dict):
+        raise ValueError("Searched first: sweep.library_priority in the config file isn't a list of libraries and "
+                         "numbers. Fix it by hand; nothing was saved.")
+    cur = dict(raw or {})
+    p = arrtool.sweep_priority(sw)
+    if do == "unfirst":
+        if lib not in cur:
+            return (cur or None), False
+        cur.pop(lib)
+        return (cur or None), True
+    others = [v for k, v in p.items() if k != lib]
+    top = max(others, default=0)
+    if p.get(lib, 0) > top:
+        return (cur or None), False                    # already ahead of every other library
+    if top + 1 > arrtool.SWEEP_PRIORITY_MAX:
+        raise ValueError(f"Searched first: another library is already at {arrtool.SWEEP_PRIORITY_MAX}, the highest. "
+                         "Take one out first, or set the numbers in the config file. Nothing was saved.")
+    cur[lib] = top + 1
+    return cur, True
+
+
+def search_first_order_words(prio):
+    """the searched-first order in words: "radarr-4k, then sonarr" or "every library takes turns" """
+    p = arrtool.sweep_priority({"library_priority": prio}) if isinstance(prio, dict) else {}
+    if not p:
+        return "every library takes turns"
+    return ", then ".join(k for k, _v in sorted(p.items(), key=lambda x: (-x[1], x[0]))) + \
+        (", then every other library" if p else "")
+
+
+def search_first_html(cfg):
+    """Upgrade search's Searched first section: each library the upgrade search searches, whether it goes first, and
+    its button (a plain confirm, then the save)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    libs = sweep_first_libraries(cfg)
+    if not libs:
+        return ""
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    p = arrtool.sweep_priority(sw)
+    seen = search_first_seen(cfg)
+    rows = []
+    for n in libs:
+        on = n in p
+        state = (f"<span class='pill p-ok'>searched first ({_int(p[n])})</span>" if on else
+                 "<span class=mut>takes turns</span>")
+        label, do = ("Stop searching first…", "unfirst") if on else ("Search this library first…", "first")
+        btn = post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
+                        aria=f"{label.rstrip('…')}: {n}")
+        rows.append(f"<tr><td>{_e(n)}</td><td>{state}</td><td>{btn}</td></tr>")
+    return ("<section id=searched-first><h2>Searched first</h2><p class=mut>A library searched first goes before "
+            "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p>Now: "
+            f"{_e(search_first_order_words(sw.get('library_priority')))}.</p><table><tr><th>library</th>"
+            f"<th>order</th><th></th></tr>{''.join(rows)}</table></section>")
+
+
+def search_first_confirm(cfg, lib, do, seen):
+    """the plain confirm page of one Searched first press: the order now and after, nothing sent to an app"""
+    new, changed = search_first_new(cfg, lib, do)
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    before = search_first_order_words(sw.get("library_priority"))
+    after = search_first_order_words(new)
+    head = f"Search {lib} first?" if do == "first" else f"Stop searching {lib} first?"
+    if not changed:
+        body = (f"<h2>{_e(head)}</h2><p class=mut>Nothing changes: the order is already "
+                f"{_e(before)}.</p>")
+        return render_confirm("Nothing to save", body, SEARCH_FIRST_POST, {}, None, SEARCH_FIRST_BACK, tone="info")
+    body = (f"<h2>{_e(head)}</h2><p>The order of each turn: {_e(before)} → <b>{_e(after)}</b>.</p>")
+    return render_confirm(
+        "Confirm", body, SEARCH_FIRST_POST, {"lib": lib, "do": do, "seen": seen},
+        "Search it first" if do == "first" else "Stop searching it first", SEARCH_FIRST_BACK, tone="info",
+        does="Optimizearr's config gets the new order (sweep.library_priority), and only that. The upgrade search "
+             "uses it from its next turn.",
+        keeps="The searches a day, each kind's share, every safety check and every other setting. Nothing is sent "
+              "to Radarr or Sonarr.",
+        undo=_e("Press " + ("Stop searching first…" if do == "first" else "Search this library first…") +
+                " on this page, or roll back the config under Settings → General → Config backups."),
+        detail="<p class=mut>Config key: sweep.library_priority. The old file is kept in state/config-backups, and "
+               "the save is logged in the Activity log first.</p>")
+
+
 def schedule_save_tone(f, cfg):
     """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only on or off (it changes what
     the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the

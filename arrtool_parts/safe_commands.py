@@ -101,6 +101,10 @@ BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10,
 # Report only: a bulk press may send only these (Skip: this tool's own state, never an app); any other --bulk
 # command is refused here before anything is read or journaled, as well as in the service
 BULK_REPORT_ONLY_OK = ("snooze", "snooze-series")
+# the owner's decision of 2026-12-21 (1.1.2): no tick box for the bulk forms that delete nothing and change no
+# setting (Search, Search subtitles, Rescan, Refresh in Plex). Their confirm page, cap and journal stay; every other
+# --bulk command still needs --understood
+BULK_ACT_NO_TICK = ("search", "episode-search", "subs", "refresh", "plex-refresh")
 BULK_ACT_UNTICKED = ("--bulk needs --understood (the confirm page's tick box \"I checked the list: …\"); "
                      "nothing was sent")
 

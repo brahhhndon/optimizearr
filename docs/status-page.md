@@ -434,8 +434,9 @@ find anything.
     command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
     searches or unmonitors, 25 monitors, 20 rescans or Plex refreshes, 40 skips). Monitor the ticked…'s confirm is
     red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
-    may download. Its button needs the tick box *I checked the list: search these 3 titles*;
-    without it nothing is sent. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
+    may download. Unmonitor, Monitor and Skip need the tick box *I checked the list: unmonitor these 3
+    titles*; without it nothing is sent. Search, subtitles, Rescan and Refresh in Plex delete nothing and have
+    no tick box. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
     until you turn it on).
@@ -1797,8 +1798,9 @@ With a confirm page that says what will happen:
 Other bulk buttons: **Hide selected for 30 days** and **Hide selected for good** on To fix (up to 200, the service's
 own state only), the To fix bulk forms of the one-title commands above (**Search the ticked…**, **Search subtitles
 for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in Plex…**, **Unmonitor the ticked…**, **Skip the
-ticked for 30 days…**: a blue confirm listing each command, its button behind the tick box *I checked the list*, 10 to
-40 a press, the undo of each row's own button; and **Monitor the ticked…**, the same with a red confirm, 25 a press,
+ticked for 30 days…**: a blue confirm listing each command, the unmonitor and skip buttons behind the tick box *I
+checked the list* (the searches, rescans and refreshes have none), 10 to 40 a press, the undo of each row's own
+button; and **Monitor the ticked…**, the same with a red confirm, 25 a press,
 undo Unmonitor the ticked…), and **Rename selected…** on Mis-scored files. **Select all on this
 page** is a plain link (`?select_all=1`) that renders every
 tick box ticked (on Mis-scored files, **Select all (N)** or **Select the first 10** of a library); it works with script off,

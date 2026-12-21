@@ -2833,6 +2833,8 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
             "sweep_libs": sweep_first_libraries(cfg),
+            # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
+            "sched_seen": schedule_seen(cfg),
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
@@ -4107,7 +4109,9 @@ def _render_config_tab(tab, v, auth):
         # L10b (1.0.6): the tab's one card stays a plain card (class=solo: auto_fold leaves it alone)
         out.append(zone_card() + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
                    + "<form method=post action='/settings/config'>"
-                   "<input type=hidden name=section value=schedule>" + "".join(folds) +
+                   "<input type=hidden name=section value=schedule>"
+                   + (f"<input type=hidden name=sched_seen value='{_e(v['sched_seen'])}'>"
+                      if SCHEDULE_SEEN_RX.match(str(v.get("sched_seen") or "")) else "") + "".join(folds) +
                    _pw_field() + "<div class=saverow><button>Save schedule…</button></div></form>"
                    + "".join(ra_forms) + "</section>")
     elif tab == "notifications":
