@@ -1102,10 +1102,21 @@ def waiting_app_words(n):
 TASKS_SORTS = ("job", "result", "last", "took", "next")
 TASKS_SHOWS = ("findings", "failed", "ood", "writers", "off")
 TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
-TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|writers|off)\Z")
+TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|writers|off|all)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
-TASKS_SHOW_WORDS = (("", "All"), ("findings", "Findings"), ("failed", "Failed or needs a setting"),
-                    ("ood", "Out of date"), ("writers", "Writers: they change things"), ("off", "Off"))
+# 1.1.2 (F1-08): with no show=, Tasks opens on what needs a look (failed, needs a setting, findings, out of date,
+# running or queued); the jobs on with nothing to look at fold to one line under it, the off ones to another. All is
+# a chip (show=all: every job flat, as before)
+TASKS_SHOW_WORDS = (("", "Needs a look"), ("all", "All"), ("findings", "Findings"),
+                    ("failed", "Failed or needs a setting"), ("ood", "Out of date"),
+                    ("writers", "Writers: they change things"), ("off", "Off"))
+TASKS_NEEDS_KINDS = ("failed", "setup", "findings", "running", "queued", "fixed", "old")
+
+
+def tasks_needs_look(x):
+    """a job row (rank, index, name, job, kind, pill) Tasks' default view lists: it failed, needs a setting, found
+    something, is out of date, or runs now"""
+    return x[4] in TASKS_NEEDS_KINDS or bool(x[3].get("ood"))
 # the writers filter says what the section and Schedule say (SCHEDULE_WRITERS_GROUP; review 3, C17: one form)
 
 
@@ -1149,8 +1160,12 @@ def tasks_filter_ok(show, x, is_on, configured=None):
     """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show? configured: the apps set
     up (job_missing_app), so Writers counts the jobs its headings list (review 6, F1-5: a writer waiting for its app
     sits under Needs an app first, as on Settings → Schedule)"""
-    if not show:
+    if not show or show == "all":
         return True
+    if show == "needs":
+        return is_on and tasks_needs_look(x)
+    if show == "rest":
+        return is_on and not tasks_needs_look(x)
     if show == "findings":
         return x[4] == "findings"
     if show == "failed":
@@ -1409,9 +1424,12 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     jobs that are off in their own fold. Links only: no write"""
     sort, d, show = view
     both = [(x, True) for x in on] + [(x, False) for x in off]
-    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k, x, o, configured))}",
+    out.append(quick_filters([(f"{lbl} {sum(1 for x, o in both if tasks_filter_ok(k or 'needs', x, o, configured))}",
                                page_url("/system/tasks", show=k, sort=sort, dir=d), k)
                               for k, lbl in TASKS_SHOW_WORDS], show))
+    needs_view = not show
+    if needs_view:
+        show = "needs"
 
     def _group(x):
         return schedule_group(x[2], job_missing_app(x[2], configured))
@@ -1437,9 +1455,24 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         return html_, len(keep)
     if show != "off":
         html_, n = body(on, True, 6)
-        out.append("<table class=tasks>" + head + html_ + "</table>" if n else
-                   "<p class=mut>No job here matches that filter. <a href='" + _e(page_url("/system/tasks")) +
-                   "'>Show all jobs</a></p>")
+        needs_n = n
+        if needs_view and not n:
+            out.append("<p class='ok tneeds'>Nothing needs a look: every job that is on worked.</p>")
+        else:
+            out.append("<table class=tasks>" + head + html_ + "</table>" if n else
+                       "<p class=mut>No job here matches that filter. <a href='" + _e(page_url("/system/tasks",
+                                                                                               show="all")) +
+                       "'>Show all jobs</a></p>")
+    if needs_view:
+        # the jobs on with nothing to look at: one line, its rows inside (a link to one of them opens the fold:
+        # live-tasks.mjs, and the browser's own find)
+        show = "rest"
+        html_, n = body(on, True, 6)
+        if n:
+            out.append(f"<details class=trest id=tasks-rest{'' if needs_n else ' open'}><summary>"
+                       f"{_e(plural(n, 'more job'))} on, nothing to look at</summary>"
+                       f"<table class=tasks>{head}{html_}</table></details>")
+        show = "off"
     if off:
         short = not any(x[3].get("last") or x[3].get("duration") for x in off)
 
@@ -1453,7 +1486,8 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
             waiting = sum(1 for x in shown if x[3].get("enabled") and job_missing_app(x[2], configured))
             label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
                 f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
-            out.append(f"<details{' open' if show in ('off', 'writers') else ''}><summary>{label}</summary><p class=mut>"
+            out.append(f"<details{' open' if show in ('off', 'writers') and not needs_view else ''}><summary>{label}"
+                       "</summary><p class=mut>"
                        "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that change things stay "
                        "off until you turn them on. A job that reads an app you haven't set up waits here until you add "
                        "it on <a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>"
@@ -2433,7 +2467,7 @@ def status_tiles(st):
                      (f"{r['instance']}: {r['warn_msgs'][0]}" for r in fl.get("rows") or [] if r.get("warn_msgs")),
                      "")] if wm] + ([ixs] if ixs else [])), whole=True, counts={"look": n_look})
         elif ix:
-            tile("/indexers#health", "Apps", "healthy", ixs, "warn", counts={"look": ix})
+            tile("/indexers#health", "Apps", "healthy", ixs, "warn", counts={"look": 0})
         else:
             tile("/apps", "Apps", "all healthy", plural(len(fl["rows"]), "library", "libraries"), "ok")
     elif (jobs.get("fleet") or {}).get("rc") not in (None, 0) and not (jobs.get("fleet") or {}).get("key_fixed"):

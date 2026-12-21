@@ -4432,7 +4432,8 @@ def apps_look_words(frows, href, covered=None):
     same = (" " if fs else "") + " ".join(f"<a class=nw href='#{_e(a)}'>same fix ↑</a>" for a in grp[:2]) \
         if grp else ""
     if not fs and grp:
-        return same.strip()
+        # its own fold still opens from here (the library's other notes and the arr's link)
+        return same.strip() + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else "")
     if not fs:
         notes = sum(1 for f in frows if isinstance(f, dict))
         return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
@@ -4503,7 +4504,8 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
            # review 3 (B5): what to look at first, then the recommendations line, then the Read only note (not a
            # problem), then where disk space is
            # review 6 (F1-7): the things and flagged indexers it lists, for tools/numbers_table.py
-           f"<section class='fleetsum sc' id=summary><p{data_counts(look=(look_count(probs, rep.get('unreachable')) if probs else 0) + _ix)}>"
+           # 1.1.2 (R04-10): the apps' own count, as Status' Apps tile and the sidebar badge say it (indexers apart)
+           f"<section class='fleetsum sc' id=summary><p{data_counts(look=(look_count(probs, rep.get('unreachable')) if probs else 0))}>"
            f"{head_n}{summ}</p>"
            f"{apps_summary_html(probs, rep)}{rec_summary_html(recs)}"
            f"{FLEET_DISK_LINK if disk else ''}</section>"]
