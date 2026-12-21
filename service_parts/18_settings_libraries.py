@@ -4647,7 +4647,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     # 1.0.10 (16): the count links to the list it counts, just under it
     tw = apps_tally_words(apps_tally(rep, libs))
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
-            "at ↓</a></span>" + (f" <span class=mut>(each app counts once; inside them: {_e(tw)})</span>" if tw else "")
+            "at ↓</a></span>" + (f" <span class=mut>(each app counts once · inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
     summ += (f" <span class=nw>· <a class=warn href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a></span>"
              if _ix else "")

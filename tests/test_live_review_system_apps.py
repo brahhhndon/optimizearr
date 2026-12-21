@@ -34,7 +34,7 @@ class AppsCounts(unittest.TestCase):
     def test_summary_says_what_it_holds(self):
         h = S.render_fleet(rep(), None, {})
         self.assertIn("3 things to look at ↓", h)
-        self.assertIn("(each app counts once; inside them: 4 warnings in 2 libraries, 1 warning in Prowlarr)", h)
+        self.assertIn("(each app counts once · inside them: 4 warnings in 2 libraries, 1 warning in Prowlarr)", h)
         t = S.apps_tally(rep(), {})
         self.assertEqual((t["libs"], t["lib_warn"], t["pr_warn"]), (2, 4, 1))
 

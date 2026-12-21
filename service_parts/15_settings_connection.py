@@ -270,7 +270,7 @@ def sweep_waits_now_html(v):
     w = [str(x) for x in v.get("sweep_waits") or [] if x]
     if not w:
         return ""
-    return (f"<p class='help warn'>The upgrade search waits now on: {_e('; '.join(w))}. "
+    return (f"<p class='help warn'>The upgrade search waits now on: {_e(' · '.join(w))}. "
             "<a class=nw href='/search#safety'>Safety checks →</a></p>")
 
 

@@ -101,7 +101,7 @@ class OneSearchState(unittest.TestCase):
                           "parity check is running"])
         h = S.sweep_waits_now_html({"sweep_waits": [t for _k, t, _s in S.sweep_wait_list(s)]})
         self.assertIn("The upgrade search waits now on: radarr-kids: 3 of 5", h)
-        self.assertIn("; parity check is running.", h)
+        self.assertIn(" · parity check is running.", h)                 # one fact apart, never "; " (semicolon walls)
         self.assertEqual(S.sweep_waits_now_html({}), "")
 
 

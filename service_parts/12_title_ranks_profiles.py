@@ -1978,7 +1978,7 @@ def threshold_stage_form(lb, flash=""):
             "<table class=pft><tr><th>Setting</th><th>Radarr/Sonarr now</th><th class=num>Your config</th>"
             "<th>Staged</th></tr>" + "".join(rows) + "</table>"
             f"<p class=pthl><a href='{_e(threshold_ladder_href(n))}'>Change them on the Ladder →</a> "
-            "<span class=mut>(beside where upgrades stop; staged there, then plan and Apply on "
+            "<span class=mut>(beside where upgrades stop: staged there, then plan and Apply on "
             "<a href='/changes'>Changes</a>)</span></p></div>")
 
 
@@ -2000,7 +2000,7 @@ def threshold_quick_form(lib, can_reset=False):
             f"<input type=hidden name=instance value='{_e(n)}'><input type=hidden name=section value=thresholds>"
             "<input type=hidden name=back value=ladder><span class=ctl>" + _threshold_inputs(n + ": ") + tick +
             "</span><button aria-label='Stage these score thresholds'>Stage</button></form>"
-            "<p class=mut>One setting for every profile it scores. Whole numbers; blank fields are left as they are. "
+            "<p class=mut>One setting for every profile it scores. Whole numbers. Blank fields are left as they are. "
             "The minimum can't be over the until score, and the step is at least 1. "
             f"<a href='{_e(page_url('/profiles', lib=n))}#lib-{_e(n)}-th'>Now, config and staged on Profiles</a></p>")
 

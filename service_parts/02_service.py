@@ -12652,7 +12652,7 @@ class Service:
              (guard_choices_words(guard_gaps(guards)[0]) if len(guard_gaps(guards)) == 1 else
               " ".join(guard_gap_words(g) for g in guards if g.get("state") not in ("ok", "n/a")
                        and guard_not_set_up(g)))
-             or ("waiting: " + "; ".join(setup_wait_words(st, guards))) if waiting else
+             or ("waiting: " + " · ".join(setup_wait_words(st, guards))) if waiting else
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],

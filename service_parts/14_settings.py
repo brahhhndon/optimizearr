@@ -4189,7 +4189,7 @@ def _render_config_tab(tab, v, auth):
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
             ra_out = rows.get(grp + "#raout") or []
-            out_w = ("; left out: " + "; ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
+            out_w = (". Left out: " + " · ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
                      + (f" and {len(ra_out) - 4} more" if len(ra_out) > 4 else "")) if ra_out else ""
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
                   f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read. Nothing "
