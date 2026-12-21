@@ -5,6 +5,24 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Library counts agree or say why** (live review): Upgrade search counts the upgrades Upgrades traces to its
+  searches and never says "no better copy found" while there are some; Wanted's headline, Trends' tiles and Storage
+  each name their source and when it was read; imports per search is a ratio ("5.5 per search"), never "550.0%".
+- **Upgrades** (live review): the rank column keeps its chips whole at 1024; Before, Now and the change add up; a
+  back-and-forth title shows its churn; the worse replacements are one funnel; the saved space is named as net;
+  "Explain the 4 releases"; Latest imports of 50 or fewer opens whole.
+- **Wanted** (live review): one name, Below cutoff; episode gaps and years said plainly; the count in titles; About
+  this list folded; on a laptop many library tabs become a picker.
+- **Storage, Trends and Mis-scored** (live review): the table fits at 1024, disk space is one line, title links look
+  like links; Trends opens on the series that moves, each line its own style, tiles two by two; Mis-scored has the
+  one library notice every Library page uses.
+- **Explain and the title page** (live review): a title not in the library leads with the expected score; opened from a
+  Library page, Explain has a way back. An unmonitored title says so plainly and puts Monitor… before quieter
+  searches; the score target is said once; a missing title "wants" its quality; at 1024 the toolbar is icons and
+  Audio and Subtitles fold into the file cell.
+- **Upgrade search** (live review): the kinds fold says it is today's plan and how old; Searched first names the Read
+  only libraries it leaves out.
+
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.
