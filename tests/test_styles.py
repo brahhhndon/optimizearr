@@ -105,7 +105,7 @@ class ConfigCheck(Tmp):
         self.bad({"A": {"scores": {"repack": 5}}}, "not a rank of this library")
         self.bad({"A": {"scores": {"legacyreplace": 5}}}, "not a rank of this library")
         self.bad({"A": {"scores": {"compact": "high"}}}, "must be a whole number")
-        self.bad({"A": {"places": {"megusta": "middle"}}}, 'must be "top" or "with:<rank>"')
+        self.bad({"A": {"places": {"megusta": "middle"}}}, 'must be "top", "with:<rank>" or "slot:<rank>"')
         self.bad({"A": {"places": {"megusta": "top"}, "scores": {"megusta": 100}}}, "both places and scores")
         self.bad({"A": {"from": "Efficient"}}, "changes nothing")
         self.bad({"A": {"color": 1, "until": 2000}}, "unknown keys")

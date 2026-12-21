@@ -20,7 +20,7 @@ import argparse, html as _html, json, os, re, sys, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
+PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/ladder", "/mismatches", "/trends", "/wanted",
          "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps", "/fix?tab=suggestions",
          "/fix?tab=storage")
 # 1.1.2 (batch E): Profiles draws one library a page (?lib=); this pseudo-page is every library's page from its
@@ -235,16 +235,17 @@ def profiles_entries(html):
                         html)}
 
 
-def organize_library(html):
-    m = re.search(r"<select name=lib aria-label=library>.*?<option selected>([^<]+)</option>", html, re.S)
-    return m.group(1) if m else None
+def ladder_library(html):
+    """the library the Ladder shows: its library chip marked as the current page"""
+    m = re.search(r"<a class='lchip on'[^>]*aria-current=page>([^<]+)<", html)
+    return _html.unescape(m.group(1)) if m else None
 
 
-def organize_after(html):
-    """{profile: the Upgrade until score once the next Apply ran} from Organize's cutoff lines: its "after Apply" line
-    where it has one, else the line it has today"""
+def ladder_after(html):
+    """{profile: the Upgrade until score once the next Apply ran} from the Ladder's cutoff lines: its "after Apply"
+    line where it has one, else the line it has today"""
     out, after = {}, {}
-    for m in re.finditer(r"<tr\b[^>]*\bclass=(?:cutrow|'cutrow ghost')[^>]*>", html):
+    for m in re.finditer(r"<tr\b[^>]*\bclass='lcut(?: ghost)?'[^>]*>", html):
         tag = m.group(0)
         v = re.search(r"\bdata-count-after='(\d+)'", tag) or re.search(r"\bdata-cut=(\d+)", tag)
         ps = re.search(r"\bdata-profiles='([^']*)'", tag)
@@ -335,7 +336,8 @@ def metrics(pages):
             R("Changes: step 1 heading", "/changes", staged_heading),
             R("Changes: step 1 rows", "/changes", staged_rows),
             R("Changes: headline", "/changes", lambda h: data_count(h, r"class='answer", "staged")),
-            R("Organize: staged note", "/tiers/organize", lambda h: data_count(h, r"<section class=note", "staged")),
+            # 1.1.2: Organize is retired (it redirects to the Ladder); the Ladder's Staged list says the count now
+            R("Ladder: Staged list", "/ladder", lambda h: data_count(h, r"<aside class=lstagedp", "staged")),
             R("Setup: wizard line", "/setup", lambda h: data_count(h, r"st-staged", "staged")),
             R("Setup wizard: note", "/wizard", lambda h: data_count(h, r"<p data-count-staged", "staged")),
         ], {}),
@@ -495,15 +497,16 @@ def metrics(pages):
                 "Changes also counts profiles whose only change is a format score: Profiles says so for this library",
                 lambda v, lib=lib: f"On Changes, {lib} shows" in (g("/profiles") or "")),
         }))
-    # review 6 (F1-1): the Upgrade until score the next Apply sets, per profile of the library Organize shows:
-    # Organize's "after Apply" line against Profiles' cell (a Keep copy never upgrades: Organize draws no line)
-    olib = organize_library(g("/tiers/organize") or "")
+    # review 6 (F1-1): the Upgrade until score the next Apply sets, per profile of the library the Ladder shows (1.1.2:
+    # Organize, retired, showed it before): the Ladder's "after Apply" line against Profiles' cell (a Keep copy never
+    # upgrades: the Ladder draws no line)
+    olib = ladder_library(g("/ladder") or "")
     if olib:
-        names = sorted(set(organize_after(g("/tiers/organize") or "")) |
+        names = sorted(set(ladder_after(g("/ladder") or "")) |
                        {p for p in profiles_until_after(g(PROFILES_EVERY) or "", olib) if not p.endswith(" · Keep")})
         for pn in names:
             out.append((f"Upgrade until score after Apply, {olib} {pn}", [
-                R("Organize: after Apply line", "/tiers/organize", lambda h, pn=pn: organize_after(h).get(pn)),
+                R("Ladder: after Apply line", "/ladder", lambda h, pn=pn: ladder_after(h).get(pn)),
                 R("Profiles: Upgrade until score", PROFILES_EVERY,
                   lambda h, pn=pn: profiles_until_after(h, olib).get(pn)),
             ], {}))
