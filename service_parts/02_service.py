@@ -1784,6 +1784,7 @@ class Service:
             if self.sweep_alive():
                 self.request_stop()
             self.log("service").write(f"{self.shutdown_at:%m-%d %H:%M} SIGTERM: stopping\n")
+            self.lookup_worker_stop()
 
     def finish_shutdown(self, sleep=time.sleep):
         """after SIGTERM: wait up to 60 s for the upgrade search to end its batch, then end it (SIGTERM, then SIGKILL): the
@@ -6672,7 +6673,8 @@ class Service:
             # "--title=…": a release name starting with "-" was read as an option
             args = [sys.executable, ARRTOOL] + self.flags() + ["explain", f"--title={title}", "--json"] + \
                 (["--only", instance] if instance else ["--app", app] if app else [])
-            r = self.explain_runner(args)
+            r = self.lookup_run(dict({"cmd": "explain", "title": title},
+                                     **({"instance": instance} if instance else {"app": app} if app else {})), args)
         finally:
             self._lookup_release()
         if r.returncode != 0:
@@ -6696,6 +6698,57 @@ class Service:
     def _lookup_release(self):
         self._lookup_holder = None
         self.explain_lock.release()
+
+    def _lookup_by_worker(self):
+        """the lookup worker may be used here: the real arrtool runner (a test's or the demo's fake runner keeps its
+        one-shot fakes) and not safe mode (service.lookup_worker is read by lookup_run)"""
+        return type(self.runner) is Runner and not self.safe_mode
+
+    def lookup_worker(self):
+        """the one LookupWorker (made on first use: Service.__init__ stays as it is)"""
+        w = getattr(self, "_lookup_worker_obj", None)
+        if w is None:
+            with self.lock:
+                w = getattr(self, "_lookup_worker_obj", None)
+                if w is None:
+                    w = self._lookup_worker_obj = LookupWorker(self._lookup_worker_log)
+        return w
+
+    def _lookup_worker_log(self, line):
+        self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} lookup worker: {line}\n")
+
+    def lookup_run(self, req, args):
+        """one page lookup (title-info, explain, why-not, wanted) -> the CompletedProcess of `arrtool.py <args>`: from
+        the lookup worker when it is on and answers (req: the same lookup as checked fields, never a command line),
+        else the one-shot run, as before. A test's explain_runner is always used as it is"""
+        if self.explain_runner is not Service._run_explain or (self.svc or {}).get("lookup_worker", True) is False \
+                or not self._lookup_by_worker():
+            if getattr(getattr(self, "_lookup_worker_obj", None), "p", None) is not None:
+                self.lookup_worker_stop()        # turned off: the running one ends now, not after its idle time
+            return self.explain_runner(args)
+        flags = self.flags()
+        stamp = lookup_worker_stamp(flags, lookup_worker_files(self.config_path, self.overlay_path, self.moves_path,
+                                                               self.data_path))
+        r = self.lookup_worker().run(req, args, flags, stamp, LOOKUP_TIMEOUT)
+        return r if r is not None else self.explain_runner(args)
+
+    def lookup_worker_stop(self):
+        """end the lookup worker (the service stopping, service.lookup_worker turned off)"""
+        w = getattr(self, "_lookup_worker_obj", None)
+        if w is None or w.p is None:
+            return
+        if w.lock.acquire(timeout=1):
+            try:
+                w.stop()
+            finally:
+                w.lock.release()
+            return
+        p = w.p                                  # a lookup has it: ended under it (that lookup then runs one-shot)
+        if p is not None:
+            try:
+                p.kill()
+            except OSError:
+                pass
 
     def lookup_busy_words(self, what, wait=0):
         """a lookup refused because another still runs: which one, for how long, and that nothing was sent"""
@@ -6798,7 +6851,8 @@ class Service:
             # "--title=…": a name starting with "-" is not read as an option
             args = [sys.executable, ARRTOOL] + self.flags() + ["why-not", f"--title={title}", "--json"] + \
                 (["--season", str(season)] if season is not None else [])
-            r = self.explain_runner(args)
+            r = self.lookup_run(dict({"cmd": "why-not", "title": title},
+                                     **({"season": season} if season is not None else {})), args)
         finally:
             self._lookup_release()
         out = r.stdout or ""
@@ -6848,7 +6902,8 @@ class Service:
             args = [sys.executable, ARRTOOL] + self.flags() + ["title-info", f"--instance={lib}", f"--item={item}"] + \
                 (["--why-not"] if why else [])
             try:
-                r = self.explain_runner(args)
+                r = self.lookup_run(dict({"cmd": "title-info", "instance": lib, "item": int(item)},
+                                         **({"why_not": True} if why else {})), args)
             except subprocess.TimeoutExpired:
                 self.note_read(lib, False)
                 raise
@@ -7607,7 +7662,7 @@ class Service:
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["wanted", f"--instance={lib}", f"--page={page_n}",
                                                                 f"--sort={sort}", "--no-collections"]
-            r = self.explain_runner(args)
+            r = self.lookup_run({"cmd": "wanted", "instance": lib, "page": page_n, "sort": sort}, args)
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
@@ -7647,8 +7702,9 @@ class Service:
         if not self.extras_lock.acquire(timeout=WANTED_LOCK_WAIT):
             raise BlockingIOError(busy_words("Wanted read"))
         try:
-            r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + [
-                "wanted", f"--instance={lib}", "--page=1", "--sort=newest"])
+            r = self.lookup_run({"cmd": "wanted", "instance": lib, "page": 1, "sort": "newest", "collections": True},
+                                [sys.executable, ARRTOOL] + self.flags() + [
+                                    "wanted", f"--instance={lib}", "--page=1", "--sort=newest"])
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
@@ -9533,7 +9589,7 @@ class Service:
         return out
 
     @staticmethod
-    def _run_explain(args, timeout=120):
+    def _run_explain(args, timeout=LOOKUP_TIMEOUT):
         # ARRTOOL_INTERACTIVE: someone waits on the page, so a library that is down is skipped at once (no retry
         # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes.
         # timeout: seconds (Wanted's read of every library passes more, R2 S08-01)

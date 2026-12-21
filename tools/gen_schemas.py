@@ -99,6 +99,7 @@ def instances_schema():
                                                "secure_cookies": {"type": "boolean"},
                                                "fetch_metadata_gate": {"enum": list(S.FETCH_GATE_MODES)},
                                                "confirm_dialog": {"type": "boolean"},
+                                               "lookup_worker": {"type": "boolean"},
                                                "url_base": {"type": "string",
                                                             "pattern": "^" + S.URL_BASE_RX.pattern.replace("\\Z", "$")}})
     # the confirm dialog only with fetch_metadata_gate enforce (service_config refuses it otherwise)
