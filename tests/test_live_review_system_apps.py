@@ -160,5 +160,12 @@ class Indexers(unittest.TestCase):
         self.assertNotIn("<b class=sugp>→ 40</b>", h)
 
 
+class Schedule(unittest.TestCase):
+    def test_run_these_now_names_what_it_leaves_out(self):
+        src = _testenv.service_source()
+        self.assertIn('rows.setdefault(grp + "#raout", [])', src)
+        self.assertIn("left out: ", src)
+
+
 if __name__ == "__main__":
     unittest.main()

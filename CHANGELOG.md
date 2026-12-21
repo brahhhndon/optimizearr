@@ -20,6 +20,8 @@ minor, and 2.0.0 is kept for a major update.
 - **Indexers' numbers match what they say** (live review, system-12, 13): a suggested priority the button leaves
   out is gray with "(left out)" and why on hover; the RSS table says why its 30-day grabs are more than Grab
   results' (a season pack counts once per episode there).
+- **Schedule's Run these now names what it leaves out** (live review, system-3): "Run these now (6)" in a group of
+  7 on says which job isn't in it and why.
 - **Apps wording** (live review, system-7): no "back back" under Changed from this page; the episode-title fix has
   one colon.
 - **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a

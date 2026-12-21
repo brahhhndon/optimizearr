@@ -4114,6 +4114,11 @@ def _render_config_tab(tab, v, auth):
             rv_ = runs.get(n) or {}
             rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
                 on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            if on and not missing and not (recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running")):
+                # live review 2026-12-21 (system-3): an on job Run these now leaves out is named beside its count
+                rows.setdefault(grp + "#raout", []).append(
+                    (n, "already queued or running" if rv_.get("queued") or rv_.get("running") else
+                     "not a check: it runs on its schedule or from Tasks"))
             rows[grp + "#wait"] = rows.get(grp + "#wait", 0) + bool(on and missing)
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
@@ -4167,9 +4172,12 @@ def _render_config_tab(tab, v, auth):
             opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
+            ra_out = rows.get(grp + "#raout") or []
+            out_w = ("; left out: " + "; ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
+                     + (f" and {len(ra_out) - 4} more" if len(ra_out) > 4 else "")) if ra_out else ""
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
                   f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read. Nothing "
-                  "here changes anything</span></div>") if ra_n else ""
+                  f"here changes anything{_e(out_w)}</span></div>") if ra_n else ""
             if ra:
                 ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "
                                 f"action='/jobs/run'><input type=hidden name=job value='{RUN_ALL_FOLD}"
