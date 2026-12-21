@@ -1,0 +1,84 @@
+/** Optimizearr's stylesheet, part 56: 1.1.2 round 2, batch F. Wide tables between a phone and a wide screen, and a
+    few alignments. Every rule here works with script off too. */
+
+/** ---- R2 S09-06: a wide table becomes its stacked cards by the width of its own card, at that table's narrowest
+    width (measured on the demo), so between 761 and about 1,280 px no last column is cut inside a sideways scroll
+    with no scroll bar in view. The card rules are 47-r112-e.css's, for these tables only */
+section#health{container:ixh/inline-size}
+section.fold:has(table.pft th.pfa){container:pfq/inline-size}
+section#rss-load{container:rss/inline-size}
+section#q-regret{container:qrg/inline-size}
+section#matrix{container:mx/inline-size}
+/** Indexers' health table: about 900 px at its narrowest (nine columns, two buttons a row). Its cards are compact:
+    the indexer's name, then its numbers as "label value" pairs that wrap, then its buttons (one card a line each
+    made the page 2,700 px taller) */
+@container ixh (max-width:900px){
+  section#health table.cards:has(td.ixact) tr:first-child:has(th){position:absolute;left:0;width:1px;height:1px;
+    overflow:hidden;clip:rect(0 0 0 0)}
+  section#health table.cards:has(td.ixact),section#health table.cards:has(td.ixact) tbody{display:block;width:auto}
+  section#health table.cards:has(td.ixact) tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;
+    border-top:1px solid var(--line);padding:6px 0}
+  section#health table.cards:has(td.ixact) td{display:block;flex:0 1 auto;width:auto;min-width:0;border:0;padding:0;
+    white-space:normal;text-align:left}
+  section#health table.cards:has(td.ixact) td::before{content:attr(data-label) ' ';font-size:12px;color:var(--mut)}
+  section#health table.cards:has(td.ixact) td>.v{display:inline}
+  section#health table.cards:has(td.ixact) :is(td:first-child,td.act){flex:1 1 100%}
+  section#health table.cards:has(td.ixact) td:first-child{font-weight:600}
+  section#health table.cards:has(td.ixact) :is(td:first-child,td.act)::before{display:none}
+  section#health table.cards:has(td.ixact) td.act>.v{display:block;margin-top:2px}
+  section#health table.cards:has(td.ixact) td.act .acts{justify-content:flex-start}
+}
+/** Profiles' Quality profiles table: under 900 px of card its profile names broke mid-word ("Lossles s") and its
+    last column was cut (S04-R2-13): one card a profile, every value on its own labeled line */
+@container pfq (max-width:900px){
+  table.pft:has(th.pfa) tr:first-child:has(th){position:absolute;left:0;width:1px;height:1px;overflow:hidden;
+    clip:rect(0 0 0 0)}
+  table.pft:has(th.pfa),table.pft:has(th.pfa) :is(tbody,tr,td){display:block;width:auto;min-width:0}
+  table.pft:has(th.pfa) tr{border-top:1px solid var(--line);padding:6px 0}
+  table.pft:has(th.pfa) td{border:0;padding:2px 0;display:grid;grid-template-columns:34% 1fr;column-gap:3%;
+    align-items:start;white-space:normal;text-align:left;overflow-wrap:normal}
+  table.pft:has(th.pfa) td::before{content:attr(data-label);grid-column:1;grid-row:1/span 6;font-size:12px;
+    color:var(--mut);overflow-wrap:anywhere}
+  table.pft:has(th.pfa) td>.v{grid-column:2;min-width:0;overflow-wrap:anywhere}
+  table.pft:has(th.pfa) td:first-child{display:block}
+  table.pft:has(th.pfa) td:first-child::before{display:none}
+}
+/** Indexers' RSS load: its headings wrap at their words under 820 px of card (about 540 px at its narrowest then) */
+@container rss (max-width:820px){section#rss-load table th{white-space:normal}}
+/** Queue's removals you might regret: a release name and a library name wrap inside their cells */
+@container qrg (max-width:820px){
+  section#q-regret table th{white-space:normal}
+  section#q-regret table :is(td.lib,td .mut.small){overflow-wrap:anywhere}
+}
+/** Apps' settings matrix (17 columns, about 1,180 px): a little smaller and its headings and values wrapping at their
+    words under 1,180 px of card, which fits it down to about 990 px; narrower than that, a phone's per-library
+    cards of the settings that stand out (the full grid stays one click away in its fold, scrolling inside it) */
+@container mx (max-width:1180px){
+  section#matrix table.matrix{font-size:12.5px}
+  section#matrix table.matrix :is(th,td){white-space:normal;min-width:0;padding:5px 6px}
+}
+@container mx (max-width:990px){
+  section#matrix div:has(>table.matrix),section#matrix p.mxwide{display:none}
+  section#matrix details.hmore div:has(>table.matrix){display:block}
+  section#matrix div.mxphone{display:block}
+}
+
+/** ---- R2 S09-08: Tasks between 761 and 1279 px: the Actions column holds one Run now button (about 76 px), so it
+    gives its spare width to Result (150 px left about 88 px empty while Result wrapped to 13 lines); a row's run dots
+    stay together on one line */
+@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) th:nth-child(6){width:100px}}
+table.tasks div.jlog>span.rdots{white-space:nowrap}
+
+/** ---- R2 S09-11: Status' "From before the update" row: its Check again button ends at the card's right edge */
+@media (min-width:1024px){ol.todo>li.old>.tda{justify-content:flex-end}}
+
+/** ---- R2 S09-12: To fix's section headings keep "checked 2 h ago" on one line between a phone and a wide screen;
+    the heading's own words wrap instead */
+@media (min-width:761px){section>details>summary>.fxsum{flex:none}
+section>details>summary>.fxsum>span.mut{white-space:nowrap}
+section>details>summary:has(>.fxsum) h2{flex:1 1 auto;min-width:0}}
+
+/** ---- R2 S09-10, S12-O9: between a phone and 1024 px only the brand bar stays at the top; the page's toolbar scrolls
+    away with the page (two or three sticky bars took 121 to 231 px of a 768 to 1000 px window). A phone already does
+    this; To fix's bulk bar docks at the bottom and is unchanged */
+@media (min-width:761px) and (max-width:1023px){.toolbar{position:relative;top:auto}}

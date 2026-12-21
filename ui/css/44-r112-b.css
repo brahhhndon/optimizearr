@@ -13,5 +13,8 @@ ul.wgt .wgc.act .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-e
 @media (max-width:760px){ul.wgt>li.wsub{grid-template-columns:minmax(0,1fr);padding-left:12px}ul.wgt .wgc.act .acts{justify-content:flex-start}}
 div.hub.wtabs .cw{margin-left:4px;color:var(--mut);font-size:12px}div.hub.wtabs .c.cmut{color:var(--mut)}
 .qf .c.cmut{font-weight:400;color:var(--mut)}
-tr.stale>td{opacity:.6}tr.stale .stnote{display:block;color:var(--warn);font-size:12.5px;opacity:1}
+/* R2 S09-02: a stale row reads as older by muted words and a bar at its start, never by opacity (a faded row failed
+   contrast, and its amber note faded with it) */
+tr.stale>td{color:var(--mut)}tr.stale>td:first-child{box-shadow:inset 3px 0 0 var(--line2)}
+tr.stale .stnote{display:block;color:var(--warn);font-size:12.5px}
 p.tread{margin:4px 0 0;font-size:12.5px}

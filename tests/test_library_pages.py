@@ -430,7 +430,8 @@ class Find(unittest.TestCase):
         self.assertIn("/why-not?title=zzz", S.render_find("zzz", [], [], LIBS, ([], 0), audit_at="2026-12-01"))
 
     def test_zero_match_pages_are_one_line(self):
-        h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0))
+        h = S.render_find("lantern", [], [("Queue", "/queue", 0), ("Mismatches", "/mismatches", 0)], LIBS, ([], 0),
+                          audit_at="2026-12-01")
         self.assertIn("needs you: it&#x27;s not in the queue, not mis-scored and nothing on To fix.", h)
 
     def test_says_when_the_hit_is_in_the_details(self):
