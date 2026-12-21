@@ -11582,9 +11582,12 @@ class Service:
             why_ = arrtool.bulk_act_refusal(do, n_) if n_ else "bulk: how many commands the press sends"
             if why_:
                 raise ValueError(why_)
-            if f.get("understood") != "1":
-                raise ValueError(FIX_BULK_UNTICKED)     # the bulk confirm's tick box; arrtool requires it too
-            args = args + [f"--bulk={n_}"] + ([] if "--understood" in args else ["--understood"])
+            if do in arrtool.BULK_ACT_NO_TICK:
+                args = args + [f"--bulk={n_}"]          # no tick box for these (owner's decision, 2026-12-21)
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(FIX_BULK_UNTICKED)     # the bulk confirm's tick box; arrtool requires it too
+                args = args + [f"--bulk={n_}"] + ([] if "--understood" in args else ["--understood"])
         now = self.clock()
 
         def limited():
@@ -14950,9 +14953,10 @@ class Service:
         """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
         only the commands the confirm page listed, then sends each as the single command (act(): its own checks, rate
         limits and arrtool's journal line, attempt first). One refusal doesn't stop the others. understood: the
-        confirm's tick box was ticked (refused without it; each command passes --understood with --bulk).
+        confirm's tick box was ticked (refused without it, for a kind that has one, fix_bulk_ticks; each command then
+        passes --understood with --bulk).
         -> {"ok", "message", "refs"}"""
-        if understood is not True:
+        if understood is not True and fix_bulk_ticks(kind):
             raise ValueError(FIX_BULK_UNTICKED)
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and self.report_only_on():
             raise ValueError(REPORT_ONLY_REFUSAL)
@@ -14967,7 +14971,7 @@ class Service:
         ok, bad = [], []
         for _rid, title, _lib, f in p["cmds"]:
             try:
-                res = self.act(dict(f, bulk=str(n), back=back, understood="1"))
+                res = self.act(dict(f, bulk=str(n), back=back, **({"understood": "1"} if understood else {})))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
                 bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])
                 continue

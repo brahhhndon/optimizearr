@@ -359,6 +359,9 @@ minor, and 2.0.0 is kept for a major update.
   and 1,279 px. Under 1,024 px only the top bar stays on screen while scrolling, and every switch is a 44 px target
   on a phone. On Status, Check again on "From before the update" ends at the card's edge, and To fix keeps "checked
   N h ago" on one line.
+- **To fix:** Search the ticked…, Search subtitles for the ticked…, Rescan the ticked… and Refresh the ticked in
+  Plex… no longer need the "I checked the list" tick box (they delete nothing). Their confirm page, cap and Activity
+  log line stay; every other bulk button keeps its tick box.
 
 ## Version 1.1.1 (2026-12-20)
 

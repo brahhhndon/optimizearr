@@ -3046,7 +3046,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._readable = True
                 return self._send(200, render_fix_bulk_confirm(p, back), "text/html; charset=utf-8")
             only = [v for k, v in got if k == "cmd"]
-            if f.get("understood") != "1":
+            ticks = fix_bulk_ticks(kind)
+            if ticks and f.get("understood") != "1":
                 # confirmed=1 alone isn't enough: the confirm page again, as it listed, with one line saying why
                 keys = fix_bulk_only(kind, only, FIX_BULK_UNTICKED)
                 if not html_:
@@ -3058,7 +3059,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_fix_bulk_confirm(p, back, error=FIX_BULK_UNTICKED),
                                   "text/html; charset=utf-8")
             job_f = {"do": "fix-bulk", "kind": kind}
-            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=True))
+            fn = (lambda: svc.fix_bulk_send(kind, ids, only, back, understood=ticks))
             if not html_:
                 return self._send(200, json.dumps(fn()), "application/json")
             # R2 S02-R2-07: the result comes back inside the section the rows were ticked in, open (at=)

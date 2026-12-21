@@ -979,10 +979,17 @@ selected, the bar shows a button for each command in `FIX_BULK_ACTS` that at lea
   these 3 titles; each may download a new copy*. The confirm carries each listed command's fingerprint (`cmd=`,
   `fix_bulk_key`, `FIX_BULK_ACT_KEY_RX`, ending in `\Z`) and the row ids back.
 - **Tick box (1.0.9, the owner's choice):** a second deliberate step, nothing to type and no password per press. The
-  go button needs *I checked the list: search these 3 titles* (the kind's words and the count, `fix_bulk_check`), and
-  names the count too (**Search 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows the
-  same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes `--understood`
-  with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads anything.
+  go button needs *I checked the list: unmonitor these 3 titles* (the kind's words and the count, `fix_bulk_check`),
+  and names the count too (**Unmonitor 3 titles**). The service refuses `confirmed=1` without `understood=1` and shows
+  the same confirm again with one line (`FIX_BULK_UNTICKED`); nothing is sent. Each command then passes
+  `--understood` with `--bulk`, and `arrtool act` refuses `--bulk` without it (`BULK_ACT_UNTICKED`) before it reads
+  anything.
+- **No tick box for Search, Search subtitles, Rescan and Refresh in Plex (1.1.2, the owner's decision of
+  2026-12-21):** they delete nothing and change no setting, so their confirm page has no tick box
+  (`fix_bulk_ticks`), `confirmed=1` with the confirm's list sends, and `arrtool act` takes `--bulk` without
+  `--understood` for exactly these commands (`BULK_ACT_NO_TICK`: `search`, `episode-search`, `subs`, `refresh`,
+  `plex-refresh`). The confirm page, the list check, the cap, the rate limits and the journal stay as above. Every
+  other kind (Unmonitor, Monitor, Skip, Allow upgrades) keeps its tick box in the service and in arrtool.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and

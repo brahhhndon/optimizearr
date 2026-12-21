@@ -56,13 +56,33 @@ class Units(unittest.TestCase):
         # arrtool refuses act --bulk without --understood before it reads, journals or sends anything
         src = inspect.getsource(T.cmd_act_send)
         self.assertLess(src.index("BULK_ACT_UNTICKED"), src.index("act_fix(model"))
-        args = mock.Mock(do="search", instance=None, item=1, bulk=2, understood=False, preview=False)
-        with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
-                mock.patch.object(T, "act_fix", side_effect=AssertionError("went past the check")), \
-                mock.patch.object(T, "die", side_effect=SystemExit) as die:
-            with self.assertRaises(SystemExit):
-                T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
-        self.assertIn("--understood", die.call_args[0][0])
+        for do in [d for d in T.BULK_ACT_MAX if d not in T.BULK_ACT_NO_TICK]:
+            with self.subTest(do=do):
+                args = mock.Mock(do=do, instance=None, item=1, bulk=2, understood=False, preview=False)
+                with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
+                        mock.patch.object(T, "act_fix", side_effect=AssertionError("went past the check")), \
+                        mock.patch.object(T, "die", side_effect=SystemExit) as die:
+                    with self.assertRaises(SystemExit):
+                        T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
+                self.assertIn("--understood", die.call_args[0][0])
+
+    def test_no_tick_box_for_search_subtitles_and_refresh(self):
+        # the owner's decision of 2026-12-21: bulk Search, Search subtitles, Rescan and Refresh in Plex delete
+        # nothing, so their confirm has no tick box; arrtool takes --bulk without --understood for exactly these
+        self.assertEqual(T.BULK_ACT_NO_TICK, ("search", "episode-search", "subs", "refresh", "plex-refresh"))
+        self.assertEqual([k for k in S.FIX_BULK_ACTS if not S.fix_bulk_ticks(k)],
+                         ["search", "subs", "refresh", "plex-refresh"])
+        for do in T.BULK_ACT_NO_TICK:
+            with self.subTest(do=do):
+                args = mock.Mock(do=do, instance=None, item=1, bulk=2, understood=False, preview=False)
+                with mock.patch.object(T, "state_path", lambda *a: "/nonexistent/actions.jsonl"), \
+                        mock.patch.object(T, "die", side_effect=SystemExit) as die:
+                    try:
+                        T.cmd_act_send(mock.Mock(inst=lambda n: None), args)
+                    except (SystemExit, Exception):     # noqa: BLE001  past the gate; the mock model stops it later
+                        pass
+                for c in die.call_args_list:
+                    self.assertNotEqual(str(c[0][0]), T.BULK_ACT_UNTICKED)
 
     def test_arrtool_report_only_refuses_every_bulk_but_skip(self):
         # owner decision 1.0.9: arrtool checks it too, before anything is read, journaled or sent
@@ -179,13 +199,19 @@ class Units(unittest.TestCase):
         self.assertIn(">Search 2 titles</button>", h)
         self.assertIn("dlg-info", h)
         self.assertNotIn("dlg-bad", h)
-        # the tick box the go button needs (owner's choice: a second deliberate step, nothing to type)
-        self.assertIn("<input type=checkbox name=understood value=1 required> I checked the list: search these 2 "
-                      "titles</label>", h)
+        # no tick box for a bulk search (the owner's decision of 2026-12-21: it deletes nothing)
+        self.assertNotIn("name=understood", h)
+        self.assertNotIn("I checked the list", h)
         self.assertNotIn("type=password", h)
         self.assertNotIn("role=alert", h)
-        h = S.render_fix_bulk_confirm(dict(p, cmds=cmds[:1]), "/fix?area=search", error=S.FIX_BULK_UNTICKED)
-        self.assertIn("I checked the list: search this title</label>", h)
+        # the tick box the go button needs for the other kinds (owner's choice: a second deliberate step)
+        um = [(r, t, lib, dict(f, do="unmonitor")) for r, t, lib, f in cmds]
+        h = S.render_fix_bulk_confirm(dict(p, kind="unmonitor", cmds=um), "/fix?area=search")
+        self.assertIn("<input type=checkbox name=understood value=1 required> I checked the list: unmonitor these 2 "
+                      "titles</label>", h)
+        h = S.render_fix_bulk_confirm(dict(p, kind="unmonitor", cmds=um[:1]), "/fix?area=search",
+                                      error=S.FIX_BULK_UNTICKED)
+        self.assertIn("I checked the list: unmonitor this title</label>", h)
         self.assertIn(f"<div class='banner warn' role=alert>{S._e(S.FIX_BULK_UNTICKED)}</div>", h)
         self.assertNotIn("\n", S.FIX_BULK_UNTICKED)
         # seasons and the other kinds' words
@@ -256,7 +282,7 @@ class Http(D.HttpBase):
         for a in self.ran:
             self.assertIn("--do=search", a)
             self.assertIn("--bulk=8", a)                         # arrtool checks the press's size too
-            self.assertIn("--understood", a)                     # and the tick box
+            self.assertNotIn("--understood", a)                  # no tick box for a search (2026-12-21)
         self.assertNotIn("--item=11", sum(self.ran, []))
         self.assertNotIn("--item=2", sum(self.ran, []))
         self.assertNotIn("--item=3", sum(self.ran, []))
@@ -267,31 +293,31 @@ class Http(D.HttpBase):
         # confirmed=1 alone isn't enough: the confirm page again with one line, and nothing is sent
         ck = self.login()
         ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
-        code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search")] + ids)
+        code, body, _ = self.post(ck, [("kind", "unmonitor"), ("back", "/fix?area=search")] + ids)
         keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
         self.assertEqual(len(keys), 2)
         for extra in ([], [("understood", "0")], [("understood", "yes")]):
-            code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1")] +
+            code, body, _ = self.post(ck, [("kind", "unmonitor"), ("back", "/fix?area=search"), ("confirmed", "1")] +
                                       extra + ids + [("cmd", k) for k in keys])
             body = body.decode()
             self.assertEqual(code, 200, extra)
             self.assertIn(S._e(S.FIX_BULK_UNTICKED), body)
-            self.assertIn("Search 2 titles?", body)
+            self.assertIn("Unmonitor 2 titles?", body)
             self.assertEqual(re.findall(r"name=cmd value='([^']+)'", body), keys)     # the same list as before
-            self.assertIn("I checked the list: search these 2 titles", body)
+            self.assertIn("I checked the list: unmonitor these 2 titles", body)
         self.assertEqual(self.ran, [])
         # a forged list without the tick: refused back to To fix, nothing sent
-        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"),
+        code, _, h = self.post(ck, [("kind", "unmonitor"), ("back", "/fix?area=search"), ("confirmed", "1"),
                                     ("cmd", "../x")] + ids)
         self.assertEqual(code, 303)
         # not from a page (JSON): refused with the message
         code, body, _ = self.post(dict(ck, Accept="application/json"),
-                                  [("kind", "search"), ("confirmed", "1")] + ids + [("cmd", k) for k in keys])
+                                  [("kind", "unmonitor"), ("confirmed", "1")] + ids + [("cmd", k) for k in keys])
         self.assertEqual(code, 400)
         self.assertIn("I checked the list", body.decode())
         self.assertEqual(self.ran, [])
         # with the tick: sent, each command with --understood
-        code, _, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1"),
+        code, _, _ = self.post(ck, [("kind", "unmonitor"), ("back", "/fix?area=search"), ("confirmed", "1"),
                                     ("understood", "1")] + ids + [("cmd", k) for k in keys])
         self.assertEqual(code, 303)
         self.assertEqual(len(self.ran), 2)
@@ -299,10 +325,33 @@ class Http(D.HttpBase):
             self.assertIn("--understood", a)
         # the service's own send and act() refuse without it too
         with self.assertRaises(ValueError):
-            self.svc.fix_bulk_send("search", ["search:radarr:1"], keys, "/fix")
+            self.svc.fix_bulk_send("unmonitor", ["search:radarr:1"], keys, "/fix")
         with self.assertRaises(ValueError) as e:
-            self.svc.act({"do": "search", "instance": "radarr", "item": "1", "title": "Made Up 1", "bulk": "1"})
+            self.svc.act({"do": "unmonitor", "instance": "radarr", "item": "1", "title": "Made Up 1", "bulk": "1"})
         self.assertEqual(str(e.exception), S.FIX_BULK_UNTICKED)
+
+    def test_search_sends_without_the_tick_box(self):
+        # the owner's decision of 2026-12-21: the bulk Search confirm has no tick box; confirmed=1 with the confirm's
+        # list sends, without --understood, and the cap, the list check and the journal (arrtool act) stay
+        ck = self.login()
+        ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
+        code, body, _ = self.post(ck, [("kind", "search"), ("back", "/fix?area=search")] + ids)
+        body = body.decode()
+        self.assertNotIn("name=understood", body)
+        keys = re.findall(r"name=cmd value='([^']+)'", body)
+        self.assertEqual(len(keys), 2)
+        code, _, h = self.post(ck, [("kind", "search"), ("back", "/fix?area=search"), ("confirmed", "1")] + ids +
+                               [("cmd", k) for k in keys])
+        self.assertEqual(code, 303, h)
+        self.assertEqual(len(self.ran), 2)
+        for a in self.ran:
+            self.assertIn("--bulk=2", a)
+            self.assertNotIn("--understood", a)
+        # act() takes a bulk search without the tick, but still checks the count
+        self.svc.act_times.clear()
+        self.svc.act_at.clear()
+        with self.assertRaises(ValueError):
+            self.svc.act({"do": "search", "instance": "radarr", "item": "1", "title": "Made Up 1", "bulk": "11"})
 
     def test_a_forged_or_oversized_cmd_list_refuses_the_whole_press(self):
         # 1.0.9 review (M1): docs/write-gates.md promises it; one good fingerprint beside junk, a fingerprint twice,
@@ -475,7 +524,10 @@ class Http(D.HttpBase):
                 for k in keys:
                     self.assertRegex(k, S.FIX_BULK_ACT_KEY_RX)
                 self.assertEqual(self.ran, [])
-                self.assertIn(f"I checked the list: {spec['check'].format(these='these 2 titles')}</label>", body)
+                if S.fix_bulk_ticks(kind):
+                    self.assertIn(f"I checked the list: {spec['check'].format(these='these 2 titles')}</label>", body)
+                else:
+                    self.assertNotIn("name=understood", body)
                 self.assertIn(">" + spec["go"].format(n="2 titles") + "</button>", body)
                 code, _, h = self.post(ck, [("kind", kind), ("back", "/fix?area=search"), ("confirmed", "1"),
                                             ("understood", "1")] + ids + [("cmd", k) for k in keys])

@@ -271,7 +271,8 @@ def cmd_act_send(model, args):
     bulk_why = bulk_act_refusal(do, getattr(args, "bulk", None))
     if bulk_why or (getattr(args, "bulk", None) is not None and getattr(args, "preview", False)):
         die(bulk_why or "--bulk: not with --preview")
-    if getattr(args, "bulk", None) is not None and not getattr(args, "understood", False):
+    if getattr(args, "bulk", None) is not None and do not in BULK_ACT_NO_TICK and not getattr(args, "understood",
+                                                                                              False):
         die(BULK_ACT_UNTICKED)
     if getattr(args, "bulk", None) is not None and do not in BULK_REPORT_ONLY_OK:
         report_only_gate(f"act --do={do} --bulk")
