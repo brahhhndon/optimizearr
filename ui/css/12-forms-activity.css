@@ -16,7 +16,7 @@ form .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{
 :is(section#libraries-card,section#schedule-card){overflow:visible}
 @media (max-width:760px){:is(section#libraries-card,section#schedule-card) form .saverow{position:sticky;bottom:0;z-index:3}}
 /** C24, F17: the type select as wide as its words; Other profiles' label over its field, its hint under it */
-section#libraries-card table.libs select[name^=mode_]{width:auto;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}
+section#libraries-card table.libs select[name^=mode_]{width:250px;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}
 /** C19: Report only's state in its heading */
 section.rocard>h2 .pill{margin-left:8px;vertical-align:middle;font-size:12px}
 /** C30: a backup's file name small under what replaced it */

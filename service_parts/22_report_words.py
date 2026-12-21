@@ -16,7 +16,9 @@ SETTINGS_TAB_LEAD = {
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
                     "turn them on, each on its own card.",
-    "rules": "Rules for queue cleaning and Leaving Soon.\nSaving here changes nothing in Radarr, Sonarr or any other "
+    # live review (system-21): every section the tab holds
+    "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
+             "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
              "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
     "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",

@@ -53,3 +53,5 @@ table.libs label.othsp{display:block;margin-top:10px}table.libs label.othsp>.fhe
 /** L10e (1.0.6): General's release-check line as wide as the field help above it (a later card rule had
     widened every p in a card) */
 main .content section form p.relhelp{max-width:440px}
+/** live review (system-17, system-18): Settings → Libraries' rows: every Type select one width (the arrows line up down the column), the found address and its Use a different address on one line, the empty Other profiles box behind its + link */
+td.laddr>div.fhelp{display:inline;margin-right:8px}td.laddr>details.hfold:not([open]){display:inline-block}details.othadd{margin:8px 0 0}details.othadd>label.othsp{margin-top:4px}

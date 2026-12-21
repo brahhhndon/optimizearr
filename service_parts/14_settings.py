@@ -54,9 +54,15 @@ def render_ignored_downloads(v):
     """Settings → Rules: the one Ignored downloads list (a plain save: it only makes the tool do less)"""
     ig = v.get("ignored") if isinstance(v.get("ignored"), dict) else {}
     n = sum(len(x) for x in ig.values())
-    return ("<section id=ignored-downloads><h2>Ignored downloads" + (f" <span class='pill p-mut'>{n}</span>" if n else "")
-            + "</h2><p>Downloads nothing here acts on: queue cleaning never removes them, and the torrent buttons and "
-            "the torrent jobs (tags, categories, mover and space pause) leave them out.</p>"
+    # live review (system-21): a summary card with Edit, as the Rules cards above it (its list folds away)
+    pill = (f"<span class='pill p-ok'>{plural(n, 'download')} left alone</span>" if n else
+            "<span class='pill p-mut'>None</span>")
+    open_ = " open" if v_open_card() == "ignored_downloads" else ""
+    return ("<section id=ignored-downloads><h2>Ignored downloads</h2><div class='igrid rgrid'>"
+            f"<details class=icard id=int-ignored_downloads{open_}><summary><span class=iname>Ignored downloads</span>"
+            f"{pill}<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>Downloads nothing here acts "
+            "on: queue cleaning never removes them, and the torrent buttons and the torrent jobs (tags, categories, "
+            "mover and space pause) leave them out.</span></summary>"
             "<form method=post action='/settings/config'><input type=hidden name=section value=ignored_downloads>"
             "<label>Downloads to leave alone, one a line<br><textarea name=ignored rows=5 cols=50 spellcheck=false "
             "autocomplete=off>" + _e(ignored_text(ig)) + "</textarea>"
@@ -68,7 +74,8 @@ def render_ignored_downloads(v):
             "host name, its subdomains too) or client (Radarr/Sonarr's download client name, or qbit, transmission, deluge, "
             "rtorrent). Case doesn't matter. Each feature's own exceptions (private trackers, protected libraries, "
             "queue cleaning's ignore lists) still apply as well.</p></details>"
-            + _pw_field() + "<div class=saverow><button>Save ignored downloads…</button></div></form></section>")
+            + _pw_field() + "<div class=saverow><button>Save ignored downloads…</button></div></form></details></div>"
+            "</section>")
 
 
 # ================================================================= Settings → General: Report only
@@ -671,6 +678,10 @@ def render_torrent_jobs(v):
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
     switches = torrent_switch_list(sw)
+    mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
+    mp_pill = ("<span class='pill p-ok'>On</span>" if mp_on else "<span class='pill p-mut'>Off</span>") + (
+        "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
+    mp_open = " open" if v_open_card() == "mover_pause" or (mp_on and not cmap) else ""
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
     # review 2 (19): short lines, not paragraphs: what each job needs, what mover pause does, and the mover script
@@ -680,12 +691,16 @@ def render_torrent_jobs(v):
                          "Each needs its job on Settings → Schedule.",
                          "Each has its own switch at the bottom of this card. Turning one on asks first."],
                         lead="Jobs that stop, start or recategorize torrents on their own.")
-            + "<h3 id=mover-pause>Mover pause</h3>"
+            # live review (system-21): Mover pause's settings are a summary card with Edit, as the Rules cards
+            + "<div class='igrid rgrid'>" + f"<details class=icard id=mover-pause{mp_open}><summary><span class=iname>"
+            "Mover pause</span>" + mp_pill + f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>"
+            "Stops the torrents Unraid's mover can't move while they seed, just before it runs, and starts them "
+            "after.</span></summary>"
             + help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
                         more=MOVER_SCRIPT_LINES)
-            + lead + form + "<h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+            + lead + form + "</details></div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
 def torrent_switch_list(sw, auth=True):
@@ -2187,30 +2202,32 @@ def render_webhooks(hooks, auth):
         return "".join(out)
     # 7.F12: the column says whether its secret URL is made (the URL itself is shown once, when it is made)
     out.append("<table><tr><th>Source</th><th>Secret URL</th><th>Last call</th><th class=num>Calls</th><th><span class=sr>Actions</span></th></tr>")
+    # live review (system-19): a source whose app isn't set up has no row (it can't be made yet): one line under the
+    # table names each, with the step that comes first as a link
+    later = []
     for h in hooks or []:
-        if h["set"]:
-            state = f"<span class=ok>made</span> <span class=mut>({when_text(h.get('created'))})</span>"
-            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…") +
-                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del"))
-        elif h.get("ready", True):
-            state = "<span class=mut>not made yet</span>"
-            acts = post_form(WEBHOOK_POST, {"source": h["source"], "action": "create"}, "Create")
-        else:
-            state = "<span class=mut>not made yet</span>"
-            # Radarr and Sonarr are libraries (Settings → Libraries); the rest are Integrations cards, opened
+        if not h["set"] and not h.get("ready", True):
             src = h["source"]
             href = "/settings?tab=libraries" if src in ("radarr", "sonarr") else \
                 f"/settings?tab=integrations&open={src}#int-{src}"
             # C22 (1.0.8): no Create that looks like the live ones: the step that comes first, as a link
-            acts = (f"<span class='mut whneed'>Create needs {_e(h['label'])} first: <a class=nw href='{_e(href)}'>"
-                    f"Set up {_e(h['label'])} →</a></span>")
+            later.append(f"<a class='whneed nw' href='{_e(href)}'>Set up {_e(h['label'])} →</a>")
+            continue
+        if h["set"]:
+            state = f"<span class=ok>made</span> <span class=mut>({when_text(h.get('created'))})</span>"
+            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…") +
+                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del"))
+        else:
+            state = "<span class=mut>not made yet</span>"
+            acts = post_form(WEBHOOK_POST, {"source": h["source"], "action": "create"}, "Create")
         ev = str(h.get("event") or "")
         last = (f"<span class=when>{_when(h['last'])}</span>" +
                 (f" <span class=mut title='{_e(ev)}'>({_e(WEBHOOK_EVENT_NOUNS.get(ev, ev.lower()))})</span>" if ev
                  else "") if h.get("last") else "<span class=mut>never</span>")
         out.append(f"<tr><td>{_e(h['label'])}</td><td>{state}</td><td>{last}</td><td class=num>"
                    f"{_int(h.get('count')):,}</td><td><div class=acts>{acts}</div></td></tr>")
-    out.append("</table><p class=mut>Rotate makes a new URL and the old one stops working at once. Recent calls "
+    out.append("</table>" + (f"<p class=mut>These can send one once they are set up: {' · '.join(later)}</p>"
+                             if later else "") + "<p class=mut>Rotate makes a new URL and the old one stops working at once. Recent calls "
                "are on <a href='/activity?kind=webhook'>Activity</a>. Where to paste the URL in each app shows when you "
                "make it.</p></section>")
     return "".join(out)
@@ -2330,6 +2347,10 @@ FLASH_FIXES.update({f"reload_{k}": (f"/settings?tab={k}", "Reload this tab")
                     for k, _ in SETTINGS_TABS})
 
 
+# live review (system-21): the Rules tab's own cards a link may open (?open=), beside the Integrations ones
+RULES_PAGE_CARDS = ("mover_pause", "ignored_downloads")
+
+
 def settings_form_back(f, tab):
     """where a Settings form came from, as a same-origin address built from fixed names only (3.3, 3.F7, 3.13): its
     card open (an Integrations or Rules card, a writer switch's card, Leaving Soon's libraries), the Remove… row of a
@@ -2339,7 +2360,9 @@ def settings_form_back(f, tab):
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
     if sec == "mover_pause":
-        return f"{base}#mover-pause"
+        return f"{base}&open=mover_pause#mover-pause"
+    if sec == "ignored_downloads":
+        return f"{base}&open=ignored_downloads#ignored-downloads"
     if sec == "cloudflare":
         return f"{base}#cloudflare"
     if sec == "writer_switch" and f.get("switch") == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
@@ -3870,6 +3893,13 @@ def _render_config_tab(tab, v, auth):
         out.append(render_cloudflare_card(v))   # 1.0.7: shown with a solver found, or the cache on
         return "".join(out)
     if tab == "rules":
+        # live review (system-21): every section of the tab in one row of chips, as General has
+        out.append(section_index([("#int-queue_clean", "Queue cleaning", None, False, False),
+                                  ("#int-leaving_soon", "Leaving Soon", None, False, False),
+                                  ("#int-quarantine", "Files and checks", None, False, False),
+                                  ("#int-keep_fixed", "Keep it fixed", None, False, False),
+                                  ("#int-torrent_jobs", "Torrent jobs", None, False, False),
+                                  ("#ignored-downloads", "Ignored downloads", None, False, False)]))
         out.append(render_integration_forms(v, rules=True))
         out.append(render_torrent_jobs(v))      # 1.0.7: mover pause and the torrent jobs' switches
         out.append(render_ignored_downloads(v))
@@ -4274,9 +4304,9 @@ def _render_config_tab(tab, v, auth):
                             f"<td class=laddr>{libraries_address_cell(n, u, v.get('static'), (v.get('found_urls') or {}).get(n))}"
                             "</td></tr>")
             # M33 (1.0.6): what every row would repeat, said once over the table
-            legend = [f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}"]
-            if not v.get("static"):
-                legend.append("<b>Found</b>: the address each library answered at, at the last Apps check.")
+            # live review (system-17): the legend keeps only what is about some rows (4K, Read only); what Language
+            # guards are folds under More about this, and Found is said on the Address column's hover
+            legend = []
             # R2 S10-18: the libraries that share every 4K line get one line, not two that both start with their names
             by_libs = {}
             for w_, libs_ in fourk.items():
@@ -4290,7 +4320,9 @@ def _render_config_tab(tab, v, auth):
                 legend.append(f"<b>{gloss_link('Read only', 'read-only-and-managed')}</b> rows: the profiles "
                               "listed are scored only once the library is Managed. Pick another type to change them.")
             # C4 (1.0.8): how saving works and what the types do come before the rows they explain, not under them
-            out.append(help_list(
+            # live review (system-17): one line before the rows; the rest of how saving works, per-title copies and
+            # the profile ticks fold under More about this
+            out.append(help_list([],
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
                             "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
@@ -4299,15 +4331,17 @@ def _render_config_tab(tab, v, auth):
                             "the first time a title moves into it, and scores it with the profile it is a copy of.",
                             "Quality profiles: tick the ones your titles use (\"formats scored\" counts the formats "
                             "that already carry a score in it). Tick boxes appear once the Apps check has read the "
-                            "library. Before that, type the names, separated by commas."],
-                           [("Address: blank uses the one found on this server. " if not v.get("static") else
+                            "library. Before that, type the names, separated by commas.",
+                            ("Address: blank uses the one found on this server. " if not v.get("static") else
                              "Address: where the library answers. ") +
                             "A key saved on Settings → Keys is tied to the address: after changing it, save the key "
                             "again.",
                             "A fresh Radarr or Sonarr has no profile with format scores, so nothing uses the formats "
-                            "until you name the profiles your titles use."],
-                           lead="How saving works:") + MODE_HELP)
-            out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
+                            "until you name the profiles your titles use.",
+                            Html(f"<b>{gloss_link('Language guards', 'language-guards')}</b>: {_e(LG_HINT)}")],
+                           lead=LIBRARIES_SAVE_LEAD) + MODE_HELP)
+            if legend:
+                out.append("<p class='mut fhelp libleg'>" + "<br>".join(legend) + "</p>")
             out.append(f"<table class=libs><tr><th>Library</th><th>Type</th><th>Quality profiles to score"
                        f"</th><th>{_e(which.capitalize())}</th></tr>" + "".join(rows) + "</table>")
         if not (v.get("instances") or {}):

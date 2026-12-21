@@ -9,6 +9,9 @@ LIBRARIES_SAVE_WORDS = ("Save… changes nothing in Radarr or Sonarr. Read only 
                         "staged on Changes and takes effect when you plan and Apply there. Profiles, language guards "
                         "and per-title copies are saved at once and used at the next plan. After Save, the message at "
                         "the top says what changed for each library.")
+# live review (system-17): the one line over the libraries table (LIBRARIES_SAVE_WORDS and the rest fold under it)
+LIBRARIES_SAVE_LEAD = ("How saving works: Read only saves at once. Every other type is staged on Changes and takes "
+                       "effect when you Apply there.")
 COPY_WORDS = {"Keep": "copy made for Keep", "Efficient": "copy made for Efficient",
               "Lossless": "copy made for Lossless"}
 
@@ -63,6 +66,10 @@ def libraries_profiles_cell(n, m, live):
                f"name='sp_{_e(n)}' size=16 value='{_e(other)}' "
                f"aria-label='{_e(n)}: other quality profiles to score'><span class='mut fhelp othh'>Names not "
                "ticked above, comma separated</span></label>")
+        if not ro and not other:
+            # live review (system-17): an empty box on every row was a third of its height: one short link opens it
+            # (the field still goes with the form, empty)
+            oth = f"<details class='hmore flat othadd'><summary>+ add a profile name</summary>{oth}</details>"
         cell = f"<input type=hidden name='spshown~{_e(n)}' value=1>{''.join(parts)}{oth}"
     elif ro:
         cell = (f"<input type=hidden name='sp_{_e(n)}' value='{_e(', '.join(cur_sp))}'>"
@@ -150,7 +157,7 @@ def libraries_address_cell(n, u, static, found):
         # where the library answered then; until the next check it can lag an override just cleared
         # A12-lib: "(at the last Apps check)" kept whole, never "(at" left at a line's end
         # M33 (1.0.6): "at the last Apps check" is said once, over the table; here only on hover
-        said = f"Found: <code title='at the last Apps check'>{_e(found)}</code>"
+        said = f"Found: <code title='the address it answered at, at the last Apps check'>{_e(found)}</code>"
     else:
         said = "Not read yet: see <a href='/apps'>Apps</a>"
     if u:

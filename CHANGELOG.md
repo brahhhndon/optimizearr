@@ -5,6 +5,16 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Settings → Integrations puts the apps you run first** (live review, system-19): the ones not set up fold into one
+  "Add another: Transmission · Deluge · …" row per group, the Webhooks table lists only sources that can send (the
+  rest are one "Set up …" line), and every set-up card says "Answered 2 h ago", "Last check failed" or "Not checked
+  yet" (from its saved key's last Test or the last job that read it).
+- **Settings → Rules** (live review, system-21): its lead and a chip row name every section; Mover pause and Ignored
+  downloads are summary cards with Edit like the rest; pills are On / Off (or "Removals off · default rules") for a
+  card that acts and Default / Custom for limits; no "Keep it fixed" heading over the card of that name.
+- **Settings → Libraries opens on the rows** (live review, system-17, system-18): one lead line, the rest of how
+  saving works and the Language guards note under More about this, the empty Other profiles box behind "+ add a
+  profile name", the found address and its Use a different address on one line, and every Type select one width.
 - **The header box says "Jump to a page or title" on every page** (live review, system-20), Settings → Integrations
   and the other pages without script too: Find there already offers a page whose name you type. The "/" key hint
   stays a script-on extra.

@@ -147,8 +147,8 @@ class RecommendedOff(unittest.TestCase):
 
     def test_all_recommended_on_stays_folded(self):
         h = sched({"verify": {}, "drift": {}, "backup": {"enabled": True}})
-        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all of them "
-                      "recommended</span>", h)
+        self.assertIn("<details class=sched><summary><b>Core checks</b> <span class='mut scnt' data-count-on='3' data-count-jobs='3'>3 of 3 on · all 3 "
+                      "recommended jobs are on</span>", h)          # live review (system-22): their state, not a count
 
     def test_two_off_is_counted(self):
         self.assertIn("2 recommended jobs off: Config check, Format and profile backup",
@@ -300,8 +300,9 @@ class Words(unittest.TestCase):
         self.assertNotIn("nightly", S.job_label("backup")[1])
 
     def test_the_intro_covers_the_boxes_under_downloads(self):
-        lead = S.SETTINGS_TAB_LEAD["schedule"]
-        self.assertIn("torrent jobs under Downloads", lead)
+        # live review (system-22): the tab's lead is one line; the card under it names these boxes, once
+        h = sched({}, blocks=TORRENT_BLOCKS)
+        self.assertIn("torrent jobs under Downloads", h)
         h = sched({"qbit-tag": {}, "qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
         for n in ("qbit-tag", "qbit-category"):
             self.assertIn("Only reads until you tick the box below", row(h, n), n)

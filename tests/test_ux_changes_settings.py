@@ -365,8 +365,10 @@ class KeysAndWebhooks(unittest.TestCase):
                  {"source": "radarr", "label": "Radarr", "set": False, "ready": True, "count": 0}]
         html = S.render_webhooks(hooks, "password")
         # C22 (1.0.8): no grayed Create that looks like the live one: the step that comes first, as a link
-        self.assertIn("Create needs Tautulli first: <a class=nw href='/settings?tab=integrations&amp;open=tautulli"
-                      "#int-tautulli'>Set up Tautulli →</a>", html)
+        # live review (system-19): a source not set up has no row, only its step under the table
+        self.assertIn("These can send one once they are set up: <a class='whneed nw' "
+                      "href='/settings?tab=integrations&amp;open=tautulli#int-tautulli'>Set up Tautulli →</a>", html)
+        self.assertNotIn("<tr><td>Tautulli</td>", html)
         self.assertEqual(html.count("<button disabled"), 0)
         self.assertEqual(html.count(">Create</button>"), 1)
         self.assertNotIn("docs/integrations.md", html)

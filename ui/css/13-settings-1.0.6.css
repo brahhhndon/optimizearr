@@ -75,3 +75,5 @@ table.hogs td.num .vbar{height:6px;border-radius:3px;width:100px;max-width:100px
 details.mmcause~details.mmcause{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}/** V8: Wanted's phone library picker is a GET filter: a plain button, not the filled one */
 form.wsel:not(.inline):not(.find):not(.filters):not(.frow)>button{background:var(--btn);border-color:var(--btnb);color:var(--hi)}form.wsel:not(.inline):not(.find):not(.filters):not(.frow)>button:hover{background:var(--btnh);border-color:var(--btnhb)}/** V6: the Setup banner's Hide and "until a step changes" keep room from its right edge; the extras-only banner */
 section.setup1{padding-right:20px}section.setup1.s1extra>p{margin:0 0 4px}section.setup1.s1extra>div.warn:first-child{margin-top:0}
+/** live review (system-19): Integrations' apps not set up, folded into one short Add another row under the set-up cards */
+details.iadd{margin:0 0 14px}details.iadd>div.iaddg{margin-top:8px}

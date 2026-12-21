@@ -269,6 +269,30 @@ def ms_datefix_html(name, cur, keys, df, now=None):
             f"{len(parts)} done</span></h4>" + datefix_parts_html(parts) + "</div>")
 
 
+def card_reach_pill(keys, now=None):
+    """live review (system-19): a set-up card the Apps check doesn't read (Plex, Tautulli, Seerr, Bazarr) says whether
+    it answered lately too, as a download client's card does: from its saved keys, the latest of a job that read one
+    (key_last_read) or a Test that passed -> "Answered 2 h ago"; a last test that failed and nothing read since ->
+    "Last check failed"; nothing known -> "Not checked yet". Nothing is read here"""
+    best = None                                     # (at, ok)
+    for r in keys or []:
+        if not isinstance(r, dict):
+            continue
+        rd = r.get("read") if isinstance(r.get("read"), dict) else None
+        t = r.get("test") if isinstance(r.get("test"), dict) else None
+        for at, ok in ((rd or {}).get("at"), True), ((t or {}).get("at"), (t or {}).get("ok")):
+            if at and ok in (True, False) and local_dt(at) and (best is None or str(at) > str(best[0])):
+                best = (at, ok)
+    if best is None:
+        return ("<span class='pill p-mut' title='No job has read it and no Test has run since its key was saved'>"
+                "Not checked yet</span>")
+    if not best[1]:
+        return "<span class='pill p-bad' title='Its last Test failed, and no job has read it since'>Last check failed</span>"
+    ago = rel_time(best[0], now or datetime.datetime.now())
+    return ("<span class='pill p-ok' title='Its last Test, or the last job that read it'>Answered"
+            + (f" {_e(ago)}" if ago else "") + "</span>")
+
+
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
                       libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
@@ -453,17 +477,20 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
         else:
             pill = f"<span class='pill {LS_RULE_PILL[st][0]}'>{_e(LS_RULE_PILL[st][1])}</span>"
     elif rule and cur:
-        pill = ("<span class='pill p-ok'>On</span>" if rule_on else
-                "<span class='pill p-mut'>Set, removals off</span>") if rule_on is not None else \
-            "<span class='pill p-ok'>Set</span>"
+        # live review (system-21): two pill families on Rules: on / off first for a card that acts (queue cleaning's
+        # removals, Leaving Soon, Keep it fixed), Default / Custom for a card of limits
+        pill = ("<span class='pill p-ok'>Removals on · custom rules</span>" if rule_on else
+                "<span class='pill p-mut'>Removals off · custom rules</span>") if rule_on is not None else \
+            "<span class='pill p-ok'>Custom</span>"
     elif on and name in MS_SECTION_CARDS and not arrtool.plex_sections_conf(cur):
         # an address and no library picked: its date fix and snapshot save nothing yet (amber: a step to do)
         # "Connected" only when the last Apps check didn't fail (the address alone is no connection)
         bad = isinstance(check, dict) and not check.get("ok")
         pill = (f"<span class='pill p-find'>{'Set up' if bad else 'Connected'} · libraries not picked</span>"
-                + client_check_pill(check))
+                + (client_check_pill(check) if isinstance(check, dict) else card_reach_pill(keys)))
     elif on:
-        pill = "<span class='pill p-ok'>Configured</span>" + client_check_pill(check)
+        pill = "<span class='pill p-ok'>Configured</span>" + (client_check_pill(check) if isinstance(check, dict)
+                                                              else card_reach_pill(keys))
     elif name == "prowlarr" and local:
         pill = "<span class='pill p-ok'>Read from appdata</span>"
     elif cur and not rule:
@@ -475,12 +502,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
         pill = "<span class='pill p-mut'>Folder found, no answer</span>"
     elif rule and name in RULE_DEFAULT_CARDS and name != "queue_clean":
         # 1.0.5 (D105): nothing saved yet: the defaults the fields show are what the job uses
-        pill = "<span class='pill p-mut'>Defaults</span>"
+        pill = "<span class='pill p-mut'>Default</span>"
     elif name == "queue_clean":
         # 1.F65: no block is not "Off": its default rules sort the Queue page; only removals are off
         # the Schedule job's remove tick reads the defaults too (arrtool falls back to them): say so when it is on
-        pill = ("<span class='pill p-ok'>Defaults, removals on</span>" if rule_on else
-                "<span class='pill p-mut'>Defaults, removals off</span>")
+        pill = ("<span class='pill p-ok'>Removals on · default rules</span>" if rule_on else
+                "<span class='pill p-mut'>Removals off · default rules</span>")
         rows.insert(0, help_line("No rules are saved yet, so the defaults shown here are used: they already sort the "
                                  "Queue page. Saving any one rule here (Save…) turns the Queue page's bulk Remove on"
                                  # §9.3 (1.0.6): "removals stay off" is the card's lead already, not said twice
