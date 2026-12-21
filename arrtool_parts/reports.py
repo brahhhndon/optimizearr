@@ -1315,7 +1315,7 @@ def ladder_key(label, files, scores):
 # the formats each file matched in the last Estimate, per library, kept while that library's format definitions are
 # unchanged: a score, a place or a new audit then evaluates only the files it hasn't seen (1.1.2: 104 s to seconds)
 ESTIMATE_CACHE = "estimate-cache.json.gz"
-ESTIMATE_CACHE_VERSION = 1
+ESTIMATE_CACHE_VERSION = 2        # round 2 (S12-O2): each format's definition digest kept too ("specs")
 
 
 def _formats_fingerprint(R, app):
@@ -1392,7 +1392,20 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         R = b.build()
         cfs = None                       # prepared only when a file isn't in the cache
         fp = _formats_fingerprint(R, app)
-        had = cache.get(n) if isinstance(cache.get(n), dict) and cache[n].get("fp") == fp else {}
+        # round 2 (S12-O2): a digest of each format's definition. Formats changed since the cache (a group move
+        # changes one or two): a cached file keeps its answer for every unchanged format, and only the changed or
+        # new ones are evaluated (as ladder_file_matches(prior=) does); a format gone is dropped
+        specs = {k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16] for k, v in ladder_cf_specs(R).items()}
+        prev = cache.get(n) if isinstance(cache.get(n), dict) else {}
+        pspecs = prev.get("specs") if isinstance(prev.get("specs"), dict) else None
+        same, todo = None, None          # None: every cached answer stands (the same definitions)
+        if prev.get("fp") == fp:
+            had = prev
+        elif pspecs is not None:
+            had = prev
+            same = {k for k, d in specs.items() if pspecs.get(k) == d}
+        else:
+            had = {}
         table = list(had.get("names") or []) if isinstance(had.get("names"), list) else []
         seen = had.get("files") if isinstance(had.get("files"), dict) else {}
         index = {tuple(x): i for i, x in enumerate(table) if isinstance(x, list)}
@@ -1418,6 +1431,15 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             got = seen.get(sig)
             if isinstance(got, int) and 0 <= got < len(table) and isinstance(table[got], list):
                 names = set(table[got])
+                if same is not None:
+                    if todo is None:
+                        todo = prepare_cfs([c for c in R["cfs"].values() if c.get("name") not in same])
+                    names = (names & same) | (evaluate(todo, str(f.get("name") or ""), app, **kw) if todo else set())
+                    key = tuple(sorted(names))
+                    if key not in index:
+                        index[key] = len(table)
+                        table.append(list(key))
+                    got = index[key]
             else:
                 if cfs is None:
                     cfs = prepare_cfs(R["cfs"].values())
@@ -1467,7 +1489,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         # only the name lists this run used, renumbered: the cache never grows past the library's own files
         used = sorted(set(kept.values()))
         renum = {old: i for i, old in enumerate(used)}
-        new_cache[n] = {"fp": fp, "names": [table[i] for i in used], "files": {k: renum[v] for k, v in kept.items()}}
+        new_cache[n] = {"fp": fp, "specs": specs, "names": [table[i] for i in used],
+                        "files": {k: renum[v] for k, v in kept.items()}}
     if use_cache and files:
         _write_estimate_cache(state_dir, new_cache)
     return out

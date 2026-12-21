@@ -116,6 +116,15 @@ class EstimateCacheTests(unittest.TestCase):
             with gzip.open(path, "wt", encoding="utf-8") as fh:
                 json.dump(doc, fh)
             self.run_est()
+            # round 2 (S12-O2): each format's own definition is kept too: unchanged ones keep their answers
+            self.assertEqual(calls, [])
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                doc = json.load(fh)
+            doc["libraries"]["radarr"]["fp"] = "not-these-formats"
+            doc["libraries"]["radarr"]["specs"] = {}           # every definition differs: every file again
+            with gzip.open(path, "wt", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+            self.run_est()
             self.assertEqual(len(calls), 60)
         finally:
             T.evaluate = real
@@ -133,7 +142,7 @@ class EstimateCacheTests(unittest.TestCase):
         with gzip.open(os.path.join(self.tmp, T.ESTIMATE_CACHE), "rt", encoding="utf-8") as fh:
             doc = json.load(fh)
         lib = doc["libraries"]["radarr"]
-        self.assertEqual(set(lib), {"fp", "names", "files"})
+        self.assertEqual(set(lib), {"fp", "specs", "names", "files"})
         self.assertLessEqual(len(lib["files"]), 60)
         self.assertTrue(all(isinstance(v, int) and 0 <= v < len(lib["names"]) for v in lib["files"].values()))
 
