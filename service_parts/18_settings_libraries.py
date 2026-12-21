@@ -4343,9 +4343,10 @@ def fleet_tasks_note(rep, libs):
     if not probs:
         return ""
     tw = apps_tally_words(apps_tally(rep, libs))
-    return (f"<div class=mut>On Apps: <a href='/apps#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} "
-            f"to look at</a>, each app once" + (f" ({_e(tw)})" if tw else "") + ". The count above is every warning "
-            "in every app read, Read only libraries, old copies and Prowlarr's indexer checks included.</div>")
+    return ("<div class=mut title='The count above is every warning in every app read: Read only libraries, old "
+            "copies and Prowlarr&#x27;s indexer checks included. Apps counts each app once.'>On Apps: "
+            f"<a href='/apps#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look at</a>"
+            + (f" ({_e(tw)})" if tw else "") + "</div>")
 
 
 def prowlarr_set_up(rep):

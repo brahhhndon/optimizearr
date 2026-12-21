@@ -46,6 +46,7 @@ class AppsCounts(unittest.TestCase):
         h = S.fleet_tasks_note(rep(), {})
         self.assertIn("On Apps: <a href='/apps#look'>3 things to look at</a>", h)
         self.assertIn("4 warnings in 2 libraries, 1 warning in Prowlarr", h)
+        self.assertIn("title='The count above is every warning in every app read", h)
         self.assertEqual(S.fleet_tasks_note({}, {}), "")
         self.assertIn("across 14 apps read", S.summary_text(
             "FLEET: 0 danger, 22 warning(s), 1 health error(s) on 14 instance(s), 0 new"))
@@ -122,8 +123,9 @@ class TasksPage(unittest.TestCase):
         self.assertEqual(S.plural_fix("158 2160p file(s)"), "158 2160p files")
         self.assertIn("500+ stale (the list stops at 500)", S.summary_text("Missing in plex 12, stale 500"))
         h = S.job_findings_link("import-check", "findings", {"import": 2, "language": 5}, "225 suspect file(s)")
-        self.assertIn("Why fewer than 225: To fix counts rows", h)
-        self.assertNotIn("Why fewer", S.job_findings_link("import-check", "findings", {"import": 2}, "2 broken"))
+        self.assertIn("Not 225: a row can hold several</div>", h)
+        self.assertIn("title='To fix counts rows: one row can hold several files", h)
+        self.assertNotIn("Not 2:", S.job_findings_link("import-check", "findings", {"import": 2}, "2 broken"))
 
     def test_dots_have_a_label(self):
         j = {"runs": [{"at": "2026-12-20T10:00:00", "kind": "ok"}, {"at": "2026-12-21T10:00:00", "kind": "findings"}]}

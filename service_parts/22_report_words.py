@@ -179,8 +179,8 @@ def job_findings_link(n, kind, counts=None, summary=""):
             # so the rest don't read as lost
             m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
             first = _int(m.group(1).replace(",", "")) if m else 0
-            why = (f"<div class=mut>Why fewer than {first:,}: To fix counts rows, and one row can hold several files; "
-                   "rows you hid or ignored aren't counted.</div>"
+            why = (f"<div class=mut title='To fix counts rows: one row can hold several files, and rows you hid or "
+                   f"ignored aren&#x27;t counted'>Not {first:,}: a row can hold several</div>"
                    if first > total else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
                     f"</div>{why}")
