@@ -7538,6 +7538,130 @@ class Service:
         return {"rows": rows, "until": until, "gap": L["gap"], "copies": copies,
                 "files_at": snapf.get("at"), "audited": bool(seen)}
 
+    # -- 1.1.2 (backlog 45): Titles by style, GET /styles. Read only: its one button is the existing bulk staging
+    # (BULK_POST, the pending overlay.json), so Changes → plan → Apply makes a move real
+    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1):
+        """the Titles by style page's data, offline (no arr call): every Managed library, and for one its titles by
+        list (Standard, Keep, Efficient, Lossless, its styles) from the last audit's profiles, each with its files,
+        size, x264/x265 counts, main groups and where the choice comes from (picked in the arr, overlay.json, a
+        staged change). q, src, mostly, sort and pg filter, order and page the list (each checked against a fixed
+        set; anything else is the default)"""
+        model = self.load_model()
+        insts = model.c["instances"]
+        managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
+        if lib not in managed:
+            lib = managed[0] if managed else None
+        out = {"library": lib, "libraries": managed, "staged_count": len(self.pending_edits())}
+        if lib is None:
+            return out
+        snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
+                      (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
+        key = ("styles", lib, stamp)
+        with self.whatif_lock:
+            got = self.ladder_cache.get(key)
+        if got is None:
+            got = self._styles_compute(model, lib)
+            with self.whatif_lock:
+                if len(self.ladder_cache) > 10:
+                    self.ladder_cache.clear()
+                self.ladder_cache[key] = got
+        counts = collections.Counter(r["style"] for r in got["rows"])
+        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ in ("Standard",)]
+        if style not in styles:
+            style = next((s_ for s_ in ("Keep", "Efficient") if counts.get(s_)), None) or \
+                next((s_ for s_ in styles if s_ != "Standard" and counts.get(s_)), "Standard")
+        src = src if src in STYLES_SOURCES else ""
+        mostly = mostly if mostly in STYLES_MOSTLY else ""
+        sort = sort if sort in STYLES_SORTS else STYLES_SORTS[0]
+        words = find_words(q)
+        rows = []
+        for r in got["rows"]:
+            if r["style"] != style:
+                continue
+            if src and r["src"] != src:
+                continue
+            if mostly == "x264" and not r["x264"] > r["x265"]:
+                continue
+            if mostly == "x265" and not (r["x265"] and r["x265"] >= r["x264"]):
+                continue
+            if words and find_match(words, f"{r['title']} {r['year'] or ''}") is None:
+                continue
+            rows.append(r)
+        if sort == "size":
+            rows.sort(key=lambda r: (-r["size"], r["title"].lower()))
+        elif sort == "x264":
+            rows.sort(key=lambda r: (-r["x264"], -r["size"], r["title"].lower()))
+        else:
+            rows.sort(key=lambda r: (r["title"].lower(), r["year"] or 0))
+        pages = max(1, -(-len(rows) // STYLES_PAGE))
+        pg = min(max(1, _int(pg) or 1), pages)
+        ov = self.safe_overlay_choices()
+        return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
+                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows),
+                    rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
+                    files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
+                    if lib in ov else [], stageable=lib in ov)
+
+    def _styles_compute(self, model, lib):
+        """one library's titles from the last audit (one row per title, by its arr id), with the overlay and the
+        staged changes: [{item, title, year, profile, style, files, size, x264, x265, groups, src, listed, staged}]"""
+        c = model.c["instances"][lib]
+        app = c["app"]
+        idk = OVERLAY_ID[app]
+        snapf = self._files_snapshot() or {}
+        by = collections.OrderedDict()
+        for f in ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []:
+            it = _int(f.get("item"))
+            if it <= 0 or not f.get("title"):
+                continue
+            t = by.get(it)
+            if t is None:
+                t = by[it] = {"item": it, "title": str(f["title"])[:300], "year": _int(f.get("year")) or None,
+                              "id": None, "profile": "", "files": 0, "size": 0, "x264": 0, "x265": 0,
+                              "groups": collections.Counter()}
+            t["files"] += 1
+            t["size"] += max(0, _int(f.get("size")))
+            cd = f.get("codec")
+            if cd in ("x264", "x265"):
+                t[cd] += 1
+            g = str(f.get("group") or "").strip()[:60]
+            if g:
+                t["groups"][g] += 1
+            t["id"] = t["id"] or f.get(idk)
+            t["profile"] = t["profile"] or str(f.get("profile") or "")[:120]
+        try:
+            lists = ((self.live_overlay()["instances"].get(lib) or {}).get("variants") or {})
+        except (OSError, ValueError):
+            lists = {}
+        listed = {}
+        for v, lst in (lists.items() if isinstance(lists, dict) else ()):
+            for e in lst if isinstance(lst, list) else ():
+                if isinstance(e, dict) and e.get(idk) is not None:
+                    listed.setdefault(e[idk], str(v))
+        staged = {}
+        try:
+            for e in self.pending_edits():
+                if isinstance(e, dict) and e.get("kind") == "overlay" and e.get("instance") == lib and \
+                        e.get("id_key") == idk and e.get("id") is not None:
+                    staged[e["id"]] = str(e.get("variant") or "")
+        except (OSError, ValueError):
+            pass
+        names = ["Standard", "Keep", "Efficient", "Lossless"] + [s_ for s_ in arrtool.styles_of(c)
+                                                                 if s_ not in ("Standard", "Keep", "Efficient", "Lossless")]
+        rows = []
+        for t in by.values():
+            style = arrtool.variant_of(t["profile"]) or "Standard"
+            if style not in names:
+                names.append(style)
+            lst = listed.get(t["id"]) if t["id"] is not None else None
+            src = ("overlay" if lst else "file" if style == "Lossless" and app == "radarr" else
+                   "arr" if style != "Standard" else "ladder")
+            rows.append(dict(t, style=style, src=src, listed=lst,
+                             staged=staged.get(t["id"]) if t["id"] is not None else None,
+                             groups=[g for g, _ in t["groups"].most_common(3)]))
+        return {"rows": rows, "styles": names, "app": app, "audited": bool(by), "files_at": snapf.get("at")}
+
     # -- the owner's own ranks (custom_tiers): the Organize page's gate, POST /changes/custom-tier
     def _ctier_live(self, lib):
         """the library's own ranks as the staged config has them (the live ones when nothing is staged)"""

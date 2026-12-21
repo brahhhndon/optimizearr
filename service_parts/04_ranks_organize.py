@@ -924,8 +924,13 @@ def _prefs_copies(v):
         lst = f" · {_int(c.get('listed'))} listed in overlay.json" if c.get("listed") else ""
         name = (f"Style {c['name']}" if c.get("kind") == "style" else
                 f"Standard ({c['profile']})" if c.get("name") == "Standard" and c.get("profile") else c["name"])
+        # 1.1.2 (backlog 45): a list that holds titles links to them on Titles by style
+        if v.get("audited") and _int(c.get("titles")) and c.get("kind") != "other_base":
+            n_ = (f"<a href='{_e(page_url(STYLES_PATH, lib=v.get('library'), style=c['name']))}'>{_e(n_)}</a>")
+        else:
+            n_ = _e(n_)
         rows.append(f"<tr><td><b>{_e(name)}</b></td><td>{_e(prefs_copy_words(c))}</td><td>{_e(stop)}</td>"
-                    f"<td>{_e(n_)}{_e(lst)}</td></tr>")
+                    f"<td>{n_}{_e(lst)}</td></tr>")
     return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles with a file"
             "</th></tr>"
             + "".join(rows) + "</table>")
@@ -937,7 +942,8 @@ def render_preferences(v, note="", err=""):
         ["Your taste in one place: which encodes win, where upgrades stop, and which titles follow a list of their own.",
          Html("A rank's <b>Place</b> stages a change on <a href='/changes'>Changes</a>. Nothing changes in Radarr or "
               "Sonarr until you plan and Apply there."),
-         "A title moves to Keep, Efficient or one of your styles from its own page (Stage), or from To fix."],
+         Html("A title moves to Keep, Efficient or one of your styles from its own page (Stage), from To fix, or "
+              f"several at once on <a href='{STYLES_PATH}'>Titles by style</a>.")],
         more=["The file counts come from the last library audit"
               + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
               "A style is a copy of a quality profile with its own ranks and until score. You add one under the "
@@ -982,6 +988,140 @@ def render_preferences(v, note="", err=""):
                    + "</ul><p class=mut>Their ladders aren't managed here: Settings → Libraries changes a library's "
                      "type.</p></section>")
     return page("Preferences", "".join(out), current=PREFS_PATH)
+
+
+# 1.1.2 (backlog 45): Titles by style, Preferences' second tab. One Managed library's titles by list (Standard, Keep,
+# Efficient, Lossless and its styles) from the last audit, with where each title's choice comes from. Read only: its
+# one form is the existing bulk staging (BULK_POST: the pending overlay.json; "Standard" takes a title out of Keep,
+# Efficient or a style at the next plan → Apply). Works without script: filters are a GET form, Select all a link
+STYLES_PATH = "/styles"
+STYLES_PAGE = 50                 # rows a page: Select all on this page ticks at most BULK_MAX (one press stages them)
+STYLES_SORTS = ("title", "size", "x264")
+STYLES_SORT_WORDS = {"title": "by title", "size": "biggest first", "x264": "most x264 files first"}
+STYLES_SOURCES = ("arr", "overlay", "file", "ladder")
+STYLES_MOSTLY = ("x264", "x265")
+# the bulk staging's way back to this page: its own address with its filters (page_url's percent-encoded values)
+STYLES_BACK_RX = re.compile(r"^/styles(?:\?[A-Za-z0-9_.~=&%+-]{1,400})?\Z")
+
+
+def styles_source_words(r, app):
+    """where a row's list comes from, in words"""
+    arr = APP_NAMES.get(app, "Radarr/Sonarr")
+    lst = r.get("listed")
+    if r.get("src") == "overlay":
+        w = f"overlay.json: {lst}"
+        return w + (f" (moves to {lst} at the next Apply)" if lst != r.get("style") else "")
+    if r.get("src") == "file":
+        return "the file: an x264 file with lossless audio"
+    if r.get("src") == "arr":
+        return f"picked in {arr} (not in overlay.json)"
+    return "the library's own ladder"
+
+
+def render_styles(v, note="", err="", select_all=False):
+    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected"""
+    lib = v.get("library")
+    out = [flash_html(note, err)]
+    if lib is None:
+        out.append("<section class=empty><h2>No Managed library yet</h2><p>Titles by style lists a Managed library's "
+                   "titles by Keep, Efficient and your styles. Make one Managed on <a href='/settings?tab=libraries'>"
+                   "Settings → Libraries</a>.</p></section>")
+        return page("Titles by style", "".join(out), current=STYLES_PATH)
+    app, style = v.get("app"), v.get("style") or "Standard"
+    arr = APP_NAMES.get(app, "Radarr/Sonarr")
+    out.append(help_list(
+        [f"Every title of {lib} sits in one list: Standard (the library's own ladder), Keep, Efficient, Lossless or "
+         "one of your styles. The list is the quality profile the title has in " + arr + ".",
+         Html("Tick titles and <b>Stage selected</b> to move them. <b>Standard</b> takes a title out of Keep, Efficient "
+              "or a style. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
+              "Changes</a>.")],
+        more=["The titles and file counts come from the last library audit"
+              + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Nothing here calls Radarr or Sonarr.",
+              f"Picked in {arr}: the title is in that profile in {arr} and overlay.json doesn't name it. The plan "
+              "leaves it there until you stage another list for it."]))
+    if v.get("staged_count"):
+        out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
+                   "<a href='/changes'>Changes</a>.</p>")
+    keep = {"lib": lib, "style": style}
+    links = " · ".join(
+        (f"<b aria-current=true>{_e(s_)} ({_e(fmt_n(n_))})</b>" if s_ == style else
+         f"<a href='{_e(page_url(STYLES_PATH, lib=lib, style=s_))}'>{_e(s_)} ({_e(fmt_n(n_))})</a>")
+        for s_, n_ in v.get("styles") or [])
+    libs = v.get("libraries") or []
+    pick = ("<label class=sr for=slib>Library</label><select id=slib name=lib>" + "".join(
+        f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs) + "</select>") \
+        if len(libs) > 1 else f"<input type=hidden name=lib value='{_e(lib)}'>"
+
+    def sel(name, label, opts, cur):
+        return (f"<label class=sr for=s{_e(name)}>{_e(label)}</label><select id=s{_e(name)} name={_e(name)}>" + "".join(
+            f"<option value='{_e(k)}'{' selected' if k == cur else ''}>{_e(w)}</option>" for k, w in opts) + "</select>")
+    src_opts = [("", "chosen anywhere"), ("arr", f"picked in {arr}"), ("overlay", "listed in overlay.json")] + \
+        ([("file", "by the file (Lossless)")] if app == "radarr" else [])
+    out.append(f"<section id=list><h2>{_e(lib)}: {_e(style)}</h2><p class=stylinks>{links}</p>"
+               f"<form class=filters method=get action='{STYLES_PATH}'>{pick}"
+               f"<input type=hidden name=style value='{_e(style)}'>{q_input(v.get('q'), 'filter by title or year')}"
+               + sel("src", "Where the choice comes from", src_opts, v.get("src") or "")
+               + sel("mostly", "Files", [("", "any files"), ("x264", "mostly x264"), ("x265", "mostly x265")],
+                     v.get("mostly") or "")
+               + sel("sort", "Order", [(k, STYLES_SORT_WORDS[k]) for k in STYLES_SORTS], v.get("sort"))
+               + "<button>Show</button>"
+               + (f" <a href='{_e(page_url(STYLES_PATH, **keep))}'>Clear</a>"
+                  if v.get("q") or v.get("src") or v.get("mostly") else "") + "</form>")
+    if not v.get("audited"):
+        out.append("<p class=mut>No library audit yet: run <b>audit</b> on <a href='/system/tasks'>Tasks</a>, then "
+                   "come back.</p></section>")
+        return page("Titles by style", "".join(out), current=STYLES_PATH)
+    here = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
+                    sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
+                    page=v.get("page") if _int(v.get("page")) > 1 else "")
+    fid = "bulk-styles"
+    ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
+    rows = v.get("rows") or []
+    if v.get("stage") and rows:
+        out.append(bulk_bar(fid, BULK_POST, here, [stage_button(x) for x in v["stage"]],
+                            "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
+                            "Sonarr until you plan and Apply on Changes.</span>"
+                            + bulk_caps_line([("to stage", BULK_MAX)])
+                            + f"<span class=bsall>{select_all_links(here, select_all)}</span>"))
+    elif not v.get("stageable"):
+        out.append("<p class=mut>Nothing can be staged for this library: give it a Keep or Efficient copy on "
+                   "<a href='/settings?tab=libraries'>Settings → Libraries</a> first.</p>")
+    if not rows:
+        out.append(nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
+                   (v.get("q") or v.get("src") or v.get("mostly")) else
+                   f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
+    else:
+        body = []
+        for r in rows:
+            cb = bulk_cb(fid, ov, lib, r["item"], select_all, r["title"]) if v.get("stage") else ""
+            yr = f" <span class=mut>({_e(r['year'])})</span>" if r.get("year") else ""
+            prof = f"<div class=mut>{_e(r['profile'])}</div>" if r.get("profile") else ""
+            stg = (f"<div><span class='pill p-find'>staged: {_e(variant_words(r['staged']))}</span></div>"
+                   if r.get("staged") else "")
+            body.append(f"<tr><td>{cb} {title_link(r['title'], lib, r['item'], {lib: {'app': app}})}{yr}"
+                        f"{prof}</td><td class=num>{_e(fmt_n(r['files']))}</td><td class=num>{_e(fmt_gb(r['size']))}"
+                        f"</td><td class=num>{_e(fmt_n(r['x264']))} / {_e(fmt_n(r['x265']))}</td>"
+                        f"<td>{_e(', '.join(r.get('groups') or [])) or '<span class=mut>none named</span>'}</td>"
+                        f"<td>{_e(styles_source_words(r, app))}{stg}</td></tr>")
+        out.append("<table class=styl><tr><th>title</th><th class=num>files</th><th class=num>size</th>"
+                   "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
+                   + "".join(body) + "</table>")
+        n_, pg, pages = _int(v.get("total")), _int(v.get("page")) or 1, _int(v.get("pages")) or 1
+        nav = [f"{_e(plural(n_, 'title'))}"]
+        if pages > 1:
+            nav.append(f"page {pg} of {pages}")
+
+            def at(p_):
+                return page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"),
+                                mostly=v.get("mostly"), sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
+                                page=p_ if p_ > 1 else "")
+            if pg > 1:
+                nav.append(f"<a href='{_e(at(pg - 1))}'>Previous</a>")
+            if pg < pages:
+                nav.append(f"<a href='{_e(at(pg + 1))}'>Next</a>")
+        out.append("<p class=mut>" + " · ".join(nav) + "</p>")
+    out.append("</section>")
+    return page("Titles by style", "".join(out), current=STYLES_PATH)
 
 
 def organizer_own_html(v):

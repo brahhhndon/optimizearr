@@ -3102,6 +3102,9 @@ def variant_boxes(n, m):
     # the profiles list has a choice it belongs to
     ll = ("<span class='mut fhelp'>Lossless copy: on (set in the setup wizard's What you want step).</span>"
           if "Lossless" in have else "")
-    return (f"<div><input type=hidden name='vkshown~{_e(n)}' value=1>Per-title copies: {boxes}{ll}</div>")
+    # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
+    which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
+             if have else "")
+    return (f"<div><input type=hidden name='vkshown~{_e(n)}' value=1>Per-title copies: {boxes}{ll}{which}</div>")
 
 

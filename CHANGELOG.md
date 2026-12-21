@@ -5,6 +5,7 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Titles by style** (Preferences' second tab): one Managed library's titles in Standard, Keep, Efficient, Lossless and each style, from the last audit, with files, size, x264 / x265 counts, main groups and where the choice comes from (picked in Sonarr/Radarr, overlay.json, staged). Filter, search, tick and **Stage selected** (Standard, Keep, Efficient or a style; at most 50 a press) through the existing staging: only the pending overlay.json, then plan → Apply. Linked from Preferences and Settings → Libraries (backlog 45).
 - Upgrade search: `sweep.library_priority` (`{"<library>": N}`, 0 to 9) puts a library's titles first in each turn of the search; Settings → Schedule's **searched first** picks one library. Off by default; it changes the order only, never the caps, a lane's share or a guard (backlog 46).
 
 ## Version 1.1.1 (2026-12-20)
