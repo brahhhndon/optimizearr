@@ -1,0 +1,36 @@
+/** Live review 2026-12-21, phone and tablet (findings-mobile). */
+/** mobile-5: a run-history dot is a fixed 9 px circle wherever its row puts it (a phone's stacked Tasks row stretched
+    the linked dots into 16 x 44 px ovals: the jlog links' 44 px touch rule caught them); its tap area is its ::after */
+.rdots>.rdot{flex:none;align-self:center;aspect-ratio:1;min-height:0;padding:0}
+/** mobile-14: a phone's header took about 240 px of the first screen (the logo row, sticky on top of the bottom bar,
+    the Jump to row, the title, then the page's buttons on two rows). Under 768 px the logo shares one 48 px row with
+    Jump to and the header's buttons, and it scrolls away with the page (the bottom bar is the way around); a short
+    row of page buttons (four or fewer, which wrap rather than scroll: C15) is set tighter so it fits on one row at
+    375 px; the upgrade search's bare green dot is left out (Status'
+    card says the state in words; a paused or held search keeps its own labeled pill) */
+@media (max-width:767px){
+nav{position:static}
+nav a.brand{position:relative;z-index:6;flex:none;height:48px;padding:0 10px 0 14px}nav a.brand .bname{display:none}
+header.top{min-height:48px;margin-top:-48px;padding:4px 14px 8px 54px;align-items:center;pointer-events:none}
+header.top>*{pointer-events:auto}
+header.top a.pill.runpill{display:none}
+}
+@media (max-width:420px){
+.toolbar .tb:not(:has(>:nth-child(5)))>a,.toolbar .tb:not(:has(>:nth-child(5)))>form>button{gap:0}
+.toolbar .tb:not(:has(>:nth-child(5)))>a::before,.toolbar .tb:not(:has(>:nth-child(5)))>form>button::before{display:none}
+}
+/** mobile-6: To fix on a phone. Review one by one is the button under the tabs (p.rvph, outside the closed fold; the
+    fold's own line is the wide screens'), and the fold's label says only what it opens: the tab and its count are
+    the tab right above it (it said "Problems · 72" a third time) */
+p.rvph{display:none}
+@media (max-width:760px){
+p.rvph{display:block;margin:0 0 10px}p.rvph>a.btn{display:flex;justify-content:center;min-height:44px;font-weight:600}
+div.fxtools p.rvall:has(>a.rvall){display:none}
+label.fxttl>span:first-child{display:none}label.fxttl>span.fxttw{margin-left:0}
+}
+/** mobile-17: To fix's tabs wrap to a second row on a phone, so a fourth tab (New, with its count) is always in view,
+    never past the right edge of a sideways strip */
+@media (max-width:760px){
+div.tabs:has(+input.fxtt){flex-wrap:wrap;overflow:visible;padding-right:0;row-gap:2px;-webkit-mask-image:none;
+mask-image:none;animation:none}
+}

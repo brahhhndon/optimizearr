@@ -5236,6 +5236,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                    f"{_e(clear_url('/fix', {'area': area} if area else {'tab': tab}))}'>Show every library</a></p>")
     # M12: each tab's one way in, at its top (the sections of a tab have none of their own; an area's page has its own)
     # the review opens every library's rows: not offered while a library or text filter leaves rows out (P1)
+    rv_phone = ""
     if tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN and not lib and not q:
         # G1 S5: the cards are every open row, the ones from before the update too: said, so N matches the tab's
         old_t = tabs[tab] - shown_n.get(tab, tabs[tab])
@@ -5248,6 +5249,10 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                    f"{tabs[tab]} one by one</a> <span class=mut>(one card per screen"
                    + (f": {shown_n.get(tab, 0):,} and the {old_t:,} from before the update" if old_t > 0 else "")
                    + f"{bk_w})</span></p>")
+        # live review mobile-6: a phone's best way through a long list, so on a phone it is a button under the tabs,
+        # outside the closed fold (CSS shows it under 761 px only; the line above stays the fold's, as on a wide screen)
+        rv_phone = (f"<p class=rvph><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_TAB_AREA[tab]}'>Review "
+                    f"{tabs[tab]:,} one by one →</a></p>")
     out.append(fix_check_all_html())
     # A2: the main tab's order (Storage ideas: the biggest saving first, A6); an area's own page sorts by its headings
     tab_sort = fix_tab_sort(tab, sort) if not area else None
@@ -5278,6 +5283,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # R16-6, R14-F5: the result first (#msg), and one link back to the row the button was on
         top_flash += f"<p class='mut fxback'><a href='#{_e(row)}'>Back to the row ↓</a></p>"
     out.append("</div>")                                             # the end of fix_tools_open's fold
+    if rv_phone:
+        out.append(rv_phone)
     if tab in DECIDE_TABS and not area:
         # decision 6: outside the phone's tools fold, so Status' "N to decide" link lands on a line that shows
         out.append(fix_decide_line(counts, old_areas, filtered=bool(all_n)))

@@ -58,7 +58,7 @@ column-gap:6px}
 /** R22-11: touch targets of 44 px on a phone or a touch screen: a title's Stage buttons 8 px apart (they touched),
     Tasks' log and schedule links, and Settings' switches (their labels were 21 px tall) */
 @media (pointer:coarse),(max-width:760px){div.ovb{display:flex;flex-wrap:wrap;gap:8px}div.ovb button{min-height:44px}
-table.tasks div.jlog a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+table.tasks div.jlog a:not(.rdot){display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
 label:has(>input.sw){display:inline-flex;align-items:center;min-height:44px}
 /* R2 S09-05: every switch's label, Schedule's and General's too (they have no .nw), and Trends' legend buttons */
 button.tcleg{min-height:44px}}

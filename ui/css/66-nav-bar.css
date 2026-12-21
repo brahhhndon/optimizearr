@@ -56,6 +56,30 @@ nav input.mtog{top:0;left:0;bottom:auto}
 nav input.mtog:checked~.links{left:76px;top:0;bottom:0;width:300px;max-height:none;border-right:1px solid var(--sideline)}
 table.simtab td.num{white-space:normal}
 }
+/** Live review 2026-12-21 (mobile-12, 13, 19): the menu below 1024 px is made for the bar beside it. It leaves out the
+four pages the bar already holds, dims the page behind it (label.mback, the tick box's own label: a tap there closes
+it, no script), sits flush on the bar, and opening it never moves the page (the tick box is pinned, so focusing it
+scrolls nothing). More lights on a page that isn't one of the bar's four, and its badge is a dot: the number it adds
+up is on the section inside (System 11), not a bare "More 11". Chevrons line up in one column, a badge or not. */
+nav label.mback{display:none}
+@media (max-width:1023px){
+nav .links>a{display:none}
+nav input.mtog:checked~label.mback{display:block;position:fixed;inset:0;z-index:39;margin:0;cursor:default;
+background:rgb(0 0 0 / .55)}
+nav .pbar label.pmore.here{color:var(--accent);background:var(--sideact)}
+nav .pbar label.pmore>.n{top:7px;left:calc(50% + 9px);width:10px;min-width:0;height:10px;padding:0;font-size:0;
+line-height:0}
+nav summary.gp>:is(.n,.nsp){min-width:24px;box-sizing:border-box;text-align:center}
+nav summary.gp:not(:has(>.n,>.nsp))::after{margin-right:26px}
+nav .grp[open]>summary.gp::after{margin-right:26px}
+}
+@media (max-width:767px){
+nav input.mtog{position:fixed;pointer-events:none}
+nav .pbar{box-sizing:border-box;height:calc(64px + env(safe-area-inset-bottom,0px))}
+}
+@media (min-width:768px) and (max-width:1023px){
+nav input.mtog:checked~label.mback{left:76px}
+}
 /** decision 6: Status' verdict is its one line of counts, each a link to its place on To fix */
 section.needs.hero p.verdict a.vlk{color:inherit;text-decoration:underline;text-decoration-thickness:1px;
 text-underline-offset:4px;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}

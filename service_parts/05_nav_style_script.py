@@ -762,7 +762,10 @@ def nav_html(current=None, fix_count=None, badges=None):
             "height=28><span class=bname>Optimize<em>arr</em></span></a>" + menu_fix_count(fix_count, badges) +
             nav_bar_html(current, fix_count, badges) +
             "<input type=checkbox id=navt class=mtog aria-label='More: show the whole menu'>"
-            "<label for=navt class=mbtn>Menu</label><div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
+            # mback: the open menu's backdrop below 1024 px; a tap on the dimmed page closes it (the tick box's own
+            # label, no script). Hidden while the menu is closed and on a wide screen
+            "<label for=navt class=mbtn>Menu</label><label for=navt class=mback aria-hidden=true></label>"
+            "<div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
             groups + settings_group() + "</div>" + nav_foot(badges.get("foot")) + "</nav>")
 
 
@@ -810,7 +813,9 @@ def nav_bar_html(current=None, fix_count=None, badges=None):
         name = f" aria-label='{_e(short)}: {_e(sp['w'])}'" if sp else ""
         out.append(f"<a class='pb pi-{nav_icon(u)}' href='{_e(lib_href(u, current))}'{cur}{tip}{name}><span class=pl>"
                    f"{_e(short)}</span>{nav_bar_badge_html(sp)}</a>")
-    out.append(f"<label for=navt class='pb pmore pi-more'><span class=pl>{NAV_BAR_MORE}</span>"
+    # a page that isn't one of the bar's four (the Ladder, Tasks, Upgrade search...) lights More: you are in its menu
+    inside = " here" if here and here not in {u for u, _, _ in NAV_BAR} else ""
+    out.append(f"<label for=navt class='pb pmore pi-more{inside}'><span class=pl>{NAV_BAR_MORE}</span>"
                f"{nav_bar_badge_html(nav_more_spec(badges))}</label>")
     return f"<div class=pbar role=group aria-label='Main pages'>{''.join(out)}</div>"
 
