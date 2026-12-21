@@ -131,5 +131,16 @@ class TasksPage(unittest.TestCase):
         self.assertRegex(h, r"<span class=rdots role=group title='Last 2 runs, oldest first: [^']+'")
 
 
+class Sidebar(unittest.TestCase):
+    def test_closed_section_names_its_one_page(self):
+        spec = S.nav_group_spec("System", ["/setup", "/apps", "/indexers"], {"/apps": (11, "warn")})
+        self.assertEqual(spec["pg"], "Apps")
+        self.assertIn("<span class=gpn aria-hidden=true>Apps </span><span aria-hidden=true>11</span>",
+                      S.nav_badge_html(spec))
+        both = S.nav_group_spec("System", ["/apps", "/indexers"], {"/apps": (2, "warn"), "/indexers": (1, "warn")})
+        self.assertEqual(both["pg"], "")
+        self.assertEqual(S.nav_group_spec("the menu", ["/apps"], {"/apps": (2, "warn")})["pg"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

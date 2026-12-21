@@ -15,6 +15,8 @@ minor, and 2.0.0 is kept for a major update.
   line across the card, starting with the cause; Run checks now has one line of small print; an empty Running and
   queued is one line; a result above To fix's rows says why there are fewer; "500+" when a media check's list
   stops at 500; "2160p file(s)" reads "2160p files"; the run dots are labeled as a group.
+- **A closed sidebar section names the page its number comes from** (live review, system-25): "System" shows
+  "Apps 11", not a bare 11.
 - **Apps wording** (live review, system-7): no "back back" under Changed from this page; the episode-title fix has
   one colon.
 - **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a

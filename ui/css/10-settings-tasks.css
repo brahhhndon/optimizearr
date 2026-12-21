@@ -57,3 +57,5 @@ main .content section form p.relhelp{max-width:440px}
 td.laddr>div.fhelp{display:inline;margin-right:8px}td.laddr>details.hfold:not([open]){display:inline-block}details.othadd{margin:8px 0 0}details.othadd>label.othsp{margin-top:4px}
 /** live review 2026-12-21 (system-9, 10): Tasks' upgrade search reason on its own row; Run checks now and an empty Running and queued as short lines above the job list */
 tr.swwhy td{padding-top:0;overflow-wrap:anywhere}section.runall{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}section.runall>h2{margin:0}section.runall>:not(h2):not(.btnrow){flex-basis:100%;margin:2px 0}section.runall>.btnrow{margin:0}section.runqueue.rqe{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}section.runqueue.rqe>*{margin:0}section.runqueue.rqe>h2{font-size:inherit}section.runqueue.rqe:has(table){display:block}
+/** live review 2026-12-21 (system-25): a closed sidebar section's badge names its one page */
+span.n>.gpn{font-weight:400;opacity:.85}

@@ -665,6 +665,11 @@ def nav_badge_spec(u, fix_count, badges):
     return spec
 
 
+# the page a closed sidebar section's badge names when its whole number comes from that one page
+NAV_GROUP_PAGE_NAMES = {"/apps": "Apps", "/indexers": "Indexers", "/system/tasks": "Tasks", "/activity": "Activity",
+                        "/changes": "Changes", "/media": "Media", "/leaving-soon": "Leaving Soon"}
+
+
 def nav_group_spec(g, urls, badges):
     """a sidebar section's badge: the counts of its pages' worst-colored badges added up, in that color, with each
     page's words (the others' words after "Also:"). None: none. Owner, 2026-12-19: a red number counts red items only
@@ -677,8 +682,11 @@ def nav_group_spec(g, urls, badges):
     top = [(u, b) for u, b in bs if b[1] == worst]
     rest = [(u, b) for u, b in bs if b[1] != worst]
     k = sum(b[0] for _, b in top)
+    # live review 2026-12-21 (system-25): a closed section's number from one page says that page's name beside it
+    # ("Apps 11"), so "System 11" isn't read as eleven system problems
+    pg = NAV_GROUP_PAGE_NAMES.get(top[0][0], "") if len(top) == 1 and g != "the menu" else ""
     # 1.0.9 (16): which pages the sum adds up, each in its own badge's words
-    return {"n": k, "c": worst, "w": f"{k} in {g} to look at: " + ". ".join(
+    return {"n": k, "c": worst, "pg": pg, "w": f"{k} in {g} to look at: " + ". ".join(
         badge_words(u, (badges or {}).get(u), b) for u, b in top) + (". Also: " + ". ".join(
             badge_words(u, (badges or {}).get(u), b) for u, b in rest) if rest else "")}
 
@@ -695,7 +703,8 @@ def nav_badge_html(spec):
         return (f" <span class='n mut' title='{d} of {t} setup steps done'>"
                 f"<span class=ring style='--p:{pc}' aria-hidden=true></span>{d}/{t}</span>")
     # the number to see, and the sentence (its hover text) for a screen reader
-    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'><span aria-hidden=true>{spec['n']}</span>"
+    pg = f"<span class=gpn aria-hidden=true>{_e(spec['pg'])} </span>" if spec.get("pg") else ""
+    return (f" <span class='n {spec['c']}' title='{_e(spec['w'])}'>{pg}<span aria-hidden=true>{spec['n']}</span>"
             f"<span class=sr>{_e(spec['w'])}</span></span>")
 
 
