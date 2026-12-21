@@ -2061,9 +2061,10 @@ FIX_TABS = collections.OrderedDict([
                                "usenet", "decode", "safety"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
-                                     "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
+                                     # live review core-16: protecting a copy you watch is a suggestion, not storage
+                                     "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
-    ("storage", ("Storage ideas", ("storage", "watch", "keep", "torrents", "lists"))),
+    ("storage", ("Storage ideas", ("storage", "watch", "torrents", "lists"))),
 ])
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 
