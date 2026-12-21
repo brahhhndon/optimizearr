@@ -5,6 +5,27 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- The upgrade search has one state, said the same on Status, Tasks and Upgrade search: a held search names every
+  reason it waits (the first, then what else it waits on) and never says it goes on by itself; no search for a day
+  or more says how long. The config check stamps each part it checked (tool, data, config, overlay, rank moves), so
+  "changed since" names what changed and an update reads as an update. On a stale check the service holds the
+  search with the same STOP line arrtool prints, instead of starting it, and queues the check after an update;
+  arrtool's sweep refuses before it builds its targets.
+- Status: a config or service problem is its own first row under Broken now and never folds under a library that is
+  down; every problem folded under a row is named; a job that failed only for a key while Setup isn't done is one
+  gray line; the Apps tile counts what Apps counts (indexers are on Indexers); a pass from before a failed Apply says
+  so; every link to a list opens all libraries.
+- Indexers names the apps' own indexer health (Prowlarr's errors, each library's indexers unavailable) at the top,
+  counted in its sidebar badge. Apps: Same fix groups list their libraries in a fold, with a severity pill, problems
+  first; the table links a covered warning to its group; Prowlarr opens on its warnings; long "What it means" text
+  folds; the Allowed Hosts and Read only notes move to a folded Notes section. The /apps page is about a fifth
+  shorter on a desktop and a quarter shorter on a phone.
+- Tasks opens on what needs a look (failed, needs a setting, findings, out of date, running), the jobs that worked
+  folded to one line; All is a chip. A job that is due says "due now", not "just now". Logs lists each log's last
+  result, failed ones first, and a log has a Newest line link to its end.
+- Settings: Managed, then Read only, then Managed again keeps an anime library's language guards and codec rules as
+  you set them. A Schedule save names only the jobs that changed, and a pace field by name with its old and new
+  value. A failed save never shows "Saved at" on its card, and a save's message is the place the page lands on.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

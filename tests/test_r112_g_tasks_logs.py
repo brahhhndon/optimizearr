@@ -50,6 +50,15 @@ class TasksDefault(unittest.TestCase):
             self.assertEqual(h.count(f"id='job-{n}'"), 1, n)
 
 
+class DueNow(unittest.TestCase):
+    def test_a_due_job_says_due_now_not_just_now(self):
+        h = S.next_due_cell("2026-12-21T11:59:50", NOW, "ok")
+        self.assertIn("due now", h)
+        self.assertNotIn("just now", h)
+        self.assertNotIn("due now", S.next_due_cell("2026-12-21T13:00:00", NOW, "ok"))
+        self.assertNotIn("due now", S.next_due_cell("2026-12-21T11:59:50", NOW, "running"))
+
+
 class LogsList(unittest.TestCase):
     def test_result_column_and_failed_first(self):
         with tempfile.TemporaryDirectory() as d:

@@ -257,7 +257,11 @@ A few things work the same on every page:
   two small pills: red for broken now, amber for the more problems, written *9 +11 more* (hover, or a screen reader: *9
   broken now, 11 more problems*); with nothing broken it is one amber count. Setup shows a badge such as *9/10* until every step is done.
 - Every badge names what it counts, on hover and for a screen reader: Tasks' the failing jobs (*2 jobs failing: Library
-  audit, Config check*), Apps' the apps, Indexers' the indexers. A closed group's sum lists each page's part.
+  audit, Config check*), Apps' the apps, Indexers' the indexers and the apps' own indexer health (Prowlarr's
+  errors, a library's indexers unavailable: red). A closed group's sum lists each page's part.
+- **Tasks** opens on what needs a look: failed, needs a setting, findings, out of date, running or queued. The jobs
+  that worked fold to one line under them, the off ones to another; **All** shows every job. A link to a folded
+  job's row opens its fold. **Logs** lists each log's last result, failed ones first; a log has **Newest line ↓**.
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
   (*1 step to do: updated to 1.0.9, so run plan and Apply*).
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the

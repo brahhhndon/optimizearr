@@ -1345,7 +1345,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    if j.get("log") else "")
         miss = job_missing_app(n, configured)
         # an off job's "off" opens its own row on Settings → Schedule
-        nxt = (when_cell(j.get("next"), now, future=True) if is_on else
+        nxt = (next_due_cell(j.get("next"), now, kind) if is_on else
                "<span class=mut>on, waiting for its app</span>" if miss and j.get("enabled") else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
@@ -1416,6 +1416,16 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    + "".join(row(x, False, short) for x in off) + "</table></details>")
     out.append("</section>")
     return "".join(out)
+
+
+def next_due_cell(when, now, kind):
+    """Tasks' next-run cell. 1.1.2 (R03-15): a next time that has come while the job hasn't started says "due now"
+    (it starts within a minute), never "just now", which reads as if it had run"""
+    d, nd = local_dt(when), (now if isinstance(now, datetime.datetime) else local_dt(now))
+    if d and nd and d <= nd and kind not in ("running", "queued"):
+        return (f"<span class=when title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span>"
+                "<div class=mut>due now</div>")
+    return when_cell(when, now, future=True)
 
 
 def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now):
