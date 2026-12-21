@@ -1443,7 +1443,8 @@ def _title_info(lib, item):
     return {"instance": lib, "app": "sonarr", "id": item, "title": title, "year": year, "monitored": True,
             "status": "continuing", "path": f"/data/media/tv/{title} ({year})", "size": sum(f["size"] for f in files),
             "slug": dotted(title).lower(), "tmdbId": None, "tvdbId": tvdb, "imdbId": None, "profile": "1080p",
-            "variant": "Standard", "cutoff": "WEB 1080p", "upgrades": True, "mode": lib_mode(lib, "tiered"),
+            "variant": "Standard", "cutoff": "WEB 1080p", "cutoff_score": 5600, "upgrades": True,
+            "mode": lib_mode(lib, "tiered"),
             "protected": lib_mode(lib, "tiered") == "protect",
             "seasons": season_rows, "episodes": episodes, "files": files, "files_total": len(files), "history": hist}
 

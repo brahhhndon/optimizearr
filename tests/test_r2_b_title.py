@@ -63,6 +63,10 @@ class SeasonBack(unittest.TestCase):
             self.assertNotEqual(S.act_back(bad), bad)
         ok = "/title?lib=sonarr&id=1&why=1&season=2"
         self.assertEqual(S.act_back(ok), ok)
+        row = "/title?lib=sonarr&id=1&season=2#r-ep-sonarr-101-abc123"   # an episode's own button
+        self.assertEqual(S.act_back(row), row)
+        self.assertEqual(S.flash_to(row, "msg", "f00"), "/title?lib=sonarr&id=1&season=2&msg=f00#r-ep-sonarr-101-abc123")
+        self.assertTrue(S.flash_to("/title?lib=sonarr&id=1#<x>", "msg", "f").endswith("#msg"))
 
 
 class WhyNotCache(B.Base):
@@ -121,6 +125,39 @@ class ExplainStamp(B.Base):
         os.utime(p, (st.st_atime + 10, st.st_mtime + 10))           # the overlay changed: answered again
         self.svc.explain_cached("Heat.1995.1080p.BluRay.x265-GRP", "radarr")
         self.assertEqual(len(self.ran), 2)
+
+
+class Truthful(unittest.TestCase):
+    def test_compare_pairs_only_the_same_episode(self):
+        hist = [{"event": "downloadFolderImported", "release": "Show.S02E07.1080p.BluRay.x265-SEV"},
+                {"event": "downloadFolderImported", "release": "Show.S01.1080p.BluRay.x265-Prof"},
+                {"event": "downloadFolderImported", "release": "Show.S02E07.720p.WEB.x264-OLD"},
+                {"event": "downloadFolderImported", "release": "Show.S01.720p.WEB.x264-PACK"}]
+        self.assertEqual(S.title_history_prev(hist, True), ["Show.S02E07.720p.WEB.x264-OLD",
+                                                            "Show.S01.720p.WEB.x264-PACK", None, None])
+        odd = [{"event": "downloadFolderImported", "release": "Show.Special.x265"},
+               {"event": "downloadFolderImported", "release": "Show.Other.x264"}]
+        self.assertEqual(S.title_history_prev(odd, True), [None, None])     # episode unknown: no pair
+        self.assertEqual(S.title_history_prev(odd, False), ["Show.Other.x264", None])   # a movie: the copy before
+
+    def test_a_whole_title_verdict_is_checked_against_the_live_read(self):
+        item = {"area": "at-quality", "ident": "42:0", "what": "Show (the whole series)",
+                "detail": "The series has ended and all 2 seasons are complete, every file at your quality."}
+        eps = [{"season": 1, "episode": 1, "has_file": True, "score": 5000, "monitored": True},
+               {"season": 1, "episode": 2, "has_file": True, "score": 1000, "monitored": True}]
+        res = {"app": "sonarr", "status": "ended", "cutoff_score": 3000, "episodes": eps}
+        self.assertEqual(S.title_verdict_stale(res, item), "the live read shows 1 of 2 episodes at target now")
+        eps[1]["score"] = 4000
+        self.assertEqual(S.title_verdict_stale(res, item), "")
+        self.assertEqual(S.title_verdict_stale(dict(res, status="continuing"), item), "the series is continuing now")
+        # the same words under another area are never read as a verdict
+        self.assertEqual(S.title_verdict_stale(dict(res, status="continuing"), dict(item, area="loops")), "")
+        mv = {"app": "radarr", "cutoff_score": 3000, "files": [{"score": 1965}]}
+        self.assertIn("1,965", S.title_verdict_stale(mv, dict(item, ident="5:0")))
+
+    def test_the_goal_names_quality_and_score_apart(self):
+        res = dict(TP.TITLE, cutoff="Bluray-1080p", cutoff_score=3700)
+        self.assertIn("upgrade until Bluray-1080p · score target 3,700", S.title_goal_words(res))
 
 
 class FlashFresh(B.HttpTitle):
