@@ -908,7 +908,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                               bad_area=q.get("area") if q.get("area") and not area else None,
                                               checked=any(isinstance(j, dict) and j.get("rc") is not None
                                                           for j in (self.service.jobs or {}).values()),
-                                              q=filter_q(q.get("q")), split=self.service.problem_split_now()),
+                                              q=filter_q(q.get("q")), split=self.service.problem_split_now(),
+                                              # 1.1.2 (R04-1): Broken now is Status' own list, counted once
+                                              broken=self.service.broken_now(),
+                                              lib_remembered=bool(lib) and not re.search(
+                                                  r"(?:^|&)lib=", urllib.parse.urlparse(self.path).query)),
                               "text/html; charset=utf-8")
         if path == "/api/fix":
             items = self.service.fix_items()

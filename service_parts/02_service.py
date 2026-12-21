@@ -11306,6 +11306,8 @@ class Service:
         verify_age = round((now - va).total_seconds() / 3600, 1) if va else None
         # the Read only libraries the audit doesn't score (weekly_data's list): absent from the numbers, not 0
         not_checked = list(read_only_libs(self.cfg)[0])
+        tf = self._safe_fix_counts()
+        old_ = old_fix_areas(tf, JOB_INFO_FN)
         return {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
                 "misscored": sum(v["misscored_now"] or 0 for v in scored.values()),
@@ -11317,7 +11319,9 @@ class Service:
                 # the same two in the page's words, for a dashboard or a phone (the two above are stable ids)
                 "failing_jobs_text": [job_label(n)[0] for n in failing],
                 "open_problems_text": [alert_title(k) for k in probs],
-                "to_fix": sum((tf := self._safe_fix_counts()).values()), "to_fix_by_area": tf,
+                # 1.1.2 (R04-11): the lists from before the update are left out, as Status and the badge leave them
+                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_),
+                "to_fix_old": sum(_int(tf.get(a)) for a in old_), "to_fix_by_area": tf,
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
@@ -14212,14 +14216,35 @@ class Service:
     def problem_split_now(self):
         """(broken now, more problems) as Status counts them (status_split), rebuilt with Status when it is older
         than SETUP_BADGE_MAX_AGE (or a POST may have changed it, as the Setup count); None when it can't be built"""
-        at = getattr(self, "_setup_progress_at", None)
-        if at is None or time.monotonic() - at > SETUP_BADGE_MAX_AGE:
-            try:
-                self.status()
-            except Exception:
-                return None
+        bn = self.broken_now()
+        if bn is not None:
+            return bn["split"]
         sp = getattr(self, "_status_split", None)
         return sp if isinstance(sp, tuple) and len(sp) == 2 else None
+
+    def broken_now(self):
+        """1.1.2 (R04-1, F5-1): Status' Broken now, built once for every page that says it: {"red": [the red rows,
+        status_lists' own <li> html], "amber": [the amber ones (AMBER_ALERTS: a stop that worked), said with the
+        Problems], "split": (broken now, more problems) as problem_split counts them, "setup": the Setup steps still
+        open (setup_left), "setup_next": Setup's next-step line}. To fix's Broken now section, its tab count, chip and
+        headline, the sidebar badge (problem_split_now) and /api/summary all read this, so they never disagree.
+        Rebuilt with Status when older than SETUP_BADGE_MAX_AGE (a POST resets the time); None when it can't be built"""
+        at = getattr(self, "_setup_progress_at", None)
+        memo = getattr(self, "_broken_now_memo", None)
+        if at is not None and time.monotonic() - at <= SETUP_BADGE_MAX_AGE and memo and memo[0] == at:
+            return memo[1]
+        try:
+            st = self.status()
+            broken, _p, _d, counts, _s = status_lists(st)
+            red, amber = broken_red_amber(broken)
+            left = setup_left(st)
+            cl = setup_counted(st.get("checklist"), st.get("setup_na"))
+            bn = {"red": list(red), "amber": list(amber), "split": problem_split(broken, counts),
+                  "setup": list(left), "setup_done": (sum(1 for x in cl if x[1]), len(cl))}
+        except Exception:                        # noqa: BLE001  the page falls back to its own rows
+            return None
+        self._broken_now_memo = (getattr(self, "_setup_progress_at", None), bn)
+        return bn
 
     def _plan_waits(self):
         """a plan or staged change waits (the advice's "The plan must be applied first." then stays): staged edits,

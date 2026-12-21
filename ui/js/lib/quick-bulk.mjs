@@ -107,7 +107,10 @@ export function rangeBoxes(now, last, box) {
 /** @param {HTMLFormElement} form */
 function boxes(form) {
   return /** @type {HTMLInputElement[]} */ (
-    Array.from(form.elements).filter((el) => el instanceof HTMLInputElement && el.type === "checkbox" && !el.disabled)
+    Array.from(form.elements).filter(
+      // the bar's own More actions switch (input.bmt, a phone's fold) is no row's tick
+      (el) => el instanceof HTMLInputElement && el.type === "checkbox" && !el.disabled && !el.classList.contains("bmt"),
+    )
   );
 }
 

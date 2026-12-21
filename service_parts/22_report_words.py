@@ -916,24 +916,21 @@ def fix_tab_lead(tab, counts, areas, split=None, old=()):
     total = sum(n for n, _ in parts)
     named = names(parts)
     if tab == "problems":
-        tail = ("Start at the top. Most rows have a button that fixes it. A few only open the place it is "
-                "fixed. A button that changes something asks first.</p>")
+        # 1.1.2 (F5-10): one short line; the chips under it name every area with its count, so the areas aren't
+        # listed again here. split: Status' (broken now, more problems), whose Broken now is this page's (R04-1)
         if split is not None:
             b, m = (_int(x) for x in split)
             if not b and not m:
                 return ""
-            rest = names([(n, lbl) for a, n, lbl in keyed if a not in FIX_BROKEN_AREAS])
             if b:
                 return (f"<p class=pans><b><span class=nw>{b} broken now</span>"
                         + (f" · <span class=nw>{_e(plural(m, 'more problem'))}</span>" if m else "") + "</b>. "
-                        "Broken now comes first, as on <a href='/'>Status</a>"
-                        + (f". Then {_e(rest)}" if rest else "") + ". " + tail)
-            return (f"<p class=pans><b>{_e(plural(m, 'problem'))} need{'s' if m == 1 else ''} you</b>"
-                    + (f": {_e(rest)}" if rest else "") + ". " + tail)
+                        "Broken now comes first, as on <a href='/'>Status</a>.</p>")
+            return (f"<p class=pans><b>{_e(plural(m, 'problem'))} need{'s' if m == 1 else ''} you</b>. Start at "
+                    "the top.</p>")
         if not total:
             return ""
-        return (f"<p class=pans><b>{plural(total, 'thing')} need{'s' if total == 1 else ''} you</b>: {_e(named)}. "
-                + tail)
+        return f"<p class=pans><b>{plural(total, 'thing')} need{'s' if total == 1 else ''} you</b>. Start at the top.</p>"
     if tab == "suggestions":
         # G1 S5: the number the tab and Status show (the lists from before the update said apart)
         old_n = sum(_int(counts.get(a)) for a in areas if a in set(old or ()))
