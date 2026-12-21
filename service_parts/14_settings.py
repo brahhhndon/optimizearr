@@ -249,9 +249,11 @@ RULE_SWITCH_WORDS = {
         "off: nothing is picked and nothing is changed in a media server."),
     "sub_audit.low_score_real_groups": (
         "on: on To fix → Dubbed and Foreign-language titles with no subtitle, a file with a real release group gets "
-        "Let the upgrade search replace…, each press behind its own red confirm that lists every file.",
-        "off: those rows offer Interactive Search and Search subtitles only. Their Let the upgrade search replace… "
-        "button explains how to turn this on and changes nothing."),
+        "Let the upgrade search replace…, and on Audio language one whose language you want is in it but not first "
+        "gets Let the upgrade search find a copy with it first…, each press behind its own red confirm that lists "
+        "every file.",
+        "off: those rows offer Interactive Search and Search subtitles only (Audio language's, the media server "
+        "setting). Their button explains how to turn this on and changes nothing."),
     "quarantine.cleanup_enabled": (
         "on: Storage → Quarantine offers Empty expired… for dated folders past the wait, each press behind its own red "
         "confirm.",
@@ -848,21 +850,26 @@ def rule_switch_confirm_text(sw, want, cfg):
         if want != "on":
             return ("<h2>Turn the low score for dubbed and unsubtitled files off?</h2>" + confirm_lines(
                 does="To fix's Dubbed and Foreign-language rows stop offering Let the upgrade search replace… for "
-                     "files with a real release group.",
+                     "files with a real release group, and Audio language's “just not first” rows stop "
+                     "offering Let the upgrade search find a copy with it first…",
                 keeps="Files already given the low score keep it until a new copy replaces them or you undo that run "
                       "(Activity log → Undo).",
                 undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
         return ("<h2>Turn the low score for dubbed and unsubtitled files on?</h2><p>On To fix → Dubbed and "
                 "Foreign-language titles with no subtitle in your language, a file with a real release group then "
                 "gets <b>Let the upgrade search replace…</b>: it gives the file the low-scoring label, so the upgrade "
-                "search downloads a new copy that replaces it. Nothing changes by turning this on.</p>" + confirm_lines(
+                "search downloads a new copy that replaces it. On To fix → Audio language, a file with a real release "
+                "group whose language you want is in it, just not first, gets <b>Let the upgrade search find a copy "
+                "with it first…</b> the same way: a whole new download, to get that language first. Nothing changes "
+                "by turning this on.</p>" + confirm_lines(
                     does="Each press lists every file (at most " + str(REALLOW_MAX) + "), with what Radarr/Sonarr's history "
                          "says about the release it came from, and asks on its own red confirm.",
                     keeps="Read only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: Radarr/Sonarr replaces each file "
                           "only when a better copy is imported.",
                     risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
-                         "and forth shows that) or, for a title with no subtitle, another copy without one.",
+                         "and forth shows that), for a title with no subtitle another copy without one, or for a "
+                         "language not first another copy with it second.",
                     undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":

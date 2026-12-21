@@ -2790,6 +2790,25 @@ def realow_gate(row_id, k):
             "label": one if k == 1 else many.format(k=k)}
 
 
+# 1.1.2 (74, the owner's call 2026-12-20): Audio language's "just not first" rows of real-group files in a Managed
+# library: relabel-real's not-first reason. The button says what it gets you: a whole new copy, for the track order
+LANG_REALOW_BUTTON = ("Let the upgrade search find a copy with {who} first…",
+                      "Let the upgrade search find copies with {who} first for these {k}…")
+LANG_REALOW_FIX = (" To get a copy with {who} first instead, Let the upgrade search find a copy with {who} first… gives "
+                   "this copy a low score, so the upgrade search downloads a whole new copy at its normal pace. Nothing "
+                   "in the scoring looks at the order of audio tracks, so the new copy may have {who} second too. "
+                   "Nothing is deleted now. Off until you turn it on (Settings → Rules → Subtitle check).")
+
+
+def realow_lang_gate(row_id, k, who):
+    """an Audio language "just not first" To fix row's Let the upgrade search find a copy with English first…
+    (REALLOW_POST, the row's id; k: its files with a real release group; who: the language you want in the file)"""
+    one, many = LANG_REALOW_BUTTON
+    who = str(who or "") or "your language"
+    return {"action": REALLOW_POST, "fields": {"id": row_id}, "cls": "",
+            "label": one.format(who=who) if k == 1 else many.format(who=who, k=k)}
+
+
 def realow_on_row(it, rr, sub_files, more_fix):
     """a Dubbed or Foreign-language To fix row: which check listed it (N3), the real-group low score's button after the
     row's first action when its files allow it (with a sentence in the advice), else why there is none (N16: a library

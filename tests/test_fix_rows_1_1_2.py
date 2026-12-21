@@ -229,10 +229,12 @@ class FirstTipRefusal(B1.Base):
     """74: Let the upgrade search replace the ticked… on the "English is in the file, just not first" tip says why"""
 
     def test_the_refusal_names_the_rows_and_why(self):
+        # a Read only library's tip rows (a Managed library's real-group files have their own button, 1.1.2 74 part 2:
+        # tests/test_not_first_real.py)
         rows = [{"title": f"Made Up Night {k}", "year": 1990 + k, "item_id": 20 + k, "file_id": 30 + k,
                  "file": f"n{k}.mkv", "orig": "English", "group": "FLUX",
                  "problems": ["first audio track is hin (hin/eng); players start with it"]} for k in range(3)]
-        wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": rows}}})
+        wj(self.state, "import-check.json", {"instances": {"radarr-archive": {"rows": rows}}})
         svc = self.service(jobs={})
         svc.auth_on = lambda: True
         items = svc.fix_items()
@@ -243,7 +245,7 @@ class FirstTipRefusal(B1.Base):
             svc.replabel_argv(ids)
         msg = str(e.exception)
         self.assertIn("No rows ticked that this can act on", msg)
-        self.assertIn("3 rows of radarr", msg)
+        self.assertIn("3 rows of radarr-archive", msg)
         self.assertIn("nothing to download", msg)
         self.assertIn("MKVToolNix", msg)
 

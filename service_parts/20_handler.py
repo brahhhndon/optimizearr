@@ -2789,7 +2789,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "file")}
-        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        # a group row's one button (or its tick) names the group: its members' ids, from the service's own list
+        # (1.1.2, 74: Audio language's "just not first" group)
+        ids = svc.fix_group_members([v for k, v in got if k == "id"][:BULK_HIDE_MAX])
         shown = [v for k, v in got if k == "file"]
         back = replabel_back(ids)
         try:

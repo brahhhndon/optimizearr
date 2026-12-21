@@ -2183,6 +2183,15 @@ REPLABEL_REASON_TABLE = collections.OrderedDict([
                      "check": lambda f, it, w, dl, sm: nosub_problem(f, it, w),
                      "gone": "it has audio or a subtitle in a language you want now",
                      "labels": (), "keep_fixed": False, "area": "subs", "gate": "relabel-real"}),
+    # 1.1.2 (backlog 74, the owner's call 2026-12-20): Audio language's "English is in the file, just not first" rows
+    # of files with a real release group, on relabel-real's gate (its switch, cap, journal kind and undo). The wanted
+    # languages are the import check's (import_check.languages), as on the To fix rows they come from, and the track a
+    # player starts with is integrity-scan's default-flagged one when it read the file (as for first-track)
+    ("not-first", {"words": "a language you want is in it, but not first",
+                   "lead": "a language you want is in the file, but players start with another audio track",
+                   "check": lambda f, it, w, dl, sm: audio_order_problem(f, it, w, dl),
+                   "gone": "its first audio track is a language you want now",
+                   "labels": (), "keep_fixed": False, "area": "language", "gate": "relabel-real"}),
 ])
 REPLABEL_REASONS = tuple(k for k, v in REPLABEL_REASON_TABLE.items() if v["gate"] == REPLABEL_GATE)
 REPLABEL_REASON_WORDS = {k: v["words"] for k, v in REPLABEL_REASON_TABLE.items()}
@@ -2558,7 +2567,8 @@ def replabel_undo(model, args):
 # docs/write-gates.md, "Give a file with a real release group a low score". Its own gate beside relabel-replace (which
 # stays legacy labels only): the same write shape (write_label's: the arr's record read right before, releaseGroup
 # alone changed to LEGACYREPLACE, scored 100 by data/tiers.json legacy_labels.legacyreplace, so the plan builds no new
-# format), for two reasons only (REPLABEL_REASON_TABLE gate "relabel-real": dubbed, no-subtitle). Off until the owner
+# format), for three reasons only (REPLABEL_REASON_TABLE gate "relabel-real": dubbed, no-subtitle and, from 1.1.2,
+# not-first: a language you want is in the file, behind the track players start with). Off until the owner
 # turns on sub_audit.low_score_real_groups on Settings (a writer switch, AGENTS.md rule 8); --apply needs it and
 # --understood (the danger confirm's tick box), --file only (no library scan: never a schedule, Run now, webhook or
 # Keep it fixed), at most REALLOW_MAX files, each read again right before its write (group, reason, an external
@@ -2729,7 +2739,8 @@ def realow_why_not(model, app, f, it, prof, pscore, fmt_id, eps=None):
 
 
 def cmd_relabel_real(model, args):
-    """To fix → Dubbed / Foreign-language titles with no subtitle → Let the upgrade search replace…: files with a REAL
+    """To fix → Dubbed / Foreign-language titles with no subtitle / Audio language's "just not first" (1.1.2) → Let the
+    upgrade search replace…: files with a REAL
     release group get the LEGACYREPLACE label (scored low), so the upgrade search replaces them. --file=
     LIB:FILE:REASON:GROUP only (the page: the rows' files as the subtitle check saw them; one whose group changed, or
     whose reason no longer holds, is left alone). Without --apply: a dry run (reads only; it also reads the arr's
@@ -2777,6 +2788,10 @@ def cmd_relabel_real(model, args):
         else None
     rows, refused, more, done, changed, gone, stopped, missing_fmt = [], [], 0, 0, 0, 0, None, []
     side_cache = {}
+    # not-first (1.1.2): the import check's languages and integrity-scan's default track, as relabel-replace's
+    # first-track reads them (read only when a not-first file is named)
+    ic_wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
+    tracks_of = probed_tracks(model) if any(p[2] == "not-first" for p in picks) else (lambda it, f: None)
     for n, (cli, app, ver) in sorted(clients.items()):
         wanted = sub_languages(model, n)
         ok = _lang_set(wanted)
@@ -2792,7 +2807,10 @@ def cmd_relabel_real(model, args):
         def judge(f, it, reason):
             """(problem, why not, its code) for one file now: the reason's check, an external subtitle Bazarr found
             since (no-subtitle), then relabel-real's own conditions"""
-            prob = replace_reason_problem(reason, f, it, wanted, None, None)
+            if reason == "not-first":
+                prob = replace_reason_problem(reason, f, it, ic_wanted, default_audio_lang(tracks_of(it, f)), None)
+            else:
+                prob = replace_reason_problem(reason, f, it, wanted, None, None)
             if not prob:
                 return None, replace_reason_gone(reason), "problem-gone"
             if reason == "no-subtitle":

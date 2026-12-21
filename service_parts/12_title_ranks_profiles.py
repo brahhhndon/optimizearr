@@ -2543,6 +2543,20 @@ def fix_group_row(gid, ms, cfg=None):
                      "label": (f"Let the upgrade search replace the first {REPLABEL_MAX}…" if k > REPLABEL_MAX else
                                f"Let the upgrade search replace these {k}…")}
         g["replabel_n"] = k
+    elif kind == "first-tip" and any(isinstance(x, dict) and x.get("action") == REALLOW_POST for x in gates):
+        # 1.1.2 (74): the members in Managed libraries with real-group files have Let the upgrade search find a copy
+        # with English first… (relabel-real's not-first): one button for the group, named by the group row's id (the
+        # service takes its members from its own list; a member of a Read only library is left out, and its confirm
+        # says why)
+        who = str(gs.get("who") or "") or "your language"
+        k = sum(_int(m.get("realow_n")) or 1 for m in ms
+                if isinstance(m.get("gate"), dict) and m["gate"].get("action") == REALLOW_POST)
+        g["gate"] = {"action": REALLOW_POST, "fields": {"id": gid}, "cls": "",
+                     "label": (f"Let the upgrade search find copies with {who} first for the first {REALLOW_MAX}…"
+                               if k > REALLOW_MAX else realow_lang_gate(gid, k, who)["label"])}
+        g["realow_n"] = k
+        g["fix"] += LANG_REALOW_FIX.format(who=who).replace("this copy", "these copies").replace(
+            "a whole new copy", "whole new copies").replace("the new copy may", "a new copy may")
     return g
 
 

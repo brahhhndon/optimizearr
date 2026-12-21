@@ -9276,7 +9276,7 @@ class Service:
         """[(library, why)] for each pressed row Let the upgrade search replace… leaves out: a read-only or add-on
         library's own reason (replabel_rows "why"), else that the row has no legacy-labeled file in the reports, or
         that the row is no longer on the page"""
-        rows, out, known, tips = self.replabel_rows(), [], None, None
+        rows, out, known, tips, realow = self.replabel_rows(), [], None, None, None
         for i in ids or []:
             i = str(i or "")[:600]
             r = rows.get(i)
@@ -9289,7 +9289,11 @@ class Service:
             if r:
                 out.append((str(r["library"])[:100], r["why"]))
             elif i in tips:
-                out.append((str(known.get(i) or "")[:100], FIRST_TIP_NO_REPLACE))
+                # 1.1.2 (74): a Managed library's real-group files have a button of their own (relabel-real)
+                realow = realow if realow is not None else self.realow_rows()
+                rr = realow.get(i)
+                out.append((str(known.get(i) or "")[:100],
+                            FIRST_TIP_OWN_BUTTON if rr and rr["ok"] else FIRST_TIP_NO_REPLACE))
             elif i in known:
                 out.append((str(known[i] or "")[:100],
                             "no legacy-labeled file in it, as the last check saw it (Check again to refresh)"))
@@ -9380,14 +9384,16 @@ class Service:
             if isinstance(up.get("instances"), dict) else []
         return act
 
-    def realow_rows(self):
+    def realow_rows(self, groups=None):
         """the To fix rows Let the upgrade search replace… for a real release group may act on -> {To fix row id:
         {"library", "files": [(file id, reason, stored group)], "ok", "why", "other": files left out (a legacy label,
         no group, a group this gate doesn't pass)}}, from the subtitle check's report this service read: Dubbed rows
-        (reason "dubbed") and Foreign-language rows whose original language the check knew (reason "no-subtitle").
-        A row from a report before 1.0.8 names no files: nothing. ok: a Radarr/Sonarr library in the config that
-        isn't read only or add-on (relabel-real checks again). The request names a row, never a library, a file, a
-        group or a reason."""
+        (reason "dubbed") and Foreign-language rows whose original language the check knew (reason "no-subtitle");
+        1.1.2 (74): and from the import check's, Audio language's "just not first" rows (a language you want is in
+        the file, behind the track players start with: reason "not-first"; groups: language_fix_groups' answer, when
+        the caller has it). A row from a report before 1.0.8 names no files: nothing. ok: a Radarr/Sonarr library in
+        the config that isn't read only or add-on (relabel-real checks again). The request names a row, never a
+        library, a file, a group or a reason."""
         cfg = self.cfg or {}
         insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
 
@@ -9431,6 +9437,28 @@ class Service:
                     out[f"{area}:{n}:{_int(r.get('id'))}"] = {"library": n, "files": files, "ok": ok and bool(files),
                                                               "why": why, "other": other, "lib_ok": ok,
                                                               "more": max(0, _int(r.get("files_more")))}
+        # 1.1.2 (74): Audio language's "just not first" rows (the same rows and ids as To fix's, language_fix_groups):
+        # each file whose first (or default) track isn't a language you want while one is in the file, with a real
+        # release group. A legacy-labeled file keeps its own button (relabel-replace's first-track), never this one
+        if groups is None:
+            groups = language_fix_groups(self.report("import-check") or {}, self.import_languages(), self.libs())
+        for n, app, key, kind, grp, has_missing in groups:
+            if kind != "first":
+                continue
+            files, other = [], 0
+            for r, _, _, who in grp:
+                fid, g = r.get("file_id"), str(r.get("group") or "").strip()
+                if not who or not isinstance(fid, int) or isinstance(fid, bool) or fid <= 0 or not any(
+                        _LANG_FIRST_RX.match(x) for x in _strs(r.get("problems"))):
+                    continue
+                if realow_group_ok(g):
+                    files.append((fid, "not-first", g))
+                elif g not in arrtool.REPLABEL_FROM:
+                    other += 1                    # no group, or one this gate doesn't take (never a legacy label)
+            if files:
+                ok, why = lib_ok(n)
+                out[f"language:{n}:{language_row_ident(key, kind, grp, has_missing)}"] = {
+                    "library": n, "files": files, "ok": ok, "why": why, "other": other, "lib_ok": ok, "more": 0}
         return out
 
     def realow_argv(self, ids, only=None):
@@ -11759,8 +11787,9 @@ class Service:
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
         audio_relabel = replace = self.replabel_rows(groups)
+        audio_realow = self.realow_rows(groups)
         for n, app, key, kind, grp, has_missing in groups:
-            kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel)
+            kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel, audio_realow)
             lang_rows.append((("missing", "first", "tag").index(kind), kw))
             who = next((w for _, _, _, w in grp if w), "")
             g_ = kw.get("gate")
@@ -11771,13 +11800,14 @@ class Service:
                     # Let the upgrade search replace these N… (fix_group_rows)
                     kw["gspec"] = {"id": f"language:{n}:first-legacy:{who or '-'}"[:300], "kind": "first-legacy",
                                    "who": who}
-                elif who and not g_:
+                elif who and (not g_ or g_.get("action") == REALLOW_POST):
                     # 1.0.7: one tip for them all (the media server's preferred audio language, one setting); 1.0.8:
-                    # the titles in the group row's own fold (the id it always had)
+                    # the titles in the group row's own fold (the id it always had); 1.1.2 (74): a Managed library's
+                    # real-group files with Let the upgrade search find a copy with English first… stay in it
                     kw["gspec"] = {"id": "language:-:" + f"first-tip:{who}"[:80], "kind": "first-tip", "who": who}
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
-            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n") if k_ in kw}
+            extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n") if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
             if ref:
@@ -12324,12 +12354,13 @@ class Service:
         v = [str(x).strip() for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
         return v or ["English"]
 
-    def _language_fix_row(self, n, app, key, kind, grp, has_missing, wanted, relabel=None):
+    def _language_fix_row(self, n, app, key, kind, grp, has_missing, wanted, relabel=None, realow=None):
         """one Audio language row (add()'s arguments): kind "missing" (no track in a wanted language: Search now),
         "first" (a wanted or the original language is in the file, behind another track: no search; the media
         server's preferred audio language, the player or MKVToolNix; for legacy-labeled files also Let the upgrade
-        search replace…, relabel: replabel_rows) or "tag" (a wrong label: Rescan files after fixing it). grp:
-        [(row, words, file id, who)]"""
+        search replace…, relabel: replabel_rows; 1.1.2: for real-group files in a Managed library Let the upgrade
+        search find a copy with English first…, realow: realow_rows) or "tag" (a wrong label: Rescan files after fixing
+        it). grp: [(row, words, file id, who)]"""
         r = grp[0][0]
         item = _int(r.get("item_id"))
         link = title_href(n, item) if item > 0 else None
@@ -12361,6 +12392,15 @@ class Service:
             gate = replace_gate(f"language:{n}:{ident}", len(al["files"]))
         elif kind == "first":
             fix = LANG_FIRST_PLAIN_LEAD + fix       # V5: says how it differs from the legacy block's
+        rw = (realow or {}).get(f"language:{n}:{ident}") if kind == "first" and not gate else None
+        realow_n = 0
+        if rw and rw["ok"]:
+            # 1.1.2 (74): the real-group files of a Managed library: relabel-real's not-first (its switch, red confirm,
+            # cap, journal and undo)
+            who_ = next((w for _, _, _, w in grp if w), "")
+            realow_n = len(rw["files"])
+            gate = realow_lang_gate(f"language:{n}:{ident}", realow_n, who_)
+            fix += LANG_REALOW_FIX.format(who=who_ or "it")
         if al and not al["ok"]:
             fix += replabel_no_button(al["why"])      # N16: a legacy-labeled row with no button says why
         ref = (n, item) if item > 0 else None
@@ -12375,7 +12415,7 @@ class Service:
             x, ws, fid, _ = grp[0]
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
-                        filed=filed, was=was, replabel_n=files_n)
+                        filed=filed, was=was, replabel_n=files_n, realow_n=realow_n)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -12384,6 +12424,7 @@ class Service:
                 f"{len(grp) - files_n} as {'it is' if len(grp) - files_n == 1 else 'they are'}: its confirm page "
                 "says why."] if gate and 0 < files_n < len(grp) else None
         return dict(area="language", lib=n, ident=ident, gate=gate, filed=filed, was=was, replabel_n=files_n, why=why_,
+                    realow_n=realow_n,
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),

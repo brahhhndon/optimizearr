@@ -2205,6 +2205,10 @@ def left_count(c):
 FIRST_TIP_NO_REPLACE = ("its files score like any other copy, so there is nothing to give a low score: the fix is a "
                         "player setting (your media server's preferred audio language) or MKVToolNix, nothing to "
                         "download")
+# 1.1.2 (74): a ticked "just not first" row whose files have a real release group, in a Managed library: its own
+# button (relabel-real's not-first), not this one
+FIRST_TIP_OWN_BUTTON = ("its files have a real release group, so this button (for legacy labels) leaves them out: "
+                        "Let the upgrade search find copies with the language first for the ticked… is theirs")
 # a pressed row id the last check doesn't list: said in these words, never with a library read from the posted id
 ROW_GONE_WORDS = "this row is no longer on the page (the last check doesn't list it; Check again to refresh)"
 
@@ -2342,7 +2346,8 @@ def render_realow_confirm(p):
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>{grab(x)}</td>"
                   f"<td>{_e(x.get('library'))}</td>"
                   f"<td class=rwhy data-stk><b>{_e(words.get(str(x.get('reason')), '?'))}</b>"
-                  f"<div class=mut>{_e(seen(x))}</div><div class=mut>Listed by the subtitle check</div></td>"
+                  f"<div class=mut>{_e(seen(x))}</div><div class=mut>Listed by the "
+                  f"{'import' if x.get('reason') == 'not-first' else 'subtitle'} check</div></td>"
                   f"<td class=q><span class=nw>{_e(x.get('from'))}</span> → <b class=nw>{_e(x.get('to'))}</b></td></tr>"
                   for x in rows)
     refused = [x for x in p.get("refused") or [] if isinstance(x, dict)]
@@ -2373,6 +2378,13 @@ def render_realow_confirm(p):
                    "picks the best-ranked copy, which may be as bare as this one (or a lower rank than this file). "
                    "Search subtitles (Bazarr) is the fix that downloads nothing. Use this only when that found "
                    "nothing.</div>")
+    if "not-first" in have:
+        # 1.1.2 (74): what the owner gets, said plainly: a whole new copy, and nothing checks its track order
+        alerts += ("<div class='banner warn' role=alert><b>This downloads a whole new copy to get the language you "
+                   "want first.</b> The file you have already holds that language, behind another audio track: a "
+                   "setting in your media server or player, or MKVToolNix, fixes it with no download. Nothing in the "
+                   "scoring looks at the order of audio tracks, and release names rarely say it, so the new copy may "
+                   "have it second too.</div>")
     head = (f"<h2>Let the upgrade search replace {plural(n, 'file')}?</h2>" if n else
             "<h2>Apply the plan first</h2>" if plan else "<h2>Nothing here can be given the low score</h2>")
     leads = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
@@ -2401,7 +2413,10 @@ def render_realow_confirm(p):
         does=(f"{'The' if one else 'Each'} file's release group in Radarr/Sonarr becomes the low-scoring label "
               f"{label} (the table shows it), and nothing else now. Later, the upgrade search downloads a new copy "
               f"of {'the title' if one else 'each title, a few titles an hour,'} by your profiles' usual rules, and "
-              "Radarr/Sonarr replaces the file when it imports one; the subtitle check looks at the new copy again."),
+              "Radarr/Sonarr replaces the file when it imports one; "
+              + ("the checks that listed them look" if len(have) > 1 else
+                 "the import check looks" if have == {"not-first"} else "the subtitle check looks")
+              + " at the new copy again."),
         keeps=(f"{'The file itself' if one else 'The files themselves'}, for now: this press deletes, moves, renames "
                f"and searches nothing. {'It keeps' if one else 'Each keeps'} its name on disk (a rename leaves it "
                "out while it has the label) and stays until a better copy is imported."),
@@ -3562,6 +3577,10 @@ def replabel_bulk_button(items):
             "upgrade search replace the ticked…</button> ")
 
 
+# 1.1.2 (74): Audio language's bar, beside the legacy labels' Let the upgrade search replace the ticked…
+REALLOW_LANG_BULK = "Let the upgrade search find copies with the language first for the ticked…"
+
+
 def realow_bulk_button(items):
     """the Dubbed and Foreign-language section bars' Let the upgrade search replace the ticked… (REALLOW_POST with the
     ticked row ids, item 1 of 1.0.9): the same gate as the row's button, its red confirm listing every file (at most
@@ -3570,10 +3589,12 @@ def realow_bulk_button(items):
     if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == REALLOW_POST and not i.get("ignored")
                for i in items or ()):
         return ""
-    subs = all(str(i.get("id", "")).startswith("subs:") for i in items or ()
-               if isinstance(i.get("gate"), dict) and i["gate"].get("action") == REALLOW_POST)
+    ours = [str(i.get("id", "")) for i in items or ()
+            if isinstance(i.get("gate"), dict) and i["gate"].get("action") == REALLOW_POST]
+    subs = all(x.startswith("subs:") for x in ours)
+    lang = all(x.startswith("language:") for x in ours)
     label = "Let the upgrade search try other copies of the ticked…" if subs else \
-        "Let the upgrade search replace the ticked…"
+        REALLOW_LANG_BULK if lang else "Let the upgrade search replace the ticked…"
     if not PAGE_AUTH_FN():
         return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>{_e(label)}</button> "
     return (f"<button formaction='{REALLOW_POST}' title='Gives the files of the ticked rows a low score, so the upgrade "
@@ -3761,6 +3782,8 @@ FIX_BULK_BUTTONS = (
     (("mislabeled-remux",), remuxlabel_bulk_button, lambda rows: [("files to fix", REMUX_LABEL_MAX)]),
     (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language"),
      lambda rows: [("files to replace", REPLABEL_MAX)]),
+    # 1.1.2 (74): real-group "just not first" files in a Managed library (relabel-real's not-first)
+    (("language",), realow_bulk_button, lambda rows: [("files for a new copy with the language first", REALLOW_MAX)]),
     (("size",), replabel_bulk_button, lambda rows: [("files to replace", REPLABEL_MAX)]),
     (("dubbed", "subs"), realow_bulk_button, lambda rows: [("files to replace", REALLOW_MAX)]),
     (None, fix_bulk_act_buttons,

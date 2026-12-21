@@ -286,11 +286,13 @@ def main(argv=None):
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's labels (dry run without --apply)")
-    sp = p("relabel-real", help="files with a real release group that are dubbed, or in another language with no "
-                                 "subtitle in yours: the LEGACYREPLACE label, so the upgrade search replaces them "
+    sp = p("relabel-real", help="files with a real release group that are dubbed, in another language with no "
+                                 "subtitle in yours, or with a language you want behind another audio track: the "
+                                 "LEGACYREPLACE label, so the upgrade search replaces them "
                                  "(dry run unless --apply --understood, with sub_audit.low_score_real_groups on)")
     sp.add_argument("--file", action="append", metavar="LIB:FILE:REASON:GROUP",
-                    help="one file as the subtitle check saw it (the page passes these); required")
+                    help="one file as the subtitle check (or, for not-first, the import check) saw it "
+                         "(the page passes these); required")
     sp.add_argument("--max", type=int, default=REALLOW_MAX)
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
     sp.add_argument("--apply", action="store_true")

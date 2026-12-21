@@ -70,7 +70,7 @@ class Registry(unittest.TestCase):
                 self.assertIn(v["area"], ("language", "size"), k)
             else:                       # 1.0.8 package C2: real release groups, a gate of their own
                 self.assertEqual(v["labels"], (), k)
-                self.assertIn(v["area"], ("dubbed", "subs"), k)
+                self.assertIn(v["area"], ("dubbed", "subs", "language"), k)     # language: not-first (1.1.2, 74)
                 self.assertFalse(v["keep_fixed"], k)
         # Keep it fixed: no-language alone, by the table
         self.assertEqual(T.REPLABEL_KEEP_FIXED, ("no-language",))
@@ -367,8 +367,8 @@ class PageRows(G.Page):
         self.assertEqual(self.svc.replabel_left_why(["language:radarr:t:11:first", "language:radarr-archive:t:21:first",
                                                      "language:radarr:t:12:first"]),
                          [("radarr-archive", "this library is Read only, so this page doesn't change its files"),
-                          ("radarr", "no legacy-labeled file in it, as the last check saw it (Check again to "
-                                     "refresh)")])
+                          # FLUX in a Managed library: its own button since 1.1.2 (74, relabel-real's not-first)
+                          ("radarr", S.FIRST_TIP_OWN_BUTTON)])
         self.login()
         p = self.svc.replabel_preview(["language:radarr:t:11:first", "language:radarr-archive:t:21:first"])
         self.assertEqual(p["left"], 1)

@@ -41,6 +41,15 @@ minor, and 2.0.0 is kept for a major update.
   the job's next run. The job itself never runs from it.
 - Audio language: Let the upgrade search replace the ticked… on the "English is in the file, just not first" titles
   says which rows have no such button and why (their files score normally: a player setting or MKVToolNix fixes it).
+- Audio language: a "just not first" title whose file has a real release group, in a Managed library, gets **Let the
+  upgrade search find a copy with English first…** (and the section bar's *Let the upgrade search find copies with the
+  language first for the ticked…*; the tip group row has one for its titles). It is the Dubbed rows' gate
+  (`relabel-real`, new reason `not-first`): off until Settings → Rules → Subtitle check → Turn the low score for these
+  files on…, a red confirm with its tick box, at most 50 files a press, each file read again before its write,
+  journaled, and Undo this run… puts the old release group back on the files not replaced yet. It downloads a whole
+  new copy, and nothing in the scoring looks at track order, so the confirm says the new copy may have English second
+  too. Read only, rename-only and add-on libraries, Keep copies and legacy-labeled files are left out as before
+  (backlog 74).
 - The tier gap check matches how Radarr and Sonarr compare scores: an upgrade step equal to the gap between two ranks
   now passes (a score 100 under QxR with a step of 100 was refused). A step over the gap still fails.
 - Organize: an x265 rank's Place list ends in "your own score…". It keeps the rank's score as your override, takes

@@ -55,6 +55,7 @@ ALLOWED = {
     "Service.relabel_apply": (1, FLASH),
     "Service.remuxlabel_apply": (1, FLASH),
     "Service.replabel_apply": (1, FLASH),
+    "Service.replabel_argv": (1, FLASH + " (the refusal's rows left out, by library and why)"),
     "Service.reslabel_apply": (1, FLASH),
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),

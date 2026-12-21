@@ -1986,11 +1986,11 @@ pace.
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
 
-### Give a file with a real release group a low score (To fix → Dubbed and Foreign-language, 1.0.8)
+### Give a file with a real release group a low score (To fix → Dubbed, Foreign-language and Audio language, 1.0.8)
 
 A gate of its own beside **Let the upgrade search replace…** above, which stays legacy labels only. It gives a file
 whose stored group is a real release group the same low label, `LEGACYREPLACE` (its format, `Legacy import
-(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for two reasons only
+(replace)`, is already built by the plan and scores 100), so the upgrade search replaces it, for three reasons only
 (`REPLABEL_REASON_TABLE`, gate `relabel-real`; never taken by Keep it fixed):
 
 - `dubbed`: To fix → **Dubbed** (`area=dubbed`, from sub-audit): the title's original language is one of the subtitle
@@ -2000,12 +2000,24 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   warning: the original language isn't wanted, no audio track is, no subtitle in the file is (`nosub_problem`), and
   the Bazarr that serves the library (if any) knows no external one for it. The row's first action stays Bazarr's
   **Search subtitles**; this button comes after it.
+- `not-first` (1.1.2, backlog 74; the owner's call 2026-12-20): To fix → **Audio language**'s *English is in the file,
+  just not first* rows (`area=language`, from import-check, the rows the first-tip group holds): a language you want
+  (`import_check.languages`) is in the file, but the track players start with isn't one
+  (`audio_order_problem`, the same check as relabel-replace's `first-track`, with integrity-scan's default-flagged
+  track when it read the file). Only files with a real release group in a Managed library; a legacy-labeled file
+  keeps relabel-replace's own button, and a Read only (rename-only too) or add-on library's rows have none. The
+  file already holds the language: the fix that downloads nothing (the media server's preferred audio language, the
+  player, MKVToolNix) stays first in the row's advice, and this button downloads a whole new copy only to get that
+  language first. Nothing in the scoring looks at track order, so the confirm warns that the new copy may have it
+  second too. Same switch, confirm, cap, re-check, journal kind and undo as the two reasons above.
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
 | Let the upgrade search replace the dub… / these N dubs… | To fix → Dubbed (each row with a file whose stored group is a real release group), of a library that isn't Read only or add-on | `/fix/replace-real` `id=` | `relabel-real --page --max=50 --file=LIB:FILE:REASON:GROUP …` (dry run), then `… --apply --understood` |
 | Let the upgrade search try another copy… / other copies of these N… | To fix → Foreign-language titles with no subtitle (the same), after Search subtitles | `/fix/replace-real` `id=` | the same |
 | Let the upgrade search replace the ticked… / try other copies of the ticked… (1.0.9) | the Dubbed and Foreign-language sections' bulk bar, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row (up to 200 row ids, `REALLOW_FORM_MAX`) | the same, with every ticked row's files: at most 50 files a press |
+| Let the upgrade search find a copy with English first… / copies with English first for these N… (1.1.2) | To fix → Audio language, a *just not first* title with a real-group file in a Managed library, and the first-tip group row when any of its titles has it (the group row's id; the service takes its members from its own To fix list, `fix_group_members`) | `/fix/replace-real` `id=` | the same, reason `not-first` |
+| Let the upgrade search find copies with the language first for the ticked… (1.1.2) | the Audio language section's bulk bar, beside the legacy labels' Let the upgrade search replace the ticked…, shown when a row of the section has the row button | `/fix/replace-real` `id=` once per ticked row | the same, at most 50 files a press |
 
 - **Off by default:** `sub_audit.low_score_real_groups` (a writer switch, `PAGE_SWITCHES`, `WRITER_SWITCH_KEYS`: Settings
   → Rules → Subtitle check → **Turn the low score for these files on…**, a red confirm with its tick box; **Turn
@@ -2016,9 +2028,11 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 - Owner-pressed only: never a schedule, Run now, webhook, job or Keep it fixed (`relabel-real` takes `--file` only, no
   library scan); refused until a page password is set, cross-origin, for a viewer and while Report only is on
   (`REPORT_ONLY_POSTS`).
-- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`); the service maps it to the library and each file's id,
-  reason and stored group from the subtitle check's report it read itself (`Service.realow_rows`, the row's
-  `file_rows`; a report from before 1.0.8 has none, and the row says so). Only a stored group `realow_group_ok`
+- `id` is a To fix row id (`dubbed:LIB:ID` / `subs:LIB:ID`, and from 1.1.2 `language:LIB:t:KEY:first` or the
+  first-tip group's `language:-:first-tip:WHO`); the service maps it to the library and each file's id, reason and
+  stored group from the report it read itself (`Service.realow_rows`: the subtitle check's, the row's `file_rows`, a
+  report from before 1.0.8 has none, and the row says so; for `not-first` the import check's rows, grouped as To fix
+  groups them, `language_fix_groups`). Only a stored group `realow_group_ok`
   takes (one name, `REALLOW_GROUP_RX`; never a legacy label, never `LEGACYREPLACE`, never empty). The confirm page
   carries the dry run's files back as hidden `file=` fields (each checked with `REALLOW_FILE_RX`, ending in `\Z`);
   the apply writes only files both on that list and offered by the report now. arrtool checks the same again, and
@@ -2028,7 +2042,9 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   episode not monitored with the Monitor… next step, a Keep profile, the plan not applied: Apply the plan first,
   changed since, problem gone), plus `already-low` (the file scores at or under the low score already: the upgrade
   search replaces it as it is), `not-real` and `bazarr-unread` (the Bazarr that serves the library couldn't be read,
-  so a subtitle it found since can't be ruled out).
+  so a subtitle it found since can't be ruled out). Pressed on the legacy labels' Let the upgrade search replace the
+  ticked…, a *just not first* row with real-group files in a Managed library is left out with the name of its own
+  button (`FIRST_TIP_OWN_BUTTON`).
 - **The write:** `write_label`'s shape: `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record read right
   before with only `releaseGroup` changed to `LEGACYREPLACE`. No search, no rename, no delete, no blocklist. The
   version gate applies.
@@ -2039,7 +2055,9 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
   nothing is deleted, moved, renamed or searched now. When the history shows the file's own grab and it isn't
   blocklisted, it says the upgrade search can grab that same release again and that To fix → Replaced with worse, or back and forth shows it if so
   (N5: nothing here blocklists it). For `no-subtitle` it says plainly that nothing in the scoring looks for
-  subtitles, so the new copy may arrive without them too (N4). The tick box is *I checked the list and the warnings:
+  subtitles, so the new copy may arrive without them too (N4). For `not-first` it says plainly that this downloads a
+  whole new copy to get the language first, that a media server or player setting or MKVToolNix fixes it with no
+  download, and that the new copy may have it second too. The tick box is *I checked the list and the warnings:
   give these N files the low score, so the upgrade search replaces them* (with the count, `realow_check`; the row and
   the bar's bulk press alike); the service refuses without it, and arrtool refuses `relabel-real --apply` without
   `--understood` before it reads anything.

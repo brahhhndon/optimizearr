@@ -485,7 +485,10 @@ find anything.
   normal pace, downloading a new copy. Nothing is deleted then; a file the new copy replaces goes when the arr imports it. Undo this run… on Activity
   log → Undo puts the old labels back on the files not replaced yet. The format behind the label comes with the plan:
   until Changes → Apply has put it in the arr, the confirm says *Apply the plan first* and has no button. (docs/write-gates.md,
-  "Give files a low score from To fix".) Rows say
+  "Give files a low score from To fix".) A *just not first* file with a real release group, in a Managed library, has
+  **Let the upgrade search find a copy with English first…** instead (1.1.2; the Dubbed rows' gate and switch, a red
+  confirm): it downloads a whole new copy to get English first, and the new copy may have English second too, so the
+  free fix above comes first. Rows say
   "movie" or "show" by the library and language names instead of codes ("Russian ×6, Ukrainian, English"). A file
   Audio language and Dubbed both list is a note on the Dubbed row of a movie, with both rows' buttons, counted once
   (only while that Audio language row is shown: hidden or resolved, the Dubbed row counts again); a series keeps its
