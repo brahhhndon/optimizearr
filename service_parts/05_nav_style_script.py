@@ -27,6 +27,8 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backup
             ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/tiers/organize", "Organize"), ("/what-if", "What if"),
                                  ("/explain", "Explain a release"),
                                  ("/trash", "TRaSH compare"), ("/dict", "Dictionarry"))),
+            # 1.1.2 (backlog 45): Titles by style is Preferences' second tab (the sidebar keeps its 20 links)
+            ("/preferences", "Preferences", (("/preferences", "Preferences"), ("/styles", "Titles by style"))),
             ("/profiles", "Profiles", (("/profiles", "Profiles"), ("/templates", "Templates"),
                                        ("/profiles/lidarr", "Lidarr"))),
             ("/media", "Media servers", (("/media?server=plex", "Plex"), ("/media?server=jellyfin", "Jellyfin"),
@@ -41,6 +43,7 @@ HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Upgrades"
                   "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Rank ladder": "/tiers",
                   "Organize ranks": "/tiers/organize",
+                  "Preferences": "/preferences", "Titles by style": "/styles",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
                   "Weekly report": "/report/weekly", "Setup": "/setup", "Setup wizard": "/wizard",

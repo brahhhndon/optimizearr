@@ -56,7 +56,9 @@ class Choices(Base):
     def test_script_may_send_a_style_name_never_markup(self):
         self.assertEqual(S.script_form_refusal(S.BULK_POST, {"variant": "Cartoons"}), "")
         self.assertEqual(S.script_form_refusal(S.BULK_POST, {"variant": "Best Only"}), "")
-        for bad in ("Standard", "cartoons", "<b>X</b>", "A b c d"):
+        # 1.1.2: Standard too (Titles by style's way out of Keep); stage_bulk checks each title
+        self.assertEqual(S.script_form_refusal(S.BULK_POST, {"variant": "Standard"}), "")
+        for bad in ("cartoons", "<b>X</b>", "A b c d"):
             self.assertNotEqual(S.script_form_refusal(S.BULK_POST, {"variant": bad}), "", bad)
 
 

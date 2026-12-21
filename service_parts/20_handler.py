@@ -1345,6 +1345,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = dict(v, open=str(q.get("open") or "")[:40])
             return self._send(200, render_organizer(v, svc.flash.get(q.get("msg", ""), ""),
                                                     svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+        if path == STYLES_PATH:
+            svc = self.service
+            try:
+                v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
+                                    q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
+                                    _int(q.get("page")) or 1)
+            except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
+                return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
+                                            f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
+                                  "text/html; charset=utf-8")
+            return self._send(200, render_styles(v, svc.flash.get(q.get("msg", ""), ""),
+                                                 svc.flash.get(q.get("error", ""), ""),
+                                                 select_all=q.get("select_all") == "1"),
+                              "text/html; charset=utf-8")
         if path == PREFS_PATH:
             svc = self.service
             try:
@@ -4427,7 +4441,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("back") in BULK_BACKS:
+                if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
                 n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
                                             + svc.fix_overlay_picks([v for k, v in got if k == "id"]),

@@ -98,7 +98,13 @@ offers **Stage: style <name>** for each style of its library (and **Stage: Stand
 fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
 writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
 it is applied. The **Preferences** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
-styles) with what each changes, where its upgrades stop and how many titles are in it.
+styles) with what each changes, where its upgrades stop and how many titles are in it. Its second tab, **Titles by style**
+(1.1.2), lists one library's titles in each list from the last audit: files, size, x264 / x265 counts, main groups
+and where the choice comes from (picked in Sonarr or Radarr, `overlay.json`, or a staged change). Filter and search,
+tick titles and **Stage selected: Standard / Keep / Efficient / style**, at most 50 a press: it writes only the
+pending `overlay.json`, then plan → Apply on Changes. A title Sonarr or Radarr holds in Keep or Efficient with no
+`overlay.json` entry stays there until you stage another list for it; **Standard** is the way back to the base
+profile.
 
 ## quality_profiles
 

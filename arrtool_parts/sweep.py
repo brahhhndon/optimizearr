@@ -2658,9 +2658,12 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     return plan
 
 
-def interleave(plan):
-    """round-robin over the lanes, eligible targets only"""
+def interleave(plan, priority=None):
+    """round-robin over the lanes, eligible targets only. priority (sweep_priority: {library: N}): within each lane a
+    library with a higher N comes first, its own order kept (a stable sort); the order only, never more searches"""
     queues = [[r for r in rs if not r["skip"]] for rs in plan.values()]
+    if priority:
+        queues = [sorted(q, key=lambda r: -priority.get(r.get("instance"), 0)) for q in queues]
     out = []
     while any(queues):
         for q in queues:
@@ -2738,10 +2741,11 @@ def _preview_row(r):
     return out
 
 
-def sweep_preview(plan):
+def sweep_preview(plan, priority=None):
     """what the upgrade search would search first and, for every row it skips, the class that holds it, with counts.
-    -> {"first": [rows, search order], "eligible": n, "held": {guard: n}, "skipped": {class: n}, "rows": [held rows]}"""
-    first = interleave(plan)
+    -> {"first": [rows, search order], "eligible": n, "held": {guard: n}, "skipped": {class: n}, "rows": [held rows]}.
+    priority: sweep.library_priority (sweep_priority), the order the search itself uses"""
+    first = interleave(plan, priority)
     held, skipped, rows = collections.Counter(), collections.Counter(), []
     for rs in plan.values():
         for r in rs:
@@ -2761,7 +2765,7 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     """state/sweep-preview.json: the plan's search order and what the guards hold (the page reads it). Read-only on
     the arrs; titles and ids, and a held row's file names without their folder (the allow's confirm names them), no
     file path"""
-    pv = sweep_preview(plan)
+    pv = sweep_preview(plan, sweep_priority(model.c.get("sweep")))
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "preview": bool(preview), "eligible": pv["eligible"], "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
@@ -2777,9 +2781,9 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     return path
 
 
-def print_guard_summary(plan, show):
+def print_guard_summary(plan, show, priority=None):
     """the preview's first-to-search list and what the guards hold, by class"""
-    pv = sweep_preview(plan)
+    pv = sweep_preview(plan, priority)
     print(f"\n  == searched first: {pv['eligible']} eligible in all")
     for r in pv["first"][:show]:
         sn = f" S{r['season']:02d}" if isinstance(r.get("season"), int) else ""
@@ -2807,7 +2811,7 @@ def print_guard_summary(plan, show):
     return pv
 
 
-def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None):
+def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=None, priority=None):
     print(f"\n  guards now: {why or 'all clear'}")
     for lane, rs in plan.items():
         ok = [r for r in rs if not r["skip"]]
@@ -2844,7 +2848,7 @@ def print_preview(plan, lanes, show, why, listed=None, flagged=None, fo_skipped=
         for x in listed[:show * 3]:
             sn = f" S{x['season']:02d}" if isinstance(x.get("season"), int) else ""
             print(f"    [{x['lane']}] {x['instance']} {x['title']}{sn}: {x['reason']}")
-    print_guard_summary(plan, show)
+    print_guard_summary(plan, show, priority)
 
 
 # ---------------------------------------------------------------- sweep history
@@ -2965,11 +2969,12 @@ def _cmd_sweep(model, args):
         near = {}
     if getattr(args, "preview", None) is not None:
         why = sweep_guards(model, clients, sw, state)
-        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped)
+        print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped,
+                      sweep_priority(sw))
         return 0
     if getattr(args, "probe", None):
         k = 0
-        for r in interleave(plan)[:args.probe]:
+        for r in interleave(plan, sweep_priority(sw))[:args.probe]:
             cli, app, _ = clients[r["instance"]]
             res = probe_target(model, cli, app, r, near)
             k += 1
@@ -3013,7 +3018,10 @@ def _cmd_sweep(model, args):
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
     last_wait = None
-    todo = interleave(plan)
+    todo = interleave(plan, sweep_priority(sw))
+    if sweep_priority(sw):
+        print("  searched first in each turn (sweep.library_priority): " + ", ".join(
+            f"{k} {v}" for k, v in sorted(sweep_priority(sw).items(), key=lambda x: (-x[1], x[0]))), flush=True)
     n_held = sum(1 for rs in plan.values() for r in rs if r.get("guard"))
     print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip']) - n_held} target(s) skipped for now (recently "
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "

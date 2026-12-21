@@ -2399,6 +2399,10 @@ def schedule_saved_words(before, after, cap=4):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sa.get(k) != sb.get(k) for k in ("quiet_hours", "batch", "pause", "max_searches_per_day")):
         out.append("upgrade search: quiet hours or pace")
+    if arrtool.sweep_priority(sa) != arrtool.sweep_priority(sb):
+        pb = arrtool.sweep_priority(sb)
+        out.append("upgrade search: searched first " + (", ".join(sorted(pb, key=lambda k: (-pb[k], k))) if pb
+                                                         else "none (every library takes turns)"))
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
@@ -2793,6 +2797,8 @@ def settings_view(svc):
             "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
+            # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
+            "sweep_libs": sweep_first_libraries(cfg),
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
@@ -3618,7 +3624,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only"]
+                "sweep.skip_file_only", "sweep.library_priority"]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -3864,7 +3870,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec

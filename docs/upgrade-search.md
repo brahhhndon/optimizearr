@@ -233,6 +233,10 @@ the page picks up an edit within a minute, with no restart):
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.
+- `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
+  higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
+  order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
+  picks one library.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
   the opposite: searches a title released in the last day again every few hours.
