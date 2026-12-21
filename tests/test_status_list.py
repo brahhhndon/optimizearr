@@ -55,9 +55,14 @@ class OneList(unittest.TestCase):
         s = st(jobs={"audit": {"enabled": True, "rc": 2, "fails": 1, "summary": "KeyError: 'x'"}},
                to_fix={"misscored": 3, "newgroups": 1, "hdr": 2, "storage": 1}, pending_changes=2)
         h = S.needs_you_html(s)
-        self.assertIn("<b><span class=nw><em>1</em> broken now</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>3 more problems</span> <span class=nw><span class=vdot>· </span>4 to decide</span> <span class=nw><span class=vdot>· </span>2 changes staged</span></span>", h)
-        self.assertLess(h.index("Broken now"), h.index("To decide"))
-        self.assertLess(h.index("To decide"), h.index("Plan and apply"))
+        # 1.1.2 (decision 6): each count a link; to decide counts lists (newgroups, hdr, storage)
+        self.assertIn("<b><a class=vlk href='/fix?tab=problems#problem'><span class=nw><em>1</em> broken now</span>"
+                      "</a></b> <span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
+                      "href='/fix?tab=problems'>3 more problems</a></span> <span class=nw><span class=vdot>· </span>"
+                      "<a class=vlk href='/fix?tab=suggestions#to-decide'>3 to decide</a></span> <span class=nw>"
+                      "<span class=vdot>· </span><a class=vlk href='/changes#plan'>2 changes staged</a></span></span>",
+                      h)
+        self.assertLess(h.index("Broken now"), h.index("Plan and apply"))
         self.assertIn("a bug, not a setting", h)
         old, S.JOB_INFO_FN = S.JOB_INFO_FN, lambda n: {"run_now": True}
         try:

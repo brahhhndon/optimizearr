@@ -34,20 +34,21 @@ class Verdict(unittest.TestCase):
         # Suggestions and Storage ideas, the same counts), then one Plan and apply step
         h = S.needs_you_html(status(to_fix={"queue": 2, "misscored": 1, "newgroups": 2, "hdr": 3}, pending_changes=1))
         self.assertIn("<section class='needs hero warn haslist'>", h)
-        self.assertIn("<b><span class=nw><em>3</em> problems</span></b> <span class=vsub><span class=nw><span class=vdot>· </span>5 to decide</span> <span class=nw><span class=vdot>· </span>1 change staged</span>", h)
+        # 1.1.2 (decision 6): one line of counts, each a link; to decide counts lists (newgroups, hdr)
+        self.assertIn("<b><a class=vlk href='/fix?tab=problems'><span class=nw><em>3</em> problems</span></a></b> "
+                      "<span class=vsub><span class=nw><span class=vdot>· </span><a class=vlk "
+                      "href='/fix?tab=suggestions#to-decide'>2 to decide</a></span> <span class=nw><span class=vdot>· "
+                      "</span><a class=vlk href='/changes#plan'>1 change staged</a></span>", h)
         self.assertNotIn("Nothing is broken", h)                     # only when Problems is 0
-        self.assertIn("<a href='/fix?area=queue'>Downloads that need you</a> <b class=tn>2</b>", h)
-        self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>5</b></span> <span class='mut dsub'>"
-                      "<span class=nw><span class=dl><a href='/fix?area=newgroups'>New release groups to place</a></span> <span class=dn>2</span></span><span class=sr>, </span>"
-                      "<span class=nw><span class=dl><a href='/fix?area=hdr'>4K HDR</a></span> <span class=dn>3</span></span>"
-                      "</span>", h)
+        self.assertNotIn("<a href='/fix?area=queue'>Downloads that need you</a>", h)
+        self.assertNotIn("<a href='/fix?tab=suggestions'>Suggestions</a>", h)
         # review 7 (2): To fix's own order (fix_area_rank): the lists that wait on a decision first, then by count
         # problems first, the staged changes last, named for what they do (never "press Apply" for a caretaker)
-        self.assertLess(h.index("Problems"), h.index("To decide"))
-        self.assertLess(h.index("To decide"), h.index("Plan and apply"))
+        self.assertLess(h.index("problems"), h.index("to decide"))
+        self.assertLess(h.index("to decide"), h.index("Plan and apply"))
         ideas = S.needs_you_html(status(to_fix={"hdr": 3}))
-        self.assertIn("<b><span class=nw><em>3</em> to decide</span></b> <span class=vsub>Nothing is broken.", ideas)
-        self.assertIn("<li class=th>After that</li>", h)                  # after the problems, not "last"
+        self.assertIn("<span class=nw><em>1</em> to decide</span></a></b> <span class=vsub>Nothing is broken.", ideas)
+        self.assertIn("<li class=th>Next step</li>", h)                   # 1.1.2: the problems are To fix's list
         one = S.needs_you_html(status(pending_changes=1))
         self.assertIn("<section class='needs hero info haslist'>", one)
         self.assertIn("<b><span class=nw><em>1 change</em> staged</span></b>", one)

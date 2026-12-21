@@ -152,6 +152,8 @@ UI_ICONS = {
     "unmonitor": "<path d='M7 4h10v16l-5-4-5 4z'/><path d='M4 4l16 16'/>",
     "lock": "<rect x='5' y='11' width='14' height='9' rx='2'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>",
     # the header's theme switch (decision 7): the theme the page shows now
+    # 1.1.2 (decision 14): More on the phone's bottom bar and the tablet's icon rail: three lines, the whole menu
+    "more": "<path d='M4 7h16M4 12h16M4 17h16'/>",
     "theme-dark": "<path d='M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'/>",
     "theme-light": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2"
                    "M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>",
@@ -758,9 +760,59 @@ def nav_html(current=None, fix_count=None, badges=None):
                 f"{NAV_GROUP_ICON['Settings']}'>Settings</summary><div class=sub>{subs}</div></details>")
     return ("<nav aria-label=Main><a class=brand href='/'><img class=brand src='/favicon.svg' alt='' width=28 "
             "height=28><span class=bname>Optimize<em>arr</em></span></a>" + menu_fix_count(fix_count, badges) +
-            "<input type=checkbox id=navt class=mtog aria-label='Show the menu'>"
+            nav_bar_html(current, fix_count, badges) +
+            "<input type=checkbox id=navt class=mtog aria-label='More: show the whole menu'>"
             "<label for=navt class=mbtn>Menu</label><div class=links>" + "".join(a(u, t) for u, t in NAV_MAIN) +
             groups + settings_group() + "</div>" + nav_foot(badges.get("foot")) + "</nav>")
+
+
+# 1.1.2 (owner, 2026-12-21, decision 14): below 1024 px the main pages sit in a bar of their own, each an icon and a
+# short word with its sidebar badge: along the bottom on a phone (under 768 px), down the left as an icon rail on a
+# tablet. More opens the whole menu (the same tick box as before: no script). (path, its short word, its full name)
+NAV_BAR = (("/", "Status", "Status"), ("/fix", "To fix", "To fix"), ("/queue", "Queue", "Queue"),
+           ("/changes", "Changes", "Changes to apply"))
+NAV_BAR_MORE = "More"
+
+
+def nav_bar_spec(u, fix_count=None, badges=None):
+    """the badge one bar link shows, as data ({"n", "c", "w"} or None): To fix's one number (menu_fix_spec: broken
+    now in red while there is one, else the more problems; the words name both), the others the sidebar's own"""
+    if u == "/fix":
+        return menu_fix_spec(fix_count, badges)
+    sp = nav_badge_spec(u, fix_count, badges)
+    return sp if sp and "n" in sp else None
+
+
+def nav_more_spec(badges=None):
+    """More's badge: the sidebar sections' pages added up as a closed section adds them (nav_group_spec), or None"""
+    return nav_group_spec("the menu", [u for _, links in NAV_MORE for u, _ in links], badges or {})
+
+
+def nav_bar_badge_html(spec):
+    """a bar item's badge: the number to see, its words on hover (the item's aria-label says them: a narrow bar
+    item holds no hidden sentence of its own). "" for None"""
+    if not spec:
+        return ""
+    return f" <span class='n {spec['c']}' title='{_e(spec['w'])}' aria-hidden=true>{_int(spec['n']):,}</span>"
+
+
+def nav_bar_html(current=None, fix_count=None, badges=None):
+    """the phone's bottom bar and the tablet's icon rail (one list, CSS places it; hidden from 1024 px, where the
+    sidebar shows): NAV_BAR's pages, the current one marked, then More, the label of the menu's tick box (navt). An
+    item with a badge is named with its words ("Changes: 2 changes staged, not applied yet")"""
+    here = nav_link_of(current)
+    badges = badges or {}
+    out = []
+    for u, short, full in NAV_BAR:
+        cur = " aria-current=page" if u == here else ""
+        tip = f" title='{_e(full)}'" if full != short else ""
+        sp = nav_bar_spec(u, fix_count, badges)
+        name = f" aria-label='{_e(short)}: {_e(sp['w'])}'" if sp else ""
+        out.append(f"<a class='pb pi-{nav_icon(u)}' href='{_e(lib_href(u, current))}'{cur}{tip}{name}><span class=pl>"
+                   f"{_e(short)}</span>{nav_bar_badge_html(sp)}</a>")
+    out.append(f"<label for=navt class='pb pmore pi-more'><span class=pl>{NAV_BAR_MORE}</span>"
+               f"{nav_bar_badge_html(nav_more_spec(badges))}</label>")
+    return f"<div class=pbar role=group aria-label='Main pages'>{''.join(out)}</div>"
 
 
 def menu_fix_count(fix_count=None, badges=None):

@@ -508,7 +508,11 @@ class BigDemo(unittest.TestCase):
         h = get(DEMO.port, "/fix?area=keep")[1]
         self.assertEqual(len(re.findall(r"id='r-fix-keep-[a-z-]*-keep-off-", h)), 2)                  # one row per library
         self.assertIn("145 often-watched titles could get Keep", text(h))
-        self.assertIn("Storage ideas 10", text(get(DEMO.port, "/")[1]))
+        # 1.1.2 (decision 6): Status counts lists; the notes-only list (Keep) is not one of them
+        st_ = get(DEMO.port, "/")[1]
+        dec = re.search(r"data-count-decide='(\d+)'", st_).group(1)
+        self.assertIn(f"data-count-decide='{dec}'><b>{dec} to decide</b>", get(DEMO.port, "/fix?tab=storage")[1])
+        self.assertIn("2 lists on Storage ideas", get(DEMO.port, "/fix?tab=storage")[1])
 
     def test_size_rows_and_dubbed_row(self):
         t = text(get(DEMO.port, "/fix?area=size")[1])

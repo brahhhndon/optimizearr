@@ -34,7 +34,7 @@ class Pulse(OX.Base):
         self.assertEqual(p["v"], 1)
         self.assertRegex(p["gen"], r"^[0-9a-f]{16}\Z")
         self.assertRegex(p["state"], r"^[0-9a-f]{16}\Z")
-        self.assertEqual(set(p["nav"]), {"links", "groups", "mfix"})
+        self.assertEqual(set(p["nav"]), {"links", "groups", "mfix", "more"})
         self.assertEqual(len(p["nav"]["groups"]), len(S.NAV_MORE))
         self.assertIsInstance(p["foot"], list)
         self.assertIsInstance(p["queue"], list)

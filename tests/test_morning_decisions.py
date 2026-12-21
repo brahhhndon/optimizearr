@@ -122,7 +122,8 @@ class QueueStopCountsAmber(unittest.TestCase):
         self.assertIn("<em>1</em> problem</span>", h)
         self.assertNotIn("broken now", h)
         self.assertNotIn("<li class='th bad'>", h)                                # no red Broken now header
-        self.assertIn("<li class='th prob'>Problems <b>1</b>", h)
+        # 1.1.2 (decision 6): the amber row keeps its own header and buttons on Status; the verdict counts it
+        self.assertIn("<li class='th prob'>Stopped itself, nothing removed <b>1</b>", h)
         self.assertIn("<li class='warn'><span class=tdw><b>Queue cleaning stopped itself</b>", h)    # the row
         pill = S.fix_split_html(split)                                            # the sidebar's pill
         self.assertIn("<span class='n warn'>1</span>", pill)
@@ -139,7 +140,7 @@ class QueueStopCountsAmber(unittest.TestCase):
         self.assertIn("<em>1</em> broken now", h)
         self.assertIn("<li class='th bad'>Broken now <b>1</b></li>", h)
         # the amber row leads the Problems, after Broken now's red one
-        self.assertLess(h.index("<li class='th bad'>"), h.index("<li class='th prob'>Problems <b>1</b>"))
+        self.assertLess(h.index("<li class='th bad'>"), h.index("<li class='th prob'>Stopped itself"))
         self.assertLess(h.index("<li class='th prob'>"), h.index("Queue cleaning stopped itself"))
         self.assertEqual(S.menu_fix_spec(None, {"fix_split": split})["n"], 1)
 

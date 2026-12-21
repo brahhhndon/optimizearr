@@ -198,7 +198,7 @@ class Pages(AB.PageBase):
         ck = self.set_password()
         body = self.req("GET", "/", self.html(ck))[1].decode()
         self.assertIn("<section class='needs hero ", body)
-        self.assertIn("<p class=verdict>", body)
+        self.assertIn("<p class=verdict", body)
         self.assertIn("<b>Next step:</b>", body)
         self.assertIn(f"action='{S.SETUP_HIDE_POST}'", body)
         code, _, h = self.req("POST", S.SETUP_HIDE_POST, self.html(ck), {})

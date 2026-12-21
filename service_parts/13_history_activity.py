@@ -398,7 +398,9 @@ def render_weekly(d, ago=0):
                 need_n = n_b + n_m + n_d
             else:
                 # R2-E (S10-07): the lists from before the update left out of To decide, as Status does
-                dec_ = max(0, ftc["suggestions"] + ftc["storage"] - _int(d.get("old_decide")))
+                # 1.1.2 (decision 6): each list counts once (a report from before it has no split: its lists)
+                old_ = d.get("old_decide_areas") if isinstance(d.get("old_decide_areas"), list) else ()
+                dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {dec_:,} to decide"
             tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),

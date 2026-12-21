@@ -111,13 +111,13 @@ class WeeklyDecideIsStatus(B1.Base):
         jobs = {"groups-report": {"old": True}}
         counts = S.status_lists({"jobs": jobs, "to_fix": dict(fixc), "pending_changes": 0, "problems": [],
                                  "fleet": None, "sweep": {}, "strip": {}})[3]
-        self.assertEqual(counts["decide"], 7)
+        self.assertEqual(counts["decide"], 2)             # 1.1.2 (decision 6): hdr and storage, a list each
         self.assertEqual(w["needs_split"]["decide"], counts["decide"])
         self.assertIn(f"{S.FIX_AREAS['newgroups']}: 2 (from before the update, not counted)", w["needs_you"])
         # the page's fallback (no split) leaves them out too
         d = dict(w, needs_split=None)
         h = S.render_weekly(d)
-        self.assertIn("7 to decide", h)
+        self.assertIn("2 to decide", h)
 
 
 class Words(unittest.TestCase):

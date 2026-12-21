@@ -21,7 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 PAGES = ("/", "/fix", "/queue", "/changes", "/profiles", "/tiers/organize", "/mismatches", "/trends", "/wanted",
-         "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps")
+         "/setup", "/wizard", "/indexers", "/system/tasks", "/settings?tab=schedule", "/apps", "/fix?tab=suggestions",
+         "/fix?tab=storage")
 # 1.1.2 (batch E): Profiles draws one library a page (?lib=); this pseudo-page is every library's page from its
 # Libraries chips, joined, so a reading of "every library's section" still reads them all
 PROFILES_EVERY = "/profiles?lib=*"
@@ -314,7 +315,6 @@ def metrics(pages):
     g = pages.get
     out = [
         ("Downloads that need you", [
-            R("Status: To do row", "/", lambda h: todo_count(h, "queue")),
             R("To fix: section heading", "/fix", lambda h: section_count(h, "queue")),
             R("To fix: section chip", "/fix", lambda h: fix_chip(h, "queue")),
             R("Queue: headline", "/queue", lambda h: data_count(h, r"<b data-count-downloads", "needs-you")),
@@ -324,7 +324,7 @@ def metrics(pages):
             # review 5, A3: To fix's group lists the fake download too; Queue lists it apart, under Fake. Explained
             # only while To fix's rows are exactly Queue's Needs you and Fake rows, title for title
             **{w: ("To fix's group also lists the download Queue files under Fake (Queue counts it apart)",
-                   lambda v: v["Status: To do row"] == _sum(v.get("Queue: Needs you group"), v.get("Queue: Fake group"))
+                   lambda v: v["To fix: section heading"] == _sum(v.get("Queue: Needs you group"), v.get("Queue: Fake group"))
                    and section_titles(g("/fix") or "", "queue") == sorted(
                        (section_titles(g("/queue") or "", "q-needs_you") or [])
                        + (section_titles(g("/queue") or "", "q-fake") or [])))
@@ -365,7 +365,6 @@ def metrics(pages):
                 lambda v: "id=profiles-vs-plan" in (g("/changes") or "")),
         }),
         ("Mis-scored files (files)", [
-            R("Status: To do row's line", "/", lambda h: data_count(h, r"dsub", "files")),
             R("To fix: section line", "/fix", lambda h: data_count(h, r"<p class=mut data-count-files", "files")),
             R("Mis-scored files: headline", "/mismatches", lambda h: data_count(h, r"class=pans", "files")),
             R("Trends: Mis-scored tile", "/trends", lambda h: data_count(h, r"class=wtiles", "misscored")),
@@ -374,12 +373,19 @@ def metrics(pages):
               lambda h: cells_sum(h, "Mis-scored", r"<table class=cards data-oa=trends")),
         ], {}),
         ("Mis-scored files (groups: To fix rows)", [
-            R("Status: To do row", "/", lambda h: todo_count(h, "misscored")),
-            R("Status: To do row's line", "/", lambda h: data_count(h, r"dsub", "groups")),
             R("To fix: section heading", "/fix", lambda h: section_count(h, "misscored")),
             R("To fix: section chip", "/fix", lambda h: fix_chip(h, "misscored")),
             R("To fix: section line", "/fix", lambda h: data_count(h, r"<p class=mut data-count-files", "groups")),
             R("Mis-scored files: headline", "/mismatches", lambda h: data_count(h, r"class=pans", "groups")),
+        ], {}),
+        # 1.1.2 (owner, 2026-12-21, decision 6): "to decide" counts each list once; Status' verdict and To fix's
+        # Suggestions tab say one number
+        ("To decide (lists)", [
+            R("Status: verdict", "/", lambda h: data_count(h, r"<p class=verdict", "decide")),
+            R("To fix: Suggestions' to decide line", "/fix?tab=suggestions",
+              lambda h: data_count(h, r"<p class='mut fxdec'", "decide")),
+            R("To fix: Storage's to decide line", "/fix?tab=storage",
+              lambda h: data_count(h, r"<p class='mut fxdec'", "decide")),
         ], {}),
         ("Libraries, every one", [
             R("Trends: Libraries tile (scored + Read only)", "/trends",

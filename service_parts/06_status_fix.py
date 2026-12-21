@@ -5098,6 +5098,22 @@ def fix_broken_section(red, amber):
     return out
 
 
+def fix_decide_line(counts, old=(), filtered=False):
+    """1.1.2 (owner, 2026-12-21, decision 6): To fix's Suggestions and Storage tabs say Status' "N to decide" (each list
+    once, decide_count) and how it splits between the two tabs, so the link from Status lands on its own number.
+    filtered (a library or text filter): the lists shown here, said as such (Status counts every library)"""
+    by = decide_by_tab(counts, old)
+    n = by["suggestions"] + by["storage"]
+    if not n:
+        return ""
+    split_ = " and ".join(x for x in ((f"{plural(by['suggestions'], 'list')} on Suggestions" if by["suggestions"]
+                                       else ""), (f"{plural(by['storage'], 'list')} on Storage ideas"
+                                                  if by["storage"] else "")) if x)
+    return (f"<p class='mut fxdec' id=to-decide{data_counts(decide=n)}><b>{n} to decide</b>"
+            + (" in what this filter shows" if filtered else "")
+            + f": {_e(split_)}. Each list counts once, however many rows it has.</p>")
+
+
 def fix_pre_wizard_html(broken):
     """R20-10: before Setup's keys are saved nothing can be checked: To fix says so, with Setup's next step, never
     "No problems right now". "" once those steps are done (or with no Setup facts)"""
@@ -5246,6 +5262,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # R16-6, R14-F5: the result first (#msg), and one link back to the row the button was on
         top_flash += f"<p class='mut fxback'><a href='#{_e(row)}'>Back to the row ↓</a></p>"
     out.append("</div>")                                             # the end of fix_tools_open's fold
+    if tab in DECIDE_TABS and not area:
+        # decision 6: outside the phone's tools fold, so Status' "N to decide" link lands on a line that shows
+        out.append(fix_decide_line(counts, old_areas, filtered=bool(all_n)))
     if links:
         out.append(section_index(links, f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections"))
     if more:

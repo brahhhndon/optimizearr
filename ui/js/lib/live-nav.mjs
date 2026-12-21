@@ -118,6 +118,36 @@ function setBadge(host, b) {
 }
 
 /**
+ * A bar item's badge (the phone's bottom bar, the tablet's rail), as nav_bar_badge_html draws it: the number to see
+ * with its words on hover, and a link named with them ("Changes: 2 changes staged, not applied yet").
+ * @param {Element} host a bar link or More's label
+ * @param {Badge|null|undefined} b
+ */
+function setBarBadge(host, b) {
+  for (const old of host.querySelectorAll(":scope > span.n")) {
+    const sp = old.previousSibling;
+    if (sp && sp.nodeType === Node.TEXT_NODE && sp.textContent === " ") {
+      sp.remove();
+    }
+    old.remove();
+  }
+  const word = host.querySelector(":scope > span.pl")?.textContent ?? "";
+  if (!b || b.n === undefined) {
+    if (host.tagName === "A") {
+      host.removeAttribute("aria-label");
+    }
+    return;
+  }
+  const n = el("span", `n ${b.c ?? ""}`, b.n.toLocaleString("en-US"));
+  n.title = b.w ?? "";
+  n.setAttribute("aria-hidden", "true");
+  host.append(document.createTextNode(" "), n);
+  if (host.tagName === "A") {
+    host.setAttribute("aria-label", `${word}: ${b.w ?? ""}`);
+  }
+}
+
+/**
  * The path a sidebar link stands for: its address without url_base, query or fragment.
  * @param {HTMLAnchorElement} a
  * @returns {string}
@@ -167,6 +197,19 @@ function drawNav(p) {
         setBadge(s, g);
       }
     });
+  });
+  // 1.1.2 (decision 14): the phone's bottom bar and the tablet's icon rail: To fix says the menu's one number, the
+  // others their sidebar badge, More the menu's sections added up (nav_bar_spec, nav_more_spec)
+  once("pbar", [p.nav.links, p.nav.mfix, p.nav.more], () => {
+    for (const a of nav.querySelectorAll(".pbar > a.pb")) {
+      const path = linkPath(/** @type {HTMLAnchorElement} */ (a));
+      const b = path === "/fix" ? p.nav.mfix : p.nav.links[path];
+      setBarBadge(a, b && b.n !== undefined ? b : null);
+    }
+    const more = nav.querySelector(".pbar > label.pmore");
+    if (more) {
+      setBarBadge(more, p.nav.more ?? null);
+    }
   });
   once("mfix", p.nav.mfix, () => {
     nav.querySelector(":scope > a.mfix")?.remove();

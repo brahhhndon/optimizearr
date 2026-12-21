@@ -172,7 +172,8 @@ class Badges(C.ServiceBase):
         self.assertIn("<details class='grp g3 cur' open>", open_)
         self.assertIn("To fix <span class='n bad' title='2 problems to fix'><span aria-hidden=true>2</span>", nav)   # its own count
         self.assertNotIn("evil", nav)
-        self.assertEqual(nav.count("class='n "), 5)       # To fix, Queue, Changes to apply; System's total + Apps
+        # To fix, Queue, Changes to apply; System's total + Apps (1.1.2: the phone's bar has its own, decision 14)
+        self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("class='n "), 5)
         html = S.nav_fill(S.page("Status", ""), "/", 0, None, "verify")
         # a scheduled job's pill opens its own row on Tasks
         self.assertIn("<a class='pill p-run runpill rp-job' href='/system/tasks#job-verify' title='Running now: Config check' "

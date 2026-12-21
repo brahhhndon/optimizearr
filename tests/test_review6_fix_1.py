@@ -185,7 +185,8 @@ class PlacedGroups(unittest.TestCase):
             st, h = get(d.port, "/")
             # 1.1.1: the demo's monitor review adds 6 Suggestions rows, its held-by-guards rows 4 more, the config
             # review 9 more
-            self.assertIn("36 to decide", text(h))
+            # 1.1.2 (decision 6): each list counts once
+            self.assertIn(f"{S.decide_count(d.svc.fix_counts())} to decide", text(h))
 
 
 class ProfilesAgree(unittest.TestCase):
@@ -237,9 +238,10 @@ class OrderAndWords(unittest.TestCase):
     """10, 11, 12, 14, 15, 16"""
 
     def test_problem_order(self):
-        # 10: Status' problem tiles in To fix's order
-        h = page("/")
-        names = re.findall(r"<a href='/fix\?area=([a-z-]+)(?:&amp;lib=)?'>[^<]*</a> <b class=tn>", h)
+        # 10: Status' problem tiles in To fix's order (1.1.2, decision 6: Status has none; their order is
+        # status_lists' and To fix's)
+        f0 = page("/fix")
+        names = re.findall(r"at=([a-z-]+)#[a-z-]+'>[^<]*<b class=c>", f0)
         self.assertEqual(names, sorted(names, key=S.problem_rank))
         self.assertEqual(names, ["queue", "loops", "misscored", "import", "language", "effrefuse"])
         # and To fix's Problems chips and sections in that order too

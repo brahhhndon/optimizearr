@@ -1798,6 +1798,39 @@ def old_fix_areas(counts, job_of, tabs=tuple(FIX_TABS)):
     return out
 
 
+# 1.1.2 (owner, 2026-12-21, decision 6): "to decide" counts each Suggestions or Storage list once, never its rows: one
+# title can sit in several lists (4K HDR, Unmonitored but upgradable, Media server out of step), and a list of 400
+# rows is one decision, not 400. Status' verdict, To fix's Suggestions and Storage tabs and Weekly say this number
+DECIDE_TABS = ("suggestions", "storage")
+
+
+def decide_areas(counts, old=()):
+    """the lists that wait on a decision: each Suggestions or Storage area with a row that counts ({area: n} counts),
+    the ones from before the update (old, old_fix_areas) left out, in name order"""
+    old = set(old or ())
+    return sorted(str(a) for a, n in (counts or {}).items()
+                  if FIX_TAB_OF.get(a, "suggestions") in DECIDE_TABS and _int(n) > 0 and a not in old)
+
+
+def decide_count(counts, old=()):
+    """how many lists wait on a decision (decide_areas), the one "to decide" number"""
+    return len(decide_areas(counts, old))
+
+
+def decide_by_tab(counts, old=()):
+    """decide_areas counted by tab: {"suggestions": n, "storage": n}"""
+    out = {t: 0 for t in DECIDE_TABS}
+    for a in decide_areas(counts, old):
+        out[FIX_TAB_OF.get(a, "suggestions")] += 1
+    return out
+
+
+def decide_href(counts, old=()):
+    """where "N to decide" leads on To fix: Suggestions, or Storage ideas when only Storage has a list"""
+    by = decide_by_tab(counts, old)
+    return "/fix?tab=storage#to-decide" if by["storage"] and not by["suggestions"] else "/fix?tab=suggestions#to-decide"
+
+
 def status_lists(st):
     """Status' one ordered list: Broken now (failing jobs and checks, unreachable apps, a
     failed Apply, a full disk: what stops the tool working), then To decide (To fix's rows, new release groups,
@@ -2047,7 +2080,8 @@ def status_lists(st):
                                          + (f" <span class='mut dsub'>{inside}</span>" if inside else "")))
     if len(decide) == 1:
         decide[0] = decide[0].replace("<li class='dec tdc'>", "<li class='dec tdc tdc1'>", 1)
-    counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": tc_dec["suggestions"] + tc_dec["storage"],
+    counts = {"problems": tc["problems"] - sum(_int(tf.get(a)) for a in old), "decide": decide_count(tf, old_dec), "decide_items": tc_dec["suggestions"] + tc_dec["storage"],
+              "decide_href": decide_href(tf, old_dec),
               "said_above": _int(tf.get("problem")) + _int(tf.get("health")), "old": olds,
               # one check that holds more than half of the problems is said in the heading (it can swamp the rest)
               "one_check": next(((a, n) for a, n in shown if len(shown) > 1 and n * 2 > sum(x for _, x in shown)
@@ -2126,6 +2160,22 @@ def _nw_join(parts):
     """the verdict's side counts, each kept whole on one line with the dot before it ("26 to decide" never breaks
     after "26", and a line never ends on a lone dot)"""
     return " ".join(f"<span class=nw><span class=vdot>· </span>{_e(x)}</span>" for x in parts)
+
+
+# 1.1.2 (owner, 2026-12-21, decision 6): Status' verdict is its one line of counts, each a link to its place on To fix
+STATUS_HREF_BROKEN = "/fix?tab=problems#problem"
+STATUS_HREF_PROBLEMS = "/fix?tab=problems"
+STATUS_HREF_STAGED = "/changes#plan"
+
+
+def _vlink(href, inner):
+    """one count in Status' verdict as a link to its place (inner: HTML the caller built and escaped)"""
+    return f"<a class=vlk href='{_e(href)}'>{inner}</a>"
+
+
+def _nw_join_links(parts):
+    """_nw_join for (words, href) pairs: each count a link, kept whole on one line with the dot before it"""
+    return " ".join(f"<span class=nw><span class=vdot>· </span>{_vlink(h, _e(x))}</span>" for x, h in parts)
 
 
 def setup_next_line(st):
@@ -2236,22 +2286,30 @@ def needs_you_html(st, hide=False):
     gauge = ""                 # 1.0.8 (F4): the x265 share is a tile like the others now (status_tiles)
     jobs = st.get("jobs") or {}
     ran = library_checked(jobs)
-    parts = ([f"{len(red)} broken now"] if red else []) + (
-        [plural(n_more, "more problem") if red else plural(n_more, "problem")] if n_more else []) + ([f"{n_dec} to decide"] if n_dec else []) + (
-        [f"{plural(staged, 'change')} staged"] if staged else [])
+    # 1.1.2 (owner, 2026-12-21, decision 6): the verdict is Status' one line of counts ("2 broken now · 124 more
+    # problems · 20 to decide"), each a link to its place on To fix; the Problems and To decide lists are To fix's
+    # own (this reverses Round 6's "Status keeps Problems"). To decide counts lists, each once (decide_count)
+    dec_href = counts.get("decide_href") or "/fix?tab=suggestions#to-decide"
+    parts = ([(f"{len(red)} broken now", STATUS_HREF_BROKEN)] if red else []) + (
+        [(plural(n_more, "more problem") if red else plural(n_more, "problem"), STATUS_HREF_PROBLEMS)]
+        if n_more else []) + ([(f"{n_dec} to decide", dec_href)] if n_dec else []) + (
+        [(f"{plural(staged, 'change')} staged", STATUS_HREF_STAGED)] if staged else [])
     if red:
         cls = "bad"
-        verdict = (f"<b><span class=nw><em>{len(red)}</em> broken now</span></b>" +
-                   (f" <span class=vsub>{_nw_join(parts[1:])}</span>" if parts[1:] else ""))
+        verdict = (f"<b>{_vlink(STATUS_HREF_BROKEN, f'<span class=nw><em>{len(red)}</em> broken now</span>')}</b>" +
+                   (f" <span class=vsub>{_nw_join_links(parts[1:])}</span>" if parts[1:] else ""))
     elif n_more:
         # (with no Broken now row n_more is n_prob: problem_split leaves nothing out)
         cls = "warn"
-        verdict = (f"<b><span class=nw><em>{n_more}</em> {'problem' if n_more == 1 else 'problems'}</span></b>" +
-                   (f" <span class=vsub>{_nw_join(parts[1:])}</span>" if parts[1:] else ""))
+        word = "problem" if n_more == 1 else "problems"
+        verdict = (f"<b>{_vlink(STATUS_HREF_PROBLEMS, f'<span class=nw><em>{n_more}</em> {word}</span>')}</b>" +
+                   (f" <span class=vsub>{_nw_join_links(parts[1:])}</span>" if parts[1:] else ""))
     elif n_dec:
         cls = "warn"
-        verdict = (f"<b><span class=nw><em>{n_dec}</em> to decide</span></b> <span class=vsub>Nothing is broken."
-                   + (f" · <span class=nw>{_e(plural(staged, 'change'))} staged</span>" if staged else "") + "</span>")
+        verdict = (f"<b>{_vlink(dec_href, f'<span class=nw><em>{n_dec}</em> to decide</span>')}</b> <span class=vsub>"
+                   "Nothing is broken."
+                   + (f" · <span class=nw>{_vlink(STATUS_HREF_STAGED, _e(plural(staged, 'change')) + ' staged')}</span>"
+                      if staged else "") + "</span>")
     elif staged:
         cls = "info"
         verdict = (f"<b><span class=nw><em>{plural(staged, 'change')}</em> staged</span></b> <span class=vsub>Nothing is broken; "
@@ -2294,16 +2352,9 @@ def needs_you_html(st, hide=False):
     items = []
     if red:
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
-    if n_more:
-        one = counts.get("one_check")
-        # R2 S05-16, S10-08: the number counts To fix's rows (a group is one), and says how old its checks are,
-        # never "wrong now" over a report days old
-        items.append(f"<li class='th prob'>Problems <b>{n_more}</b> <span class=mut>{problems_age_words(st)}"
-                     + (f".<br>{one[1]} of these come from one check: {_e(FIX_AREAS.get(one[0], one[0]))}" if one else "")
-                     + "</span></li>" + "".join(amber) + "".join(probs))
-    if decide:
-        items.append(f"<li class=th>To decide <b>{n_dec}</b> <span class=mut>when you have time</span></li>"
-                     + "".join(decide))
+    if amber:
+        # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
+        items.append(f"<li class='th prob'>{_e(FIX_STOPS_LABEL)} <b>{len(amber)}</b></li>" + "".join(amber))
     if counts.get("old"):
         items.append("<li class=th>From before the update <span class=mut>not counted above</span></li>"
                      + "".join(counts["old"]))
@@ -2327,16 +2378,10 @@ def needs_you_html(st, hide=False):
             "No notifications are set up: <a href='/settings?tab=notifications'>Settings → Notifications</a> sends these "
             "to your phone.") + "</li>")
     more = f"<ol class=todo>{''.join(items)}</ol>" if items else ""
-    # 1.0.8 (F4): the one way into the list, the hero's primary button; the suggestions a quiet link beside it
-    n_fix = n_more or (0 if broken else n_prob)
-    if n_fix or n_dec:
-        # G1 S14: with Broken now listed above (each with its own button), the button names what it adds: the more
-        # problems
-        more = ("<p class=hgo>" + (f"<a class='btn go' href='/fix?tab=problems'>Review "
-                                    f"{plural(n_fix, 'more problem') if red else plural(n_fix, 'problem')} →</a>"
-                                    if n_fix else "")
-                 + (f" <a href='/fix?tab=suggestions'>See the {n_dec} to decide →</a>" if n_dec else "")
-                 + "</p>") + more
+    # R2 S05-16: checks that missed their runs are said under the verdict (the counts may be old), with where to look
+    late = [n for n, j in jobs.items() if job_overdue(n, j, st.get("now"))] if (n_more or n_dec) else []
+    if late:
+        more = f"<p class='mut vage'>{problems_age_words(st)}</p>" + more
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
     lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     if lead and hide:
@@ -2344,7 +2389,8 @@ def needs_you_html(st, hide=False):
     if cls == "ok":            # S3: nothing needs you, said with the all-clear card
         return (f"<section class='needs hero ok allclear' role=status>{_ALLCLEAR_TICK}<div class=hmain>"
                 f"{lead}<p class=verdict>{verdict}</p>{more}</div>{gauge}</section>")
-    return (f"<section class='needs hero {cls}{' haslist' if more else ''}'><div class=hmain>{lead}<p class=verdict>{verdict}</p>{more}</div>"
+    vc = data_counts(broken=len(red), problems=n_more, decide=n_dec)
+    return (f"<section class='needs hero {cls}{' haslist' if more else ''}'><div class=hmain>{lead}<p class=verdict{vc}>{verdict}</p>{more}</div>"
             f"{gauge}</section>")
 
 

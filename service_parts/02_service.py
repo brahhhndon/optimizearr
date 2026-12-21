@@ -12932,7 +12932,8 @@ class Service:
         # R2-E (S10-07, S07-04): a Suggestions or Storage list from before the update is left out of To decide, as
         # Status leaves it out (old_fix_areas), and said apart in the list
         old_dec = old_fix_areas(fixc, lambda n: {"old": self.result_is_old(n)}, ("suggestions", "storage"))
-        decide = ftc["suggestions"] + ftc["storage"] - sum(_int(fixc.get(a)) for a in old_dec)
+        # 1.1.2 (owner, 2026-12-21, decision 6): each list counts once, as Status counts it (decide_count)
+        decide = decide_count(fixc, old_dec)
 
         def need_count(a, n):
             # R19-05: the unit a count is in: mis-scored rows are groups of files, said as Status says them
@@ -13038,7 +13039,8 @@ class Service:
         return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
-                "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "robots": robots,
+                "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
+                "robots": robots,
                 "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now)}
@@ -15572,7 +15574,7 @@ class Service:
             rq, rb = [], None
         out = {"v": 1, "state": self.pulse_state(), "running": running_spec(ns.get("running")),
                "nav": {"links": links, "groups": [nav_group_spec(g, [u for u, _ in xs], badges) for g, xs in NAV_MORE],
-                       "mfix": menu_fix_spec(fix_count, badges)},
+                       "mfix": menu_fix_spec(fix_count, badges), "more": nav_more_spec(badges)},
                "foot": nav_foot_rows(badges.get("foot")), "queue": run_queue_rows(rq, rb),
                "batch": run_batch_words(rb)}
         if tok and act and ACT_WAIT_RX.match(str(tok)):
