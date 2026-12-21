@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Settings → Schedule says its rules once** (live review, system-22): a one-line lead, the confirm rule in the card
+  only, and each group says its recommended jobs are on ("all 5 recommended jobs are on") instead of "5 of them
+  recommended".
 - **The parity safety check names what Unraid is doing** (live review, system-23): a new disk being cleared reads
   "disk clear is running", a parity sync or disk rebuild says so, a check stays "parity check is running". It reads
   `mdResyncAction`; when and how long the upgrade search waits is unchanged.

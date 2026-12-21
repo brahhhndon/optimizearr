@@ -10,9 +10,8 @@ SETTINGS_TAB_LEAD = {
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
     # round 4 (D4): one fact a line ("\n" starts a new line)
-    "schedule": "When each job runs.\nJobs that only read are safe to leave on.\nJobs under Writers change things, "
-                "and so do boxes marked changes things (Queue cleaning, and the torrent jobs under Downloads).\n"
-                "Turning one on asks first.",
+    # live review (system-22): one line; what asks first is said once, in the card under it
+    "schedule": "When each job runs. Jobs that only read are safe to leave on.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
     "integrations": "The download clients, media servers and other apps Optimizearr reads. Saving a card changes "
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "

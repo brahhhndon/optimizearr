@@ -3876,9 +3876,11 @@ def _render_config_tab(tab, v, auth):
         return "".join(out)
     if tab == "schedule":
         # C28 (1.0.8): the words Help explains link to it (dotted, not blue)
+        # live review (system-22): the one place these rules are said (the tab's lead is one line)
         note = (f"<p class=mut>Turning on a job under {gloss_link('Writers', 'writers')}, or a tick marked <span "
-                "class='pill p-warn'>changes things</span>, asks first on a red confirm page. Turning one off "
-                "doesn't. Checks that only read report " + gloss_link("findings", "findings") + ".</p>")
+                "class='pill p-warn'>changes things</span> (Queue cleaning, the torrent jobs under Downloads), asks "
+                "first on a red confirm page. Turning one off doesn't. Checks that only read report "
+                + gloss_link("findings", "findings") + ".</p>")
         jobs = v.get("jobs") or {}
         days = "".join(f"<option value={d}>{d.title()}</option>" for d in WEEKDAYS)
         rows = {}
@@ -4082,7 +4084,9 @@ def _render_config_tab(tab, v, auth):
                     state += " · also off: " + ", ".join(o_names)
             else:
                 if rec:
-                    state += " · all of them recommended" if len(rec) == k else f" · {len(rec)} of them recommended"
+                    # live review (system-22): the recommended ones' state, not just how many there are
+                    state += (" · its recommended job is on" if len(rec) == 1 else
+                              f" · all {len(rec)} recommended jobs are on")
                 if o_names:
                     state += " · off: " + ", ".join(o_names)
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
