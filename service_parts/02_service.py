@@ -9753,8 +9753,10 @@ class Service:
         report file once (Status asked for about 50 of them; the text is kept for the request, parsed fresh each time,
         so a caller that changes its copy changes only its own)"""
         try:
-            rep = json.loads(self._req_once(("report-text", kind), lambda: self._read_text(
-                os.path.join(self.state_dir, REPORTS[kind]))))
+            path = os.path.join(self.state_dir, REPORTS[kind])
+            once = getattr(self, "_req_once", None)
+            rep = json.loads(once(("report-text", kind), lambda: self._read_text(path)) if once
+                             else open(path, encoding="utf-8").read())
         except (OSError, ValueError):
             return None
         rep = current_libs_only(clean_report(kind, rep), self.cfg, kind)
