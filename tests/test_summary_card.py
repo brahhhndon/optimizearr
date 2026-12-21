@@ -207,7 +207,7 @@ class RemainingRunOnLines(unittest.TestCase):
         ap = {"at": "2026-12-08T03:00:00", "rc": 1, "summary": "APPLY FAILED: radarr: PUT /customformat/12: HTTP 500"}
         h = S.apply_failed_html(ap)
         self.assertEqual(h.count("<p>"), 3)
-        self.assertIn("</p><p>What was changed before the error is still in Radarr.</p><p>Check Radarr is running", h)
+        self.assertIn("</p><p>What was changed before the error is still in Radarr.</p><p>Read the log in Radarr", h)
         joined = re.sub(r"<[^>]+>", "", h.replace("</p><p>", " "))
         self.assertIn(S.apply_failed_words(ap)[0].split(": ", 1)[1], joined)
 

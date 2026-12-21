@@ -98,7 +98,7 @@ class OnePrimary(unittest.TestCase):
         self.assertIn(">Run plan again</button>", h.split("<section id=apply", 1)[1])   # step 3 still offers it
         # step 3 holds a live warning and buttons: never dimmed as "later"
         self.assertRegex(h, r"<section id=apply class='step st-open'>")
-        self.assertIn("Apply waits for a new plan:", h.split("<section id=apply", 1)[1])
+        self.assertIn("Apply waits for a new plan (", h.split("<section id=apply", 1)[1])   # 1.1.2: one quiet line
         self.assertEqual(h.count("Plan is out of date:"), 1)                   # said once: the answer at the top
 
     def test_an_empty_apply_step_is_still_dimmed(self):

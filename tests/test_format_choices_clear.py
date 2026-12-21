@@ -188,7 +188,7 @@ class Table(unittest.TestCase):
                       "those.</span>", row)
         self.assertLess(row.index("class='small pri rowpri fkrec'"), row.index(">Stop scoring it</button>"))
         # D26 (1.1.0 review): the recommended one says so in its words (a ✓), not by its color alone
-        self.assertLess(row.index(">Keep it scored as it is (recommended)</button>"), row.index(">Stop scoring it</button>"))
+        self.assertLess(row.index(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>"), row.index(">Stop scoring it</button>"))
         self.assertNotIn("value='later'", row)                     # not choosing is the default: no button
         self.assertIn("<b>Stop scoring it</b>: the plan sets it to 0", h)
         self.assertNotIn("Not sure?", h)
@@ -638,7 +638,9 @@ class FromSetupPost(PR.Base):
         code, _, h = self.post("/changes/decision", {"key": "require_x264_text", "enabled": "on", "then": "plan"})
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].endswith("#plan"), h["Location"])
-        self.assertEqual(self.flash(h), "Staged: Require x264 in the name. Next: Run plan.")
+        # 1.1.2 (F3-01): the plan runs by itself after a stage press
+        self.assertEqual(self.flash(h), "Staged: Require x264 in the name. Planning now (only reads Radarr and "
+                                        "Sonarr): Changes reloads when it is done, then Apply…")
 
 
 class ApplyConfirm(unittest.TestCase):

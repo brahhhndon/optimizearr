@@ -139,7 +139,7 @@ class Changes(unittest.TestCase):
                         S.CSS.index("table.fmttab td button.pri.rowpri.fkrec{color:var(--hi)"))
         self.assertFalse("outlined in green" in _testenv.service_source())
         b = S.fmtkeep_buttons("radarr", "X", "later", ["keep", "zero"], first="keep")
-        self.assertIn(">Keep it scored as it is (recommended)</button>", b)
+        self.assertIn(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>", b)
 
     def test_buttons_side_by_side(self):
         self.assertIn("table.fmttab col.c-act{width:38%}", CSS)

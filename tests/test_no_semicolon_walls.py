@@ -89,7 +89,6 @@ ALLOWED = {
     "queue_stop_words": (2, ALERT + " (problem_lines)"),
     "recommend_apply": (1, JOURNAL),
     "render_backup_check": (1, CELL),
-    "render_changes": (1, WORDS),
     "render_format_deletes": (1, CELL),
     "render_plan_summary": (1, CELL),
     "render_profiles": (1, CELL),

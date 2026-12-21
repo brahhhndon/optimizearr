@@ -775,6 +775,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
+            # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
+            # said about each library (read from its report: no arr call)
+            cs = dict(cs, plan_wait=changes_plan_wait(self.service), lib_health=changes_lib_health(
+                self.service.report("fleet"), allowed_versions(self.service.cfg)))
             pick = q.get("decision") if q.get("decision") in (ch.get("decisions") or ()) else None
             # the applied card names Setup's next step on its button: read only when that card shows (at the top, or
             # in step 3 under a newer plan)
@@ -1329,7 +1333,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                       app=app), "text/html; charset=utf-8")
             if path == "/api/explain":
                 return self._send(200, json.dumps(res, indent=1), "application/json")
-            return self._send(200, render_explain(res, title, inst, libs, app=app), "text/html; charset=utf-8")
+            return self._send(200, render_explain(res, title, inst, libs, app=app,
+                                                  staged=self.service.pending_edits()), "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)
         if path in ("/mismatches", "/api/mismatches"):
@@ -4385,7 +4390,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a failed last Apply: the amber header, not Apply's green one, over the red line; files demoted: red
                 return self._send(200, render_confirm(
                     "Confirm", apply_confirm_text(f, pl, svc.cfg, plan_other_config(cs_), cs_.get("edits"),
-                                                  failed, (cs_.get("plan") or {}).get("at")),
+                                                  failed, (cs_.get("plan") or {}).get("at"),
+                                                  health=changes_lib_health(svc.report("fleet"),
+                                                                            allowed_versions(svc.cfg)),
+                                                  only=(cs_.get("plan") or {}).get("only")),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
@@ -4665,15 +4673,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif built is not None:
                 # the result where it shows: step 1, the staged list. The words name this request's own edit, from
                 # what stage() returned, never the list's last line (a click at the same moment may have added it)
-                edits = svc.stage(built) or []
-                mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
+                try:
+                    edits = svc.stage_one(built) or []
+                except NothingToStage as e:
+                    # 1.1.2 (R05-01): nothing changes, so nothing is staged: a result, not an error
+                    edits, msg = None, str(e)
                 dest = "/changes?at=staged#staged"
-                msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. Next: Run plan (step 2) to see "
-                       "what it changes.")
-                if path == "/changes/decision" and f.get("then") == "plan":
-                    # Setup's focused card: straight on to step 2, where Run plan is the one primary button
-                    dest = "/changes?at=plan#plan"
-                    msg = f"Staged: {decision_word(built['key'])}. Next: Run plan."
+                if edits is not None:
+                    mine = [x for x in edits if svc._edit_key(x) == svc._edit_key(built)]
+                    note_ = getattr(edits, "note", "")
+                    if getattr(edits, "nothing", False):
+                        msg = note_ + " " + staged_plan_words(svc.queue_plan_staged())
+                    else:
+                        msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. "
+                               + staged_plan_words(svc.queue_plan_staged())
+                               + (f"\nCareful: {note_}" if note_ else ""))
+                    if path == "/changes/decision" and f.get("then") == "plan":
+                        # Setup's focused card: straight on to step 2, where the plan runs by itself
+                        dest = "/changes?at=plan#plan"
+                        msg = f"Staged: {decision_word(built['key'])}. " + staged_plan_words("queued")
             elif path == TRASH_ACK_POST:
                 dest = "/trash"
                 svc.stage({"kind": "ack", "key": f.get("key", ""), "on": f.get("on") == "1"})
@@ -4727,9 +4745,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until you run plan again "
                            "and Apply; you can decide the rest first.")
             elif path == "/changes/overlay":
-                svc.stage({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
-                           "item": f.get("item"), "title": f.get("title", "")[:300], "year": f.get("year")})
-                if TITLE_BACK_RX.match(str(f.get("back") or "")):
+                try:
+                    ov_ed = svc.stage_one({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
+                                           "item": f.get("item"), "title": f.get("title", "")[:300],
+                                           "year": f.get("year")})
+                except NothingToStage as e:
+                    ov_ed, msg = None, str(e)
+                # 1.1.2 (R05-15): from the Upgrade search page, back there with what was staged; else the staged list
+                came = changes_came_from(self.headers.get("Referer"), self.headers.get("Host"), "/search")
+                dest = came or "/changes?at=staged#staged"
+                if ov_ed is not None:
+                    pw = staged_plan_words(svc.queue_plan_staged())
+                    msg = (getattr(ov_ed, "note", "") + " " + pw if getattr(ov_ed, "nothing", False) else
+                           f"Staged: {variant_words(f.get('variant'))} for {str(f.get('title') or 'this title')[:120]} "
+                           f"({str(f.get('instance') or '')[:60]}). Nothing changes until you Apply on Changes. " + pw)
+                    fixkey = "changes_review" if came else fixkey
+                if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
                     n = len(svc.changes_status().get("describe") or [])
@@ -4746,8 +4777,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Changes.")
                     fixkey = fixkey or "changes_review"
             elif path == "/changes/remove":
-                dest = ladder_dest(f, key="") or dest      # the Ladder's Unstage (1.1.2 preview): back there
-                svc.unstage(int(f.get("index", -1)))
+                # 1.1.2 (R13-F9, R05-24): back to the staged list, saying what was unstaged and how many are left
+                dest = ladder_dest(f, key="") or "/changes?at=staged#staged"
+                try:
+                    i_ = int(f.get("index", -1))
+                except (TypeError, ValueError):
+                    i_ = -1
+                was = svc.pending_edits()
+                try:
+                    svc.unstage(i_)
+                except ValueError as e:
+                    if str(e) == "no such change":
+                        raise ValueError("That change was already unstaged (the list changed in another tab). "
+                                         "Reload Changes.")
+                    raise
+                left = len(svc.pending_edits())
+                msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
+                       + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -4758,7 +4804,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("confirmed") != "1":
                     staged = svc.changes_status()["describe"]
                     if not staged:
-                        raise ValueError("nothing is staged")
+                        raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
                         raise ValueError("send confirmed=1 to discard every staged change")
                     self._readable = True        # the sidebar's badges and pills, as every other confirm has them
@@ -4766,9 +4812,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
                         {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
+                n_ = len(svc.pending_edits())
                 svc.discard()
                 if bk:
                     msg = "Staged changes discarded: every save here works again."
+                else:
+                    # 1.1.2 (R16-2): always a result
+                    msg = (f"Discarded {plural(n_, 'staged change')}. Nothing reached Radarr/Sonarr." if n_ else
+                           "Nothing was staged, so nothing was discarded.")
             elif path == "/changes/plan":
                 dest = "/changes?at=plan#plan"   # lands on step 2, where "Plan is running…" shows
                 if svc.running == "apply" or "apply" in svc.queue:

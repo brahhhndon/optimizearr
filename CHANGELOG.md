@@ -5,6 +5,21 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- Changes: the three steps sit at the top with the one next button (Run plan, or what is running). A stage press on
+  Changes plans by itself (read only, one plan however many presses; one more follows a running one), and a plan of
+  changes in one Managed library reads only that library when every other one had nothing to change. A change equal
+  to the config is not staged ("Nothing to stage: … already …"); one that puts a staged change back unstages it. A
+  score too close to the next x265 rank says both ranks and the score that would do; a score typed for a placed rank
+  takes the place off. Unstage and Discard say what they did. Score overrides are listed with Change… and Remove.
+- Changes: one answer at the top. Waiting is not running (how many jobs are ahead), a failed plan names the
+  libraries it couldn't read and why, a failed Apply has one wording (a lost answer may or may not have gone through;
+  an HTTP 5xx points to the app's own log) and shows under the answer in every state, and an Apply made before an
+  update says so. The Apply summary and confirm name libraries the last Apps check couldn't read or that run an
+  untested version, and changes in libraries no staged change names.
+- Changes: format choices fold to one line once all are decided, libraries with no change are one line of names,
+  a plan of a few libraries opens each, the grab loops table drops an empty Actions column; Undo names delay and
+  release profiles. Explain adds your own formats' scores to the expected total and says a staged move.
+
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

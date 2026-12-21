@@ -122,9 +122,10 @@ class ScopedAudit(Base):
         pd = {"libraries": [{"instance": "radarr", "changes": 3}, {"instance": "sonarr", "changes": 0}]}
         self.assertEqual(S.plan_changed_libraries(pd), ["radarr"])
         for bad in (None, {}, {"error": "x", "libraries": pd["libraries"]}, {"libraries": []},
-                    {"libraries": [{"instance": "sonarr", "changes": 0}]},          # none changed: every library
                     {"libraries": [{"changes": 2}]}, {"libraries": ["radarr"]}):
             self.assertIsNone(S.plan_changed_libraries(bad), bad)
+        # 1.1.2 (R02-5): a readable plan that changes none: [] (the scoped audit after Apply is skipped)
+        self.assertEqual(S.plan_changed_libraries({"libraries": [{"instance": "sonarr", "changes": 0}]}), [])
 
     def test_library_kinds(self):
         p = os.path.join(self.tmp, "k.json")

@@ -20,11 +20,11 @@ class Names(unittest.TestCase):
         self.assertIn(f"Recommended: {S.OWN_TAKE_OVER}", h)
         self.assertNotIn("✓", h)
         staged = S.own_replaced_html({"libraries": [{"instance": "lib-a", "own": self.OWN}]}, {("lib-a", "Mine"): "keep"})
-        self.assertIn(f">{S.OWN_TAKE_OVER} (recommended)</button>", staged)
+        self.assertIn(f">{S.OWN_TAKE_OVER}</button><span class=fkrecb>(recommended)</span>", staged)
 
     def test_the_recommended_button_says_so_in_words(self):
         h = S.fmtkeep_buttons("radarr", "X", "later", ["keep", "zero"], first="zero")
-        self.assertIn(">Stop scoring it (recommended)</button>", h)
+        self.assertIn(">Stop scoring it</button><span class=fkrecb>(recommended)</span>", h)
         self.assertIn(">Keep it scored as it is</button>", h)
         self.assertNotIn("✓", h)
 

@@ -355,7 +355,8 @@ class Pages(CH.Base):
         self.assertRegex(r.getheader("Location"), r"^/tiers/organize\?lib=radarr&msg=[0-9a-f]{12}")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
-        self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP (instances.json)", ch)
+        self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
+        self.assertNotIn("ZZTOP (instances.json)", ch)
         # up stages at once (no confirm); a refusal lands back on the page
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "up", "instance": "radarr", "key": "Fav"},
                               dict(self.origin, Accept="text/html"))

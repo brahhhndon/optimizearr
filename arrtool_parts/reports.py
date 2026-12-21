@@ -2032,7 +2032,38 @@ def explain_title(model, n, cli, app, title):
                            "tier": "" if lab == "(no rank)" else lab, "scores": {c: sc.get(c, 0) for c in sorted(exp)}}
         managed = set(R["cfs"])
         out["mismatch"] = sorted(set(got) & managed ^ exp)
+        # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the
+        # library's scored profile, so the page can say what they add beside "expects" (read only: one GET, kept)
+        own = [f for f in got if f not in managed]
+        if own:
+            kept = explain_kept_scores(cli, cfg, own)
+            if kept:
+                out["expected"]["kept"] = kept
     return out
+
+
+def explain_kept_scores(cli, cfg, names):
+    """{format: score} of the formats named in the library's first scored profile (score_profiles, else the profile
+    scoring the most formats), non-zero only; {} when the profiles can't be read. The profiles are read once per
+    client (an Explain of many titles reads them once)"""
+    profs = getattr(cli, "_explain_profiles", None)
+    if profs is None:
+        try:
+            profs = cli.get("/qualityprofile") or []
+        except Exception:                                # noqa: BLE001  only an Explain line
+            profs = []
+        profs = [p for p in profs if isinstance(p, dict)] if isinstance(profs, list) else []
+        try:
+            cli._explain_profiles = profs
+        except AttributeError:
+            pass
+    if not profs:
+        return {}
+    want = [x for x in (cfg or {}).get("score_profiles") or [] if isinstance(x, str)]
+    prof = next((p for w in want for p in profs if p.get("name") == w), None) or max(
+        profs, key=lambda p: sum(1 for fi in p.get("formatItems") or [] if isinstance(fi, dict) and fi.get("score")))
+    sc = {fi.get("name"): fi.get("score") for fi in prof.get("formatItems") or [] if isinstance(fi, dict)}
+    return {n: sc[n] for n in names if isinstance(sc.get(n), int) and not isinstance(sc.get(n), bool) and sc[n]}
 
 
 def explain_unscored(r):
