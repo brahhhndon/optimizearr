@@ -83,6 +83,9 @@ minor, and 2.0.0 is kept for a major update.
   button), and an Apply of many libraries has one Undo this Apply… with its libraries in a fold.
 - **Changes**: no empty strip under the answer when nothing follows it.
 - **Upgrade search**: a held search's What to do for a score difference is two short sentences.
+- **After the live review's merges** (layout check and tests): a subtitle row's advice and the upgrade search's wait
+  reasons are short sentences or one fact apart, never joined with "; "; Settings → Schedule folds the Times are in UTC
+  steps so its Save row clears the phone bar; a phone title's i disc stays on screen under a long title.
 
 - **The Ladder, from the live review of 2026-12-21:** it now shows the whole ladder, down to the LQ formats as read-only
   rows. The Staged list sits right above the table at every width, so the table gets the full width and each copy's
