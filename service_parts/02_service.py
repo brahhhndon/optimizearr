@@ -2023,7 +2023,14 @@ class Service:
         with self.pending_lock:
             return self._stage(edit)
 
-    def _stage(self, edit):
+    def stage_one(self, edit):
+        """1.1.2 (R05-01): Changes' own forms (Move a group, Score override, Decision, Stage: Keep this copy): stage()
+        that refuses a change equal to the config as it is now (NothingToStage), or takes back the staged change it
+        undoes. The multi-step stagings (Organize, the Ladder, presets) keep stage()'s rule"""
+        with self.pending_lock:
+            return self._stage(edit, single=True)
+
+    def _stage(self, edit, single=False):
         try:
             choices = self.change_choices()
         except arrtool.Abort as e:
@@ -2119,12 +2126,29 @@ class Service:
                 return edits
         elif k == "decision":
             if edit.get("key") not in choices["decisions"]:
-                raise ValueError("Setting: pick one of the settings in the list.")
+                raise ValueError("Decision: pick one from the list. Nothing was staged.")
             edit = {"kind": "decision", "key": edit["key"], "enabled": edit.get("enabled") in (True, "on", "true", "1")}
         else:
             raise ValueError(STALE_FORM)
         before = self.pending_edits()
-        edits = [e for e in before if self._edit_key(e) != self._edit_key(edit)] + [edit]
+        base = [e for e in before if self._edit_key(e) != self._edit_key(edit)]
+        edits = base + [edit]
+        if single and k in STAGE_NOOP_KINDS and self._same_staged(base, edits):
+            # 1.1.2 (R05-01): a change equal to the config as it is (or as the rest of the list leaves it) is not
+            # staged or counted; one that puts back a change staged earlier takes that one off the list
+            if len(base) == len(before):
+                raise NothingToStage(nothing_to_stage_words(edit))
+            gone = [e for e in before if self._edit_key(e) == self._edit_key(edit)]
+            self._write_pending(base)
+            out = StagedEdits(base)
+            out.nothing = True
+            out.note = (f"Unstaged: {describe_edit(gone[-1]) if gone else 'the earlier change'}. It stays as it is "
+                        "now, so nothing is staged for it.")
+            return out
+        if k == "score" and edit.get("value") is not None:
+            # 1.1.2 (R05-05): a score typed for a rank that has a place (live or staged) takes the place off in the
+            # same step, all or none (stage_rank_own's rule: a library can't set one rank both ways)
+            edits = self._score_takes_place_off(before, edits, edit)
         if k == "move":
             # a move (back to this version's rank too) must not leave another saved move unused: putting a group back
             # in a rank can make another move the one that empties it
@@ -2133,8 +2157,61 @@ class Service:
             # an old full copy is in use: a move goes into rank-moves.json, so the copy's own moves come along as
             # the staged conversion (each listed on Changes), never left behind
             edits = self._with_conversion(edits)
-        self._write_pending(edits)
-        return edits
+        try:
+            self._write_pending(edits)
+        except ValueError as e:
+            # R05-04: a ladder gap refused in arrtool's words is said in plain ones, with the score that would do
+            w = self._stage_gap_words(edits, edit) if str(e).startswith("that change breaks a scoring rule") and \
+                "tier gap" in str(e) else ""
+            if w:
+                raise ValueError(w + " Nothing was staged.")
+            raise
+        out = StagedEdits(edits)
+        if k in ("score", "place", "ctier") and edit.get("instance"):
+            # R07-03, R13-F5: staged, with a warning when the step beside it is too small (plan would refuse it)
+            out.note = self._stage_gap_words(edits, edit)
+        return out
+
+    def _same_staged(self, a, b):
+        """the two staged lists make the same config, Keep / Efficient lists and rank moves (False when unsure)"""
+        try:
+            return self.materialize(a)[1] == self.materialize(b)[1] and \
+                self.materialize_overlay(a) == self.materialize_overlay(b) and \
+                _same_json(self.materialize_moves(a), self.materialize_moves(b))
+        except Exception:                    # noqa: BLE001  unsure: the change is staged and checked as always
+            return False
+
+    def _score_takes_place_off(self, before, edits, edit):
+        """edits with the place of edit's rank taken off when it has one in its library (live: a staged place-off
+        edit; staged only: that edit dropped). The caller writes the list once: all or none"""
+        inst, key = edit.get("instance"), edit.get("key")
+        try:
+            staged_cfg = self.materialize(before)[1]["instances"].get(inst) or {}
+            live_cfg = (self.load_model().inst(inst) or {})
+        except Exception:                    # noqa: BLE001  the model check in _write_pending has the last word
+            return edits
+        if key not in arrtool.rank_places_of(staged_cfg):
+            return edits
+        rest = [e for e in edits if self._edit_key(e) != ("place", "", inst, key)]
+        if key in arrtool.rank_places_of(live_cfg):
+            rest = [e for e in rest if e is not edit] + [{"kind": "place", "instance": inst, "key": key, "value": None},
+                                                         edit]
+        return rest
+
+    def _stage_gap_words(self, edits, edit):
+        """gap_words for the rank this score or place edit touches, on the staged ladder of its library ("" when it
+        is fine, not an x265 rank, or the model doesn't build)"""
+        inst, key = edit.get("instance"), edit.get("key")
+        try:
+            m = self._staged_model(edits)
+            if (m.inst(inst) or {}).get("mode") != "tiered":
+                return ""
+            R = arrtool.Builder(m, inst).build()
+            mu = (R.get("thresholds") or {}).get("minUpgradeFormatScore")
+            return gap_words(arrtool.x265_levels(m, inst, R), key, arrtool.X265_TIER_GAP,
+                             mu if isinstance(mu, int) and not isinstance(mu, bool) else None)
+        except Exception:                    # noqa: BLE001  only words: the checks at plan still decide
+            return ""
 
     def _refuse_new_unused_moves(self, before, after, group, removing=False):
         """ValueError when the staged rank moves after this change leave a move out (apply_rank_moves) that the
@@ -5076,6 +5153,21 @@ class Service:
             if "plan" not in self.queue and self.running != "plan":
                 self.queue.append("plan")
 
+    def queue_plan_staged(self):
+        """1.1.2 (F3-01): a stage press on Changes plans by itself, read only (plan never writes to an app), debounced:
+        a plan already waiting takes this press too; one running is marked superseded and one more plan follows when
+        it ends, never one per press. Nothing while an Apply runs or waits (Run plan waits for it, as the button does).
+        -> "queued" | "superseded" | "apply" """
+        with self.lock:
+            if self.running == "apply" or "apply" in self.queue:
+                return "apply"
+            if self.running == "plan":
+                self._plan_superseded = True
+                return "superseded"
+            if "plan" not in self.queue:
+                self.queue.append("plan")
+            return "queued"
+
     # -- re-check by itself after a fix or a save (RECHECK_*): the read-only check behind a change, queued as Run now
     # would queue it, a minute later; the recent fixes are kept in state/recent-fixes.json for the rows' lines
     def _recheck_init(self):
@@ -5130,6 +5222,10 @@ class Service:
         if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
             return ()
         jobs = tuple(n for n in recheck_jobs(kind, key, block=block, back=back) if self._recheck_on(n))
+        if isinstance(only, (list, tuple, set)) and not only:
+            # 1.1.2 (R02-5): an Apply whose readable plan changed no library: no scoped check to run (drift and the
+            # Apps check, which read every library, still do)
+            jobs = tuple(n for n in jobs if n not in RECHECK_SCOPED)
         if not jobs:
             return ()
         now = self.clock()
@@ -5521,6 +5617,10 @@ class Service:
         copied to state/planned/<time>/ first and the plan, the apply command and its cp all use that copy: staging
         again after the plan can no longer change what the printed command promotes."""
         start = self.clock()
+        with self.lock:
+            # cleared before the staged list is read: a stage press from here on is after this read, so it asks for
+            # one more plan (queue_plan_staged sets the mark again)
+            self._plan_superseded = False
         with self.pending_lock:
             self._migrate_pending()
             edits = self.pending_edits()
@@ -5545,14 +5645,26 @@ class Service:
         data = self.tiers_copy if self.tiers_legacy() and not converting else IMAGE_TIERS
         moves = files.get(arrtool.RANK_MOVES_FILE) or self.moves_path
         overlay = files.get("overlay.json") or self.overlay_path
+        only = self.plan_scope(edits)
+        prev = dict(self.plan_result or {})
+        live_sig = self._live_sig()
         self.running = "plan"
         self.plan_started = start
         try:
-            rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"])
+            rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"]
+                                          + (["--only"] + only if only else []))
+            # the whole rest of the line: a state_dir with a space in it is still one path
+            pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
+            if only and rc == 0 and plan_file_deletes(pf) is not False:
+                # a scoped plan reads no other library's profiles, so its format deletes miss the check that one
+                # still scored elsewhere needs --confirm-deletes: a plan that deletes (or can't be read) is made
+                # again in full
+                only = None
+                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"])
+                pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m),
+                          None)
         finally:
             self.running = None
-        # the whole rest of the line: a state_dir with a space in it is still one path
-        pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
         self.plan_result = {"at": iso(start), "rc": rc, "file": pf, "pending": bool(files), "edits": edits,
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
@@ -5561,10 +5673,82 @@ class Service:
                                                      if x.startswith("apply with")),
                             "summary": summary_of(lines),
                             "changes": next((x.strip() for x in lines if re.search(r"change\(s\) planned", x)), "")}
+        if only:
+            self.plan_result["only"] = list(only)
+        if rc == 0:
+            self.plan_result["others_clean"] = self._plan_clean_after(prev, only)
+            self.plan_result["live_sig"] = live_sig
         self.save()
         if rc == 0:
             self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
+        with self.lock:
+            again = getattr(self, "_plan_superseded", False)
+            self._plan_superseded = False
+        if again:
+            self.queue_plan()              # staged again while it ran: one more plan, for the list as it is now
         return rc
+
+    # 1.1.2 (F3-01): the staged changes a plan may read one library at a time for (each names its library and touches
+    # only that library's part of the config); a rank move for every library, a decision, the Keep / Efficient lists,
+    # a library's mode or an import plan everything
+    PLAN_SCOPED_KINDS = ("score", "place", "ctier", "cformat", "profile", "fmtkeep", "move")
+
+    def plan_scope(self, edits):
+        """the libraries a plan of these staged changes may read alone (plan --only), or None for the full plan. Only
+        when every staged change names a Managed library and touches no shared file, the last plan was good, made by
+        this tool and rank data and settings, and every other Managed library had nothing to change in a full plan
+        since (others_clean): a scoped plan never hides a change another library still needs (an update's new
+        formats, a hand edit)"""
+        if not edits:
+            return None
+        libs = set()
+        for e in edits:
+            if not isinstance(e, dict) or e.get("kind") not in self.PLAN_SCOPED_KINDS or \
+                    not isinstance(e.get("instance"), str) or not e["instance"]:
+                return None
+            libs.add(e["instance"])
+        pr = self.plan_result or {}
+        if pr.get("rc") != 0 or not pr.get("at") or pr.get("config_moved") or self.plan_tool_moved():
+            return None
+        if not pr.get("live_sig") or pr.get("live_sig") != self._live_sig():
+            return None                    # the saved config, Keep / Efficient lists or rank moves changed since
+        clean = pr.get("others_clean")
+        insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
+        managed = {n for n, c in insts.items() if isinstance(c, dict) and c.get("mode") != "protect"}
+        if not isinstance(clean, list) or not libs <= managed or not (managed - libs) <= set(clean):
+            return None
+        return sorted(libs)
+
+    def _live_sig(self):
+        """one hash of the saved config, overlay and rank moves files as they are now ("" when one can't be read): a
+        Settings save or a hand edit since the last plan makes the next plan a full one"""
+        h = hashlib.sha256()
+        for p in (self.config_path, self.overlay_path, self.moves_path):
+            try:
+                with open(p, "rb") as fh:
+                    h.update(fh.read())
+            except FileNotFoundError:
+                h.update(b"-")
+            except OSError:
+                return ""
+            h.update(b"\0")
+        return h.hexdigest()
+
+    def _plan_clean_after(self, prev, only):
+        """the Managed libraries known to have nothing to change after the plan just made: a full plan's libraries
+        with no change; a scoped plan keeps the earlier list for the libraries it didn't read. [] when unknown"""
+        try:
+            pd = self.plan_details() or {}
+        except Exception:                    # noqa: BLE001  unknown: the next plan is a full one
+            return []
+        if pd.get("error") or not isinstance(pd.get("libraries"), list):
+            return []
+        here = {str(x.get("instance")): _int(x.get("changes")) for x in pd["libraries"] if isinstance(x, dict)}
+        clean = {n for n, c in here.items() if not c}
+        if only:
+            old = prev.get("others_clean") if isinstance(prev.get("others_clean"), list) else []
+            clean |= {str(n) for n in old if n not in only}
+        return sorted(clean)
 
     def _prune_planned(self, keep=5):
         root = os.path.join(self.state_dir, "planned")
@@ -5834,7 +6018,7 @@ class Service:
                 return None
             pr = dict(self.plan_result)
             changed = plan_changed_libraries(self.plan_details())
-            if changed and "instances.json" in (pr.get("promote") or []):
+            if changed is not None and "instances.json" in (pr.get("promote") or []):
                 # a staged config that adds, drops or re-modes a library: every library is read again after it
                 was, will = library_kinds(self.config_path), library_kinds(pr.get("config") or "")
                 if was is None or will is None or was != will:
@@ -5891,6 +6075,14 @@ class Service:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 self._record_verify(vstart, vrc, vlines)
                 self.pending_promoted()
+                if vrc == 0 and isinstance(self.plan_result, dict) and str(self.plan_result.get("at")) == \
+                        str(plan_id) and isinstance(changed, list):
+                    # 1.1.2 (F3-01): applied and checked: the libraries this plan changed have nothing left to
+                    # change either (a later scoped plan may leave them out)
+                    cl = self.plan_result.get("others_clean")
+                    if isinstance(cl, list):
+                        self.plan_result["others_clean"] = sorted(set(cl) | set(changed))
+                        self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
             self.running = None
         self.apply_result = res

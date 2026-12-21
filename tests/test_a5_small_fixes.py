@@ -77,7 +77,7 @@ class Tables(unittest.TestCase):
                   "why": [["failed import", 3]], "releases": ["Quiet.Pines.S01.1080p-GRP"]}]
         import test_ux_fix_queue_wanted as Q
         h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
-        self.assertIn("<th class=act>Actions</th>", h)
+        self.assertIn("<th class='act gl-a'>Actions</th>", h)      # 1.1.2 (R22-05): only when a row has one
         self.assertIn("title='Interactive Search is offered for movies only'>-</span>", h)
 
 

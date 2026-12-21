@@ -227,13 +227,20 @@ def promoted_words(names, cap=True):
     return sentence_case(t) + "." if cap else t
 
 
-def render_apply_state(ap, nxt=None, lead=False, libs=None):
+def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
     """the last Apply from the page, or the one running now. lead: its all-clear card is at the top of the page
-    already, so step 3 keeps the plain line"""
+    already, so step 3 keeps the plain line. updated (html, stale_after_update_words): an update since made its plan
+    out of date, so the line says that, not "nothing left to change" and "the config check passed" (F5-7)"""
     if ap.get("running") or ap.get("queued"):
         return job_running_html("Applying the plan…", APPLY_STEPS, ap.get("started"), not ap.get("running"))
     if not ap.get("at"):
         return ""
+    if updated and ap.get("rc") == 0 and not ap.get("promote_error"):
+        run, earlier = apply_log_runs(ap.get("log"))
+        return (f"<div class=sc><ul class=sc-facts><li><span class='pill p-warn'>out of date</span> {updated}</li></ul>"
+                "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
+                "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
+                            f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     # the writes landed and a check after them found something: amber "applied, check found…", not red "failed"
     landed = not ok and ap.get("rc") not in (0, None) and apply_checks_failed(ap.get("summary"))
@@ -510,11 +517,20 @@ def plan_after_apply(pl, ap):
     return bool(pa and aa and pa > aa)
 
 
+# a write whose answer never came (arrtool's "no answer (timed out)", a reset connection): it may or may not have
+# landed, unlike a write the app answered with an error
+_APPLY_LOST_RX = re.compile(r"no answer|timed out|timeout|connection (?:reset|aborted)|remote end closed|"
+                            r"may or may not have been applied", re.I)
+
+
 def apply_failed_words(ap, when=None, pl=None):
     """the last Apply stopped part way with an error (not a refusal that wrote nothing, not a check after it): ->
     (plain words, the exact line, the error alone in words) to say first on Changes and on the Apply confirm, or
     None. when: the time as said in the words (default: its date and time, plain text). pl: the plan job; one made
-    after the failed Apply is already current, so the words say Apply, not run plan again"""
+    after the failed Apply is already current, so the words say Apply, not run plan again. 1.1.2 (R20-07): the one
+    wording of a failed Apply (Changes' answer, step 3 and the confirm; Status and To fix may call it too): a write
+    whose answer was lost may or may not have gone through (run plan again shows what is still different); an HTTP
+    5xx is the app's own error (its log says why)"""
     ap = ap if isinstance(ap, dict) else {}
     if not ap.get("at") or ap.get("running") or ap.get("queued") or ap.get("rc") in (0, None):
         return None
@@ -527,18 +543,35 @@ def apply_failed_words(ap, when=None, pl=None):
     app = arr_word(lib) if lib else "Radarr/Sonarr"
     app = lib if app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
+    lost = bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
-        err = (f"{app} returned an error" + (f" (HTTP {code.group(1)})" if code else "") +
-               f" while {'deleting' if m.group(2) == 'DELETE' else 'saving'} {what}")
+        ing = "deleting" if m.group(2) == "DELETE" else "saving"
+        err = (f"{app} didn't answer while {ing} {what}, so that change may or may not have gone through" if lost
+               and not code else f"{app} returned an error" + (f" (HTTP {code.group(1)})" if code else "") +
+               f" while {ing} {what}")
     else:
         err = said_mid(error_words(body).head)
     where = f" in {lib}" if lib else ""
-    return (f"The last Apply failed {when_plain(ap['at']) if when is None else when}{where}: {err}. What was changed before the error is still in "
-            f"{app}. " + (f"Once {app} answers again (System → Status), press Apply: the plan is already current. Or "
-                          f"put {app} back with Restore… on Undo an apply." if plan_after_apply(pl, ap) else
-                          f"Check {app} is running (System → Status), then run plan again and Apply, or put {app} "
-                          "back with Restore… on Undo an apply."), raw, (f"in {lib}. " if lib else "") + sentence_case(err))
+    now = plan_after_apply(pl, ap)
+    if lost and not code:
+        todo = ("The plan made since shows what is still different: read it, then press Apply, or put "
+                f"{app} back with Restore… on Undo an apply." if now else
+                "Run plan again: it shows what is still different. Then Apply, or put "
+                f"{app} back with Restore… on Undo an apply.")
+    elif code and code.group(1).startswith("5"):
+        todo = (f"Read the log in {app} (System → Logs), then " +
+                ("press Apply again: the plan is already current. Or put " if now else
+                 "run plan again and Apply, or put ") + f"{app} back with Restore… on Undo an apply.")
+    elif now:
+        todo = (f"Once {app} answers again (System → Status), press Apply: the plan is already current. Or "
+                f"put {app} back with Restore… on Undo an apply.")
+    else:
+        todo = (f"Check {app} is running (System → Status), then run plan again and Apply, or put {app} "
+                "back with Restore… on Undo an apply.")
+    return (f"The last Apply failed {when_plain(ap['at']) if when is None else when}{where}: {err}. What was "
+            f"changed before the error is still in {app}. " + todo, raw,
+            (f"in {lib}. " if lib else "") + sentence_case(err))
 
 
 def apply_failed_html(ap, pl=None):
@@ -557,12 +590,92 @@ def apply_failed_html(ap, pl=None):
             + "".join(f"<p>{x}</p>" for x in lines[1:]) + "</div>")
 
 
-def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None):
+def changes_lib_health(fleet, allowed=()):
+    """1.1.2 (R20-14, R20-15): {library: (kind, words)} from the last Apps check (fleet.json; nothing is read from an
+    arr here): "unread" for a library it couldn't read, "untested" for one on a Radarr/Sonarr major this version wasn't
+    tested with (arrtool's version gate refuses every write there; this only says so first)"""
+    fl = fleet if isinstance(fleet, dict) else {}
+    errs = fl.get("connect_errors") if isinstance(fl.get("connect_errors"), dict) else {}
+    out = {}
+    for n in fl.get("unreachable") or []:
+        if isinstance(n, str) and n:
+            out[n] = ("unread", f"{n} ({unread_reason(errs.get(n))})")
+    for n, v in (fl.get("instances") or {}).items() if isinstance(fl.get("instances"), dict) else ():
+        if n in out or not isinstance(v, dict) or v.get("app") not in ("radarr", "sonarr"):
+            continue
+        try:
+            w = arrtool.version_words(v["app"], v.get("version"), None, allowed)[0]
+        except Exception:                                # noqa: BLE001  only words
+            w = None
+        if w:
+            app = v["app"].capitalize()
+            out[n] = ("untested", f"{n} runs {app} {str(v.get('version') or '?')[:30]}, which this version wasn't "
+                      f"tested with (it was tested with {app} {arrtool.TESTED_MAJOR.get(v['app'], '?')}): Apply "
+                      f"refuses to change anything in {n}. An Optimizearr update, or allowing that version in the "
+                      "config, lifts this.")
+    return out
+
+
+def lib_health_note(n, health):
+    """the ⚠ line for a library the plan changes that the last Apps check couldn't read or that runs an untested
+    version, or "" """
+    h = (health or {}).get(n)
+    if not h:
+        return ""
+    if h[0] == "unread":
+        return (f"⚠ The last Apps check couldn't read {_e(h[1])}: Apply will likely stop there. Check it on "
+                "<a href='/apps'>Apps</a> first.")
+    return "⚠ " + _e(h[1])
+
+
+def plan_file_deletes(path):
+    """True when the plan file plans a format delete in any library, False when it plans none, None when it can't
+    be read (a scoped plan is then made again in full)"""
+    try:
+        with open(str(path or ""), encoding="utf-8") as fh:
+            insts = (json.load(fh) or {}).get("instances")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(insts, dict):
+        return None
+    return any(isinstance(v, dict) and isinstance(v.get("ops"), dict) and v["ops"].get("cf_delete")
+               for v in insts.values())
+
+
+def staged_libraries(staged):
+    """the libraries the staged changes name, or None when one of them is not for one library (a rank move for
+    every library, a decision): then which planned change comes from staging can't be told by library"""
+    out = set()
+    for e in staged or []:
+        if not isinstance(e, dict) or not isinstance(e.get("instance"), str) or not e["instance"]:
+            return None
+        out.add(e["instance"])
+    return out
+
+
+def unstaged_change_note(names, staged):
+    """1.1.2 (R16-3): the amber line when the plan changes libraries no staged change names: those changes put
+    Radarr/Sonarr back to the saved config. "" when every changed library is named, or that can't be told"""
+    sl = staged_libraries(staged)
+    if not staged or sl is None:
+        return ""
+    rest = [n for n in names if n not in sl]
+    if not rest:
+        return ""
+    return (f"<p class='warn morechg'>The changes in {_e(names_words(rest))} don't come from what you staged: they "
+            "put Radarr/Sonarr back to your saved config (something changed in the app since, or a setting this "
+            "version sets). Read them before you apply.</p>")
+
+
+def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None, health=None, only=None):
     """Apply's confirm page: what you staged, per library what changes (formats by name), which libraries it leaves
-    alone, and the undo. plan_at: the plan job's time, the one Changes shows (else the form's)"""
+    alone, and the undo. plan_at: the plan job's time, the one Changes shows (else the form's). health:
+    changes_lib_health; only: the libraries a scoped plan read (the rest weren't planned this time)"""
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
     total = sum(_int(x.get("changes")) for x in libs)
     names = [str(x.get("instance")) for x in libs if _int(x.get("changes"))]
+    health = health if isinstance(health, dict) else {}
+    planned_names = {str(x.get("instance")) for x in libs}
     insts = ((cfg or {}).get("instances") or {}) if isinstance(cfg, dict) else {}
     alone = [(n, (c or {}).get("mode") or "?", (c or {}).get("ladder")) for n, c in sorted(insts.items())
              if isinstance(c, dict) and n not in names]
@@ -600,6 +713,11 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
              "backups</a>.")]
+    warn_ = [lib_health_note(n, health) for n in names if lib_health_note(n, health)]
+    if warn_:
+        out.append("<div class=sc><ul class='sc-facts libwarn'>" + "".join(f"<li class=warn>{w}</li>" for w in warn_)
+                   + "</ul></div>")
+    out.append(unstaged_change_note(names, staged))
     if libs:
         out.append(render_plan_summary(pd, words=True))
         out.append(apply_confirm_profile_lines(libs))
@@ -612,6 +730,17 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
     calm = [(n, m, ld) for n, m, ld in alone if m != "protect"]
+    # 1.1.2 (R20-15): a library the last Apps check couldn't read is "Not read", never "Nothing to change"; one a
+    # scoped plan didn't read is said apart too
+    unread = [n for n, _, _ in calm if (health.get(n) or ("",))[0] == "unread"]
+    skipped = [n for n, _, _ in calm if n not in unread and only and n not in planned_names]
+    calm = [(n, m, ld) for n, m, ld in calm if n not in unread and n not in skipped]
+    if unread:
+        out.append("<div class=sc><div class=sc-block><p><b>Not read:</b></p>" + sc_chips(
+            [health[n][1] for n in unread]) + "</div></div>")
+    if skipped:
+        out.append("<div class=sc><div class=sc-block><p><b>Not planned this time</b> (no staged change touches "
+                   "them; they matched your config at the last full plan):</p>" + sc_chips(skipped) + "</div></div>")
     # 1.0.9: each kind its own line, the libraries as chips (sc_chips), never a list inside a sentence
     if calm:
         out.append("<div class=sc><div class=sc-block><p><b>Nothing to change:</b></p>" + sc_chips(
@@ -627,7 +756,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
 
 def plan_changed_libraries(pd):
     """1.1.2 (61): the libraries a plan changes, sorted, or None when that can't be told (no plan details, an
-    unreadable plan file, an odd entry, or a plan that changes none): the checks after Apply then read every library"""
+    unreadable plan file, an odd entry): the checks after Apply then read every library. R02-5: a readable plan that
+    changes none -> [] (the scoped audit after Apply is skipped; drift and the Apps check still run)"""
     if not isinstance(pd, dict) or pd.get("error"):
         return None
     libs = pd.get("libraries")
@@ -639,7 +769,7 @@ def plan_changed_libraries(pd):
             return None
         if _int(x.get("changes")):
             out.add(x["instance"])
-    return sorted(out) or None
+    return sorted(out)
 
 
 def library_kinds(path):
@@ -1482,12 +1612,14 @@ def fmtkeep_buttons(n, name, now, allowed, labels=None, first=None, arias=None):
     # the recommended one says "(recommended)" in its words (round 2: a tick reads as "already picked"; never color
     # alone); its aria label says "recommended". Review 3 (B4): it looks like its neighbor (29-review3-pages.css: a
     # green outline read as "already chosen" beside "0 of 7 decided"), green is for a staged choice
-    return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c},
-                             f"{lab[c]} (recommended)" if c == first else lab[c],
+    # 1.1.2 (R09-4): the words of each button are fixed, so the buttons sit in fixed columns; "recommended" is a
+    # small mark under the recommended one, outside the button
+    return "".join(post_form(FMTKEEP_POST, {"instance": n, "name": name, "choice": c}, lab[c],
                              "small pri rowpri fkrec" if c == first else "small",
                              aria=(arias or {}).get(c) or f"{lab[c]}{' (recommended)' if c == first else ''}: "
-                                                          f"{name} in {n}")
-                   for c in order)
+                                                          f"{name} in {n}").replace(
+        "</button></form>", "</button><span class=fkrecb>(recommended)</span></form>" if c == first else
+        "</button></form>", 1) for c in order)
 
 
 # names of TRaSH formats that rank release groups or codecs: what a plan from before 1.0.4 (no conditions in it) is
@@ -1532,6 +1664,9 @@ def _fmt_conds(f):
     return [str(c) for c in f.get("conds") or [] if isinstance(c, str)][:4] if isinstance(f.get("conds"), list) else []
 
 
+FMT_PATTERN_RX = re.compile(r"[\\(\[{|^$*+?]")      # a title match written as a regex, not a plain name
+
+
 def fmt_recommend(f):
     """one format this tool didn't build -> (the recommended choice, keep | zero; why, in a few words). Read from
     what it matches (the plan's kind and conds); a plan without them is judged from the name, and says so"""
@@ -1544,8 +1679,10 @@ def fmt_recommend(f):
     plain = [re.sub(r" \(required\)\Z", "", c) for c in conds if not c.startswith("not ")]
     if kind == "scoped":
         titles = [c[len("title matches "):] for c in plain if c.startswith("title matches ")][:2]
-        return "keep", (f"it only applies to titles matching {' and '.join(titles) or 'some names'}: your own pick "
-                        "for those")
+        # 1.1.2 (F4-04): a pattern (a regex) stays under the row's Details, never in its sentence
+        titles = [t for t in titles if not FMT_PATTERN_RX.search(t)]
+        return "keep", (f"it only applies to titles matching {' and '.join(titles)}: your own pick for those" if titles
+                        else "it only applies to some titles (its pattern is under Details): your own pick for those")
     if kind in ("groups", "codec"):
         what = "release groups" if kind == "groups" else "codecs"
         return "zero", f"it ranks {what}, which this tool's rank formats already do, so a match is counted twice"
@@ -1734,9 +1871,18 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
         out.append(f"<div class=fkprog><p>{decided} of {f_total} decided</p>"
                    + (fmt_bulk_button(None, n_left) if n_left else "") + "</div>")
     elif plan_moved:
+        # the step strip at the top holds the page's one primary Run plan again (1.1.2, F4-04)
         out.append(f"<div class=fkprog><p><b>All {f_total} decided. Run plan again to see what they change.</b></p>"
-                   + post_form("/changes/plan", {}, "Run plan again", "pri") + "</div>")
+                   + post_form("/changes/plan", {}, "Run plan again", "small") + "</div>")
     out.append(ftab + "</div>")
+    if not f_open and not plan_moved and not flash and not flash_top:
+        # 1.1.2 (F4-04, F3-11): every format decided: one line, the rows behind Review (opened by a press on a row)
+        kept = sum(1 for (_, _), c in (staged or {}).items() if c == "keep")
+        body = "".join(out).replace("<div class=fmtblock id=formats>", "<div class=fmtfoldin>", 1)
+        return (f"<div class='fmtblock fmtdone' id=formats><details class=fmtfold><summary>"
+                f"{plural(f_total, 'format')} you didn't build: all decided"
+                + (f" <span class=mut>({kept} staged to keep scored)</span>" if kept else "")
+                + " · <span class=fmtrev>Review</span></summary>" + body + "</details></div>"), f_open, f_total
     return "".join(out), f_open, f_total
 
 
@@ -1887,42 +2033,146 @@ def changes_ready_words(pd, pl, staged=0):
     return "Ready to apply: your staged settings are saved into place. Radarr and Sonarr don't change. Review, then Apply."
 
 
+def unread_reason(err):
+    """1.1.2 (R20-03, R20-15): why a library couldn't be read, short, for a sentence: "it refused its key", "it didn't
+    answer", "it answered HTTP 500", else "it couldn't be read" (never a made-up cause)"""
+    t = str(err or "")
+    code = _ERR_HTTP_RX.search(t)
+    if _ERR_KEY_RX.search(t):
+        return "its key was refused"
+    if code and code.group(1).startswith("5"):
+        return f"it answered HTTP {code.group(1)}"
+    if _ERR_DOWN_RX.search(t):
+        return "it didn't answer"
+    return "it couldn't be read"
+
+
+_PLAN_UNREACHABLE_RX = re.compile(r"configured but not reachable:\s*(.+?)\s*\Z")
+_PLAN_UNREAD_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) \((.*?)\)(?:, |\Z)")
+
+
+def plan_unread(lines):
+    """the libraries a plan couldn't read, from its "note: configured but not reachable: radarr (timed out), sonarr
+    (…)" line -> [(library, reason words)], [] when it names none"""
+    for ln in reversed([str(x) for x in lines or []]):
+        m = _PLAN_UNREACHABLE_RX.search(ln.strip())
+        if m:
+            return [(n, unread_reason(why)) for n, why in _PLAN_UNREAD_ITEM_RX.findall(m.group(1))][:12]
+    return []
+
+
+def names_words(items, last="and"):
+    """["a", "b", "c"] -> "a, b and c" """
+    items = [str(x) for x in items]
+    return ", ".join(items[:-1]) + f" {last} " + items[-1] if len(items) > 1 else (items[0] if items else "")
+
+
+def plan_failed_answer(pl):
+    """1.1.2 (R20-03): a failed plan's answer, cause first: (sentence, extra html). The libraries it couldn't read in
+    words, else its STOP line through stop_words (the words Status uses), with Apps and Settings → Keys"""
+    lines = list(pl.get("log") or []) + [str(pl.get("summary") or "")]
+    unread = plan_unread(lines)
+    links = ("<p class=mut><a href='/apps'>Apps →</a> · <a href='/settings?tab=keys'>Settings → Keys →</a></p>")
+    if unread:
+        who = names_words([f"{n} ({why})" for n, why in unread], "or")
+        return f"The plan couldn't read {who}. Fix those on Apps, then run plan again.", links
+    if not any(re.search(r"\bSTOP:|\bBLOCKED:", str(x)) for x in lines):
+        return "The last plan failed: read what it printed under 2. Plan, then run it again.", links
+    said = split_said(stop_words("\n".join(lines), rc=pl.get("rc"), cmd="plan"))[0].strip()
+    said = said if said.endswith((".", "!", "?")) else said + "."
+    return f"The last plan stopped: {said_mid(said)} Fix that, then run plan again.", links
+
+
+def changes_plan_wait(svc):
+    """{"ahead": jobs queued before the plan, "running": the running job's name, "since": ISO} while Run plan waits
+    in the queue, else {} (read under the service's lock; nothing is changed)"""
+    try:
+        with svc.lock:
+            q, run, at = list(svc.queue), svc.running, getattr(svc, "running_at", None)
+    except Exception:                                    # noqa: BLE001  only words
+        return {}
+    if "plan" not in q:
+        return {}
+    return {"ahead": q.index("plan"), "running": job_label(run)[0] if run else None,
+            "since": iso(at) if run and at else None}
+
+
+def plan_wait_words(wait):
+    """1.1.2 (R20-02): Run plan queued, not running: how many jobs are ahead of it and which one runs now. wait:
+    {"ahead": n, "running": label or None, "since": ISO or None} (the handler reads the queue)"""
+    wait = wait if isinstance(wait, dict) else {}
+    n = _int(wait.get("ahead"))
+    run = str(wait.get("running") or "")
+    since = f" (it started {when_text(wait['since'])})" if run and wait.get("since") else ""
+    if not n and not run:
+        return "Run plan is about to start: it only reads Radarr and Sonarr. " + RELOADS_WHEN_DONE[:1].upper() + \
+            RELOADS_WHEN_DONE[1:] + "."
+    ahead = (f"{plural(n, 'check')} {'is' if n == 1 else 'are'} ahead of it" if n else "")
+    now = f"{run} is running now{since}" if run else ""
+    return (f"Run plan is waiting: {ahead}{' and ' if ahead and now else ''}{now}. It starts when "
+            f"{'they finish' if n > 1 or (n and run) else 'that finishes'}, only reads, and {RELOADS_WHEN_DONE}.")
+
+
+def stale_after_update_words(pl, ap):
+    """1.1.2 (F5-7, F3-03): the last Apply's line once an update made its plan out of date: "Applied 1 h ago, before
+    the update to 1.1.2: run plan again …" ("" when that isn't the state)"""
+    tm = str((pl or {}).get("tool_moved") or "")
+    if not tm or not (ap or {}).get("at") or (ap or {}).get("rc") != 0:
+        return ""
+    what = f"the update to {arrtool.VERSION}" if tm.startswith("Optimizearr was updated") else "the rank data changed"
+    return (f"Applied {_when(ap['at'])}, before {_e(what)}: run plan again to see what the new version changes, "
+            "then Apply.")
+
+
 def top_answer(cs, pl, pd, fresh, card):
-    """the answer at the top of Changes when there is no plan to review there: (tone, sentence), or None when the
-    Apply card says it (or nothing is known yet)"""
+    """the answer at the top of Changes when there is no plan to review there: (tone, sentence, extra html), or None
+    when the Apply card says it (or nothing is known yet). 1.1.2 (R20-08): a failed last Apply is said under the
+    sentence in every state, not only in step 3"""
     ap = cs.get("apply") or {}
+    failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
     if ap.get("running") or ap.get("queued"):
-        return "run", f"Apply is running: {RELOADS_WHEN_DONE}."
-    if pl.get("running") or pl.get("queued"):
-        return "run", f"Planning (only reads Radarr and Sonarr): {RELOADS_WHEN_DONE}."
+        return "run", f"Apply is running: {RELOADS_WHEN_DONE}.", ""
+    if pl.get("running"):
+        return "run", f"Planning (only reads Radarr and Sonarr): {RELOADS_WHEN_DONE}.", failed
+    if pl.get("queued"):
+        return "run", plan_wait_words(cs.get("plan_wait")), (
+            "<p class=mut><a href='/system/tasks#queue'>Tasks → Running and queued →</a></p>" + failed)
     if card:
         return None
     if fresh[0] == "none":
-        return "plain", "No plan yet: run plan to see what Optimizearr would change in Radarr and Sonarr (only reads)."
+        return ("plain", "No plan yet: run plan to see what Optimizearr would change in Radarr and Sonarr (only "
+                "reads).", failed)
     if fresh[0] == "failed":
-        return "warn", "The last plan failed: read what it printed under 2. Plan, then run it again."
+        text, links = plan_failed_answer(pl)
+        return "warn", text, failed + links
     if (pd or {}).get("error"):
-        return "warn", "The last plan can't be shown: 2. Plan says why. Run plan again."
+        return "warn", "The last plan can't be shown: 2. Plan says why. Run plan again.", failed
     if fresh[0] == "applied":
-        return "warn", "The last Apply needs a look: 3. Apply says what happened."
+        return "warn", "The last Apply needs a look: 3. Apply says what happened.", failed
     if fresh[0] == "stale":
-        return "warn", f"{fresh[1]} {fresh[2]}"
+        if not cs.get("edits") and not pl.get("tool_moved") and not pl.get("config_moved") and pl.get("edits"):
+            # R16-2: everything staged was discarded: the plan held changes that no longer exist, so no plan of them
+            return ("plain", "Nothing is staged: the last plan held changes you discarded, so it has nothing to "
+                    "apply. Run plan only to check the live config.", failed)
+        return "warn", f"{fresh[1]} {fresh[2]}", failed
     if plan_out_of_date(cs, pl):
-        return "warn", "Plan is out of date: the staged changes differ from this plan. Run plan again before you apply."
+        return ("warn", "Plan is out of date: the staged changes differ from this plan. Run plan again before you "
+                "apply.", failed)
     if plan_has_nothing(pd, pl):
-        return "ok", NOTHING_TO_APPLY
-    return None
+        return ("plain" if failed else "ok"), NOTHING_TO_APPLY, failed
+    return ("warn", "The last Apply needs a look first.", failed) if failed else None
 
 
 APPLY_FACTS = ("<details class=applyfacts><summary>What Apply does and doesn't do</summary><ul class=alist>"
-               "<li><b>Changes only what the plan lists, in Radarr and Sonarr:</b> custom formats, their scores and "
-               "quality profile settings (and any size limits, naming or title moves the plan lists). Each library "
-               "is backed up first.</li>"
+               "<li><b>Changes only what the plan lists, in Radarr and Sonarr:</b> custom formats and their scores, "
+               "quality, delay and release profiles, size limits, naming and title moves, only as the plan lists "
+               "them. Each library is backed up first.</li>"
                "<li><b>No media file is deleted, moved or downloaded</b> when you press Apply.</li>"
                "<li><b>Afterwards</b> Radarr and Sonarr's own RSS grabs follow the new scores. The <a href='/search#sweep'>upgrade "
                "search</a> replaces files only if it is turned on, a few titles a day.</li>"
                "<li><b>Undo:</b> Restore… on <a href='/backups'>Undo an apply</a> puts back each library's formats, "
-               "profiles, size limits, naming and media management settings, and which profile each title was in. "
+               "quality, delay and release profiles, size limits, naming and media management settings, and which "
+               "profile each title was in. "
                "Files downloaded since stay.</li></ul></details>")
 
 
@@ -1950,6 +2200,10 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         if note:
             n_note += 1
             rows.append(f"<tr class=tnote><td colspan=6>{note}</td></tr>")
+        hn = lib_health_note(n, cs.get("lib_health"))
+        if hn:
+            n_note += 1                 # R20-14, R20-15: read before Apply
+            rows.append(f"<tr class=tnote><td colspan=6><p class=warn>{hn}</p></td></tr>")
     notes = [x for x in sim.get("notes") or []
              if not (fresh[0] == "stale" and "made from another config" in str(x)) and not sim_no_snapshot(x)]
     fblock, f_open, f_total = fmt_block(pd, fmtkeep_state(cs), fmt_flash, plan_moved)
@@ -2008,6 +2262,15 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             out.append("<p class=mut>Apply changes formats, scores and settings only. The upgrades and the space "
                        "saved in this table come later, a few a day, once the <a href='/search#sweep'>upgrade search</a> is "
                        "on.</p>")
+        out.append(unstaged_change_note([str(x.get("instance")) for x in libs if _int(x.get("changes"))],
+                                        [e for e in cs.get("edits") or [] if isinstance(e, dict)]
+                                        if not plan_out_of_date(cs, pl) else None))
+        health = cs.get("lib_health") if isinstance(cs.get("lib_health"), dict) else {}
+        unread = [n for n in still if (health.get(n) or ("",))[0] == "unread"]
+        still = [n for n in still if n not in unread]
+        if unread:
+            out.append("<div class=sc><div class=sc-block><p class=warn>Not read at the last Apps check:</p>"
+                       + sc_chips([health[n][1] for n in unread]) + "</div></div>")
         if still:
             out.append(f"<div class=sc><div class=sc-block><p class=mut>Nothing changes in the other "
                        f"{plural(len(still), 'managed library', 'managed libraries')}:</p>{sc_chips(still)}</div></div>")
@@ -2242,6 +2505,182 @@ def changes_effrefuse_tr(r):
             f"{_e(EFFREFUSE_SAFER)}</p>{btn}</td></tr>")
 
 
+def override_rows_html(ovs, edits, libs):
+    """1.1.2 (R13-F6, R07-09, R05-25): each score override a row, saved and staged ("3,700 → 3,900 staged"), with
+    Change… (Score override with the library and format picked) and Remove (the same /changes/score shape, value
+    blank: a staged-only override is simply unstaged). Outside the form: forms never nest"""
+    staged = {(e.get("instance"), e.get("key")): e.get("value") for e in edits or []
+              if isinstance(e, dict) and e.get("kind") == "score"}
+    rows = {}
+    for n, o in (ovs or {}).items():
+        for k, v in (o or {}).items() if isinstance(o, dict) else ():
+            rows[(n, k)] = v
+    for (n, k) in staged:
+        rows.setdefault((n, k), None)
+    rows = {nk: v for nk, v in rows.items() if nk[0] in (libs or {})}
+    if not rows:
+        return "<p class='mut ovnone'>No library has a score override yet.</p>"
+    lis = []
+    for (n, k), v in sorted(rows.items(), key=lambda kv: (str(kv[0][0]), score_key_word(kv[0][1]))):
+        if (n, k) in staged:
+            sv = staged[(n, k)]
+            num = (_e(f"{fmt_n(v) if v is not None else 'default'} → "
+                      f"{fmt_n(sv) if sv is not None else 'back to its default'}") + " <span class=mut>staged</span>")
+        else:
+            sv, num = v, _e(fmt_n(v))
+        rm = "" if (n, k) in staged and sv is None else post_form(
+            "/changes/score", {"instance": n, "key": k, "value": ""}, "Remove", "small",
+            aria=f"Remove the score override of {score_key_word(k)} in {n}")
+        chg = (f"<a class='btn small' href='{_e(page_url('/changes', at='add', ovlib=n, ovkey=k))}#add' "
+               f"aria-label='{_e(f'Change the score of {score_key_word(k)} in {n}')}'>Change…</a>")
+        lis.append(f"<li><span><b>{_e(n)}</b>: {_e(score_key_word(k))} = {num}</span><span class=ovacts>{chg}{rm}"
+                   "</span></li>")
+    return "<div class=ovrows><p class=mut>Your score overrides:</p><ul class=ovlist>" + "".join(lis) + "</ul></div>"
+
+
+def staged_plan_words(state):
+    """1.1.2 (F3-01): what happens after a stage press, by Service.queue_plan_staged's answer: the plan runs by itself
+    (read only), one more follows a running one, or it waits for Apply"""
+    if state == "superseded":
+        return ("A plan is running now: one more follows it with this change (only reads). Changes reloads when it "
+                "is done.")
+    if state == "apply":
+        return "Apply is running: run plan once it is done."
+    return "Planning now (only reads Radarr and Sonarr): Changes reloads when it is done, then Apply…"
+
+
+def changes_came_from(referer, host, path):
+    """the page a staging button came from, when it is this host's `path` (the same-origin Referer): that path and
+    its query (a result's msg, error and note left out; theme_back's checks), else None"""
+    try:
+        ref = urllib.parse.urlparse(str(referer or ""))
+    except ValueError:
+        return None
+    if not ref.netloc or ref.netloc.lower() != str(host or "").lower() or ref.path != path:
+        return None
+    back = theme_back(ref.path, ref.query)
+    return back if back.split("?")[0] == path else None
+
+
+# the kinds Changes' own forms stage that a "nothing changes" check covers (R05-01)
+STAGE_NOOP_KINDS = ("move", "score", "place", "decision", "overlay", "fmtkeep", "ack", "profile")
+
+
+class NothingToStage(ValueError):
+    """1.1.2 (R05-01): a change equal to the config as it is now: nothing was staged (a ValueError, so every caller
+    that shows a refusal shows these words; Changes' own forms show them as a result, not an error)"""
+
+
+class StagedEdits(list):
+    """the staged list _stage returns, with a note about this change: a warning (a ladder gap), or "Unstaged: …" when
+    it put something back to how it is now. A list, so every caller that reads the edits works as before"""
+    note = ""
+    nothing = False
+
+
+def nothing_to_stage_words(e):
+    """R05-01: the words for a change that changes nothing, by kind"""
+    k = e.get("kind") if isinstance(e, dict) else None
+    if k == "move":
+        where = f" for {e['instance']}" if e.get("instance") else ""
+        return f"Nothing to stage: {e.get('group')} is already in {tier_word(str(e.get('tier') or ''))}{where}."
+    if k == "decision":
+        return (f"Nothing to stage: {decision_word(e.get('key'))} is already "
+                f"{'on' if e.get('enabled') else 'off'}.")
+    if k == "score":
+        return (f"Nothing to stage: {score_key_word(str(e.get('key') or ''))} in {e.get('instance')} is already "
+                + (f"at {fmt_n(e.get('value'))}." if e.get("value") is not None else "at its default."))
+    return f"Nothing to stage: the config already says {re.sub(r' [(](?:instances|overlay)[.]json[)]', '', describe_edit(e))}."
+
+
+def gap_level_name(lv):
+    """an x265 level's name as a sentence says it: "x265 Tier 5", not "x265 Tier 5 (TAoE, NAN0, SQS, Vialle) (+1)" """
+    n = re.sub(r"\s*\(\+\d+\)\Z", "", str((lv or {}).get("name") or ""))
+    return re.sub(r"\s*\([^()]*\)\Z", "", n) or n
+
+
+def gap_words(levels, key, need, mu=None):
+    """1.1.2 (R05-04, R07-03, R13-F5): the x265 rank `key` against its neighbors on the staged ladder (levels: arrtool's
+    x265_levels, best first) in plain words: "x265 QxR at 3,600 would be only 400 above x265 Tier 5 (3,200). x265
+    ranks stay at least 500 apart. Pick 3,700 or more." need: the gap the ranks keep (500); mu: the profile's upgrade
+    step (a gap under it never upgrades). "" when both neighbors are far enough (or key is no x265 rank)"""
+    levels = [lv for lv in levels or [] if isinstance(lv, dict)]
+    i = next((j for j, lv in enumerate(levels) if key in (lv.get("keys") or ())), None)
+    if i is None:
+        return ""
+    me = levels[i]
+    mine = gap_level_name(me) if len(me.get("keys") or ()) == 1 else tier_word(key)
+    out = []
+    for j in (i + 1, i - 1):
+        if not 0 <= j < len(levels):
+            continue
+        up, lo = (me, levels[j]) if j > i else (levels[j], me)
+        gap = _int(up.get("lo")) - _int(lo.get("hi"))
+        if gap >= need and not (isinstance(mu, int) and gap < mu):
+            continue
+        other = levels[j]
+        at = me["lo"] if j > i else me["hi"]
+        if j > i:          # the neighbor is below
+            pick = _int(other.get("hi")) + max(need, mu or 0)
+            out.append(f"{mine} at {at:,} would be only {gap:,} above {gap_level_name(other)} ({_int(other.get('hi')):,}).")
+            how = f"Pick {pick:,} or more."
+        else:
+            pick = _int(other.get("lo")) - max(need, mu or 0)
+            out.append(f"{mine} at {at:,} would be only {gap:,} below {gap_level_name(other)} ({_int(other.get('lo')):,}).")
+            how = f"Pick {pick:,} or less."
+        why = (f"x265 ranks stay at least {need:,} apart." if gap < need else
+               f"Radarr/Sonarr upgrades only for at least {mu:,} more, so that step would never upgrade a file.")
+        out += [why, how]
+        break
+    return " ".join(out)
+
+
+STEP_PLAN_WORDS = {"current": "current", "applied": "applied", "stale": "out of date", "failed": "failed",
+                   "none": "not run yet"}
+
+
+def step_needs_plan(cs, pl, fresh, show_sum, moved):
+    """the step to do now is Run plan: no plan, a failed or out-of-date one, or format choices staged after it (never
+    while a plan or an Apply is running or waiting)"""
+    ap = cs.get("apply") or {}
+    if pl.get("running") or pl.get("queued") or ap.get("running") or ap.get("queued"):
+        return False
+    return bool(moved) or fresh in ("stale", "none", "failed") or (not show_sum and plan_out_of_date(cs, pl))
+
+
+def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved):
+    """1.1.2 (F4-04, R11-03): the page's spine, right under the tabs: Staged n · Plan · Apply, the step to do now
+    marked, and its one primary button (Run plan when a plan is needed; the Apply… of the summary right under it
+    when one can be applied). Plain links and a form: it works without script"""
+    ap = cs.get("apply") or {}
+    nothing = plan_has_nothing(cs.get("plan_details"), pl)
+    p_busy, a_busy = bool(pl.get("running") or pl.get("queued")), bool(ap.get("running") or ap.get("queued"))
+    need = step_needs_plan(cs, pl, fresh, show_sum, moved)
+    plan_w = ("planning…" if pl.get("running") else "waiting to start" if pl.get("queued") else
+              "out of date" if moved else STEP_PLAN_WORDS.get(fresh, ""))
+    ready = show_sum and not moved and bool(cs.get("apply_command")) and not nothing and not a_busy
+    apply_w = ("applying…" if a_busy else "applied" if fresh == "applied" else "ready: review, then Apply…" if ready
+               else "nothing to apply" if fresh == "current" and nothing else "waits for a plan")
+    cur = 3 if ready or a_busy else 2 if need or p_busy else 0
+    items = [(1, "Staged", str(n_staged) if n_staged else "none", "#staged"), (2, "Plan", plan_w, "#plan"),
+             (3, "Apply", apply_w, "#apply")]
+    lis = "".join(f"<li{' class=cur aria-current=step' if n == cur else ''}><a href='{h}'><b>{n}. {t}</b> "
+                  f"<span class=mut>{_e(w)}</span></a></li>" for n, t, w, h in items)
+    if a_busy:
+        act = f"<span class=mut>Apply is running: {RELOADS_WHEN_DONE}.</span>"
+    elif p_busy:
+        act = (f"<span class=mut>Planning… ({RELOADS_WHEN_DONE}). It only reads Radarr and Sonarr.</span>"
+               if pl.get("running") else "<span class=mut>Run plan is waiting its turn (see below).</span>")
+    elif need:
+        act = (post_form("/changes/plan", {}, "Run plan again" if pl.get("at") else "Run plan", "pri")
+               + " <span class='mut bhint'>only reads Radarr/Sonarr</span>")
+    else:
+        act = ""
+    # a div, not a nav: every nav gets the site menu's styles
+    return (f"<div class=stepstrip><ol aria-label='Steps on this page'>{lis}</ol>"
+            + (f"<div class=stepact>{act}</div>" if act else "") + "</div>")
+
+
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, ov_pick=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
@@ -2317,19 +2756,26 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
              if isinstance(x, dict) and _int(x.get("changes"))]
     card = apply_card(ap0, nxt, libs0) if fresh0 == "applied" and not busy0 else ""
     fb = fmt_block(pd0, fmtkeep_state(cs), fmt_flash, fresh0 == "stale")[0] if fmt_alone else ""
+    # 1.1.2 (F4-04): every format decided folds to one line, and goes under the steps: the steps come first
+    fb_late = fb if "fmtdone" in fb else ""
+    fb = "" if fb_late else fb
     ans = None if show_sum else top_answer(cs, pl0, pd0, plan_freshness(cs, pl0), card)
+    # 1.1.2 (F4-04, R11-03): the three steps as one strip right under the tabs, with the step to do now's one primary
+    # button (the summary's Apply… sits right under it when a plan can be applied)
+    out.append(step_strip_html(cs, pl0, fresh0, n_staged, show_sum, moved))
     if show_sum:
         out.append(render_apply_summary(cs, pd0, pl0, plan_freshness(cs, pl0), here("summary"), fmt_flash, moved))
     elif fb or ans:
         # one answer for the state (out of date, no plan yet, failed, running…), then any optional format choices;
         # what to press is in the step the answer names
         n_open = sum(len(v) for v in fmt_undecided(pd0, fmtkeep_state(cs)).values()) if fb else 0
-        tone, text = ans or ("warn", "Plan is out of date: What Apply changes waits for a new one.")
+        tone, text, extra = ans or ("warn", "Plan is out of date: What Apply changes waits for a new one.", "")
         # G1 S4: Profiles lists settings that differ while the plan found nothing: said here, not a plain all-clear
         pnote = changes_profiles_note(cs) if text == NOTHING_TO_APPLY else ""
         tone = "plain" if pnote else tone
-        out.append(f"<section class='applysum tone-{tone}' id=summary>"
-                   + answer_html(text, tone, fmt_optional_line(n_open)) + pnote + here("summary")
+        out.append(f"<section class='applysum tone-{'bad' if 'applyfail' in extra and tone != 'run' else tone}' "
+                   "id=summary>" + answer_html(text, tone, extra + fmt_optional_line(n_open)) + pnote
+                   + here("summary")
                    + ("<p class=mut>Your format choices below are staged as you make them. Run plan again once.</p>"
                       + fb if fb else "") + "</section>")
     elif card:
@@ -2363,14 +2809,21 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                    f"aria-label='Stage it: turn on {_e(decision_word(focus))}'>Stage it</button></form>"
                    "<p class=mut>Then Run plan, then Apply… (steps 2 and 3).</p></div>")
     if cs["edits"]:
-        out.append("<ul class=staged>")
+        # 1.1.2 (R05-12): format choices under their own small heading; the file name tail left out
+        rows_, fk_ = [], []
         for i, (e, d) in enumerate(zip(cs["edits"], cs["describe"])):
             if isinstance(e, dict) and e.get("kind") == "move" and str(d).startswith("move "):
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
-            out.append(f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
-                       f"{post_form('/changes/remove', {'index': i}, 'Unstage', 'small')}</li>")
-        out.append(f"</ul><p class=mut>Saved here only: nothing reaches Radarr or Sonarr until Apply… (<a href='/help#"
+            d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
+            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
+                  f"{post_form('/changes/remove', {'index': i}, 'Unstage', 'small')}</li>")
+            (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
+        out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")
+        if fk_:
+            out.append("<p class='mut stagedsub'>Format choices (formats you didn't build):</p><ul class=staged>"
+                       + "".join(fk_) + "</ul>")
+        out.append(f"<p class=mut>Saved here only: nothing reaches Radarr or Sonarr until Apply… (<a href='/help#"
                    f"{gloss_id('Staged changes (kept in /config/pending)')}'>staged changes</a>).</p>"
                    "<details class=hfold><summary>Which files hold them</summary><p class=mut>Kept in "
                    f"<code>/config/pending/</code>: <code>{_e(', '.join(cs['files']))}</code></p></details>")
@@ -2392,12 +2845,13 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # (a step folded to one line shows them as they are: opening it is the press that asked for them)
     fold = (not cs["edits"] or bool(focus)) and not fold1
     if plan_btn1:
+        # 1.1.2 (F4-04): Run plan itself is the step strip's one primary button at the top; here only what it does
         stopped = _ERR_UNSET_RX.search(str(cs["plan"].get("summary") or ""))
-        out.append("<div class=pline>" + post_form("/changes/plan", {}, "Run plan" + (" again" if cs["plan"].get("at") else ""),
-                                     "pri") + " <span class=mut>" + (
-            "the last plan stopped on a missing key: once it is saved on <a href='/settings?tab=keys'>Settings → "
-            "Keys</a>, run it again" if stopped else
-            "see what Optimizearr would set up in each managed library (only reads)") + "</span></div>")
+        out.append("<p class='mut pline'>" + (
+            "The last plan stopped on a missing key: once it is saved on <a href='/settings?tab=keys'>Settings → "
+            "Keys</a>, run it again (Run plan, at the top)." if stopped else
+            "Run plan (at the top) shows what Optimizearr would set up in each managed library. It only reads.")
+            + "</p>")
     # forms: adding a change is part of step 1 (staging), inside its card, so the steps read 1 → 2 → 3
     tiers = choices.get("tiers") or []
     libs = choices.get("libraries") or {}
@@ -2430,8 +2884,6 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         key_opts = ("<option value=''" + ("" if ov_key else " selected") + " disabled>pick a format…</option>"
                     + score_key_options(keys, now, ov_key))
         ovs = choices.get("overrides") or {}
-        now_ov = "; ".join(f"{n}: " + ", ".join(f"{score_key_word(k)} = {fmt_n(v)}" for k, v in sorted(o.items()))
-                           for n, o in ovs.items() if o)
         # the scores that differ from the default and aren't overrides (a rank placed on Organize), per library
         # one library a line, never a run-on list (tests/test_no_semicolon_walls.py)
         placed = "".join(f"<br>{_e(n)}: " + _e(", ".join(f"{score_key_word(k)} = {score_now_words(x)}"
@@ -2440,17 +2892,18 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key required "
                    f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
-                   "placeholder='score' aria-label=score class=w140></span><button aria-label='Stage the score override'>Stage score"
-                   "</button><span class=hint>Sets one format's score in one library, over the default (the list "
-                   "shows each default). Leave the score blank to remove the override. " +
-                   (f"Your overrides now: {_e(now_ov)}." if now_ov else "No library has an override yet.") +
-                   (f" Other scores that differ from the default:{placed}" if placed else "") +
-                   # the legacy labels: placed against the ranks on Ranks, where the number is worked out
+                   "placeholder='score' aria-label=score class=w140" + (" autofocus" if ov_key else "")
+                   + "></span><button aria-label='Stage the score override'>Stage score"
+                   "</button><span class=hint>Sets one format's score in one library. The list shows each score "
+                   "now. Leave the score blank to remove the override."
+                   + (f" Other scores that differ from the default:{placed}" if placed else "") +
+                   # the legacy labels: placed against the ranks on Organize, where the number is worked out
                    (" A <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy label</span> (the label a file "
-                    "with no release group gets) is easier to move on <a href='/tiers#legacy'>Ranks → "
-                    "Legacy labels</a>: pick the rank it should beat and the score is worked out for you."
+                    f"with no release group gets) is easier to move on <a href='{ORGANIZE_PATH}'>Ranks → "
+                    "Organize</a>: pick the rank it should beat and the score is worked out for you."
                     if set(keys) & set(legacy_label_keys(tiers_data())) else "") +
                    "</span></form>")
+        out.append(override_rows_html(ovs, cs.get("edits"), libs))
     if choices.get("decisions"):
         on = choices.get("decision_on") or {}
 
@@ -2492,11 +2945,17 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     elif ap_busy:
         out.append("<p class=mut>Run plan waits for Apply to finish.</p>")
     else:
-        out.append(post_form("/changes/plan", {}, "Run plan" + (" again" if fresh[0] == "stale" else
-                                                                (" for the staged changes" if len(cs["edits"]) > 1 else " for the staged change")
-                                                                if cs["edits"] else ""),
-                             "pri" if fresh[0] in ("stale", "none") and not moved else "") +
-                   " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>")
+        # 1.1.2 (R13-F13, F4-04): "Run plan again" once a plan exists; secondary (the strip at the top holds the one
+        # primary). An out-of-date plan says why on this one line, with its button
+        btn = post_form("/changes/plan", {}, "Run plan again" if pl.get("at") else "Run plan", "") + \
+            " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>"
+        if fresh[0] == "stale" and not moved:
+            out.append(f"<div class='pline stale'><p class=warn><b>Out of date:</b> {_e(fresh[2])}</p>{btn}</div>")
+        else:
+            out.append(btn)
+        if pl.get("only") and pl.get("rc") == 0:
+            out.append(f"<p class=mut>This plan read only {_e(names_words(_strs(pl['only'])))}: your staged changes "
+                       "touch no other library, and the others matched your config at the last full plan.</p>")
     if pl.get("at"):
         # while a new plan runs, the last one stays readable but folded, dimmed and named as the previous one
         out.append(f"<details class='old prevplan'><summary class=mut>From the previous plan ({when_text(pl['at'])})"
@@ -2520,29 +2979,33 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
             if plan_demotions(pd):
                 out.append(render_demotions(plan_demotions(pd)))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
+        # B17: the libraries that change first; 1.1.2 (R13-F14): open when only a few change, and the ones with no
+        # change (and no note of the plan's) one line of names, not a fold each
+        changed = [x for x in plibs if plan_lib_changes(x)]
+        quiet = [x for x in plibs if not plan_lib_changes(x) and not plan_note_items(x.get("notes"))]
+        still = [x for x in plibs if not plan_lib_changes(x) and x not in quiet]
+        open_ = len(changed) <= APPLY_TABLE_OPEN_MAX
         if plibs:
-            out.append("<p class=mut>Each library's changes, folded: open one to read them."
+            out.append("<p class=mut>" + ("Each library's changes, line by line." if open_ and changed else
+                                          "Each library's changes, folded: open one to read them.")
                        + (" " + PLAN_PROFILES_UNIT if any(_int((x.get("summary") or {}).get("profiles"))
                                                            for x in plibs if isinstance(x.get("summary"), dict))
                           else "") + "</p>")
-        # each library's changes, folded: What Apply changes at the top says them in a line each
-        def lib_fold(lib):
+
+        def lib_fold(lib, opened=False):
             counts = plan_counts_words(lib.get("summary")) if isinstance(lib.get("summary"), dict) else \
                 plural(lib.get("changes"), "change")
             # "no changes · 1 thing held back": a note the plan made is never hidden under "no changes"
-            return (f"<details class=planlib><summary>"
+            return (f"<details class=planlib{' open' if opened else ''}><summary>"
                     f"<b>{_e(lib.get('instance'))}</b> · {_e(counts)}"
                     f"{_e(plan_note_counts(plan_note_items(lib.get('notes'))))}</summary>{render_plan_rows(lib)}"
                     "</details>")
-        # B17: the libraries that change first; the ones with no changes are one quiet fold after them
-        changed = [x for x in plibs if plan_lib_changes(x)]
-        still = [x for x in plibs if not plan_lib_changes(x)]
-        out += [lib_fold(x) for x in changed]
-        if still and changed:
-            out.append(f"<details class=planlib><summary class=mut>{_e(plural(len(still), 'library', 'libraries'))}: "
-                       "no changes</summary>" + "".join(lib_fold(x) for x in still) + "</details>")
-        else:
-            out += [lib_fold(x) for x in still]
+        out += [lib_fold(x, open_) for x in changed]
+        out += [lib_fold(x) for x in still]
+        if quiet:
+            out.append(f"<div class='sc planquiet'><div class=sc-block><p class=mut>No change in "
+                       f"{plural(len(quiet), 'library', 'libraries')}:</p>"
+                       + sc_chips([str(x.get("instance")) for x in quiet]) + "</div></div>")
         out.append(render_simulate(cs.get("simulate"), cs.get("first_apply"),
                                    plan_has_nothing(cs.get("plan_details"), pl)))
         out.append(f"<details class=planlib{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
@@ -2564,14 +3027,16 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     if not fold3:
         sum3 = None
     elif ap_passed:
-        sum3 = (f"applied {_when(ap3['at'])} and checked · Undo on <a href='/backups'>Undo an apply</a>")
+        sum3 = (f"applied {_when(ap3['at'])} and checked · Undo: <a href='/backups'>Undo an apply</a>")
     elif st3 == "st-later":
         sum3 = "waits for a plan"
     else:
         sum3 = "nothing to apply"
     out.append(line(st2) + opening("apply", 3, st3, "Apply", sum3))
     # an update since the Apply: step 3 keeps the plain line, not the all-clear card (plan_freshness says why)
-    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card) or bool(pl0.get("tool_moved")), libs0))
+    out.append(render_apply_state(cs.get("apply") or {}, nxt, bool(card) or bool(pl0.get("tool_moved")), libs0,
+                                  updated=stale_after_update_words(pl0, cs.get("apply") or {})
+                                  if fresh[0] == "stale" else ""))
     if busy:
         out.append("<p class=mut>Apply waits for the plan that's running now.</p>")
     elif fresh[0] == "applied":
@@ -2579,8 +3044,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         out.append(f"<p class=mut>{_e(fresh[2])}</p>")
     elif cs["apply_command"]:
         if fresh[0] == "stale":
-            out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> this one is out of date "
-                       "(<a href='#summary'>why ↑</a>).</p>")    # the answer at the top says why
+            out.append("<p class=mut>Apply waits for a new plan (<a href='#plan'>step 2</a>).</p>")
         nothing = plan_has_nothing(cs.get("plan_details"), pl)
         if nothing and cs.get("verify_needed"):
             out.append("<p>" + config_check_cell({"verify": cs.get("verify_job") or {}}, "/changes") + "</p>")
@@ -2632,12 +3096,13 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> format choices were staged after "
                    f"this one. Finish them under <a href='#formats'>{FMT_OPTIONAL_HEAD}</a>, then run plan again.</p>")
     elif fresh[0] == "stale" and not busy:
-        out.append("<p class='warn fresh'><b>Apply waits for a new plan:</b> this one is out of date "
-                   "(<a href='#summary'>why ↑</a>).</p>")    # the answer at the top says why
+        out.append("<p class=mut>Apply waits for a new plan (<a href='#plan'>step 2</a>).</p>")
     else:
         out.append("<p class=mut>Run a plan first. The Apply button and the exact command appear here when it "
                    "succeeds.</p>")
     out.append(("</details>" if fold3 else "") + "</section>")
+    if fb_late:
+        out.append(fb_late)                 # every format decided: one line, under the steps (F4-04)
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
     if cs.get("tiers_diff"):
         out.append(f"<p class=mut>Your old tiers copy differs from this tool's ranks in "
@@ -2707,10 +3172,37 @@ EXAMPLE_RELEASE = "Dune.2021.1080p.BluRay.x265-SEV"
 EXAMPLE_RELEASES = EXAMPLE_RELEASE + "&#10;Arrival.2016.2160p.WEB-DL.DDP5.1.H.265-FLUX"
 
 
+EXPLAIN_NAME_ONLY = ("Scores the name only. Formats that need the file (size, container, a group only the file name "
+                     "carries…) are added at import, so a file's score can differ.")
+
+
+def explain_kept_words(e):
+    """1.1.2 (R06-3): what the owner's own kept formats add, so the two totals agree: "Radarr/Sonarr adds +300 from
+    your own formats: 1080". "" when none"""
+    kept = e.get("kept") if isinstance(e, dict) and isinstance(e.get("kept"), dict) else {}
+    kept = {str(k): v for k, v in kept.items() if isinstance(v, int) and not isinstance(v, bool) and v}
+    if not kept:
+        return ""
+    tot = sum(kept.values())
+    names = ", ".join(k if len(kept) == 1 else f"{k} ({v:+,})" for k, v in sorted(kept.items()))
+    return f"Radarr/Sonarr adds {tot:+,} from your own formats: {names}"
+
+
+def explain_staged_move(staged, group, instance):
+    """1.1.2 (R06-7): the staged rank move for this parsed group (for every library, or this one), or None"""
+    g = str(group or "").lower()
+    for e in reversed(list(staged or [])):
+        if isinstance(e, dict) and e.get("kind") == "move" and str(e.get("group") or "").lower() == g and g and \
+                e.get("instance") in (None, instance):
+            return e
+    return None
+
+
 def render_explain(res, title, instance, libs, err="", batch=None, titles="", offline=False, fallback=False,
-                   dev=False, app=None):
+                   dev=False, app=None, staged=None):
     """fallback: Radarr/Sonarr could not be asked (err says why); batch is this tool's own scoring of the name;
-    dev: the contributors' fixtures fold (?dev=1); app: only that app's libraries were asked (a release from Find)"""
+    dev: the contributors' fixtures fold (?dev=1); app: only that app's libraries were asked (a release from Find).
+    staged: the staged changes (a staged move of the parsed group is said instead of the What if offer)"""
     opts = "<option value=''>all libraries</option>" + "".join(
         f"<option{' selected' if n == instance else ''}>{_e(n)}</option>" for n in libs)
     out = [explain_switch(), "<section><form method=get action='/explain' class=lfl><label>Release name <input name=title size=60 maxlength=300 "
@@ -2748,13 +3240,15 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                 e = r.get("expected") or {}
                 live = r.get("live") if isinstance(r.get("live"), dict) else None
                 bad = bool(r.get("mismatch"))
+                kw = explain_kept_words(e)
                 out.append(f"<tr><td>{wrap_name(one['title'])}</td><td>{_e(r['instance'])}</td>"
-                           f"<td>{_e((explain_rank(e) or 'no rank') if e else '')} {_e(int_text(e.get('score', '')))}</td><td"
+                           f"<td>{_e((explain_rank(e) or 'no rank') if e else '')} {_e(int_text(e.get('score', '')))}"
+                           + (f"<div class=mut>{_e(kw)}</div>" if kw else "") + "</td><td"
                            f"{' class=bad' if bad else ''}>" +
                            (_e(f"{int_text(live.get('score', ''))} {', '.join(_strs(live.get('formats'))[:4])}") if live else "<span class=mut>"
                             "not asked</span>") + (f"<div>differs: {_e(', '.join(r['mismatch']))}</div>" if bad else "")
                            + "</td></tr>")
-        out.append("</table></section>")
+        out.append(f"</table><p class=mut>{EXPLAIN_NAME_ONLY}</p></section>")
     if title and not err and not batch and res is not None and not (res or {}).get("instances"):
         out.append("<section class=warn id=msg role=status><p><b>No library answered for this name.</b> Pick one library "
                    "in the list and try again, or check on <a href='/apps'>Apps</a> that Radarr and Sonarr are "
@@ -2781,8 +3275,15 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                            f"{format_pill(k)}{(' ' + score_pill(v)) if isinstance(v, int) else ''}"
                            for k, v in sc.items()) or "<span class=mut>(none)</span>") + "</div></td></tr>")
         out.append("</table>")
+        kw = explain_kept_words(r.get("expected"))
+        if kw:
+            out.append(f"<p class=mut>{_e(kw)}.</p>")
         g = str(r.get("parsed_group") or "")
-        if isinstance(r.get("expected"), dict) and not explain_rank(r["expected"]) and \
+        mv = explain_staged_move(staged, g, r.get("instance"))
+        if mv:
+            out.append(f"<p>Staged: {_e(g)} to {_e(tier_word(str(mv.get('tier') or '')))} "
+                       "(<a href='/changes#staged'>Changes →</a>). The scores above are before that Apply.</p>")
+        elif isinstance(r.get("expected"), dict) and not explain_rank(r["expected"]) and \
                 re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", g):
             out.append(f"<p>{_e(g)} isn't on the ladder: <a href='{_e(page_url('/what-if', group=g))}'>place it in "
                        "What if →</a></p>")
@@ -2791,6 +3292,8 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                        "tier data and config describe: plan the changes. <a class='btn small' href='/changes'>"
                        "Changes to apply →</a></p>")
         out.append("</section>")
+    if (res or {}).get("instances"):
+        out.append(f"<p class=mut>{EXPLAIN_NAME_ONLY}</p>")
     if title and not titles and ((res or {}).get("instances") or (batch and fallback)):
         # a name came with the link (a title's history, Find): the answer first (the arr's, or this tool's own
         # scoring when the arr can't be asked), the form to try another under it
@@ -4017,7 +4520,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     out.append(normal_html)
     if rep["grab_loops"]:
         mx = _int(((rep.get("settings") or {}).get("grab_loop_max"))) or 3
-        trs = []
+        trs, any_act = [], False
         for x in rep["grab_loops"][:100]:
             n = str(x.get("instance") or "")
             item = str(x.get("key") or "").split(":")[0]
@@ -4037,12 +4540,18 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if n in (libs or {}) and (libs[n] or {}).get("app") == "radarr" and re.match(r"^[1-9]\d{0,8}\Z", item):
                 acts = act_form({"do": "releases", "instance": n, "item": item, "title": str(x.get("title") or "")[:200],
                                  "label": "Interactive Search"}, "/queue#q-grab-loops")
-            trs.append(f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
-                       f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
-                       f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class=mut>{rels}</td>"
-                       f"<td class='act fx'><div class=acts>"
-                       + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
-                       + "</div></td></tr>")
+            any_act = any_act or bool(acts)
+            # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
+            trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
+                        f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
+                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class=mut>{rels}</td>",
+                        "<td class='act fx'><div class=acts>"
+                        + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
+                        + "</div></td>"))
+        trs = [a_ + (b_ if any_act else "") + "</tr>" for a_, b_ in trs]
+        # the column widths on the header cells (fold_rows may put the header in a tbody, where no colgroup goes)
+        loop_head = ("<tr class=glhead><th class=gl-t>title</th><th class=gl-w>why</th><th class=gl-r>latest "
+                     "releases</th>" + ("<th class='act gl-a'>Actions</th>" if any_act else "") + "</tr>")
         out.append(fold_section("q-grab-loops", "Grab loops", help_list(
             [Html("<b>Why</b> says what took each grab out of the queue, and what Radarr/Sonarr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
@@ -4051,7 +4560,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                   "Replaced with worse, or back and forth</a>.")],
             lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + fold_rows(
-            ("queue", "loops"), "<tr><th>title</th><th>why</th><th>latest releases</th><th class=act>Actions</th></tr>", trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
+            ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
                                                                 "in qBittorrent and search again"),

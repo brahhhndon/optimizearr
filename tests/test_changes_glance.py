@@ -212,7 +212,7 @@ class Steps(unittest.TestCase):
         self.assertIn("<section id=plan class='fold step stepfold st-done'><!--nofold--><details><summary>", h)
         self.assertRegex(h, r"<span class=stepsum>run <time[^>]*>[^<]*</time>, nothing to change</span>")
         self.assertIn("<section id=apply class='fold step stepfold st-done'><details><summary>", h)
-        self.assertRegex(h, r"<span class=stepsum>applied <time[^>]*>[^<]*</time> and checked · Undo on <a "
+        self.assertRegex(h, r"<span class=stepsum>applied <time[^>]*>[^<]*</time> and checked · Undo: <a "
                             r"href='/backups'>Undo an apply</a></span>")
         for sid in ("staged", "plan", "apply"):
             sec = h[h.index(f"<section id={sid}"):]

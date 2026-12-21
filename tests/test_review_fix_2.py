@@ -178,11 +178,11 @@ class RecommendedTick(unittest.TestCase):
 
     def test_tick(self):
         h = S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"], first="keep")
-        self.assertIn(">Keep it scored as it is (recommended)</button>", h)
+        self.assertIn(">Keep it scored as it is</button><span class=fkrecb>(recommended)</span>", h)
         self.assertIn(">Stop scoring it</button>", h)
-        self.assertEqual(h.count("(recommended)</button>"), 1)
+        self.assertEqual(h.count("<span class=fkrecb>(recommended)</span>"), 1)
         self.assertNotIn("✓", h)
-        self.assertNotIn("(recommended)</button>", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
+        self.assertNotIn("fkrecb", S.fmtkeep_buttons("radarr", "X", "decide", ["keep", "zero"]))
 
 
 class LightTheme(unittest.TestCase):

@@ -259,7 +259,9 @@ class Pages(CH.Base):
         self.assertIn("error=", r.getheader("Location"))
         code, _, r = self.post("/changes/remove", {"index": "0", "back": "ladder", "lib": "sonarr"})
         self.assertEqual(code, 303)
-        self.assertEqual(r.getheader("Location"), "/ladder?lib=sonarr")
+        # 1.1.2 (R13-F9): back on the Ladder, saying what was unstaged
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&msg="), r.getheader("Location"))
+        self.assertIn("Unstaged: ", self.req("GET", r.getheader("Location"))[1].decode())
         self.assertEqual(self.svc.pending_edits(), [])
         # without back=ladder, Changes as before
         code, _, r = self.post("/changes/score", {"instance": "sonarr", "key": "megusta", "value": "900"})

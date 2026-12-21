@@ -393,7 +393,8 @@ class AddAChange(unittest.TestCase):
         sc = sc[:sc.index("</form>")]
         self.assertIn("<option value='' selected disabled>pick a format…</option>", sc)
         self.assertIn("x265 Prof · 5,200", sc)                               # each default
-        self.assertIn("Your overrides now: radarr: Low quality groups = -20,000.", _html.unescape(sc))
+        # 1.1.2 (R13-F6): each override a row under the form, with Change… and Remove
+        self.assertIn("<b>radarr</b>: Low quality groups = -20,000", _html.unescape(h))
 
     def test_a_named_decision_starts_on_the_other_side(self):
         h = S.render_changes(changes_cs(), self.CH, pick="hevc_webdl_untouched")
