@@ -1,7 +1,15 @@
 // node:test for ui/js/lib/dialog-rules.mjs (1.1.0 PR 7): routes, links, quality size checks and a slow button's words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inplaceRoute, routeOf, safeLink, sizeProblem, sizeValue, slowWords } from "../../../ui/js/lib/dialog-rules.mjs";
+import {
+  inplaceRoute,
+  routeOf,
+  safeLink,
+  sizeProblem,
+  sizeValue,
+  slowWords,
+  stagesChange,
+} from "../../../ui/js/lib/dialog-rules.mjs";
 
 test("a form's route, without the url base", () => {
   assert.equal(routeOf("/fix/ignore", ""), "/fix/ignore");
@@ -70,4 +78,21 @@ test("min ≤ preferred ≤ max", () => {
 test("a slow button's words", () => {
   assert.equal(slowWords(0, "1–2 min"), "Working… 0 s (usually 1–2 min)");
   assert.equal(slowWords(75.4, ""), "Working… 1 min 15 s");
+});
+
+test("a press that stages a change refreshes the Changes count (1.1.2, item 54)", () => {
+  for (const r of [
+    "/changes/score",
+    "/changes/decision",
+    "/changes/move",
+    "/changes/custom-tier",
+    "/changes/legacy-step",
+    "/changes/overlay-bulk",
+    "/changes/format-choice",
+  ]) {
+    assert.equal(stagesChange(r), true, r);
+  }
+  for (const r of ["/changes/", "/changes", "/fix/ignore", "/jobs/run", "/ui/theme", "", "/act/search-now"]) {
+    assert.equal(stagesChange(r), false, r);
+  }
 });

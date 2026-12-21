@@ -13,8 +13,9 @@
 // (SEARCH_NOW, the one JS_POSTS route that reaches an app), never to /act. A button with its own formaction is sent
 // to that route, so a bar's other buttons (a confirm, a command to the arrs) still post as a page.
 
-import { bulkHandled, formPairs, inplaceRoute } from "./dialog-rules.mjs";
+import { bulkHandled, formPairs, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
+import { pollNow } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, statusWords, urlBase } from "./net.mjs";
 import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
 
@@ -185,6 +186,15 @@ async function send(form, route, fields, button, sent) {
   if (!a.ok) {
     showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });
     return;
+  }
+  if (stagesChange(route)) {
+    // 1.1.2 (54): the sidebar's Changes to apply count now, and on Changes its staged list (the page loads itself
+    // again once the toast is gone). Its typed fields go back as they came, so they don't hold that reload
+    const onChanges = document.getElementById("staged") !== null;
+    if (onChanges && route !== BULK_STAGE) {
+      form.reset();
+    }
+    pollNow(onChanges);
   }
   const row = form.closest("tr");
   if ((route === BULK_HIDE || route === BULK_STAGE) && !afterBulk(form, sent, route === BULK_HIDE, a.hidden)) {

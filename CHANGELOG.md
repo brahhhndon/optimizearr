@@ -3,6 +3,24 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.2)
+
+- Staging a change in place (a score override, a decision, a rank move) updates the sidebar's Changes to apply count
+  at once, and on Changes the staged list reloads once the message is gone.
+- The Apply confirm lists each profile line per library (`1080p: x265 MeGusta: 650 → 3400`), the first 12 shown and
+  the rest under Details. With nothing staged it says the plan puts the libraries back to your saved config (or that
+  it finds nothing to change), not that it holds every staged change.
+- After Apply, the library audit reads only the libraries the plan changed (`audit --only … --merge` keeps the
+  others' last results); it reads every library when that can't be told or a library was added or changed mode. The
+  config check after Apply, drift and the Apps check run as before.
+- Changes says what still runs after an Apply or a plan: each check after it (running, waiting, or about to start,
+  and the libraries the audit reads) and the Estimate, in order.
+- When the config check after Apply fails only because a library didn't answer, the Apply step says "Applied; the
+  config check couldn't reach <library> (not responding)" in amber with what to do, and offers Check config again. A
+  check that failed for another reason still says so, beside "applied", with the same button.
+- The sidebar's "updated to …, so run plan and Apply" step also clears when, since the update, a plan found nothing
+  to change and a config check passed.
+
 ## Version 1.1.1 (2026-12-20)
 
 Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the

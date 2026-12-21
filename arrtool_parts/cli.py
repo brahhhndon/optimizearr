@@ -32,7 +32,10 @@ def main(argv=None):
                          "or when that check couldn't run (no audit yet)")
     p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
     p("drift")
-    p("audit")
+    sp = p("audit")
+    sp.add_argument("--merge", action="store_true",
+                    help="with --only, --exclude or --app: keep the last audit's results for the libraries this run "
+                         "leaves out (the page's audit after an Apply reads only the libraries it changed)")
     sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
     sp = p("scorecard", help="indexer and release-group scorecard from Radarr and Sonarr's history (only reads)")
     sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")

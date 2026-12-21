@@ -2612,6 +2612,25 @@ def only_unreachable(summary):
     return bool(items) and all("not reachable" in x for x in items)
 
 
+_VERIFY_DOWN_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): configured but not reachable\s*\Z")
+
+
+def verify_unreachable_only(rc, lines):
+    """1.1.2 (65): the libraries a failed config check couldn't reach, when that is its only failure (every FAIL line
+    is "<library>: configured but not reachable", none inconclusive, its own summary printed); else []. A check that
+    failed for anything else, or whose output can't be told, is a failure as it always was"""
+    if rc in (0, None):
+        return []
+    lines = [str(x) for x in lines or []]
+    if not any("VERIFY FAILED" in x for x in lines) or any(x.lstrip().startswith("??") for x in lines):
+        return []
+    fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
+    down = [m.group(1) for m in (_VERIFY_DOWN_RX.match(x) for x in fails) if m]
+    if not fails or len(down) != len(fails):
+        return []
+    return sorted(set(down))[:20]
+
+
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
 DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "not reachable": "down", "key refused": "key"}
 DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|not reachable|key refused)\Z")

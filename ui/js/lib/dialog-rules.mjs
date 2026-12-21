@@ -42,6 +42,16 @@ export function inplaceRoute(action, own, base, posts, searchNow) {
   return posts.includes(route) ? route : "";
 }
 
+/**
+ * Whether an in-place press stages a change (1.1.2, item 54): every staging route is under /changes/. Once the server
+ * has said it is staged, the sidebar's Changes to apply count and the Changes page's staged list are out of date.
+ * @param {string} route the route the press went to (inplaceRoute)
+ * @returns {boolean}
+ */
+export function stagesChange(route) {
+  return typeof route === "string" && route.startsWith("/changes/") && route.length > "/changes/".length;
+}
+
 /** A same-origin path the server sent in its JSON for a link ("/changes"): letters, digits and / _ - ? = & only. */
 const LINK_RX = /^\/[A-Za-z0-9/_-]{0,80}(?:\?[A-Za-z0-9_=&-]{0,120})?$/;
 

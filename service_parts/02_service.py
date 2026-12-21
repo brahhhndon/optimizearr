@@ -1319,6 +1319,13 @@ class Service:
                 # the "not an upgrade" hold, in report mode too: it only marks those rows held (nothing is sent
                 # without --apply), so the Queue page counts what the bulk confirm (which passes the same) lists
                 extra += self.not_upgrade_args()
+            only = (getattr(self, "run_scope", None) or {}).pop(name, None)
+            self._running_scope = {name: list(only)} if only and name in RECHECK_SCOPED else {}
+            if name in RECHECK_SCOPED and only:
+                # 1.1.2 (61): after an Apply, the libraries it changed; the others keep their last results
+                extra += RECHECK_SCOPED[name](only)
+                self.log(name).write(f"{start:%m-%d %H:%M} after Apply: only {', '.join(only)} (the others keep "
+                                     "their last results)\n")
             argv = JOB_ARGS[name] + extra
             if self.report_only_on() and "--apply" in argv:
                 # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
@@ -1587,6 +1594,8 @@ class Service:
             for n in JOB_ORDER:
                 t = self.next.get(n)
                 if t is not None and now >= t:
+                    # the scheduled run reads every library
+                    self.__dict__.setdefault("run_scope", {}).pop(n, None)
                     if n not in self.queue:
                         self.queue.append(n)
                     self.manual.discard(n)           # a Run now still waiting becomes the scheduled run
@@ -4872,6 +4881,9 @@ class Service:
         now = self.clock()
         with self.lock:
             if name in self.queue or self.running == name:
+                if name in self.queue:
+                    # Run now reads every library, also when a re-check waits
+                    self.__dict__.setdefault("run_scope", {}).pop(name, None)
                 return f"{name} is already queued"
             last = self.run_now_at.get(name)
             if last is not None and (now - last).total_seconds() < every:
@@ -4943,6 +4955,10 @@ class Service:
         self.recheck_due = {}          # job -> when the service queues it (a fix, a save, an Apply or an update)
         self.recent_fixes = []         # [{"job", "scope", "do", "item", "at"}], oldest first
         self.verify_wanted = None      # a save's time: the config check runs once nothing is staged
+        # 1.1.2 (61): the libraries a re-check after an Apply reads (job -> [library]) while it is due, then while it is
+        # queued (run_scope). In memory only: after a restart the re-check reads every library (fail closed)
+        self.recheck_only = {}
+        self.run_scope = {}
         try:
             with open(self.recheck_path, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -4975,11 +4991,14 @@ class Service:
         return recheck_ok_job(n) and self.job_spec(n).get("enabled") is not False and \
             job_missing_app(n, {k for k in JOB_NEEDS_APPS if cfg.get(k)}) is None
 
-    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None):
+    def recheck_after(self, kind, key, scope=None, item=None, block=None, back=None, delay=None, refs=None,
+                      only=None):
         """a page write or a save worked: queue the checks it names (recheck_jobs) in `delay` seconds; a check already
         due keeps its earlier time, so several presses in a row run it once. scope (a library or app) and item (an
         arr id) are kept for the row's "Fixed just now" line. refs: a slow or bulk button's confirmed rows instead,
-        [{"scope", "item", "do", "row"}] (row: a To fix row's id; do: the row's own button). -> the jobs"""
+        [{"scope", "item", "do", "row"}] (row: a To fix row's id; do: the row's own button). only: the libraries an
+        Apply changed (1.1.2, 61): a check in RECHECK_SCOPED reads just those, merged into its last full results; None
+        reads every library, and a check already due or queued for every library stays so. -> the jobs"""
         if getattr(self, "safe_mode", None) or not hasattr(self, "recheck_due"):
             return ()
         jobs = tuple(n for n in recheck_jobs(kind, key, block=block, back=back) if self._recheck_on(n))
@@ -4987,7 +5006,16 @@ class Service:
             return ()
         now = self.clock()
         at = now + datetime.timedelta(seconds=RECHECK_DEBOUNCE if delay is None else delay)
+        only = sorted({str(x) for x in only if isinstance(x, str) and x}) if isinstance(only, (list, tuple, set)) \
+            else None
         with self.lock:
+            for n in jobs:
+                if n not in RECHECK_SCOPED or not only:
+                    self.recheck_only.pop(n, None)          # every library: a full read covers any scoped one
+                elif n in self.recheck_only:
+                    self.recheck_only[n] = sorted(set(self.recheck_only[n]) | set(only))
+                elif n not in self.recheck_due and n not in self.queue and self.running != n:
+                    self.recheck_only[n] = list(only)
             do_ = f"{kind}:{key}" if kind != "act" else str(key)
             rows = [r for r in refs if isinstance(r, dict)][:RECHECK_REFS_MAX] if refs is not None else \
                 [{"scope": scope, "item": item}]
@@ -5027,8 +5055,11 @@ class Service:
                 continue
             del self.recheck_due[n]
             changed = True
+            only = self.recheck_only.pop(n, None)
             if n in self.queue or not self._recheck_on(n):
-                continue
+                continue                         # one already queued reads every library: the scope is dropped
+            if only:
+                self.run_scope[n] = list(only)
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
             self.queue_src[n] = "a re-check after a fix, a save or an update"
@@ -5255,6 +5286,8 @@ class Service:
                 if not recheck_ok_job(n):                     # belt and braces: never a writer
                     continue
                 last = self.run_now_at.get(n)
+                if n in self.queue:
+                    self.__dict__.setdefault("run_scope", {}).pop(n, None)    # a Run all reads every library
                 if n in self.queue or self.running == n or (last is not None and
                                                             (now - last).total_seconds() < RUN_NOW_EVERY):
                     skipped.append(n)
@@ -5299,6 +5332,8 @@ class Service:
         managed = any(isinstance(i, dict) and i.get("mode") != "protect"
                       for i in ((self.cfg or {}).get("instances") or {}).values())
         plan = bool(vc and managed and (passed is None or passed < vc))
+        if plan and self._plan_and_check_since(vc):
+            plan = False
         reasons = self.out_of_date_reasons()
         new = self.new_jobs()
         old = len(reasons)
@@ -5306,6 +5341,25 @@ class Service:
             return None
         return {"version": arrtool.VERSION, "plan": plan, "old": old, "new": new, "old_jobs": list(reasons.items()),
                 "writers": self.writers_left() if (old or new) else []}
+
+    def _plan_and_check_since(self, vc):
+        """1.1.2 (66): since the update at vc, a plan found nothing to change (made by this version, holding every
+        staged change) and a config check passed, so there is no Apply left to do for the update. The plan file is
+        read once per plan (cached by its path and the staged changes)"""
+        pr = self.plan_result or {}
+        pat = parse_iso(pr.get("at")) if pr.get("rc") == 0 else None
+        vpass = parse_iso((self.jobs.get("verify") or {}).get("passed"))
+        if vc is None or pat is None or vpass is None or pat < vc or vpass < vc:
+            return False
+        key = (pr.get("file"), pr.get("at"), json.dumps(self.pending_edits(), sort_keys=True, default=str))
+        c = getattr(self, "_update_nothing_cache", None)
+        if not c or c[0] != key:
+            try:
+                nothing = bool(self.plan_nothing_left())
+            except Exception:                    # an odd plan file: the step stays (fail closed)
+                nothing = False
+            c = self._update_nothing_cache = (key, nothing)
+        return c[1]
 
     def changes_badge(self):
         """the sidebar's Changes to apply badge: (n, "warn", words) while changes are staged, the plan is out of date
@@ -5638,6 +5692,7 @@ class Service:
         plan_id, who, dm_ok = (tuple(self.apply_req or (None, "?")) + (None,))[:3]
         self.apply_req = None
         res = {"at": iso(start), "plan": plan_id, "by": who, "rc": None, "verify_rc": None, "promoted": []}
+        changed = None
         self.running = "apply"            # tick() set it already, under the lock; a direct call sets it here
         self.apply_started = start
         try:
@@ -5650,6 +5705,12 @@ class Service:
                 self.save()
                 return None
             pr = dict(self.plan_result)
+            changed = plan_changed_libraries(self.plan_details())
+            if changed and "instances.json" in (pr.get("promote") or []):
+                # a staged config that adds, drops or re-modes a library: every library is read again after it
+                was, will = library_kinds(self.config_path), library_kinds(pr.get("config") or "")
+                if was is None or will is None or was != will:
+                    changed = None
             # --confirm-demotions only for the plan whose FILES DEMOTED the owner ticked on the red confirm (the
             # digest checked again just above); arrtool checks the list once more against live and the snapshot
             dm = plan_demotions(self.plan_details())
@@ -5697,6 +5758,9 @@ class Service:
                 vstart = self.clock()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
+                down = verify_unreachable_only(vrc, vlines)
+                if down:
+                    res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 self._record_verify(vstart, vrc, vlines)
                 self.pending_promoted()
         finally:
@@ -5713,7 +5777,8 @@ class Service:
         elif res["rc"] == 0:
             self.resolve("apply from the page failed", "the next Apply passed")
             # Edits in Radarr or Sonarr and the audit are from before this Apply now: they run again by themselves
-            self.recheck_after("post", APPLY_POST, delay=5)
+            # 1.1.2 (61): the audit reads only the libraries this plan changed (every one when that can't be told)
+            self.recheck_after("post", APPLY_POST, delay=5, only=changed)
         self.save()
         return res["rc"]
 
@@ -6006,6 +6071,8 @@ class Service:
                        for n, inst in insts.items() for c in inst["ops"]["cf_delete"]]
             libs = [{"instance": n, "changes": arrtool.count_ops(inst["ops"]), "text": arrtool.describe(inst["ops"]),
                      "summary": plan_summary(inst["ops"]), "rows": plan_rows(inst["ops"]),
+                     # 1.1.2 (58): each profile line, for the Apply confirm
+                     "profile_lines": plan_profile_lines(inst["ops"]),
                      "mode": inst["ops"].get("mode"), "upgrades_on": plan_upgrades_on(inst["ops"]),
                      "other_words": plan_other_words(inst["ops"]),
                      # 1.0.6 M16: a format of the owner's renamed in (adopted) is said apart from one updated
@@ -6031,6 +6098,47 @@ class Service:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             return {"error": f"cannot read the plan file: {e}", "deletes": [], "libraries": [], "foreign": []}
         return {"deletes": deletes, "libraries": libs, "foreign": foreign, "demotions": dem}
+
+    def after_activity(self):
+        """1.1.2 (62): what still runs after the last Apply or plan, in the order it runs: the checks after an Apply
+        (running, queued, or due in a moment, with the libraries a scoped one reads) and the Estimate. [{"job",
+        "label", "state": "running" | "queued" | "due", "since": ISO or None, "only": [library]}]; [] when none. Only
+        within AFTER_ACTIVITY_S of that Apply or plan: a nightly run hours later is not one after the Apply"""
+        rows = []
+        now = self.clock()
+        ap, pr = self.apply_result or {}, self.plan_result or {}
+
+        def recent(x):
+            t = parse_iso(x.get("at"))
+            return t is not None and 0 <= (now - t).total_seconds() <= AFTER_ACTIVITY_S
+        checks, est = recent(ap) and ap.get("rc") == 0, recent(ap) or recent(pr)
+        if not est:
+            return []
+        with self.lock:
+            running, queue = self.running, list(self.queue)
+            due = dict(getattr(self, "recheck_due", None) or {})
+            only = dict(getattr(self, "recheck_only", None) or {})
+            scope = dict(getattr(self, "run_scope", None) or {})
+            started = getattr(self, "running_at", None)
+        for n in AFTER_APPLY_JOBS if checks else ():
+            if running == n:
+                rows.append({"job": n, "state": "running", "since": iso(started) if started else None,
+                             "only": list(scope.get(n) or getattr(self, "_running_scope", {}).get(n) or [])})
+            elif n in queue:
+                rows.append({"job": n, "state": "queued", "since": None, "only": list(scope.get(n) or [])})
+            elif n in due:
+                rows.append({"job": n, "state": "due", "since": iso(due[n]), "only": list(only.get(n) or [])})
+        order = {"running": 0, "queued": 1, "due": 2}
+        rows.sort(key=lambda r: (order[r["state"]], queue.index(r["job"]) if r["job"] in queue else 0,
+                                 r["since"] or ""))
+        with self.simulate_state_lock:
+            sim = bool(getattr(self, "simulate_running", False))
+        if sim:
+            st = getattr(self, "simulate_started", None)
+            rows.append({"job": "estimate", "state": "running", "since": iso(st) if st else None, "only": []})
+        for r in rows:
+            r["label"] = "the Estimate" if r["job"] == "estimate" else job_label(r["job"])[0]
+        return rows
 
     def plan_started_at(self):
         """when the plan running now started (ISO), else None"""
@@ -6075,6 +6183,7 @@ class Service:
                 else {"queued": "plan" in self.queue, "running": self.running == "plan",
                       "started": self.plan_started_at()},
                 "apply_command": self.apply_command(), "sweep_running": self.sweep_alive(),
+                "after": self.after_activity(),
                 "apply_block": self.apply_refusal() if pr else None, "auth_on": self.auth_on(),
                 "apply": dict(self.apply_result or {}, queued="apply" in self.queue, running=self.running == "apply",
                               backup=self.apply_backup_name(),
@@ -10353,6 +10462,7 @@ class Service:
                 self.simulate_again = True
                 return None
             self.simulate_running = True
+            self.simulate_started = self.clock()
 
         def run():
             while True:
@@ -13386,7 +13496,9 @@ class Service:
         with self.lock:
             jobs = [(n, (self.jobs.get(n) or {}).get("last"), (self.jobs.get(n) or {}).get("rc")) for n in JOB_ORDER]
             run = (self.running, list(self.queue), (getattr(self, "sweep", None) or {}).get("enabled"),
-                   (getattr(self, "sweep", None) or {}).get("state"))
+                   (getattr(self, "sweep", None) or {}).get("state"),
+                   # 1.1.2 (62): Changes names the Estimate while it runs, and shows it once it is done
+                   bool(getattr(self, "simulate_running", False)))
         files = []
         for p_ in (self.config_path, getattr(self, "overlay_path", None)):
             try:

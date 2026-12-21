@@ -157,6 +157,26 @@ def job_running_html(what, steps, started=None, queued=False, extra=""):
             "</div></div>")
 
 
+def after_activity_html(rows, after="the Apply"):
+    """1.1.2 (62): what still runs after an Apply or a plan, so a wait reads as progress: "Still running after the
+    Apply: Library audit of bravo (running, started 2 min ago), the Estimate". rows: Service.after_activity.
+    "" when nothing runs"""
+    rows = [r for r in rows or [] if isinstance(r, dict) and r.get("label")]
+    if not rows:
+        return ""
+    items = []
+    for r in rows:
+        only = [str(x) for x in r.get("only") or [] if isinstance(x, str)]
+        what = str(r["label"]) + (f" of {', '.join(only[:4])}" + (" …" if len(only) > 4 else "") if only else "")
+        st = r.get("state")
+        when = (f"running, started {when_text(r['since'])}" if st == "running" and r.get("since") else
+                "running" if st == "running" else "waiting to start" if st == "queued" else "starts in a moment")
+        items.append(f"<li><b>{_e(what)}</b> <span class=mut>({when})</span></li>")
+    return (f"<div class='running afterrun' role=status><span class=spin aria-hidden=true></span><div><p><b>Still "
+            f"running after {_e(after)}</b> <span class=mut>(only reads; one at a time, in this order)</span></p>"
+            f"<ol class=alist>{''.join(items)}</ol><p class=mut>{RELOADS_WHEN_DONE}</p></div></div>")
+
+
 APPLY_RUN_HEAD_RX = re.compile(r"^=====\s.*\barrtool\b.*\sapply\b")
 APPLY_RUN_FAILED_RX = re.compile(r"FAILED|\bSTOP\b|\bFAIL\b|BLOCKED|refused|TIMED OUT|CRASHED|Traceback")
 
@@ -217,8 +237,15 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     # the writes landed and a check after them found something: amber "applied, check found…", not red "failed"
     landed = not ok and ap.get("rc") not in (0, None) and apply_checks_failed(ap.get("summary"))
+    # 1.1.2 (65): every change was made and read back; only the config check after it failed. The Apply says
+    # "applied", the check line says what failed (amber when a library only didn't answer) with Check config again
+    written = not ok and ap.get("rc") == 0 and not ap.get("promote_error")
+    vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
+    vpass = local_dt(vj.get("passed"))
+    rechecked = written and vpass is not None and local_dt(ap.get("at")) is not None and vpass > local_dt(ap["at"])
+    down = [str(x) for x in ap.get("verify_down") or [] if isinstance(x, str)] if written else []
     # failed: the plain words after the red word (not "failed Apply failed: …"); the exact line is in the fold below
-    fw = None if ok or landed else apply_failed_words(ap)
+    fw = None if ok or landed or written else apply_failed_words(ap)
     said = fw[2] + "." if fw else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I)
     # B18: each state a pill (its word, never color alone), then whole sentences: never "change.; the config
     # check" run on after a sentence that has already ended
@@ -229,11 +256,22 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     found = apply_check_items(ap.get("summary")) if landed else []
     facts = [f"Last Apply {_when(ap['at'])}: "
              + ("<span class='pill p-warn'>applied, check found something</span> " if landed else
-                f"<span class='pill {'p-ok' if ok else 'p-bad'}'>{'applied' if ok else 'failed'}</span> ")
+                f"<span class='pill {'p-ok' if ok or written else 'p-bad'}'>"
+                f"{'applied' if ok or written else 'failed'}</span> ")
              # 1.0.9 item 17: what the check found, one a line (Run plan again is the button under the card)
              + (f"Applied, but a check after it found {plural(len(found), 'thing')}:<ul class=sc-sub>"
                 + "".join(f"<li>{_e(stop(x))}</li>" for x in found) + "</ul>" if found else _e(stop(said)))]
-    if ap.get("verify_rc") is not None:
+    again = (run_now_cell("verify", vj, "/changes", "Check config again", "small") or
+             ("<span class=mut>The config check is running again now.</span>" if vj.get("running") or vj.get("queued")
+              else "<a class='btn small nav' href='/system/tasks?show=failed'>Check config again on Tasks →</a>")
+             ) if written else ""
+    if rechecked:
+        facts.append(f"The config check <span class='pill p-ok'>passed</span> when it ran again {_when(vj['passed'])}.")
+    elif down:
+        names = ", ".join(down[:-1]) + " and " + down[-1] if len(down) > 1 else down[0]
+        facts.append(f"<span class='pill p-warn'>check not finished</span> Applied; the config check couldn't reach "
+                     f"{_e(names)} (not responding).")
+    elif ap.get("verify_rc") is not None:
         why = verify_why(ap.get("verify_summary")) if ap["verify_rc"] != 0 else ""
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
                      f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
@@ -251,7 +289,20 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
         rest += (f"<div class=sc-warn><p>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
                  f"{_when(rb.get('at'))}).</p><p>Run plan to see where Radarr and Sonarr and the config differ.</p></div>")
     undo = ("<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
-    if landed:
+    if written and not rechecked:
+        if down:
+            app_ = " and ".join(dict.fromkeys(arr_word(n) for n in down))
+            rest += (f"<div class=sc-warn><p>The changes are in {_e(app_)}. The upgrade search waits until the "
+                     f"config check passes. Check that {_e(down[0] if len(down) == 1 else 'they')} "
+                     f"{'is' if len(down) == 1 else 'are'} running and answering (restart the container if it hangs), "
+                     "then check again.</p></div>")
+        else:
+            rest += ("<div class=sc-block><p>Read the <a href='/system/logs?job=verify&amp;level=error'>config check "
+                     "log</a>: the changes are made, and the upgrade search waits until the check passes.</p></div>")
+        rest += f"<p class=sc-actions>{again}</p>" + undo
+    elif written:
+        rest += undo                             # checked again since, and it passed
+    elif landed:
         rest += undo + ("<div class=sc-actions>" + post_form("/changes/plan", {}, "Run plan again", "small")
                         + " <span class=mut>to see whether they're still there.</span></div>")
     elif not ok:
@@ -265,7 +316,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None):
     raw = str(ap.get("summary") or "").strip()
     run, earlier = apply_log_runs(ap.get("log"))
     if run or (raw and not ok and (fw or raw != apply_words(raw))):
-        out.append(f"<details{'' if ok else ' open'}><summary>What Apply printed, line by line (last 60)</summary>"
+        out.append(f"<details{'' if ok or written else ' open'}><summary>What Apply printed, line by line (last 60)"
+                   "</summary>"
                    f"<pre>{_e(chr(10).join(run or [raw]))}</pre></details>")
     out.append(earlier_apply_fold(earlier))
     return "".join(out)
@@ -343,9 +395,11 @@ def plan_freshness(cs, pl):
                 "is live: run plan again to see what the new version changes, then apply it.")
     if plan_applied(cs, pl):
         vrc = ((cs or {}).get("apply") or {}).get("verify_rc")
+        down = [str(x) for x in ((cs or {}).get("apply") or {}).get("verify_down") or [] if isinstance(x, str)]
         return ("applied", "Applied:", "this plan was applied already, so it is live now" + (
-                    ". The config check passed." if vrc == 0 else ". The config check failed." if vrc is not None
-                    else ".") +
+                    ". The config check passed." if vrc == 0 else
+                    f". The config check couldn't reach {', '.join(down)} (not responding)." if down else
+                    ". The config check failed." if vrc is not None else ".") +
                 " Stage a change, then plan it.")
     if pl.get("stale"):
         if pl.get("tool_moved") and (pl.get("edits") or []) == (cs.get("edits") or []) and not pl.get("config_moved"):
@@ -530,6 +584,11 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     fresh = (f"<p class=warn><b>The config changed after this plan</b> (made {made}): titles moved "
              "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
+             # 1.1.2 (59): with nothing staged, say what the plan does instead
+             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan puts the libraries back "
+             "to your saved config.</p>" if not staged and total else
+             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes, and the plan finds nothing to "
+             "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
     # a failed last Apply first: pressing Apply again meets the same error unless its cause is fixed
     out = [f"<h2>{_e(head)}</h2>{failed}{lead}{fresh}", confirm_lines(
@@ -543,6 +602,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "backups</a>.")]
     if libs:
         out.append(render_plan_summary(pd, words=True))
+        out.append(apply_confirm_profile_lines(libs))
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
@@ -563,6 +623,75 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     out.append(confirm_lines(detail="The config files are <code>instances.json</code> and <code>rank-moves.json</code>, "
                                     "kept in <code>state/config-backups</code>."))
     return "".join(out)
+
+
+def plan_changed_libraries(pd):
+    """1.1.2 (61): the libraries a plan changes, sorted, or None when that can't be told (no plan details, an
+    unreadable plan file, an odd entry, or a plan that changes none): the checks after Apply then read every library"""
+    if not isinstance(pd, dict) or pd.get("error"):
+        return None
+    libs = pd.get("libraries")
+    if not isinstance(libs, list) or not libs:
+        return None
+    out = set()
+    for x in libs:
+        if not isinstance(x, dict) or not isinstance(x.get("instance"), str) or not x["instance"]:
+            return None
+        if _int(x.get("changes")):
+            out.add(x["instance"])
+    return sorted(out) or None
+
+
+def library_kinds(path):
+    """{library: (app, mode, ladder)} of a config file, or None when it can't be read: an Apply whose staged config
+    changes any of them makes the checks after it read every library"""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            insts = (json.load(fh) or {}).get("instances")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(insts, dict):
+        return None
+    return {str(n): (c.get("app"), c.get("mode"), json.dumps(c.get("ladder"), sort_keys=True, default=str))
+            if isinstance(c, dict) else None for n, c in insts.items()}
+
+
+APPLY_PROFILE_LINES_CAP = 12      # profile lines the Apply confirm shows; the rest fold under Details
+
+
+def plan_profile_lines(ops):
+    """1.1.2 (58): a plan's profile changes in one library, a line each: [[profile, "x265 MeGusta: 650 -> 3400"]]"""
+    out = []
+    for q in (ops.get("profile_update") if isinstance(ops, dict) else None) or []:
+        if not isinstance(q, dict):
+            continue
+        for c in q.get("changes") or []:
+            if isinstance(c, (str, int, float)):
+                out.append([str(q.get("name") or "?")[:100], str(c)[:300]])
+    return out
+
+
+def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP):
+    """the Apply confirm's profile lines (1.1.2, 58), by library: "1080p: x265 MeGusta: 650 → 3400", the first `cap`
+    shown, the rest under Details. "" when no profile changes"""
+    rows = [(str(x.get("instance")), str(pl[0]), str(pl[1])) for x in libs or [] if isinstance(x, dict)
+            for pl in x.get("profile_lines") or [] if isinstance(pl, (list, tuple)) and len(pl) == 2]
+    if not rows:
+        return ""
+
+    def block(part):
+        html, lib = [], None
+        for n, prof, ch in part:
+            if n != lib:
+                html.append(("</ul>" if lib is not None else "") +
+                            f"<p class=sc-names><b>{_e(n)}</b></p><ul class=alist>")
+                lib = n
+            html.append(f"<li>{_e(prof)}: {_e(ch.replace(' -> ', ' → '))}</li>")
+        return "".join(html) + "</ul>"
+    shown, rest = rows[:cap], rows[cap:]
+    return ("<div class='sc proflines'><div class=sc-block><p><b>Profile changes:</b></p>" + block(shown)
+            + (f"<details class=hfold><summary>Details: {plural(len(rest), 'more profile line')}</summary>"
+               + block(rest) + "</details>" if rest else "") + "</div></div>")
 
 
 def apply_confirm_label(pd):
@@ -2200,6 +2329,11 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
         out.append(flash_html(note, msg))
     if fmt_flash and fmt_flash[1] not in "".join(out):
         out.append(fmt_flash[1])            # its row is gone (a re-plan since): the result still shows, at the top
+    # 1.1.2 (62): the checks and the Estimate still running after the last Apply or plan, named, at the top
+    if not busy0 and not (ap0.get("running") or ap0.get("queued")):
+        apa, pla = local_dt(ap0.get("at")), local_dt(pl0.get("at"))
+        out.append(after_activity_html(cs.get("after"), "the Apply" if apa and (not pla or apa >= pla) else
+                                       "the plan"))
     # 1. what is staged
     # from Setup with ?decision=X (a known decision: pick is checked by the caller): one card, one Stage it; the other
     # forms fold under "Other changes you can stage", closed
@@ -2486,7 +2620,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
     ap = cs.get("apply") or {}
     # a plan takes seconds: look again every 5 s while it runs, as while Apply runs
     return page("Changes", "".join(out), refresh=REFRESH_EVERY if (ap.get("running") or ap.get("queued") or pl.get("running")
-                                                       or pl.get("queued")) else False)
+                                                       or pl.get("queued") or cs.get("after")) else False)
 
 
 def explain_switch(sandbox=False):

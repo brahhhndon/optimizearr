@@ -3082,6 +3082,18 @@ RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-template
 # and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
 # Apply sets" a number the last Apply set)
 AFTER_APPLY_JOBS = ("drift", "audit", "fleet")
+
+
+def _audit_only_args(libs):
+    """the audit after an Apply, of the libraries it changed only: the others keep their last audit's results"""
+    return ["--only"] + [str(x) for x in libs] + ["--merge"]
+
+
+# 1.1.2 (61): the checks after an Apply that read only the libraries it changed (job -> its extra arguments). The audit
+# reads every file (minutes on a big server); drift and the Apps check are quick and report on every library, so they
+# still read them all
+RECHECK_SCOPED = {"audit": _audit_only_args}
+AFTER_ACTIVITY_S = 1800      # Changes names the checks still running after an Apply (or plan) for this long after it
 _FIX_BUTTONS = ("fleet",)
 _INDEXER_BUTTONS = ("fleet", "scorecard")
 _NO_ARR_CALL = "it changes only Optimizearr's own state, which the page reads when it opens"

@@ -48,6 +48,19 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
 /** @type {((p: Pulse) => void)[]} */
 const listeners = [];
 
+/** @type {((reload: boolean) => void) | null} start() sets it: ask for a pulse now */
+let kick = null;
+
+/**
+ * Ask for a pulse now, not at the next poll (1.1.2, item 54: a change staged in place shows in the sidebar's count at
+ * once). reload: this page shows what changed too (Changes' staged list), so it loads itself again as soon as nothing
+ * holds it (the toast, a field the owner changed), as it does when the pulse's state moves.
+ * @param {boolean} [reload]
+ */
+export function pollNow(reload = false) {
+  kick?.(reload);
+}
+
 /**
  * Call fn with each new pulse (once per change of its "gen").
  * @param {(p: Pulse) => void} fn
@@ -424,6 +437,15 @@ function start() {
     schedule();
   }
 
+  kick = (reload) => {
+    if (reload) {
+      pending = true;
+    }
+    if (!loggedOut && !reloading) {
+      clearTimeout(timer);
+      void poll();
+    }
+  };
   for (const d of folds()) {
     foldsAtLoad.set(d, d.open); // as the page came (before restore): a fold the reload put back is still moved
   }

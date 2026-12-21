@@ -351,6 +351,9 @@ def cmd_audit(model, args):
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
+        # the whole count (rows are capped): a later audit --merge adds a library it leaves out from these
+        by_t = {m["title"] for m in mis}
+        mism[n]["misscored"], mism[n]["misscored_titles"] = len(mis), len(by_t)
         rep += _audit_file_only(model, n, cli, app, fonly, live["items"], live["profiles"], all_eps)
         rep += audit_monitor_review(model, n, cli, app, monrev, live["items"], live["profiles"], all_eps)
         rep += audit_efficient_refusals(model, n, cli, app, R, effref, live["items"], live["profiles"], all_eps)
@@ -412,6 +415,10 @@ def cmd_audit(model, args):
                 else:
                     rep.append(f"  - {m['title']} S{m['season']}: NO download-client import event "
                                f"(manual import, disk scan or script) — this is how the name was lost")
+    if getattr(args, "merge", False):
+        n_mis, n_kept_titles = audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis)
+    else:
+        n_kept_titles = 0
     write_snapshot(model, "snapshot-files.json.gz", snap)
     write_json_atomic(state_path(model, "mismatches.json"),
                       {"at": now().isoformat(timespec="seconds"), "instances": mism}, indent=1)
@@ -426,8 +433,53 @@ def cmd_audit(model, args):
     print("\n".join(rep))
     print(f"\nreport: {path}")
     # the page's one-line summary (Tasks marks a non-zero count as Findings)
-    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles)} title(s)")
+    print(f"AUDIT: {n_mis} mis-scored file(s) in {len(mis_titles) + n_kept_titles} title(s)")
     return 0
+
+
+def audit_in_scope(model, args, n):
+    """this audit run reads library n (--only, --exclude, --app): a library it leaves out keeps its last results"""
+    only = getattr(args, "only", None)
+    return not (only and n not in only) and not lib_skipped(model, n)
+
+
+def audit_merge_kept(model, args, snap, mism, fonly, monrev, effref, rep, n_mis):
+    """audit --merge (1.1.2, 61): each library this run leaves out keeps its entry from the last audit's snapshot and
+    reports (only libraries still in the config). A file that can't be read keeps nothing of it: those libraries then
+    show no result until the next full audit, never a made-up one. -> (mis-scored files with the kept ones, kept
+    titles)"""
+    kept = set()
+    conf = set((model.c.get("instances") or {}))
+
+    def keep(old, into):
+        insts = old.get("instances") if isinstance(old, dict) else None
+        for n, v in (insts or {}).items() if isinstance(insts, dict) else ():
+            if n in conf and n not in into and not audit_in_scope(model, args, n):
+                into[n] = v
+                kept.add(n)
+    try:
+        keep(read_snapshot(model.state_dir, "snapshot-files.json.gz"), snap)
+    except SNAPSHOT_READ_ERRORS:
+        pass
+    for fname, into in (("mismatches.json", mism), (FILE_ONLY_FILE, fonly), (MONITOR_REVIEW_FILE, monrev),
+                        (EFFICIENT_REFUSE_FILE, effref)):
+        try:
+            with open(state_path(model, fname), encoding="utf-8") as fh:
+                keep(json.load(fh), into)
+        except (OSError, ValueError):
+            pass
+    titles = 0
+    for n in sorted(kept):
+        m = mism.get(n) if isinstance(mism.get(n), dict) else {}
+        if isinstance(m.get("misscored"), int):
+            n_mis += m["misscored"]
+            titles += m.get("misscored_titles") if isinstance(m.get("misscored_titles"), int) else 0
+        else:                                    # an audit from before 1.1.2: its counts by cause, its rows' titles
+            n_mis += sum(v for v in (m.get("counts") or {}).values() if isinstance(v, int))
+            titles += len({r.get("title") for r in m.get("rows") or [] if isinstance(r, dict)})
+    if kept:
+        rep.append(f"\n(not read this run, kept from the last audit: {', '.join(sorted(kept))})")
+    return n_mis, titles
 
 
 # ================================================================= what-if (read-only, offline)
