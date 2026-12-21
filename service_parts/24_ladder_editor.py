@@ -888,7 +888,7 @@ def _ladder_preset(v):
     lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
     return (f"<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
             f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "
-            f"less is staged just above that rank. It would stage:</p><ul>{lines}</ul>"
+            f"less is staged just above that rank.</p><p class=mut>It would stage:</p><ul>{lines}</ul>"
             + post_form(LEGACY_POST, {"preset": "low", "instance": lib, "back": LADDER_BACK}, f"Stage for {lib}",
                         "small", aria=f"Stage the preset for {lib}") + "</section>")
 
