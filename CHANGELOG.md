@@ -33,11 +33,11 @@ minor, and 2.0.0 is kept for a major update.
   its chip, the headline, the sidebar badge and `/api/summary` say one number on every demo state. Before Setup's
   keys are saved an empty To fix says *Nothing to fix yet: finish Setup first* with the next step. A check whose last
   run failed is named (*its last run failed*), never an all-clear, and the time says the oldest and newest check.
-- **Bulk bar:** on a phone it is one line: the count, the first button (*Hide 30 days*) and *More actions* for the
+- **Bulk bar:** up to 1,024 px wide it is one line: the count, the first button (*Hide 30 days*) and *More actions* for the
   rest. With nothing ticked it no longer sticks to the window's foot. On a wide screen it keeps its place when a row
   is ticked (no jump).
-- **Stays in place:** after Hide (one row or the ticked ones, with script) the section's heading, its chip and the
-  tab numbers are rewritten from the server's answer, the sidebar badge redraws, and the focus goes to the next row
+- **Stays in place:** after Hide (one row or the ticked ones, with script) the lead, the section's heading, its chip, each
+  tab's "of N" and "Select all N" are rewritten from the server's answer, the sidebar badge redraws, and the focus goes to the next row
   (or the section heading when none is left). Without script, Hide and a row's button come back with the result
   first and *Back to the row ↓* (`&row=`, checked against the row id's shape), and the keys go on from that row.
 - **Keys:** `x` ticks or unticks the row (a tick sends nothing), `u` goes to the newest message's button (Undo),
@@ -54,7 +54,7 @@ minor, and 2.0.0 is kept for a major update.
   leads with To fix's number ("116 to do · 44 filed as fine · 160 in the report"). Latest imports shows 10 rows,
   folds the rest of its first 25, and has Show all. The page script no longer opens a folded list by itself.
 - **Replaced with worse is judged on the file on disk now:** when the last audit's file for that title scores at
-  least the copy it replaced, the row is filed as "Probably fine: the file scores X now, above the Y it replaced"
+  least the copy it replaced (both scored by today's rules, and the file is not the lower import itself), the row is filed as "Probably fine: the file scores X now, above the Y it replaced"
   and leaves To fix's "to do". The row shows Before and Now. The scores at the grab and at import are in a fold,
   worded by who scored them (Radarr/Sonarr's own record, or today's rules). No new call to the arr: the audit's
   file snapshot is scored. A track tagged "any" (any case) names no language.
@@ -234,6 +234,90 @@ minor, and 2.0.0 is kept for a major update.
 - Profiles: each Managed library has "What Optimizearr manages here": the formats and their scores in the profiles it
   scores, the score settings and Upgrades Allowed there, its quality and media management rules, and what is yours to
   change in the arr.
+- **Wanted** never replaces a library's last good read with a failed one: a timeout, a busy read or a failed library
+  shows the last read as "read N min ago · the last read failed: … · Check again". Each library gets 30 seconds to
+  read, and the background read can no longer stay on "reading again…". A show is one row ("6 episodes · S04E01–E06",
+  its days, Search season) with the episodes folded: All libraries is 2,337 px tall on the big demo, was 4,068. Check
+  again on one library in All libraries stays on All.
+- **Title page:** one read that works clears the last Apps check's "not answering" for every title in that library. A
+  button inside a season comes back with that season open and on its row. An error message, where nothing was sent,
+  no longer reads the title again. Mis-scored rows are grayed when a copy was imported since the audit, and an "at
+  your quality" row is checked against the live read. "Compare with the copy before" pairs only the same episode. The
+  goal reads "upgrade until WEB 1080p · score target 3,700". A stale row is muted with a bar at its start, no longer
+  faded. Interactive Search sits in the phone's button grid like the others.
+- **Why no upgrade** answers from memory for 90 seconds with Read again, waits for another lookup instead of
+  refusing, answers 503 with Try anyway when no Radarr or Sonarr answered the last Apps check, and a failed lookup is
+  a 502. On Find it sits on the title's line, and To fix is built once per search. Explain's cache watches the
+  overlay file the service actually reads.
+- **Organize and the Ladder never score files while the page loads:** a library not counted yet shows its ladder at
+  once (with the last counts, if any) and counts in the background; the page updates by itself and says so if a count
+  fails. Each Managed library is counted soon after the service starts. While the files after your staged changes
+  are counted, the column keeps today's count ("208 → …") and each cutoff line says "With the staged changes:
+  counting…".
+- **The Ladder's file counts are Organize's:** now and with the staged changes ("N → M") on each rank and cutoff line.
+  Up, Down and Place in place update the staged count and the row's score at once. A stage on Organize, the Ladder or
+  the legacy labels plans by itself, as one on Changes does. A press's result shows under its row.
+- **Ladder:** Set refuses the score a rank already has, and "top" says when it is lower than now. The rows stack
+  instead of scrolling sideways on narrow screens and the staged list comes after the ladder. Move needs its button
+  again (an arrow key never stages). Focus returns to the control you pressed. The copy columns name their copy and
+  show every score, and x264 and No rank rows link to What if. Edit on Ladder shows only where the label is on that
+  ladder.
+- **Preferences** shows staged scores and places, with Unstage on the Ladder. The Estimate re-checks only the formats
+  a change touched. Organize shows staged group moves (+G / −G), says "the score where upgrades stop (N)", and folds
+  its help; it keeps one row per rank at 1,024 and 1,100 px. Titles by style sorts without The, A and An.
+- **Changes:** a config check that fails after the plan marks the plan out of date everywhere on the page (top line,
+  steps, Apply step and card) and never says the check passed. Staged changes are on the first screen. Your own
+  formats (not made by Optimizearr) fold after step 3, with one line and one Use all N recommendations under the
+  answer. A plan reads only the changed libraries only while no drift or failed config check has come since, and
+  names when the others last matched.
+- **Changes lands where the result is:** Run plan, the Changes badge and stage presses land at the top, where the
+  steps strip says the result, and the Apply step says what to read first. The page reloads itself when a running
+  plan or Apply ends, never while you type and not on the add form.
+- **Profiles and Ranks:** Stage lands on the compare block with its message, and a stage that changes nothing says so.
+  The stale line is one sentence. Rank chips keep their library, a rank's only group links to its Ladder row, What if
+  can stage the move, and ranks are listed in ladder order. A staged score links to its Ladder row, and Queue's
+  Unblock returns to its row. Mis-scored files shows 25 rows per library, then Show all (the CSV keeps every row).
+- **To fix numbers agree:** a library-filtered page shows one Problems number: the tab's "of N" is every library's
+  Problems tab, and the lead, the tab and the chips agree. A section with nothing left after a Hide says so and its
+  chip leaves the index. The focus goes on to the next row after a mouse press as well. A remembered library pick is
+  one line with one "Show every library". `/api/summary` leaves out a job that exits non-zero for findings, as Status
+  does.
+- **To fix keeps its place:** a bulk Search comes back inside its section, opened, and the confirm's Cancel goes back
+  there. A Hide on a sorted tab keeps the sort. A paged section says "Select all N on this page". The ticked bar's
+  real height is the room under the rows, the toasts sit above it, and the count never cuts to "1 selec…".
+- **Config check:** a stamp from before 1.1.2 says "changed since it passed (an update, the rank data or your
+  settings)", never "settings changed".
+- **Upgrade search:** a held search names every hold once (a stale config check first, then any check that is not set
+  up), Status shows one card, and the Now card says when it goes on next and the searches of the last 24 hours. Stop
+  is no longer the main button while held. A given-up title that is already resting says until when. The statistic
+  sections fold to a one-line count under jump chips, and links to the page land on its lead sentence (4,940 to
+  2,152 px at 1440). Numbers like 1,199 have their separator.
+- **Status and Tasks:** Problems says how old its checks are and which missed their runs, never "wrong now". Tasks has
+  an Overdue chip, and after Run now the job's row says queued at once. The To decide tile says "N more lists" with
+  their count.
+- **Replaced with worse** is "Probably fine" only when both copies are scored by today's rules (the upgrade report
+  rescores the replaced copy). A row that only Radarr or Sonarr's old score called fine stays in to do, and each
+  number says who scored it.
+- **Upgrades** counts the titles still to do on To fix in the lead, the short list, its "All N on To fix" button and
+  each library's line. Resolved, hidden or filed titles are said apart. Show all opens every row it holds, and every
+  filter, sort and row button on it keeps it. The Replaced with worse rows fit a phone, and a rank chip no longer
+  breaks a letter a line.
+- **Queue:** Remove… on a row in an opened group comes back to that group, opened, not the top of the page.
+- **Storage:** Space hogs opens 10 rows with Show N more. On a phone each file is two lines (title and size; library,
+  codec and points) with File details folded: 3,223 px at 390 px wide, was 9,942. The shared disk reads "one share
+  for N libraries" and its note gives the real tolerance.
+- **Weekly:** To decide leaves out lists from before the update, as Status does, so both say one number. The browser
+  tab says what the heading says, and counts have thousands separators.
+- **Words:** "no rank" has no parentheses in Latest imports, Status' Latest imports say when the newest import was
+  (not "last night"), LQ is "Low quality (LQ)", "no rank (0 points)" and "grayed" are one spelling everywhere.
+  Settings → Libraries says the 4K notes once per library. The About texts on To fix and Naming fix, and Find with
+  no audit yet, say what the page really does.
+- **Layout:** section chips no longer cut a heading mid-sentence. The jump box no longer opens a page on Enter before
+  titles have arrived, unless its name is exactly what you typed. Indexers, the quality profiles on Profiles, Queue
+  and the Apps settings matrix fit their card between 761 and 1,280 px. Tasks gives Result more room between 761
+  and 1,279 px. Under 1,024 px only the top bar stays on screen while scrolling, and every switch is a 44 px target
+  on a phone. On Status, Check again on "From before the update" ends at the card's edge, and To fix keeps "checked
+  N h ago" on one line.
 
 ## Version 1.1.1 (2026-12-20)
 
