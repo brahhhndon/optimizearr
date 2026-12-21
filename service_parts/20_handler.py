@@ -1157,7 +1157,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == UNDO_LIST_PATH:
             # 1.1.2 (decision 13): every undo in one list; each row's button is its own gate's (a confirm page first)
             svc = self.service
-            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock())),
+            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock()),
+                                                    kind=str(q.get("type") or "")[:20]),
                               "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service

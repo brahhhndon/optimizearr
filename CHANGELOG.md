@@ -66,6 +66,23 @@ minor, and 2.0.0 is kept for a major update.
   Audio and Subtitles fold into the file cell.
 - **Upgrade search** (live review): the kinds fold says it is today's plan and how old; Searched first names the Read
   only libraries it leaves out.
+- **Replaced with worse** cards say one number a side, both by this tool today; Radarr/Sonarr's score at the time is
+  a line in "Scores at the grab and import" (live review, second pass).
+- **To fix's Stage links** are one outlined style: a Dictionarry row's link to the Ladder is no longer the green main
+  button, its What to do names the Ladder, and TRaSH's says why its rows open the TRaSH page.
+- **To fix's lists**: Review all one by one is offered up to 100 rows; under the chips the closed lists are one short
+  joined list; every tab is always in the bar (an empty one says 0 in gray); a section's footer names what it leaves
+  out as its heading does ("+1 staged, 2 notes"); a row's text takes the spare width and its buttons keep their order
+  when they wrap; the select bar is one line (Select all N · Shift-click) until a row is ticked; Filed as fine has
+  the same chevron as every fold; Often-watched titles to protect moved to Suggestions.
+- **Queue**: one button leads each row (Remove…, or Grab now, Import…), the rest under More; a library name breaks
+  only after a dash; In qBittorrent only, Tracker errors and In a queue only are one column, where it is and what the
+  client says on a quiet line under the name.
+- **Status → Latest imports**: a codec change ("x264 → x265") stays on one line.
+- **Undo**: a Type filter (Applies, job runs, Apps fixes, torrents and quarantine, config saves, or only rows with a
+  button), and an Apply of many libraries has one Undo this Apply… with its libraries in a fold.
+- **Changes**: no empty strip under the answer when nothing follows it.
+- **Upgrade search**: a held search's What to do for a score difference is two short sentences.
 
 - **The Ladder, from the live review of 2026-12-21:** it now shows the whole ladder, down to the LQ formats as read-only
   rows. The Staged list sits right above the table at every width, so the table gets the full width and each copy's

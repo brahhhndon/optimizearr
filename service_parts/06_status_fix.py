@@ -1213,6 +1213,8 @@ def key_item(key):
 FIX_PREVIEW = 4              # 1.1.2 (F1-11): a tab's section shows this many rows, then "All N →" (was 10)
 FIX_BAND_SHOWN = 10          # 1.1.2 (F1-03): an advice band on an area's page shows this many rows, the rest folded
 FIX_REVIEW_MIN = 3           # Review one by one is offered for a section of at least this many rows
+FIX_REVIEW_ALL_MAX = 100     # live review core-7: Review all … one by one for a tab of at most this many (no one reviews
+                             # 2,052 cards; each section keeps its own Review one by one)
 
 
 FIX_NEW_TAB = "new"           # To fix's New tab: rows new since the last scan, from every tab
@@ -1322,14 +1324,23 @@ def fix_more_line(shown, total, href, where):
             f"{_e(where)} →</a>")
 
 
+def fix_count_cls(n):
+    """a To fix tab's count's class: "c", or "'c zero'" (gray) for a tab with nothing in it (live review core-15)"""
+    return "c" if n else "'c zero'"
+
+
 def fix_more_todo(shown, rows, href):
     """R04-8: a tab's section footer in the heading's own unit (head_n): "Showing 4 of 17 to do (+1 resolved) · All
     18 →", so the footer and the heading never seem to count two lists"""
     todo = sum(1 for r in rows if fix_row_live(r))
     todo_shown = sum(1 for r in shown if fix_row_live(r))
-    other = len(rows) - todo
-    what = "resolved" if not any(r.get("staged") or r.get("info") for r in rows) else "staged, resolved or notes"
-    return (f"Showing {todo_shown:,} of {todo:,} to do" + (f" (+{other:,} {what})" if other else "")
+    # live review core-15: the rows not counted are named as the heading names them (head_n): "+1 staged, 2 notes"
+    st = sum(1 for r in rows if r.get("staged"))
+    inf = sum(1 for r in rows if r.get("info") and not r.get("staged"))
+    res = len(rows) - todo - st - inf
+    other = ", ".join(x for x in ((f"{st:,} staged" if st else ""), (plural(inf, "note") if inf else ""),
+                                  (f"{res:,} resolved" if res > 0 else "")) if x)
+    return (f"Showing {todo_shown:,} of {todo:,} to do" + (f" (+{other})" if other else "")
             + f" · <a href='{_e(href)}'>All {len(rows):,} →</a>")
 
 
@@ -4302,7 +4313,9 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
                     (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span> ")
         # a row with a rank to pick is named for the action, never the suggestion (the owner may pick another there)
         lbl = (st.get("label") if t_ and not st.get("pick") and st.get("label") else "Pick its rank")
-        out.append(f"{hint}<a class='btn {'small' if out or i.get('area') == 'problem' else 'pri rowpri'}' "
+        # core-6 (live review): outlined like every other Stage and link on To fix; it opens the Ladder, nothing is
+        # staged by the press, so it is never the green main button
+        out.append(f"{hint}<a class='btn{' small' if out or i.get('area') == 'problem' else ''}' "
                    f"href='{_e(ladder_move_href(grp, t_ or None))}' aria-label='{_e(lbl)} for {_e(grp)} on the "
                    f"Ladder'>{_e(lbl)} on the Ladder →</a>")
         st = None
@@ -5188,13 +5201,14 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         counts["health"] = 0
         notes_n["problem"] = notes_n["health"] = 0
     bar = "<div class=tabs>" + "".join(
-        f"<a href='{_e(page_url('/fix', tab=t))}'{' aria-current=page' if t == tab else ''}>{_e(lbl)}<span class=sr> </span><span class=c>{shown_n[t]}</span>"
+        f"<a href='{_e(page_url('/fix', tab=t))}'{' aria-current=page' if t == tab else ''}>{_e(lbl)}<span class=sr> </span><span class={fix_count_cls(shown_n[t])}>{shown_n[t]}</span>"
         + (f"<span class=mut> of {all_n[t]}</span>" if all_n and all_n.get(t, 0) != shown_n[t] else "")
         + (f"<span class=mut> · {old_by_tab[t]} from before the update</span>" if old_by_tab.get(t) else "")
         + (f"<span class=mut> · {plural(tab_notes[t], 'note')}</span>" if not tabs[t] and tab_notes[t] else "") + "</a>"
-        for t, (lbl, _) in FIX_TABS.items() if tabs[t] or tab_notes[t] or q or t in ("problems", tab)) + (
+        # live review core-15: every tab always, New too (0 in gray), so the bar never gains or loses a tab
+        for t, (lbl, _) in FIX_TABS.items()) + (
         f"<a href='{_e(page_url('/fix', tab=FIX_NEW_TAB))}'{' aria-current=page' if tab == FIX_NEW_TAB else ''} title='New since the "
-        f"last scan, in every tab'>New<span class=sr> </span><span class=c>{new_n}</span></a>" if new_n or tab == FIX_NEW_TAB else "") + \
+        f"last scan, in every tab'>New<span class=sr> </span><span class={fix_count_cls(new_n)}>{new_n}</span></a>") + \
         "</div>"
     # 1.0.8 (B2, item 7): one row of pills, in the tab's order, each with the count its heading says. On a tab a pill
     # jumps to its section on this page (at= opens a folded one); on one area's page it opens that area. The area
@@ -5237,7 +5251,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # M12: each tab's one way in, at its top (the sections of a tab have none of their own; an area's page has its own)
     # the review opens every library's rows: not offered while a library or text filter leaves rows out (P1)
     rv_phone = ""
-    if tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN and not lib and not q:
+    if tab in FIX_TABS and not area and FIX_REVIEW_MIN <= tabs[tab] <= FIX_REVIEW_ALL_MAX and not lib and not q:
         # G1 S5: the cards are every open row, the ones from before the update too: said, so N matches the tab's
         old_t = tabs[tab] - shown_n.get(tab, tabs[tab])
         # 1.1.2 (overnight review 14): on Problems the tab counts Broken now's rows (Status' own) in place of the

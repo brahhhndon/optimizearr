@@ -4248,7 +4248,7 @@ def render_queue_normal(rows, libs, q=None, open_=False):
         pv = pct.rstrip("%")
         bar = (f"<span class=pbar style='--p:{_e(pv)}' aria-hidden=true></span>" if pct else "")
         trs.append(f"<tr><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                   f"<div class=mut>{_e(r.get('release') or '')}</div></td><td>{_e(r.get('instance') or '')}"
+                   f"<div class=mut>{_e(r.get('release') or '')}</div></td><td class=qlib>{rel_wbr(r.get('instance') or '')}"
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td class=num>{_e(pct)}{bar}</td>"
                    f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td></tr>")
     return fold_section("q-normal", "Downloading normally",
@@ -4262,7 +4262,16 @@ def render_queue_normal(rows, libs, q=None, open_=False):
 QUEUE_COLS = ("<colgroup class=qcols><col class=qc-dl><col class=qc-lib><col class=qc-why><col class=qc-st>"
               "<col class=qc-act></colgroup>")
 # the report-only tables (no buttons): Download and Library at the same widths as above
-QUEUE_COLS3 = "<colgroup class=qcols3><col class=qc-dl><col class=qc-lib><col></colgroup>"
+
+
+def queue_where_words(k, x):
+    """where a client-list row sits, said as what it is: "category bravo" (qBittorrent's category), else the library
+    (a queue only) or the tracker's kind (live review core-11)"""
+    if k == "arr_only":
+        return str(x.get("instance") or "")
+    if x.get("kind"):
+        return str(x["kind"])
+    return f"category {x['category']}" if x.get("category") else ""
 
 
 def availability_text(v):
@@ -4398,6 +4407,10 @@ def queue_act_cell(r, libs, marks, rid, q=None):
                          and not all(a.get("blocklist") for a in acts)):
         main = [a for a in acts if not a.get("blocklist") and a.get("do") != "force-import"]
         extra = [a for a in acts if a.get("blocklist") or a.get("do") == "force-import"]
+    if len(main) > 1:
+        # live review core-10: one action leads each row (Grab now, else Remove…); the others are under More with
+        # the blocklist one, so a row never shows Remove… and Remove from the queue, keep the torrent… side by side
+        main, extra = main[:1], main[1:] + extra
     out = "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in main)
     if extra:
         out += row_menu(f"q|{rid}", r.get("title") or "", [[act_form(a, back) for a in extra]])
@@ -4791,7 +4804,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
             trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
-                       f"<td>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
+                       f"<td class=qlib>{rel_wbr(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td>"
                        # V14: Why reads label over value on a phone on every row, short or long
                        f"<td data-stk>{why_html}{notes_html}{ia_html}</td><td{' class=bad' if r.get('error') else ''}>"
                        f"{queue_state_html(state, r, mark)}</td><td class='act fx'><div class=acts>"
@@ -4818,7 +4831,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             mark = queue_mark(r, marks)
             rid = row_id("qd", r.get("instance"), r.get("downloadId") or r.get("title"))
             trs.append(f"<tr id='{rid}'><td>{queue_title_cell(r, libs)}</td>"
-                       f"<td>{_e(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td><td></td>"
+                       f"<td class=qlib>{rel_wbr(r.get('instance') or '')}<div>{proto_pill(r.get('protocol'))}</div></td><td></td>"
                        f"<td>{queue_state_html(mark or delay_words(r), r, mark)}</td><td class='act fx'><div class=acts>"
                        + queue_act_cell(r, libs, marks, rid) + "</div></td></tr>")
         # the same columns as the groups above, so Library and State line up (no Why: the delay profile is the why)
@@ -4918,13 +4931,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                            "Activity → Queue in Radarr/Sonarr)")):
         if rep.get(k):
             # live review mobile-16: qBittorrent's state in words ("metaDL" is "fetching its metadata")
-            trs = [f"<tr><td>{_e(x.get('name') or x.get('title'))}</td><td>{_e(x.get('kind') or x.get('instance') or x.get('category'))}"
-                   f"</td><td class=mut>{_e(x.get('message') or qb_state_words(x.get('state')) or x.get('downloadId'))}"
-                   "</td></tr>" for x in rep[k][:100]]
+            # live review core-11: one column, the name taking the width, where it is and what the client says on
+            # one quiet line under it (a 190 px name column wrapped names to 5 lines beside 700 px of "metaDL")
+            trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
+                   + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
+                                                qb_state_words(x.get("state")) or x.get("downloadId")) if w)
+                   + "</div></td></tr>" for x in rep[k][:100]]
             out.append(fold_section(f"q-{k}", _e(title), f"<p class=mut>{_e(what)}. Nothing here is "
                                     "changed from this page.</p>" +
-                                    fold_rows(("queue", k), QUEUE_COLS3 + "<tr><th>download</th><th>where</th>"
-                                                                         "<th>detail</th></tr>",
+                                    fold_rows(("queue", k), "<tr><th>download</th></tr>",
                                               trs) + more_rows(len(rep[k]), 100), count=len(rep[k])))
     if setup:
         out.append(fold_section("q-setup", "Set up a download client", f"<p class=mut>{_e(no_client)}</p>{setup}",
@@ -4979,8 +4994,14 @@ def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
     if not libs:
         return ""
     one = len(libs) == 1
-    return " ".join(restore_button(name, n, protected, label=f"{label}…" if one else f"{label} in {n}…")
+    btns = " ".join(restore_button(name, n, protected, label=f"{label}…" if one else f"{label} in {n}…")
                     for n in libs[:12])
+    if len(libs) <= 2:
+        return btns
+    # live review core-19: one "Undo this Apply…" with its libraries in a fold (each its own Restore… and confirm
+    # page, as before), never seven buttons across four lines
+    return (f"<details class='hmore undolibs'><summary>{_e(label)}… <span class=mut>(pick one of "
+            f"{min(len(libs), 12)} libraries)</span></summary><div class=acts>{btns}</div></details>")
 
 
 def undo_list_rows(svc):
@@ -5083,14 +5104,43 @@ def undo_list_rows(svc):
     return out
 
 
-def render_undo_list(rows, now=None):
+# live review core-19: the Undo list's Type filter (a GET; reads only): its key, its words, which rows it keeps
+UNDO_TYPES = (("button", "With a button", lambda r: r.get("has")),
+              ("apply", "Applies and restores", lambda r: r.get("kind") in ("Apply", "Restore")),
+              ("run", "Job runs", lambda r: r.get("kind") == "Run"),
+              ("fix", "Apps fixes", lambda r: r.get("kind") == "Apps fix"),
+              ("files", "Torrents and quarantine", lambda r: r.get("kind") in ("Torrents", "Quarantine")),
+              ("config", "Config saves", lambda r: r.get("kind") == "Config save"))
+UNDO_TYPE_RX = re.compile(r"^(?:button|apply|run|fix|files|config)\Z")
+
+
+def undo_type_bar(rows, cur):
+    """the Type filter's pills: All and each type that has rows, with its count; the one shown marked"""
+    pills = [("", "All", len(rows))] + [(k, w, sum(1 for r in rows if f(r))) for k, w, f in UNDO_TYPES]
+    return ("<div class='qf sub undotype' role=navigation aria-label='Type'><span class=mut>Type:</span>"
+            + "".join(f"<a href='{_e(page_url(UNDO_LIST_PATH, type=k or None))}'"
+                      + (" aria-current=page" if k == cur else "") + f">{_e(w)} <b>{n:,}</b></a>"
+                      for k, w, n in pills if n or k == cur) + "</div>")
+
+
+def render_undo_list(rows, now=None, kind=""):
     """/undo: every undo in one list, newest first; each row its existing button (its own confirm page) or "No
-    undo" said plainly"""
+    undo" said plainly. kind: the Type filter's key (UNDO_TYPES; anything else shows all)"""
     rows = [r for r in rows or [] if isinstance(r, dict)]
+    kind = kind if isinstance(kind, str) and UNDO_TYPE_RX.match(kind) else ""
+    bar = undo_type_bar(rows, kind) if rows else ""
+    if kind:
+        keep = next(f for k, _, f in UNDO_TYPES if k == kind)
+        rows = [r for r in rows if keep(r)]
     out = [help_list([Html("Each button is the one on the undo's own page, with its own confirm page. Nothing "
                            "changes from this list itself."),
                       Html("Page buttons such as Search now, Grab and Remove… have no undo: each one's confirm page "
                            "says so. <a href='/activity'>The Activity log</a> lists everything this tool did.")])]
+    out.append(bar)
+    if not rows and kind:
+        out.append(f"<section class=empty><h2>None of this type</h2><p><a href='{UNDO_LIST_PATH}'>Show every "
+                   "undo</a></p></section>")
+        return page("Undo", "".join(out))
     if not rows:
         out.append("<section class=empty><h2>Nothing to undo</h2><p>No Apply with a backup, no run, no fix button "
                    "and no config save to put back yet.</p></section>")

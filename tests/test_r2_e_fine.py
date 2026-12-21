@@ -89,6 +89,10 @@ class FineNeedsOneScorer(unittest.TestCase):
         it = row(old_now=4200)
         h = S.loop_pair_html(S.loop_chain_pick(it))
         self.assertIn("<b class=wnsc>4,200</b> <span class='mut wnat'>by this tool today</span>", h)
+        # second pass: one number per side; the arr's score at the time is in the fold, not beside Before
+        pair, fold = h.split("<details", 1)
+        self.assertNotIn("at the time", pair)
+        self.assertIn("at the time (its own record)", fold)
         self.assertIn("−300", h)
 
 
