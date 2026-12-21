@@ -2566,20 +2566,22 @@ def status_tiles(st):
         tile("/search#sweep", "Upgrade search", word,
              f"no search for {sn['age']}" if sn["stalled"] else plain,
              "bad" if state == "error" and word != "held" else "warn", " ".join(sn["reasons"]))
-    elif state in ("waiting", "paused"):
-        word, plain, _d = sweep_reason_words(state, sw.get("reason"))
-        why = str(sw.get("waiting_on") or "") or plain
+    elif state in ("waiting", "paused") or sweep_now(st)["wait_list"]:
+        # 1.1.2 live review (core-1): one state (sweep_now) with the banner, the sidebar and Upgrade search: every
+        # check that says wait, the search's own first, the line under the value its short name and "+N more"
+        sn = sweep_now(st)
+        word, plain = sn["word"], sn["plain"]
+        why = " ".join(sn["reasons"])
         unset = state == "waiting" and sweep_wait_unset(sw.get("reason"))
         if unset:                       # not "on mover": the check isn't set up or can't be read, it won't clear
             why = (f"on the {GUARD_NAMES[unset]} check: " + ("not set up" if "is not set" in str(sw.get("reason"))
                                                              else "can't be read"))
-        sub = why if unset else f"on {why}" if sw.get("waiting_on") else plain
+        sub = why if unset else plain
         if word == "waiting on a safety check":
             # the big value one word, so the tile stays one line like its row; what it waits on goes under it
             word = "waiting"
-            if not unset and not sw.get("waiting_on"):
-                sub = "on a safety check"
-        sn = sweep_now(st)
+            if not unset:
+                sub = sn["wait_sub"] or "on a safety check"
         if sn["stalled"]:
             sub = f"no search for {sn['age']}"
         if sn["check_config"]:
@@ -2793,13 +2795,14 @@ def render_sweep_task(st):
     word, plain = sn["word"], " ".join(sn["reasons"])
     ro = sweep_report_only_now(sw)
     nxt = sweep_next_words(st, sn, "/system/tasks#job-sweep")
+    said_ = (sw.get("reason") or sw.get("blocked") or ro or sn["wait_list"]) and not sn["stalled"]
     return ("<section id=job-sweep><h2>Upgrade search</h2>"
             + (f"<p class='warn swstall'>{sweep_lead_html(sn)}</p>" if sn["stalled"] else "") +
             "<table><tr><th>state</th><th>last search</th>"
             "<th class=num>searches <span class=nw>(24 h)</span></th><th class=num>grabs <span class=nw>(24 h)</span></th><th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b>"
             # the stall line above the table says the reasons; the cell doesn't say them twice (1.1.2 layout check)
-            f"<div class=mut>{_e(plain if (sw.get('reason') or sw.get('blocked') or ro) and not sn['stalled'] else '')}"
+            f"<div class=mut>{_e(plain if said_ else '')}"
             + (" <a class=nw href='#job-verify'>See Config check ↓</a>" if word == "held" or sn["check_config"]
                else "") + "</div></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
@@ -2991,6 +2994,71 @@ def sweep_guard_waits(st):
     return out
 
 
+# the "waits when" words of a check the search waits on that has no row of its own in the Safety checks table
+SWEEP_WAITS_WHEN = {"indexers": "most of a library's indexers are failing"}
+# "binhex-radarr-disney: 3 of 5 indexers unavailable after failures (…)": arrtool's indexer guard, for its short name
+_INDEXER_WAIT_RX = re.compile(r"(\S+): \d+ of \d+ indexers (?:unavailable|backing off)")
+
+
+def sweep_wait_short(key, text):
+    """the short name of a safety check that says wait, for a tile's line or a sidebar title: "parity",
+    "binhex-radarr-disney's indexers", never a reason cut mid-word"""
+    if key == "indexers":
+        m = _INDEXER_WAIT_RX.match(str(text or ""))
+        return f"{m.group(1)}'s indexers" if m else "indexers"
+    return GUARD_WAIT_NAMES.get(key) or "a safety check"
+
+
+def sweep_wait_list(st):
+    """1.1.2 live review (core-1, mobile-1, system-1, library-3): every safety check that says wait now, as
+    [(check, whole reason, short name)]: the one the search's own last line named first, then each check Status read
+    that says wait too (sweep_guard_waits), never the same check twice. The upgrade search names only the first check
+    it meets, and Status reads the checks on its own a minute apart, so one list of both is what the tile, its line,
+    the sidebar, Setup, Tasks and Upgrade search all say. The reason is whole: never cut mid-word"""
+    st = st if isinstance(st, dict) else {}
+    sw = st.get("sweep") or {}
+    out = []
+    raw = str(sw.get("reason") or "").strip()
+    if str(sw.get("state") or "") == "waiting" and raw and not sweep_wait_unset(raw) \
+            and sweep_reason_words("waiting", raw)[0] == "waiting on a safety check":
+        raw_ = _GUARD_LEAD_RX.sub("", raw)
+        out.append((guard_of(raw), _source_case(summary_text(raw_), raw_).rstrip("."), ""))
+    elif str(sw.get("state") or "") == "waiting" and not raw and sw.get("waiting_on") in GUARD_WAIT_NAMES:
+        # a wait known only by its check (no line kept): the check's name
+        out.append((sw["waiting_on"], f"the {GUARD_WAIT_NAMES[sw['waiting_on']]} check", ""))
+    for g in st.get("guards") or []:
+        if not isinstance(g, dict) or g.get("state") != "wait" or guard_not_set_up(g) \
+                or str(g.get("guard") or "").startswith(("cache", "disk")):
+            continue
+        key = (str(g.get("guard") or "").split() or [""])[0].lower()
+        text = str(g.get("detail") or g.get("guard")).rstrip(".")
+        if any(k == key or t == text for k, t, _ in out):
+            continue
+        out.append((key, text, ""))
+    return [(k, t, sweep_wait_short(k, t)) for k, t, _ in out]
+
+
+def setup_wait_words(st, guards):
+    """Setup's "Safety checks working" step while a check says wait: the reasons the upgrade search's tile and line
+    name (sweep_wait_list, whole), then any other check that isn't OK by its own reading, never a bare "parity" """
+    wl = sweep_wait_list(st)
+    keys = {k for k, _t, _s in wl}
+    said = [t for _k, t, _s in wl]
+    for g in guards or []:
+        k = (str(g.get("guard") or "").split() or [""])[0].lower() if isinstance(g, dict) else ""
+        if k and k not in keys and g.get("state") not in ("ok", "n/a"):
+            said.append(str(g.get("detail") or g.get("guard")).rstrip("."))
+            keys.add(k)
+    return said or ["a safety check"]
+
+
+def sweep_waits_sub(waits):
+    """a tile's line for the checks that say wait: "on parity", "on parity +1 more" """
+    if not waits:
+        return ""
+    return f"on {waits[0][2]}" + (f" +{len(waits) - 1} more" if len(waits) > 1 else "")
+
+
 def sweep_unset_waits(st, skip=""):
     """R2 S05-04: the cache, mover and parity checks that can't be read, in words ("the mover check isn't set up",
     "the parity check can't be read"), for a held search's reasons; skip: the one its own sentence names already"""
@@ -3050,7 +3118,17 @@ def sweep_now(st):
             changed = True
     held = (word in ("held", "error", "stopped by you", "stopping", "paused", "off") or bool(unset) or ro
             or not on or bool(stale_hold))
-    waits = sweep_guard_waits(st) if on and not ro else []
+    # 1.1.2 live review (core-1): one list of the checks that say wait, the search's own first (sweep_wait_list)
+    wl = sweep_wait_list(st) if on and not ro else []
+    waits = [t for _k, t, _s in wl]
+    own = bool(wl) and state == "waiting" and word == "waiting on a safety check" and not unset
+    if not held and word == "searching" and wl:
+        # a check Status read says wait: the search waits at its next batch, so never "searching" beside it
+        k0, t0, _s0 = wl[0]
+        n0 = GUARD_WAIT_NAMES.get(k0)
+        word, state = "waiting on a safety check", "waiting"
+        plain = (f"Waiting on the {n0} check: {t0}." if n0 else f"Waiting on a safety check: {t0}.")
+        own = True
     if on and not ro and held and word not in ("off", "stopping"):
         # R2 S05-04: a held search names every check it will wait on next, one that isn't set up too ("the mover
         # check isn't set up"), so fixing the first hold never meets a second one unsaid
@@ -3058,10 +3136,11 @@ def sweep_now(st):
     reasons = [stale_hold, plain] if stale_hold else [plain]
     if stale_hold and word in SWEEP_NORMAL_WAITS:
         reasons = [stale_hold]              # between runs, quiet hours: nothing to say past the hold
-    if held and waits and word not in ("off", "stopping"):
-        reasons.append("It is also waiting on: " + ", ".join(waits) + ".")
-    elif not held and len(waits) > 1:
-        reasons.append("It also waits on: " + ", ".join(w for w in waits[1:]) + ".")
+    if held and waits[1 if own else 0:] and word not in ("off", "stopping"):
+        # the check the plain sentence names already is not said again (core-1)
+        reasons.append("It is also waiting on: " + ", ".join(waits[1 if own else 0:]) + ".")
+    elif not held and waits[1 if own else 0:]:
+        reasons.append("It also waits on: " + ", ".join(w for w in waits[1 if own else 0:]) + ".")
     rs = st.get("recent_searches") or []
     age_h, age = None, ""
     if rs:
@@ -3083,7 +3162,7 @@ def sweep_now(st):
     if (stalled or stale_hold) and cls in ("mut", "ok"):
         cls = "warn"
     return {"word": word, "cls": cls, "plain": plain, "reasons": reasons, "held": held, "by_itself": not held,
-            "waits": waits, "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "lead_lines": lead_lines,
+            "waits": waits, "wait_list": wl, "wait_sub": sweep_waits_sub(wl), "age_h": age_h, "age": age, "stalled": stalled, "lead": lead, "lead_lines": lead_lines,
             "changed": changed,
             "check_config": changed, "shown": "held" if stale_hold else word,
             "detail": detail, "unset": unset, "state": state, "blocked": bool(blocked)}
@@ -3128,7 +3207,7 @@ SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
                     "disk": "free disk space", "pool": "download pool", "root folder": "root folder free space",
-                    "cloudflare": "Cloudflare", "ssh": "SSH connection"}
+                    "cloudflare": "Cloudflare", "ssh": "SSH connection", "indexers": "indexer"}
 
 
 def sweep_cls(state, word=None):
@@ -3479,7 +3558,17 @@ def render_safety(guards, sw):
     if sweep_report_only_now(sw):
         rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
     elif sw.get("waiting_on"):
-        rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(sw['waiting_on'])} since "
+        # 1.1.2 live review (library-3, mobile-2): a check the search waits on that has no row above (the indexer
+        # check, Radarr/Sonarr health, …) is a row of its own, its reason whole; one with a row says so in it
+        own = sweep_wait_list({"sweep": sw})
+        named = {str(g.get("guard") or "").split(" ")[0].lower() for g in guards if isinstance(g, dict)}
+        for k, text, short in own:
+            if k not in named:
+                rows += (f"<tr><td>{_e(k if k == 'indexers' else short)}</td><td>{guard_pill('wait')}</td>"
+                         f"<td class=mut>{_e(SWEEP_WAITS_WHEN.get(k, 'it says no'))}</td>"
+                         f"<td>{_e(text)}</td><td></td></tr>")
+        on_ = own[0][2] if own else sweep_reason_words("waiting", sw.get("reason"))[0]
+        rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
@@ -3817,14 +3906,13 @@ def sweep_status_line(st, back="/"):
         said = sweep_lead_html(sn, link) if sn["lead"] else _e(" ".join(sn["reasons"])) + link
         return (f"<section class='warn swnow' id=swnow><p>{said}</p>"
                 + (f"<div class=btnrow>{btn}</div>" if btn else "") + "</section>")
-    unset_wait = sn["state"] == "waiting" and sweep_wait_unset(sw.get("reason"))
-    waits = sn["waits"]
-    sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
-    if not ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)):
+    # 1.1.2 live review (core-1): the checks the tile names (sweep_now's wait_list, the search's own first), whole
+    said = sn["waits"]
+    if not said:
         return (f"<section class='warn swnow' id=swnow><p>{sweep_lead_html(sn, link)}</p></section>"
                 if sn["stalled"] else "")
-    said = waits or [str(sw.get("waiting_on") or "")]
-    since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
+    own = sn["state"] == "waiting" and sw.get("waiting_on") and sn["wait_list"][0][0] == sw.get("waiting_on")
+    since = f" since {when_text(sw.get('waiting_since'))}" if own and sw.get("waiting_since") else ""
     # 1.0.10 (17): one check a line when it waits on several, never joined into one sentence
     named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
         f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")

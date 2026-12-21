@@ -121,7 +121,8 @@ class BeforeNowPair(unittest.TestCase):
         pick = {"date": "2026-12-10T00:00:00", "tier": "x264 Tier 1", "score": 1940, "old_score": 1940,
                 "now_score": 1940, "old_now_score": 2000, "by": "arr", "change": "down", "old": "a.mkv"}
         h = S.loop_pair_html(pick)
-        self.assertIn(">−60</span> <span class='mut wnvs'>vs 2,000 today</span>", h)
+        self.assertIn("<b class=wnsc>2,000</b> <span class='mut wnat'>by this tool today</span>", h)  # Before shows today's score, so Now's −60 counts from it
+        self.assertIn(">−60</span>", h)
         # counted from the score Before shows: no "vs"
         self.assertNotIn("wnvs", S.loop_pair_html(dict(pick, old_now_score=1940, now_score=1900)))
 
@@ -164,7 +165,7 @@ class Queue(unittest.TestCase):
         h = S.render_strike_recent({"at": "2026-12-21T15:00:00", "rows": rows}, "report only")
         self.assertIn("-GRP0</span>", h)
         self.assertIn("-GRP1</span>", h)
-        self.assertIn("7/3<br><span class='mut small'>never: removing this kind is off", h)
+        self.assertIn("7 <span class=mut>(limit 3)</span><br><span class='mut small'>never: removing this kind is off", h)
 
 
 class UpgradeSearch(unittest.TestCase):

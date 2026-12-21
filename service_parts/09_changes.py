@@ -1344,8 +1344,11 @@ def plan_result_html(pl, counted="", pill="", busy=False):
     said = [x for x in (str(counted).split("; ") if counted else
                         [summary_text(pl.get("changes") or pl.get("summary"))]) if str(x or "").strip()]
     return (f"<div class='sc planres'><ul class=sc-facts><li>{'Previous plan' if busy else 'Last plan'} "
-            f"{_when(pl.get('at'))}: <b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>"
-            f"{' ' + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
+            f"{_when(pl.get('at'))}: "
+            # 1.1.2 live review (core-8): out of date is the plan's state now, never "ok" beside it
+            + ("" if "out of date" in pill and pl.get("rc") == 0 else
+               f"<b class={cls}>{'ok' if pl.get('rc') == 0 else 'failed'}</b>")
+            + f"{(' ' if 'out of date' not in pill else '') + pill if pill else ''}</li>" + "".join(f"<li>{_e(sc_line(x))}</li>" for x in said)
             + "</ul></div>")
 
 
@@ -2259,13 +2262,32 @@ def stale_after_update_words(pl, ap):
     # 1.1.2 (overnight review 6): "the update to 1.1.1" only when the version number changed; a rebuild with the same
     # number says the code changed
     if tm.startswith("Optimizearr was updated") and "→" in tm:
-        what, it = f"the update to {arrtool.VERSION}", "the new version"
+        what = f"the update to {arrtool.VERSION}"
     elif tm.startswith("Optimizearr"):
-        what, it = "Optimizearr's code changed", "the new code"
+        what = "Optimizearr's code changed"
     else:
-        what, it = "the rank data changed", "the new rank data"
-    return (f"Applied {_when(ap['at'])}, before {_e(what)}: run plan again to see what {it} changes, "
-            "then Apply.")
+        what = "the rank data changed"
+    # 1.1.2 live review (core-8): what to do is said once, at the top; this line says only when and before what
+    return f"Applied {_when(ap['at'])}, before {_e(what)}."
+
+
+_QUEUE_WAIT_RX = re.compile(r"strike (\d{1,4})/(\d{1,4}), (\d{1,6})/([\d.]{1,8}) h")
+
+
+def queue_wait_words(w):
+    """queue cleaning's wait ("strike 7/3, 3/6 h") in words: "7 strikes (limit 3), stuck 3 of the 6 h it needs",
+    never a "7/3" that reads like a bug (1.1.2 live review, core-10). Other waits stay as they are"""
+    def say(m):
+        n, lim, h, need = int(m.group(1)), int(m.group(2)), m.group(3), m.group(4)
+        lead = f"{plural(n, 'strike')} (limit {lim}{' reached' if n >= lim else ''})"
+        return f"{lead}, stuck {h} of the {need} h it needs"
+    return _QUEUE_WAIT_RX.sub(say, str(w or "")) if w else w
+
+
+def rel_wbr(name):
+    """a release name, escaped, with a break chance after each dot, dash and underscore: it wraps there, never inside
+    a word (1.1.2 live review, core-3)"""
+    return re.sub(r"([._-])", r"\1<wbr>", _e(name))
 
 
 def plan_applied_words(pd, ap):
@@ -2276,7 +2298,8 @@ def plan_applied_words(pd, ap):
     if not libs:
         return ""
     at = (ap or {}).get("at")
-    ago = f"{age_words(at)} ago" if age_words(at) else when_plain(at)
+    # 1.1.2 live review (core-9): rounded as step 3's "Last Apply 17 h ago" (when_text), never 16 h beside it
+    ago = rel_time(at, datetime.datetime.now()) or when_plain(at)
     if len(libs) == 1:
         s = libs[0].get("summary")
         what = plan_counts_words(s) if isinstance(s, dict) else plural(_int(libs[0].get("changes")), "change")
@@ -3161,8 +3184,12 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         # primary). An out-of-date plan says why on this one line, with its button
         btn = post_form("/changes/plan", {}, "Run plan again" if pl.get("at") else "Run plan", "") + \
             " <span class='mut bhint'>reads Radarr/Sonarr, saves only a plan file</span>"
-        if fresh[0] == "stale" and not moved:
+        if fresh[0] == "stale" and not moved and not fresh[1]:
             out.append(f"<div class='pline stale'><p class=warn><b>Out of date:</b> {_e(fresh[2])}</p>{btn}</div>")
+        elif fresh[0] == "stale" and not moved:
+            # 1.1.2 live review (core-8): the answer at the top says why ("Plan is out of date: …") once; here the
+            # button, and the pill on the last plan's line
+            out.append(f"<div class='pline stale'>{btn}</div>")
         else:
             out.append(btn)
         if pl.get("only") and pl.get("rc") == 0:
@@ -4636,6 +4663,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
             f"<a href='{_e(jhref(i))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
+    biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
         if not rows:
             continue
@@ -4684,7 +4712,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 f"could not remove: {r['error']}" if r.get("error") else \
                 ("will be removed" if applied or apply_on else "would be removed") if r.get("act") else \
                 (f"held: {r['held']}" if isinstance(r.get("held"), str) and r.get("held") else
-                 r.get("waiting") or ("waiting for you" if cat == "needs_you" else "kept"))
+                 queue_wait_words(r.get("waiting")) or ("waiting for you" if cat == "needs_you" else "kept"))
             if r.get("keep_in_client"):
                 where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
                 where = where if isinstance(where, str) and where else r.get("client") \
@@ -4737,7 +4765,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                        + queue_act_cell(r, libs, marks, rid, q) + "</div></td></tr>")
         # what needs you, and any group with a download that would go, opens; the rest show their heading and count
         # A15: a group that needs a decision (Unmonitored) opens too
-        hot = cat in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rows)
+        # 1.1.2 live review (core-12): the biggest flagged group opens too (13 stalled, never folded under 1 open)
+        hot = cat in QUEUE_FIRST + QUEUE_OPEN or any(r.get("act") for r in rows) or cat == biggest
         out.append(fold_section(f"q-{cat}", _e(head), (flash_html(note, err) if cat == flash_cat else "")
                                 + intro + fold_rows(
             ("queue", cat), thead, trs, n=FOLD_ROWS if hot else 8)
@@ -4816,7 +4845,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # live review mobile-9: one release per list item, apart and marked, its name breaking at its dots (a
             # wrapped name read as two releases, and the stacked links were 4 px apart)
             rels = "".join(f"<li><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
-                           f"title='how this release name scores'>{wrap_name(str(r)[:160])}</a></li>"
+                           f"title='how this release name scores'>{rel_wbr(str(r)[:160])}</a></li>"
                            for r in _strs(x.get("releases"))[:3])
             rels = f"<ul class=glrels>{rels}</ul>" if rels else ""
             acts = ""
@@ -4827,7 +4856,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
             trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
-                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class=mut>{rels}</td>",
+                        f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"
                         + (acts or "<span class=mut title='Interactive Search is offered for movies only'>-</span>")
                         + "</div></td>"))
@@ -4839,8 +4868,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             [Html("<b>Why</b> says what took each grab out of the queue, and what Radarr/Sonarr said while it waited."),
              f"After {mx} failed grabs (Queue cleaning rules), a removal no longer searches again.",
              "A title imported since (a season pack too) is left out.",
-             Html("Titles that import and then keep being replaced are on <a href='/upgrades#needs'>Upgrades → "
-                  "Replaced with worse, or back and forth</a>.")],
+             # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
+             Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
+                  f"{_e(LOOPS_NAME)}</a>.")],
             lead="Titles grabbed 3 or more times in the last days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
@@ -4968,7 +4998,9 @@ def undo_list_rows(svc):
             cell, has = ("<span class=mut>Its undo runs on the server, a dry run first:</span>"
                          + undo_cmd(svc.cli_line(cmd), "add --apply to do it", HISTORY_CMD_FOLD)), False
         else:
-            cell, has = f"<span class=mut>No undo: {_e(journal_undo_words(name))}</span>", False
+            # 1.1.2 live review (core-19): "No undo: a download removed …", never "No undo: None: …"
+            why_ = re.sub(r"^(?i:none)[:.]?\s*", "", journal_undo_words(name))
+            cell, has = f"<span class=mut>No undo: {_e(why_)}</span>", False
         out.append({"at": undo_stamp_iso(name), "kind": "Run", "what": journal_html(name)
                     + f" <span class=mut>({plural(_int(f.get('writes', f.get('rows'))), 'change')})</span>",
                     "undo": cell, "has": has, "html": True})
@@ -5009,7 +5041,9 @@ def undo_list_rows(svc):
         btn = ("<button disabled title='Off while Changes holds staged edits'>Roll back…</button>" if staged else
                post_form(ROLLBACK_POST, {"backup": r["name"]}, "Roll back…", "small"))
         out.append({"at": str(r.get("at") or ""), "kind": "Config save",
-                    "what": _e("Settings save" + (f": {r['summary']}" if r.get("summary") else "")),
+                    # core-19: "Settings saved: Schedule, 1 change", never "Settings save: Before a save: …"
+                    "what": _e("Settings saved" + (": " + re.sub(r"^Before a save:? *", "", str(r["summary"]))
+                                                   if r.get("summary") else "")),
                     "undo": btn + " <span class=mut>puts back the config from before this save (later saves "
                                   "go too)</span>", "has": not staged, "html": True})
     out.sort(key=lambda r: str(r.get("at") or ""), reverse=True)
@@ -5036,7 +5070,7 @@ def render_undo_list(rows, now=None):
         what = r["what"] if r.get("html") else _e(r["what"])
         trs.append(f"<tr class='{'uhas' if r.get('has') else 'unone'}'><td class=nw>{when}</td>"
                    f"<td>{_e(r.get('kind'))}</td><td>{what}</td><td>{r['undo']}</td></tr>")
-    out.append("<section id=undo-list><table><tr><th>when</th><th>type</th><th>what it undoes</th><th>undo</th></tr>"
+    out.append("<section id=undo-list><table><tr><th>when</th><th>type</th><th>what happened</th><th>undo</th></tr>"
                + "".join(trs) + "</table>"
                + (f"<p class=mut>{plural(len(rows) - len(shown), 'older row')} not listed.</p>"
                   if len(rows) > len(shown) else "") + "</section>")

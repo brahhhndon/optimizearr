@@ -66,7 +66,7 @@ class OverlayOnlyAdds(Base):
         held = {s["id"] for s in extra}
         self.assertFalse([m for m in moves if m["id"] in held], moves)
         self.assertFalse([m for m in moves if m["from"] in (KEEP, EFF) and m["to"] == "1080p"], moves)
-        self.assertIn("the overlay only adds", out)
+        self.assertIn("your Keep and Efficient lists only add titles", out)
         # an added title still moves in
         self.assertTrue(any(m["title"] == "Example Sitcom" and m["to"] == EFF for m in moves), moves)
 

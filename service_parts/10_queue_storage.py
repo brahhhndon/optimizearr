@@ -52,6 +52,11 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
+def strike_count_words(r):
+    """a download's strikes against its limit: "7 (limit 3)" (1.1.2 live review, core-10)"""
+    return f"{_int(r.get('strikes'))} <span class=mut>(limit {_int(r.get('strikes_need'))})</span>"
+
+
 def _strike_time(ts, now=None):
     """V12: the app's own time words (today 05:00, 12 min ago; the full date on hover), never a mono ISO stamp"""
     d = local_dt(ts) if ts else None
@@ -66,14 +71,14 @@ def render_strike_recent(rep, hold):
     ents = strike_entries(clean_report("queue", rep) if isinstance(rep, dict) else None)
     if not ents:
         return ""
-    # the download first: on a phone each row is a card headed by its title, not by a time. Live review mobile-8:
-    # each row names its release (four downloads of one title read as one row four times), and a count at or past
-    # its limit says why the download is still there ("7/3" alone read as a cleaner that doesn't work)
+    # the download first: on a phone each row is a card headed by its title, not by a time
+    # 1.1.2 live review (core-10, mobile-8): the release under the title, so two strikes on one title can be told
+    # apart, the count against its limit in words ("7 (limit 3)"), and at or past its limit why it is still there
     def strikes_td(r):
         n, need = _int(r.get("strikes")), _int(r.get("strikes_need"))
         why = (f"<br><span class='mut small'>{_e(strike_when(r, hold, (rep or {}).get('at')))}</span>"
                if need and n >= need and not r.get("act") else "")
-        return f"<td class=num>{n}/{need}{why}</td>"
+        return f"<td class=num>{strike_count_words(r)}{why}</td>"
     trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span>"
                   + (f"<div class='mut rel'>{wrap_name(str(r.get('release'))[:200])}</div>" if r.get("release") else "")
                   + f"</td><td>{strike_pill(r.get('category'))}</td>{strikes_td(r)}{_strike_time(ts)}</tr>"
@@ -110,7 +115,7 @@ def render_queue_strikes(rep, hold, libs=None):
                    + (f"<details class=slog><summary>{plural(len(log), 'strike')}</summary><ul>{times}</ul></details>"
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
-                   f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}"
+                   f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
                    f"<td>{_e(strike_when(r, hold, rep.get('at')))}</td></tr>")
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
                 "<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
@@ -1736,17 +1741,19 @@ def loop_pair_html(pick):
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
     src = loop_score_sources(pick)
     if pick.get("old_tier") or isinstance(pick.get("old_score"), int) or pick.get("old"):
-        out.append(side("Before", pick.get("old_tier"), pick.get("old_score"), "", pick.get("old"),
-                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
+        # 1.1.2 live review (core-5): with the replaced copy rescored, Before's big number is that score (the one
+        # Now's change counts from), Radarr/Sonarr's score at the time a quiet word after it
+        b_sc, b_words = pick.get("old_score"), src["before"]
+        if _is_int(src["base"]) and src["base"] != b_sc and len(b_words) == 2:
+            b_words = ["by this tool today"] + ([f"{b_sc:,} {b_words[0]}"] if _is_int(b_sc) else [])
+            b_sc = src["base"]
+        out.append(side("Before", pick.get("old_tier"), b_sc, "", pick.get("old"),
+                        "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in b_words)))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
-        base = src["base"]
-        # live review mobile-7: a change from 0 is the score again ("-10,000 −10,000"): left out. A change counted
-        # from this tool's own score of the replaced copy says so, as Before's big number is Radarr/Sonarr's
-        delta = score_change_html({"score": now, "old_score": base, "change": "same"}) \
-            if _is_int(base) and base != 0 else ""
-        if delta and src.get("today"):
-            delta += f" <span class='mut wnvs'>vs {signed_score(base)} today</span>"
+        # core-5: no change chip from 0 (it would only say the Now number again)
+        delta = score_change_html({"score": now, "old_score": src["base"], "change": "same"}) \
+            if _is_int(src["base"]) and src["base"] != 0 else ""
         out.append(side("Now", "", now, delta, pick.get("now_file") or pick.get("release"),
                         f" <span class='mut wnat'>{_e(src['now'])}</span>"))
     else:

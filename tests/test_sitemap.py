@@ -76,7 +76,9 @@ class Sidebar(unittest.TestCase):
 
 class Summary(unittest.TestCase):
     def test_status_is_a_summary(self):
-        st = {"jobs": {}, "sweep": {"state": "running", "waiting_on": "parity"}, "guards": [], "disk": [
+        # 1.1.2: a real wait (the service clears waiting_on when the search runs again): its reason and its check
+        st = {"jobs": {}, "sweep": {"state": "waiting", "reason": "parity: parity check is running",
+                                    "waiting_on": "parity"}, "guards": [], "disk": [
             {"location": "radarr root folder", "free_bytes": 1e12, "total_bytes": 2e12}]}
         h = S.render(st)
         for gone in ("id=sweep", "id=disk", "id=audit", ">Stop upgrade search</button>"):

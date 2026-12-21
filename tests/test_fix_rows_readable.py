@@ -65,7 +65,8 @@ class TorrentRowsWithButtonsOff(C.ServiceBase):
         self.assertNotIn("…))", html_)
         tor = [i for i in items if i["area"] == "torrents"]
         sig = next(i for i in tor if i["id"].endswith("signal:dead"))
-        self.assertIn("1 seen dead so far: it is tagged after 3 runs in a row", sig["detail"])
+        # 1.1.2 live review (core-16): no sum to work out
+        self.assertIn("1 still being counted: it is tagged once seen 3 runs in a row", sig["detail"])
         self.assertTrue(sig["fix"].startswith('The "Tag dead and unlinked torrents" job tags these once it is on'))
         self.assertNotIn("(Turn", sig["fix"])
         self.assertNotIn("0 ready", sig["detail"])

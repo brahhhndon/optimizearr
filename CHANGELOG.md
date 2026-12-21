@@ -26,6 +26,30 @@ minor, and 2.0.0 is kept for a major update.
 - **Latest imports on a phone** no longer explains a size bar it doesn't draw, keeps a library name whole, and
   "(same size)" is always gray. The Ladder's file count says the audit's time in the app's words, and a format of
   your own says where it is kept (Changes → your own formats).
+- **The upgrade search says one state everywhere** (live review): Status' tile, its line, the sidebar, the header,
+  Setup, Settings → General, Tasks and Upgrade search name the same checks that say wait (the search's own first,
+  then each one Status read), never "searching" beside one, and an indexer reason is whole ("3 of 5 indexers un" was
+  cut at 40 letters); the indexer check is a row of its own in the Safety checks table, a held search names each check
+  once, and the sidebar says "held" when Status does.
+- **Changes** (live review): its badge shows "!" with its words when the one thing to do is a step (the plan out of
+  date), never "1" beside "Nothing staged"; the out-of-date reason is said once at the top, the last plan never reads
+  "ok" beside "out of date", and step 2 and step 3 round the Apply's age the same way. The held-titles note is two
+  plain sentences without the overlay file's name.
+- **Queue** (live review): strikes read "7 (limit 3)" and a stalled row's wait "7 strikes (limit 3 reached), stuck 3 of
+  the 6 h it needs", never "7/3"; Recent strikes shows each release under its title; the biggest flagged group opens;
+  Grab loops' release names break at dots and dashes and its button wraps in its own cell at 1024 px, and its link to
+  the replaced-titles list goes to To fix.
+- **Audio language**: the group row's button says "for 5 of these 25" when only some of its titles can be changed.
+- **Status → Latest imports**: the size-bar legend is one line and hides with the bars; "(same size)" is always gray.
+- **Storage ideas**: a torrent row says how many get the tag on the job's next run and how many are still being
+  counted, and "last watched" is a relative time.
+- **Replaced with worse** cards: with the replaced copy rescored, Before's big number is this tool's score today (the
+  one Now's change counts from), Radarr/Sonarr's at the time quiet after it; no change chip counted from 0.
+- **Undo**: the column says "what happened", a config save reads "Settings saved: Schedule, 1 change" and a run with
+  no undo "No undo: a download removed …", never "None:".
+- **To fix**: a row still found after its fix names its own check ("the audio language check, part of the Broken file
+  check"), not only the job's name.
+
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

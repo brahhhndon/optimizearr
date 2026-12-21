@@ -526,10 +526,11 @@ class Service:
             wait = len(rs) - ready
             add("torrents", None, f"signal:{k}", f"{plural(len(rs), 'torrent')} {arrtool.SIGNAL_WORDS[k]}",
                 # H5: the tag's name in quotes, and what the no-hardlink one means
-                f"as of {self._ago(last.get('at'))}" + (f" · {ready} ready for the tag “{tag}”" + (
-                    " (no hardlink)" if k == "nohl" else "") if ready else "") +
-                (f" · {wait} seen {k if k != 'tracker_error' else 'with a tracker error'} so far: "
-                 f"{'it is' if wait == 1 else 'they are'} tagged after "
+                # 1.1.2 live review (core-16): the two parts in words, no sum to work out: which get the tag at the
+                # job's next run, and which are still being counted
+                f"as of {self._ago(last.get('at'))}" + (f" · {ready} get the tag “{tag}”" + (
+                    " (no hardlink)" if k == "nohl" else "") + " on the job's next run" if ready else "") +
+                (f" · {wait} still being counted: {'it is' if wait == 1 else 'they are'} tagged once seen "
                  + (f"{checks} runs in a row" if checks else "a few runs in a row") if wait else ""),
                 # the job's name in quotes, never read as a verb; no place inside brackets inside brackets (D8)
                 ("The \"Tag dead and unlinked torrents\" job tags these once it is on (Settings → Schedule) and %s "
@@ -12648,7 +12649,7 @@ class Service:
              (guard_choices_words(guard_gaps(guards)[0]) if len(guard_gaps(guards)) == 1 else
               " ".join(guard_gap_words(g) for g in guards if g.get("state") not in ("ok", "n/a")
                        and guard_not_set_up(g)))
-             or ("waiting: " + ", ".join(str(w) for w in waiting)) if waiting else
+             or ("waiting: " + "; ".join(setup_wait_words(st, guards))) if waiting else
              arrtool.STATIC_GUARDS_WORDS if static and guards else "no safety check reading yet"],
             ["private trackers", self.private_trackers_answered(),
              "the list goes on Settings → Rules → Queue cleaning rules, or press No private trackers."],
@@ -14604,7 +14605,10 @@ class Service:
         for r in wa.get("rows") or [] if isinstance(wa.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("kind") not in ("efficient", "keep", "transcoded_4k", "rule"):
                 continue
-            seen = f"last watched {r['last_watched']}" if r.get("last_watched") else "not watched in the window"
+            # core-16: the app's own time words ("8 months ago"), never an ISO date
+            lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
+            seen = (f"last watched {lw or r['last_watched']}" if r.get("last_watched") else
+                    "not watched in the window")
             if r["kind"] == "rule":
                 v = r.get("variant") if r.get("variant") in OVERLAY_VARIANTS else None
                 name = str(r.get("rule") or "a rule")[:60]
@@ -15484,7 +15488,8 @@ class Service:
         if running is None and sweep_on and not sweep_enabled:
             # 1.1.1: turned off while a run winds down: "stopping" (amber), never "Searching for upgrades"
             running = UPGRADE_SEARCH_STOPPING
-        elif running is None and sweep_on and not os.path.exists(self.stop_file):
+        elif running is None and sweep_on and not os.path.exists(self.stop_file) and not self.sweep_waits_cached():
+            # 1.1.2 live review (core-1): never "Searching for upgrades" while a safety check says wait
             running = "upgrade search"
         # downloads waiting for you are To fix problems already (its badge counts them): no second count on Queue
         # amber, like To fix's warn count (1.0.7): changes staged, a plan out of date or not applied, or an update
@@ -15549,6 +15554,18 @@ class Service:
         badges["foot"] = self.nav_foot_state()
         return {"badges": badges, "running": running}
 
+    def sweep_waits_cached(self):
+        """the safety checks that say wait in the last reading Status took (the guards() cache, never a new read: the
+        sidebar and header are drawn on every page), as sweep_guard_waits says them; [] when there is none yet"""
+        c = getattr(self, "_guards_cache", None)
+        try:
+            # a reading older than GUARDS_SIDEBAR_MAX_S says nothing about now
+            fresh = c and time.monotonic() - c[0] < GUARDS_SIDEBAR_MAX_S
+            rows = c[1][0] if fresh and isinstance(c[1], tuple) else []
+            return sweep_guard_waits({"guards": rows}) if isinstance(rows, list) else []
+        except Exception:                    # noqa: BLE001  the sidebar never fails over a reading
+            return []
+
     def nav_foot_state(self):
         """the sidebar foot's numbers (nav_foot): read from what the service holds; the free space from the audit
         history, read at most every NAV_FOOT_DISK_S seconds"""
@@ -15557,6 +15574,16 @@ class Service:
             sw = dict(self.sweep)
         foot["sweep"] = ("off" if not sw.get("enabled") else "stopping" if os.path.exists(self.stop_file)
                          else str(sw.get("state") or ""))
+        if foot["sweep"] == "running" and self.sweep_waits_cached():
+            # 1.1.2 live review (core-1): a check Status read says wait: "waiting", as its tile says, not "running"
+            foot["sweep"] = "waiting"
+        if foot["sweep"] == "waiting" and not sw.get("blocked"):
+            # and a config check that passed for other settings holds that wait: "held", as sweep_now says it
+            try:
+                if self.verify_stale() and not self.report_only_on():
+                    foot["sweep"] = "held"
+            except Exception:                    # noqa: BLE001  the sidebar never fails over this
+                pass
         # review 6 (F1-2): an error that is a wait for the config check is "held" (amber), the word Status and Tasks
         # say for it (sweep_reason_words), never "error"
         if foot["sweep"] == "error" or (foot["sweep"] not in ("off", "stopping") and sw.get("blocked")):
@@ -16171,9 +16198,8 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
             bar_ = (f"<span class=sbart title='{_e(size_bar_title(sd))}'>{bar_}</span>")
         size = bar_ + (
             _e(size_text(r['size_gb'] * 1e9)) if isinstance(r.get("size_gb"), (int, float)) else "-") + (
-            # live review mobile-15: one color rule for "(same size)", gray, whichever side of 0 it rounded from
-            f" <span class={'mut' if size_delta(sd * 1e9) == 'same size' else 'ok' if sd < 0 else 'sgrow' if sd > 0 else 'mut'}>"
-            f"({_e(size_delta(sd * 1e9))})</span>"
+            # core-17: "(same size)" is gray whichever way a rounding-small change went
+            f" <span class={size_delta_cls(sd)}>({_e(size_delta(sd * 1e9))})</span>"
             if isinstance(sd, (int, float)) else "")
         codec = (f"{_e(r['old_codec'])} → {_e(r['codec'])}" if r.get("old_codec") and r["old_codec"] != r["codec"]
                  else _e(r.get("codec") or "-"))
@@ -16227,6 +16253,13 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
     return "".join(out)
 
 
+def size_delta_cls(sd):
+    """a size change's color: smaller green (ok), bigger amber (sgrow), "same size" gray whichever way it rounded"""
+    if "same" in size_delta(sd * 1e9):
+        return "mut"
+    return "ok" if sd < 0 else "sgrow" if sd > 0 else "mut"
+
+
 def size_bar_title(sd):
     """the hover words of a recent upgrade's size bar: which way the size went, and the bar's scale"""
     words = size_delta(sd * 1e9)
@@ -16257,10 +16290,14 @@ def guard_of(reason):
         return "pool"
     if "root folder" in r:
         return "root folder"
+    # 1.1.2 live review (mobile-2): arrtool's indexer guard ("radarr: 3 of 5 indexers unavailable …", "cannot read
+    # radarr indexers (…)") is the indexer check, never its first 40 letters ("3 of 5 indexers un")
+    if re.search(r"\bindexers?\b", r):
+        return "indexers"
     for k, words in (("queue", ("queued", "queue")), ("cache", ("full", "cache")), ("mover", ("mover",)),
                      ("parity", ("parity",)), ("ssh", ("ssh",))):
         if any(w in r for w in words):
             return k
-    return r[:40]
+    return r if len(r) <= 40 else r[:40].rsplit(" ", 1)[0]       # a key: whole words, never "indexers un"
 
 

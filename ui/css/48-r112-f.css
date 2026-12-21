@@ -41,3 +41,8 @@ div.pline.stale>p{margin:0}
 #q-grab-loops table:has(th.gl-a) th.gl-w{width:30%}
 #q-grab-loops table:has(th.gl-a) th.gl-r{width:24%}
 #q-grab-loops th.gl-a{width:20%}
+/** 1.1.2 live review (core-3): a release name breaks at its dots and dashes, never inside a word, and the action's
+    button wraps inside its own cell instead of running over the release names beside it */
+#q-grab-loops td.glrel{overflow-wrap:break-word}
+#q-grab-loops td.act .acts{min-width:0;max-width:100%}
+#q-grab-loops td.act button{white-space:normal;max-width:100%;text-align:left}
