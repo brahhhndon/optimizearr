@@ -216,18 +216,41 @@ DELETE_REASON_WORDS = {"upgrade": "Replaced by an upgrade", "missingfromdisk": "
 NO_SCORE_EVENTS = ("movieFileRenamed", "episodeFileRenamed", "movieFileDeleted", "episodeFileDeleted")
 
 
-def title_history_prev(hist):
+_HIST_PACK_RX = re.compile(r"(?i)(?:^|[._ -])S(\d{1,3})(?:[._ -]|\Z)")
+
+
+def _history_unit(h, series=True):
+    """what one import row replaced: ("ep", 2, 7), ("pack", 1) for a season pack, ("movie",) for a movie's row, or
+    None when it can't be told (a series row whose episode isn't known)"""
+    if not series:
+        return ("movie",)
+    ep, rel = str(h.get("ep") or ""), str(h.get("release") or "")
+    m = _ROW_SE_RX.search(ep) or _ROW_SE_RX.search(rel)
+    if m:
+        return ("ep", int(m.group(1)), int(m.group(2)))
+    p = _HIST_PACK_RX.search(rel)
+    if p:
+        return ("pack", int(p.group(1)))
+    return None
+
+
+def title_history_prev(hist, series=None):
     """R14-F7: for each import row of a title's history (newest first), the release imported before it for the same
-    episode (a movie: the one before), else None -> a list as long as hist"""
+    episode (a movie: the one before), else None -> a list as long as hist. series: a Sonarr title (None: told from
+    the rows, any with an episode)"""
     rows = [h for h in hist or [] if isinstance(h, dict)]
+    if series is None:
+        series = any(h.get("ep") for h in rows)
     out = []
     for i, h in enumerate(rows):
         prev = None
         if h.get("event") in IMPORT_EVENTS and h.get("release"):
-            ep = str(h.get("ep") or "")
-            prev = next((str(o.get("release")) for o in rows[i + 1:] if o.get("event") in IMPORT_EVENTS
-                         and o.get("release") and str(o.get("ep") or "") == ep and o.get("release") != h.get("release")),
-                        None)
+            me = _history_unit(h, series)
+            # R2 (S08-10): only the same episode (or the same season's pack, or a movie's copy before): an import
+            # whose episode isn't known pairs with nothing
+            prev = None if me is None else next(
+                (str(o.get("release")) for o in rows[i + 1:] if o.get("event") in IMPORT_EVENTS
+                 and o.get("release") and _history_unit(o, series) == me and o.get("release") != h.get("release")), None)
         out.append(prev)
     return out
 
@@ -288,8 +311,9 @@ def title_ladder_gauge(res):
 
 
 def title_goal_words(res):
-    """the hero's goal in full: "upgrade until <quality> and score N (this file: M)", or for a series
-    "… and score N · a of b episodes there"; just the quality when the score isn't known"""
+    """the hero's goal in full, the quality target and the score target named apart (R2, S10-06/S10-12, as the
+    ladders say them): "upgrade until <quality> · score target N (this file: M)", or for a series
+    "… · score target N · a of b episodes there"; just the quality when the score isn't known"""
     q = f"upgrade until {res['cutoff']}"
     cut = title_cut(res)
     if not cut:
@@ -297,10 +321,10 @@ def title_goal_words(res):
     if res.get("app") == "sonarr":
         eps = _eps_with_files(res)
         at = sum(1 for e in eps if ep_at_target(e, cut if _eps_scored(res) else None))
-        return f"{q} and score {cut:,}" + (f" · {at} of {len(eps)} episodes there" if eps else "")
+        return f"{q} · score target {cut:,}" + (f" · {at} of {len(eps)} episodes there" if eps else "")
     scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
               and _score_int(f.get("score")) is not None]
-    return f"{q} and score {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
+    return f"{q} · score target {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
 
 
 IMPORT_EVENTS = ("downloadFolderImported", "movieFolderImported", "seriesFolderImported")
@@ -734,6 +758,30 @@ def title_row_stale(res, texts=(), name=None, season=None, at=None):
     return ""
 
 
+def title_verdict_stale(res, i):
+    """R2 (S08-06): a whole-title or whole-season To fix verdict (At your quality and still monitored: its area,
+    never its words) checked against the live read -> why it no longer holds ("the live read shows 39 of 65 episodes
+    at target now"), or ''"""
+    if not isinstance(i, dict) or i.get("area") != "at-quality":
+        return ""
+    sn = _int(str(i.get("ident") or "").rpartition(":")[2])
+    cut = title_cut(res)
+    if res.get("app") == "sonarr":
+        eps = [e for e in _eps_with_files(res) if not sn or _int(e.get("season")) == sn]
+        at = sum(1 for e in eps if ep_at_target(e, cut if _eps_scored(res) else None))
+        if eps and at < len(eps):
+            return f"the live read shows {at} of {len(eps)} episodes at target now"
+        status = str(res.get("status") or "")
+        if not sn and status and status != "ended":
+            return f"the series is {status} now"
+        return ""
+    scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
+              and _score_int(f.get("score")) is not None]
+    if cut and scores and max(scores) < cut:
+        return f"its file scores {max(scores):,} now, below the target {cut:,}"
+    return ""
+
+
 def stale_note_html(why, at=None):
     """the line under a report row the page found out of date (title_row_stale)"""
     age = age_words(at) if at else ""
@@ -868,9 +916,12 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     rat = ctx.get("report_at") if isinstance(ctx.get("report_at"), dict) else {}
     d = []
     mis_all = [x for x in ctx.get("mismatch") or [] if isinstance(x, dict)]
-    mis = [x for x in mis_all if not title_row_stale(res, (x.get("title"),), x.get("name"), x.get("season"))]
+    # R2 (S08-06): with the audit's time, so a copy imported since grays its row too
+    mis = [x for x in mis_all if not title_row_stale(res, (x.get("title"),), x.get("name"), x.get("season"),
+                                                     rat.get("audit"))]
     if mis_all and not mis:
-        why_ = title_row_stale(res, (mis_all[0].get("title"),), mis_all[0].get("name"), mis_all[0].get("season"))
+        why_ = title_row_stale(res, (mis_all[0].get("title"),), mis_all[0].get("name"), mis_all[0].get("season"),
+                               rat.get("audit"))
         d.append(f"<div class=mut><p><b>Scores wrong</b> ({plural(len(mis_all), 'file')}, "
                  f"{_e(report_age_words([rat.get('audit')], 'audit') or 'from the audit')}): "
                  f"{_e(why_)} for each, so it no longer applies. The next audit drops it.</p></div>")
@@ -890,7 +941,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     if fx:
         fx_at = {"loops": rat.get("upgrades"), "search": rat.get("search"), "misscored": rat.get("audit")}
         stale_ = [title_row_stale(res, (i.get("what"), i.get("detail")), None, None, fx_at.get(i.get("area")))
-                  for i in fx[:TITLE_FIX_SHOWN]]
+                  or title_verdict_stale(res, i) for i in fx[:TITLE_FIX_SHOWN]]
         age_ = report_age_words([fx_at[a] for a in {i.get("area") for i in fx} if fx_at.get(a)] or
                                 [rat.get("upgrades"), rat.get("search")])
         d.append(f"<h3>To fix <span class=mut>({len(fx)}){' · ' + _e(age_) if age_ else ''}</span></h3>"
@@ -1001,7 +1052,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                  "<th>release</th><th>quality</th><th class=num title='The score Radarr/Sonarr gave it then (at the grab or "
                  "import). The score now is under Files'>score then</th><th class=act></th></tr>",
             [title_history_row(h, lib, p) for h, p in zip([h for h in hist if isinstance(h, dict)],
-                                                          title_history_prev(hist))]))
+                                                          title_history_prev(hist, app == "sonarr"))]))
     elif hist is None:
         d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer

@@ -172,7 +172,7 @@ class SeriesRing(unittest.TestCase):
         self.assertIn(">1 of 2</text>", g)
         self.assertIn(">at target</text>", g)
         self.assertIn("1 of 2 episodes are at their target", S.title_verdict_html(res))
-        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p and score 2,200 · 1 of 2 episodes there")
+        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p · score target 2,200 · 1 of 2 episodes there")
         # no file score known: the quality cutoff alone; the ring says "at target" as the verdict beside it does
         self.assertIn(">at target</text>", S.title_ladder_gauge(series([ep(1), ep(2)])))
         self.assertNotIn("quality at cutoff", S.title_ladder_gauge(series([ep(1), ep(2)])))

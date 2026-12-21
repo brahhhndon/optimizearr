@@ -6604,8 +6604,13 @@ class Service:
         finally:
             self._lookup_release()
         if r.returncode != 0:
+            if instance:
+                self.note_read(instance, False)
             raise RuntimeError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="explain"))
-        return tool_json(r.stdout.strip().splitlines()[-1])
+        res = tool_json(r.stdout.strip().splitlines()[-1])
+        if instance:
+            self.note_read(instance, True)     # R2 (S08-02): one library read, and it answered
+        return res
 
     def _lookup_acquire(self, wait, what, lib=None):
         """take the one lookup slot (explain_lock: one arrtool lookup at a time, for memory), waiting up to wait
@@ -6636,8 +6641,8 @@ class Service:
         EXPLAIN_TTL seconds, until the config, the overlay or an Apply changes what it scores against; a lookup
         already running for it is shared, and another one is waited for (LOOKUP_WAIT)"""
         stamp = []
-        for f in (getattr(self, "config_path", None), os.path.join(getattr(self, "config_dir", "") or "",
-                                                                    "overlay.json")):
+        # R2 (S11-10): the overlay this service reads (it may be passed in), not config_dir/overlay.json
+        for f in (getattr(self, "config_path", None), getattr(self, "overlay_path", None)):
             try:
                 stamp.append(os.path.getmtime(f) if f else None)
             except OSError:
@@ -6695,10 +6700,14 @@ class Service:
             for k in [k for k in cache if k[0] == "title" and (lib is None or (k[1] == lib and
                                                                                (item is None or k[2] == item)))]:
                 cache.pop(k, None)
+            # R2 (S08-04): a Why not answer names no single title id: any button sent drops them all
+            for k in [k for k in cache if k[0] == "why"]:
+                cache.pop(k, None)
 
-    def why_not(self, title, season=None):
+    def why_not(self, title, season=None, wait=0):
         """`arrtool.py why-not --json` as a subprocess (the API keys never enter this process), one at a time with
-        explain. -> its JSON; ValueError for bad input, BlockingIOError when busy, RuntimeError with the STOP line"""
+        explain (waiting up to wait seconds for another lookup). -> its JSON; ValueError for bad input,
+        BlockingIOError when busy, RuntimeError with the STOP line"""
         title = (title or "").strip()
         if not title or len(title) > WHY_NOT_MAX or any(ord(c) < 32 for c in title):
             raise ValueError(f"title: a movie or series name, up to {WHY_NOT_MAX} characters")
@@ -6711,15 +6720,15 @@ class Service:
                 raise ValueError("season: a number from 0 to 999")
         else:
             season = None
-        if not self.explain_lock.acquire(blocking=False):
-            raise BlockingIOError(busy_words("title lookup"))
+        if not self._lookup_acquire(wait, "Why not"):
+            raise BlockingIOError(self.lookup_busy_words("title lookup", wait))
         try:
             # "--title=…": a name starting with "-" is not read as an option
             args = [sys.executable, ARRTOOL] + self.flags() + ["why-not", f"--title={title}", "--json"] + \
                 (["--season", str(season)] if season is not None else [])
             r = self.explain_runner(args)
         finally:
-            self.explain_lock.release()
+            self._lookup_release()
         out = r.stdout or ""
         start = next((i for i, line in enumerate(out.splitlines()) if line.startswith("{")), None)
         if r.returncode not in (0, 1) or start is None:
@@ -6728,6 +6737,28 @@ class Service:
         if not isinstance(res, dict):
             raise RuntimeError(tool_garbled_words("why-not"))
         return res
+
+    def why_not_cached(self, title, season=None, fresh=False):
+        """why_not() for the page (R2, S08-04) -> (its JSON, seconds since it was read): the same title and season
+        answered from memory for TITLE_TTL seconds (fresh: read again), a second request while it runs shares that
+        read, another lookup is waited for (LOOKUP_WAIT). When the last Apps check couldn't reach any Radarr or
+        Sonarr it isn't waited on (WantedDown; fresh reads anyway)"""
+        t = (title or "").strip()
+        sn = str(season).strip() if season not in (None, "") else None
+        if not t or len(t) > WHY_NOT_MAX or any(ord(c) < 32 for c in t):
+            return self.why_not(t, season), 0.0          # its own ValueError, before anything is read
+        if not fresh:
+            libs = self.wanted_libs()
+            down = [(n, self.apps_check_down(n)) for n in libs]
+            if libs and all(d for _n, d in down):
+                raise WantedDown(down[0][0], down[0][1])
+        key = ("why", t.casefold(), sn)
+        if not fresh:
+            with self.lock:
+                hit = (getattr(self, "_lookup_cache", None) or {}).get(key)
+            if hit and time.monotonic() - hit[0] < TITLE_TTL:
+                return hit[1], time.monotonic() - hit[0]
+        return self._lookup_shared(key, TITLE_TTL, fresh, lambda: self.why_not(t, season, wait=LOOKUP_WAIT)), 0.0
 
     # -- /title: one movie or series (a read-only arrtool subprocess, like why-not: keys never enter this process)
     def title_info(self, lib, item, why=False, wait=0):
@@ -6744,14 +6775,20 @@ class Service:
         try:
             args = [sys.executable, ARRTOOL] + self.flags() + ["title-info", f"--instance={lib}", f"--item={item}"] + \
                 (["--why-not"] if why else [])
-            r = self.explain_runner(args)
+            try:
+                r = self.explain_runner(args)
+            except subprocess.TimeoutExpired:
+                self.note_read(lib, False)
+                raise
         finally:
             self._lookup_release()
         if r.returncode != 0:
+            self.note_read(lib, False)
             raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="title-info"))
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or res.get("instance") != lib or res.get("id") != int(item):
             raise RuntimeError(tool_garbled_words("title-info"))
+        self.note_read(lib, True)              # R2 (S08-02): the library answers, whatever the last Apps check said
         return res
 
     def title_lookup(self, lib, item, why=False, fresh=False):
@@ -7094,10 +7131,11 @@ class Service:
         except (OSError, ValueError, OverflowError):
             return None
 
-    def find_other_titles(self, q, skip=(), limit=None):
+    def find_other_titles(self, q, skip=(), limit=None, items=None):
         """titles matching q that the audit's list doesn't hold (no file yet, or added since): from the queue, the
         upgrade report, To fix and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
-        shown. -> [{lib, item, title, where: [page names]}], by title"""
+        shown. items: To fix's list when the caller has it already (R2, S08-11: built once a search).
+        -> [{lib, item, title, where: [page names]}], by title"""
         words = find_words(q)
         if not words:
             return []
@@ -7123,10 +7161,11 @@ class Service:
                 add(r.get("instance"), r.get("movieId") or r.get("seriesId"), r.get("title"), "Queue")
         for r in recent_upgrades_feed(self.report("upgrades"), n=100000):
             add(r["instance"], r.get("item"), r["title"], "Upgrades")
-        try:
-            items = self.fix_items()
-        except Exception:                        # noqa: BLE001  Find still answers without To fix
-            items = []
+        if items is None:
+            try:
+                items = self.fix_items()
+            except Exception:                    # noqa: BLE001  Find still answers without To fix
+                items = []
         for i in items:
             ref = fix_ref(i)
             if ref and not i.get("ignored"):
@@ -7175,6 +7214,16 @@ class Service:
             # Check again reads a library the last Apps check found down too, for a minute
             self._wanted_force = (lib, time.monotonic())
 
+    def wanted_check(self, lib):
+        """Check again for one library on the all-libraries view (R2, S08-08): read it again now, even if the last
+        Apps check found it down, while its last read stays on the page ("reading again…") instead of a wait"""
+        with self.lock:
+            hit = self.wanted_cache.get((lib, 1, "newest"))
+            if hit:
+                self.wanted_cache[(lib, 1, "newest")] = (min(hit[0], time.monotonic() - WANTED_TTL), hit[1])
+            self._wanted_fails().pop(lib, None)
+            self._wanted_force = (lib, time.monotonic())
+
     def _wanted_forced(self, lib):
         """Check again was pressed for this library (or every one) in the last minute"""
         f = getattr(self, "_wanted_force", None)
@@ -7217,11 +7266,37 @@ class Service:
         names = {str(x.get("name") if isinstance(x, dict) else x) for x in fl["unreachable"]}
         if lib not in names:
             return None
+        # R2 (S08-02): a read of this library that worked after that check wins (one Try anyway clears every title)
+        ok = self._read_ok().get(lib)
+        if ok is not None and ok > at:
+            return None
         errs = fl.get("connect_errors") if isinstance(fl.get("connect_errors"), dict) else {}
         return {"at": fl.get("at") if isinstance(fl.get("at"), str) else None, "why": str(errs.get(lib) or "")[:200]}
 
-    def _wanted_store(self, lib, res=None, err=None):
-        """keep one library's page-1 read (res) or its failure (err)"""
+    def _read_ok(self):
+        """{library: datetime.now() of the last arrtool read of it that worked} (title-info, Wanted, Explain for one
+        library): newer than the last Apps check's "not answering", that check no longer refuses it (made on first
+        use: Service.__init__ stays as it is)"""
+        d = getattr(self, "_read_ok_at", None)
+        if d is None:
+            d = self._read_ok_at = {}
+        return d
+
+    def note_read(self, lib, ok):
+        """a read of this library worked (ok) or failed: kept for apps_check_down. A failure drops the mark, so a
+        library that really is down is refused at once again"""
+        if not isinstance(lib, str) or not lib:
+            return
+        with self.lock:
+            if ok:
+                self._read_ok()[lib] = datetime.datetime.now()
+            else:
+                self._read_ok().pop(lib, None)
+
+    def _wanted_store(self, lib, res=None, err=None, lib_failed=True):
+        """keep one library's page-1 read (res) or its failure (err). A failure never replaces a read: the read stays
+        and wanted_every shows it with the failure as a note on its age (R2, S08-01). lib_failed: the library itself
+        failed (not a whole run stopped or busy), so the last Apps check counts again"""
         now = time.monotonic()
         with self.lock:
             if isinstance(res, dict):
@@ -7229,6 +7304,8 @@ class Service:
                 self._wanted_fails().pop(lib, None)
             else:
                 self._wanted_fails()[lib] = (now, str(err or "no answer"))
+        if isinstance(res, dict) or lib_failed:
+            self.note_read(lib, isinstance(res, dict))
 
     def _wanted_refresher(self):
         """the one background Wanted read (single flight): {"cv", "pending", "busy", "thread"}"""
@@ -7276,17 +7353,44 @@ class Service:
                     st["cv"].notify_all()
                     return
             try:
-                got = self._wanted_read_many(libs)
-            except Exception as e:             # noqa: BLE001  every library said failed, the thread goes on
-                got = {n: (timeout_words(n) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))
-                       for n in libs}
-            for n in libs:
-                v = got.get(n)
-                self._wanted_store(n, v if isinstance(v, dict) else None, None if isinstance(v, dict) else
-                                   (v or "no answer"))
-            with st["cv"]:
-                st["busy"] = set()
-                st["cv"].notify_all()
+                whole = False
+                try:
+                    got = self._wanted_read_many(libs)
+                except Exception as e:         # noqa: BLE001  every library said failed, the thread goes on
+                    whole = True
+                    got = self._wanted_batch_words(libs, e)
+                for n in libs:
+                    v = got.get(n)
+                    lib_failed = not (whole or isinstance(v, WantedBatchStop))
+                    self._wanted_store(n, v if isinstance(v, dict) else None, None if isinstance(v, dict) else
+                                       (v or "no answer"), lib_failed=lib_failed)
+            except Exception as e:             # noqa: BLE001  R2 (S11-11): never a stuck "reading again…"
+                try:
+                    self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} wanted: the background read "
+                                              f"stopped: {arrtool.redact(str(e))[:200]}\n")
+                except Exception:      # noqa: BLE001  the log is a courtesy here
+                    pass
+            finally:
+                with st["cv"]:
+                    st["busy"] = set()
+                    st["cv"].notify_all()
+
+    def _wanted_batch_words(self, libs, e):
+        """the words for every library when the whole `wanted --all` run stopped (R2, S08-01): a library already read
+        keeps that read, with "not read this time: …" as its note; only one never read says it took too long"""
+        if isinstance(e, subprocess.TimeoutExpired):
+            secs = int(getattr(e, "timeout", 0) or self._wanted_all_timeout(len(libs)))
+            with self.lock:
+                had = {n for n in libs if (n, 1, "newest") in self.wanted_cache}
+            return {n: (WantedBatchStop(f"not read this time: the read of all libraries stopped at {secs} s")
+                        if n in had else timeout_words(n)) for n in libs}
+        w = arrtool.redact(e)
+        return {n: WantedBatchStop(w) for n in libs}
+
+    @staticmethod
+    def _wanted_all_timeout(n):
+        """seconds one `wanted --all` run of n libraries may take: 30 s a library, at least 120, at most 300"""
+        return max(120, min(300, 30 * max(1, int(n or 0))))
 
     def _wanted_read_many(self, libs):
         """{library: its page-1 Wanted answer, or the error words}: one `arrtool.py wanted --all` for them all (one
@@ -7301,19 +7405,22 @@ class Service:
                     out[n] = timeout_words(n) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
             return out
         if not self.extras_lock.acquire(timeout=WANTED_BG_LOCK_WAIT):
-            return {n: busy_words("read from the apps") for n in libs}
+            return {n: WantedBatchStop(busy_words("read from the apps")) for n in libs}
         try:
-            r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + [
-                "wanted", "--all", "--libs=" + ",".join(libs), "--no-collections"])
+            args = [sys.executable, ARRTOOL] + self.flags() + [
+                "wanted", "--all", "--libs=" + ",".join(libs), "--no-collections"]
+            # R2 (S08-01): the run's time limit grows with the libraries it reads (the default runner only)
+            r = (self.explain_runner(args, timeout=self._wanted_all_timeout(len(libs)))
+                 if self.explain_runner is Service._run_explain else self.explain_runner(args))
         finally:
             self.extras_lock.release()
         if r.returncode != 0:
             w = stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted")
-            return {n: w for n in libs}
+            return {n: WantedBatchStop(w) for n in libs}
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         got = res.get("libraries") if isinstance(res, dict) else None
         if not isinstance(got, dict):
-            return {n: tool_garbled_words("wanted") for n in libs}
+            return {n: WantedBatchStop(tool_garbled_words("wanted")) for n in libs}
         out = {}
         for n in libs:
             v = got.get(n)
@@ -7329,7 +7436,9 @@ class Service:
         """every library's Wanted for the all-libraries view -> [(library, its page-1 answer or the error words)],
         at once: a read older than WANTED_TTL is shown as it is ("reading": True) while ONE background read gets
         them again; a failed read is kept WANTED_FAIL_TTL seconds; a library the last Apps check couldn't reach is
-        not read (WantedDown words; fresh reads it anyway). Only a library never read yet waits, for the first read"""
+        not read (WantedDown words; fresh reads it anyway). Only a library never read yet waits, for the first read.
+        R2 (S08-01): a library with a read always shows that read; a failure since is only a note on it
+        ("failed": the words, "failed_at": when)"""
         libs = self.wanted_libs()
         now = time.monotonic()
         rows, need = [], []
@@ -7338,15 +7447,19 @@ class Service:
                 hit = self.wanted_cache.get((n, 1, "newest"))
                 fail = self._wanted_fails().get(n)
             down = None if fresh or self._wanted_forced(n) else self.apps_check_down(n)
-            if down and not (hit and now - hit[0] < WANTED_TTL):
-                rows.append([n, WantedDown(n, down)])
-                continue
-            if hit and (not fail or fail[0] < hit[0]):
-                if now - hit[0] >= WANTED_TTL:
+            if hit:
+                failed = fail if fail and fail[0] >= hit[0] else None
+                stale = now - hit[0] >= WANTED_TTL
+                if stale and down:
+                    # not read now (the last Apps check couldn't reach it): its read, with why it isn't new
+                    rows.append([n, self._wanted_noted(hit[1], (now, str(WantedDown(n, down))), now)])
+                    continue
+                again = stale and not (failed and now - failed[0] < WANTED_FAIL_TTL)
+                if again:
                     need.append(n)
-                    rows.append([n, dict(hit[1], reading=True)])
-                else:
-                    rows.append([n, hit[1]])
+                rows.append([n, self._wanted_noted(hit[1], failed, now, reading=again)])
+            elif down:
+                rows.append([n, WantedDown(n, down)])
             elif fail and now - fail[0] < WANTED_FAIL_TTL:
                 rows.append([n, fail[1]])
             else:
@@ -7363,6 +7476,16 @@ class Service:
                             fail = self._wanted_fails().get(row[0])
                         row[1] = hit[1] if hit else fail[1] if fail else busy_words("Wanted read")
         return [tuple(r) for r in rows]
+
+    @staticmethod
+    def _wanted_noted(res, fail, now, reading=False):
+        """a library's read for the page, with the failure since it as a note (R2, S08-01): "failed" (the words) and
+        "failed_at" (when, local ISO time); reading: being read again now"""
+        out = dict(res, reading=True) if reading else res
+        if fail:
+            at = datetime.datetime.now() - datetime.timedelta(seconds=max(0.0, now - fail[0]))
+            out = dict(out, failed=str(fail[1])[:400], failed_at=at.isoformat(timespec="seconds"))
+        return out
 
     def wanted(self, lib, page_n=1, sort="newest", fresh=False):
         """`arrtool.py wanted` for one library -> its JSON (reused for WANTED_TTL seconds; page 1 newest first past
@@ -7384,8 +7507,14 @@ class Service:
             return hit[1]
         first = (page_n, sort) == (1, "newest")
         if hit and first and not fresh:
-            self.wanted_refresh([lib])
-            return dict(hit[1], reading=True)
+            # R2 (S08-01): a read that failed since is a note on this one, and not tried again for a minute
+            with self.lock:
+                fail = self._wanted_fails().get(lib)
+            failed = fail if fail and fail[0] >= hit[0] else None
+            again = not (failed and now - failed[0] < WANTED_FAIL_TTL)
+            if again:
+                self.wanted_refresh([lib])
+            return self._wanted_noted(hit[1], failed, now, reading=again)
         down = None if fresh or self._wanted_forced(lib) else self.apps_check_down(lib)
         if down:
             raise WantedDown(lib, down)
@@ -7413,10 +7542,13 @@ class Service:
             w = stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted")
             if first:
                 self._wanted_store(lib, err=w)
+            else:
+                self.note_read(lib, False)
             raise RuntimeError(w)
         res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or res.get("instance") != lib:
             raise RuntimeError(tool_garbled_words("wanted"))
+        self.note_read(lib, True)
         with self.lock:                        # two page requests may finish at once
             self.wanted_cache[(lib, page_n, sort)] = (now, res)
             if first:
@@ -9249,10 +9381,11 @@ class Service:
         return out
 
     @staticmethod
-    def _run_explain(args):
+    def _run_explain(args, timeout=120):
         # ARRTOOL_INTERACTIVE: someone waits on the page, so a library that is down is skipped at once (no retry
-        # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=120, cwd=HERE,
+        # waits, short timeouts) instead of holding the lookup, and every other one behind its lock, for minutes.
+        # timeout: seconds (Wanted's read of every library passes more, R2 S08-01)
+        return subprocess.run(launch_argv(args), capture_output=True, text=True, timeout=timeout, cwd=HERE,
                               env=dict(os.environ, ARRTOOL_NO_NOTIFY="1", **{arrtool.INTERACTIVE_ENV: "1"}))
 
     def mismatch_commands(self, n, cause, rows):

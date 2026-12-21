@@ -604,17 +604,20 @@ class WhyNot(C.ServiceBase):
             self.assertEqual(code, 400)
             self.fake(rc=2, out="", err="STOP: why-not: 12 titles match 'a'\n")
             code, body = srv.req("GET", "/why-not?title=a")
-            self.assertEqual(code, 200)
+            self.assertEqual(code, 502)                  # R2 S08-04: a failure is a 502 on the page too
             self.assertIn("why-not: 12 titles match &#x27;a&#x27;", body)
             self.assertNotIn("STOP:", body)
             code, body = srv.req("GET", "/api/why-not?title=a")
             self.assertEqual(code, 502)
             self.svc.explain_lock.acquire()
+            wait, S.LOOKUP_WAIT = S.LOOKUP_WAIT, 0.2     # R2 S08-04: it waits for another lookup a while first
             try:
                 code, body = srv.req("GET", "/why-not?title=a")
                 self.assertEqual(code, 429)
                 self.assertIn("Another title lookup is running", body)
+                self.assertIn(">Try again</a>", body)
             finally:
+                S.LOOKUP_WAIT = wait
                 self.svc.explain_lock.release()
             code, _ = srv.req("HEAD", "/why-not?title=a")
             self.assertEqual(code, 405)                                          # a HEAD never runs it
