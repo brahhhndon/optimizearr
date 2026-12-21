@@ -5592,6 +5592,10 @@ class Service:
         copied to state/planned/<time>/ first and the plan, the apply command and its cp all use that copy: staging
         again after the plan can no longer change what the printed command promotes."""
         start = self.clock()
+        with self.lock:
+            # cleared before the staged list is read: a stage press from here on is after this read, so it asks for
+            # one more plan (queue_plan_staged sets the mark again)
+            self._plan_superseded = False
         with self.pending_lock:
             self._migrate_pending()
             edits = self.pending_edits()
@@ -5618,17 +5622,24 @@ class Service:
         overlay = files.get("overlay.json") or self.overlay_path
         only = self.plan_scope(edits)
         prev = dict(self.plan_result or {})
-        with self.lock:
-            self._plan_superseded = False       # this plan reads the staged changes as they are now
+        live_sig = self._live_sig()
         self.running = "plan"
         self.plan_started = start
         try:
             rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"]
                                           + (["--only"] + only if only else []))
+            # the whole rest of the line: a state_dir with a space in it is still one path
+            pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
+            if only and rc == 0 and plan_file_deletes(pf) is not False:
+                # a scoped plan reads no other library's profiles, so its format deletes miss the check that one
+                # still scored elsewhere needs --confirm-deletes: a plan that deletes (or can't be read) is made
+                # again in full
+                only = None
+                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"])
+                pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m),
+                          None)
         finally:
             self.running = None
-        # the whole rest of the line: a state_dir with a space in it is still one path
-        pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
         self.plan_result = {"at": iso(start), "rc": rc, "file": pf, "pending": bool(files), "edits": edits,
                             "config": config, "data": data, "overlay": overlay, "moves": moves,
                             "convert": converting, "promote": sorted(files),
@@ -5641,6 +5652,7 @@ class Service:
             self.plan_result["only"] = list(only)
         if rc == 0:
             self.plan_result["others_clean"] = self._plan_clean_after(prev, only)
+            self.plan_result["live_sig"] = live_sig
         self.save()
         if rc == 0:
             self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
@@ -5673,12 +5685,29 @@ class Service:
         pr = self.plan_result or {}
         if pr.get("rc") != 0 or not pr.get("at") or pr.get("config_moved") or self.plan_tool_moved():
             return None
+        if not pr.get("live_sig") or pr.get("live_sig") != self._live_sig():
+            return None                    # the saved config, Keep / Efficient lists or rank moves changed since
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
         managed = {n for n, c in insts.items() if isinstance(c, dict) and c.get("mode") != "protect"}
         if not isinstance(clean, list) or not libs <= managed or not (managed - libs) <= set(clean):
             return None
         return sorted(libs)
+
+    def _live_sig(self):
+        """one hash of the saved config, overlay and rank moves files as they are now ("" when one can't be read): a
+        Settings save or a hand edit since the last plan makes the next plan a full one"""
+        h = hashlib.sha256()
+        for p in (self.config_path, self.overlay_path, self.moves_path):
+            try:
+                with open(p, "rb") as fh:
+                    h.update(fh.read())
+            except FileNotFoundError:
+                h.update(b"-")
+            except OSError:
+                return ""
+            h.update(b"\0")
+        return h.hexdigest()
 
     def _plan_clean_after(self, prev, only):
         """the Managed libraries known to have nothing to change after the plan just made: a full plan's libraries
@@ -6028,6 +6057,7 @@ class Service:
                     cl = self.plan_result.get("others_clean")
                     if isinstance(cl, list):
                         self.plan_result["others_clean"] = sorted(set(cl) | set(changed))
+                        self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
             self.running = None
         self.apply_result = res

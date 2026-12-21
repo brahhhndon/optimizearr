@@ -623,9 +623,23 @@ def lib_health_note(n, health):
     if not h:
         return ""
     if h[0] == "unread":
-        return (f"⚠ The last Apps check couldn't read {h[1]}: Apply will likely stop there. Check it on "
+        return (f"⚠ The last Apps check couldn't read {_e(h[1])}: Apply will likely stop there. Check it on "
                 "<a href='/apps'>Apps</a> first.")
     return "⚠ " + _e(h[1])
+
+
+def plan_file_deletes(path):
+    """True when the plan file plans a format delete in any library, False when it plans none, None when it can't
+    be read (a scoped plan is then made again in full)"""
+    try:
+        with open(str(path or ""), encoding="utf-8") as fh:
+            insts = (json.load(fh) or {}).get("instances")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(insts, dict):
+        return None
+    return any(isinstance(v, dict) and isinstance(v.get("ops"), dict) and v["ops"].get("cf_delete")
+               for v in insts.values())
 
 
 def staged_libraries(staged):

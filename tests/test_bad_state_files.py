@@ -435,7 +435,8 @@ class Bidi(Demo):
 class FullDisk(Demo):
     def test_the_failure_page_names_the_full_disk(self):
         err = OSError(errno.ENOSPC, "No space left on device", "/config/pending/pending.json")
-        with mock.patch.object(self.svc, "stage", side_effect=err):
+        # _stage: Changes' own forms stage through stage_one (1.1.2), the other pages through stage; both reach it
+        with mock.patch.object(self.svc, "_stage", side_effect=err):
             st, _, body = self.post("/changes/move", {"group": "ZZZ", "tier": "t2"})
         self.assertEqual(st, 500)
         self.assertIn("full or read-only (No space left on device)", body)

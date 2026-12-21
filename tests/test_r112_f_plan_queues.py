@@ -38,7 +38,8 @@ class Debounce(CH.Base):
 
 class Scope(CH.Base):
     def good_plan(self, clean):
-        self.svc.plan_result = {"at": "2026-12-20T10:00:00", "rc": 0, "edits": [], "others_clean": clean}
+        self.svc.plan_result = {"at": "2026-12-20T10:00:00", "rc": 0, "edits": [], "others_clean": clean,
+                                "live_sig": self.svc._live_sig()}
 
     def test_full_plan_unless_every_other_library_was_clean(self):
         ed = [{"kind": "score", "instance": "radarr", "key": "av1", "value": -750}]
@@ -65,12 +66,65 @@ class Scope(CH.Base):
         managed = [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") != "protect"]
         self.good_plan([n for n in managed if n != "radarr"])
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        import json as J, os as O
+        pf = O.path.join(self.svc.state_dir, "p.json")
+        with open(pf, "w", encoding="utf-8") as fh:
+            J.dump({"instances": {"radarr": {"ops": {"cf_delete": []}}}}, fh)
         seen = []
-        self.svc._run_limited = lambda name, args: (seen.append(args), (0, ["plan file: /x/p.json"]))[1]
+        self.svc._run_limited = lambda name, args: (seen.append(args), (0, [f"plan file: {pf}"]))[1]
         self.svc.plan_tool_moved = lambda: False
         self.svc.run_plan()
+        self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][-2:], ["--only", "radarr"])
         self.assertEqual(self.svc.plan_result["only"], ["radarr"])
+
+
+    def test_a_saved_config_change_since_the_plan_plans_everything(self):
+        # review: a Settings save (no staged change under it) or a hand edit of a file since the last plan
+        managed = [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") != "protect"]
+        self.good_plan([n for n in managed if n != "radarr"])
+        ed = [{"kind": "score", "instance": "radarr", "key": "av1", "value": -750}]
+        self.assertEqual(self.svc.plan_scope(ed), ["radarr"])
+        with open(self.svc.config_path, "a", encoding="utf-8") as fh:
+            fh.write("\n")
+        self.assertIsNone(self.svc.plan_scope(ed))
+        self.svc.plan_result.pop("live_sig")
+        self.assertIsNone(self.svc.plan_scope(ed))
+
+    def test_a_scoped_plan_that_deletes_a_format_is_made_again_in_full(self):
+        # review: --only reads no other library's profiles, so a delete there skips the scored-elsewhere check
+        import json as J, os as O
+        managed = [n for n, c in self.svc.cfg["instances"].items() if c.get("mode") != "protect"]
+        self.good_plan([n for n in managed if n != "radarr"])
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        pf = O.path.join(self.svc.state_dir, "p.json")
+        with open(pf, "w", encoding="utf-8") as fh:
+            J.dump({"instances": {"radarr": {"ops": {"cf_delete": [{"id": 3, "name": "Mine"}]}}}}, fh)
+        seen = []
+        self.svc._run_limited = lambda name, args: (seen.append(args), (0, [f"plan file: {pf}"]))[1]
+        self.svc.plan_tool_moved = lambda: False
+        self.svc.run_plan()
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0][-2:], ["--only", "radarr"])
+        self.assertNotIn("--only", seen[1])
+        self.assertNotIn("only", self.svc.plan_result)
+        with open(pf, "w", encoding="utf-8") as fh:
+            J.dump({"instances": {"radarr": {"ops": {"cf_delete": []}}}}, fh)
+        self.assertIs(S.plan_file_deletes(pf), False)
+        self.assertIsNone(S.plan_file_deletes(pf + ".gone"))
+
+    def test_a_press_while_the_plan_reads_the_list_is_not_lost(self):
+        # review: the worker marks the plan running before run_plan reads the staged list; a press then must still
+        # get one more plan
+        self.svc.running = "plan"
+        real = self.svc.pending_edits
+        def reading():
+            self.svc.queue_plan_staged()              # a stage press right as the list is read
+            return real()
+        self.svc.pending_edits = reading
+        self.svc._run_limited = lambda name, args: (0, ["plan file: /x/p.json"])
+        self.svc.run_plan()
+        self.assertEqual(self.svc.queue.count("plan"), 1)
 
 
 class NoOpAndGap(CH.Base):

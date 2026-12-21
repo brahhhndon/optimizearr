@@ -80,3 +80,11 @@ class Overrides(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HealthEscaped(unittest.TestCase):
+    def test_an_unread_library_name_is_escaped(self):
+        h = {"<b>x": ("unread", "<b>x (it didn't answer)")}
+        self.assertNotIn("<b>x", S.lib_health_note("<b>x", h))
+        self.assertIn("&lt;b&gt;x", S.lib_health_note("<b>x", h))
+
