@@ -395,9 +395,11 @@ class Profiles(Base):
         html = S.render_profiles(d)
         self.assertIn("WEB 1080p</span> <span class=mut>(<span class=nw>WEBDL-1080p</span> + "
                       "<span class=nw>WEBRip-1080p</span>)</span>", html)
-        self.assertIn("1080p &lt;tv&gt;", html)
-        self.assertIn("No upscales", html)
         self.assertIn("action='/changes/profile'", html)
+        son = S.render_profiles(dict(d, lib="sonarr"))          # 1.1.2: one library at a time (?lib=)
+        self.assertIn("1080p &lt;tv&gt;", son)
+        self.assertIn("No upscales", son)
+        html += S.render_profiles(dict(d, lib="radarr-4k"))
         sec = html.split("id='lib-radarr-4k'")[1].split("</section>")[0]
         self.assertNotIn("action='/changes/profile'", sec)                  # protected: read-only
         self.assertIn("Not read yet", sec)
@@ -585,11 +587,11 @@ class Http(D.HttpBase):
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr", "tags": "", "torrent_delay": "30"})
         self.assertEqual(code, 303)
-        self.assertTrue(h["Location"].startswith("/profiles?msg="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr&msg="), h["Location"])
         self.assertIn("instances.json", self.svc.pending_files())
         code, _, h = self.req("POST", "/changes/profile", self.html(ck),
                               {"section": "delay", "instance": "radarr-4k", "tags": "", "torrent_delay": "30"})
-        self.assertTrue(h["Location"].startswith("/profiles?error="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/profiles?lib=radarr-4k&error="), h["Location"])
         self.assertEqual(self.req("POST", "/changes/profile", {"Accept": "text/html"},
                                   {"section": "delay", "instance": "radarr"})[0], 403)      # cross-origin
         before = self.svc.pending_files()

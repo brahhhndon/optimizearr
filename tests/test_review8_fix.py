@@ -80,8 +80,9 @@ class Normal(Demo):
     def test_7_lone_dots(self):
         self.assertIn("<span>sonarr-anime: propers and repacks, 1" + NB + "indexer" + NB + "to" + NB + "look" + NB
                       + "at</span>", self.page("/"))
-        self.assertIn("<span class=lchg><span class=nw><span class=ldot>· </span>4 settings</span> change on the next "
-                      "Apply</span>", self.page("/profiles"))
+        # 1.1.2: Profiles shows one library at a time; its heading keeps the shape
+        self.assertRegex(self.page("/profiles"), r"<span class=lchg><span class=nw><span class=ldot>· </span>\d+ "
+                         r"settings</span> (?:change on the next Apply|differed before the last Apply)</span>")
         css = S.CSS
         self.assertIn("section.fold summary h2 .lchg{display:block}", css)
         h = self.page("/tiers")

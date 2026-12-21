@@ -30,7 +30,7 @@ WORDS = "a short phrase of one setting or item (a few values), inside its own li
 
 ALLOWED = {
     "Handler._bulk_rename_post": (1, REFUSAL),
-    "Handler._change_post": (4, FLASH),        # 4: the legacy Up/Down flash says what it staged, as Place does
+    "Handler._change_post": (3, FLASH),        # 3: the legacy Up/Down flash says what it staged, as Place does
     "Handler._fix_bulk_act_post": (1, REFUSAL),
     "Handler._settings_post": (6, FLASH),
     "Service._ctier_edit": (1, REFUSAL),

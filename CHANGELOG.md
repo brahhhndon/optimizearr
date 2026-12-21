@@ -5,6 +5,27 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- Profiles: staging one field of a profile (Upgrades, the cutoff, a delay) keeps the profile's other managed
+  settings, in the staged config too (Stop managing stays the only way to drop them). A Stage lands back on that
+  library's comparison and the message names the change (`Staged: radarr · 1080p · Upgrades yes → no`).
+- Profiles shows one library at a time (`?lib=`; the library with something to change comes first), the others as
+  one line each with their state, and links to that library's Ladder, Preferences and Titles by style. Libraries the
+  Apps check couldn't read are named first. A read older than the last Apply is one line with Check again, and opens
+  no card. The Stage forms stack their button below the fields on narrower windows.
+- One ladder: Ranks folds its score matrix and its legacy labels to one line each (the labels open after a press
+  there), and every rank on Ranks, Organize, Preferences and the legacy labels has **Edit on Ladder →** to its row.
+  Place's "your own score…" goes to that rank's score box on the Ladder. Preferences says where upgrades stop per
+  profile, today and after the next Apply, and leaves a default row's choice blank.
+- Organize and the Ladder's staged lists have **Run plan** (the existing `/changes/plan`); Organize says "Counting
+  files…" while it counts. Without script, Up, Down and Place land back at the row they moved, and say what was
+  staged in plain words (`Staged: x265 QxR goes from 3,700 to 4,200 (level with x265 Sartre), radarr only.`). A rank
+  that can't be placed says its one reason.
+- Organize's rows line Up, Down and Place up in fixed columns, the group count a small chip on the name line; Place
+  opens over the row with script (Escape closes it and returns to the button). Between about 760 and 1,100 px the
+  Organize, Ranks and legacy tables switch to their stacked cards instead of scrolling sideways.
+- Titles by style: the bulk bar sits after the list, the buttons say **Move selected to Keep / Efficient /
+  Standard**, Select all leaves titles already staged unticked, and a "hide staged" filter. "Nothing can be staged" comes
+  before the filters.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

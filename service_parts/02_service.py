@@ -7462,9 +7462,12 @@ class Service:
             m = self._staged_model(edits) if edits else model
             opts = rank_place_options(m, instance, key)
             if not opts:
-                raise ValueError(f"{tier_word(key)} can't be placed in {instance}: it isn't one of its x265 ranks, it "
-                                 "has a score of yours (score override: change or remove it on Changes), or another "
-                                 "rank is placed with it. Nothing was staged.")
+                # 1.1.2 (R05-06): the one cause, in words (rank_place_why), never a list of maybes
+                try:
+                    why = rank_place_why(m, instance, key) or "No place to pick for it in this library."
+                except (arrtool.Abort, KeyError, TypeError, ValueError):
+                    why = "No place to pick for it in this library."
+                raise ValueError(f"{tier_word(key)} can't be placed in {instance}. {why} Nothing was staged.")
             cur = arrtool.Builder(m, instance).scores().get(key)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)

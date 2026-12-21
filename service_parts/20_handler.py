@@ -1410,7 +1410,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             return self._send(200, render_styles(v, svc.flash.get(q.get("msg", ""), ""),
                                                  svc.flash.get(q.get("error", ""), ""),
-                                                 select_all=q.get("select_all") == "1"),
+                                                 select_all=q.get("select_all") == "1",
+                                                 hide_staged=q.get("staged") == "hide"),
                               "text/html; charset=utf-8")
         if path == PREFS_PATH:
             svc = self.service
@@ -1420,6 +1421,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("Preferences", f"<section class=warn><p>Can't read your preferences: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=PREFS_PATH),
                                   "text/html; charset=utf-8")
+            if v.get("library"):
+                # 1.1.2 (R05-03): where upgrades stop today and after the next Apply, per profile (Organize's lines)
+                try:
+                    m_ = svc.load_model()
+                    b_ = arrtool.Builder(m_, v["library"])
+                    fl_ = svc.report("fleet")
+                    v = dict(v, cutoffs=organizer_cutoffs(fl_, v["library"], b_.cfg, b_.build(), b_.d, before_apply=bool(
+                        svc.read_before_apply((fl_ or {}).get("at")))))
+                except (arrtool.Abort, OSError, ValueError, KeyError, TypeError):
+                    pass                         # the plan's one number, as before
             return self._send(200, render_preferences(v, svc.flash.get(q.get("msg", ""), ""),
                                                       svc.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -1443,6 +1454,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(d, indent=1), "application/json")
             # 1.1.0 (22A): which library's quality size form starts filled in; compared with library names only
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
+            # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
+            d["lib"] = str(q.get("lib") or "")[:120]
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -4522,10 +4535,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 n, skipped = svc.stage_bulk(f.get("variant", ""), [v for k, v in got if k == "sel"]
                                             + svc.fix_overlay_picks([v for k, v in got if k == "id"]),
                                             keep_guard=f.get("from_rule") == "1")
-                msg = ((f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
-                        if f.get("variant") == "Keep" else
-                        f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and Apply to make it "
-                        "real.") + (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else ""))
+                lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
+                if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
+                    # 1.1.2 (R08-7): Titles by style says the move and the library
+                    msg = (f"Staged {plural(n, 'title')} to move to {f.get('variant')} in {lib_.group(1)}. Plan and "
+                           "Apply on Changes.")
+                elif f.get("variant") == "Keep":
+                    msg = f"{plural(n, 'title')} will stay. One step left: apply them on Changes."
+                else:
+                    msg = (f"Staged {plural(n, 'title')} as {variant_words(f.get('variant'))} on Changes: plan and "
+                           "Apply to make it real.")
+                msg += (f" Skipped {len(skipped)}: " + "; ".join(skipped[:3]) if skipped else "")
                 fixkey = "changes_review"
                 f = {}
             elif path == "/changes/profile":
@@ -4583,7 +4603,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           **ctier_confirm_text(req).slots),
                                       "text/html; charset=utf-8")
                 done = svc.stage_custom_tier(req)
-                msg = f"Staged on Changes: {done}. Next: Run plan on Changes, read it, then Apply."
+                if not ladder_dest(f) and req["do"] in ("up", "down", "place") and req.get("key"):
+                    dest += "#" + organizer_row_id(req["key"])     # 1.1.2 (F3-16): back at the row it moved
+                msg = f"Staged: {done}. Nothing changes until you plan and Apply on Changes."
                 fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_POST:
@@ -4592,8 +4614,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
                 inst = str(f.get("instance") or "")
                 dest = page_url("/tiers", lib=inst if inst != "*" else None, at="legacy") + "#legacy"
-                if f.get("back") == "organize":         # Organize's Up, Down and Place: back to that page
-                    dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
+                if f.get("back") == "organize":         # Organize's Up, Down and Place: back to that page, at the row
+                    dest = page_url(ORGANIZE_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None) + \
+                        ("#" + organizer_row_id(f["key"]) if LEGACY_KEY_RX.match(str(f.get("key") or "")) else "")
                 dest = ladder_dest(f) or dest           # the Ladder's (1.1.2 preview): back there, at its row
                 if f.get("preset") == "low":
                     done = svc.stage_legacy_preset(inst)
@@ -4603,7 +4626,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not f.get("place"):
                         raise ValueError("Pick a place for the label first: nothing was staged")
                     done = svc.stage_legacy(str(f.get("key") or ""), inst, str(f.get("place") or ""))
-                msg = ("Staged on Changes: " + "; ".join(done) + ". Next: Run plan on Changes, read it, then Apply."
+                msg = ("Staged: " + "; ".join(done) + ". Nothing changes until you plan and Apply on Changes."
                        if any(not w.endswith("already") for w in done) else "Nothing to stage: " + "; ".join(done) + ".")
                 if msg.startswith("Staged"):
                     fixkey = "changes_review"        # S6: Changes as a link under the message
@@ -4617,18 +4640,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
                 if rank_place_refusal(f):
                     raise ValueError(STALE_FORM)
+                if not ladder_dest(f):
+                    # 1.1.2 (F3-16, R02-2): without script the press lands back at the row it moved
+                    dest += "#" + (pref_row_id(f["key"]) if f.get("from") == "preferences" else
+                                   organizer_row_id(f["key"]))
                 if f["do"] == "place" and f.get("place") == RANK_PLACE_OWN:
-                    # 1.1.2 (51): your own score: the score it has now, staged as an override, its place off; then
-                    # Score override on Changes with the library and the rank picked, to type the number
+                    # 1.1.2 (51; F6-2): your own score: the score it has now, staged as an override, its place off;
+                    # then the rank's own score box on the Ladder, to type the number and press Enter
                     done, now = svc.stage_rank_own(str(f["key"]), inst)
-                    dest = page_url("/changes", at="add", ovlib=inst, ovkey=str(f["key"])) + "#add"
-                    msg = (f"Staged on Changes: {done}. {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own "
-                           "score and is no longer placed. Next: type the score you want in Score override below and "
-                           "press Stage score, then Run plan.")
+                    dest = page_url(LADDER_PATH, lib=inst) + "#" + ladder_row_id(str(f["key"]))
+                    msg = (f"Staged: {tier_word(str(f['key']))} keeps {fmt_n(now)} as your own score and is no "
+                           "longer placed. Type the score you want in its box here and press Enter.")
+                    fixkey = "changes_review"
                 else:
                     done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
-                    msg = (f"Moved from {fmt_n(was)} to {fmt_n(now)}. Staged on Changes: {done}. Next: Run plan on "
-                           "Changes, read it (FILES DEMOTED lists any file that would score lower), then Apply.")
+                    msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"))
                     fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:
@@ -4641,8 +4667,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
                 done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
-                msg = (f"Moved {'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}. "
-                       "Staged on Changes: " + "; ".join(done) + ". Next: Run plan on Changes, read it, then Apply.")
+                if not ladder_dest(f):
+                    dest += "#" + organizer_row_id(f["key"])     # 1.1.2 (F3-16): back at the row it moved
+                msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
+                       f"{'up' if f['do'] == 'up' else 'down'} one place, from {fmt_n(was)} to {fmt_n(now)}, {inst} "
+                       "only. Nothing changes until you plan and Apply on Changes.")
                 fixkey = "changes_review"
                 f = {}
             elif path == TEMPLATE_POST:

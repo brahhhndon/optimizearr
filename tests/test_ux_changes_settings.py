@@ -107,7 +107,8 @@ class ProfilesMarkDifferences(unittest.TestCase):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
         self.assertIn("<td class=chg>60 min <span class='pill p-warn'>after Apply</span></td>", html)
         self.assertIn("1 setting differs: the next Apply sets it", html)
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>1 setting</span></a>", html)
+        self.assertIn("<a class='chip on' href='/profiles?lib=radarr#lib-radarr' aria-current=page>radarr "
+                      "<span class='pill p-warn'>1 setting</span></a>", html)
         self.assertIn("href='#lib-radarr-cmp'", html)                           # Managed column links the table
         self.assertEqual(S.profile_differs(PROF_LIB), 1)
 
@@ -123,8 +124,12 @@ class ProfilesMarkDifferences(unittest.TestCase):
 
     def test_library_that_manages_nothing_folds(self):
         html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB]})
+        # 1.1.2 (F6-8): a library not picked is one line under Other libraries
+        self.assertNotIn("id='lib-radarr-4k'", html)
+        self.assertIn("<li><a href='/profiles?lib=radarr-4k'>radarr-4k</a>", html)
+        html = S.render_profiles({"libraries": [PROF_LIB, QUIET_LIB], "lib": "radarr-4k"})
         sec = html.split("id='lib-radarr-4k'", 1)[1]
-        self.assertTrue(sec.startswith(" class=fold><details><summary><h2>"))
+        self.assertTrue(sec.startswith(" class=fold><details open><summary><h2>"))      # picked: open
         self.assertIn("1 quality profile, nothing managed", sec.split("</summary>", 1)[0])
 
     def test_datalist_of_live_qualities_and_plain_intro(self):

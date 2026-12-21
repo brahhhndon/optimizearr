@@ -81,11 +81,11 @@ class Organize(CH.Base):
         self.assertIn("<span class='mut nobtn'>x265 MeGusta is placed with it", qxr)
         self.assertNotIn("bslot", qxr)
         x264 = next(x for x in h.split("<tr") if ">x264 Tier 1<" in x)
-        self.assertIn("x264 ranks keep this version&#x27;s order", x264)
+        self.assertIn("x264 ranks keep their default order", x264)          # 1.1.2 (R05-08)
         self.assertIn("A group no list knows scores 0", h)
         self.live(rank_places={}, score_overrides={"megusta": 900})
         v = self.svc.organizer_view("sonarr")
-        self.assertIn("Your own score (Score override on Changes)", v["rank_why"]["megusta"])
+        self.assertIn("Your own score (900), so it has no place to move", v["rank_why"]["megusta"])   # 1.1.2 (R05-10)
 
     def test_your_formats_that_add_to_the_ladder(self):
         self.assertEqual(self.svc.organizer_view("sonarr")["own_add"], [])
@@ -101,7 +101,7 @@ class Organize(CH.Base):
         sec = h[h.index("<section class=ownadd id=own-add>"):]
         sec = sec[:sec.index("</section>")]
         t = text(sec)
-        self.assertIn("Your formats that add to the ladder", t)
+        self.assertIn("Your formats that change a release&#x27;s score".replace("&#x27;", "'"), t)     # 1.1.2 (F6-9)
         self.assertIn("1080 +300 in HD-1080p, HD-720p yours, kept on Changes", t)
         self.assertIn("Odd +50 in HD-1080p -20 in HD-720p yours, not decided yet on Changes", t)
         self.assertNotIn("Theirs", sec)

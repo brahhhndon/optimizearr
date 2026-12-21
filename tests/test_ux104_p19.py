@@ -142,7 +142,7 @@ class OwnColumns(unittest.TestCase):
     def test_no_copies_no_columns(self):
         h = S.render_tiers(ladder(own=[], profiles=[]))
         self.assertIn(">Standard</th>", h)
-        self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section class=ladder>")])
+        self.assertNotIn("<ul class=mut><li><b>", h[:h.index("<section class='ladder fold'>")])
         self.assertIn("doesn't use: Efficient, Lossless, Keep</summary>", h)
 
     def test_an_old_shape_without_own_keeps_every_column(self):

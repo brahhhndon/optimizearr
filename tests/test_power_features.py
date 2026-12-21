@@ -141,10 +141,10 @@ class Marks(unittest.TestCase):
     def test_organize(self):
         h = S.render_organizer(self.view())
         self.assertIn("<table class=cards data-oa=organize>", h)        # a phone card table too (cardify)
-        self.assertIn("<tr data-score=6000 data-files=4 data-name='Prof'>", h)
-        self.assertIn("<tr class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
+        self.assertIn("<tr id='or-prof' data-score=6000 data-files=4 data-name='Prof'>", h)   # 1.1.2: a row anchor
+        self.assertIn("<tr id='or-fav' class=own data-score=4000 data-files=5 data-name='Fav' data-move=1>", h)
         self.assertIn("data-name='Legacy &lt;b&gt;' data-move=1>", h)            # escaped
-        self.assertIn("<tr class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
+        self.assertIn("<tr id='or-fx' class=own data-score=2000 data-files=1 data-name='Fixed'>", h)   # fixed: no Place
         self.assertEqual(h.count("data-move=1"), 2)
         self.assertIn("<tr class=cutrow data-cut=5600 data-below=8 data-profiles='HD'>", h)   # the staged count
         self.assertIn("<option value='above:qxr' data-score=4100>just above QxR · 4,100</option>", h)

@@ -83,7 +83,7 @@ class View(CH.Base):
         self.assertIn("<h3>radarr</h3>", aside)
         self.assertLess(aside.index("<h3>sonarr</h3>"), aside.index("<h3>radarr</h3>"))   # this library first
         self.assertEqual(len(forms(aside, "/changes/remove")), 2)
-        self.assertIn("href='/changes?at=plan#plan'>Review and plan…</a>", aside)
+        self.assertIn("<form class='inline runplan' method=post action='/changes/plan'>", aside)   # 1.1.2: Run plan here
         # the staged row is marked, its new score beside the old one
         mg = next(r for r in v["rows"] if r.get("key") == "megusta")
         self.assertEqual((mg["score"], mg["after"]), (650, 5700))

@@ -114,8 +114,9 @@ class OrganizeProfiles(unittest.TestCase):
         self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”", h)
         self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", h)
         self.assertNotIn("Radarr/Sonarr has", h)
-        self.assertIn("Plan and apply on Changes →", h)
-        self.assertNotIn("Plan and Apply on Changes", h)
+        # 1.1.2 (R02-8): Run plan right in the staged box, then a link to unstage or edit on the Ladder
+        self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", h)
+        self.assertIn("Unstage or edit on the Ladder →", h)
 
 
 class SameScoreWords(unittest.TestCase):

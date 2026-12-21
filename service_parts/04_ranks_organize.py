@@ -79,13 +79,30 @@ def rank_place_options(model, lib, key):
         if t == key or t in places or s.get(t) in seen or not isinstance(s.get(t), int):
             continue
         seen.add(s[t])
-        # the rank's short name in the list ("with x265 Tier 5", not its groups): the row's name has them
-        out.append((f"with:{t}", "with " + rank_level_name(b.d, t).split(" (")[0], s[t]))
-    if isinstance(default, int):
-        out.append(("default", "its own place", default))
+        # 1.1.2 (R05-07): the rank's whole level name, as a legacy label's list says it ("with x265 Tier 7 (all
+        # three rows)"), so a cut name never stands for several ranks
+        out.append((f"with:{t}", "with " + rank_level_name(b.d, t), s[t]))
+    if isinstance(default, int) and default != top:
+        # 1.1.2 (R21-04): one entry a score: its default place only where it isn't the top already
+        out.append(("default", "its default place", default))
     out = [o for o in out if isinstance(o[2], int) and not isinstance(o[2], bool)]
     out.sort(key=lambda o: -o[2])
     return out
+
+
+def rank_place_staged_words(key, lib, was, now, place=None):
+    """1.1.2 (R05-09): the flash after Up, Down or Place on an x265 rank, in plain words: 'Staged: x265 QxR goes from
+    3,700 to 4,200 (level with x265 Sartre), radarr only. Nothing changes until you plan and Apply on Changes.'"""
+    p = str(place or "")
+    where = (" (at the top)" if p == arrtool.RANK_PLACE_TOP else " (its default place)" if p == "default" else
+             f" (level with {rank_level_name(tiers_data(), p[5:])})" if p.startswith("with:") else "")
+    return (f"Staged: {tier_word(key)} goes from {fmt_n(was)} to {fmt_n(now)}{where}, {lib} only. Nothing changes "
+            "until you plan and Apply on Changes. The plan lists any file that would score lower.")
+
+
+def pref_row_id(key):
+    """1.1.2 (F3-16): the id of a Preferences ladder row (pr-, then its key)"""
+    return "pr-" + re.sub(r"[^a-z0-9_-]+", "-", str(key or "").lower())[:60]
 
 
 def rank_place_step(opts, score, up):
@@ -311,7 +328,11 @@ def legacy_labels_html(v, flash=None):
     if not v or not v.get("labels"):
         return ""
     lib, libs = v["library"], v["libraries"]
-    out = ["<section id=legacy class=legacy><h2>Legacy labels</h2>"]
+    # 1.1.2 (F1-05, F3-14): folded to one line with its count; open only when a press here came back to it
+    # (at=legacy). Each label is placed on the Ladder too, a link on its row
+    out = [f"<section id=legacy class='legacy fold'><details{' open' if flash is not None else ''}><summary><h2>"
+           f"Legacy labels <span class=mut>· {_e(plural(len(v['labels']), 'label'))} · placed on the "
+           f"Ladder</span></h2></summary>"]
     if flash and (flash[0] or flash[1]):
         out.append(flash_html(*flash))
     out.append(help_list(
@@ -352,7 +373,9 @@ def legacy_labels_html(v, flash=None):
             who = f"<b>{_e(n)}</b>" if n == lib else _e(n)
             cells.append(line if len(libs) == 1 else f"<span class=nw>{who} {line}</span>")
         name = (f"<b>{_e(r['name'])}</b> <span class=mut>({_e(r['tag'])})</span>"
-                f"<br><span class=mut>default {_e(fmt_n(r['default']))}</span>")
+                f"<br><span class=mut>default {_e(fmt_n(r['default']))}</span>"
+                f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#{_e(ladder_row_id(r['key']))}'>"
+                "Edit on Ladder →</a>")
         used = r["libs"].get(lib, {}).get("score") is not None
         dflt = f"<option value=default>the default · {_e(fmt_n(r['default']))}</option>"
         form = (f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name=key "
@@ -382,7 +405,7 @@ def legacy_labels_html(v, flash=None):
                    + (f"<p>It would stage:</p><ul>{lines}</ul>{btns}" if pre else
                       "<p class='mut emptyl'>Nothing to stage: each of those labels already ranks above "
                       f"{_e(at)}.</p>") + "</div>")
-    out.append("</section>")
+    out.append("</details></section>")
     return "".join(out)
 
 
@@ -425,10 +448,22 @@ def organizer_places(L):
     """[(place token, words, score)] one library's ladder offers a row of the owner's (legacy_place_score's places):
     the cutoff, just above and just below each rank, best first (the order the ladder reads in)"""
     out = [("never", "at the cutoff: never replaced", L["cutoff"])]
+    by = collections.OrderedDict()           # score -> {"above": (token, level name), "below": ...}
     for side in ("above", "below"):
         for lv in L["levels"]:
             t = f"{side}:{lv['keys'][0]}"
-            out.append((t, f"just {side} {lv['name']}", legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])))
+            sc = legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])
+            by.setdefault(sc, {}).setdefault(side, (t, lv["name"]))
+    # 1.1.2 (R21-04): one slot a score. "just above SEV" and "just below Prof" scoring the same are one place,
+    # named once: between Prof and SEV
+    for sc, sides in by.items():
+        if sc == L["cutoff"]:
+            continue                         # the cutoff's own entry says it
+        if "above" in sides and "below" in sides:
+            out.append((sides["above"][0], f"between {sides['below'][1]} and {sides['above'][1]}", sc))
+        else:
+            side, (t, name) = next(iter(sides.items()))
+            out.append((t, f"just {side} {name}", sc))
     out.sort(key=lambda x: -x[2] if isinstance(x[2], int) else 0)
     return out
 
@@ -644,7 +679,33 @@ def _org_actions(r, v):
     # a row with no button of its own says why in a short line (1.1.2, 48: QxR had none and nothing said so). A rank's
     # name is still the link to its groups on Ranks (B13, 1.1.0 review)
     why = organizer_no_buttons_words(r, v)
-    return f"<span class='mut nobtn'>{_e(why)}</span>" if why else ""
+    if not why:
+        return ""
+    # 1.1.2 (R21-06, F3-07): a pointer names the one place it means, with a link and the library
+    href = organizer_why_href(r, v)
+    if href:
+        return (f"<span class='mut nobtn'>{_e(why)} <a class=nw href='{_e(href)}'>"
+                f"{'Ladder' if href.startswith(LADDER_PATH) else 'What if'} ({_e(lib)}) →</a></span>")
+    return f"<span class='mut nobtn'>{_e(why)}</span>"
+
+
+def organizer_why_href(r, v):
+    """where a row with no button of its own is changed: a rank with your own score at its score box on the Ladder,
+    an x264 rank or No rank on What if for this library (a group moves between ranks there)"""
+    lib = v["library"]
+    k = r.get("kind")
+    if k == "rank" and r.get("key") in (v.get("own_scores") or ()) or \
+            k == "rank" and "Your own score" in str((v.get("rank_why") or {}).get(r.get("key")) or ""):
+        return page_url(LADDER_PATH, lib=lib) + "#" + ladder_row_id(r.get("key"))
+    if k in ("x264", "none"):
+        return page_url("/what-if", lib=lib)
+    return ""
+
+
+def organizer_row_id(key):
+    """1.1.2 (F3-16, R02-2): the id of an Organize row (or-, then its key), so a press without script lands back on
+    the row it moved"""
+    return "or-" + re.sub(r"[^a-z0-9_-]+", "-", str(key or "").lower())[:60]
 
 
 def _org_slot(up, html):
@@ -660,13 +721,13 @@ def organizer_no_buttons_words(r, v):
     if k == "rank":
         return (v.get("rank_why") or {}).get(r.get("key")) or ""
     if k == "x264":
-        return "x264 ranks keep this version's order. Move a group between them on What if."
+        return "x264 ranks keep their default order. Move one of their groups on"
     if k == "large":
         return "A size rule, not a rank: it has no place to pick."
     if k == "legacy" and r.get("fixed"):
         return LEGACY_FIXED_WORDS[:1].upper() + LEGACY_FIXED_WORDS[1:] + "."
     if k == "none":
-        return "A group no list knows scores 0. Rank it with Move a group on Changes."
+        return "A group no list knows scores 0. Give it a rank on"
     return ""
 
 
@@ -677,7 +738,8 @@ def rank_place_why(model, lib, key):
     cfg = b.cfg
     ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
     if key in ov:
-        return "Your own score (Score override on Changes). Leave its score blank there to place it here again."
+        return (f"Your own score ({fmt_n(ov.get(key))}), so it has no place to move. Leave its score blank on the "
+                "Ladder to place it again.")
     places = arrtool.rank_places_of(cfg)
     by = [k for k, v_ in places.items() if v_ == "with:" + key and k != key]
     if by:
@@ -685,7 +747,7 @@ def rank_place_why(model, lib, key):
         return (f"{names} {'is' if len(by) == 1 else 'are'} placed with it, so it keeps its place. Move "
                 f"{'that rank' if len(by) == 1 else 'those ranks'} first to move this one.")
     if key == "fallback":
-        return "It scores x265 releases no rank names, so it stays under every rank."
+        return "It scores x265 releases from groups no rank names. It has no place of its own to pick."
     return "No place to pick for it in this library."
 
 
@@ -713,10 +775,11 @@ def organizer_own_add_html(rows, lib):
               else "<br>".join(f"{_e(signed_n(p[1]))} <span class=mut>in {_e(p[0])}</span>" for p in ps))
         trs.append(f"<tr><td><b>{_e(r['name'])}</b></td><td class=num>{sc}</td>"
                    f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
-    return ("<section class=ownadd id=own-add><h3>Your formats that add to the ladder</h3>"
-            f"<p class=mut>A release that matches one of these scores its rank plus these points in {_e(lib)}'s "
-            "profiles, so it can sit above the rank it has here. Change or stop one on <a href='/changes#formats'>"
-            "Changes</a>.</p><table><tr><th>format</th><th class=num>points</th><th>where it is set</th></tr>"
+    return ("<section class=ownadd id=own-add><h3>Your formats that change a release's score</h3>"
+            f"<p class=mut>A release that matches one of these scores its rank plus or minus these points in "
+            f"{_e(lib)}'s profiles, so it can land above or below the rank it has here. Keep or stop one on "
+            "<a href='/changes#formats'>Changes</a>. Its score is set in Radarr/Sonarr: Optimizearr doesn't change "
+            "formats it didn't build.</p><table><tr><th>format</th><th class=num>points</th><th>where it is set</th></tr>"
             + "".join(trs) + "</table></section>")
 
 
@@ -811,7 +874,16 @@ def _org_cut_html(c, lib=""):
     return _org_ghost_row(c, lib=lib) if c.get("ghost") else _org_cut_row(c, lib=lib)
 
 
-def organize_staged_html(lib, n, here, arrows=True):
+def staged_run_plan_html(back_words="Changes"):
+    """1.1.2 (R02-8, R13-F3): Run plan right where the change was staged: a plain form posting the existing
+    /changes/plan (it only reads Radarr and Sonarr and writes a plan file), landing on Changes' plan step. No script
+    needed, no new route"""
+    return (f"<form class='inline runplan' method=post action='/changes/plan'><button class=pri>Run plan</button>"
+            f"</form> <span class=mut>then read it and Apply on <a href='/changes?at=plan#plan'>{_e(back_words)}</a>."
+            "</span>")
+
+
+def organize_staged_html(lib, n, here, arrows=True, counting=False):
     """Organize's staged note (review 4, A1): how many changes are staged in all, and which of them change this
     ladder, so "2 changes staged" never sits over a list of one. n: every staged change; here: the ones for this
     library or every library that move a rank or a score (describe_edit's words)"""
@@ -827,14 +899,18 @@ def organize_staged_html(lib, n, here, arrows=True):
                      f"<p>The other {n - k} are for other libraries or other settings.</p>")
     else:
         lines.append(f"<p>None of them changes {_e(lib)}'s ladder.</p>")
-    if k and arrows:
+    if counting:
+        # batch A's contract (organizer_view counting=True): the files after the staged changes are still counted
+        lines.append("<p class=mut>Counting files…</p>")
+    elif k and arrows:
         lines.append("<p>Below, each staged move shows as its old score → its new score.</p>")
     elif k:
         # review 6 (F1-11): a group joining a rank changes no score, so no row has an arrow: said, never promised
         lines.append("<p>No score on this ladder changes, so no row shows an arrow. A moved group's files count on "
                      "its new rank once you apply it.</p>")
     return (f"<section class=note{data_counts(staged=n, ladder=k)}>" + "".join(lines)
-            + "<p><a href='/changes'>Plan and apply on Changes →</a></p></section>")
+            + f"<div class=orun>{staged_run_plan_html()} <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Unstage or "
+              "edit on the Ladder →</a></div></section>")
 
 
 def render_organizer(v, note="", err=""):
@@ -864,8 +940,9 @@ def render_organizer(v, note="", err=""):
         more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
               "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
               "An x265 rank moves as a whole: to the top (over every rank and never replaced), level with another "
-              "rank, or back to this version's place. The plan lists any file that would score lower.",
-              "A rank's name opens its groups on Ranks.",
+              "rank, or back to its default place. The plan lists any file that would score lower.",
+              "A rank's name opens its groups on Ranks. Edit on Ladder opens its row on the Ladder, where you can "
+              "type a score of your own.",
               "File counts come from the last library audit"
               + (f" ({v['files_at']})" if v.get("files_at") else "") + ". Cutoffs come from the last Apps check"
               + (f" ({v['fleet_at']})" if v.get("fleet_at") else "") + ". Nothing here calls Radarr or Sonarr."]))
@@ -875,7 +952,8 @@ def render_organizer(v, note="", err=""):
         rows_ = [r for r in v.get("rows") or [] if isinstance(r, dict)]
         arrows = any(r.get("new") or r.get("gone") or (r.get("after") is not None and r["after"] != r.get("score"))
                      or (r.get("files_after") is not None and r["files_after"] != r.get("files")) for r in rows_)
-        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows))
+        out.append(organize_staged_html(lib, _int(v.get("staged_count")), v.get("staged_here") or [], arrows,
+                                        counting=bool(v.get("counting"))))
     if not v.get("files_total"):
         out.append("<div class=mut>No file counts yet: they come from the library audit. "
                    + post_form("/jobs/run", {"job": "audit", "back": page_url(ORGANIZE_PATH, lib=lib)},
@@ -892,7 +970,12 @@ def render_organizer(v, note="", err=""):
             extra = (f"<br><span class=mut>{_e(', '.join(r.get('groups') or [])[:200])} · "
                      f"{_e(CTIER_CODEC_WORDS.get(r.get('codec'), r.get('codec')))}</span>")
         elif r["kind"] == "rank" and r.get("groups"):
-            extra = f"<br><span class=mut>{_e(plural(r['groups'], 'group'))}</span>"
+            # 1.1.2 (F6-7): the group count a trailing chip on the name's line, so the row stays one line
+            extra = f" <span class='gchip mut'>{_e(plural(r['groups'], 'group'))}</span>"
+        if r["kind"] in ("rank", "legacy", "own", "x264") and not r.get("gone") and (r.get("key") or r.get("cf")):
+            # 1.1.2 (F4-07, F6-1): the one editor: every rank's row on the Ladder
+            extra += (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+                      f"{_e(ladder_row_id(r.get('key') or r['cf']))}'>Edit on Ladder →</a>")
         kind = ORGANIZE_KIND_WORDS.get(r["kind"], r["kind"])
         cls = " class=own" if r["kind"] in ("own", "legacy") else ""
         # the page script's drag to rank reads these (power-rank.mjs): a row it may move (one with a Place form), its
@@ -905,16 +988,20 @@ def render_organizer(v, note="", err=""):
         if r["kind"] in ("rank", "x264") and r.get("cf"):
             name = (f"<a class=rkn href='{_e(page_url('/tiers', lib=lib, q=r['cf']))}' title='Its groups on Ranks'>"
                     f"{name}</a>")
-        out.append(f"<tr{cls}><td>{name}{extra}</td><td>{_e(kind)}</td>"
-                   f"<td class=num>{_org_score_cell(r)}</td><td class=num>{_org_files_cell(r)}</td>"
+        rid = f" id='{_e(organizer_row_id(r.get('key') or r.get('cf') or r['name']))}'"
+        out.append(f"<tr{rid}{cls}><td>{name}{extra}</td><td>{_e(kind)}</td>"
+                   f"<td class=num>{_org_score_cell(r)}</td>"
+                   f"<td class=num>{_org_files_cell(r) if not v.get('counting') else '…'}</td>"
                    f"<td class=act>{_org_actions(r, v)}</td></tr>")
     for c in cuts:
         out.append(_org_cut_html(c, lib))
     out.append("</table></section>")
     out.append(organizer_own_add_html(v.get("own_add"), lib))
     out.append(organizer_own_html(v))
-    out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
-               "if</a> (move one group) · <a href='/changes'>Changes</a> (plan and Apply).</p>")
+    out.append(f"<p class=mut>See also: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a> (scores, every staged "
+               f"change) · <a href='{_e(page_url('/tiers', lib=lib))}'>Ranks</a> (each rank's groups) · "
+               f"<a href='{_e(page_url('/what-if', lib=lib))}'>What if</a> (move one group) · <a href='/changes'>"
+               "Changes</a> (plan and Apply).</p>")
     return page("Organize ranks", "".join(out))
 
 
@@ -963,20 +1050,24 @@ def _prefs_ladder(v):
     """the ladder best first, the until line where it falls, each row's own choice in words and (an x265 rank) its
     Place form: the existing rank-place staging"""
     lib, until = v["library"], v.get("until")
-    out = ["<table class=prefl><tr><th>rank, best first</th><th>your choice</th>"
+    out = ["<table class=prefl><tr><th>rank, best first</th><th>your choice <span class=mut>(blank: default)</span></th>"
            "<th class=act><span class=sr>Actions</span></th></tr>"]
     line = isinstance(until, int) and not isinstance(until, bool)
+    # 1.1.2 (R05-03): the line is where the next Apply puts it; say so when the arr has another number today
+    later = any(c.get("differs") and c.get("read") for c in v.get("cutoffs") or ())
+    stop = "Upgrades stop here after the next Apply." if later else "Upgrades stop here."
     for r in v.get("rows") or []:
         sc = r.get("score")
         if line and isinstance(sc, int) and sc < until:
-            out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>A file at or above "
+            out.append(f"<tr class=prefcut><td colspan=3><b>{_e(stop)}</b> <span class=mut>A file at or above "
                        f"this line ({_e(fmt_n(until))} points) is never replaced.</span></td></tr>")
             line = False
         mine = [w for w in ((f"placed {r['place']}" if r.get("place") else ""),
                             ("your own score" if r.get("own_score") else ""),
                             ("your own rank" if r.get("kind") == "own" else "")) if w]
+        # 1.1.2 (F6-10, R05-08): a badge only where there is a choice; a default row's cell stays blank
         choice = "<span class='pill p-find'>" + "</span> <span class='pill p-find'>".join(_e(w) for w in mine) + \
-            "</span>" if mine else "<span class=mut>as shipped</span>"
+            "</span>" if mine else "<span class=sr>default</span>"
         act = ""
         opts = r.get("opts") or []
         if opts:
@@ -986,8 +1077,12 @@ def _prefs_ladder(v):
                    f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'], own=sc)}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
-        out.append(f"<tr><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
-                   f"</span></td><td>{choice}</td><td class=act>{act}</td></tr>")
+        edl = (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
+               f"{_e(ladder_row_id(r.get('key') or r.get('cf') or r['name']))}'>Edit on Ladder →</a>"
+               if r.get("key") or r.get("cf") else "")
+        rid = f" id='{_e(pref_row_id(r['key']))}'" if r.get("key") else ""
+        out.append(f"<tr{rid}><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
+                   f"</span>{edl}</td><td>{choice}</td><td class=act>{act}</td></tr>")
     if line:
         out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>"
                    f"({_e(fmt_n(until))} points)</span></td></tr>")
@@ -997,6 +1092,29 @@ def _prefs_ladder(v):
     out.append("<details class=hfold><summary>The scores in points</summary><table class=prefn><tr><th>rank</th>"
                f"<th class=num>score</th></tr>{nums}</table></details>")
     return "".join(out)
+
+
+def prefs_until_html(v):
+    """1.1.2 (R05-03): where upgrades stop, per profile, today and after the next Apply when the two differ ('Upgrades
+    stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
+    one number when there are none. The numbers are set in the config file for now"""
+    cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
+    gap = (f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more. The upgrade-until "
+           "score, the minimum and the step are set in the config file for now.")
+    if not cuts:
+        return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
+                f"replaced. {gap}</p>")
+    lis = []
+    for c in cuts:
+        if c.get("read") and c.get("differs"):
+            w = (f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b> today, <b>{_e(fmt_n(c['apply']))}</b> after the next "
+                 "Apply")
+        elif c.get("stale"):
+            w = f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b> <span class=mut>(set by the last Apply)</span>"
+        else:
+            w = f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b>"
+        lis.append(f"<li>{w} · {_org_who_html(c)}</li>")
+    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is never replaced. {gap}</p>")
 
 
 def _prefs_copies(v):
@@ -1052,9 +1170,7 @@ def render_preferences(v, note="", err=""):
     else:
         until = v.get("until")
         out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
-                   + (f"<p>Upgrades stop at <b>{_e(fmt_n(until))}</b> points: a file at or above it is never "
-                      "replaced. A release replaces a file only when it scores at least "
-                      f"{_e(fmt_n(v.get('gap')))} more.</p>" if isinstance(until, int) else "")
+                   + (prefs_until_html(v) if isinstance(until, int) else "")
                    + _prefs_ladder(v)
                    + f"<p class=mut>More: <a href='{_e(page_url(ORGANIZE_PATH, lib=lib))}'>Organize</a> (your own "
                      "ranks and legacy labels, with file counts) · <a href='/what-if'>What if</a> (move one group) · "
@@ -1092,6 +1208,12 @@ STYLES_MOSTLY = ("x264", "x265")
 STYLES_BACK_RX = re.compile(r"^/styles(?:\?[A-Za-z0-9_.~=&%+-]{1,400})?\Z")
 
 
+def styles_move_button(v):
+    """1.1.2 (F3-09): the bulk bar's button for one list, named for what it does: Move selected to Keep"""
+    return (f"<button name=variant value='{_e(v)}' title='At most {BULK_MAX} titles a press; nothing changes in Radarr "
+            f"or Sonarr until you plan and Apply on Changes'>Move selected to {_e(v)}</button> ")
+
+
 def styles_source_words(r, app):
     """where a row's list comes from, in words"""
     arr = APP_NAMES.get(app, "Radarr/Sonarr")
@@ -1100,14 +1222,18 @@ def styles_source_words(r, app):
         w = f"overlay.json: {lst}"
         return w + (f" (moves to {lst} at the next Apply)" if lst != r.get("style") else "")
     if r.get("src") == "file":
+        # 1.1.2 (F4-15): said from the files the row counts, so the two never disagree
+        if _int(r.get("x265")) and not _int(r.get("x264")):
+            return "the file: lossless audio"
         return "the file: an x264 file with lossless audio"
     if r.get("src") == "arr":
         return f"picked in {arr} (not in overlay.json)"
     return "the library's own ladder"
 
 
-def render_styles(v, note="", err="", select_all=False):
-    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected"""
+def render_styles(v, note="", err="", select_all=False, hide_staged=False):
+    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected.
+    select_all: every row not staged yet starts ticked; hide_staged: rows already staged are left out (1.1.2)"""
     lib = v.get("library")
     out = [flash_html(note, err)]
     if lib is None:
@@ -1130,6 +1256,10 @@ def render_styles(v, note="", err="", select_all=False):
     if v.get("staged_count"):
         out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
                    "<a href='/changes'>Changes</a>.</p>")
+    if not v.get("stageable"):
+        # 1.1.2 (F4-15): said first, above the filters
+        out.append("<p class=warn>Nothing can be staged for this library: give it a Keep or Efficient copy on "
+                   "<a href='/settings?tab=libraries'>Settings → Libraries</a> first.</p>")
     keep = {"lib": lib, "style": style}
     links = " · ".join(
         (f"<b aria-current=true>{_e(s_)} ({_e(fmt_n(n_))})</b>" if s_ == style else
@@ -1152,28 +1282,33 @@ def render_styles(v, note="", err="", select_all=False):
                + sel("mostly", "Files", [("", "any files"), ("x264", "mostly x264"), ("x265", "mostly x265")],
                      v.get("mostly") or "")
                + sel("sort", "Order", [(k, STYLES_SORT_WORDS[k]) for k in STYLES_SORTS], v.get("sort"))
+               + sel("staged", "Staged titles", [("", "staged shown"), ("hide", "hide staged")],
+                     "hide" if hide_staged else "")
                + "<button>Show</button>"
                + (f" <a href='{_e(page_url(STYLES_PATH, **keep))}'>Clear</a>"
-                  if v.get("q") or v.get("src") or v.get("mostly") else "") + "</form>")
+                  if v.get("q") or v.get("src") or v.get("mostly") or hide_staged else "") + "</form>")
     if not v.get("audited"):
         out.append("<p class=mut>No library audit yet: run <b>audit</b> on <a href='/system/tasks'>Tasks</a>, then "
                    "come back.</p></section>")
         return page("Titles by style", "".join(out), current=STYLES_PATH)
     here = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
                     sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
+                    staged="hide" if hide_staged else "",
                     page=v.get("page") if _int(v.get("page")) > 1 else "")
     fid = "bulk-styles"
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
     rows = v.get("rows") or []
-    if v.get("stage") and rows:
-        out.append(bulk_bar(fid, BULK_POST, here, [stage_button(x) for x in v["stage"]],
-                            "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
-                            "Sonarr until you plan and Apply on Changes.</span>"
-                            + bulk_caps_line([("to stage", BULK_MAX)])
-                            + f"<span class=bsall>{select_all_links(here, select_all)}</span>"))
-    elif not v.get("stageable"):
-        out.append("<p class=mut>Nothing can be staged for this library: give it a Keep or Efficient copy on "
-                   "<a href='/settings?tab=libraries'>Settings → Libraries</a> first.</p>")
+    hidden = 0
+    if hide_staged:
+        hidden = sum(1 for r in rows if r.get("staged"))
+        rows = [r for r in rows if not r.get("staged")]
+    # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
+    bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
+                   "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
+                   "Sonarr until you plan and Apply on Changes.</span>"
+                   + bulk_caps_line([("to stage", BULK_MAX)])
+                   + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
+        if v.get("stage") and rows else ""
     if not rows:
         out.append(nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
                    (v.get("q") or v.get("src") or v.get("mostly")) else
@@ -1181,7 +1316,9 @@ def render_styles(v, note="", err="", select_all=False):
     else:
         body = []
         for r in rows:
-            cb = bulk_cb(fid, ov, lib, r["item"], select_all, r["title"]) if v.get("stage") else ""
+            # 1.1.2 (R08-6): Select all leaves a title already staged unticked (it would only use up the cap)
+            cb = bulk_cb(fid, ov, lib, r["item"], select_all and not r.get("staged"), r["title"]) \
+                if v.get("stage") else ""
             yr = f" <span class=mut>({_e(r['year'])})</span>" if r.get("year") else ""
             prof = f"<div class=mut>{_e(r['profile'])}</div>" if r.get("profile") else ""
             stg = (f"<div><span class='pill p-find'>staged: {_e(variant_words(r['staged']))}</span></div>"
@@ -1193,16 +1330,17 @@ def render_styles(v, note="", err="", select_all=False):
                         f"<td>{_e(styles_source_words(r, app))}{stg}</td></tr>")
         out.append("<table class=styl><tr><th>title</th><th class=num>files</th><th class=num>size</th>"
                    "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
-                   + "".join(body) + "</table>")
+                   + "".join(body) + "</table>" + bar)
         n_, pg, pages = _int(v.get("total")), _int(v.get("page")) or 1, _int(v.get("pages")) or 1
-        nav = [f"{_e(plural(n_, 'title'))}"]
+        nav = [f"{_e(plural(n_, 'title'))}"] + ([f"{_e(plural(hidden, 'staged title'))} hidden on this page"]
+                                                 if hidden else [])
         if pages > 1:
             nav.append(f"page {pg} of {pages}")
 
             def at(p_):
                 return page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"),
                                 mostly=v.get("mostly"), sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
-                                page=p_ if p_ > 1 else "")
+                                staged="hide" if hide_staged else "", page=p_ if p_ > 1 else "")
             if pg > 1:
                 nav.append(f"<a href='{_e(at(pg - 1))}'>Previous</a>")
             if pg < pages:

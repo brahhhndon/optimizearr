@@ -57,8 +57,10 @@ class ProfilesHint(unittest.TestCase):
         self.assertIn("<input name=max inputmode=decimal maxlength=8>", form)
         self.assertIn("Press Stage to stage it.", form)
         self.assertNotIn("confirmed", form)
-        # the other library's form stays empty
-        other = h[h.index("<form id='qs-sonarr'"):]
+        # 1.1.2: the other library isn't drawn (one library a page), only its line
+        self.assertNotIn("<form id='qs-sonarr'", h)
+        other = S.render_profiles({"libraries": [lib(), lib(instance="sonarr", app="sonarr")], "lib": "sonarr"})
+        other = other[other.index("<form id='qs-sonarr'"):]
         other = other[:other.index("</form>")]
         self.assertNotIn("value='95'", other)
         self.assertIn("<option value='' selected disabled>", other)

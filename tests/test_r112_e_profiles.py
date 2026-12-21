@@ -122,5 +122,42 @@ class Pages(CH.Base):
         self.assertIn("Staged: radarr · 1080p · Upgrades yes → no", h)
 
 
+class OneLibrary(unittest.TestCase):
+    """F1-01, F6-8, R20-13: one library's card, the others one line each; the read state said once"""
+    LIBS = [{"instance": "a", "app": "radarr", "mode": "tiered", "live": None},
+            {"instance": "b", "app": "sonarr", "mode": "tiered", "live": None},
+            {"instance": "c", "app": "radarr", "mode": "protect", "protected": True, "live": None}]
+
+    def test_one_card_and_the_others_as_lines(self):
+        h = S.render_profiles({"libraries": self.LIBS, "lib": "b"})
+        self.assertIn("<section id='lib-b' class=fold>", h)
+        self.assertNotIn("id='lib-a'", h)
+        self.assertIn("<a class=chip href='/profiles?lib=a#lib-a'>", h)
+        self.assertIn("<a class='chip on' href='/profiles?lib=b#lib-b' aria-current=page>", h)
+        others = h[h.index("<section class=pfothers>"):]
+        self.assertIn("<a href='/profiles?lib=a'>a</a>", others)
+        self.assertIn("<a href='/profiles?lib=c'>c</a>", others)
+        # links from the card to the same library elsewhere
+        self.assertIn("href='/ladder?lib=b'", h)
+        # a name not in the list falls back to a real one, never an error
+        self.assertIn("id='lib-a'", S.render_profiles({"libraries": self.LIBS, "lib": "<nope>"}))
+
+    def test_unread_libraries_are_named_first(self):
+        w = S.profiles_unread_line(self.LIBS)
+        self.assertIn("a", w)
+        self.assertIn("b", w)
+        self.assertNotIn(">c<", w)                                       # protected: not read on purpose
+        self.assertIn("Check again", w)
+        self.assertEqual(S.profiles_unread_line([dict(self.LIBS[0], live={"quality": []})]), "")
+
+    def test_read_before_the_last_apply_is_one_line(self):
+        w = S.profiles_stale_line("2026-12-20T10:00:00+00:00", "2026-12-20T11:00:00+00:00",
+                                  {"at": "2026-12-20T12:00:00+00:00", "nothing": True})
+        self.assertIn("before the last Apply", w)
+        self.assertIn("read them later and found them matching", w)
+        self.assertIn("action='/jobs/run'", w)                           # the toolbar's own read-only Check again
+        self.assertEqual(w.count("<p"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

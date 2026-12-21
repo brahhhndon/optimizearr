@@ -389,7 +389,9 @@ class ReviewFixes(unittest.TestCase):
 
     def test_one_wording_for_the_count(self):
         h = S.render_profiles({"libraries": [scored_lib(), scored_lib(instance="radarr4k")]})
-        self.assertIn("<a class=chip href='#lib-radarr'>radarr <span class='pill p-warn'>2 settings</span></a>", h)
+        # 1.1.2 (F1-01): the chips pick the one library shown
+        self.assertIn("<a class='chip on' href='/profiles?lib=radarr#lib-radarr' aria-current=page>radarr "
+                      "<span class='pill p-warn'>2 settings</span></a>", h)
         self.assertNotIn(" differ</span></a>", h)
 
     def test_compare_column_names_optimizearr_for_its_own_rows(self):
