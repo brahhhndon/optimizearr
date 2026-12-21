@@ -1009,9 +1009,34 @@ def ladder_file_scores(model, name, files):
     size) is left out"""
     b = Builder(model, name)
     R = b.build()
-    cfs = prepare_cfs(R["cfs"].values())             # one file list, many evaluations (1.1.2)
+    return ladder_file_sums(b, R, ladder_file_matches(model, name, files, built=(b, R)))
+
+
+def ladder_cf_specs(R):
+    """{format name: its definition as text}: what decides whether a file matches it (never its score)"""
+    return {c.get("name"): json.dumps(c.get("specifications"), sort_keys=True, default=str) for c in R["cfs"].values()}
+
+
+def ladder_file_matches(model, name, files, built=None, prior=None):
+    """1.1.2: the slow half of ladder_file_scores, kept apart so a score or a place change is only a sum: which formats
+    each file matches (it depends on the formats' definitions, never their scores). -> {"fp": _formats_fingerprint,
+    "specs": ladder_cf_specs, "sets": [frozenset of format names] (each distinct set once), "files": [(index into
+    sets, profile)]} in ladder_file_scores's file order. prior: an earlier result for the same files (the live
+    formats): only the formats whose definitions differ, or are new, are evaluated again; a format in both with the
+    same definition keeps its answer, which is the same answer (each format matches a file on its own)"""
+    b, R = built or (Builder(model, name), None)
+    R = R if R is not None else b.build()
     app = (model.inst(name) or {}).get("app")
-    out = []
+    specs = ladder_cf_specs(R)
+    if prior and prior.get("app", app) == app and isinstance(prior.get("specs"), dict):
+        same = {n for n, s in specs.items() if prior["specs"].get(n) == s}
+        todo = [c for c in R["cfs"].values() if c.get("name") not in same]
+        old_sets = prior["sets"]
+        old_files = iter(prior["files"])
+    else:
+        same, todo, old_sets, old_files = set(), list(R["cfs"].values()), None, None
+    cfs = prepare_cfs(todo)                          # one file list, many evaluations (1.1.2)
+    sets, index, out = [], {}, []
     for f in (files or [])[:LADDER_FILES_MAX]:
         if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
             continue
@@ -1019,8 +1044,30 @@ def ladder_file_scores(model, name, files):
         res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
         names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
                          group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
-                         resolution=res or 1080)
-        out.append((ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof))
+                         resolution=res or 1080) if todo else set()
+        if old_sets is not None:
+            names |= old_sets[next(old_files)[0]] & same
+        k = frozenset(names)
+        i = index.get(k)
+        if i is None:
+            i = index[k] = len(sets)
+            sets.append(k)
+        out.append((i, prof))
+    return {"fp": _formats_fingerprint(R, app), "specs": specs, "sets": sets, "files": out, "app": app}
+
+
+def ladder_file_sums(b, R, matched):
+    """ladder_file_scores from ladder_file_matches: [(row label, score, profile)], the label and the score worked out
+    once for each distinct (format set, profile). b, R: the library's Builder and its built formats, whose
+    definitions must be the ones `matched` was made with (matched["fp"]); only the scores may differ"""
+    memo, out = {}, []
+    sets = matched["sets"]
+    for i, prof in matched["files"]:
+        got = memo.get((i, prof))
+        if got is None:
+            names = sets[i]
+            got = memo[(i, prof)] = (ladder_row_label(names, R), _whatif_score(b, R, names, prof), prof)
+        out.append(got)
     return out
 
 

@@ -126,14 +126,14 @@ class PageMemo(C.ServiceBase):
         self.svc.page_changed()                                                          # a POST
         self.svc.fix_items()
         self.assertEqual(self.build.n, 5)
-        self.clock.advance(minutes=1)                                                    # "5 min ago" words
+        self.clock.advance(minutes=1)        # 1.1.2 (F2-6): not the minute; PAGE_CACHE_MAX_AGE bounds "5 min ago"
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 6)
+        self.assertEqual(self.build.n, 5)
         self.svc.cfg = dict(self.svc.cfg)                                                # a reload
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 7)
+        self.assertEqual(self.build.n, 6)
         self.svc.fix_items()
-        self.assertEqual(self.build.n, 7)
+        self.assertEqual(self.build.n, 6)
 
     def test_trusted_for_at_most_max_age(self):
         self.svc.page_cache = True

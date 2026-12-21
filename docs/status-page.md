@@ -1058,7 +1058,9 @@ no key enters the page). It starts with the way back to the page it was opened f
     [What a rank move writes](#changes-to-apply)).
 - **Organize** (`/tiers/organize`): one Managed library's ladder by score, with this tool's ranks, your legacy
   labels, your own ranks and a dashed line for each cutoff read from the last Apps check. Each row counts its files
-  from the last audit, and the count once staged changes are applied. Your own rows and your legacy labels have
+  from the last audit, and the count once staged changes are applied. A staged score, place or step counts at once;
+  a staged group move, conversion or rank of your own is counted in the background, so the ladder shows first and
+  its staged counts follow on a later load. Your own rows and your legacy labels have
   **Up**, **Down** and **Place** (staged at once). Up and Down move a row one place from where it sits now, staged
   changes included: a second press moves it again, and a page another tab has changed still moves from the stored
   place (the message says from where to where). At the top or bottom place, Up or Down stages nothing and says so.

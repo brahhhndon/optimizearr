@@ -163,8 +163,15 @@ class Service:
         # 1.1.2: the estimate runs in a thread of its own (compute_simulate_later): one at a time, once more if asked
         self.simulate_state_lock = threading.Lock()
         self.simulate_running = self.simulate_again = False
-        self.whatif_cache = {}
-        self.ladder_cache = {}
+        self.whatif_run_lock = threading.Lock()     # what_if: one computation at a time (its cache: view_lru)
+        self.ladder_cache = {}           # the Ladder editor's (24_ladder_editor)
+        # 1.1.2: the ladder pages' caches (_view_cached): {view kind: OrderedDict {(kind, library): (stamp, value)}},
+        # least recently used out first, one entry a library and kind (a new stamp replaces it); the keys being worked
+        # out now ({key: Event}: a second request waits for the first); the file-count worker's queue
+        self.view_lru = {}
+        self.view_inflight = {}
+        self.ladder_bg_queue = collections.OrderedDict()
+        self.ladder_bg_running = None
         self.explain_lock = threading.Lock()
         self.explain_runner = self._run_explain
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
@@ -1123,6 +1130,8 @@ class Service:
             out.append(str(r))
         if getattr(self, "simulate_running", False):
             out.append("estimate")
+        if getattr(self, "ladder_bg_running", None):
+            out.append("Organize file counts")       # 1.1.2: the file-count worker (_ladder_bg)
         sl = getattr(self, "act_slots", None)
         left = getattr(sl, "_value", None)
         if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
@@ -7246,15 +7255,8 @@ class Service:
         tiered = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"]
         if lib not in tiered:
             lib = tiered[0] if tiered else None
-        stamp = tuple(os.path.getmtime(p) if os.path.exists(p) else 0
-                      for p in (model.data_path, self.config_path, self.overlay_path, self.moves_path))
-        key = (lib, stamp)
-        with self.whatif_lock:
-            if key not in self.ladder_cache:
-                if len(self.ladder_cache) > 10:
-                    self.ladder_cache.clear()
-                self.ladder_cache[key] = tier_ladder_rows(model, lib) if lib else None
-            rows = self.ladder_cache[key]
+        rows = self._view_cached("ranks", lib, self._model_stamp(model),
+                                 lambda: tier_ladder_rows(model, lib)) if lib else None
         # a group that is the only one in its x265 rank can't be moved (move_refusal): its chip says so, no link
         sole = {}
         ld = model.d_for(lib) if lib else model.d                # the library's own rank moves laid on
@@ -7270,6 +7272,139 @@ class Service:
                 # page shows only those columns, each named after its profile; the rest fold
                 "own": ladder_own_variants(ic, allv), "profiles": ladder_profiles(ic)}
 
+    # -- 1.1.2: the ladder pages' caches. Each view kind has its own least-recently-used list, one entry a library
+    # (a new stamp replaces the old one, so stale stamps never take room), about four entries a library; nothing is
+    # ever worked out while whatif_lock is held, and two requests for one key work it out once
+    VIEW_LRU_KEEP = {"styles": 32, "whatif": 20}     # every other kind: 4 x the number of libraries (at least 8)
+
+    def _model_stamp(self, model):
+        """the times of the files a Model reads (the rank data, the config, the overlay, the rank moves) and of the
+        live ones (a staged Model is made from them)"""
+        paths = [getattr(model, a, None) for a in ("data_path", "config_path", "overlay_path", "moves_path")]
+        paths += [getattr(self, a, None) for a in ("config_path", "overlay_path", "moves_path")]
+        return tuple(os.path.getmtime(p) if isinstance(p, str) and os.path.exists(p) else 0 for p in paths)
+
+    def _view_lock(self):
+        return self.__dict__.setdefault("whatif_lock", threading.Lock())
+
+    def _view_lru_keep(self, kind):
+        if kind in self.VIEW_LRU_KEEP:
+            return self.VIEW_LRU_KEEP[kind]
+        cfg = getattr(self, "cfg", None) or {}
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+        return max(8, 4 * len(insts))
+
+    def _view_peek(self, kind, lib, stamp):
+        """the cached value of (kind, lib) when it was made for stamp, else None; never works anything out"""
+        with self._view_lock():
+            lru = self.__dict__.setdefault("view_lru", {}).get(kind)
+            got = lru.get((kind, lib)) if lru is not None else None
+            if got is not None and got[0] == stamp:
+                lru.move_to_end((kind, lib))
+                return got[1]
+        return None
+
+    def _view_store(self, kind, lib, stamp, val):
+        with self._view_lock():
+            lru = self.__dict__.setdefault("view_lru", {}).setdefault(kind, collections.OrderedDict())
+            lru[(kind, lib)] = (stamp, val)
+            lru.move_to_end((kind, lib))
+            keep = self._view_lru_keep(kind)
+            while len(lru) > keep:
+                lru.popitem(last=False)
+
+    def _view_cached(self, kind, lib, stamp, build):
+        """build() for (kind, lib) at stamp, or the value it gave before. Single flight: while one request works a key
+        out, a second one for the same key and stamp waits for it (another key never waits). A build that fails
+        leaves nothing cached: the request waiting on it then works it out itself"""
+        while True:
+            got = self._view_peek(kind, lib, stamp)
+            if got is not None:
+                return got
+            fk = (kind, lib, stamp)
+            with self._view_lock():
+                fl = self.__dict__.setdefault("view_inflight", {})
+                ev = fl.get(fk)
+                mine = ev is None
+                if mine:
+                    ev = fl[fk] = threading.Event()
+            if not mine:
+                ev.wait(600)
+                got = self._view_peek(kind, lib, stamp)
+                if got is not None:
+                    return got
+                with self._view_lock():
+                    if fl.get(fk) is ev:        # still running past the wait: work it out alone
+                        fl.pop(fk, None)
+                continue
+            try:
+                val = build()
+                self._view_store(kind, lib, stamp, val)
+                return val
+            finally:
+                with self._view_lock():
+                    if fl.get(fk) is ev:
+                        fl.pop(fk, None)
+                ev.set()
+
+    def _built(self, model, lib, staged_key=None):
+        """(Builder, its build()) for one library, kept per library while the files the Model reads are unchanged
+        (and, for a staged Model, while its staged edits are: staged_key, _staged_key). Shared: read it, never change
+        it. Raises what Builder raises"""
+        def make():
+            b = arrtool.Builder(model, lib)
+            return b, b.build()
+        return self._view_cached("build-staged" if staged_key is not None else "build", lib,
+                                 (self._model_stamp(model), staged_key), make)
+
+    @staticmethod
+    def _staged_key(edits, lib):
+        """a digest of the staged edits that can change library lib's Model: its own, and the ones that name no library
+        (a rank move for every library, a decision, the conversion). A stage in another library leaves it as it was"""
+        mine = [e for e in edits or () if not isinstance(e, dict) or e.get("instance") in (None, lib)]
+        return hashlib.sha1(json.dumps(mine, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+    # the file counts that take seconds (a staged change that changes which formats files match: a group move, a
+    # conversion, a format choice, an own format) are worked out by one worker thread, one at a time; the page shows
+    # the ladder at once, saying the counts are being worked out (view["counting"])
+    def _ladder_bg_inline(self):
+        v = getattr(self, "ladder_bg_inline", None)
+        return (type(self.runner) is not Runner) if v is None else bool(v)
+
+    def _ladder_bg(self, key, work):
+        """work() in the file-count worker, once for key (a key queued or running already isn't queued again). A fake
+        runner (tests, demos) runs it right here, as compute_simulate_later does"""
+        if self._ladder_bg_inline():
+            work()
+            return
+        with self._view_lock():
+            q = self.__dict__.setdefault("ladder_bg_queue", collections.OrderedDict())
+            if key in q or key == getattr(self, "ladder_bg_running", None):
+                return
+            q[key] = work
+            if getattr(self, "_ladder_bg_thread", None) is not None:
+                return
+            self._ladder_bg_thread = True
+
+        def run():
+            while True:
+                with self._view_lock():
+                    if not q or self.shutdown_at is not None:
+                        self._ladder_bg_thread = None
+                        self.ladder_bg_running = None
+                        q.clear()
+                        return
+                    k, w = q.popitem(last=False)
+                    self.ladder_bg_running = k
+                try:
+                    w()
+                except Exception as e:       # noqa: BLE001  a count that fails is only missing on the page
+                    self.log("service").write(f"{self.clock():%m-%d %H:%M} file counts failed: {arrtool.redact(e)}\n")
+                finally:
+                    with self._view_lock():
+                        self.ladder_bg_running = None
+        threading.Thread(target=run, name="ladder-counts", daemon=True).start()
+
     # -- Ranks → Legacy labels: where each label sits, and placing it (stages the usual score override)
     def _legacy_ladders(self, model):
         """{library: legacy_ladder} for each library a score override may change a legacy label in (Managed only:
@@ -7277,17 +7412,9 @@ class Service:
         keys = legacy_label_keys(model.d)
         libs = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"
                 and set(keys) & set(arrtool.score_override_keys(model.d, c) or ())]
-        stamp = tuple(os.path.getmtime(p) if os.path.exists(p) else 0
-                      for p in (model.data_path, self.config_path, self.moves_path))
-        with self.whatif_lock:
-            c = getattr(self, "_legacy_cache", None)
-            if not c or c[0] != stamp:
-                c = (stamp, {})
-                self._legacy_cache = c
-            for n in libs:
-                if n not in c[1]:
-                    c[1][n] = legacy_ladder(model, n)
-            return collections.OrderedDict((n, c[1][n]) for n in libs)
+        stamp = self._model_stamp(model)
+        return collections.OrderedDict((n, self._view_cached("legacy", n, stamp, lambda n=n: legacy_ladder(model, n)))
+                                       for n in libs)
 
     def _staged_scores(self):
         """{(library, key): value} of the score overrides staged on Changes (None: its removal is staged)"""
@@ -7616,41 +7743,113 @@ class Service:
         """the Organize page's data for one Managed library, offline (no arr call): every row of its ladder (this
         version's ranks, its legacy labels, the owner's own ranks) by score, best first, with the staged score beside
         the live one; each scored profile's cutoff (the arr's, from the last Apps check, and the one Apply sets);
-        the files on each row and under each cutoff, now and with the staged changes (the last audit's snapshot)"""
+        the files on each row and under each cutoff, now and with the staged changes (the last audit's snapshot).
+        1.1.2: in halves, each cached on its own (_view_cached). "now" (the live ladder and its file counts) keys on
+        the snapshot and the files the Model reads, never pending.json nor the Apps check (its cutoffs are read on
+        every load: a few numbers); "after" (the staged ladder) on those and the staged edits that can change this
+        library (_staged_key), so a stage elsewhere leaves it as it was. Which formats each file matches is kept
+        apart from the scores: a staged score, place or step is a sum over the kept matches. A staged change that
+        changes which formats match is counted in the file-count worker; until then view["counting"] is True and the
+        staged file counts are None (the page shows the ladder at once)"""
         model = self.load_model()
         libs = [n for n, c in model.c["instances"].items() if c.get("mode") == "tiered"]
         if lib not in libs:
             lib = libs[0] if libs else None
         if lib is None:
             return {"library": None, "libraries": []}
-        try:
-            staged, edits = self._organizer_staged()
-        except (arrtool.Abort, ValueError, OSError, KeyError, TypeError) as e:
-            staged, edits = None, []
-            stage_err = arrtool.redact(e)
-        else:
-            stage_err = None
-        if staged is not None and (staged.inst(lib) or {}).get("mode") != "tiered":
-            staged = None                          # a staged change makes it Read only: nothing of it to compare
+        edits = self.pending_edits()
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
-        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
-                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
-                       os.path.join(self.pending_dir, "pending.json"),
-                       os.path.join(self.state_dir, REPORTS["fleet"])))       # the cutoffs come from the Apps check
-        key = ("organize", lib, stamp)
-        with self.whatif_lock:
-            got = self.ladder_cache.get(key)
-        if got is None:
-            got = self._organizer_compute(model, staged, lib)
-            with self.whatif_lock:
-                if len(self.ladder_cache) > 10:
-                    self.ladder_cache.clear()
-                self.ladder_cache[key] = got
+        snap_t = os.path.getmtime(snap) if os.path.exists(snap) else 0
+        now_stamp = (snap_t,) + self._model_stamp(model)
+        live = self._view_cached("organize-now", lib, now_stamp,
+                                 lambda: self._organizer_now(model, lib, snap_t))
+        side, stage_err, fa, sk = None, None, None, None
+        if edits:
+            sk = self._staged_key(edits, lib)
+            side = self._view_cached("organize-after", lib, (now_stamp, sk),
+                                     lambda: self._organizer_after(lib, sk))
+            stage_err = side.get("error")
+            if not side.get("tiered"):
+                side = None                    # a staged change makes it Read only: nothing of it to compare
+        if side is not None and live["has_files"]:      # no snapshot files: no staged counts either
+            fa = self._organizer_files_after(lib, now_stamp, sk, live, side)
+        got = self._organizer_compute(model, lib, live, side, fa)
         out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
                    staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
                                 and e.get("kind") in ("move", "score", "ctier", "convert", "place")],
-                   own_add=self._organizer_own_add(model, lib))
+                   own_add=self._organizer_own_add(model, lib),
+                   # the staged file counts are being worked out (a change to which formats match): shown without
+                   counting=side is not None and live["has_files"] and fa is None)
         return out
+
+    def _organizer_side(self, model, lib, staged_key=None):
+        """one side of Organize (the live Model, or the staged one with staged_key): its built formats, ladder rows,
+        legacy ladder, own ranks, rank places and the fingerprint of its format definitions"""
+        b, R = self._built(model, lib, staged_key)
+        L = legacy_ladder(model, lib)
+        rows = organizer_rows(model.d_for(lib), R, b.cfg, L)
+        opts = {r["key"]: rank_place_options(model, lib, r["key"]) for r in rows
+                if r.get("kind") == "rank" and isinstance(r.get("key"), str)}
+        return {"b": b, "R": R, "L": L, "rows": rows, "opts": opts,
+                "why": {k: rank_place_why(model, lib, k) for k, o in opts.items() if not o},
+                "own": organizer_own(R, b.custom_tiers()),
+                "fp": arrtool._formats_fingerprint(R, (model.inst(lib) or {}).get("app"))}
+
+    @staticmethod
+    def _organizer_counts(scored):
+        """the file counts Organize shows, from ladder_file_sums: per row label, per (profile, score), and the total"""
+        return {"labels": collections.Counter(lb for lb, _, _ in scored),
+                "scores": collections.Counter((pr, sc) for _, sc, pr in scored), "total": len(scored)}
+
+    def _organizer_now(self, model, lib, snap_t):
+        """Organize's live half: _organizer_side for the live Model, which formats each snapshot file matches (kept by
+        the snapshot and the format definitions: a score change applied keeps them) and its file counts"""
+        side = self._organizer_side(model, lib)
+        snapf = self._files_snapshot() or {}
+        files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
+        matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
+                                    lambda: arrtool.ladder_file_matches(model, lib, files,
+                                                                        built=(side["b"], side["R"])))
+        counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if files else [])
+        return dict(side, matched=matched, counts=counts, files_at=snapf.get("at"), has_files=bool(files))
+
+    def _organizer_after(self, lib, sk):
+        """Organize's staged half for the staged edits sk names: _organizer_side for the staged Model; {"error"} when
+        it doesn't load, {"tiered": False} when a staged change makes the library Read only"""
+        try:
+            staged, _ = self._organizer_staged()
+        except (arrtool.Abort, ValueError, OSError, KeyError, TypeError) as e:
+            return {"error": arrtool.redact(e), "tiered": False}
+        if staged is None or (staged.inst(lib) or {}).get("mode") != "tiered":
+            return {"tiered": False}
+        return dict(self._organizer_side(staged, lib, sk), tiered=True, model=staged)
+
+    def _organizer_files_after(self, lib, now_stamp, sk, live, side):
+        """the staged file counts, or None while the file-count worker works them out. The staged formats defined as
+        the live ones (a place, a score, a step): a sum over the live matches, here. Otherwise (a group move, a
+        conversion, a format choice, an own format): the formats whose definitions changed are matched again in
+        the worker, every other format's answer kept"""
+        stamp = (now_stamp, sk)
+        if side["fp"] == live["fp"]:
+            return self._view_cached("organize-files-after", lib, stamp, lambda: self._organizer_counts(
+                arrtool.ladder_file_sums(side["b"], side["R"], live["matched"]) if live["matched"]["files"] else []))
+        got = self._view_peek("organize-files-after", lib, stamp)
+        if got is not None:
+            return got
+
+        def work():
+            def count():
+                snapf = self._files_snapshot() or {}
+                files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
+                snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+                # the live matches were made from this same snapshot: only the changed formats are matched again
+                same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
+                m = arrtool.ladder_file_matches(side["model"], lib, files, built=(side["b"], side["R"]),
+                                                prior=live["matched"] if same else None)
+                return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], m) if files else [])
+            self._view_cached("organize-files-after", lib, stamp, count)
+        self._ladder_bg(("organize", lib, stamp), work)
+        return self._view_peek("organize-files-after", lib, stamp)
 
     def _organizer_own_add(self, model, lib):
         """1.1.2 (49): the owner's formats that add to (or take from) a release's score beside its rank on this
@@ -7662,7 +7861,7 @@ class Service:
         sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
             if isinstance(cfg.get("score_profiles"), list) else []
         try:
-            R = arrtool.Builder(model, lib).build()
+            R = self._built(model, lib)[1]
         except (arrtool.Abort, KeyError, TypeError, ValueError):
             R = None
         for n in (R or {}).get("user_cfs") or ():
@@ -7680,19 +7879,16 @@ class Service:
                 rows.append({"name": str(f["name"]), "profiles": ps, "from": "kept" if f.get("kept") else "later"})
         return rows[:50]
 
-    def _organizer_compute(self, model, staged, lib):
-        b = arrtool.Builder(model, lib)
-        R = b.build()
-        L = legacy_ladder(model, lib)
-        Rs = arrtool.Builder(staged, lib).build() if staged is not None else None
-        Ls = legacy_ladder(staged, lib) if staged is not None else None
-        d = model.d_for(lib)
-        rows = organizer_rows(d, R, b.cfg, L)
-        rows_s = organizer_rows(staged.d_for(lib), Rs, arrtool.Builder(staged, lib).cfg, Ls) \
-            if staged is not None else None
+    def _organizer_compute(self, model, lib, live, side, fa):
+        """Organize's view from its halves (organizer_view): the rows with the staged score beside the live one, the
+        cutoff lines with the files under each, the places and the rank places. fa: the staged file counts (None
+        while they are worked out, or nothing is staged). Every value is a copy: the cached halves stay as built"""
+        R, L = live["R"], live["L"]
+        rows = [dict(r) for r in live["rows"]]
+        Rs, Ls = (side["R"], side["L"]) if side is not None else (None, None)
         # the staged score beside the live one, row by row (a row only one side has is new or going)
-        if rows_s is not None:
-            by = {r["cf"]: r for r in rows_s}
+        if side is not None:
+            by = {r["cf"]: r for r in side["rows"]}
             for r in rows:
                 x = by.pop(r["cf"], None)
                 r["after"] = x["score"] if x else None
@@ -7704,35 +7900,31 @@ class Service:
         rows.sort(key=lambda r: -(r["after"] if r.get("after") is not None else
                                   r["score"] if r["score"] is not None else -10 ** 9))
         fl_ = self.report("fleet")
-        cuts = organizer_cutoffs(fl_, lib, b.cfg, R, b.d,      # the plan's data
+        cuts = organizer_cutoffs(fl_, lib, live["b"].cfg, R, live["b"].d,      # the plan's data
                                  before_apply=bool(self.read_before_apply((fl_ or {}).get("at"))))
-        files = ((self._files_snapshot().get("instances") or {}).get(lib) or {}).get("files") or []
-        now = arrtool.ladder_file_scores(model, lib, files) if files else []
-        after = arrtool.ladder_file_scores(staged, lib, files) if files and staged is not None else None
-        count = collections.Counter(lb for lb, _, _ in now)
-        count_s = collections.Counter(lb for lb, _, _ in after) if after is not None else None
+        now, count_s = live["counts"], (fa or {}).get("labels") if fa is not None else None
         for r in rows:
-            r["files"] = count.get(r["cf"], 0)
+            r["files"] = now["labels"].get(r["cf"], 0)
             r["files_after"] = count_s.get(r["cf"], 0) if count_s is not None else None
         for c in cuts:
-            c["below"] = sum(1 for _, sc, pr in now if pr in c["profiles"] and sc < c["arr"])
-            c["below_after"] = (sum(1 for _, sc, pr in after if pr in c["profiles"] and sc < (c["after"] if c["after"] is not None else c["arr"]))
-                                if after is not None else None)
-            c["files"] = sum(1 for _, _, pr in now if pr in c["profiles"])
+            c["below"] = sum(n for (pr, sc), n in now["scores"].items() if pr in c["profiles"] and sc < c["arr"])
+            c["below_after"] = (sum(n for (pr, sc), n in fa["scores"].items() if pr in c["profiles"] and
+                                    sc < (c["after"] if c["after"] is not None else c["arr"]))
+                                if fa is not None else None)
+            c["files"] = sum(n for (pr, _), n in now["scores"].items() if pr in c["profiles"])
         L_ = Ls or L
         places = organizer_places(L_)
         # 1.1.1 (backlog 40): the places each of this version's x265 ranks may take here, on the staged ladder
-        m_ = staged if staged is not None else model
-        rank_opts = {r["key"]: rank_place_options(m_, lib, r["key"]) for r in rows
+        s_ = side if side is not None else live
+        rank_opts = {r["key"]: s_["opts"].get(r["key"]) for r in rows
                      if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)}
         return {"rows": rows, "cutoffs": cuts, "places": places, "cutoff": L["cutoff"], "gap": L["gap"],
                 "rank_opts": {k: o for k, o in rank_opts.items() if o},
                 # 1.1.2 (48): why a rank row has no buttons, said on the row
-                "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
-                "levels": L_["levels"], "files_total": len(now), "files_at": (self._files_snapshot() or {}).get("at"),
-                "fleet_at": (self.report("fleet") or {}).get("at"), "staged": staged is not None,
-                "own": organizer_own(Rs if Rs is not None else R,
-                                     (arrtool.Builder(staged, lib) if staged is not None else b).custom_tiers())}
+                "rank_why": {k: s_["why"].get(k) for k, o in rank_opts.items() if not o},
+                "levels": L_["levels"], "files_total": now["total"], "files_at": live.get("files_at"),
+                "fleet_at": (fl_ or {}).get("at"), "staged": side is not None,
+                "own": copy.deepcopy(s_["own"])}
 
     # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
     def preferences_view(self, lib=None):
@@ -7756,23 +7948,13 @@ class Service:
         if lib is None:
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
-        stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
-                      (snap, model.data_path, self.config_path, self.overlay_path, self.moves_path,
-                       os.path.join(self.pending_dir, "pending.json")))
-        key = ("preferences", lib, stamp)
-        with self.whatif_lock:
-            got = self.ladder_cache.get(key)
-        if got is None:
-            got = self._preferences_compute(model, lib)
-            with self.whatif_lock:
-                if len(self.ladder_cache) > 10:
-                    self.ladder_cache.clear()
-                self.ladder_cache[key] = got
+        # 1.1.2: what _preferences_compute reads (the live ladder, the snapshot), never pending.json: a stage keeps it
+        stamp = (os.path.getmtime(snap) if os.path.exists(snap) else 0,) + self._model_stamp(model)
+        got = self._view_cached("preferences", lib, stamp, lambda: self._preferences_compute(model, lib))
         return dict(out, **got)
 
     def _preferences_compute(self, model, lib):
-        b = arrtool.Builder(model, lib)
-        R = b.build()
+        b, R = self._built(model, lib)
         cfg, d = b.cfg, model.d_for(lib)
         L = legacy_ladder(model, lib)
         rows = organizer_rows(d, R, cfg, L)
@@ -7878,15 +8060,7 @@ class Service:
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
                       (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
-        key = ("styles", lib, stamp)
-        with self.whatif_lock:
-            got = self.ladder_cache.get(key)
-        if got is None:
-            got = self._styles_compute(model, lib)
-            with self.whatif_lock:
-                if len(self.ladder_cache) > 10:
-                    self.ladder_cache.clear()
-                self.ladder_cache[key] = got
+        got = self._view_cached("styles", lib, stamp, lambda: self._styles_compute(model, lib))
         counts = collections.Counter(r["style"] for r in got["rows"])
         styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ in ("Standard",)]
         if style not in styles:
@@ -8175,6 +8349,12 @@ class Service:
 
     # -- /profiles: the live quality, delay and release profiles (the fleet job reads them) next to the config
     def profiles_page(self):
+        """the Profiles page's data (_profiles_page_build), once per change of what it reads when the page cache is on
+        (1.1.2: the state folder holds the plan file and the Apps check, pending/ the staged files): Profiles,
+        Changes and Templates all read it"""
+        return self.page_memo("profiles_page", self._profiles_page_build, copy.deepcopy)
+
+    def _profiles_page_build(self):
         fl = self.report("fleet") or {}
         cfg = (self.cfg or {}).get("instances") or {}
         pend = None
@@ -8248,8 +8428,7 @@ class Service:
         out = {}
         for n in names:
             try:
-                b = arrtool.Builder(m, n)
-                R = b.build()
+                b, R = self._built(m, n)         # 1.1.2: one build a library while its files are unchanged
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
             out[n] = {"thresholds": dict(R.get("thresholds") or {}),
@@ -8274,8 +8453,13 @@ class Service:
             if isinstance(f, dict):
                 foreign[str(f.get("instance"))].append(f)
         out = {}
+        stamp = self._model_stamp(m)
         for n in names:
-            r = arrtool.own_format_room(m, n, foreign.get(n))
+            # 1.1.2: kept while the files the Model reads and the plan's rows for the library are unchanged (each
+            # one is a build of the library's formats)
+            fx = json.dumps(foreign.get(n) or [], sort_keys=True, default=str)
+            r = self._view_cached("format-room", n, (stamp, fx),
+                                  lambda n=n: (arrtool.own_format_room(m, n, foreign.get(n)),))[0]
             if isinstance(r, dict):
                 out[n] = dict(r, plan=have_plan)
         return out
@@ -10847,9 +11031,11 @@ class Service:
     def compute_simulate_later(self):
         """compute_simulate in a thread of its own, so the job that asked (a plan, an audit) and the jobs queued behind
         it (an Apply) never wait on it; one at a time, and a request while one runs makes it run once more after.
-        A fake runner (tests, demos) computes it right here, as before"""
+        A fake runner (tests, demos) computes it right here, as before. 1.1.2: a new snapshot or plan also has the
+        file-count worker work out each Managed library's Organize counts (organize_warm): the first visit is quick"""
         if type(self.runner) is not Runner:
             return self.compute_simulate()
+        self.organize_warm()
         with self.simulate_state_lock:
             if self.simulate_running:
                 self.simulate_again = True
@@ -10870,6 +11056,14 @@ class Service:
                     self.simulate_again = False
         threading.Thread(target=run, name="estimate", daemon=True).start()
         return None
+
+    def organize_warm(self):
+        """1.1.2: each Managed library's Organize view worked out in the file-count worker (only there: never on a
+        fake runner's thread), after an audit or a plan, so the next visit reads it from the cache"""
+        if self._ladder_bg_inline():
+            return
+        for n in self.organizer_libs():
+            self._ladder_bg(("warm", n), lambda n=n: self.organizer_view(n))
 
     def simulate(self):
         """the kept day-one estimate for the last good plan, read only: None with no good plan, {"pending": True}
@@ -10910,14 +11104,12 @@ class Service:
                       (os.path.join(self.state_dir, "snapshot-files.json.gz"),
                        os.path.join(self.state_dir, "snapshot-grabs.json.gz"), model.data_path, self.config_path,
                        self.overlay_path, self.moves_path))
-        key = (group.lower(), tier, library, stamp)
-        with self.whatif_lock:
-            if key not in self.whatif_cache:
-                if len(self.whatif_cache) > 20:
-                    self.whatif_cache.clear()
-                self.whatif_cache[key] = arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100,
-                                                         library=library)
-            return self.whatif_cache[key]
+        def run():
+            # 1.1.2: one computation at a time under a lock of its own, never whatif_lock (every ladder page's
+            # cache lookup takes that one)
+            with self.__dict__.setdefault("whatif_run_lock", threading.Lock()):
+                return arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
+        return self._view_cached("whatif", (group.lower(), tier, library), stamp, run)
 
     def config_unedited(self):
         """the config is still what first start wrote (seeded, or the shipped example): its jobs fail, and that is
@@ -13730,12 +13922,19 @@ class Service:
         with _PAGE_MEMO_LOCK:
             self._page_gen = getattr(self, "_page_gen", 0) + 1
 
+    # 1.1.2 (F2-6): a job's log grows with every line it writes. The logs folder counts by its files' times in steps
+    # of this many nanoseconds, so a running job rebuilds the cached values at most once a step, not on every line;
+    # a log tail (/api/status, /changes) is then at most a step behind, and never past PAGE_CACHE_MAX_AGE
+    PAGE_LOG_STEP_NS = 5 * 10 ** 9
+
     def page_state_key(self):
         """a digest of what the cached values read: every file in the state folder and one folder down (name, time,
-        size, inode; not the poster cache, nor SQLite's -shm), the config folder and pending/, the config, overlay and secrets files,
-        the service's in-memory job, queue, problem, sweep and Hide state, the config object loaded, a counter every
-        POST moves, and the minute (for "5 min ago" words)"""
+        size, inode; not the poster cache, nor SQLite's -shm; the logs by their time in PAGE_LOG_STEP_NS steps), the
+        config folder and pending/, the config, overlay and secrets files, the service's in-memory job, queue,
+        problem, sweep and Hide state, the config object loaded and a counter every POST moves. 1.1.2: no longer the
+        minute: "5 min ago" words are at most PAGE_CACHE_MAX_AGE behind, as every cached value is"""
         rows = []
+        logs = os.path.join(self.state_dir, "logs")
 
         def scan(d, depth):
             try:
@@ -13743,6 +13942,7 @@ class Service:
             except OSError:
                 rows.append((d, None))
                 return
+            step = d == logs
             with it:
                 for e in it:
                     # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
@@ -13751,6 +13951,9 @@ class Service:
                     try:
                         st = e.stat(follow_symlinks=False)
                     except OSError:
+                        continue
+                    if step:
+                        rows.append((e.path, st.st_mtime_ns // self.PAGE_LOG_STEP_NS))
                         continue
                     rows.append((e.path, st.st_mtime_ns, st.st_size, st.st_ino))
                     if depth and stat.S_ISDIR(st.st_mode):
@@ -13778,8 +13981,7 @@ class Service:
                         getattr(self, "_setup_progress", None), id(self.cfg)))
         with _PAGE_MEMO_LOCK:
             gen = getattr(self, "_page_gen", 0)
-        minute = str(self.clock())[:16]
-        return hashlib.sha1(repr((rows, mem, gen, minute)).encode("utf-8", "replace")).hexdigest()
+        return hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
 
     def page_memo(self, name, build, copy_out=None):
         """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the

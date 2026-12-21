@@ -30,6 +30,18 @@ minor, and 2.0.0 is kept for a major update.
 - Upgrade search: `sweep.library_priority` (`{"<library>": N}`, 0 to 9) puts a library's titles first in each turn of the search; Settings → Schedule's **searched first** picks one library. Off by default; it changes the order only, never the caps, a lane's share or a guard (backlog 46).
 - No heavy work in the page's process: the job thread's own hooks (To fix scan, disk check, housekeeping, the
   weekly report, the digest) measured on the big demo, each well under half a second; a test keeps them there.
+- Organize after a staged change: back in a fraction of a second, and the other libraries stay cached. The page
+  keeps which formats each file matches apart from the scores, so a staged score, place or step only adds the
+  numbers up again (big demo: Radarr 1.5 s → 0.14 s after a rank place, untouched Sonarr 5.7 s → 0.07 s). A group
+  move, a conversion or an own format matches again only the formats it changes, in a worker of its own: the
+  ladder shows at once and the staged file counts follow. A stage in one library never recounts another.
+- Organize, Ranks, Preferences and Titles by style each keep their own cache, least recently used out first (a
+  visit to another page no longer empties all of them), and two requests for one page work it out once.
+  Organize's counts are worked out after each audit in the background (in the container), so the first visit
+  is quick.
+- Profiles, Changes and Templates build each library's formats once, not 16 times a load (big demo: Profiles
+  0.15 s → 0.04 s, Templates 0.14 s → 0.04 s, Changes 0.22 s → 0.12 s). The cached pages no longer rebuild every
+  minute, nor on every log line a running job writes (at most once every 5 seconds).
 - Slow pages are logged: a request over 2 seconds writes one line to the service log with its path (never the
   query), its time and what was running ("GET /fix 19.5 s while: queue-clean, estimate").
 - Replaced with worse: Hide is for that downgrade, not the title. A new import of the title brings the row back,
