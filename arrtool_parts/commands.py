@@ -1634,6 +1634,17 @@ DRIFT_BY_LIBRARY = "  by library: "
 DRIFT_LIB_RESULTS = ("clean", "found edits", "not reachable", "key refused")
 
 
+def writer_suspect_line(n, app, back, times):
+    """drift's line for what came back after being fixed: another tool syncing the library, or (1.1.2, 56) a hand
+    edit in the arr, which the next Apply puts back. The page reads its start ("<lib>: another tool is probably
+    writing", DRIFT_WRITER_RX), so that stays"""
+    return (f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
+            f"{' …' if len(back) > 4 else ''} came back after being fixed ({times} times). If a tool syncs it, stop "
+            f"its schedule for this library. Or it was changed by hand in {arr_word_of(app)}: the next Apply puts "
+            "Optimizearr's value back, so make the change in Optimizearr instead (a score override or a rank's place, "
+            "on Changes or Ranks → Organize).")
+
+
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
@@ -1664,12 +1675,12 @@ def cmd_drift(model, args):
             problems.append(f"{n}: rollout round {'1 of 2' if ro.get('stage') == 'P0' else '2'} pending (changes "
                             "pending: plan and Apply again)")
         # the same thing drifting back after every fix is another tool writing (Recyclarr's
-        # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync)
+        # reset_unmatched_scores, Configarr, Profilarr, Notifiarr sync), or a hand edit in the arr (1.1.2, 56: the
+        # owner changed a score in Sonarr by hand, twice, and only "another tool" was named)
         back = writer_suspects(hist, n, drift_keys(ops))
         if back:
-            problems.append(f"{n}: another tool is probably writing this library: {', '.join(back[:4])}"
-                            f"{' …' if len(back) > 4 else ''} came back after being fixed "
-                            f"({max(hist[n][k]['episodes'] for k in back)} times). Stop its schedule for this library.")
+            problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
+                                                max(hist[n][k]['episodes'] for k in back)))
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
     write_json_atomic(hp, hist)

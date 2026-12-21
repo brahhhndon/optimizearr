@@ -1453,10 +1453,16 @@ def apply_unusual_note(n, est):
 OWN_TAKE_OVER = "Let the tool take it over"
 OWN_KEEP = "Keep mine separate"
 
-FMTKEEP_EXPLAIN = ("<b>Keep it scored as it is</b>: its points still add to or take away from this "
-                   "tool's rank scores in each profile that scores it. <b>Stop scoring it</b>: the plan sets it to 0 in those profiles. The format itself stays in "
-                   "Radarr/Sonarr. A choice is staged here and saved in this tool's config. Nothing reaches Radarr or Sonarr "
-                   "until you run plan again and Apply.")
+# 1.1.2 (47): every button the rows show, in the buttons' own words (FMTKEEP_WORDS), "Decide later" and
+# "Unstage" too (a decided row's Change… fold holds them)
+FMTKEEP_EXPLAIN = (f"<b>{FMTKEEP_WORDS['keep'][0]}</b>: its points still add to or take away from this "
+                   f"tool's rank scores in each profile that scores it. <b>{FMTKEEP_WORDS['zero'][0]}</b>: the plan "
+                   "sets it to 0 in those profiles. The format itself stays in Radarr/Sonarr either way. "
+                   f"<b>{FMTKEEP_WORDS['later'][0]}</b>: no choice yet. The plan leaves the format as it is. A row "
+                   "you have decided shows its choice and <b>Change…</b>, which holds the other choices (and "
+                   f"<b>Unstage</b> in place of {FMTKEEP_WORDS['later'][0]} while the choice is only staged). A "
+                   "choice is staged here and saved in this tool's config. Nothing reaches Radarr or Sonarr until "
+                   "you run plan again and Apply.")
 
 
 def fmtkeep_state(cs):
@@ -1702,7 +1708,7 @@ FMT_OPTIONAL_HEAD = "Optional: formats you didn't build"
 
 def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
     """the optional format choices (id=formats): one heading, one paragraph that says leaving them is safe, what the
-    two choices do (folded), how many are decided with the one Use all N recommendations, and the table.
+    choices do (folded), how many are decided with the one Use all N recommendations, and the table.
     -> (html, undecided, total)"""
     staged = staged or {}
     rowflash = flash if flash and flash[0] != "formats" else None
@@ -1718,7 +1724,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top=""):
            f"plan keeps {'it' if one else 'them'} as {'it is' if one else 'they are'}.</li><li>One that ranks release "
            "groups or codecs counts a release twice beside this tool's ranks (a TRaSH or Recyclarr set left in place "
            "does this).</li></ul>",
-           f"<details class=hfold><summary>What the two choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
+           f"<details class=hfold><summary>What the choices do</summary><p class='mut fkexplain'>{FMTKEEP_EXPLAIN}"
            "</p></details>"]
     if flash and flash[0] == "formats":
         out.append(flash[1])
@@ -2235,10 +2241,12 @@ def changes_effrefuse_tr(r):
             f"{_e(EFFREFUSE_SAFER)}</p>{btn}</td></tr>")
 
 
-def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
+def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, ov_pick=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
-    lands, else at the top. nxt: Setup's next step (setup_next_step), named by the card after a good Apply"""
+    lands, else at the top. nxt: Setup's next step (setup_next_step), named by the card after a good Apply.
+    ov_pick: (library, score key) to preselect in the Score override form (Organize's "your own score…", 1.1.2),
+    checked against the choices by the caller"""
     out = []
     # a format press lands on its own row (or the formats block), with its flash right there
     fmt_at = at if isinstance(at, str) and FMT_AT_RX.match(at) and (msg or note) else None
@@ -2407,12 +2415,27 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                + (" To move it in one library only, that library must be its own Radarr or Sonarr in your config."
                   if len(libs) > 1 else "") + "</span></form>")
     if libs:
-        lib_opts = "".join(f"<option>{_e(n)}</option>" for n in libs)
+        ov_lib, ov_key = ov_pick if isinstance(ov_pick, tuple) and len(ov_pick) == 2 else (None, None)
+        lib_opts = "".join(f"<option{' selected' if n == ov_lib else ''}>{_e(n)}</option>" for n in libs)
         keys = sorted({k for v in libs.values() for k in v})
-        key_opts = "<option value='' selected disabled>pick a format…</option>" + score_key_options(keys)
+        # 1.1.2 (52): each format's score in the library now (a place or an override), not only the default. With
+        # one library its own; with several, a score they share, else "varies by library" and the list under it
+        cur = choices.get("current") or {}
+        cur_libs = [cur.get(n) or {} for n in libs]
+        now = {}
+        for k in {k for c in cur_libs for k in c}:
+            vals = {c.get(k, (None, None))[0] for c in cur_libs}
+            now[k] = (cur_libs[0][k] if len(vals) == 1 else (None, "varies by library"))
+        key_opts = ("<option value=''" + ("" if ov_key else " selected") + " disabled>pick a format…</option>"
+                    + score_key_options(keys, now, ov_key))
         ovs = choices.get("overrides") or {}
         now_ov = "; ".join(f"{n}: " + ", ".join(f"{score_key_word(k)} = {fmt_n(v)}" for k, v in sorted(o.items()))
                            for n, o in ovs.items() if o)
+        # the scores that differ from the default and aren't overrides (a rank placed on Organize), per library
+        # one library a line, never a run-on list (tests/test_no_semicolon_walls.py)
+        placed = "".join(f"<br>{_e(n)}: " + _e(", ".join(f"{score_key_word(k)} = {score_now_words(x)}"
+                                                         for k, x in sorted(c.items()) if k not in (ovs.get(n) or {})))
+                         for n, c in cur.items() if n in libs and any(k not in (ovs.get(n) or {}) for k in c))
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key required "
                    f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
@@ -2420,6 +2443,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None):
                    "</button><span class=hint>Sets one format's score in one library, over the default (the list "
                    "shows each default). Leave the score blank to remove the override. " +
                    (f"Your overrides now: {_e(now_ov)}." if now_ov else "No library has an override yet.") +
+                   (f" Other scores that differ from the default:{placed}" if placed else "") +
                    # the legacy labels: placed against the ranks on Ranks, where the number is worked out
                    (" A <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy label</span> (the label a file "
                     "with no release group gets) is easier to move on <a href='/tiers#legacy'>Ranks → "

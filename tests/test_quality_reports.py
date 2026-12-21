@@ -410,6 +410,17 @@ class AnotherWriter(unittest.TestCase):
         self.assertEqual(T.writer_suspects(h, "r", set()), [])      # fixed
         self.assertEqual(T.writer_suspects(h, "r", k), ["format 'LQ'"])   # back again
 
+    def test_the_line_names_a_hand_edit_too(self):
+        """1.1.2 (56): a score changed by hand in the arr comes back the same way as another tool's write"""
+        line = T.writer_suspect_line("sonarr-b", "sonarr", ["profile '1080p': x265 QxR"], 2)
+        self.assertTrue(line.startswith("sonarr-b: another tool is probably writing this library: "
+                                        "profile '1080p': x265 QxR came back after being fixed (2 times)."), line)
+        self.assertIn("changed by hand in Sonarr: the next Apply puts Optimizearr's value back", line)
+        self.assertIn("stop its schedule for this library", line)
+        import service as S
+        self.assertEqual(S.DRIFT_WRITER_RX.search(line).group(1), "sonarr-b")   # the page still finds the library
+        self.assertIn("by hand in Radarr", T.writer_suspect_line("r", "radarr", ["x"], 3))
+
     def test_keys(self):
         ops = {"cf_update": [{"old_name": "LQ", "body": {"name": "LQ"}}], "cf_create": [], "profile_update": [
             {"name": "1080p", "changes": ["Streaming service: Hulu (penalty): 0 -> -700"]}], "qdef_update": None, "mm_update": {}}

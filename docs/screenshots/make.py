@@ -2401,9 +2401,7 @@ def out_of_step_lines():
               + [f"VERIFY FAILED - the sweep is locked. Why: {fails[0]} (and {len(fails) - 1} more)"])
     drift = [f"{n}: {OOS_CHANGES[n]} difference(s) from desired state" for n in lib_order]
     for n, keys in OOS_WRITERS.items():
-        drift.append(f"{n}: another tool is probably writing this library: {', '.join(keys[:4])}"
-                     f"{' …' if len(keys) > 4 else ''} came back after being fixed (4 times). Stop its schedule for "
-                     "this library.")
+        drift.append(T.writer_suspect_line(n, "radarr" if n.startswith("radarr") else "sonarr", keys, 4))
     drift_lines = [f"  note: {n} (Read only) not read: {T.connect_error_words(e)}" for n, e in OOS_RADARR_DOWN.items()]
     drift_lines += ["DRIFT:"] + ["  " + x for x in drift]
     return {"verify": (1, verify), "drift": (1, drift_lines), "import-check": (1, [OOS_ERROR])}

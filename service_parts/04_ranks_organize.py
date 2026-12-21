@@ -28,6 +28,12 @@ LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
 RANK_PLACE_POST = "/changes/rank-place"
 RANK_PLACE_DO = ("up", "down", "place")
 RANK_PLACE_VALUE_RX = re.compile(r"^(?:top|default|with:[a-z0-9_]{1,40})\Z")
+# 1.1.2 (51): the Place list's last choice, "your own score…": the rank keeps the score it has now as a score override
+# (staged) and its place comes off, in one step, then Changes → Score override opens with it picked to type the
+# number. A form token only: never a rank_places value (RANK_PLACE_VALUE_RX)
+RANK_PLACE_OWN = "own"
+RANK_PLACE_OWN_WORDS = "your own score…"
+RANK_PLACE_FORM_RX = re.compile(r"^(?:top|default|own|with:[a-z0-9_]{1,40})\Z")
 
 
 def rank_place_refusal(f):
@@ -46,7 +52,7 @@ def rank_place_refusal(f):
         return "one library"
     if not LEGACY_KEY_RX.match(str(f.get("key") or "")):
         return "one rank"
-    if do == "place" and not RANK_PLACE_VALUE_RX.match(str(f.get("place") or "")):
+    if do == "place" and not RANK_PLACE_FORM_RX.match(str(f.get("place") or "")):
         return "one place from the list"
     return ""
 
@@ -562,10 +568,14 @@ def _org_files_cell(r):
     return f"{_e(fmt_n(n or 0))} → <b>{_e(fmt_n(a))}</b>{word}"
 
 
-def _org_place_select(places, name, aria, current=None):
-    # data-score: the place's score, for the page script's drag to rank (power-rank.mjs); the words say it too
+def _org_place_select(places, name, aria, current=None, own=None):
+    # data-score: the place's score, for the page script's drag to rank (power-rank.mjs); the words say it too.
+    # own: an x265 rank's score now, for its last choice "your own score…" (1.1.2, 51)
     opts = "".join(f"<option value='{_e(t)}' data-score={_int(v)}>{_e(w)} · {_e(fmt_n(v))}</option>"
                    for t, w, v in places)
+    if isinstance(own, int) and not isinstance(own, bool):
+        opts += (f"<option value='{RANK_PLACE_OWN}' data-score={_int(own)}>{_e(RANK_PLACE_OWN_WORDS)} "
+                 f"(from {_e(fmt_n(own))})</option>")
     first = ("<option value='' selected>keep its place</option>" if current is not None else
              "<option value='' selected disabled>pick a place…</option>")
     return f"<select name={name} aria-label='{_e(aria)}'{'' if current is not None else ' required'}>{first}{opts}</select>"
@@ -579,10 +589,10 @@ def _org_actions(r, v):
         sc = r["after"] if r.get("after") is not None else r["score"]
         out = []
         for up in (True, False):
-            if organizer_step(places, sc, up):
-                out.append(post_form(CTIER_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
-                                     "Up" if up else "Down", "small",
-                                     aria=f"Move your rank {r['key']} {'up' if up else 'down'} one place"))
+            out.append(_org_slot(up, organizer_step(places, sc, up) and
+                                 post_form(CTIER_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
+                                           "Up" if up else "Down", "small",
+                                           aria=f"Move your rank {r['key']} {'up' if up else 'down'} one place")))
         # the hidden fields in post_form's quoted shape: script_form_refusal reads them, so Place goes in place too
         # (the owner's decision 9 of 2026-12-18), as a legacy label's does
         out.append(f"<form class='inline lgpick' method=post action='{CTIER_POST}'><input type=hidden name='do' "
@@ -598,10 +608,10 @@ def _org_actions(r, v):
         for up in (True, False):
             # relative, like your own ranks' Up and Down: the server steps from where the label sits when it is
             # pressed (LEGACY_STEP_POST), so a second press in place moves it again. Drawn only where a step exists
-            if organizer_step(places, sc, up):
-                out.append(post_form(LEGACY_STEP_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
-                                     "Up" if up else "Down", "small",
-                                     aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place"))
+            out.append(_org_slot(up, organizer_step(places, sc, up) and
+                                 post_form(LEGACY_STEP_POST, {"do": "up" if up else "down", "instance": lib,
+                                                              "key": r["key"]}, "Up" if up else "Down", "small",
+                                           aria=f"Move {r.get('tag') or r['key']} {'up' if up else 'down'} one place")))
         # the hidden fields in post_form's quoted shape, so PR 7's in-place gate (script_form_refusal: Place on
         # Organize) reads them and a Place a drag picked (power-rank.mjs) is sent in place when the owner presses it
         out.append(f"<form class='inline lgpick' method=post action='{LEGACY_POST}'><input type=hidden name='key' "
@@ -618,19 +628,95 @@ def _org_actions(r, v):
         sc = r["after"] if r.get("after") is not None else r["score"]
         out = []
         for up in (True, False):
-            if rank_place_step(opts, sc, up):
-                out.append(post_form(RANK_PLACE_POST, {"do": "up" if up else "down", "instance": lib, "key": r["key"]},
-                                     "Up" if up else "Down", "small",
-                                     aria=f"Move {r['name']} {'up' if up else 'down'} one place in {lib}"))
-        out.append(f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
-                   f"value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden name='key' "
-                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+            out.append(_org_slot(up, rank_place_step(opts, sc, up) and
+                                 post_form(RANK_PLACE_POST, {"do": "up" if up else "down", "instance": lib,
+                                                             "key": r["key"]}, "Up" if up else "Down", "small",
+                                           aria=f"Move {r['name']} {'up' if up else 'down'} one place in {lib}")))
+        # 1.1.2 (48): the same form shape as a legacy label's and your own rank's (lgpick: with script, one "Place ▾"
+        # button that opens the list, power-rank.mjs), rkplace for its own rules
+        out.append(f"<form class='inline lgpick rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden "
+                   f"name='do' value='place'><input type=hidden name='instance' value='{_e(lib)}'><input type=hidden "
+                   f"name='key' value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'], own=sc)}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
         return "<div class=btnrow>" + "".join(out) + "</div>"
-    # a rank of this version's that can't be placed here (an x264 rank, the fallback, or a score of the owner's own):
-    # its name is the link to its groups on Ranks (B13, 1.1.0 review), so the row has no button of its own
+    # a row with no button of its own says why in a short line (1.1.2, 48: QxR had none and nothing said so). A rank's
+    # name is still the link to its groups on Ranks (B13, 1.1.0 review)
+    why = organizer_no_buttons_words(r, v)
+    return f"<span class='mut nobtn'>{_e(why)}</span>" if why else ""
+
+
+def _org_slot(up, html):
+    """1.1.2 (48): Up or Down in its own fixed column: an empty slot where the step doesn't exist, so the buttons
+    line up from row to row"""
+    cls = "bs-up" if up else "bs-down"
+    return f"<span class='bslot {cls}'>{html or ''}</span>"
+
+
+def organizer_no_buttons_words(r, v):
+    """why an Organize row has no Up, Down or Place, in a short line (1.1.2, 48)"""
+    k = r.get("kind")
+    if k == "rank":
+        return (v.get("rank_why") or {}).get(r.get("key")) or ""
+    if k == "x264":
+        return "x264 ranks keep this version's order. Move a group between them on What if."
+    if k == "large":
+        return "A size rule, not a rank: it has no place to pick."
+    if k == "legacy" and r.get("fixed"):
+        return LEGACY_FIXED_WORDS[:1].upper() + LEGACY_FIXED_WORDS[1:] + "."
+    if k == "none":
+        return "A group no list knows scores 0. Rank it with Move a group on Changes."
     return ""
+
+
+def rank_place_why(model, lib, key):
+    """why one of this version's x265 ranks has no place to pick in library lib (rank_place_options is empty), in
+    words: a score of the owner's own, a rank placed with it, or not a rank a place may move"""
+    b = arrtool.Builder(model, lib)
+    cfg = b.cfg
+    ov = cfg.get("score_overrides") if isinstance(cfg.get("score_overrides"), dict) else {}
+    if key in ov:
+        return "Your own score (Score override on Changes). Leave its score blank there to place it here again."
+    places = arrtool.rank_places_of(cfg)
+    by = [k for k, v_ in places.items() if v_ == "with:" + key and k != key]
+    if by:
+        names = ", ".join(str(((b.d.get("x265_tiers") or {}).get(k) or {}).get("cf") or k) for k in by)
+        return (f"{names} {'is' if len(by) == 1 else 'are'} placed with it, so it keeps its place. Move "
+                f"{'that rank' if len(by) == 1 else 'those ranks'} first to move this one.")
+    if key == "fallback":
+        return "It scores x265 releases no rank names, so it stays under every rank."
+    return "No place to pick for it in this library."
+
+
+ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept on Changes",
+                         "later": "yours, not decided yet on Changes"}
+
+
+def signed_n(v):
+    """a score as a bonus or a penalty: +300, -500, 0"""
+    return ("+" if isinstance(v, int) and v > 0 else "") + fmt_n(v)
+
+
+def organizer_own_add_html(rows, lib):
+    """1.1.2 (49): under the ladder, the owner's formats that add to a release's rank score (Bravo's own "1080":
+    +300 on a 1080p release, on top of its rank), with their score in each profile. "" when there are none"""
+    rows = [r for r in rows or [] if isinstance(r, dict) and r.get("name")]
+    if not rows:
+        return ""
+    trs = []
+    for r in rows:
+        ps = [p for p in r.get("profiles") or [] if isinstance(p, (list, tuple)) and len(p) == 2]
+        # one score in every profile reads once; else each profile's on its own line
+        same = len({p[1] for p in ps}) == 1
+        sc = (f"{_e(signed_n(ps[0][1]))} <span class=mut>in {_e(', '.join(str(p[0]) for p in ps))}</span>" if same
+              else "<br>".join(f"{_e(signed_n(p[1]))} <span class=mut>in {_e(p[0])}</span>" for p in ps))
+        trs.append(f"<tr><td><b>{_e(r['name'])}</b></td><td class=num>{sc}</td>"
+                   f"<td class=mut>{_e(ORGANIZE_OWN_ADD_FROM.get(r.get('from'), ''))}</td></tr>")
+    return ("<section class=ownadd id=own-add><h3>Your formats that add to the ladder</h3>"
+            f"<p class=mut>A release that matches one of these scores its rank plus these points in {_e(lib)}'s "
+            "profiles, so it can sit above the rank it has here. Change or stop one on <a href='/changes#formats'>"
+            "Changes</a>.</p><table><tr><th>format</th><th class=num>points</th><th>where it is set</th></tr>"
+            + "".join(trs) + "</table></section>")
 
 
 def organizer_own_href(lib, name):
@@ -824,6 +910,7 @@ def render_organizer(v, note="", err=""):
     for c in cuts:
         out.append(_org_cut_html(c, lib))
     out.append("</table></section>")
+    out.append(organizer_own_add_html(v.get("own_add"), lib))
     out.append(organizer_own_html(v))
     out.append("<p class=mut>See also: <a href='/tiers'>Rank ladder</a> (each rank's groups) · <a href='/what-if'>What "
                "if</a> (move one group) · <a href='/changes'>Changes</a> (plan and Apply).</p>")
@@ -895,7 +982,7 @@ def _prefs_ladder(v):
             act = (f"<form class='inline rkplace' method=post action='{RANK_PLACE_POST}'><input type=hidden name='do' "
                    f"value='place'><input type=hidden name='from' value='preferences'><input type=hidden name='instance' "
                    f"value='{_e(lib)}'><input type=hidden name='key' "
-                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'])}"
+                   f"value='{_e(r['key'])}'>{_org_place_select(opts, 'place', 'place ' + r['name'], own=sc)}"
                    f"<button class=small aria-label='Stage the place of {_e(r['name'])} in {_e(lib)}'>Place</button>"
                    "</form>")
         out.append(f"<tr><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
@@ -1524,15 +1611,29 @@ def score_key_word(k):
     return key_label(k).capitalize()
 
 
-def score_key_options(keys):
-    """the Score override <option>s in <optgroup>s, each in words (the value stays the key)"""
+def score_now_words(now):
+    """1.1.2 (52): one library's score now and where it comes from, in words: '3,700 now (placed with x265 QxR)'"""
+    v, src = now
+    return f"{fmt_n(v)} now ({src})" if src else f"{fmt_n(v)} now"
+
+
+def score_key_options(keys, now=None, sel=None):
+    """the Score override <option>s in <optgroup>s, each in words (the value stays the key). now: {key: (score,
+    where it comes from)} for a format whose score in the library differs from the shipped default (1.1.2, 52: the
+    list said 650 for a MeGusta placed at 3,700), or (None, "varies by library"); sel: the key to preselect"""
     keys, out, seen = set(keys), [], set()
     sc = tiers_data().get("scores") or {}
+    now = now if isinstance(now, dict) else {}
 
     def opt(k):
         v = sc.get(k)
         dflt = f" · {fmt_n(v)}" if isinstance(v, int) and not isinstance(v, bool) else ""
-        return f"<option value='{_e(k)}'>{_e(score_key_word(k))}{_e(dflt)}</option>"
+        n = now.get(k)
+        if n and n[0] is None:
+            dflt = f" · {n[1]}" + (f" · default {fmt_n(v)}" if dflt else "")
+        elif n and n[0] != v:
+            dflt = f" · {score_now_words(n)}" + (f" · default {fmt_n(v)}" if dflt else "")
+        return f"<option value='{_e(k)}'{' selected' if k == sel else ''}>{_e(score_key_word(k))}{_e(dflt)}</option>"
     for grp, ks in SCORE_KEY_GROUPS:
         if grp.startswith("Legacy labels"):
             ks = tuple(legacy_label_keys(tiers_data())) + tuple(ks)

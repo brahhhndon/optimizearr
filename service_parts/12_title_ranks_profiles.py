@@ -1936,6 +1936,68 @@ def pts(n):
     return f"{fmt_n(n)} point{'' if n == 1 else 's'}"
 
 
+def managed_here(cfg, R):
+    """1.1.2 (57): what a Managed library's plan owns, from its config and its built formats (Builder.build): the
+    profiles it scores, their per-title copies, the score settings it sets there, its quality rules and media
+    management settings, the profile settings the owner set, and renames. Read only"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    R = R if isinstance(R, dict) else {}
+    sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+        if isinstance(cfg.get("score_profiles"), list) else []
+    quals = []
+    if R.get("merge"):
+        quals.append("Bluray, WEB and HDTV of one resolution merged into one group")
+    if R.get("merge_remux"):
+        quals.append("Remux-1080p moved into the 1080p group")
+    if R.get("no_brdisk"):
+        quals.append("BR-DISK not allowed")
+    if R.get("profile_language_any"):
+        quals.append("the profile language set to Any (the language formats decide)")
+    mm = R.get("mediamanagement") if isinstance(R.get("mediamanagement"), dict) else {}
+    return {"profiles": sp, "copies": [str(x) for x in list(R.get("variants") or []) + list(R.get("styles") or [])],
+            "qualities": quals, "propers": "downloadPropersAndRepacks" in mm, "recycle": "recycleBin" in mm,
+            "size_floor": bool(R.get("size_floor")),
+            "own_settings": [k for k in ("quality_profiles", "delay_profiles", "release_profiles", "quality_sizes")
+                             if cfg.get(k)]}
+
+
+MANAGED_OWN_SETTING_WORDS = {"quality_profiles": "quality profile settings", "delay_profiles": "delay profiles",
+                             "release_profiles": "release profiles", "quality_sizes": "quality sizes"}
+
+
+def managed_here_html(lb):
+    """1.1.2 (57): "What Optimizearr manages here" on a Managed library's card: what the next Apply sets (and puts
+    back after a hand edit) and what is the owner's to change in the arr. "" for a library that isn't Managed"""
+    m = lb.get("manages") if isinstance(lb, dict) else None
+    if lb.get("mode") != "tiered" or not isinstance(m, dict):
+        return ""
+    app = APP_NAMES.get(lb.get("app"), lb.get("app") or "Radarr/Sonarr")
+    ps = m.get("profiles") or []
+    where = (("profile “" + ps[0] + "”") if len(ps) == 1 else
+             "profiles " + ", ".join(f"“{p}”" for p in ps[:-1]) + f" and “{ps[-1]}”") if ps else         "the quality profiles you name to score (none named yet)"
+    items = [f"Its custom formats (the ranks, blocks and bonuses it builds) and their scores in {where}"
+             + (f", and in their per-title copies ({', '.join(m['copies'])})" if m.get("copies") else "") + ".",
+             "In those profiles: the upgrade until score, the minimum upgrade step, the minimum score, and Upgrades "
+             "Allowed (turned on, unless you keep it off on this page. A Keep copy's stays off)."]
+    if m.get("qualities"):
+        items.append("Their qualities: " + ", ".join(m["qualities"]) + ".")
+    mm = (["Propers and repacks set to Do not prefer (the repack formats decide)"] if m.get("propers") else []) +         (["the recycle bin"] if m.get("recycle") else [])
+    if mm:
+        items.append("Media management: " + ", ".join(mm) + ".")
+    if m.get("size_floor"):
+        items.append("Quality size minimums raised to the size floor (never lowered).")
+    if m.get("own_settings"):
+        items.append("The " + ", ".join(MANAGED_OWN_SETTING_WORDS[k] for k in m["own_settings"])
+                     + " you set on this page.")
+    items.append("File names, only when you rename on the Naming fix page.")
+    yours = (f"Everything else is yours to change in {app}: other quality profiles, the allowed qualities and the "
+             "quality cutoff (unless you set them on this page), delay and release profiles you haven't set here, "
+             "indexers, download clients, root folders and lists. A hand change to anything above is put back by "
+             "the next Apply, and Check for edits lists it: make that change in Optimizearr instead.")
+    return ("<details class='hfold manhere'><summary>What Optimizearr manages here</summary><ul class=alist>"
+            + "".join(f"<li>{_e(x)}</li>" for x in items) + f"</ul><p class=mut>{_e(yours)}</p></details>")
+
+
 def own_room_html(r):
     """1.1.0 (backlog 29), Profiles: a Managed library's room for the owner's own formats, one fact a line, and the
     formats that use it in a fold. Calm while they fit. Past the room, one plain line says what can happen: a file
@@ -2056,6 +2118,7 @@ def render_profiles(d, note="", err=""):
         elif lb.get("mode") == "addon":
             out.append("<p class=mut>This library only gets the language guards. A profile setting you stage here "
                        "is added to it on the next Apply.</p>")
+        out.append(managed_here_html(lb))
         out.append(own_room_html(lb.get("own_room")))
         if not live:
             out.append("<p class=mut>Not read yet: the Apps check reads them. Press Check again above."
