@@ -3623,7 +3623,7 @@ def render_safety(guards, sw):
     a check with no path set says "not set up", never "says wait" or a config key"""
     guards = guards or []
     static = any(str(g.get("detail") or "").startswith("static connection") for g in guards)
-    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check runs",
+    waits = {"cache": "the cache is filling up", "mover": "the mover is running", "parity": "a parity check, sync or disk clear runs",
              "queue": "the download queue is busy", "disk": "a watched disk is too full"}
 
     def detail(g):

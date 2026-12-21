@@ -389,9 +389,9 @@ class ReviewFixes(unittest.TestCase):
 
     def test_held_what_to_do_follows_the_cause(self):
         cases = [
-            (VERIFY, "/changes#plan", "Open Changes", "a format or score in Radarr/Sonarr differs"),
+            (VERIFY, "/changes#plan", "Open Changes", "Radarr/Sonarr's formats or scores differ from your config"),
             ("verify failed (VERIFY FAILED - the sweep is locked.)", "/changes#plan", "Open Changes",
-             "a format or score in Radarr/Sonarr differs"),
+             "Radarr/Sonarr's formats or scores differ from your config"),
             ("verify failed after Apply (radarr: configured but not reachable)", "/apps", "Open Apps",
              "a library didn't answer"),
             ("verify failed (STOP: environment variable RADARR_API_KEY not set)", "/settings?tab=keys",
@@ -404,7 +404,7 @@ class ReviewFixes(unittest.TestCase):
             self.assertIn(f"<a class='btn small' href='{href}'>{S._e(S.nav_words(label))}</a>", b, reason)
             self.assertIn(words, b, reason)
             if href != "/changes#plan":
-                self.assertNotIn("a format or score in Radarr/Sonarr differs", b, reason)
+                self.assertNotIn("Radarr/Sonarr's formats or scores differ from your config", b, reason)
                 self.assertIn("href='/changes#plan'>Changes → Run plan</a>", b, reason)   # the second link
 
     def test_held_fold_has_only_the_line(self):
