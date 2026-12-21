@@ -151,8 +151,8 @@ class Tiles(unittest.TestCase):
         self.assertTrue(bad)
         self.assertEqual(ix, S.indexers_to_look(rep))
         h = S.status_tiles(st(fleet=S.fleet_summary(rep), apps_look=(probs, bad, ix)))
-        # review 6 (F1-7): and the flagged indexer its line names, as System's badge counts it
-        self.assertIn(f"<b>{len(probs) + ix} to look at</b>", h)
+        # 1.1.2 (R04-10): the big number is Apps' own (its heading and sidebar badge); the indexer stays on its line
+        self.assertIn(f"<b>{len(probs)} to look at</b>", h)
         self.assertEqual(S.summary_look(S.fleet_summary(rep))[2], ix)       # the same indexer count without the report
         if ix:
             self.assertIn("1 indexer to look at", h)

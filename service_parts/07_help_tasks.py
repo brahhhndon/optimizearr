@@ -1496,10 +1496,30 @@ def name_chips(names):
     return "".join(f"<span class=chip>{_e(n)}</span>" for n in names)
 
 
+# 1.1.2 (R20-01): problems with the whole config or the service itself. Never tied to one library's row (a config
+# that names a library that is down would vanish under it): Broken now says them first, on their own rows
+CONFIG_LEVEL_ALERTS = ("config refused", "config unreadable", "state not writable", "service error")
+CONFIG_LEVEL_LEADS = {"config refused": "Your settings file has a mistake, so every job is waiting.",
+                      "config unreadable": "Your settings file can't be read, so the jobs that change things wait.",
+                      "state not writable": "Optimizearr can't save its own state, so what it does now is lost on "
+                                            "a restart.",
+                      "service error": "Optimizearr's scheduler hit an error of its own."}
+
+
+def _tied_name(key):
+    """a problem said under another row, by name: a job by its label, the config check, any other alert by its noun
+    (never silent: every key folded under a row is named there)"""
+    if key == "verify failed":
+        return "Config check"
+    if key.startswith("job failed: "):
+        return job_label(key[len("job failed: "):])[0]
+    return ALERT_NOUN.get(key) or alert_fix(key)[0]
+
+
 def _also_failing(tied):
-    """the checks that failed because an app is down, said under its row (their own rows are left out)"""
-    names = sorted({"Config check" if p["key"] == "verify failed" else job_label(p["key"][len("job failed: "):])[0]
-                    for p in tied if p["key"] == "verify failed" or p["key"].startswith("job failed: ")})
+    """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
+    folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
+    names = sorted({_tied_name(p["key"]) for p in tied if p["key"] != "fleet problems"})
     if not names:
         return ""
     # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
@@ -1698,6 +1718,15 @@ def status_lists(st):
         # (1.0.10, the owner's call), never squeezed beside it there
         cls += " tdl" if "class=vlist" in text or "class=sc-chips" in text else ""
         return f"<li class='{cls}'><span class=tdw>{text}</span><span class=tda>{btns}</span></li>"
+    # 1.1.2 (R20-01): the whole config or the service first, on its own row, never folded under a library
+    for p in problems:
+        k = p["key"]
+        if k not in CONFIG_LEVEL_ALERTS:
+            continue
+        used.add(k)
+        body, btns = problem_html(k, p.get("msg") or "")
+        broken.append(row("bad", f"<b>{_e(CONFIG_LEVEL_LEADS[k])}</b> <span class=mut>since "
+                          f"{when_text(p.get('since'))}</span>{_lead_sep(body)}{body}", btns))
     # one app down is one row: the Apps check, the config check and Check for edits that failed because of it go
     # under it, with one Check again for all three
     errs = fl.get("connect_errors") or {}
@@ -1775,6 +1804,18 @@ def status_lists(st):
         if n not in fails and f"job:{n}" not in used and n != "verify" and j.get("enabled") \
                 and job_pill(n, j)[0] == "failed" and not j.get("key_fixed"):
             fails[n] = j.get("summary") or ""
+    # 1.1.2 (R20-12): while Setup still has its keys to save, a job that failed only because no key is saved yet is
+    # not broken: one gray line says so, the jobs named
+    if "every library reachable" in setup_left(st) or "config edited" in setup_left(st):
+        nokey = sorted(n for n, m in fails.items() if _ERR_UNSET_RX.search(str(m or "")))
+        if nokey:
+            for n in nokey:
+                fails.pop(n, None)
+                used.update((f"job failed: {n}", f"job:{n}"))
+            broken.append(row("dec", "<b>Setup isn't done</b>: jobs start once the keys are saved."
+                              f"<span class='fixline mut vnames'>Waiting for a key: "
+                              f"{name_chips(job_label(n)[0] for n in nokey)}</span>",
+                              "<a class='btn small' href='/setup'>Setup →</a>"))
     for cause, names in _same_cause(fails):
         used.update(f"job failed: {n}" for n in names)
         used.update(f"job:{n}" for n in names)
@@ -2290,7 +2331,12 @@ def status_tiles(st):
                      f"<span>{_e(sub)}</span></a>")
     vj = jobs.get("verify") or {}
     va = s.get("verify_age_h")
-    if vj.get("rc") not in (None, 0):
+    vlast, afail = local_dt(vj.get("last")), local_dt(st.get("apply_failed_at")) if st.get("apply_failed") else None
+    if vj.get("rc") == 0 and vlast and afail and afail > vlast:
+        # 1.1.2 (R20-16): a pass from before an Apply that failed part way vouches for the settings as they were
+        tile("/system/tasks#job-verify", "Config check", "check again", "passed before the failed Apply", "warn",
+             "It passed before the last Apply, which failed part way: run it again to see where things stand.")
+    elif vj.get("rc") not in (None, 0):
         # the reason in a few words (the row in Broken now says what to do)
         why = verify_reason([], plain_error(vj.get("summary") or ""))
         tile("/system/logs?job=verify&amp;level=error", "Config check", "failed", why, "bad", why)
@@ -2375,7 +2421,9 @@ def status_tiles(st):
             # review 3 (A2): whole phrases, then "+N more", as the Tasks tile does: never two "…" in one line
             # review 6 (F1-7): the number counts what the line under it lists: the apps' things and, when they
             # aren't among them, the flagged indexers (the sidebar's System badge adds the same two)
-            n_look = look_count(probs, fl.get("unreachable")) + (ix if ixs else 0)
+            # 1.1.2 (R04-10, R19-16): the big number is Apps' own (its heading and the sidebar's Apps badge count
+            # the same), the flagged indexers stay on the line under it
+            n_look = look_count(probs, fl.get("unreachable"))
             tile(_e(a0 if a0.startswith("/") else "/apps#" + urllib.parse.quote(a0, safe="-_.")), "Apps",
                  f"{n_look} to look at",
                  # review 8 (7): a comma between the phrases: " · " left its dot alone at a line's end (or start)
@@ -2758,8 +2806,9 @@ def sweep_now(st):
     line for a stall: "No upgrade searches for 4 days. Held by: …"), "check_config" (the way out is a config check:
     the read-only Run now goes beside it), "detail", "unset" (a safety check that isn't set up)}"""
     sw = st.get("sweep") or {}
-    on = bool(sw.get("enabled"))
-    state = "stopping" if sw.get("stop_requested") and on else str(sw.get("state") or "?")
+    # on: turned on, or a run (or its wait) still going as it winds down, as Status' line has read it since 1.0.8
+    on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
+    state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "?")
     ro = sweep_report_only_now(sw)
     blocked = str(sw.get("blocked") or "") if on and not ro and state not in ("off", "stopping") else ""
     raw = blocked or str(sw.get("reason") or "")
@@ -3457,7 +3506,22 @@ def render(st, libs=None):
     # the after-update bar is amber only when nothing else on Status is: beside other warnings it is a plain note
     if out[1] and any(re.search(r"class=(?:'warn\b|warn\b|\"warn\b)", x) for i, x in enumerate(out) if i != 1):
         out[1] = out[1].replace("<section class='warn afterup'", "<section class='note afterup'", 1)
-    return page("Status", "".join(out), refresh=30 if busy else False, current="/")
+    return page("Status", all_libraries_links("".join(out)), refresh=30 if busy else False, current="/")
+
+
+_LIB_PAGE_HREF_RX = re.compile(r"href='(/(?:fix|upgrades|mismatches|queue|storage))(\?[^'#]*)?(#[^']*)?'")
+
+
+def all_libraries_links(html):
+    """1.1.2 (R04-5): Status' links to a page that remembers its library filter carry an empty lib=, so the page
+    opens on every library and shows the number Status said (a link that names its library keeps it)"""
+    def fix(m):
+        path, query, frag = m.group(1), m.group(2) or "", m.group(3) or ""
+        if re.search(r"(?:\?|&(?:amp;)?)lib=", query):
+            return m.group(0)
+        query = (query + "&amp;lib=") if query else "?lib="
+        return f"href='{path}{query}{frag}'"
+    return _LIB_PAGE_HREF_RX.sub(fix, html)
 
 
 def sweep_status_line(st, back="/"):
@@ -3476,13 +3540,13 @@ def sweep_status_line(st, back="/"):
         if not (sn["stalled"] or (sn["waits"] and sn["blocked"])):
             return ""                        # the tile says it whole: nothing else waits
         said = (sn["lead"] or " ".join(sn["reasons"]))
-        return (f"<section class='warn swnow' id=sweep-now><p>{_e(said)}{link}</p>"
+        return (f"<section class='warn swnow' id=swnow><p>{_e(said)}{link}</p>"
                 + (f"<div class=btnrow>{btn}</div>" if btn else "") + "</section>")
     unset_wait = sn["state"] == "waiting" and sweep_wait_unset(sw.get("reason"))
     waits = sn["waits"]
     sw_on = bool(sw.get("enabled") or sw.get("state") in ("running", "waiting"))
     if not ((sw.get("waiting_on") and not unset_wait) or (sw_on and waits)):
-        return (f"<section class='warn swnow' id=sweep-now><p>{_e(sn['lead'])}{link}</p></section>"
+        return (f"<section class='warn swnow' id=swnow><p>{_e(sn['lead'])}{link}</p></section>"
                 if sn["stalled"] else "")
     said = waits or [str(sw.get("waiting_on") or "")]
     since = f" since {when_text(sw.get('waiting_since'))}" if sw.get("waiting_on") else ""
@@ -3490,7 +3554,7 @@ def sweep_status_line(st, back="/"):
     named = (f": {_e(said[0])}." if len(said) == 1 else ":</p><ul class=alist>" + "".join(
         f"<li>{_e(x)}</li>" for x in said) + "</ul><p>")
     lead = f"{_e(sn['lead'].split('. ')[0])}. " if sn["stalled"] else ""
-    return (f"<section class='warn swnow' id=sweep-now><p>{lead}The upgrade search is waiting{since}{named} It goes on "
+    return (f"<section class='warn swnow' id=swnow><p>{lead}The upgrade search is waiting{since}{named} It goes on "
             "by itself when that is done. <a class=nw href='/search#safety'>Safety checks →</a></p></section>")
 
 

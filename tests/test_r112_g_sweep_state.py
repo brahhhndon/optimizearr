@@ -41,7 +41,7 @@ class OneState(unittest.TestCase):
         self.assertIn("Held until the config check passes", page)
         self.assertIn("It is also waiting on: parity check is running.", page)
         self.assertNotIn("goes on by itself", page)
-        self.assertEqual(page.count("id=sweep-now"), 1)
+        self.assertEqual(page.count("id=swnow"), 1)
         self.assertIn("Optimizearr was updated or rebuilt", page)
         self.assertNotIn("your settings changed", page.lower().replace("your settings changed at", ""))
 

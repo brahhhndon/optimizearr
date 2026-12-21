@@ -14243,6 +14243,8 @@ class Service:
                               [t for t in (self.cfg.get("notify") or {}).get("targets") or [] if isinstance(t, dict)]),
         }
         st["verify_stale_at"] = self.verify_stale_at(st["verify_stale"])
+        # 1.1.2 (R20-16): when the failed Apply ran, so the config check's tile can say its pass is from before it
+        st["apply_failed_at"] = (self.apply_result or {}).get("at") if st.get("apply_failed") else None
         st["checklist"] = self.checklist(st)
         st["setup_na"] = self.setup_not_needed()
         # decision 5: Setup links the formats-and-ladder map while a saved library isn't Read only (not a step)

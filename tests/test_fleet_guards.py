@@ -432,7 +432,7 @@ class ServiceFleet(C.ServiceBase):
         st = svc.status()
         self.assertEqual(st["fleet"]["rows"][0]["health_errors"], ["DownloadClientStatusCheck"])
         self.assertIn("<b>Radarr/Sonarr health errors and dangers</b> <b class=tn>2</b>", S.render(st))   # Broken now
-        self.assertIn("href='/fix?area=health'>Open →</a>", S.render(st))
+        self.assertIn("href='/fix?area=health&amp;lib='>Open →</a>", S.render(st))     # 1.1.2: every library
         self.assertIsNone(S.clean_report("fleet", "junk"))
         self.assertEqual(S.clean_report("fleet", {"instances": {"a": {"findings": "x"}}})["instances"]["a"]["findings"],
                          [])
