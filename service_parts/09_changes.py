@@ -418,6 +418,8 @@ def check_state(cs, pl=None):
         return None
     if not (plan_applied(cs, pl) or plan_has_nothing(cs.get("plan_details"), pl)):
         return None                     # a plan with changes to apply: the check fails until Apply, as expected
+    if plan_applied(cs, pl) and ap.get("verify_rc") not in (0, None):
+        return None                     # the Apply's own check failed: plan_freshness's applied line says how
     vj = cs.get("verify_job") or ap.get("verify_job")
     at = check_failed_after(vj, pl.get("at"), ap.get("at"))
     if not at:
@@ -3997,7 +3999,7 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
             out.append("")
             if k > min(len(rows), cap):
                 out.append((f"<p class=mut>The first {min(len(rows), cap):,} of {k:,}: " if cap else
-                            f"<p class=mut>{k:,} listed under Show all: ")
+                            f"<p class=mut>{k:,} more: ")
                            + (f"<a href='{_e(all_href)}'>Show all</a>, filter by title above, or download the CSV.</p>"
                               if cap < ROW_CAP else "filter by title above, or download the CSV.</p>"))
             for label, cmd in commands(n, cause, rows):

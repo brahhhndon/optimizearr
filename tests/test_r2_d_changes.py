@@ -71,6 +71,19 @@ class ChecksAgree(unittest.TestCase):
         # while it runs again: not said yet
         self.assertIsNone(S.check_state(out_of_step(verify_job=dict(cs["verify_job"], running=True))))
 
+    def test_the_applys_own_failed_check_keeps_its_own_words(self):
+        # review R2-D: the check the Apply ran itself failed (a library didn't answer): plan_freshness's applied line
+        # names why, never "run plan again to see what differs"
+        vj = {"last": ago(59), "rc": 1, "passed": ago(200), "running": False, "queued": False}
+        ap = {"at": ago(60), "rc": 0, "verify_rc": 1, "verify_down": ["radarr"], "plan": ago(65), "verify_job": vj}
+        pl = {"at": ago(65), "rc": 0, "edits": []}
+        cs = changes_cs(plan=pl, apply=ap, plan_details=NOTHING_PD, apply_command="arrtool apply p.json",
+                        verify_job=vj)
+        self.assertIsNone(S.check_state(cs))
+        fresh = S.plan_freshness(cs, pl)
+        self.assertEqual(fresh[0], "applied")
+        self.assertIn("couldn't reach radarr", fresh[2])
+
     def test_a_plan_with_changes_to_apply_keeps_its_apply(self):
         # the check fails until Apply: expected, so the plan stays current and Apply… stays the next step
         cs = out_of_step(plan_details=CS.PD)
@@ -243,6 +256,15 @@ class Mismatches(unittest.TestCase):
         h = S.render_mismatches(self.report(60), lambda *a: [], q={"all": "radarr"})
         self.assertEqual(h.count("Title "), 60)
         self.assertNotIn("Show all", h)
+
+
+    def test_a_cause_past_the_first_rows_says_how_many_more(self):
+        rows = [{"title": f"Title {i}", "item": i, "cause": c, "name": f"T.{i}.mkv", "group": "G"}
+                for c in ("scores_as_x264", "no_group") for i in range(30)]
+        rep = {"at": ago(5), "instances": {"radarr": {"rows": rows, "counts": {"scores_as_x264": 30, "no_group": 30}}}}
+        h = S.render_mismatches(rep, lambda *a: [], q={})
+        self.assertEqual(h.count("Title "), S.MM_SHOWN)
+        self.assertIn("<p class=mut>30 more: <a href='/mismatches?open=radarr&amp;all=radarr#s-", h)
 
 
 class PlanScope(CH.Base):
