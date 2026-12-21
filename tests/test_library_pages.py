@@ -299,7 +299,7 @@ class TrendsWeekly(unittest.TestCase):
         h = S.render_search(None, activity=sw)
         self.assertIn("href='/upgrades?lib=radarr#u-radarr'", h)      # that library's fold, open
         self.assertIn(">25%<", h)
-        self.assertIn("<a href='/upgrades#per-library'>Upgrades</a> counts the upgrades imported", h)
+        self.assertIn("<a href='/upgrades#per-library'>Upgrades</a> counts the imports within", h)  # library-2 wording
 
     def test_week_names(self):
         self.assertEqual(S.week_label("2026-W50"), "Dec 7–13")
