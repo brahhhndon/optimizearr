@@ -814,8 +814,8 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     filt = filt or {}
     lib = filt.get("lib") if filt.get("lib") and (filt.get("lib") in (libs or {}) or
                                                    filt.get("lib") in allc["libs"]) else None
-    showing = (f"<p class=filt>Showing <b>{_e(lib)}</b> only · <a href='{_e(clear_url('/mismatches'))}'>show all</a>"
-               "</p>" if lib else "")
+    # live review (library-13): the shared library notice (lib_filter_note), as Upgrades, Queue and Storage say it
+    showing = lib_filter_note("/mismatches", lib, last=bool(filt.get("_rem"))) if lib else ""
     if lib and lib in allc["unchecked"]:
         why = allc["unchecked"][lib]
         return showing + (
@@ -826,21 +826,24 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     total = here["files"]
     if not total and (filt.get("q") or filt.get("kind")):
         return showing + nothing_matches(filt.get("q"), clear_url("/mismatches"), f" in {lib}" if lib else "") + src
+    tail = mismatches_source_line(at, allc["unchecked"])
     if not total and lib:
+        # an empty filtered list never reads as the whole answer: what the other libraries hold is said too
+        others = (f" The other libraries have {plural(allc['files'], 'mis-scored file')}: "
+                  f"<a href='/mismatches?lib='>show every library</a>." if allc["files"] else "")
         return showing + (
             f"<p class=pans><b>No mis-scored files in {_e(lib)}</b> at the last audit, which ran before the last "
-            "Apply.</p>" if before else
-            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says.</p>") + src
-    tail = mismatches_source_line(at, allc["unchecked"])
+            f"Apply.{others}</p>" if before else
+            f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says."
+            f"{others}</p>") + tail
     if not total:
         return (f"<p class=pans{data_counts(files=0, groups=0)}><b>No mis-scored files</b>: every file scores as its "
                 f"name says.</p>{tail}")
     if lib or filt.get("q") or filt.get("kind"):
         # one line names the filter: "Showing 1 of the 3 mis-scored files (radarr only) · show all"
-        head = (f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>"
-                + (f" ({_e(lib)} only) · <a href='{_e(clear_url('/mismatches'))}'>show all</a>" if lib else "."))
-        tail = src                       # the other libraries are filtered out, not unchecked
-        showing = ""
+        head = f"<b>Showing {total:,} of the {plural(allc['files'], 'mis-scored file')}</b>."
+        # live review (library-13): the libraries the audit doesn't check are named here too (a filtered-out
+        # library is never among them: allc counts the whole report)
     else:
         head = (f"<b>{_e(mismatch_count_words(allc))} score{'s' if allc['files'] == 1 else ''} wrong</b> "
                 "<span class=mut>(a group is one library and one cause)</span>.")

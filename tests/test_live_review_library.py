@@ -103,5 +103,53 @@ class WantedAddsUp(unittest.TestCase):
         self.assertEqual(S.WANTED_ALL_TABS["cutoff"], "Below cutoff")
 
 
+class UpgradesCountsExplainThemselves(unittest.TestCase):
+    """library-6: the funnel from "scored lower" to "to do", and the net saved figure named as net"""
+
+    def test_funnel_line(self):
+        h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
+        self.assertEqual(h, "41 imports scored lower (each library's count) → 17 titles in the report, one per title, "
+                            "going back and forth included (12 really worse, 5 replaced a legacy label) → 2 to do, "
+                            "15 filed as fine.")
+        self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
+
+    def test_net_saved(self):
+        gb = 10 ** 9
+        rep = {"days": 30, "at": "2026-12-21T08:00:00", "instances": {"sonarr": {
+            "imports": 1300, "counts": {"up": 1231, "down": 41}, "space": {"30": {
+                "sized": 1272, "saved": int(604.5 * gb), "up": {"sized": 1231, "saved": int(612.4 * gb)},
+                "other": {"sized": 41, "saved": -int(7.9 * gb)}}}}}}
+        h = words(S.upgrades_summary_html(rep, rep["instances"], 0))
+        self.assertIn("Replacements saved 604.5 GB net: 612.4 GB by upgrades, minus 7.9 GB grown by other "
+                      "replacements.", h)
+
+
+class OneLibraryNotice(unittest.TestCase):
+    """library-13, library-14: one notice for a library filter; chips in a row"""
+
+    def test_same_words_everywhere(self):
+        a = S.remembered_lib_html("/upgrades", "sonarr")
+        b = S.remembered_lib_html("/mismatches", "sonarr")
+        self.assertEqual(a.replace("/upgrades", "/mismatches"), b)
+        self.assertIn("(your last pick)", b)
+        self.assertNotIn("your last pick", S.lib_filter_note("/mismatches", "sonarr"))
+        css = S.CSS
+        self.assertIn("ul.sc-chips{display:flex;flex-wrap:wrap", css)
+        self.assertIn("p.remlib{max-width:none}", css)
+
+
+class TrendsChartAndTiles(unittest.TestCase):
+    """library-20, library-21"""
+
+    def test_chart_opens_on_the_series_that_moves_and_lines_differ(self):
+        with open(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "power-trends.mjs")) as fh:
+            js = fh.read()
+        self.assertIn('if (kind === "misscored" && !latest("misscored") && kinds.includes("cutoff")', js)
+        css = S.CSS
+        self.assertIn(".tcl.d1.c1{stroke:var(--tlq)}", css)
+        self.assertIn(".wtop .wtiles:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}",
+                      css)
+
+
 if __name__ == "__main__":
     unittest.main()

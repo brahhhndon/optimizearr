@@ -159,7 +159,14 @@ function bigChart(table, lines, pageLibs) {
   if (!kinds.length) {
     return;
   }
+  // live review (library-20): with no mis-scored file in any library today, the chart opens on the series that
+  // moves (below your quality), not on a flat line at 0
+  const latest = (/** @type {string} */ k) =>
+    lines.filter((l) => l.series === k).reduce((a, l) => a + (l.vals[l.vals.length - 1] || 0), 0);
   let kind = kinds[0];
+  if (kind === "misscored" && !latest("misscored") && kinds.includes("cutoff") && latest("cutoff")) {
+    kind = "cutoff";
+  }
   const on = new Set(libs);
   // the drawing's own units: the SVG stretches to the card's width and a fixed height (no inset), its lines keep
   // their width (non-scaling-stroke) and its words are page text around it, so nothing in it is distorted

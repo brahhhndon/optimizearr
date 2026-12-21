@@ -1351,10 +1351,18 @@ def remembered_lib_html(path, lib):
     """R04-5 / R19-08 / F4-14: one line at the top of a page whose library filter came from the cookie (the owner's
     last pick on that page), not the address: which library, and the way to every library (lib= empty clears the
     memory, _remember_lib). "" when the filter wasn't remembered"""
-    if not lib or path not in ("/upgrades", "/queue", "/storage"):
+    if not lib or path not in ("/upgrades", "/queue", "/storage", "/mismatches"):
         return ""
-    return (f"<p class='remlib' role=status>Showing <b>{_e(lib)}</b> only <span class=mut>(your last pick)</span> · "
-            f"<a href='{_e(path)}?lib='>Show every library</a></p>")
+    return lib_filter_note(path, lib, last=True)
+
+
+def lib_filter_note(path, lib, last=False):
+    """live review (library-13): the one notice every library page shows for its library filter, the same words and
+    box on each: "Showing radarr only (your last pick) · Show every library" (last: the filter came from the cookie).
+    The link's empty lib= also clears the remembered pick"""
+    return (f"<p class='remlib' role=status>Showing <b>{_e(lib)}</b> only"
+            + (" <span class=mut>(your last pick)</span>" if last else "")
+            + f" · <a href='{_e(path)}?lib='>Show every library</a></p>")
 
 
 def render_storage(d, q, note="", err="", disk=None, remembered=""):
@@ -1971,6 +1979,27 @@ def upgrade_needs_lead(lt, nflag, searching=False):
     return "<p class=ulead>" + " · ".join(parts) + "</p>"
 
 
+def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False):
+    """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
+    do, on one line: "41 imports scored lower → 17 titles in the report (12 really worse, 5 replaced a legacy label)
+    → 2 to do, 15 filed as fine". "" while searching, or with nothing to explain"""
+    if searching or not nflag:
+        return ""
+    steps = []
+    if _int(lower):
+        steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
+    kinds = [f"{nflag - n_leg:,} really worse"] + ([f"{n_leg:,} replaced a legacy label"] if n_leg else [])
+    steps.append(f"{count_words(nflag, 'title')} in the report, one per title, going back and forth included ("
+                 + ", ".join(kinds) + ")")
+    if lt is not None:
+        rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
+                                                         ("resolved", "resolved since the scan"), ("staged", "staged"),
+                                                         ("grouped", "counted in a group row"), ("notes", "notes"))
+                if _int(lt.get(k))]
+        steps.append(", ".join([f"{_int(lt.get('todo')):,} to do"] + rest))
+    return "<p class='mut ufunnel'>" + " → ".join(steps) + ".</p>"
+
+
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back):
     """one compact Replaced with worse row on Upgrades (F4-01): the title and its library, the verdict, the rank and
     score before → now, and its one recommended button with Explain (the release names are there)"""
@@ -2105,7 +2134,9 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 "picked. Each row's Explain puts its releases side by side.</p></details>")
         # F4-05 / A8: To fix's number for the same titles leads (one source: Service.fix_area_tally), then where
         # the others went, then the report's own count
-        lead = upgrade_needs_lead(lt, nflag, searching)
+        lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
+            sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
+                if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching)
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
@@ -2346,6 +2377,23 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None):
         grown = "library" if len(insts) == 1 else "libraries"
         saved_w = (f"Replacements saved {_e(bytes_signed(t_saved))}." if t_saved >= 0
                    else f"Replacements grew the {grown} by {_e(bytes_signed(-t_saved))}.")
+        # live review (library-6): the headline is net, the per-library detail says the upgrades' own: name both
+        u_s, o_s, split_ok = 0, 0, True
+        for r in insts.values():
+            sp = r.get("space") if isinstance(r, dict) and isinstance(r.get("space"), dict) else {}
+            keys = sorted((k for k in sp if isinstance(sp[k], dict) and _int(sp[k].get("sized"))), key=_int)
+            if not keys:
+                continue
+            w = sp[keys[-1]]
+            if not (isinstance(w.get("up"), dict) and isinstance(w.get("other"), dict)):
+                split_ok = False
+                break
+            u_s += _int(w["up"].get("saved"))
+            o_s += _int(w["other"].get("saved"))
+        if split_ok and o_s and t_saved >= 0:
+            saved_w = (f"Replacements saved {_e(bytes_signed(t_saved))} net: {_e(bytes_signed(u_s))} by upgrades, "
+                       + (f"{_e(bytes_signed(o_s))} more" if o_s > 0 else f"minus {_e(bytes_signed(-o_s))} grown")
+                       + " by other replacements.")
     # R2-E (S07-03): the lead counts what To fix counts (todo: upgrade_todo_info), the report's others said apart
     nxt = upgrade_todo_words(todo or upgrade_todo_info(None, nflag), upgrade_flag_counts(insts), see)
     where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""

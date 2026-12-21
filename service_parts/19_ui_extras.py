@@ -2107,7 +2107,9 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
              if zero else "")
     if len(choices) > 1:
         # a phone: the library tabs fold into one select (a GET form, no script); the empty value is every library
-        tabs = tabs.replace("<div class=hub ", "<div class='hub wtabs' ", 1) + (
+        # live review (library-10): more than five tabs wrap into rows on a laptop; there the picker shows instead
+        many = sum(1 for n in choices if n not in zero) + 1 > 5
+        tabs = tabs.replace("<div class=hub ", f"<div class='hub wtabs{' wmany' if many else ''}' ", 1) + (
             "<form class=wsel method=get action='/wanted'><label>Library <select name=lib>"
             f"<option value=''{' selected' if every is not None else ''}>All libraries</option>" + "".join(
                 f"<option value='{_e(n)}'{' selected' if n == lib else ''}>{_e(n)}"

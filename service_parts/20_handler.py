@@ -1431,6 +1431,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(mm, indent=1), "application/json")
             full = mm
             libs_ = self.service.libs()
+            q.pop("_rem", None)
+            if getattr(self, "_lib_remembered", None) and q.get("lib") == self._lib_remembered:
+                q["_rem"] = "1"          # library-13: the shared notice says "(your last pick)"
             mm, bar = filter_mismatches(mm, q, libs_) if isinstance(mm, dict) else (mm, "")
             ap = self.service.apply_result if isinstance(self.service.apply_result, dict) else {}
             lib_ = q.get("lib") if FIX_LIB_RX.match(str(q.get("lib") or "")) else None

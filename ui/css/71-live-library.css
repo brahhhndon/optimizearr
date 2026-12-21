@@ -26,3 +26,29 @@ details.diskstrip{margin:4px 0 12px}details.diskstrip>summary{font-size:14px}det
 /** library-25: a title that opens its title page looks like a link in every table (a quiet underline) */
 td a.tl{text-decoration:underline;text-decoration-color:var(--line2);text-decoration-thickness:1px;
   text-underline-offset:3px}td a.tl:hover{text-decoration-color:currentColor}
+
+/** library-10: Wanted. More than five library tabs wrap into two or three rows below 1200 px: the Library picker
+    (the phone's) shows instead. The date column takes only the width its dates need, so titles get the rest */
+@media (min-width:761px) and (max-width:1200px){div.hub.wtabs.wmany{display:none}
+  div.hub.wtabs.wmany+form.wsel{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px}
+  div.hub.wtabs.wmany+form.wsel select{max-width:100%;min-width:0;flex:0 1 20em}}
+@media (min-width:761px){section:is(#missing,#cutoff)>table td:nth-child(2){width:11rem}}
+
+/** library-21: Trends' four tiles beside the gauge. Between a phone and 1200 px they are two by two, never three and
+    one alone on a row */
+@media (min-width:761px) and (max-width:1200px){
+  .wtop .wtiles:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/** library-20: the chart's lines from the 7th library on: each its own color and dash, so the 8th never reads as the
+    2nd's blue dashed line */
+.tcl.d1.c0{stroke:var(--violet);stroke-dasharray:3 3}.tcl.d1.c1{stroke:var(--tlq)}
+.tcl.d1.c2{stroke:var(--link);stroke-dasharray:10 2 2 2 2 2}.tcl.d1.c3{stroke:var(--x1);stroke-dasharray:2 2}
+.tcl.d1.c4{stroke:var(--t3);stroke-dasharray:16 4}.tcl.d1.c5{stroke:var(--t6);stroke-dasharray:6 2 1 2}
+.tcl.d2{stroke-width:3}
+
+/** library-13: the library filter notice is as wide as the filters under it, on every page */
+p.remlib{max-width:none}
+
+/** library-14: a list of library chips outside a summary card (Mis-scored's "No mis-scored files in these") is one
+    wrapping row, no bullets */
+ul.sc-chips{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:6px 0 10px;padding:0}ul.sc-chips>li{margin:0}
