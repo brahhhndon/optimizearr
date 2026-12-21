@@ -5,6 +5,12 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Score thresholds from the page** (owner decision 3): a library's minimum score, upgrade-until score and upgrade
+  step (`thresholds` in instances.json, set in every profile it scores) are staged on Profiles, in a new Score
+  thresholds block that shows what Radarr/Sonarr has now, what the config asks for (or the default) and what is
+  staged, and from the Ladder's profile line. Whole numbers, the minimum never over the until score, the step at
+  least 1, and the ladder's own checks run on the staged values; never on a Read only library. Plan and Apply on
+  Changes; Unstage takes it back.
 - **Queue cleaning** blocklists a torrent that never got its metadata, and removes it from the torrent client. It
   has no files and nothing downloaded, so its unknown private flag no longer keeps it there; Sonarr or Radarr then
   tries another release instead of the same dead magnet. Anything with files keeps every guard it had.

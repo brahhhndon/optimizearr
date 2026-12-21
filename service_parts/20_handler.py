@@ -1546,7 +1546,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
             # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
             d["lib"] = str(q.get("lib") or "")[:120]
-            d["flash_at"] = "cmp" if q.get("at") == "cmp" else ""     # a Stage's result, in its comparison card
+            d["flash_at"] = q.get("at") if q.get("at") in ("cmp", "th") else ""     # a Stage's result, in its card
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -4725,6 +4725,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 inst_ = str(f.get("instance") or "")
                 lib_ok = arrtool.INSTANCE_NAME_RX.match(inst_)
                 dest = page_url("/profiles", lib=inst_ if lib_ok else None)
+                if f.get("section") == "thresholds":
+                    # 1.1.2 (owner decision 3): a refusal is said where the form was: the Ladder's profile line,
+                    # or the library's score thresholds on Profiles
+                    dest = page_url(LADDER_PATH, lib=inst_ if lib_ok else None) if f.get("back") == "ladder" \
+                        else (page_url("/profiles", lib=inst_, at="th") + f"#lib-{inst_}-th" if lib_ok else dest)
                 e = profile_form_edit(f)
                 # 1.1.2 (R08-1): the form's fields laid over the entry as staged now, so a blank field keeps its
                 # value; (R08-3) back to the library's comparison, the flash naming the change
@@ -4732,6 +4737,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     else str(e.get("match") or "").strip()
                 base = svc.profile_entry_staged(inst_, e["section"], m_)
                 live_qp = None
+                if e["section"] == THRESHOLD_SECTION:
+                    live_qp = svc.threshold_defaults(inst_)       # a value the config leaves out: the default
                 if e["section"] == "quality_profiles":
                     fi_ = ((svc.report("fleet") or {}).get("instances") or {}).get(inst_) or {}
                     live_qp = next((p for p in ((fi_.get("profiles") or {}).get("quality") or [])
@@ -4739,7 +4746,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if isinstance(fi_, dict) and isinstance(fi_.get("profiles"), dict) else None
                 words = profile_stage_words(e, base, live_qp)
                 svc.stage(profile_stage_merge(e, base))
-                if lib_ok:
+                if e["section"] == THRESHOLD_SECTION:
+                    pass                         # where the form was (above)
+                elif lib_ok:
                     # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing

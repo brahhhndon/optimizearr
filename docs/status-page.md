@@ -1011,8 +1011,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   shows its score (with the score it has today when a staged change moves it), where the score comes from (as
   shipped, this version, placed at the top or level with another rank, your score, a legacy label, a size rule), its
   score in each profile copy that scores it differently, and its Up, Down and Move list. The upgrade lines of each
-  profile cross the ladder where they stop, and the profiles' stop at / minimum / step sit above it (read only here:
-  change them on Profiles). Type a score and press Set to stage your own score (blank it to clear yours); on a rank
+  profile cross the ladder where they stop, and the profiles' stop at / minimum / step sit above it, with three
+  fields that stage the library's score thresholds (1.1.2; the same staging as Profiles' Score thresholds). Type a
+  score and press Set to stage your own score (blank it to clear yours); on a rank
   placed with another rank this also lifts that place. Formats of yours that add to the ladder sit under it with Keep
   or Stop scoring. **Staged** (beside the ladder, above it on a narrow screen) lists every staged change in every
   library with Unstage, and **Review and plan…** opens Changes. Every press only stages (the same staging routes as
@@ -1128,8 +1129,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
   alone. A pending
   Upgrades or language change counts in the lead, the chips ("N change") and **Settings Optimizearr sets** like a
   config setting, under the column **Your config or Optimizearr**. Radarr libraries say their release profiles aren't
-  read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. See
-  [profiles.md](profiles.md).
+  read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. **Score thresholds**
+  (1.1.2) shows the library's minimum, upgrade-until score and upgrade step: what Radarr/Sonarr has now in the
+  profiles it scores, the config's value (or the default) and what is staged, with a form that stages new ones. See
+  [profiles.md](profiles.md#score-thresholds-thresholds).
   - **What Optimizearr manages here** (each Managed library, folded): what the next Apply sets and puts back after a
     hand edit (its formats and their scores in the profiles it scores and their per-title copies, the until score,
     upgrade step, minimum score and Upgrades Allowed there, its quality and media management rules, profile settings

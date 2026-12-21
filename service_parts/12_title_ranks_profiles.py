@@ -1830,6 +1830,93 @@ def suggest_size_html(lb):
             "for you.)</span></p></div>")
 
 
+# 1.1.2 (owner decision 3): a score threshold's field takes a whole number, an optional minus first (the server checks
+# the range again: THRESHOLD_RANGE)
+THRESHOLD_PATTERN = "-?[0-9,]{1,8}"
+
+
+def _threshold_inputs(prefix=""):
+    """the three fields of a score thresholds form, each labeled, blank (a blank field is left as it is)"""
+    return "".join(_fl(words, f"<input name={fld} inputmode=numeric maxlength=8 pattern='{THRESHOLD_PATTERN}'"
+                       f" aria-label='{_e(prefix + words)}'>")
+                   for _k, fld, words in THRESHOLD_FIELDS)
+
+
+def threshold_live_html(lb, key):
+    """what Radarr/Sonarr has now for one score threshold (the Apps check's key) in the profiles this library scores:
+    '3,700' when they agree, else each value with its profiles, one a line ('3,700 in 1080p', '2,200 in 1080p ·
+    Efficient'); '-' when none was read. HTML, every value escaped"""
+    by = collections.OrderedDict()
+    for p in (lb.get("live") or {}).get("quality") or []:
+        if not isinstance(p, dict):
+            continue
+        scored = profile_tool_sets(lb, p)["scored"] if lb.get("mode") == "tiered" else _int(p.get("scored")) > 0
+        v = p.get(key)
+        if scored and isinstance(v, int) and not isinstance(v, bool):
+            by.setdefault(v, []).append(str(p.get("name")))
+    if not by:
+        return "-"
+    if len(by) == 1:
+        return _e(fmt_n(next(iter(by))))
+    return "".join(f"<div><span class=nw>{_e(fmt_n(v))}</span> <span class=mut>in "
+                   f"{_e(', '.join(ns[:3]))}{' …' if len(ns) > 3 else ''}</span></div>" for v, ns in by.items())
+
+
+def threshold_stage_form(lb, flash=""):
+    """1.1.2 (owner decision 3): one library's score thresholds on Profiles: for each of the minimum, the
+    upgrade-until score and the upgrade step, what Radarr/Sonarr has now in the profiles it scores, what the config
+    asks for (or the default), what is staged, and a field to stage a new value (a plain form: Stage writes only the
+    pending instances.json; plan and Apply on Changes). '' for a protected library or one whose thresholds this tool
+    never sets (th_default None)"""
+    dflt = lb.get("th_default")
+    if lb.get("protected") or not isinstance(dflt, dict):
+        return ""
+    n = str(lb.get("instance"))
+    cfg = lb.get("th_config") or {}
+    st = lb.get("th_staged")
+    rows = []
+    for k, fld, words in THRESHOLD_FIELDS:
+        live_k = next((lk for ak, lk, _w in APPLY_THRESHOLDS if ak == k), fld)
+        conf = (fmt_n(cfg[k]) if k in cfg else
+                f"default {fmt_n(dflt[k])}" if k in dflt else "Radarr/Sonarr's own")
+        stg = "<span class=mut>–</span>"
+        if st is not None and ((k in st) != (k in cfg) or st.get(k, dflt.get(k)) != cfg.get(k, dflt.get(k))):
+            v = st.get(k, dflt.get(k))
+            w = fmt_n(v) if k in st else f"default {fmt_n(v)}" if v is not None else "Radarr/Sonarr's own"
+            stg = f"<span class='pill p-run'>staged: {_e(w)}</span>"
+        rows.append(f"<tr><td>{_e(words)}</td><td>{threshold_live_html(lb, live_k)}</td>"
+                    f"<td class=num>{_e(conf)}</td><td>{stg}</td></tr>")
+    tick = ("<label class=tick><input type=checkbox name=remove value=1> back to the defaults</label>"
+            if cfg or st else "")
+    hid = (f"<input type=hidden name=instance value='{_e(n)}'><input type=hidden name=section value=thresholds>")
+    # a div, never a section: the library's card is the section (its end is the card's end)
+    return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
+            "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
+            "Efficient copy keeps its own until score, a style its own until, and a Keep copy never upgrades.</p>"
+            "<table class=pft><tr><th>Setting</th><th>Radarr/Sonarr now</th><th class=num>Your config</th>"
+            "<th>Staged</th></tr>" + "".join(rows) + "</table>"
+            "<form class='frow pstage' method=post action='/changes/profile'><b>Score thresholds</b>" + hid +
+            "<span class=ctl>" + _threshold_inputs() + tick + "</span>"
+            "<button aria-label='Stage these score thresholds'>Stage</button>"
+            "<span class=hint>Whole numbers. Blank fields are left as they are. The minimum can't be over the until "
+            "score, and the step is at least 1. Nothing reaches Radarr/Sonarr until you plan and Apply on "
+            "<a href='/changes'>Changes</a>.</span></form></div>")
+
+
+def threshold_quick_form(lib):
+    """1.1.2 (owner decision 3): the same staging as Profiles' score thresholds, small, for the Ladder's profile line:
+    three blank fields and Stage (back to the Ladder). The current, config and staged values are on Profiles"""
+    n = str(lib or "")
+    if not n:
+        return ""
+    return ("<form class='frow pstage lthq' method=post action='/changes/profile'>"
+            f"<input type=hidden name=instance value='{_e(n)}'><input type=hidden name=section value=thresholds>"
+            "<input type=hidden name=back value=ladder><span class=ctl>" + _threshold_inputs(n + ": ") +
+            "</span><button aria-label='Stage these score thresholds'>Stage</button></form>"
+            "<p class=mut>One setting for every profile it scores. Blank fields are left as they are. "
+            f"<a href='{_e(page_url('/profiles', lib=n))}#lib-{_e(n)}-th'>Now, config and staged on Profiles</a></p>")
+
+
 def profile_forms(lb, prefill=False):
     """the three staging forms for one library (never a protected one): each stages one entry of quality_profiles,
     delay_profiles or release_profiles into the pending instances.json. Every field has its words above it.
@@ -2028,7 +2115,8 @@ PROFILE_FIELD_WORDS = {"cutoff": "Quality cutoff", "upgrade_allowed": "Upgrades"
                        "enable_torrent": "Use torrents", "bypass_if_highest_quality": "Bypass if highest quality",
                        "bypass_if_above_score": "Bypass above a score", "minimum_score": "Bypass score",
                        "name": "Name", "enabled": "Enabled", "indexer": "Indexer", "required": "Must contain",
-                       "ignored": "Must not contain", "min": "Smallest", "max": "Largest", "preferred": "Preferred"}
+                       "ignored": "Must not contain", "min": "Smallest", "max": "Largest", "preferred": "Preferred",
+                       **THRESHOLD_LABEL}
 
 
 def profile_field_words(k):
@@ -2423,7 +2511,9 @@ def render_profiles(d, note="", err=""):
     # 1.1.2 (S02-R2-02): a Stage press lands on the library's comparison (?at=cmp#lib-<name>-cmp): its result is
     # said there, under that heading, not 1,900 px above it
     cmp_flash = flash_html(note, err) if d.get("flash_at") == "cmp" and (note or err) else ""
-    out = ["" if cmp_flash else flash_html(note, err)]
+    # 1.1.2 (owner decision 3): a score thresholds Stage is said in that block (?at=th#lib-<name>-th)
+    th_flash = flash_html(note, err) if d.get("flash_at") == "th" and (note or err) else ""
+    out = ["" if cmp_flash or th_flash else flash_html(note, err)]
     stale = bool(d.get("at") and d.get("before_apply"))
     if d.get("at") and not stale:
         out.append(f"<p class=mut>Read from Radarr/Sonarr {when_text(d['at'])} by the Apps check · Check again (above) "
@@ -2635,6 +2725,9 @@ def render_profiles(d, note="", err=""):
             out.append(f"<details class=pfold><summary title='{_e(tip)}'>{_e(lbl)}</summary><pre>"
                        + _e(json.dumps(v, indent=1, ensure_ascii=False)) + "</pre></details>")
         if not lb.get("protected"):
+            th_ = threshold_stage_form(lb, th_flash)
+            th_flash = "" if th_ else th_flash          # said in the block, not again at the top
+            out.append(th_)
             out.append(profile_forms(lb, prefill=pre))
         out.append("</details></section>")
     others = [lb for lb in libs if lb["instance"] != cur]
@@ -2650,8 +2743,8 @@ def render_profiles(d, note="", err=""):
                          + "</li>")
         out.append("<section class=pfothers><h2>Other libraries</h2><ul class=pfother>" + "".join(rows_)
                    + "</ul></section>")
-    if cmp_flash:
-        out[0] = cmp_flash              # no comparison drawn to hold it: at the top, as before
+    if cmp_flash or th_flash:
+        out[0] = cmp_flash or th_flash  # no comparison (or thresholds block) drawn to hold it: at the top, as before
     return page("Profiles", "".join(out), current="/profiles")
 
 
@@ -2721,11 +2814,25 @@ def _mb_min(f, k):
 def profile_form_edit(f):
     """the Profiles page's form -> a staged profile edit (Service._profile_edit checks it again, then the model)"""
     sec = {"quality": "quality_profiles", "delay": "delay_profiles", "release": "release_profiles",
-           "sizes": "quality_sizes"}.get(f.get("section"))
+           "sizes": "quality_sizes", "thresholds": THRESHOLD_SECTION}.get(f.get("section"))
     if not sec:
         raise ValueError("section: quality, sizes, delay or release")
     val = collections.OrderedDict()
-    if sec == "quality_sizes":
+    if sec == THRESHOLD_SECTION:
+        # 1.1.2 (owner decision 3): the library's score thresholds; a blank field is left as it is
+        match = ""
+        for k, fld, words in THRESHOLD_FIELDS:
+            v = str(f.get(fld, "") or "").strip().replace(",", "")
+            if not v:
+                continue
+            lo, hi = THRESHOLD_RANGE[k]
+            if not re.match(r"^-?\d{1,6}\Z", v) or not lo <= int(v) <= hi:
+                raise ValueError(f"{words}: a whole number from {lo:,} to {hi:,}")
+            val[k] = int(v)
+        if not val and f.get("remove") != "1":
+            raise ValueError("set at least one of Min score, Upgrade until score and Min upgrade step, or tick "
+                             "Back to the defaults")
+    elif sec == "quality_sizes":
         match = str(f.get("quality") or "").strip()
         if not match:
             raise ValueError("quality: pick a quality first")
@@ -2816,6 +2923,11 @@ def profile_stage_words(e, base, live_qp=None):
     name). Each field the form set that differs, at most four"""
     sec, m, inst = e.get("section"), e.get("match"), e.get("instance")
     name = (("default (no tags)" if not m else "tags " + ", ".join(m)) if sec == "delay_profiles" else str(m))
+    if sec == THRESHOLD_SECTION:
+        # 1.1.2 (owner decision 3): live_qp is the library's defaults here (a value the config doesn't name)
+        name = "score thresholds"
+        if e.get("value") is None:
+            return f"Staged: {inst} · {name} · back to the defaults"
     if e.get("value") is None:
         return f"Staged: {inst} · {name} · stop managing it (Radarr/Sonarr's own setting stays)"
     base = base if isinstance(base, dict) else {}
@@ -2825,10 +2937,12 @@ def profile_stage_words(e, base, live_qp=None):
         if k in ("tags", "name"):
             continue
         was = base.get(k)
+        if k not in base and sec == THRESHOLD_SECTION and k in live_qp:
+            was = live_qp.get(k)
         if k not in base and sec == "quality_profiles" and QP_LIVE_KEY.get(k) in live_qp:
             was = live_qp.get(QP_LIVE_KEY[k])
             was = _live_allowed(live_qp) if k == "qualities" else was
-        if _same_json(was, v) and k in base:
+        if _same_json(was, v) and (k in base or sec == THRESHOLD_SECTION):
             continue
         w = _pv(v)
         bits.append(f"{profile_field_words(k)} {_pv(was)} → {w[:60]}" if was is not None or k in base

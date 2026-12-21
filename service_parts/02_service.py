@@ -2577,6 +2577,8 @@ class Service:
         if ic.get("mode") == "protect":
             raise ValueError(f"{n} is Read only: its profiles are never changed, so nothing can be "
                              "staged for it")
+        if sec == THRESHOLD_SECTION:
+            return self._threshold_edit(n, ic, edit.get("value"))
         if sec not in PROFILE_KEYS:
             raise ValueError("section: quality_profiles, quality_sizes, delay_profiles or release_profiles")
         if sec == "release_profiles" and ic.get("app") != "sonarr":
@@ -2623,12 +2625,67 @@ class Service:
         return {"kind": "profile", "instance": n, "section": sec, "match": m, "value": val,
                 "key": f"{sec}:{label}"}
 
+    def threshold_defaults(self, inst):
+        """1.1.2 (owner decision 3): the score thresholds library inst gets when its config sets none: the tier data's
+        for a Managed library, its pack's for a Language guards only library with a pack, none for a Ladder library
+        (Radarr/Sonarr's own stay). -> {arr key: value}, or None when this tool never sets a library's thresholds
+        (an add-on library without a pack): then nothing can be staged for it"""
+        ic = ((self.cfg or {}).get("instances") or {}).get(inst)
+        if not isinstance(ic, dict):
+            return None
+        mode = ic.get("mode")
+        try:
+            d = self.load_model().d_for(inst)
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+            d = {}
+        if mode == "tiered":
+            th = (d or {}).get("thresholds")
+        elif mode == "ladder":
+            th = {}
+        elif mode == "addon" and ic.get("pack"):
+            th = (((d or {}).get("packs") or {}).get(ic.get("pack")) or {}).get("thresholds")
+        else:
+            return None
+        return {k: th[k] for k in THRESHOLD_KEYS if isinstance(th, dict) and isinstance(th.get(k), int)
+                and not isinstance(th.get(k), bool)}
+
+    def _threshold_edit(self, n, ic, val):
+        """1.1.2 (owner decision 3): one library's score thresholds (instances.json `thresholds`): the minimum, the
+        upgrade-until score and the upgrade step every profile it scores gets on Apply. The owner's Stage on Profiles
+        or the Ladder; never a protected library (refused in _profile_edit before this), never one whose thresholds
+        this tool doesn't set. Whole numbers in THRESHOLD_RANGE, and the minimum never over the until score (with
+        the defaults for a key the config leaves out). value None: back to the defaults. The model check in
+        _write_pending then builds the staged config and runs the ladder's checks (an upgrade step over a rank gap is
+        refused there, in its own words)"""
+        dflt = self.threshold_defaults(n)
+        if dflt is None:
+            raise ValueError(f"{n} is Language guards only with no pack: Optimizearr never sets its score thresholds "
+                             "(Radarr/Sonarr's own stay), so nothing can be staged for it")
+        if val is not None:
+            if not isinstance(val, dict) or not val or set(val) - set(THRESHOLD_KEYS):
+                raise ValueError("set at least one of Min score, Upgrade until score and Min upgrade step, or tick "
+                                 "Back to the defaults")
+            for k, (lo, hi) in THRESHOLD_RANGE.items():
+                v = val.get(k)
+                if k in val and (not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi):
+                    raise ValueError(f"{THRESHOLD_LABEL[k]}: a whole number from {lo:,} to {hi:,}")
+            eff = dict(dflt, **{k: v for k, v in (profile_entry(ic, THRESHOLD_SECTION, "") or {}).items()})
+            eff.update(val)
+            lo_, hi_ = eff.get("minFormatScore"), eff.get("cutoffFormatScore")
+            if isinstance(lo_, int) and isinstance(hi_, int) and lo_ > hi_:
+                raise ValueError(f"Min score {lo_:,} is over the Upgrade until score {hi_:,}: a file that scores "
+                                 "enough to be grabbed must be able to stop upgrading. Lower the minimum or raise "
+                                 "the until score")
+            val = collections.OrderedDict((k, val[k]) for k in THRESHOLD_KEYS if k in val)
+        return {"kind": "profile", "instance": n, "section": THRESHOLD_SECTION, "match": "", "value": val,
+                "key": f"{THRESHOLD_SECTION}:"}
+
     def profile_entry_staged(self, inst, sec, match):
         """1.1.2 (R08-1): the entry a profile edit would change, as the staged config has it now: the live config's,
         with every staged profile edit for that library laid over it in order (materialize_profile). A copy, or None
         when neither names it. Profiles' Stage merges its form onto it, so a field left blank keeps its value"""
         ic = copy.deepcopy(((self.cfg or {}).get("instances") or {}).get(inst))
-        if not isinstance(ic, dict) or sec not in PROFILE_KEYS:
+        if not isinstance(ic, dict) or (sec not in PROFILE_KEYS and sec != THRESHOLD_SECTION):
             return None
         for e in self.pending_edits():
             if isinstance(e, dict) and e.get("kind") == "profile" and e.get("instance") == inst \
@@ -9517,6 +9574,16 @@ class Service:
                                      else [],
                                      "live": live if isinstance(live, dict) else None, "want": want, "staged": staged,
                                      "before_apply": bool(out["before_apply"])})
+            # 1.1.2 (owner decision 3): the library's score thresholds: the defaults, the config's own and (when it
+            # differs) the staged one; th_default None: this tool never sets them in this library
+            lb_ = out["libraries"][-1]
+            lb_["th_default"] = None if c.get("mode") == "protect" else self.threshold_defaults(n)
+            lb_["th_config"] = profile_entry(c, THRESHOLD_SECTION, "") or {}
+            if pend is not None and isinstance(pend.get(n), dict):
+                st_ = profile_entry(pend[n], THRESHOLD_SECTION, "") or {}
+                lb_["th_staged"] = st_ if st_ != lb_["th_config"] else None
+            else:
+                lb_["th_staged"] = None
         rooms = self.own_format_rooms([lb["instance"] for lb in out["libraries"] if lb.get("mode") == "tiered"])
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
