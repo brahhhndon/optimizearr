@@ -141,13 +141,14 @@ class PageData(CH.Base):
         self.assertEqual(lb["th_staged"], {"cutoffFormatScore": 4200})
         self.assertEqual(lb["th_default"]["cutoffFormatScore"], 3700)
         h = S.render_profiles(dict(d, lib="radarr"))
-        blk = h.split("id='lib-radarr-th'")[1].split("</form>")[0]
+        blk = h.split("id='lib-radarr-th'")[1].split("<details>")[0]
         self.assertIn(">Upgrade until score<", blk)
         self.assertRegex(blk, r">4,000<.*?staged: 4,200<")
         self.assertIn("default -1,000", blk)                       # the minimum the config leaves out
-        self.assertIn("name=section value=thresholds", blk)
-        self.assertIn("name=until_score", blk)
-        self.assertIn("back to the defaults", blk)
+        # ranks-15 (1.1.2): Profiles only reads them; the one form is the Ladder's
+        self.assertNotIn("name=section value=thresholds", blk)
+        self.assertNotIn("name=until_score", blk)
+        self.assertIn("href='/ladder?lib=radarr&amp;th=1#lband'>Change them on the Ladder →</a>", blk)
         self.assertNotIn("<script", blk)
         # a protected library has no block at all
         p = S.render_profiles(dict(d, lib="radarr-4k"))
@@ -201,13 +202,13 @@ class Posts(CH.Base):
         self.assertIn("/profiles?lib=radarr-4k&at=th&error=", r.getheader("Location"))
         code, _, r = self.post(form(instance="sonarr", min_upgrade="0", back="ladder"))
         self.assertEqual(code, 303)
-        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&error="), r.getheader("Location"))
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&th=1&error="), r.getheader("Location"))
         self.assertEqual(self.svc.pending_files(), {})
 
     def test_ladder_post_lands_on_the_ladder(self):
         code, _, r = self.post(form(instance="sonarr", until_score="4000", back="ladder"))
         self.assertEqual(code, 303)
-        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&msg="), r.getheader("Location"))
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&th=1&msg="), r.getheader("Location"))
         self.assertEqual(pending_inst(self.svc)["sonarr"]["thresholds"], {"cutoffFormatScore": 4000})
 
 

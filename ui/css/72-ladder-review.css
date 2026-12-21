@@ -68,3 +68,13 @@ label.lmto{display:inline-flex;gap:.4em;align-items:center}
   .lchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.2em}
   label.lmto{display:flex;flex-direction:column;align-items:flex-start;gap:.1em}
 }
+/** ranks-9: Ranks draws the Ladder's "Upgrades stop at" line the Ladder's way (one amber dashed line, dotted after
+    Apply), across the whole row; on a phone too */
+section.ladder table tr.lcut>td{padding:.1em .45em;border-bottom:0;border-top:2px dashed var(--amber);font-size:.86em;
+  white-space:normal}
+section.ladder table tr.lcut.ghost>td{border-top-style:dotted;opacity:.85}
+section.ladder table tr.lcut .lcutl{color:var(--amber)}
+@media (max-width:760px){section.ladder table.cards tr.lcut>td{flex:1 1 100%;min-width:0;max-width:100%;
+  overflow-wrap:anywhere}}
+/** ranks-15: Profiles' score thresholds only read; the link to the Ladder's form under the table */
+div.pfth>p.pthl{margin:.4em 0 .7em}

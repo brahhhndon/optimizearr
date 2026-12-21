@@ -1475,7 +1475,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # builder as Changes' rank picker (tier_option_rows); the page is one library's, so no per-ladder groups
             pv = whatif_preview_html(rank_order(svc.whatif_tiers()), None, (d or {}).get("library"),
                                      svc.whatif_libs()) if d and d.get("rows") else ""
-            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv), "text/html; charset=utf-8")
+            # ranks-9 (1.1.2): where upgrades stop, drawn as the Ladder draws it, from the Ladder's own lines
+            cuts = ladder_cut_lines(svc, d["library"]) if d and d.get("rows") and d.get("library") else []
+            return self._send(200, render_tiers(d, q.get("q", ""), err, app, ranks, pv, cuts=cuts),
+                              "text/html; charset=utf-8")
         if path == ORGANIZE_PATH:
             # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is retired; the Ladder is the rank editor. An old
             # link or bookmark lands there, its library (a checked name), its open rank and its result kept
@@ -1497,11 +1500,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if v.get("library") and (ticked or "to" in q or q.get("every") == "1"):
                     v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
                              preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
-                v = dict(v, open=str(q.get("open") or "")[:40])
+                v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
                 if v.get("library"):
                     # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
                     # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
-                    v = dict(v, move=ladder_move_view(svc, q, v["library"]))
+                    v = dict(v, move=ladder_move_view(svc, q, v["library"], v.get("rows")))
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
@@ -1596,6 +1599,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                      "files would score up or down, before staging anything.</p>" if now else
                      "<p class=mut>Pick a rank for this group to see which files would score up or down, before "
                      "staging anything.</p>")
+            # ranks-12 (1.1.2): the likely moves at once, each a GET link that answers it (nothing to press first)
+            where += whatif_choices_html(g_, now, rank_order(self.service.whatif_tiers()), lib_)
             return self._send(200, page("What if", where + whatif_form(rank_order(self.service.whatif_tiers()), g_, now=now,
                                                                       by_lib=self.service.whatif_by_lib(), lib=lib_,
                                                                       libs=self.service.whatif_libs())),
@@ -4800,7 +4805,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "thresholds":
                     # 1.1.2 (owner decision 3): a refusal is said where the form was: the Ladder's profile line,
                     # or the library's score thresholds on Profiles
-                    dest = page_url(LADDER_PATH, lib=inst_ if lib_ok else None) if f.get("back") == "ladder" \
+                    dest = page_url(LADDER_PATH, lib=inst_ if lib_ok else None, th="1") + "#lband" \
+                        if f.get("back") == "ladder" \
                         else (page_url("/profiles", lib=inst_, at="th") + f"#lib-{inst_}-th" if lib_ok else dest)
                 e = profile_form_edit(f)
                 # 1.1.2 (R08-1): the form's fields laid over the entry as staged now, so a blank field keeps its

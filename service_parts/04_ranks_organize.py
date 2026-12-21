@@ -1237,13 +1237,13 @@ def _prefs_ladder(v):
 def prefs_until_html(v):
     """1.1.2 (R05-03): where upgrades stop, per profile, today and after the next Apply when the two differ ('Upgrades
     stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
-    one number when there are none. The numbers are staged on Profiles (Score thresholds, 1.1.2) or the Ladder"""
+    one number when there are none. The numbers are staged on the Ladder only (ranks-15, 1.1.2)"""
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
     gap = f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more."
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
     where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
-             f"<a href='{_e(page_url(LADDER_PATH, lib=v.get('library') or None))}'>Ladder</a>, next to its cutoff "
+             f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to its cutoff "
              "line, then applied on Changes.</p>")
     if not cuts:
         return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "

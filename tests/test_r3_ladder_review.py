@@ -63,7 +63,7 @@ class Profiles(unittest.TestCase):
             {"name": "1080p · Efficient", "copy": None, "until": 2200, "min": -1000, "step": 100},
             {"name": "1080p · Efficient · Keep", "copy": "Keep", "keep": True, "never": True}], "cutoffs": []}
         h = S._ladder_band(v)
-        self.assertTrue(h.startswith("<details class=lband><summary><b>Profiles</b>"))
+        self.assertTrue(h.startswith("<details id=lband class=lband><summary><b>Profiles</b>"))
         self.assertIn("<td>“1080p · Efficient”</td><td><span class=mut>its own</span></td>", h)
         self.assertIn("<span class='pill p-mut'>Keep copy</span>", h)
         self.assertIn("never upgrades: keeps the file", h)

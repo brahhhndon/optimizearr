@@ -259,6 +259,29 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "are edited on the <a href='/ladder'>Ladder</a>.</p>")
 
 
+def whatif_choices_html(group, now, tiers, lib=""):
+    """ranks-12 (1.1.2): a group chip's What if shows the likely moves at once, each a GET link that answers it (it
+    only reads): the rank just above and just below the group's rank now (best first, LQ and no rank left out) and LQ,
+    blocked; then the Ladder's Move a release group, filled in, where a move is staged. '' when no single rank holds
+    the group (or nothing ranks it)"""
+    order = [t for t in tiers if t not in ("lq", "none")]
+    if not group or now not in order:
+        return ""
+    i = order.index(now)
+    picks = []
+    if i > 0:
+        picks.append(("one rank up", order[i - 1]))
+    if i + 1 < len(order):
+        picks.append(("one rank down", order[i + 1]))
+    if "lq" in tiers:
+        picks.append(("block it", "lq"))
+    links = " · ".join(f"<a href='{_e(page_url('/what-if', group=group, tier=t, lib=lib or None))}'>{_e(w)}: "
+                       f"{_e(tier_short(t) if t != 'lq' else whatif_now_words(t))} →</a>" for w, t in picks)
+    return ("<p class=wichoice>" + (f"Show a move: {links}. " if links else "") +
+            f"<span class=mut>Or pick any rank below.</span> <a href='{_e(ladder_move_href(group, lib=lib or None))}'>"
+            "Stage a move on the Ladder →</a></p>")
+
+
 def whatif_now_words(now):
     """the rank What if says a group is in now: 'x265 QxR', 'no rank'"""
     return "no rank" if now == "none" else tier_word(now)

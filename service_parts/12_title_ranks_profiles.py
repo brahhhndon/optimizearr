@@ -1462,10 +1462,11 @@ def whatif_stage_into(preview, lib, libs):
     return preview[:-len("</section>")] + link + "</section>"
 
 
-def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
+def render_tiers(d, q="", err="", app=None, ranks="", preview="", cuts=None):
     """/tiers: the Tier Ladder, offline. Every tier the library uses, highest score first, its groups as chips (each
     opens What if for that group) and its format's score in each variant profile. ranks: ranks_in_use_html.
-    preview: whatif_preview_html (shown by the page script only)"""
+    preview: whatif_preview_html (shown by the page script only). cuts (ranks-9): the Ladder's cutoff lines
+    (ladder_cut_lines), each drawn where the Standard score drops under it, as the Ladder draws it"""
     q = (q or "").strip()[:60]
     lib = d.get("library") if d else None
     opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in (d or {}).get("libraries")
@@ -1568,12 +1569,19 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
             tie_of[k] = tie_of.get(k - 1, k - 1)
             tie_of.setdefault(k - 1, tie_of[k])
             ties = True
+    # ranks-9 (1.1.2): the Ladder's "Upgrades stop at" lines (one amber dashed line, the Ladder's own row), each above
+    # the first rank under it; none while a filter hides ranks (a line between two shown ranks would mislead)
+    cut_q = [] if low else list(cuts or ())
+    ncols = 4 + len(vs) + (1 if explain else 0)
     for k, r in enumerate(d["rows"], 1):
         gs = [str(g) for g in r.get("groups") or []]
         hit = [g for g in gs if low and low in g.lower()]
         if low and not hit and low not in str(r.get("tier")).lower() and low not in str(r.get("cf")).lower():
             continue
         shown += 1
+        std_ = (r.get("scores") or {}).get("Standard")
+        while cut_q and isinstance(std_, int) and not isinstance(std_, bool) and std_ < cut_q[0]["at"]:
+            out.append(_ladder_cut_row(cut_q.pop(0), {}, ncols))
 
         def chip(g):
             # only a name What if can take opens it; another entry (a pattern such as de[42]) is shown, not linked
@@ -1631,6 +1639,7 @@ def render_tiers(d, q="", err="", app=None, ranks="", preview=""):
                    f"<td class=lfull><div class=chips>{chips or '<span class=mut>none</span>'}</div></td>"
                    f"<td class='num sc'{score_key('Standard', profs)}>{_e(fmt_n(std))}</td>{cells}"
                    + (f"<td class=act>{ex}</td>" if explain else "") + "</tr>")
+    out.extend(_ladder_cut_row(c, {}, ncols) for c in cut_q)
     out.append("</table>" + ("" if shown else f"<p class='mut emptyl'>Nothing matches “{_e(q)}”.</p>") +
                help_list(["A group chip opens What if for that group."] +
                            (["“= 7”: the same score as rank 7. Radarr/Sonarr treats ranks with the same score as equal: it "
@@ -1960,34 +1969,39 @@ def threshold_stage_form(lb, flash=""):
             stg = f"<span class='pill p-run'>staged: {_e(w)}</span>"
         rows.append(f"<tr><td>{_e(words)}</td><td>{threshold_live_html(lb, live_k)}</td>"
                     f"<td class=num>{_e(conf)}</td><td>{stg}</td></tr>")
-    tick = ("<label class=tick><input type=checkbox name=remove value=1> back to the defaults</label>"
-            if cfg or st else "")
-    hid = (f"<input type=hidden name=instance value='{_e(n)}'><input type=hidden name=section value=thresholds>")
-    # a div, never a section: the library's card is the section (its end is the card's end)
+    # a div, never a section: the library's card is the section (its end is the card's end). ranks-15 (1.1.2): this
+    # block only reads; the one form that stages them is the Ladder's, under its Profiles line (the same
+    # /changes/profile route, back to the Ladder)
     return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
             "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
             "Efficient copy keeps its own until score, a style its own until, and a Keep copy never upgrades.</p>"
             "<table class=pft><tr><th>Setting</th><th>Radarr/Sonarr now</th><th class=num>Your config</th>"
             "<th>Staged</th></tr>" + "".join(rows) + "</table>"
-            "<form class='frow pstage' method=post action='/changes/profile'><b>Score thresholds</b>" + hid +
-            "<span class=ctl>" + _threshold_inputs() + tick + "</span>"
-            "<button aria-label='Stage these score thresholds'>Stage</button>"
-            "<span class=hint>Whole numbers. Blank fields are left as they are. The minimum can't be over the until "
-            "score, and the step is at least 1. Nothing reaches Radarr/Sonarr until you plan and Apply on "
-            "<a href='/changes'>Changes</a>.</span></form></div>")
+            f"<p class=pthl><a href='{_e(threshold_ladder_href(n))}'>Change them on the Ladder →</a> "
+            "<span class=mut>(beside where upgrades stop; staged there, then plan and Apply on "
+            "<a href='/changes'>Changes</a>)</span></p></div>")
 
 
-def threshold_quick_form(lib):
-    """1.1.2 (owner decision 3): the same staging as Profiles' score thresholds, small, for the Ladder's profile line:
-    three blank fields and Stage (back to the Ladder). The current, config and staged values are on Profiles"""
+def threshold_ladder_href(lib):
+    """ranks-15 (1.1.2): the Ladder's score thresholds form for one library (its Profiles line, opened)"""
+    return page_url(LADDER_PATH, lib=lib, th="1") + "#lband"
+
+
+def threshold_quick_form(lib, can_reset=False):
+    """1.1.2 (owner decision 3): the one place score thresholds are staged (ranks-15: Profiles only reads them), under
+    the Ladder's profile line: three blank fields and Stage (back to the Ladder); can_reset (the config or a staged
+    change sets them): a "back to the defaults" tick too. The current, config and staged values are on Profiles"""
     n = str(lib or "")
     if not n:
         return ""
+    tick = ("<label class=tick><input type=checkbox name=remove value=1> back to the defaults</label>"
+            if can_reset else "")
     return ("<form class='frow pstage lthq' method=post action='/changes/profile'>"
             f"<input type=hidden name=instance value='{_e(n)}'><input type=hidden name=section value=thresholds>"
-            "<input type=hidden name=back value=ladder><span class=ctl>" + _threshold_inputs(n + ": ") +
+            "<input type=hidden name=back value=ladder><span class=ctl>" + _threshold_inputs(n + ": ") + tick +
             "</span><button aria-label='Stage these score thresholds'>Stage</button></form>"
-            "<p class=mut>One setting for every profile it scores. Blank fields are left as they are. "
+            "<p class=mut>One setting for every profile it scores. Whole numbers; blank fields are left as they are. "
+            "The minimum can't be over the until score, and the step is at least 1. "
             f"<a href='{_e(page_url('/profiles', lib=n))}#lib-{_e(n)}-th'>Now, config and staged on Profiles</a></p>")
 
 

@@ -297,11 +297,11 @@ class Conversion(CH.Base):
         h = self.ladder()
         for k in ("megusta", "qxr", "sev", "mid"):
             self.assertIn(PILL, row(h, k), k)
-        band = h[h.index("<details class=lband open>"):]          # ranks-6: the profiles' fold opens on a staged one
+        band = h[h.index("<details id=lband class=lband open>"):]          # ranks-6: the profiles' fold opens on a staged one
         band = band[:band.index("</table>")]
         self.assertIn(PILL, band)                                          # the profile the thresholds change
         self.assertNotIn(PILL, S.render_ladder(S.ladder_view(self.svc, "radarr")).split("<aside")[0]
-                         .split("<details class=lband>")[1].split("</table>")[0])  # another library's profiles: not staged
+                         .split("<details id=lband class=lband>")[1].split("</table>")[0])  # another library's profiles: not staged
         self.apply()
         h = self.ladder()
         self.assertNotIn(PILL, h)

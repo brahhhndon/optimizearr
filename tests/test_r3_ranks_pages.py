@@ -127,7 +127,7 @@ class Preferences(unittest.TestCase):
 
     def test_points_to_the_ladder(self):
         h = S.render_preferences(prefs_view([dict(ROW_A), dict(ROW_B)]))
-        self.assertIn("staged on the <a href='/ladder?lib=radarr'>Ladder</a>, next to its cutoff line", h)
+        self.assertIn("staged on the <a href='/ladder?lib=radarr&amp;th=1#lband'>Ladder</a>, next to its cutoff line", h)
         self.assertNotIn("Score thresholds on <a href='/profiles'>", h)
         self.assertIn("<a href='/ladder?lib=radarr'>Change ranks, scores and where upgrades stop on the Ladder →</a>",
                       h)

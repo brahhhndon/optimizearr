@@ -82,6 +82,11 @@ minor, and 2.0.0 is kept for a major update.
   the top, folds each library's tables, uses a shorter heading and explains a file's whole score. Preferences says
   thresholds are staged on the Ladder, draws its cutoff in the Ladder's amber, and drops the empty "your choice"
   column. Profiles drops the repeated "Read only" pill and uses the Ladder's style for the selected library.
+- **One ladder, one set of lines** (live review, the rest of the ranks findings): Ranks draws the Ladder's own amber
+  "Upgrades stop at" lines between its ranks; score thresholds are staged in one place, the Ladder's Profiles line
+  (Profiles shows now, config and staged and links there; its "back to the defaults" tick moved with it); the Ladder's
+  Move a release group lists only the ranks that library's Ladder has; and a group chip's What if shows the move one
+  rank up, one rank down and to LQ at once, as links, with Stage a move on the Ladder beside them.
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

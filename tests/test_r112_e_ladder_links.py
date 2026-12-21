@@ -131,7 +131,7 @@ class Pages(CH.Base):
 
     def test_preferences_says_where_upgrades_stop_and_links_rows(self):
         h = self.get("/preferences?lib=sonarr")
-        self.assertIn("staged on the <a href='/ladder?lib=sonarr'>Ladder</a>, next to its cutoff line", h)  # ranks-15
+        self.assertIn("staged on the <a href='/ladder?lib=sonarr&amp;th=1#lband'>Ladder</a>, next to its cutoff line", h)  # ranks-15
         self.assertNotIn("as shipped", h)
         self.assertIn("href='/ladder?lib=sonarr#lr-megusta'>Edit on Ladder →</a>", h)
         self.assertRegex(h, r"<tr (?:role=row )?id='pr-megusta'>")
@@ -143,7 +143,7 @@ class Pages(CH.Base):
         h = S.prefs_until_html(v)
         self.assertIn("Upgrades stop at <b>5,600</b> today, <b>3,700</b> after the next Apply", h)
         self.assertIn("Upgrades stop at <b>2,200</b>", h)
-        self.assertIn("staged on the <a href='/ladder'>Ladder</a>, next to its cutoff line", h)    # ranks-15
+        self.assertIn("staged on the <a href='/ladder?th=1#lband'>Ladder</a>, next to its cutoff line", h)    # ranks-15
         self.assertIn("Upgrades stop at <b>3,700</b> points", S.prefs_until_html({"until": 3700, "gap": 300}))
 
 

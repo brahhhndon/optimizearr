@@ -528,6 +528,9 @@ def _ladder_compute(svc, model, lib):
             "score_keys": sorted(arrtool.score_override_keys(model.d, b.cfg) or ()),
             "own_scores": sorted(k for k in ov_s if isinstance(k, str)),
             "profiles": profs,
+            # ranks-15: the config or a staged change sets the thresholds, so the form offers "back to the defaults"
+            "th_set": any(k in (profile_entry(c_, THRESHOLD_SECTION, "") or {}) for c_ in (b.cfg, bs.cfg)
+                          for k in THRESHOLD_KEYS),
             "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
@@ -586,6 +589,29 @@ def ladder_preview(svc, lib, keys, to, every=False):
     return out
 
 
+def _ladder_cached(svc, model, lib):
+    """_ladder_compute for one library, through the ladder pages' one cache, keyed by the files it reads"""
+    pf = str((svc.plan_result or {}).get("file") or "")        # the formats that add come from the last plan
+    stamp = tuple(os.path.getmtime(x) if x and os.path.exists(x) else 0 for x in
+                  (model.data_path, svc.config_path, svc.overlay_path, svc.moves_path,
+                   os.path.join(svc.pending_dir, "pending.json"), os.path.join(svc.state_dir, REPORTS["fleet"]), pf))
+    # round 2 (S03-01): the ladder pages' one cache (per-kind LRU, single flight), never a clear-everything dict
+    return svc._view_cached("ladder", lib, (stamp, pf), lambda: _ladder_compute(svc, model, lib))
+
+
+def ladder_cut_lines(svc, lib):
+    """ranks-9 (1.1.2): the Ladder's own cutoff lines for one Managed library (the same cache, so Ranks draws the
+    lines the Ladder draws: one a score, naming every profile that stops there, and where the next Apply moves one,
+    its line after Apply), best first; [] for a library that isn't Managed or a ladder that can't be built"""
+    try:
+        model = svc.load_model()
+        if (model.c["instances"].get(lib) or {}).get("mode") != "tiered":
+            return []
+        return _org_cut_lines(_ladder_cached(svc, model, lib).get("cutoffs") or [])
+    except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
 def ladder_view(svc, lib=None, count=False):
     """the Ladder page's data: the Managed libraries, every staged change with its index (for Unstage), and for one
     library its ladder (_ladder_compute, cached by the files it reads, pending.json included) and its cached file
@@ -627,12 +653,7 @@ def ladder_view(svc, lib=None, count=False):
         out["moves_from"] = sorted(p for p in touched if p in (d_.get("x265_tiers") or {}))
     except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
         out["moves_from"] = []
-    pf = str((svc.plan_result or {}).get("file") or "")        # the formats that add come from the last plan
-    stamp = tuple(os.path.getmtime(x) if x and os.path.exists(x) else 0 for x in
-                  (model.data_path, svc.config_path, svc.overlay_path, svc.moves_path,
-                   os.path.join(svc.pending_dir, "pending.json"), os.path.join(svc.state_dir, REPORTS["fleet"]), pf))
-    # round 2 (S03-01): the ladder pages' one cache (per-kind LRU, single flight), never a clear-everything dict
-    got = svc._view_cached("ladder", lib, (stamp, pf), lambda: _ladder_compute(svc, model, lib))
+    got = _ladder_cached(svc, model, lib)
     try:
         # Ranks' "Prefer legacy files over low ranks" preset, on the Ladder now that Ranks only reads (1.1.2)
         lg = svc.legacy_view(lib)
@@ -691,11 +712,13 @@ def _ladder_band(v):
     head = (f"{plural(len(profs), 'profile')}" + (f" · upgrades stop at {summ}" if summ else "")
             + (f" · {never} {'keeps' if never == 1 else 'keep'} the file: never upgrade{'s' if never == 1 else ''}"
                if never else ""))
-    return (f"<details class=lband{' open' if staged else ''}><summary><b>Profiles</b> <span class=mut>"
+    # ranks-15 (1.1.2): the one place score thresholds are staged; Profiles' and Preferences' links open it (th=1)
+    return (f"<details id=lband class=lband{' open' if staged or v.get('th_open') else ''}><summary><b>Profiles</b> "
+            "<span class=mut>"
             f"{_e(head)}</span>" + (" " + ladder_staged_pill() if staged else "") + "</summary>"
             "<div class=lprofw><table class=lprof><thead><tr><th>profile in " + _e(arr_word(v.get("library") or "")) + "</th><th>copy</th>"
             "<th class=num>upgrades stop at</th><th class=num>min score</th><th class=num>min upgrade step</th></tr>"
-            f"</thead><tbody>{''.join(rows)}</tbody></table></div>{threshold_quick_form(v.get('library'))}</details>")
+            f"</thead><tbody>{''.join(rows)}</tbody></table></div>{threshold_quick_form(v.get('library'), bool(v.get('th_set')))}</details>")
 
 
 # round 2 (S03-05): a whole number from -20000 to 20000 (stage()'s range), or blank
@@ -1350,17 +1373,34 @@ def ladder_move_href(group=None, tier=None, lib=None, library=None):
                     library=library or None) + "#" + LADDER_MOVE_ID
 
 
-def ladder_move_view(svc, q, lib):
-    """the Move a release group section's data: the What if ranks, the libraries a move can be made for alone, the
-    prefill from the GET (each value checked, else left out), each rank's groups, the suggested ranks and the rank
-    moves in use"""
+def ladder_move_ranks(tiers, rows):
+    """ranks-2 (1.1.2): the What if ranks this Ladder has a row for (an x265 rank, an x264 rank, LQ, blocked when the
+    library builds it, and no rank), best first: the Move a release group list then names only ranks the owner sees
+    on this page. rows None (not known): every rank, as before"""
+    if rows is None:
+        return list(tiers)
+    here = {r.get("key") for r in rows if isinstance(r, dict) and r.get("kind") in ("rank", "x264")
+            and not r.get("gone") and isinstance(r.get("key"), str)}
+    if any(isinstance(r, dict) and r.get("kind") == "lq" and r.get("lq") == "block" for r in rows):
+        here.add("lq")
+    here.add("none")                       # the Ladder's No rank row is always there
+    return [t for t in tiers if t in here]
+
+
+def ladder_move_view(svc, q, lib, rows=None):
+    """the Move a release group section's data: the What if ranks (ranks-2: only the ones this Ladder's rows show,
+    rows given), the libraries a move can be made for alone, the prefill from the GET (each value checked, else left
+    out), each rank's groups, the suggested ranks and the rank moves in use"""
     q = q if isinstance(q, dict) else {}
-    tiers = rank_order(svc.whatif_tiers())
+    every = rank_order(svc.whatif_tiers())
+    tiers = ladder_move_ranks(every, rows)
     libs = svc.whatif_libs()
     g = str(q.get("group") or "").strip()
     g = g if WHATIF_GROUP_RX.match(g) else ""
     t = str(q.get("tier") or "").strip().lower()
-    t = t if t in tiers or t == arrtool.RANK_SHIPPED else ""
+    t = t if t in every or t == arrtool.RANK_SHIPPED else ""
+    if t and t in every and t not in tiers:
+        tiers = rank_order(tiers + [t])    # a link that names another library's rank keeps it picked
     one = str(q.get("library") or "")
     one = one if one in libs else ""
     try:
@@ -1370,7 +1410,7 @@ def ladder_move_view(svc, q, lib):
     groups = [(str(r.get("tier") or ""), str(r.get("cf") or r.get("tier") or ""),
                [str(x) for x in r.get("groups") or () if WHATIF_GROUP_RX.match(str(x))])
               for r in rows if isinstance(r, dict) and r.get("groups")]
-    return {"tiers": tiers, "by_lib": svc.whatif_by_lib(), "libs": libs, "group": g, "tier": t, "one": one,
+    return {"tiers": tiers, "libs": libs, "group": g, "tier": t, "one": one,
             "now": svc.whatif_now(g, one or None) if g else "", "groups": [x for x in groups if x[2]],
             "suggest": svc.rank_suggestions(), "sug_all": q.get("sug") == "all", "moves": svc.rank_moves_view(),
             "source": svc.tiers_source(), "show_groups": q.get("groups") == "1"}
@@ -1388,7 +1428,8 @@ def _ladder_move(v, flash=""):
     if not m or not lib:
         return ""
     shipped = m["tier"] == arrtool.RANK_SHIPPED
-    opts = whatif_options(m["tiers"], "" if shipped else m["tier"], m["now"], m["by_lib"])
+    # ranks-2 (1.1.2): one list, best first, of the ranks on this Ladder (no per-ladder groups: they are this one's)
+    opts = whatif_options(m["tiers"], "" if shipped else m["tier"], m["now"])
     if shipped:
         opts = opts.replace("<option value='' selected disabled>", "<option value='' disabled>", 1)
     opts += (f"<optgroup label='Take a move of yours out'><option value='{_e(arrtool.RANK_SHIPPED)}'"
