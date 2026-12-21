@@ -75,6 +75,24 @@ class Scores(Base):
         self.assertTrue(any("is not below" in f for f in fails), fails)
 
 
+class GapBoundary(Base):
+    """1.1.2 (55): an owner score one upgrade step under a rank passes; one point closer fails. Sonarr and Radarr
+    upgrade when new - current >= minUpgradeFormatScore (Bravo: MeGusta 3600 under QxR 3700, step 100, was refused)"""
+    def fails(self, megusta):
+        m = self.model(score_overrides={"megusta": megusta})
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(R["thresholds"]["minUpgradeFormatScore"], 100)
+        self.assertEqual(R["scores"]["x265 QxR"], 3700)
+        return [f for f in T.invariants(m, "sonarr", R, [], []) if "minUpgradeFormatScore" in f]
+
+    def test_exactly_one_step_under_passes(self):
+        self.assertEqual(self.fails(3600), [])
+
+    def test_less_than_one_step_under_fails(self):
+        f = self.fails(3601)
+        self.assertTrue(any("minUpgradeFormatScore 100 is over the tier gap 99" in x for x in f), f)
+
+
 class ConfigCheck(Base):
     def refused(self, lib="sonarr", **kw):
         with self.assertRaises(T.Abort) as cm:
