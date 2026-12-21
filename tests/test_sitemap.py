@@ -99,7 +99,8 @@ class Summary(unittest.TestCase):
         self.assertIn("<span class=hubc>Changes to apply<span class=crsep aria-hidden=true> › </span><span class=sr>: "
                       "</span></span>Undo an apply</h1>", h)
         self.assertIn("id=arr-backups", h)
-        self.assertIn("href='/activity?kind=undo'", h)
+        # 1.1.2 (decision 13): All undos goes to the one Undo list
+        self.assertIn("href='/undo'", h)
         self.assertIn(("undo", "Undo"), S.HISTORY_KINDS)
 
 

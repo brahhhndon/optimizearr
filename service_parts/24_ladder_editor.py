@@ -555,9 +555,8 @@ def _ladder_band(v):
         items.append(f"<li><b>{_e(p['name'])}</b> " + " · ".join(x for x in nums if x) + "</li>")
     if not items:
         return ""
-    return ("<div class=lband><span class=mut>Profiles (where upgrades stop, the minimum and the step: set in the "
-            "config file for now):</span>"
-            f"<ul>{''.join(items)}</ul></div>")
+    return ("<div class=lband><span class=mut>Profiles (where upgrades stop, the minimum and the step):</span>"
+            f"<ul>{''.join(items)}</ul>{threshold_quick_form(v.get('library'))}</div>")
 
 
 # round 2 (S03-05): a whole number from -20000 to 20000 (stage()'s range), or blank

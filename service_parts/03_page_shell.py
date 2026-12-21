@@ -200,7 +200,21 @@ def _same_json(a, b):
 PROFILE_KEYS = ("quality_profiles", "delay_profiles", "release_profiles", "quality_sizes")
 PROFILE_LABEL = {"quality_profiles": "quality profile", "quality_sizes": "quality size",
                  "delay_profiles": "delay profile",
-                 "release_profiles": "release profile"}
+                 "release_profiles": "release profile", "thresholds": "score thresholds"}
+# 1.1.2 (owner decision 3, 2026-12-21): a library's score thresholds (instances.json `thresholds`: the minimum, the
+# upgrade-until score and the upgrade step every profile it scores gets) are staged from Profiles (and the Ladder) as a
+# profile edit of their own section; not in PROFILE_KEYS (the quality, delay and release comparison never lists them)
+THRESHOLD_SECTION = "thresholds"
+# (the arr's and the config's key, the form's field, the page's words), in the order the page shows them
+THRESHOLD_FIELDS = (("minFormatScore", "min_score", "Min score"),
+                    ("cutoffFormatScore", "until_score", "Upgrade until score"),
+                    ("minUpgradeFormatScore", "min_upgrade", "Min upgrade step"))
+THRESHOLD_KEYS = tuple(k for k, _f, _w in THRESHOLD_FIELDS)
+THRESHOLD_LABEL = {k: w for k, _f, w in THRESHOLD_FIELDS}
+# the range the page takes: any score a format can reach (an override is -20000 to 20000, plus every bonus) for the
+# minimum and the until score; the step at least 1, as Radarr and Sonarr require
+THRESHOLD_RANGE = {"minFormatScore": (-100000, 100000), "cutoffFormatScore": (-100000, 100000),
+                   "minUpgradeFormatScore": (1, 100000)}
 
 
 def _profile_merged(old, val):
@@ -228,6 +242,10 @@ def _profile_same(sec, x, match):
 def profile_entry(ic, sec, match):
     """the entry one library config has for a profile edit's section and match (a copy), or None"""
     ic = ic if isinstance(ic, dict) else {}
+    if sec == THRESHOLD_SECTION:
+        th = ic.get("thresholds")
+        got = {k: th[k] for k in THRESHOLD_KEYS if k in th} if isinstance(th, dict) else None
+        return copy.deepcopy(got) if got else None
     if sec in ("quality_profiles", "quality_sizes"):
         got = (ic.get(sec) or {}).get(match) if isinstance(ic.get(sec), dict) else None
     else:
@@ -241,6 +259,21 @@ def materialize_profile(ic, e):
     config: the tool stops managing it, and the arr's own profile stays as it is. Any other value is laid over the
     entry the config has, key by key (_profile_merged): a field the edit doesn't name stays"""
     sec, val = e["section"], e.get("value")
+    if sec == THRESHOLD_SECTION:
+        # the library's own thresholds: value None puts all three back to the defaults (the tier data's, or its
+        # pack's); any other key the block holds (a _comment) stays
+        th = collections.OrderedDict(ic["thresholds"]) if isinstance(ic.get("thresholds"), dict) \
+            else collections.OrderedDict()
+        for k in THRESHOLD_KEYS:
+            if val is None:
+                th.pop(k, None)
+            elif k in val:
+                th[k] = val[k]
+        if th:                                   # a block left with only your _comment keeps it
+            ic["thresholds"] = th
+        else:
+            ic.pop("thresholds", None)
+        return
     if sec in ("quality_profiles", "quality_sizes"):           # both keyed by name: a profile, or a quality
         qp = ic.get(sec) if isinstance(ic.get(sec), dict) else collections.OrderedDict()
         if val is None:

@@ -362,6 +362,22 @@ class Client:
 
     release_grab = None        # set by cmd_act alone: the one {"guid", "indexerId"} a Grab may post to /release
     queue_remove = None        # set by cmd_act alone: the one "/queue/<id>?..." path a confirmed Remove… may delete
+    queue_keep = None          # set by cmd_act alone: the one QUEUE_KEEP_RX path a confirmed "keep the torrent" sends
+
+    def _queue_keep_ok(self, method, path, body):
+        """Remove from the queue, keep the torrent and its files: exactly the bound path, its one fixed shape
+        (removeFromClient=false, blocklist=false), no body, and the record read again here as a torrent; never Usenet,
+        never a record that can't be read"""
+        if method != "DELETE" or body is not None or not self.queue_keep or path != self.queue_keep:
+            return False
+        m = QUEUE_KEEP_RX.match(path)
+        if not m:
+            return False
+        try:
+            proto = (queue_record(self, int(m.group(1))) or {}).get("protocol")
+        except Exception:                           # noqa: BLE001
+            return False
+        return proto == "torrent"
     # set by queue-clean, queue-review and cmd_act alone, right before the send: the one "/queue/<id>?removeFromClient=
     # false&...&changeCategory=true" path that moves a kept torrent to its post-import category (with_change_category)
     queue_move_category = None
@@ -440,6 +456,9 @@ class Client:
                 return True
             if self.unblock and path == self.unblock and re.match(r"^/blocklist/\d+\Z", path):
                 return True
+            if self.queue_keep:
+                # bound: only its own gate, never the Remove… regex below (queue_remove is never bound with it)
+                return self._queue_keep_ok(method, path, body)
             m = re.match(r"^/queue/(\d+)\?removeFromClient=(true|false)&blocklist=(true|false)"
                          r"&skipRedownload=false&changeCategory=false\Z", path)
             # only the one queued download cmd_act checked for this title (queue_remove), never another

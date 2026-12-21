@@ -1154,6 +1154,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                        svc.job_brief("backup-check")),
                                                    compare_note=cnote, show=q.get("show", "")),
                               "text/html; charset=utf-8")
+        if path == UNDO_LIST_PATH:
+            # 1.1.2 (decision 13): every undo in one list; each row's button is its own gate's (a confirm page first)
+            svc = self.service
+            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock())),
+                              "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
             return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),
@@ -1550,7 +1555,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = dict(d, suggest_size=str(q.get("suggest_size") or "")[:120])
             # 1.1.2 (F1-01): one library at a time; compared with library names only (profiles_pick)
             d["lib"] = str(q.get("lib") or "")[:120]
-            d["flash_at"] = "cmp" if q.get("at") == "cmp" else ""     # a Stage's result, in its comparison card
+            d["flash_at"] = q.get("at") if q.get("at") in ("cmp", "th") else ""     # a Stage's result, in its card
             return self._send(200, render_profiles(d, self.service.flash.get(q.get("msg", ""), ""),
                                                    self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
@@ -2576,15 +2581,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
-                    do in ("grab", "sweep-allow") else None,
+                    do in ("grab", "sweep-allow", "queue-keep") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
-                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else None,
+                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else
+                    QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
-                    current="/queue" if do == "queue-remove" else None,
+                    current="/queue" if do in ("queue-remove", "queue-keep") else None,
                     aside=replace_file_aside(f),
                     **getattr(act_text, "slots", {})),
                     "text/html; charset=utf-8")
@@ -2619,7 +2625,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
         loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
-        if f.get("do") == "queue-remove":
+        if f.get("do") in ("queue-remove", "queue-keep"):
             loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
         return self._send(303, "ok", extra={"Location": loc})
 
@@ -3888,6 +3894,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "quarantine_on" and f.get("enabled") == "on" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn quarantine on; nothing was changed")
+                if f.get("section") == "ls_delete" and f.get("enabled") == "on" and \
+                        f.get("confirmed") == "1" and f.get("understood") != "1":
+                    # 8b (2026-12-21): turning Leaving Soon's delete on is a red danger confirm with its tick box
+                    raise ValueError("tick the box on the confirm page to turn deleting on; nothing was changed")
                 if f.get("section") == "report_only" and f.get("enabled") == "off" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn writers back on; nothing was changed")
@@ -3913,6 +3923,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      "was changed")
                 # a save with a danger tick box (decision 2, 1.1.0): only its confirm page's own form saves it
                 danger = bool((f.get("section") == "quarantine_on" and f.get("enabled") == "on") or
+                              (f.get("section") == "ls_delete" and f.get("enabled") == "on") or
                               (f.get("section") == "report_only" and f.get("enabled") == "off") or
                               sw_on or static_off or ro_adding or guards_off or writers)
                 if danger and f.get("confirmed") == "1" and not self._ctok_take(CONFIG_POST, f, tok):
@@ -3928,13 +3939,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._readable = True
                     back = settings_form_back(f, tab)       # Cancel: back to the card or row it came from (3.F7)
                     if f.get("section") == "ls_delete":
-                        return self._send(200, render_confirm("Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg,
-                                                                                            svc.report("fleet")),
-                                                              CONFIG_POST, f, "Turn delete on" if f.get("enabled") ==
-                                                              "on" else "Turn delete off", "/leaving-soon",
-                                                              tone="warn" if f.get("enabled") == "on" else "info",
-                                                              current="/leaving-soon"),
-                                          "text/html; charset=utf-8")
+                        on = f.get("enabled") == "on"
+                        # 8b: on is the red danger confirm (banner, tick box checked above, the confirm's token);
+                        # off is one plain save
+                        return self._send(200, render_confirm(
+                            "Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg, svc.report("fleet")),
+                            CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"})
+                            if on else f, "Turn delete on" if on else "Turn delete off", "/leaving-soon",
+                            danger=on, tone=None if on else "info", check=LS_DELETE_UNDERSTOOD if on else None,
+                            current="/leaving-soon"), "text/html; charset=utf-8")
                     if f.get("section") == "quarantine_on":
                         on = f.get("enabled") == "on"
                         return self._send(200, render_confirm(
@@ -4729,6 +4742,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 inst_ = str(f.get("instance") or "")
                 lib_ok = arrtool.INSTANCE_NAME_RX.match(inst_)
                 dest = page_url("/profiles", lib=inst_ if lib_ok else None)
+                if f.get("section") == "thresholds":
+                    # 1.1.2 (owner decision 3): a refusal is said where the form was: the Ladder's profile line,
+                    # or the library's score thresholds on Profiles
+                    dest = page_url(LADDER_PATH, lib=inst_ if lib_ok else None) if f.get("back") == "ladder" \
+                        else (page_url("/profiles", lib=inst_, at="th") + f"#lib-{inst_}-th" if lib_ok else dest)
                 e = profile_form_edit(f)
                 # 1.1.2 (R08-1): the form's fields laid over the entry as staged now, so a blank field keeps its
                 # value; (R08-3) back to the library's comparison, the flash naming the change
@@ -4736,6 +4754,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     else str(e.get("match") or "").strip()
                 base = svc.profile_entry_staged(inst_, e["section"], m_)
                 live_qp = None
+                if e["section"] == THRESHOLD_SECTION:
+                    live_qp = svc.threshold_defaults(inst_)       # a value the config leaves out: the default
                 if e["section"] == "quality_profiles":
                     fi_ = ((svc.report("fleet") or {}).get("instances") or {}).get(inst_) or {}
                     live_qp = next((p for p in ((fi_.get("profiles") or {}).get("quality") or [])
@@ -4743,7 +4763,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if isinstance(fi_, dict) and isinstance(fi_.get("profiles"), dict) else None
                 words = profile_stage_words(e, base, live_qp)
                 svc.stage(profile_stage_merge(e, base))
-                if lib_ok:
+                if e["section"] == THRESHOLD_SECTION:
+                    pass                         # where the form was (above)
+                elif lib_ok:
                     # 1.1.2 (S02-R2-02): the result is said in that comparison card, where the press lands
                     dest = page_url("/profiles", lib=inst_, at="cmp") + f"#lib-{inst_}-cmp"
                 # S06-04: the plan queues itself, as on Changes; a Stage that changed nothing queues nothing
@@ -5054,6 +5076,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 left = len(svc.pending_edits())
                 msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
+                # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
+                # afterUnstage): the index taken off (the rows after it move up one) and how many are left
+                self._unstage_reply = {"unstaged": i_, "staged": left}
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -5101,7 +5126,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self._script():
             # 1.1.0: a staging button in place: its words, and Changes, where the staged change waits
             return self._js_reply(True, msg or "Staged on Changes.", link={"href": "/changes", "label": "Changes"},
-                                  **(self.__dict__.pop("_rank_reply", None) or {}))
+                                  **(self.__dict__.pop("_rank_reply", None) or {}),
+                                  **(self.__dict__.pop("_unstage_reply", None) or {}))
         if "text/html" in (self.headers.get("Accept") or ""):
             return self._send(303, "ok", extra={"Location": back_with(dest, "msg", svc.flash_error(msg, fixkey))
                                                 if msg else dest})

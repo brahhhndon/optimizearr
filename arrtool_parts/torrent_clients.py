@@ -2369,8 +2369,11 @@ def loop_our_removals(model, days):
                             not e.get("downloadId") or str(e.get("at") or "") < cut:
                         continue
                     if str(e.get("what") or "").startswith("Remove from queue"):
+                        w_ = str(e.get("what"))
                         out[str(e["downloadId"]).upper()] = "the page's " + (
-                            "Remove and blocklist…" if "+ blocklist" in str(e.get("what")) else "Remove…")
+                            "Remove and blocklist…" if "+ blocklist" in w_ else
+                            "Remove from the queue, keep the torrent…" if w_.startswith(
+                                "Remove from queue, keep the torrent") else "Remove…")
         except OSError:
             continue
     return out

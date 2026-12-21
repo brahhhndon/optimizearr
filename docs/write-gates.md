@@ -36,6 +36,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
   The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
   season or one episode; Safe commands, below).
+  Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
+  (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
+  (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
+  that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
+  config. Without script it is the same form post as before.
 
 ## Formats and profiles: plan → apply → verify
 
@@ -165,6 +170,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
     and build; protected libraries are refused; release profiles are Sonarr only; "Stop managing" only takes an
     entry out of the config (never a delete in the arr). No direct profile write from the page.
+  - **Score thresholds** (1.1.2, owner decision 3): the same `POST /changes/profile`, section `thresholds`
+    (`instance`, `min_score`, `until_score`, `min_upgrade`, optional `remove=1`, `back=ladder` from the Ladder's
+    profile line), stages the library's `thresholds` (`minFormatScore`, `cutoffFormatScore`,
+    `minUpgradeFormatScore`, no other key) into the pending `instances.json` (`Service._threshold_edit`): whole
+    numbers in range (step at least 1), the minimum never over the until score, never a protected library or an add-on
+    library without a pack; then the model check and, on a Managed library, the ladder's invariants. `remove=1` takes
+    the three keys out (back to the defaults). No arr call; plan → Apply writes them in every scored profile. Undo:
+    Unstage on Changes before Apply; after Apply, stage the old values (or back to the defaults), or Roll back….
   - **Bulk staging** (`POST /changes/overlay-bulk`): at most 50 ticked titles as Keep, Efficient or (1.1.1) one of
     the library's own styles (`styles`, by name: `STYLE_NAME_RX`, never Standard or another reserved word from page
     script) into the pending `overlay.json`; a ticked title whose library doesn't define that style is skipped with
@@ -886,7 +899,29 @@ These may act on any library in the config, protect mode included, unless noted.
   episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
   that is monitored again counts as kept (see Leaving Soon below).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
-  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
+  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
+  deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,
+  the owner's decision 8 of 2026-12-21): a red banner and the tick box "I understand the torrent's downloaded files
+  are deleted from the download client" (`QUEUE_REMOVE_FILES_UNDERSTOOD`). The service refuses `queue-remove` without
+  `understood=1` unless the report says Usenet, and passes `--understood`; arrtool reads the live record and refuses a
+  removal with `removeFromClient=true` without `--understood` (`QUEUE_REMOVE_FILES_UNTICKED`), before the journal and
+  the send. A Usenet removal, and a torrent kept in the client (a cross-seed, an unread client), need no tick.
+- **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
+  on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
+  stay in the client, nothing is blocklisted and no search starts. The one write is
+  `DELETE /queue/<id>?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false`, no body.
+  `skipRedownload` is fixed false: without a blocklist Radarr and Sonarr start no search either way (only their
+  MarkAsFailed reads it), so there is no search choice to offer. Its own gate, `Client._queue_keep_ok`
+  (`QUEUE_KEEP_RX`, that exact shape; the one path `act_queue_keep` binds in `Client.queue_keep`, set by `cmd_act`
+  alone; the record read again inside the gate and sent only when its protocol is `torrent`; an unread record is
+  refused). While `queue_keep` is bound no other queue DELETE gets through, and the Remove… regex is never widened for
+  it. Torrents only: the service refuses a form the last queue report shows as Usenet or with any `blocklist`, and
+  arrtool refuses a record that isn't a torrent (`QUEUE_KEEP_NOT_TORRENT`) before the journal. Protected libraries:
+  as Remove…, allowed (it takes nothing from the client). An amber confirm (no tick box: nothing is deleted) shows
+  the dry run `act --do=queue-keep --preview` (only reads: the live record, its client and the exact DELETE); a
+  refused dry run shows no button. One row a press (no bulk form), never a schedule, Run now or webhook. Journaled
+  first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
+  Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
@@ -1225,6 +1260,10 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
+- Queue's **Remove…** and **Remove and blocklist…** of a torrent (its files leave the client; 1.1.2, above): the
+  service and arrtool both check the tick box.
+- Leaving Soon's **Turn delete on…** (`leaving_soon.delete.enabled` off to on; 1.1.2, the owner's decision 8 of
+  2026-12-21; below).
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
   Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
@@ -1316,6 +1355,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
+  - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
+    save with its backup and model check) is a red danger confirm (1.1.2): a red banner and the required tick box
+    `LS_DELETE_UNDERSTOOD`, which the service checks (without `understood=1` nothing is saved), and the confirm
+    page's single-use token, as every danger save. arrtool reads the switch on each `ls-delete` and still needs its
+    own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
@@ -1406,6 +1450,8 @@ an undo (`…-undo-…` journal).
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
+- From 1.1.2 every one of these buttons is also on **Undo** (`/undo`, below: every undo in one list), the same
+  form with `back=/activity`.
   - The key comes from `api_key_env` (`JELLYFIN_API_KEY` / `EMBY_API_KEY`) or a Settings key slot; Jellyfin's goes
     in `Authorization: MediaBrowser ... Token="..."`, Emby's in `X-Emby-Token`, both redacted.
   - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
@@ -2398,6 +2444,20 @@ starting app said it, and the arr may have applied the write.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
+- **Undo** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
+  first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
+  first press opens its own confirm page; nothing on the list confirms): an Apply's or a Restore's **Undo this
+  Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),
+  **Undo this run…** of a run journal (`/undo/run`, the journal-undo gate below; a run whose undo runs only on the
+  server shows its command, a run with no undo says "No undo" and why), the Apps fix buttons' **Undo…** (Apps →
+  Changed from this page: the same `/act` or config form, back to `/apps#changed`), To fix's **Undo…** of a torrent
+  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`, back to their To fix area),
+  and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
+  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
+  URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
+  step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`), one button a library the
+  plan changed. The old entry points link here: Undo an apply's **All undos**, Activity log → Undo, and the "Every
+  undo in one list" line (`ALL_UNDOS`) on Leaving Soon and the media server cards.
 - **Support bundle** (`POST /settings/bundle`): a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
 - **Back URLs**: `act_back` accepts only allowed pages, `/title?lib=..&id=..`, `/fix/review?area=..&i=..` and a

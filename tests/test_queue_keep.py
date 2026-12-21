@@ -1,0 +1,276 @@
+"""Queue's "Remove from the queue, keep the torrent and its files" (queue-keep, the owner's decision 7 of 2026-12-21)
+and the two tightened confirms (decision 8): a torrent's Remove… needs its red confirm's tick box in the service and in
+arrtool, and Leaving Soon's Turn delete on… is a red danger confirm (tests/test_page_routes.py has its HTTP flow).
+The new write: its own exact-shape gate, torrents only (read again inside the gate), protected libraries as Remove…,
+journaled attempt -> ok / error, a dry run (--preview) for the amber confirm page. Offline.
+Run: python3 -m unittest discover -s tests -v"""
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_safe_commands as SC  # noqa: E402
+
+KEEP = "/queue/3?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false"
+
+
+def arr(protocols, protect=True):
+    """a page client (safe_actions) whose /queue/details answers one record, its protocol taken from protocols in turn
+    (the last one repeats): the record cmd_act reads, then the one the gate reads again"""
+    c = SC.client(protect=protect, safe=True)
+    seq = list(protocols)
+
+    def send(m, p, d):
+        c.sent.append((m, p, json.loads(d) if d else None))
+        if m == "GET" and p.startswith("/queue/details"):
+            proto = seq.pop(0) if len(seq) > 1 else seq[0]
+            if proto == "unreadable":
+                raise RuntimeError("HTTP 500")
+            return [{"id": 3, "movieId": 12, "protocol": proto, "title": "Parasite.2019.1080p", "downloadId": "ABCDEF",
+                     "downloadClient": "qb"}]
+        return {}
+    c._send = send
+    return c
+
+
+def deletes(c):
+    return [x[1] for x in c.sent if x[0] == "DELETE"]
+
+
+class Gate(unittest.TestCase):
+    def test_only_the_bound_exact_shape_of_a_torrent(self):
+        c = arr(["torrent"])
+        with self.assertRaises(T.Abort):                      # not bound: refused
+            c.delete(KEEP)
+        c.queue_keep = KEEP
+        c.delete(KEEP)
+        self.assertEqual(deletes(c), [KEEP])
+        for odd in (KEEP.replace("removeFromClient=false", "removeFromClient=true"),
+                    KEEP.replace("blocklist=false", "blocklist=true"),
+                    KEEP.replace("skipRedownload=false", "skipRedownload=true"),
+                    KEEP.replace("changeCategory=false", "changeCategory=true"),
+                    KEEP.replace("/queue/3", "/queue/4"), KEEP + "&x=1", "/queue/3"):
+            with self.subTest(path=odd):
+                c = arr(["torrent"])
+                c.queue_keep = odd                            # even bound, another shape is not this gate's
+                self.assertFalse(c._queue_keep_ok("DELETE", odd, None))
+                with self.assertRaises(T.Abort):
+                    c.delete(odd)
+                self.assertEqual(deletes(c), [])
+        c = arr(["torrent"])
+        c.queue_keep = KEEP
+        self.assertFalse(c._queue_keep_ok("DELETE", KEEP, {"id": 3}))     # no body
+        self.assertFalse(c._queue_keep_ok("PUT", KEEP, None))
+        other = KEEP.replace("/queue/3", "/queue/4")
+        self.assertFalse(c._queue_keep_ok("DELETE", other, None))          # only the one path bound
+
+    def test_usenet_or_an_unread_record_is_refused_inside_the_gate(self):
+        for proto in ("usenet", "unknown", "unreadable"):
+            with self.subTest(proto=proto):
+                c = arr([proto])
+                c.queue_keep = KEEP
+                with self.assertRaises(T.Abort):
+                    c.delete(KEEP)
+                self.assertEqual(deletes(c), [])
+
+    def test_bound_it_never_opens_the_remove_regex(self):
+        c = arr(["torrent"])
+        c.queue_keep = KEEP
+        c.queue_remove = KEEP.replace("removeFromClient=false", "removeFromClient=true")
+        with self.assertRaises(T.Abort):                      # Remove…'s path is not reached while keep is bound
+            c.delete(c.queue_remove)
+        self.assertEqual(deletes(c), [])
+
+    def test_a_protected_library_takes_it_as_it_takes_remove(self):
+        for protect in (True, False):
+            c = arr(["torrent"], protect=protect)
+            c.queue_keep = KEEP
+            c.delete(KEEP)
+            self.assertEqual(deletes(c), [KEEP], protect)
+
+    def test_the_shape_constant(self):
+        self.assertTrue(T.QUEUE_KEEP_RX.match(KEEP))
+        self.assertIn("queue-keep", T.CONFIRM_ACTIONS)
+        self.assertIn("queue-keep", T.PREVIEW_ACTIONS)
+        self.assertNotIn("queue-keep", T.DANGER_ACTIONS)       # amber: nothing is deleted
+        self.assertNotIn("queue-keep", T.BULK_ACT_MAX)          # one row a press
+
+
+class Act(SC.Act):
+    def test_a_torrent_is_taken_off_and_journaled(self):
+        c = arr(["torrent"])
+        res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3)    # kr is protected
+        self.assertTrue(res["ok"])
+        self.assertIn("stay in the download client", res["message"])
+        self.assertEqual(deletes(c), [KEEP])
+        rows = [r for r in self.journal() if r.get("method") == "DELETE"]
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok"])
+        self.assertEqual(rows[0]["what"], "Remove from queue, keep the torrent: Parasite: Parasite.2019.1080p")
+        self.assertEqual(rows[0]["downloadId"], "ABCDEF")
+        self.assertEqual(rows[0]["path"], KEEP)
+
+    def test_usenet_is_refused_before_anything_is_journaled_or_sent(self):
+        for proto in ("usenet", "unknown"):
+            c = arr([proto])
+            with self.assertRaises(T.Abort) as cm:
+                self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3)
+            self.assertIn("only a torrent", str(cm.exception))
+            self.assertEqual(deletes(c), [])
+        self.assertFalse(os.path.isdir(os.path.join(self.tmp, "journals")) and self.journal())
+
+    def test_the_gate_reads_it_again_right_before_the_send(self):
+        c = arr(["torrent", "usenet"])                       # a torrent when checked, Usenet by the send
+        with self.assertRaises(T.Abort):
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3)
+        self.assertEqual(deletes(c), [])
+
+    def test_another_titles_download_is_refused(self):
+        c = arr(["torrent"])
+        with self.assertRaises(T.Abort):
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3, item=13)
+        self.assertEqual(deletes(c), [])
+
+    def test_preview_only_reads(self):
+        c = arr(["torrent"])
+        res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3, preview=True)
+        self.assertEqual(res["preview"]["protocol"], "torrent")
+        self.assertEqual(res["preview"]["sends"], f"DELETE {KEEP}")
+        self.assertEqual([x for x in c.sent if x[0] != "GET"], [])
+
+    def test_an_error_answer_is_journaled(self):
+        c = arr(["torrent"])
+        base = c._send
+
+        def send(m, p, d):
+            if m == "DELETE":
+                raise RuntimeError("HTTP 500")
+            return base(m, p, d)
+        c._send = send
+        with self.assertRaises(T.Abort):                      # cmd_act turns the arr's error into its words
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-keep", queue=3)
+        self.assertEqual([r["phase"] for r in self.journal() if r.get("method") == "DELETE"], ["attempt", "error"])
+
+    def test_remove_with_files_needs_the_tick_in_arrtool(self):
+        c = arr(["torrent"])
+        snap = {"configured": True, "ok": True, "label": "qBittorrent", "torrents": {"abcdef": {"hash": "abcdef"}}}
+        with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
+                mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
+                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+            with self.assertRaises(T.Abort) as cm:
+                self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
+            self.assertIn(T.QUEUE_REMOVE_FILES_UNTICKED, str(cm.exception))
+            self.assertEqual(deletes(c), [])
+            self.assertFalse(os.path.isdir(os.path.join(self.tmp, "journals")) and self.journal())
+            self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, understood=True)
+        self.assertEqual(deletes(c), [KEEP.replace("removeFromClient=false", "removeFromClient=true")])
+
+    def test_a_usenet_remove_needs_no_tick(self):
+        c = arr(["usenet"])
+        self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
+        self.assertEqual(deletes(c), [KEEP])
+
+
+class Page(SC.Page):
+    def queue_report(self, protocol):
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        with open(os.path.join(self.svc.state_dir, "queue-clean.json"), "w") as fh:
+            json.dump({"rows": [{"instance": "kr", "queue_id": 7, "downloadId": "abc", "title": "CleanTree",
+                                 "category": "stalled", "detail": "", "protocol": protocol, "movieId": 12}]}, fh)
+
+    def form(self, **kw):
+        return dict({"do": "queue-keep", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree",
+                     "release": "CleanTree.2020", "back": "/queue"}, **kw)
+
+    def test_the_amber_confirm_runs_the_dry_run_then_the_command(self):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("torrent")
+        self.fake_runner({"ok": True, "preview": {"protocol": "torrent", "release": "CleanTree.2020", "client": "qb",
+                                                  "sends": "DELETE " + KEEP}})
+        code, body, _ = self.req("POST", "/act", self.html(ck), self.form())
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("class='dlg dlg-warn'", page)                         # amber: nothing is deleted
+        self.assertIn("class='amber'", page)
+        self.assertNotIn("name=understood", page)                           # no tick box
+        self.assertIn(S._e(S.QUEUE_KEEP_LABEL), page)
+        self.assertIn("Radarr/Sonarr may grab it again", page)              # the stated undo
+        self.assertEqual(self.ran[-1][-1], "--preview")                     # only the dry run ran
+        self.assertEqual(len(self.ran), 1)
+        self.fake_runner({"ok": True, "message": "kr: took it off the queue"})
+        code, _, h = self.req("POST", "/act", self.html(ck), self.form(confirmed="1"))
+        self.assertEqual(code, 303)
+        self.assertEqual(self.ran[-1][-6:], ["act", "--do=queue-keep", "--instance=kr", "--item=12",
+                                             "--title=CleanTree", "--queue=7"])
+        page = self.req("GET", "/queue", ck)[1].decode()
+        self.assertIn("taken off the queue just now", page)
+
+    def test_a_refused_dry_run_shows_no_button(self):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("torrent")
+        self.fake_runner({"ok": False}, rc=2)
+        code, _, h = self.req("POST", "/act", self.html(ck), self.form())
+        self.assertEqual(code, 303)
+        self.assertIn("error=", h["Location"])
+        self.assertTrue(all("--preview" in a for a in self.ran))
+
+    def test_the_service_refuses_usenet_and_any_blocklist(self):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("usenet")
+        with self.assertRaises(ValueError):
+            self.svc.act_args(self.form())
+        self.queue_report("torrent")
+        with self.assertRaises(ValueError):
+            self.svc.act_args(self.form(blocklist="1"))
+        args, _ = self.svc.act_args(self.form())
+        self.assertNotIn("--blocklist", args)
+        self.assertIn("--queue=7", args)
+
+    def test_the_queue_row_offers_it_only_for_a_torrent(self):
+        libs = {"kr": {"app": "radarr", "mode": "protect"}}
+        r = {"instance": "kr", "category": "stalled", "movieId": 12, "queue_id": 7, "protocol": "torrent",
+             "title": "CleanTree"}
+        acts = [a for a in S.queue_acts(r, libs) if a["do"] == "queue-keep"]
+        self.assertEqual(len(acts), 1)
+        self.assertNotIn("blocklist", acts[0])
+        self.assertEqual([a for a in S.queue_acts(dict(r, protocol="usenet"), libs) if a["do"] == "queue-keep"], [])
+
+    def test_remove_with_files_needs_the_tick_in_the_service(self):
+        self.start()
+        ck = self.set_password()
+        self.queue_report("torrent")
+        f = {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}
+        page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
+        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn(S._e(S.QUEUE_REMOVE_FILES_UNDERSTOOD), page)
+        with self.assertRaises(ValueError):
+            self.svc.act(f)
+        self.assertEqual(self.ran, [])
+        self.svc.act(dict(f, understood="1"))
+        self.assertIn("--understood", self.ran[-1])
+        # a Usenet download (as the last report saw it) has no tick box; arrtool still reads the live record
+        self.queue_report("usenet")
+        page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
+        self.assertNotIn("name=understood", page)
+        self.svc.act_at.clear()
+        self.svc.act(f)
+        self.assertNotIn("--understood", self.ran[-1])
+
+
+class LeavingSoonDeleteOn(unittest.TestCase):
+    def test_the_tick_words(self):
+        self.assertIn("gone for good", S.LS_DELETE_UNDERSTOOD)
+
+
+if __name__ == "__main__":
+    unittest.main()

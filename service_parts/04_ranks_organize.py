@@ -1230,13 +1230,15 @@ def _prefs_ladder(v):
 def prefs_until_html(v):
     """1.1.2 (R05-03): where upgrades stop, per profile, today and after the next Apply when the two differ ('Upgrades
     stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
-    one number when there are none. The numbers are set in the config file for now"""
+    one number when there are none. The numbers are staged on Profiles (Score thresholds, 1.1.2) or the Ladder"""
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
-    gap = (f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more. The upgrade-until "
-           "score, the minimum and the step are set in the config file for now.")
+    gap = f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more."
+    # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
+    where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged under Score thresholds on "
+             "<a href='/profiles'>Profiles</a>, then applied on Changes.</p>")
     if not cuts:
         return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
-                f"replaced. {gap}</p>")
+                f"replaced. {gap}</p>{where}")
     lis = []
     for c in cuts:
         if c.get("read") and c.get("differs"):
@@ -1247,7 +1249,8 @@ def prefs_until_html(v):
         else:
             w = f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b>"
         lis.append(f"<li>{w} · {_org_who_html(c)}</li>")
-    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is never replaced. {gap}</p>")
+    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is never replaced. {gap}</p>"
+            + where)
 
 
 def _prefs_copies(v):
@@ -1717,6 +1720,14 @@ def _describe_edit(e):
         v = e.get("value") or {}
         return (f"{e['instance']}: custom format {v.get('name')}, score {v.get('score')} "
                 f"({str(v.get('_template') or 'TRaSH').split(' (')[0]}; instances.json)")
+    if e["kind"] == "profile" and e.get("section") == THRESHOLD_SECTION:
+        # 1.1.2 (owner decision 3): the library's own score thresholds, in the page's words
+        if e.get("value") is None:
+            return (f"{e['instance']}: score thresholds back to the defaults, in every profile it scores "
+                    "(instances.json)")
+        sets = ", ".join(f"{THRESHOLD_LABEL.get(k, k)} {fmt_n(v)}" for k, v in e["value"].items()
+                         if k in THRESHOLD_LABEL)
+        return f"{e['instance']}: score thresholds in every profile it scores: {sets[:300]} (instances.json)"
     if e["kind"] == "profile":
         what = PROFILE_LABEL.get(e["section"], e["section"])
         m = e["match"]

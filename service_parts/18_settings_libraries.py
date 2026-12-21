@@ -1525,13 +1525,14 @@ def backup_now_html(job):
             "It only reads Radarr and Sonarr.</span></p>" if on else "")
 
 
-def restore_button(name, inst, protected=()):
-    """Restore…: one backup, one library. Its confirm page shows the dry run first."""
+def restore_button(name, inst, protected=(), label=None):
+    """Restore…: one backup, one library. Its confirm page shows the dry run first. label: the button's words where
+    it is an Apply's undo ("Undo this Apply…", decision 13 of 2026-12-21): the same form, the same confirm"""
     if inst in protected:
         return "<span class=mut>Read only</span>"              # a status word: capital R (E36)
     return (f"<form class=inline method=post action='{RESTORE_POST}'><input type=hidden name=backup value='{_e(name)}'>"
             f"<input type=hidden name=instance value='{_e(inst)}'><button class=sm "
-            f"aria-label='Restore {_e(inst)} from {_e(name)}'>Restore…</button></form>")
+            f"aria-label='Restore {_e(inst)} from {_e(name)}'>{_e(label or 'Restore…')}</button></form>")
 
 
 PAGE_NEXT_WORDS = (("next: rename-apply --set-format", "Done. Next: step 2, Set the naming format."),
@@ -1570,7 +1571,8 @@ def page_write_html(run, kinds=None):
     return f"<section id=restore><h2>Last run from this page</h2>{''.join(out)}</section>" if out else ""
 
 
-ALL_UNDOS = "<p class='mut allundo'><a href='/activity?kind=undo'>All undos → Activity log</a></p>"
+# 1.1.2 (decision 13): every undo is one list, Undo (/undo)
+ALL_UNDOS = "<p class='mut allundo'><a href='/undo'>Every undo in one list → Undo</a></p>"
 
 
 BACKUPS_OPEN = 5                    # backups listed open on Undo an apply; older ones fold under "N older backups"
@@ -2858,6 +2860,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     runs_at = len(out)                    # C2 (1.0.8): the runs and their undo go here, at the top
     runs_listed = {f["journal"] for f in files or ()} if kind in HISTORY_RUN_KINDS else set()
     if kind == "undo":
+        out.append("<p class=allundo><a href='/undo'>Every undo in one list → Undo</a> <span class=mut>(Applies, runs, "
+                   "the Apps fix buttons, torrent and quarantine changes and config saves, newest first)</span></p>")
         out.append("<p class=mut>Every run this tool can put back: a button where the page has one, else the "
                    "command (a dry run first). An apply is rolled back with Restore… on <a class=nw href='/backups'>Changes → "
                    "Undo an apply</a>.</p>")

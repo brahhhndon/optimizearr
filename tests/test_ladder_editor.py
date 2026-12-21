@@ -58,7 +58,8 @@ class View(CH.Base):
         self.assertTrue(all("name='back' value='ladder'" in f for f in sc))
         posts = set(re.findall(r"<form[^>]*method=post[^>]*action='([^']+)'", h))
         self.assertLessEqual(posts, {S.RANK_PLACE_POST, S.LEGACY_STEP_POST, S.LEGACY_POST, S.CTIER_POST,
-                                     "/changes/score", S.FMTKEEP_POST, "/changes/remove"})
+                                     "/changes/score", S.FMTKEEP_POST, "/changes/remove",
+                                     "/changes/profile"})       # 1.1.2: the profile line's score thresholds
         self.assertNotIn("<script>", h)
         self.assertNotIn(" onclick", h)
         self.assertNotIn("confirmed", h.split("<main", 1)[1].split("</main>", 1)[0])

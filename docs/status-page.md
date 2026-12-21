@@ -607,7 +607,10 @@ Queue shows the latest few under **Recent strikes**.
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
   copy mode, so the download stays; refused on Read only libraries, and for a Usenet download unless its download
   client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
-  torrent **Remove and blocklist…**. Every queued release has an Explain link. A needs-you row without Import…
+  torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
+  and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
+  torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
+  grab it again). Every queued release has an Explain link. A needs-you row without Import…
   says so in one line in its Why cell ("No Import… here: import it in Radarr (Activity → Queue → Manual Import).");
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
@@ -763,6 +766,12 @@ names each legacy label in words (`Legacy import x264 (LEGACY264)`) and points t
 label is placed against the ranks and its score worked out for you. Each format in its list shows the score the
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
+
+**Undo** (`/undo`, 1.1.2; **All undos** on Undo an apply) lists every undo the app offers, newest first: each
+Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first, a button a
+library), each run's **Undo this run…** (or its command, or "No undo" and why), the Apps fix buttons' **Undo…**, To
+fix's **Undo…** and **Move back…**, and each config backup's **Roll back…**. Each button is the one on the undo's own
+page, with its own confirm. The Apply's card on Changes has **Undo this Apply…** too.
 
 **Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the
@@ -1007,8 +1016,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
 
 ## Ranks and profiles
 
-- **Ladder** (`/ladder?lib=…`, 1.1.2): the rank editor, one Managed library's ranks on one page, best first (Ranks →
-  Organize, retired in 1.1.2, sends you here with its library). Each row shows its score (with the score it has today
+- **Ladder** (`/ladder?lib=…`, 1.1.2): the rank editor, one Managed library's ranks on one page, best first (the old
+  Organize page sends you here with its library). Each row shows its score (with the score it has today
   when a staged change moves it), where the score comes from (as shipped, this version, placed at the top, moved to
   another rank's place, level with another rank, your score, a legacy label, a size rule), its score in each profile
   copy that scores it differently, its files once counted, and its ▲, ▼ and Move list. ▲ and ▼ swap a rank with the
@@ -1020,7 +1029,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   stages it as one change. **In every Managed library** (a tick box in the group move, or **Every library…** in a
   row's Move form) previews and stages the same place in each Managed library that has those ranks, and says which
   libraries it skips (Read only, Language guards only, rename only). The upgrade lines of each profile cross the
-  ladder where they stop, and the profiles' stop at / minimum / step sit above it. Type a score and press Set to
+  ladder where they stop, and the profiles' stop at / minimum / step sit above it, with three
+  fields that stage the library's score thresholds (the same staging as Profiles' Score thresholds). Type a score and press Set to
   stage your own score (blank it to clear yours); on a placed rank this also lifts that place. Under the ladder:
   formats of yours that add to it (Keep or Stop scoring), **Prefer legacy files over low ranks** (the preset, Stage
   for this library), and **Your own ranks** (add, change, remove, each through a confirm page). **Staged** (beside
@@ -1125,8 +1135,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
   alone. A pending
   Upgrades or language change counts in the lead, the chips ("N change") and **Settings Optimizearr sets** like a
   config setting, under the column **Your config or Optimizearr**. Radarr libraries say their release profiles aren't
-  read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. See
-  [profiles.md](profiles.md).
+  read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. **Score thresholds**
+  (1.1.2) shows the library's minimum, upgrade-until score and upgrade step: what Radarr/Sonarr has now in the
+  profiles it scores, the config's value (or the default) and what is staged, with a form that stages new ones. See
+  [profiles.md](profiles.md#score-thresholds-thresholds).
   - **What Optimizearr manages here** (each Managed library, folded): what the next Apply sets and puts back after a
     hand edit (its formats and their scores in the profiles it scores and their per-title copies, the until score,
     upgrade step, minimum score and Upgrades Allowed there, its quality and media management rules, profile settings
@@ -1762,7 +1774,8 @@ With a confirm page that says what will happen:
 | Button | Where | What it does | Undo |
 |---|---|---|---|
 | **Monitor… / Unmonitor…** | Title pages, To fix | One title or season | The other button |
-| **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again | None |
+| **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again. A torrent's confirm is red with a tick box | None |
+| **Remove from the queue, keep the torrent…** | Queue (torrents) | Only the arr's queue record; the torrent and its files stay in the client, nothing blocklisted, no search | None: Radarr/Sonarr may grab it again |
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again | The arr's Recycle Bin |
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |

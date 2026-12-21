@@ -621,8 +621,12 @@ class Page(SC.Page):
         self.assertIn("<h1>Confirm</h1>", conf)
         self.assertIn("<title>Remove this download and delete its downloaded files? · Optimizearr</title>", conf)
         self.assertNotIn("<h1>Queue</h1>", conf)
+        self.assertIn(S._e(S.QUEUE_REMOVE_FILES_UNDERSTOOD), conf)       # 8a: a torrent's Remove… has a tick box
+        _, _, h = self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12",
+                                                           "queue": "9", "confirmed": "1", "back": "/queue"})
+        self.assertIn("error=", h["Location"])                               # unticked: refused, nothing ran
         self.req("POST", "/act", self.html(ck), {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "9",
-                                                 "confirmed": "1", "back": "/queue"})
+                                                 "confirmed": "1", "understood": "1", "back": "/queue"})
         self.req("POST", "/act", self.html(ck), {"do": "queue-grab", "instance": "kr", "item": "13", "queue": "10",
                                                  "back": "/queue"})
         page = self.req("GET", "/queue", ck)[1].decode()

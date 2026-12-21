@@ -2577,6 +2577,8 @@ class Service:
         if ic.get("mode") == "protect":
             raise ValueError(f"{n} is Read only: its profiles are never changed, so nothing can be "
                              "staged for it")
+        if sec == THRESHOLD_SECTION:
+            return self._threshold_edit(n, ic, edit.get("value"))
         if sec not in PROFILE_KEYS:
             raise ValueError("section: quality_profiles, quality_sizes, delay_profiles or release_profiles")
         if sec == "release_profiles" and ic.get("app") != "sonarr":
@@ -2623,12 +2625,67 @@ class Service:
         return {"kind": "profile", "instance": n, "section": sec, "match": m, "value": val,
                 "key": f"{sec}:{label}"}
 
+    def threshold_defaults(self, inst):
+        """1.1.2 (owner decision 3): the score thresholds library inst gets when its config sets none: the tier data's
+        for a Managed library, its pack's for a Language guards only library with a pack, none for a Ladder library
+        (Radarr/Sonarr's own stay). -> {arr key: value}, or None when this tool never sets a library's thresholds
+        (an add-on library without a pack): then nothing can be staged for it"""
+        ic = ((self.cfg or {}).get("instances") or {}).get(inst)
+        if not isinstance(ic, dict):
+            return None
+        mode = ic.get("mode")
+        try:
+            d = self.load_model().d_for(inst)
+        except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
+            d = {}
+        if mode == "tiered":
+            th = (d or {}).get("thresholds")
+        elif mode == "ladder":
+            th = {}
+        elif mode == "addon" and ic.get("pack"):
+            th = (((d or {}).get("packs") or {}).get(ic.get("pack")) or {}).get("thresholds")
+        else:
+            return None
+        return {k: th[k] for k in THRESHOLD_KEYS if isinstance(th, dict) and isinstance(th.get(k), int)
+                and not isinstance(th.get(k), bool)}
+
+    def _threshold_edit(self, n, ic, val):
+        """1.1.2 (owner decision 3): one library's score thresholds (instances.json `thresholds`): the minimum, the
+        upgrade-until score and the upgrade step every profile it scores gets on Apply. The owner's Stage on Profiles
+        or the Ladder; never a protected library (refused in _profile_edit before this), never one whose thresholds
+        this tool doesn't set. Whole numbers in THRESHOLD_RANGE, and the minimum never over the until score (with
+        the defaults for a key the config leaves out). value None: back to the defaults. The model check in
+        _write_pending then builds the staged config and runs the ladder's checks (an upgrade step over a rank gap is
+        refused there, in its own words)"""
+        dflt = self.threshold_defaults(n)
+        if dflt is None:
+            raise ValueError(f"{n} is Language guards only with no pack: Optimizearr never sets its score thresholds "
+                             "(Radarr/Sonarr's own stay), so nothing can be staged for it")
+        if val is not None:
+            if not isinstance(val, dict) or not val or set(val) - set(THRESHOLD_KEYS):
+                raise ValueError("set at least one of Min score, Upgrade until score and Min upgrade step, or tick "
+                                 "Back to the defaults")
+            for k, (lo, hi) in THRESHOLD_RANGE.items():
+                v = val.get(k)
+                if k in val and (not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi):
+                    raise ValueError(f"{THRESHOLD_LABEL[k]}: a whole number from {lo:,} to {hi:,}")
+            eff = dict(dflt, **{k: v for k, v in (profile_entry(ic, THRESHOLD_SECTION, "") or {}).items()})
+            eff.update(val)
+            lo_, hi_ = eff.get("minFormatScore"), eff.get("cutoffFormatScore")
+            if isinstance(lo_, int) and isinstance(hi_, int) and lo_ > hi_:
+                raise ValueError(f"Min score {lo_:,} is over the Upgrade until score {hi_:,}: a file that scores "
+                                 "enough to be grabbed must be able to stop upgrading. Lower the minimum or raise "
+                                 "the until score")
+            val = collections.OrderedDict((k, val[k]) for k in THRESHOLD_KEYS if k in val)
+        return {"kind": "profile", "instance": n, "section": THRESHOLD_SECTION, "match": "", "value": val,
+                "key": f"{THRESHOLD_SECTION}:"}
+
     def profile_entry_staged(self, inst, sec, match):
         """1.1.2 (R08-1): the entry a profile edit would change, as the staged config has it now: the live config's,
         with every staged profile edit for that library laid over it in order (materialize_profile). A copy, or None
         when neither names it. Profiles' Stage merges its form onto it, so a field left blank keeps its value"""
         ic = copy.deepcopy(((self.cfg or {}).get("instances") or {}).get(inst))
-        if not isinstance(ic, dict) or sec not in PROFILE_KEYS:
+        if not isinstance(ic, dict) or (sec not in PROFILE_KEYS and sec != THRESHOLD_SECTION):
             return None
         for e in self.pending_edits():
             if isinstance(e, dict) and e.get("kind") == "profile" and e.get("instance") == inst \
@@ -9576,6 +9633,16 @@ class Service:
                                      else [],
                                      "live": live if isinstance(live, dict) else None, "want": want, "staged": staged,
                                      "before_apply": bool(out["before_apply"])})
+            # 1.1.2 (owner decision 3): the library's score thresholds: the defaults, the config's own and (when it
+            # differs) the staged one; th_default None: this tool never sets them in this library
+            lb_ = out["libraries"][-1]
+            lb_["th_default"] = None if c.get("mode") == "protect" else self.threshold_defaults(n)
+            lb_["th_config"] = profile_entry(c, THRESHOLD_SECTION, "") or {}
+            if pend is not None and isinstance(pend.get(n), dict):
+                st_ = profile_entry(pend[n], THRESHOLD_SECTION, "") or {}
+                lb_["th_staged"] = st_ if st_ != lb_["th_config"] else None
+            else:
+                lb_["th_staged"] = None
         rooms = self.own_format_rooms([lb["instance"] for lb in out["libraries"] if lb.get("mode") == "tiered"])
         for lb in out["libraries"]:
             if lb["instance"] in rooms:
@@ -11226,6 +11293,17 @@ class Service:
             if not num("queue"):
                 raise ValueError("queue: Radarr/Sonarr's queue id")
             args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+        if do == "queue-keep":
+            # decision 7 (2026-12-21): the arr forgets one torrent's queue record, the client keeps everything; a
+            # fixed shape with no options (never --blocklist), a torrent only (arrtool and its gate read it again)
+            if not num("queue"):
+                raise ValueError("queue: Radarr/Sonarr's queue id")
+            if f.get("blocklist") not in (None, ""):
+                raise ValueError("blocklist: keeping the torrent never blocklists it")
+            if self.queue_protocol(inst, f["queue"]) == "usenet":
+                raise ValueError("this is a Usenet download: only a torrent can be taken off the queue this way "
+                                 "(use Remove…)")
+            args.append(f"--queue={f['queue']}")
         if do in arrtool.REPLACE_ACTIONS:
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in Radarr/Sonarr)")
@@ -11620,6 +11698,15 @@ class Service:
                 raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
                                  "first: nothing was changed")
             args = args + ["--understood"]
+        if do == "queue-remove" and self.queue_protocol(f.get("instance"), f.get("queue")) != "usenet":
+            # 8a (2026-12-21): a torrent's Remove… deletes its files from the client: the red confirm's tick box,
+            # checked here and by arrtool (QUEUE_REMOVE_FILES_UNTICKED) right before the send. A download the last
+            # queue report saw as Usenet has no tick box; arrtool reads the live record and refuses a torrent unticked
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{QUEUE_REMOVE_FILES_UNDERSTOOD}\" first: nothing was removed")
+            args = args + ["--understood"]
+        elif do == "queue-remove" and f.get("understood") == "1":
+            args = args + ["--understood"]
         if do == "delete-file" and f.get("understood") == "1":
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
@@ -11699,8 +11786,9 @@ class Service:
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
-        if do in ("queue-remove", "queue-grab"):
-            self.mark_queue_acted(f, "removed just now" if do == "queue-remove" else "grabbed just now")
+        if do in ("queue-remove", "queue-grab", "queue-keep"):
+            self.mark_queue_acted(f, {"queue-remove": "removed just now", "queue-grab": "grabbed just now"}.get(
+                do, "taken off the queue just now (the torrent stays)"))
         if do == "indexer-suggested":
             # what arrtool wrote, as data ({"id", "name", "after"} each; the message is only for the flash): by
             # Prowlarr id, like the row buttons, so a later press or an Undo of the same indexer replaces it

@@ -136,7 +136,8 @@ here) before you paste this, or the config won't load.
   doesn't have stops the plan. When you set `qualities`, the tool's own quality merges (`merge_qualities`,
   `remux: replace`) and its BR-DISK rule stay out of that profile: your layout wins.
 - `cutoff`: the quality or group to upgrade until (the UI's "Upgrade Until"; `cutoff` in the API). It must be an
-  allowed top-level entry. The custom-format "upgrade until" score stays with the tool's `thresholds`. If you change
+  allowed top-level entry. The custom-format "upgrade until" score stays with the library's `thresholds`
+  ([Score thresholds](#score-thresholds-thresholds)). If you change
   `qualities` and the old cutoff isn't allowed any more, the plan stops and asks for `cutoff`.
 - `upgrade_allowed`: true or false. Without it, the plan turns **Upgrades Allowed** on for every profile a
   managed (tiered) library names in `score_profiles`, and their Lossless and Efficient copies, as a
@@ -150,6 +151,35 @@ A declared profile that carries no format scores gets these settings only, never
 Lossless copy of a profile named in `score_profiles` is the exception: the plan scores it with its base, even
 before it carries a score of its own (1.1.0), so it needs no name of its own in `score_profiles`. A copy of a
 profile that is scored only because it already carries scores (not named) is not scored for it.
+
+## Score thresholds (thresholds)
+
+The minimum score, the upgrade-until score and the upgrade step are **one setting per library**, not per profile:
+`thresholds` in the library's entry in `config/instances.json`. Apply sets them in every profile the library scores
+(its `score_profiles`, their Lossless copies and its styles; an Efficient copy keeps its own until score, a style its
+own `until`, and a Keep copy never upgrades). A key you leave out keeps the default: the tier data's for a Managed
+library (`minFormatScore` -1000, `cutoffFormatScore` 3700, `minUpgradeFormatScore` 100, see
+[tiers.md](tiers.md#profile-thresholds)), the pack's for a Language guards only library with a pack, and Radarr/Sonarr's
+own for a Ladder library.
+
+```json
+"thresholds": {"cutoffFormatScore": 4200}
+```
+
+**Stage them on the page (1.1.2).** Profiles shows a **Score thresholds** block under each library that isn't Read
+only: for each of the three, what Radarr/Sonarr has now in the profiles it scores, what your config asks for (or the
+default) and what is staged, and a form to stage new values. The Ladder's profile line has the same three fields.
+Stage writes only the pending `instances.json`, through the same staging as the other profile settings; plan, read and
+Apply on Changes. Unstage takes it off Changes as any staged change.
+
+- Whole numbers. The minimum and the until score from -100,000 to 100,000; the step from 1 (Radarr and Sonarr's
+  least) to 100,000. A blank field is left as it is; **back to the defaults** takes the three keys out of your config.
+- The minimum can't be over the until score (with the defaults for the ones you leave out).
+- On a Managed library the ladder's own checks run on the staged config, as for a score change: a step over a gap
+  the ranks keep (so a better rank would never replace a file) or one a tie-breaker reaches on its own is refused in
+  those words.
+- Never on a Read only library, nor on a Language guards only library without a pack (Optimizearr never sets its
+  thresholds).
 
 ## delay_profiles
 
