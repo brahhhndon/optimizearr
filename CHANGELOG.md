@@ -11,6 +11,10 @@ minor, and 2.0.0 is kept for a major update.
 - **Apps is shorter** (live review, system-4, 5, 6, 8): the library folds are one fold under the table, not a second
   list of the same names; the version is said once above the table unless libraries differ; Read only never wraps;
   a Same fix row still names its finding; what it means folds under the check's name instead of a column.
+- **Tasks reads from the job list down** (live review, system-9, 10, 11): the upgrade search's reason is its own
+  line across the card, starting with the cause; Run checks now has one line of small print; an empty Running and
+  queued is one line; a result above To fix's rows says why there are fewer; "500+" when a media check's list
+  stops at 500; "2160p file(s)" reads "2160p files"; the run dots are labeled as a group.
 - **Apps wording** (live review, system-7): no "back back" under Changed from this page; the episode-title fix has
   one colon.
 - **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a

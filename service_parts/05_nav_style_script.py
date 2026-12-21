@@ -3345,7 +3345,8 @@ def plural(n, word, many=None):
     return f"{n:,} {word if n == 1 else (many or word + 's')}"          # 1.0.5: 56,230 files, not 56230
 
 
-_PLURAL_RX = re.compile(r"\b(\d[\d,]*) ((?:[A-Za-z][\w-]* ){0,3}[A-Za-z][\w-]*?)\((e?s)\)")
+# a word between the number and the plural may start with a digit ("158 2160p file(s)"), live review 2026-12-21
+_PLURAL_RX = re.compile(r"\b(\d[\d,]*) ((?:[A-Za-z0-9][\w-]* ){0,3}[A-Za-z][\w-]*?)\((e?s)\)")
 _SHOUT_RX = re.compile(r"^(?:OK |WARN(?:ING)? |FAIL(?:ED)? )?([A-Z][A-Z0-9 /_-]*[A-Z0-9])(?:\s*\([^)]*\))?(?::\s*|\s*$)")
 _SHOUT_STATE = re.compile(r"\b(PASSED|FAILED|OK|WARN|WARNING|HELD|SKIPPED|ERROR|DONE)\b")
 
@@ -3666,6 +3667,8 @@ SUMMARY_WORDS = ((re.compile(r"^Verify passed\b"), "Config check passed"),
                  (re.compile(r"^Missing in plex (\d+), stale (\d+)\b"), r"\1 missing in Plex, \2 stale"),
                  (re.compile(r"^Missing in plex (\d+)\b"), r"\1 missing in Plex"),
                  (re.compile(r"^Stale (\d+)\b"), r"\1 stale"),
+                 # the media checks' lists stop at 500 (arrtool): 500 is "500 or more", said so (live review 2026-12-21)
+                 (re.compile(r"\b500 (missing in (?:Plex|Jellyfin|Emby)|stale)\b"), r"500+ \1 (the list stops at 500)"),
                  (re.compile(r"^Clean\Z"), "Nothing wrong found"),
                  (re.compile(r"^Off \(qbit_writes\.space_pause\.enabled\); nothing held"),
                   "Off (turn it on in Settings → Rules). Nothing paused."),

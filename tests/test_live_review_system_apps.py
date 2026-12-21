@@ -100,5 +100,36 @@ class AppsWords(unittest.TestCase):
         self.assertRegex(h, r"<td><span title='indexer-blocklist'>[^<]*</span><details class=fmean><summary>What it means</summary>")
 
 
+class TasksPage(unittest.TestCase):
+    def test_sweep_reason_has_its_own_row(self):
+        r = S.sweep_why_row({"shown": "waiting on a safety check"},
+                            "Waiting on a safety check: binhex-radarr-disney: 3 of 5 indexers unavailable")
+        self.assertEqual(r, "<tr class=swwhy><td colspan=6 class=mut>binhex-radarr-disney: 3 of 5 indexers "
+                            "unavailable</td></tr>")
+        self.assertEqual(S.sweep_why_row({"shown": "running"}, ""), "")
+
+    def test_empty_queue_is_one_line(self):
+        h = S.run_queue_html([], None)
+        self.assertIn("class='runqueue rqe' id=run-queue><h2>Running and queued</h2>", h)
+        self.assertNotIn("whatever started it", h)
+
+    def test_run_all_small_print_is_one_line(self):
+        row = S.run_all_row({"old": 1, "checks": 27, "minutes": 25})
+        self.assertEqual(row.count("<p class=mut>"), 1)
+        self.assertIn("(about 25 minutes in all, an estimate from their last runs). The jobs that change things", row)
+
+    def test_result_lines(self):
+        self.assertEqual(S.plural_fix("158 2160p file(s)"), "158 2160p files")
+        self.assertIn("500+ stale (the list stops at 500)", S.summary_text("Missing in plex 12, stale 500"))
+        h = S.job_findings_link("import-check", "findings", {"import": 2, "language": 5}, "225 suspect file(s)")
+        self.assertIn("Why fewer than 225: To fix counts rows", h)
+        self.assertNotIn("Why fewer", S.job_findings_link("import-check", "findings", {"import": 2}, "2 broken"))
+
+    def test_dots_have_a_label(self):
+        j = {"runs": [{"at": "2026-12-20T10:00:00", "kind": "ok"}, {"at": "2026-12-21T10:00:00", "kind": "findings"}]}
+        h = S.run_dots("fleet", j)
+        self.assertRegex(h, r"<span class=rdots role=group title='Last 2 runs, oldest first: [^']+'")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -159,7 +159,7 @@ FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "missc
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage"}
 
 
-def job_findings_link(n, kind, counts=None):
+def job_findings_link(n, kind, counts=None, summary=""):
     """Tasks: a job that found something links to where its findings are fixed (its To fix section). counts: To fix's
     {area: n}; with them the link goes to the first of its areas that has rows and says how many rows To fix holds
     (a report counts files, To fix rows), or to its own page (the scorecard's flagged indexers: Indexers) when
@@ -175,8 +175,15 @@ def job_findings_link(n, kind, counts=None):
             # to the ones To fix shows
             parts = (" <span class=mut>(" + ", ".join(f"{_int(counts.get(a)):,} {_e(FIX_AREA_SHORT.get(a, a))}"
                                                        for a in have) + ")</span>" if len(have) > 1 else "")
+            # live review 2026-12-21 (system-11): a report's own count above To fix's rows says why they differ,
+            # so the rest don't read as lost
+            m = re.match(r"\D{0,40}?(\d[\d,]*)", summary_text(summary) if summary else "")
+            first = _int(m.group(1).replace(",", "")) if m else 0
+            why = (f"<div class=mut>Why fewer than {first:,}: To fix counts rows, and one row can hold several files; "
+                   "rows you hid or ignored aren't counted.</div>"
+                   if first > total else "")
             return (f"<div><a href='{_e('/fix?area=' + have[0])}'>{plural(total, 'row')} on To fix →</a>{parts}"
-                    "</div>")
+                    f"</div>{why}")
         page_ = FINDINGS_LINK.get(n) or REPORT_COUNT_RX.get(n, (None, ""))[1]
         if page_ in FINDINGS_PAGE_WORDS:
             return f"<div><a href='{_e(page_)}'>See them on {_e(FINDINGS_PAGE_WORDS[page_])}&nbsp;→</a></div>"
