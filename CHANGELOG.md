@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The parity safety check names what Unraid is doing** (live review, system-23): a new disk being cleared reads
+  "disk clear is running", a parity sync or disk rebuild says so, a check stays "parity check is running". It reads
+  `mdResyncAction`; when and how long the upgrade search waits is unchanged.
 - **Queue cleaning** treats a torrent with an executable or other blocked file as malware even when qBittorrent is set
   not to download that file (its excluded file names). Such a release is bait: the rest of it is usually fake too, so
   it is removed and blocklisted like any other malware. A skipped file that isn't blocked is still never junk.

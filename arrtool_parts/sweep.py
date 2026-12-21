@@ -293,7 +293,7 @@ def ssh_guards(model, sw):
     dfc = f"df -P {shlex.quote(pool)} | tail -1; " if pool else ""
     out = ssh_run(model, f"{dfc}if pgrep -f '/usr/local/sbin/[m]over' >/dev/null; "
                          f"then echo MOVER=1; else echo MOVER=0; fi; "
-                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt)?='; echo GUARDS-END")
+                         f"/usr/local/sbin/mdcmd status 2>/dev/null | grep -E '^mdResync(Pos|Dt|Action)?='; echo GUARDS-END")
     if out is None or "GUARDS-END" not in out:
         why = "cannot reach the server over SSH for the cache/mover/parity guard"
         return [{"guard": g, "state": "wait", "detail": why} for g in ("cache", "mover", "parity")]
@@ -323,7 +323,7 @@ def ssh_guards(model, sw):
         parity = {"state": "wait", "detail": "cannot read parity state (no mdResyncPos from mdcmd status)"}
     else:
         ps = parity_state(out)
-        parity = ({"state": "wait", "detail": "parity check is running"} if ps == "running"
+        parity = ({"state": "wait", "detail": resync_running_words(out)} if ps == "running"
                   else {"state": "ok", "detail": ps})
     return [dict(guard="cache", **cache), dict(guard="mover", **mover), dict(guard="parity", **parity)]
 
@@ -430,11 +430,29 @@ def local_guards(con, sw):
             raise OSError("no mdResyncPos line (not Unraid's md driver?)")
         ps = parity_state(text)
         out.append({"guard": "parity", "state": "wait" if ps == "running" else "ok",
-                    "detail": "parity check is running" if ps == "running" else ps})
+                    "detail": resync_running_words(text) if ps == "running" else ps})
     except OSError as e:
         out.append({"guard": "parity", "state": "wait",
                     "detail": f"cannot read parity state ({md or 'no path set'}): {e}"})
     return out
+
+
+# what Unraid's md driver says it is doing (mdResyncAction's first word), as the parity guard names it: a new disk
+# being cleared is not a parity check (live review 2026-12-21, system-23). Words only: the guard waits the same way
+RESYNC_ACTION_WORDS = {"check": "parity check is running", "recon": "parity sync or disk rebuild is running",
+                       "clear": "disk clear is running (a new disk is being cleared)"}
+
+
+def resync_running_words(mdcmd_out):
+    """the parity guard's detail while the md driver works: what mdResyncAction says it is doing ("check P" a parity
+    check, "recon P" a parity sync, "recon D5" a disk rebuild, "clear" a new disk being cleared); "parity check is
+    running" when the line is missing or new"""
+    m = re.search(r"^mdResyncAction=(\S+)(?:[ \t]+(\S+))?[ \t]*$", mdcmd_out or "", re.M)
+    act, tgt = (m.group(1).lower(), (m.group(2) or "")) if m else ("", "")
+    if act == "recon":
+        return ("disk rebuild is running" if re.match(r"D\d", tgt) else "parity sync is running" if tgt[:1] in ("P", "Q")
+                else RESYNC_ACTION_WORDS["recon"])
+    return RESYNC_ACTION_WORDS.get(act, RESYNC_ACTION_WORDS["check"])
 
 
 def parity_state(mdcmd_out):

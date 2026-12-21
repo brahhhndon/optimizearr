@@ -139,7 +139,7 @@ class StaticConnection(SCF.Base):
         self.assertIn("Switch to Static and stop these checks?", page)
         self.assertIn("how full the download cache pool is", page)
         self.assertIn("whether Unraid&#x27;s mover is running", page)
-        self.assertNotIn("whether a parity check is running", page)               # skipped already: not named
+        self.assertNotIn("whether a parity check, parity sync or disk clear is running", page)               # skipped already: not named
         _, _, h = self.save(form)                                                  # confirmed, no tick: refused
         self.assertIn("error=", h["Location"])
         self.assertEqual(self.file()["connection"]["method"], "local")
