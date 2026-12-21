@@ -156,9 +156,11 @@ class Labels(unittest.TestCase):
         self.assertIn("<h1>Changes to apply</h1>", S.page("Changes", ""))
         self.assertIn("<title>Changes to apply · Optimizearr</title>", S.page("Changes", ""))
         self.assertIn("<h1>Mis-scored files</h1>", S.page("Mismatches", ""))
-        self.assertIn("<h1>Ranks</h1>", S.page("TRaSH lists", ""))
-        self.assertIn("<title>TRaSH compare · Optimizearr</title>", S.page("TRaSH lists", ""))
-        self.assertIn("<h1>Upgrades</h1>", S.page("Search", ""))
+        # 1.1.2 (R13-F4): a hub's tab page is headed by the tab's own name, its hub a small crumb before it
+        self.assertIn("<h1><span class=hubc>Ranks<span class=crsep aria-hidden=true> › </span><span class=sr>: </span>"
+                      "</span>TRaSH compare</h1>", S.page("TRaSH lists", ""))
+        self.assertIn("<title>TRaSH compare · Ranks · Optimizearr</title>", S.page("TRaSH lists", ""))
+        self.assertIn("</span>Upgrade search</h1>", S.page("Search", ""))
         self.assertIn(">Weekly report</a>", S.hub_tabs("Trends"))
         self.assertIn("aria-label='Tasks and logs pages'", S.hub_tabs("Tasks"))
         self.assertIn("<a href='/system/tasks'>Tasks and logs</a>", S.nav_html())

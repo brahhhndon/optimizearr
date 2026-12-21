@@ -129,6 +129,28 @@ minor, and 2.0.0 is kept for a major update.
 - Settings: Managed, then Read only, then Managed again keeps an anime library's language guards and codec rules as
   you set them. A Schedule save names only the jobs that changed, and a pace field by name with its old and new
   value. A failed save never shows "Saved at" on its card, and a save's message is the place the page lands on.
+- The header's jump box finds every page and tab by its own name and by the words people use for it ("delay" finds
+  Profiles, "hand-picked" Upgrade search), each Settings place it can open (Quarantine, Report only, the safety
+  checks, Plex, Queue cleaning rules and more), each Schedule row, and every rank and release group (each opens
+  Ranks with it typed in). One match is picked, so Enter opens it. The index is fixed data, read once from
+  `/ui/api/jump` and cached; a page carries only its hash.
+- A hub's tab page is headed by the tab's own name, the hub a small crumb before it ("Ranks › Organize"), and the
+  browser tab says both. Settings is headed by its open tab. The sidebar names the hubs' first tabs as the hub
+  (Changes to apply, Mis-scored files, Setup, Tasks and logs).
+- Ranks, Organize, What if, Ladder and Preferences keep the library you picked when you move between them (their tab
+  row and the sidebar carry `?lib=`).
+- The header's running pill names the job as the Tasks page does ("Running: Config check"), with how long it has run
+  and how many wait behind it. With the held pill on a wide screen the header's buttons stay at its right end.
+- A long confirm keeps Cancel and its button in view at the bottom of the window. A confirm opened with script
+  closes when you go Back. The theme and header switches keep focus while they work.
+- Layout: Tasks between 761 and 1399 px gives Result the hidden Took column's room (pills on one line); To fix's
+  row buttons end at the right edge, More first; Status' rows start their buttons in one column at the top;
+  "From before the update" rows are no longer faded; the sidebar's badges end at one edge; To fix's section chips
+  wrap instead of scrolling sideways; a rank pill wraps inside a table cell; a title page's six buttons are a
+  two-column grid on a phone; the phone header keeps its icons on the search row; 44 px touch targets for Tasks'
+  log links, Settings' switches and a title's Stage buttons. Full width shows only above 1810 px, where it changes
+  something.
+- The icons are cached for a day.
 - **Preview:** Ladder (`/ladder`), first under Ranks and profiles: one library's ranks, scores, where each score comes
   from and where each profile's upgrades stop, on one page. Up, Down, Move, drag (or the keyboard) and a typed score
   all stage, the same pending entries Organize and Preferences make, with every staged change listed beside it

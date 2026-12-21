@@ -685,6 +685,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             return self._login_page(note="Logged out. Every session ended: each browser has to log in again."
                                     if q.get("out") == ["1"] else "", nxt=(q.get("next") or [None])[0])
+        # 1.1.2 (R07-08): the library a Ranks, Ladder or Preferences page shows, for its tab row and sidebar links
+        PAGE_PREFS.lib = request_lib(urllib.parse.urlparse(self.path).query) if path in LIB_KEEP_PATHS else None
         cm = CSS_PATH_RX.match(path)
         if cm or (path.startswith("/ui/site.") and path.endswith(".css")):
             data, h = css_bytes()
@@ -700,6 +702,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if data is None:
                 return self._send(404, "not found")
             return self._send(200, data, JS_TYPE, cache="public, max-age=31536000, immutable")
+        if path == JUMP_PATH:
+            # 1.1.2 (R11-01): the jump box's fixed index (page names, Settings places, ranks and groups: nothing of
+            # this install), a year in the cache under its own hash, a day under any other
+            data, h = jump_bytes()
+            if not data:
+                return self._send(404, "not found")
+            v = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("v") or [""])[0]
+            return self._send(200, data, "application/json; charset=utf-8",
+                              cache="public, max-age=31536000, immutable" if v == h else ICON_CACHE)
         if path == "/ui/font.woff2":
             font = font_bytes()
             return (self._send(200, font, "font/woff2", cache="public, max-age=2592000") if font
@@ -708,14 +719,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svg = ui_icon_svg(path[4:-4])
             return (self._send(200, svg, "image/svg+xml; charset=utf-8", cache="public, max-age=86400") if svg
                     else self._send(404, "not found"))
+        # 1.1.2 (R15-9): the icons and the logo are cached a day like the /ui/*.svg icons, so a page doesn't
+        # revalidate the header's logo on every navigation (they change only with a new image)
         if path in ("/favicon.svg", "/icon.svg"):
-            return self._send(200, _icon_bytes("icon.svg"), "image/svg+xml; charset=utf-8")
+            return self._send(200, _icon_bytes("icon.svg"), "image/svg+xml; charset=utf-8", cache=ICON_CACHE)
         if path == "/logo.svg":
             lg = _icon_bytes("logo.svg")
-            return self._send(200, lg, "image/svg+xml; charset=utf-8") if lg else self._send(404, "not found")
+            return (self._send(200, lg, "image/svg+xml; charset=utf-8", cache=ICON_CACHE) if lg
+                    else self._send(404, "not found"))
         if path in ("/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             png = _icon_bytes("icon.png")
-            return self._send(200, png, "image/png") if png else self._send(404, "not found")
+            return self._send(200, png, "image/png", cache=ICON_CACHE) if png else self._send(404, "not found")
         role = self._role() if self.service.auth_on() else "admin"
         if role is None and self.service.svc.get("token_for") == "all":
             return self._need_login()

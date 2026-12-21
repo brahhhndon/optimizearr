@@ -102,10 +102,12 @@ function init() {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const want = btn.value;
-    if (!isChoice(want) || btn.disabled) {
+    if (!isChoice(want) || btn.getAttribute("aria-disabled") === "true") {
       return;
     }
-    btn.disabled = true;
+    // 1.1.2 (R18-13): busy, but not disabled: a disabled button loses the focus, and the next Tab would start over
+    // at the skip link. aria-disabled says it is busy; a second press while it is waits for the answer
+    btn.setAttribute("aria-disabled", "true");
     try {
       const r = await postForm(THEME_PATH, { theme: want });
       if (r.ok) {
@@ -133,7 +135,7 @@ function init() {
     } catch {
       showToast(UNREACHED_WORDS, { tone: "bad" }); // the page stays as it was
     } finally {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
     }
   });
 }

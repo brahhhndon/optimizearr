@@ -1,0 +1,73 @@
+/** Optimizearr's stylesheet, part 50: 1.1.2's navigation, header and alignment pass (batch H of the 2026-12-21 review).
+    Every rule here works with script off too. */
+/** the page heading names the tab you are on, the hub before it as a small crumb ("Ranks › Organize", R05-26) */
+.toolbar h1 .hubc{color:var(--mut);font-weight:500;font-size:.72em}
+.toolbar h1 .hubc .crsep{padding:0 .2em}
+/** R10-11: a closed section's badge ends at the same x as every link's: the chevron sits before it, not after */
+nav summary.gp:has(>.n,>.nsp){padding-right:10px}
+nav summary.gp:has(>.n,>.nsp)::after{order:1;margin-left:auto}
+nav summary.gp>:is(.n,.nsp){order:2;margin-left:8px}
+/** R10-5: between a phone and a wide screen a row's buttons end at the cell's right edge, as at 1280 px and wider.
+    With a More menu last, More stays on the first line at that edge and only the buttons before it wrap (the row is
+    laid out from the right; the two buttons before More keep their order) */
+@media (min-width:761px) and (max-width:1279px){td.act.fx .acts{justify-content:flex-end}
+td.act.fx .acts:has(>span.rmenu:last-child){flex-direction:row-reverse;justify-content:flex-start}
+td.act.fx .acts:has(>span.rmenu:last-child)>span.rmenu{order:-3}
+td.act.fx .acts:has(>span.rmenu:last-child)>:nth-last-child(2){order:-2}
+td.act.fx .acts:has(>span.rmenu:last-child)>:nth-last-child(3){order:-1}}
+/** R10-5: Status' rows (Broken now, Problems) start their buttons at the top of the row, in one column of a fixed
+    width, so every row's first button starts at the same x */
+@media (min-width:1024px){ol.todo>li:has(>.tda){align-items:flex-start;flex-wrap:nowrap}
+ol.todo>li>.tda{flex:0 0 210px;justify-content:flex-start;align-items:center}}
+/** R10-14: Tasks' run dots after the log and schedule links, a gap from the words (amber findings, 07-layout-a11y) */
+table.tasks div.jlog{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+table.tasks div.jlog>span.nw{order:1}
+table.tasks div.jlog>span.rdots{order:2;margin-left:6px}
+/** R17-7, R10-12: Status' "From before the update" rows are no longer faded to 55% (their words failed contrast and
+    their one button, which clears the row, looked off): muted words and a dashed bar say "older", the button is a
+    live button. Its count sits at the end of its title line, centered with the button beside it */
+ol.todo>li.old{border-left-style:dashed}
+ol.todo>li.old .dhd{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}
+ol.todo>li.old .dhd>b.tn{flex:none;min-width:2ch;text-align:right}
+/** R10-6: the section chips under the toolbar wrap onto a second line at 1024 px and wider, never a sideways strip
+    with a third of them out of view (part 31's one-line scroller and part 33's fade end here). Two lines would make
+    a sticky strip twice as tall, so the strip stays at the top of the page and a long table's heading row sticks
+    under the toolbar instead (14-design's offset counted the strip's one line) */
+@media (min-width:1024px) and (min-height:501px){div.sidx{position:static;flex-wrap:wrap;overflow:visible;padding-right:0;-webkit-mask-image:none;mask-image:none;animation:none;box-shadow:none}
+main:has(div.sidx) table:has(>tbody>tr:nth-child(16)):not(section:has(th.act) table):not(div.bx table)>tbody>tr:first-child:has(>th)>th{top:calc(var(--headh) + 61px)}}
+/** R22-03: a rank pill inside a table cell wraps there (a long rank, "x265 Tier 8 compact (NeoNoir, HODL, EmHD)", made
+    a phone's row card scroll sideways and cut its end) */
+td .tier{white-space:normal;min-width:0;max-width:100%;overflow-wrap:anywhere}
+/** R22-13: Status' section headings read as one line of words ("PROBLEMS 124 wrong now."), its note on the next
+    line, never a "wrong now." fragment wrapped onto a line of its own */
+ol.todo>li.th{display:block}
+/** R22-06: on a phone the search box shrinks to make room, so the held pill and the three header icons stay on its
+    row (the icons went to a third row: a 148 px header before the page's own title) */
+@media (max-width:760px){header.top form.find{flex:1 1 0;min-width:0}}
+/** R22-07: a title page's six actions on a phone are a two-column grid, every one in view (four of them were off
+    screen in a sideways strip); the other pages' short toolbars keep their one row */
+@media (max-width:760px){.toolbar .tb:has(>:nth-child(6)),.toolbar .tb:has(>:nth-child(6)):has(>:nth-child(7)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:visible;padding-right:0;-webkit-mask-image:none;mask-image:none;animation:none;width:100%}
+.toolbar .tb:has(>:nth-child(6))>i{display:none}
+.toolbar .tb:has(>:nth-child(6))>*{min-width:0;width:auto;max-width:none}
+.toolbar .tb:has(>:nth-child(6))>form>button,.toolbar .tb:has(>:nth-child(6))>a{width:100%;min-width:0;white-space:normal;justify-content:center}}
+/** R22-11: touch targets of 44 px on a phone or a touch screen: a title's Stage buttons 8 px apart (they touched),
+    Tasks' log and schedule links, and Settings' switches (their labels were 21 px tall) */
+@media (pointer:coarse),(max-width:760px){div.ovb{display:flex;flex-wrap:wrap;gap:8px}div.ovb button{min-height:44px}
+table.tasks div.jlog a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px}
+label.nw:has(>input.sw){display:inline-flex;align-items:center;min-height:44px}}
+/** R17-1: Full width changes nothing until the page is wider than its normal cap (.content max-width 1600 px) plus
+    the sidebar (--sidew 210 px), 1810 px: the header's width button shows only there (a test computes the number from
+    those two values). Settings → General keeps the setting for a wider screen */
+@media (max-width:1810px){header.top .hl form.wdt{display:none}}
+/** R17-2: in Full width the header's controls and the toolbar's links end at the content's right edge, not at the
+    normal 1600 px line (07-layout-a11y pads them to it) */
+@media (min-width:1600px){body.wide :is(header.top,.toolbar){padding-right:20px}}
+/** R16-5, R09-5: a long confirm keeps Cancel and its button in view: the card's footer sticks to the bottom of the
+    window while the card is taller than it (the card clips its corners without being a scroll box, so the footer can
+    stick). Its heading starts at the card's left edge */
+.dlg{overflow:clip}
+.dlg>.dlg-f{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 16px -8px var(--sh3)}
+@media (min-width:761px){main:has(>.content>section.dlg) .toolbar{padding-left:calc(20px + max(0px, (min(100%, 1600px) - 800px) / 2))}}
+/** R10-1: Tasks under 1400 px no longer drops the Took column with display:none (01-base, 34-review5): with a fixed
+    table layout the hidden column's width stayed empty at the row's end and Result had 100 px; Took is now a
+    zero-width column, so Result and Job take the room */

@@ -72,7 +72,8 @@ class HeaderHeld(unittest.TestCase):
     def test_css_phone_dot_and_word(self):
         self.assertIn("39-morning.css", S.css_files())
         self.assertIn("header.top a.pill.heldpill .hpw{display:none}", S.CSS)
-        self.assertIn("@media (min-width:1024px){header.top a.pill.heldpill{display:none}}", S.CSS)
+        # 1.1.2 (R10-4): the held pill's gap rule moved under the same media query
+        self.assertIn("@media (min-width:1024px){header.top a.pill.heldpill{display:none}", S.CSS)
 
     def test_page_script_redraws_it(self):
         with open(os.path.join(ROOT, "ui", "js", "lib", "live-nav.mjs")) as fh:

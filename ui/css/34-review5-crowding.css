@@ -3,7 +3,7 @@
     these rules give the squeezed columns their room back. Every rule works with script off too */
 /** Tasks at 1280-1399: Took leaves (as it does under 1280) and Job gives width, so Result holds a job's one-line
     report in three lines or fewer (it had 184 px: four and five lines) */
-@media (min-width:1280px) and (max-width:1399px){table.tasks:not(.toff) :is(th,td):nth-child(4){display:none}
+@media (min-width:1280px) and (max-width:1399px){table.tasks:not(.toff) :is(th,td):nth-child(4){width:0;padding:0;border:0;overflow:hidden;visibility:hidden;font-size:0}
 table.tasks:not(.toff) th:nth-child(1){width:26%}table.tasks:not(.toff) th:nth-child(2){width:34%}}
 /** Tasks' Upgrade search row: Next holds "after the config check passes" on two lines (it had 86 px); the two
     counts' headings take two lines ("searches / (24 h)") so State keeps its width */

@@ -91,11 +91,14 @@ class TitleToolbar(unittest.TestCase):
 
 class Headings(unittest.TestCase):
     def test_a_tabbed_page_is_headed_by_its_hub(self):
+        # 1.1.2 (R13-F4): a hub's tab is headed by its own name, the hub a small crumb before it (a hub's first tab,
+        # named as the hub, has no crumb)
         for title, hub in (("Search", "Upgrades"), ("Explain a release", "Ranks"), ("About", "Tasks and logs"),
                            ("Naming fix", "Mis-scored files"), ("Logs", "Tasks and logs"), ("Rank ladder", "Ranks")):
             h = S.page(title, "<p>x</p>")
-            self.assertIn(f"<h1>{hub}</h1>", h, title)
-        self.assertIn("<title>Upgrade search · Optimizearr</title>", S.page("Search", ""))
+            self.assertRegex(h, rf"<h1>(<span class=hubc>{re.escape(hub)}<span class=crsep aria-hidden=true> › </span>"
+                                rf"<span class=sr>: </span></span>[^<]+|{re.escape(hub)})</h1>", title)
+        self.assertIn("<title>Upgrade search · Upgrades · Optimizearr</title>", S.page("Search", ""))
         self.assertIn("<h1>CleanTree (2020)</h1>", S.page("Search", "", h1="CleanTree (2020)"))   # an own h1 stays
 
     def test_about_is_headed_about(self):

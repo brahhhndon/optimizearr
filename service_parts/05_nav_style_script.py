@@ -21,10 +21,11 @@ NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mi
                         ("/system/tasks", "Tasks and logs"), ("/activity", "Activity log"))))
 # Settings is one link: the page shows its tabs
 NAV_END = (("/settings", "Settings"),)
-# the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there
-HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backups", "Undo an apply"))),
+# the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there. A hub's own
+# page's tab has the hub's name (1.1.2: one name in the sidebar, the tab, the heading and the browser tab)
+HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
-            ("/mismatches", "Mis-scored files", (("/mismatches", "Files"), ("/naming", "Naming fix"))),
+            ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
             ("/tiers", "Ranks", (("/tiers", "Ranks"), ("/tiers/organize", "Organize"), ("/what-if", "What if"),
                                  ("/explain", "Explain a release"),
@@ -35,9 +36,9 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes"), ("/backup
                                        ("/profiles/lidarr", "Lidarr"))),
             ("/media", "Media servers", (("/media?server=plex", "Plex"), ("/media?server=jellyfin", "Jellyfin"),
                                          ("/media?server=emby", "Emby"))),
-            ("/setup", "Setup", (("/setup", "Steps"), ("/wizard", "Setup wizard"),
+            ("/setup", "Setup", (("/setup", "Setup"), ("/wizard", "Setup wizard"),
                                  ("/setup/recommended", "Recommended setup"))),
-            ("/system/tasks", "Tasks and logs", (("/system/tasks", "Tasks"), ("/system/logs", "Logs"),
+            ("/system/tasks", "Tasks and logs", (("/system/tasks", "Tasks and logs"), ("/system/logs", "Logs"),
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
@@ -491,6 +492,8 @@ def value_bar(v, top):
     return f"<span class=vbar aria-hidden=true><span style='--w:{w:g}'></span></span>"
 
 
+# the favicon, touch icon and logo (1.1.2, R15-9): a day in the browser's cache, like the /ui/*.svg icons
+ICON_CACHE = "public, max-age=86400"
 FONT_FILE = os.path.join(HERE, "fonts", "font.woff2")    # optional: one open-licensed font, added by a reviewed commit
 _FONT_CACHE = {}
 
@@ -725,7 +728,7 @@ def nav_html(current=None, fix_count=None, badges=None):
         raw = badges.get(u)
         go = raw[3] if b and not dim and u != here and isinstance(raw, tuple) and len(raw) > 3 and \
             isinstance(raw[3], str) and raw[3].startswith(u) else u
-        go = _e(go) if go != u else SETTINGS_LANDING_HREF if u == "/settings" else u
+        go = _e(go) if go != u else SETTINGS_LANDING_HREF if u == "/settings" else _e(lib_href(u, current))
         return f"<a href='{go}'{cur}{dim}>{_e(t)}{n}</a>"
     sec = nav_section(current)
 
@@ -862,9 +865,35 @@ def hub_tabs(title, current=None):
     for name, tabs, path in [hub] if hub else []:
         if path in {u for u, _ in tabs}:
             return (f"<div class=hub role=navigation aria-label='{_e(name)} pages'>" + "".join(
-                f"<a href='{u}'{' aria-current=page' if u == path else ''}>{_e(lbl)}</a>" for u, lbl in tabs) +
-                "</div>")
+                f"<a href='{_e(lib_href(u, path))}'{' aria-current=page' if u == path else ''}>{_e(lbl)}</a>"
+                for u, lbl in tabs) + "</div>")
     return ""
+
+
+# 1.1.2 (R07-08, R13-F4): the pages that show one library's ranks, preferences or ladder (each reads ?lib=). On one of
+# them with a valid ?lib=, its tab row and the sidebar's links to the others carry the library, so Ranks, Organize,
+# What if, Ladder and Preferences keep the one picked. Added when the links are drawn: HUB_TABS stays plain paths
+LIB_KEEP_PATHS = frozenset({"/tiers", "/tiers/organize", "/what-if", "/ladder", "/preferences", "/styles"})
+
+
+def request_lib(query):
+    """the library a request's ?lib= names, when it is a valid library name (arrtool.INSTANCE_NAME_RX), else None"""
+    v = (urllib.parse.parse_qs(str(query or "")).get("lib") or [""])[0]
+    return v if v and arrtool.INSTANCE_NAME_RX.match(v) else None
+
+
+def page_lib():
+    """the library this request's ?lib= named (the handler sets PAGE_PREFS.lib for each GET), or None"""
+    v = getattr(PAGE_PREFS, "lib", None)
+    return v if isinstance(v, str) and v and arrtool.INSTANCE_NAME_RX.match(v) else None
+
+
+def lib_href(u, here):
+    """u, with ?lib= of this request when both u and the page showing (here, a path) read it"""
+    lib = page_lib()
+    if lib and u in LIB_KEEP_PATHS and str(here or "").partition("?")[0] in LIB_KEEP_PATHS:
+        return page_url(u, lib=lib)
+    return u
 
 
 def running_html(running):
@@ -912,8 +941,11 @@ def running_spec(running):
                 "a": "Searching for upgrades",
                 "title": "The upgrade search is running: it searches a few titles at a time, all day"}
     job = next((n for n in JOB_ORDER if job_label(n)[0] == r or n == r), None)
-    return {"t": f"Running: {r}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
-            "bar": True, "k": "job", "a": f"Running: {r}", "title": f"Running now: {r}"}
+    # 1.1.2 (R20-18): the job in the owner's words (Tasks' own name, "Library audit"), never its raw name ("audit");
+    # "j" names the job, so the page script adds its time so far and the jobs waiting from pulse's queue (live-nav)
+    w = job_label(job)[0] if job else r
+    return {"t": f"Running: {w}", "h": f"/system/tasks#job-{job}" if job else "/system/tasks", "c": "p-run",
+            "bar": True, "k": "job", "a": f"Running: {w}", "title": f"Running now: {w}", "j": job or ""}
 
 
 _REFRESH_RX = re.compile(r"<meta http-equiv=refresh content=\d+>")
@@ -1950,6 +1982,124 @@ FAKES_TOOL = "/fix?area=lqcand"      # Indexers' toolbar link to To fix's fake-s
 # connection, where the keys are found on their own)
 SETTINGS_LANDING = "libraries"
 SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
+# 1.1.2 (R11-01, R12-08, R18-09): the jump box's index, one fixed list made here and sent once a page in the header
+# box's data-jump (escaped JSON; the page script reads it, power-jump.mjs). Every sidebar page, every hub tab, every
+# Settings tab, the Settings places pages already link to, each job's Schedule row, and the release groups and ranks
+# of the ladder (each opens Ranks with it typed in). The words after a page are what an owner may type for it
+JUMP_WORDS = {
+    "/": "home overview dashboard", "/fix": "problems broken issues", "/queue": "downloads stuck stalled",
+    "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
+    "/upgrades": "imports grabbed", "/search": "upgrade search sweep pace cap limit searches a day held hand-picked handpicked",
+    "/mismatches": "misscored wrong score", "/naming": "rename file names format",
+    "/storage": "space hogs disk quarantine integrity copies", "/trends": "disk forecast graph",
+    "/report/weekly": "week summary", "/tiers": "ladder ranks tiers groups", "/tiers/organize": "organize move groups",
+    "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
+    "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor scores",
+    "/preferences": "prefer keep efficient style", "/styles": "titles by style keep efficient",
+    "/profiles": "quality profiles cutoff delay release", "/templates": "templates custom formats",
+    "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
+    "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
+    "/setup": "steps checklist", "/wizard": "first run guided", "/setup/recommended": "recommended settings",
+    "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes",
+    "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output",
+    "/system/about": "about support bundle version update", "/queue/strikes": "strikes stalled",
+    "/activity": "history activity log what changed", "/help": "help keys docs",
+}
+# Settings places pages already link to: (label, its fixed address, the words an owner may type)
+JUMP_SETTINGS = (
+    ("Upgrade search: searches a day", "/settings?tab=schedule&open=sweep#job-sweep-pace",
+     "pace cap limit daily batch quiet hours"),
+    ("Report only", "/settings?tab=general#report-only", "dry run nothing sent"),
+    ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
+    ("Mover check", "/settings?tab=general#guard-mover", "mover guard unraid"),
+    ("Cache check", "/settings?tab=general#guard-cache", "cache pool guard"),
+    ("Parity check", "/settings?tab=general#guard-parity", "parity guard"),
+    ("Config backups", "/settings?tab=general#config-backups", "backup restore"),
+    ("Connection", "/settings?tab=general#connection", "unraid static local"),
+    ("Folders", "/settings?tab=general#folders", "path map"),
+    ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
+    ("Page width", "/settings?tab=general#page-width", "full width wide"),
+    ("Queue cleaning rules", "/settings?tab=rules&open=queue_clean#int-queue_clean", "strikes stalled remove"),
+    ("Leaving Soon rules", "/settings?tab=rules&open=leaving_soon#int-leaving_soon", "grace delete"),
+    ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
+    ("Notification targets", "/settings?tab=notifications#notify-targets", "discord email notify"),
+    ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
+    ("Plex", "/settings?tab=integrations&open=plex#int-plex", "plex token"),
+    ("Jellyfin", "/settings?tab=integrations&open=jellyfin#int-jellyfin", "jellyfin"),
+    ("Emby", "/settings?tab=integrations&open=emby#int-emby", "emby"),
+    ("Bazarr", "/settings?tab=integrations&open=bazarr#int-bazarr", "subtitles"),
+    ("Prowlarr", "/settings?tab=integrations&open=prowlarr#int-prowlarr", "indexers"),
+    ("Viewer", "/settings?tab=login#viewer", "read only viewer token"),
+    ("Sessions", "/settings?tab=login#sessions", "log out"),
+    ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect"),
+    ("Add a library", "/settings?tab=libraries#find", "new library instance"),
+)
+_JUMP_CACHE = {}
+
+
+def jump_index():
+    """the jump box's index as data: {"p": [[label, address, words]], "j": [[job, its name]] (each a Schedule row,
+    /settings?tab=schedule&open=<job>#job-<job>), "g": the release groups, space-separated, "r": the ranks' names}.
+    Fixed: made from the lists above and data/tiers.json, the same for every page and request"""
+    out = []
+    seen = set()
+
+    def add(label, href, words=""):
+        if href not in seen:
+            seen.add(href)
+            out.append([label, href, " ".join(x for x in (JUMP_WORDS.get(href, ""), words) if x)])
+    for u, t in NAV_MAIN:
+        add(t, u)
+    for g, links in NAV_MORE:
+        for u, t in links:
+            add(t, u, g.lower())
+    for _, name, tabs in HUB_TABS:
+        for u, t in tabs:
+            add(t if t == name else f"{name} › {t}", u)
+    add("Help", "/help")
+    for k, t in SETTINGS_TABS:
+        add(f"Settings › {t}", f"/settings?tab={k}", "settings")
+    for t, u, w in JUMP_SETTINGS:
+        add(f"Settings › {t}", u, w)
+    d = tiers_data()
+    ranks = []
+    for blk in ("x265_tiers", "streaming_tiers"):
+        for v in (d.get(blk) or {}).values() if isinstance(d.get(blk), dict) else ():
+            cf = str(v.get("cf") or "") if isinstance(v, dict) else ""
+            if cf and cf not in ranks:
+                ranks.append(cf)
+    for v in (d.get("x264_tier_cf") or {}).values() if isinstance(d.get("x264_tier_cf"), dict) else ():
+        if str(v) not in ranks:
+            ranks.append(str(v))
+    group_display_name("x")                  # fills _GROUP_NAMES
+    groups = sorted({group_display_name(g) for g in _GROUP_NAMES if g and re.match(r"^[\w.&+-]{1,40}\Z", g)},
+                    key=str.lower)
+    return {"p": out, "j": [[n, job_label(n)[0]] for n in JOB_ORDER if schedule_job_known(n)], "g": " ".join(groups),
+            "r": ranks}
+
+
+JUMP_PATH = "/ui/api/jump"
+
+
+def jump_data_attr():
+    """the header box's data-jump: the index's hash, for GET /ui/api/jump?v= ("" with no index)"""
+    h = jump_bytes()[1]
+    return f" data-jump={h}" if h else ""
+
+
+def jump_bytes():
+    """(jump_index as JSON bytes, its 12-hex hash), made once. The header box names the hash (data-jump), and the page
+    script reads GET /ui/api/jump?v=<hash> the first time the box is used: cached for a year (a new index is a new
+    hash), so a page carries 12 characters of it, not the whole list. Fixed data, no setting, title or library"""
+    if "data" not in _JUMP_CACHE:
+        try:
+            data = json.dumps(jump_index(), separators=(",", ":"), ensure_ascii=False).encode()
+        except Exception:                    # noqa: BLE001  no index: the box finds sidebar pages and titles, as before
+            data = b""
+        _JUMP_CACHE.update(data=data, hash=hashlib.sha256(data).hexdigest()[:12] if data else "")
+    return _JUMP_CACHE["data"], _JUMP_CACHE["hash"]
+
+
 # 1.1.0 (decision 7): where the theme switch goes; _send fills it for the request (page_prefs_html: the theme this
 # browser sees and the page to come back to)
 THEME_SLOT = "<span class=thm-slot hidden></span>"
@@ -2166,11 +2316,23 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
     own words differ from its page's (Templates → Custom formats). drop_tools: toolbar links (PAGE_TOOLS) left out
     this time because they would land on an empty list. script: False for a page that must load no script (a secret
     shown once); page_script leaves it off a confirm, the login and any page NO_SCRIPT_RX matches on its own"""
-    # one rule for every tabbed page: the heading is the hub's name (the tab row shows which tab is open); the
-    # browser tab names the tab
+    # one rule for every tabbed page (1.1.2, R05-26): the heading names the tab you are on, its words the tab's own,
+    # with the hub before it as a small crumb ("Ranks › Organize"); the browser tab says the same ("Organize ·
+    # Ranks"). A hub's own page, whose tab has the hub's name, is headed by that name alone. Settings' tabs too
     hub = None if h1 else hub_of(title, current)
-    doc_title = doc_title or PAGE_H1.get(title) or (title if hub else None)
-    h1 = h1 or (hub[0] if hub else PAGE_H1.get(title))
+    crumb = ""
+    if hub:
+        tab_label = dict(hub[1]).get(hub[2]) or hub[0]
+        if tab_label != hub[0]:
+            crumb = hub[0]
+        doc_title = doc_title or (f"{tab_label} · {hub[0]}" if crumb else tab_label)
+        h1 = tab_label
+    elif not h1 and title == "Settings" and str(doc_title or "").endswith(" · Settings"):
+        crumb, h1 = "Settings", str(doc_title)[:-len(" · Settings")]
+    doc_title = doc_title or PAGE_H1.get(title)
+    h1 = h1 or PAGE_H1.get(title)
+    h1_html = (f"<span class=hubc>{_e(crumb)}<span class=crsep aria-hidden=true> › </span>"
+               f"<span class=sr>: </span></span>" if crumb else "") + _e(h1 or title)
     body = code_key_wbr(stick_scrollers(_TH_CODEC_RX.sub(r"\1<span class=nc>\2</span>", cardify(auto_fold(body)))))
     sidx = "" if bare else auto_section_index(title, body)
     if sidx:                            # 1.0.8 (B2): the pill row goes right above the page's first card
@@ -2214,10 +2376,10 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"{BARE_BODY.format(safe_mode_html() + body) if bare else ''}" + ("" if bare else
             f"<body><a class=skip href='#main'>Skip to the page</a>"
             f"{nav_html(current)}<header class=top>"
-            f"<form class=find method=get action='/find' role=search><input type=search "
+            f"<form class=find method=get action='/find' role=search{jump_data_attr()}><input type=search "
             f"name=q maxlength=300{f' value={chr(39)}{_e(find_q)}{chr(39)}' if find_q else ''} placeholder='Find a title' "
             f"aria-label='Find a title or a release name'></form>{HEADER_LINKS}</header>"
-            f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{_e(h1 or title)}</h1>{intro_html(intro or title)}"
+            f"<main id=main tabindex=-1{page_current_attr(current)}><div class=toolbar><h1>{h1_html}</h1>{intro_html(intro or title)}"
             f"{tbar}</div>"
             f"<div class=content>{safe_mode_html()}{flash_closable(page_flash_html(body))}"
             f"{'' if title == 'Confirm' else hub_tabs(title, current)}"

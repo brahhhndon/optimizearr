@@ -9,7 +9,7 @@ import { setText, showText } from "./dom.mjs";
 import { onPulse } from "./live-pulse.mjs";
 import { urlBase } from "./net.mjs";
 
-/** @import { Badge, Pulse } from "./live-pulse.mjs" */
+/** @import { Badge, Pulse, QueueRow } from "./live-pulse.mjs" */
 
 /** A link the server sent: one of the page's own paths (a fixed list in service.py). */
 const HREF_RX = /^\/(?![/\\])[A-Za-z0-9/?=&#._-]{0,120}$/;
@@ -211,9 +211,55 @@ export function runPillAt(head) {
   return head.querySelector(":scope > .heldpill") ?? head.querySelector(":scope > div.hl");
 }
 
+/**
+ * 1.1.2 (R03-06): what the running pill adds to its words from pulse's queue (the same rows Tasks shows): the running
+ * job's seconds so far when the pulse was made (null when the job isn't the queue's running row) and how many wait.
+ * @param {string} job the pill's job (running_spec's "j"; "" for the upgrade search)
+ * @param {QueueRow[]} queue
+ * @returns {{ age: number | null, waiting: number }}
+ */
+export function runExtra(job, queue) {
+  const rows = Array.isArray(queue) ? queue : [];
+  const run = job ? rows.find((r) => r.state === "running" && r.job === job) : undefined;
+  const age = run && typeof run.age === "number" && Number.isFinite(run.age) && run.age >= 0 ? run.age : null;
+  return { age, waiting: rows.filter((r) => r.state === "waiting").length };
+}
+
+/**
+ * The pill's added words: " · 2m 05s" and " · +3 waiting" (either may be empty).
+ * @param {number | null} secs
+ * @param {number} waiting
+ * @returns {[string, string]}
+ */
+export function runWords(secs, waiting) {
+  return [secs === null ? "" : ` · ${fmtSecs(secs)}`, waiting > 0 ? ` · +${waiting} waiting` : ""];
+}
+
+/**
+ * A run time as service.py fmt_secs writes it (45s, 2m 14s, 1h 3m), as live-tasks.mjs fmtSecs does (not imported:
+ * live-tasks imports this module).
+ * @param {number} sec
+ * @returns {string}
+ */
+function fmtSecs(sec) {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) {
+    return `${s}s`;
+  }
+  if (s < 3600) {
+    return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  }
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+/** @type {ReturnType<typeof setInterval> | undefined} */
+let ticking;
+
 /** @param {Pulse} p */
 function drawRunning(p) {
-  once("running", p.running, () => {
+  const r0 = p.running;
+  const extra = runExtra(r0 && /** @type {{ j?: string }} */ (r0).j ? String(/** @type {{ j?: string }} */ (r0).j) : "", p.queue);
+  once("running", [r0, extra.waiting, extra.age === null], () => {
     const head = document.querySelector("header.top");
     if (!head) {
       return;
@@ -221,6 +267,7 @@ function drawRunning(p) {
     for (const old of head.querySelectorAll(":scope > .runbar, :scope > .runpill")) {
       old.remove();
     }
+    clearInterval(ticking);
     const r = p.running;
     if (!r) {
       return;
@@ -238,6 +285,21 @@ function drawRunning(p) {
     a.title = r.title;
     if (r.a) {
       a.setAttribute("aria-label", r.a);
+    }
+    // its time so far, counted on this browser's clock from when the pulse came (never against the server's), and
+    // the jobs waiting after it: text in two spans, the pill's own words first
+    const [tw, ww] = runWords(extra.age, extra.waiting);
+    const time = el("span", "rpt", tw);
+    a.append(time, el("span", "rpw", ww));
+    if (extra.age !== null) {
+      const got = Date.now() / 1000 - extra.age;
+      ticking = setInterval(() => {
+        if (!time.isConnected) {
+          clearInterval(ticking);
+          return;
+        }
+        setText(time, runWords(Date.now() / 1000 - got, 0)[0]);
+      }, 1000);
     }
     head.insertBefore(a, at);
   });
