@@ -13,7 +13,7 @@ div.pager{flex-wrap:wrap}div.pager .pn{min-width:30px}div.pager span.pn.cur{bord
 /** B9: Ranks -> Legacy labels: the rank picker stacks inside its column, never past the card */
 section.legacy td.act,section.legacy th.act{white-space:normal;width:15em;text-align:left;min-width:15em}section.legacy form.lgpick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;max-width:26em}section.legacy form.lgpick select{width:100%;min-width:0}section.legacy form.lgpick select[name=place]{grid-column:1/-1}section.legacy table{width:100%}
 /** B22: Media's snapshot counts right-aligned; a row whose counts differ is marked */
-table.snapt :is(th,td).num{text-align:right}table.snapt tr.snapdiff td{background:color-mix(in srgb,var(--amber) 8%,transparent)}
+table.snapt :is(th,td).num{text-align:right}table.snapt tr.snapdiff td{background:color-mix(in srgb,var(--mut) 7%,transparent)}
 /** A24: Upgrades' Latest imports: the old rank, the arrow and the new rank stay on one line */
 @media (min-width:761px){#titles .tmove{flex-wrap:nowrap;white-space:nowrap}#titles .tmove>.nw{flex-wrap:nowrap}}
 /** 1.0.8 package B1: To fix row structure. A group row's titles sit in its own fold, which opens when its "See the N"

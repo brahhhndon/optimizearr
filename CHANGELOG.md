@@ -5,6 +5,9 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a
+  line under the table (dates kept for items no longer there; items added since), Plex's table gains a "fed by"
+  column in place of the separate sections list, and the last date fix run says "0 changed, 88 skipped" in one line.
 - **Settings → Integrations puts the apps you run first** (live review, system-19): the ones not set up fold into one
   "Add another: Transmission · Deluge · …" row per group, the Webhooks table lists only sources that can send (the
   rest are one "Set up …" line), and every set-up card says "Answered 2 h ago", "Last check failed" or "Not checked

@@ -131,5 +131,33 @@ class Libraries(unittest.TestCase):
             self.assertRegex(m.group(0), r"value='tiered:\w+' disabled>Managed \(1080p only, not for 4K\)")
 
 
+class MediaServers(unittest.TestCase):
+    D = {"configured": True, "jobs": {}, "now": "2026-12-21T16:00:00",
+         "snapshot": {"at": "2026-12-21T03:00:00", "age_h": 13, "items": 1500,
+                      "sections": [{"title": "Reality", "type": "show", "seen": 283, "remembered": 761},
+                                   {"title": "Movies", "type": "movie", "seen": 400, "remembered": 400}]},
+         "last_run": {"mode": "apply", "at": "2026-12-21T04:00:00", "days": 2, "rows": [],
+                      "skipped": {"Plex kept its date": 80, "no snapshot date": 8},
+                      "sections": [{"title": "Reality", "instances": ["sonarr-reality"]},
+                                   {"title": "Movies", "instances": ["radarr"]}, {"title": "Odd", "instances": []}]}}
+
+    def test_snapshot_says_what_a_difference_means_and_who_feeds_it(self):
+        """system-16: an amber +478 with no legend; "0 items" beside 88 skipped; a second list of the sections"""
+        h = S.render_plex(self.D)
+        self.assertIn("<th>fed by</th>", h)
+        self.assertIn("<td>sonarr-reality</td>", h)
+        self.assertNotIn("Sections and the libraries that feed them", h)
+        self.assertIn("<span class='pill p-mut' title='478 remembered dates for items no longer here", h)
+        self.assertNotIn("pill p-warn", h[h.index("<h2>Snapshot</h2>"):h.index("</table>")])
+        self.assertIn("+N: dates kept for items no longer there", h)
+        self.assertIn("<b>0</b> changed, <b>88</b> skipped", h)
+        self.assertNotIn("<b>0</b> items", h)
+        self.assertNotIn("var(--amber) 8%", S.CSS.split("tr.snapdiff td{")[1][:60])
+
+    def test_without_the_last_run_the_table_has_no_feeds_column(self):
+        h = S.render_plex(dict(self.D, last_run=None))
+        self.assertNotIn("<th>fed by</th>", h)
+
+
 if __name__ == "__main__":
     unittest.main()

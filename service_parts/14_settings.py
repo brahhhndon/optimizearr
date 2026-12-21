@@ -1224,16 +1224,56 @@ def stale_report_html(job, at):
             "acting on a row.</p>")
 
 
-def snapshot_row(x):
+def snapshot_row(x, feeds=None):
     """a Media snapshot row: the counts right-aligned with thousands separators, the remembered count marked when it
-    differs from the items now (1.0.8)"""
+    differs from the items now (1.0.8). Live review (system-16): the mark is gray, not amber, with what it means on
+    hover (snapshot_diff_note says it under the table): a difference needs nothing. feeds: {section title: [library]}
+    (the last date fix run's sections), for a "fed by" cell; None leaves the column out"""
     seen, rem = _int(x.get("seen")), _int(x.get("remembered"))
     diff = seen != rem
-    return (f"<tr{' class=snapdiff' if diff else ''}><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td>"
+    n = abs(seen - rem)
+    tip = (f"{n:,} remembered dates for items no longer here: kept in case they come back, nothing to do" if rem > seen
+           else f"{n:,} items added since the snapshot: the next snapshot remembers them, nothing to do")
+    fed = ""
+    if feeds is not None:
+        libs = feeds.get(str(x.get("title"))) or []
+        fed = f"<td>{_e(', '.join(libs))}</td>" if libs else "<td class=mut>-</td>"
+    return (f"<tr{' class=snapdiff' if diff else ''}><td>{_e(x['title'])}</td><td>{_e(x['type'])}</td>{fed}"
             f"<td class=num>{seen:,}</td><td class=num>{rem:,}"
-            + (f" <span class='pill p-warn' title='{abs(seen - rem):,} {'fewer' if rem < seen else 'more'} dates "
-               f"remembered than items now'>{'-' if rem < seen else '+'}{abs(seen - rem):,}</span>" if diff else "")
+            + (f" <span class='pill p-mut' title='{_e(tip)}'>{'-' if rem < seen else '+'}{n:,}</span>" if diff else "")
             + "</td></tr>")
+
+
+def snapshot_diff_note(sections):
+    """the line under a snapshot table whose counts differ (live review, system-16): what + and - mean, so a
+    "+478" doesn't read as an alarm; "" when every count agrees"""
+    xs = [x for x in sections or [] if isinstance(x, dict)]
+    more = any(_int(x.get("remembered")) > _int(x.get("seen")) for x in xs)
+    fewer = any(_int(x.get("remembered")) < _int(x.get("seen")) for x in xs)
+    if not (more or fewer):
+        return ""
+    bits = (["+N: dates kept for items no longer there, in case they come back."] if more else []) + (
+        ["-N: items added since the snapshot; the next one remembers them."] if fewer else [])
+    return "<p class=mut>" + _e(" ".join(bits)) + " Neither needs anything from you.</p>"
+
+
+def snapshot_feeds(lr):
+    """{section title: [libraries]} from the last date fix run's sections (lr["sections"]), or None without them"""
+    secs = (lr or {}).get("sections") if isinstance(lr, dict) else None
+    if not isinstance(secs, list) or not secs:
+        return None
+    return {str(x.get("title")): [str(i) for i in x.get("instances") or [] if isinstance(i, str)]
+            for x in secs if isinstance(x, dict)}
+
+
+def date_fix_count_words(lr):
+    """the last date fix run's count, said once (live review, system-16): "0 changed, 88 skipped (Plex kept its
+    date)" rather than "0 items" beside a table of 88 skipped"""
+    n = len(lr.get("rows") or [])
+    sk = sum(_int(v) for v in (lr.get("skipped") or {}).values()) if isinstance(lr.get("skipped"), dict) else 0
+    if not sk:
+        return f"<b>{n}</b> {'item' if n == 1 else 'items'}"
+    return f"<b>{n}</b> changed, <b>{sk:,}</b> skipped <span class=mut>(why: below)</span>"
 
 
 def snapshot_stale_html(n, j, app):
@@ -1471,7 +1511,7 @@ def render_media(d, note="", err=""):
                    "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
             out.append(snapshot_row(x))
-        out.append("</table>")
+        out.append("</table>" + snapshot_diff_note(sn.get("sections")))
         if cls:
             out.append(snapshot_stale_html("media-snapshot", jobs.get("media-snapshot") or {}, kind))
     elif d.get("sections_set") is False:
@@ -1489,7 +1529,7 @@ def render_media(d, note="", err=""):
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
-                   f"<b>{len(lr['rows'])}</b> {'item' if len(lr['rows']) == 1 else 'items'}</p>")
+                   f"{date_fix_count_words(lr)}</p>")
         if lr.get("error"):
             out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], kind)}</div>")
         if lr["rows"]:
@@ -1629,6 +1669,8 @@ def render_plex(d, cmd=None, note="", err=""):
     jobs_html = "".join(out[jobs_at:])
     del out[jobs_at:]
     sn = d.get("snapshot")
+    # live review (system-16): which libraries feed each section is a column of the snapshot table, not a second list
+    feeds = snapshot_feeds(d.get("last_run")) if sn else None
     mark = len(out)
     out.append("<section><h2>Snapshot</h2>")
     if sn:
@@ -1637,10 +1679,11 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<p>Taken {_e((sn.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class='mut {cls}'>({_e(rel_time(sn.get('at'), now) or 'unknown age')})</span>: "
                    f"<b>{_int(sn.get('items')):,}</b> dates remembered</p><table class=snapt><tr><th>section</th><th>type</th>"
-                   "<th class=num>items now</th><th class=num>remembered</th></tr>")
+                   + ("<th>fed by</th>" if feeds is not None else "")
+                   + "<th class=num>items now</th><th class=num>remembered</th></tr>")
         for x in sn.get("sections") or []:
-            out.append(snapshot_row(x))
-        out.append("</table>")
+            out.append(snapshot_row(x, feeds))
+        out.append("</table>" + snapshot_diff_note(sn.get("sections")))
         if cls:
             out.append(snapshot_stale_html("plex-snapshot", jobs.get("plex-snapshot") or {}, "plex"))
     elif d.get("sections_set") is False:
@@ -1658,8 +1701,8 @@ def render_plex(d, cmd=None, note="", err=""):
         out.append(f"<p>{mode} {_e((lr.get('at') or '')[:16].replace('T', ' '))} "
                    f"<span class=mut>({_e(rel_time(lr.get('at'), now))})</span> · looked back "
                    f"{_e(plural(lr['days'], 'day') if lr.get('days') is not None else '? days')} · "
-                   f"<b>{len(lr['rows'])}</b> {'item' if len(lr['rows']) == 1 else 'items'}</p>")
-        if lr.get("sections"):
+                   f"{date_fix_count_words(lr)}</p>")
+        if lr.get("sections") and feeds is None:
             out.append(media_section_map_html(lr["sections"]))
         if lr.get("error"):
             out.append(f"<div class='bad errbox'>{error_fix_html(lr['error'], 'plex')}</div>")
