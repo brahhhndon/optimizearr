@@ -4961,8 +4961,14 @@ def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
     if not libs:
         return ""
     one = len(libs) == 1
-    return " ".join(restore_button(name, n, protected, label=f"{label}…" if one else f"{label} in {n}…")
+    btns = " ".join(restore_button(name, n, protected, label=f"{label}…" if one else f"{label} in {n}…")
                     for n in libs[:12])
+    if len(libs) <= 2:
+        return btns
+    # live review core-19: one "Undo this Apply…" with its libraries in a fold (each its own Restore… and confirm
+    # page, as before), never seven buttons across four lines
+    return (f"<details class='hmore undolibs'><summary>{_e(label)}… <span class=mut>(pick one of "
+            f"{min(len(libs), 12)} libraries)</span></summary><div class=acts>{btns}</div></details>")
 
 
 def undo_list_rows(svc):
@@ -5065,14 +5071,43 @@ def undo_list_rows(svc):
     return out
 
 
-def render_undo_list(rows, now=None):
+# live review core-19: the Undo list's Type filter (a GET; reads only): its key, its words, which rows it keeps
+UNDO_TYPES = (("button", "With a button", lambda r: r.get("has")),
+              ("apply", "Applies and restores", lambda r: r.get("kind") in ("Apply", "Restore")),
+              ("run", "Job runs", lambda r: r.get("kind") == "Run"),
+              ("fix", "Apps fixes", lambda r: r.get("kind") == "Apps fix"),
+              ("files", "Torrents and quarantine", lambda r: r.get("kind") in ("Torrents", "Quarantine")),
+              ("config", "Config saves", lambda r: r.get("kind") == "Config save"))
+UNDO_TYPE_RX = re.compile(r"^(?:button|apply|run|fix|files|config)\Z")
+
+
+def undo_type_bar(rows, cur):
+    """the Type filter's pills: All and each type that has rows, with its count; the one shown marked"""
+    pills = [("", "All", len(rows))] + [(k, w, sum(1 for r in rows if f(r))) for k, w, f in UNDO_TYPES]
+    return ("<div class='qf sub undotype' role=navigation aria-label='Type'><span class=mut>Type:</span>"
+            + "".join(f"<a href='{_e(page_url(UNDO_LIST_PATH, type=k or None))}'"
+                      + (" aria-current=page" if k == cur else "") + f">{_e(w)} <b>{n:,}</b></a>"
+                      for k, w, n in pills if n or k == cur) + "</div>")
+
+
+def render_undo_list(rows, now=None, kind=""):
     """/undo: every undo in one list, newest first; each row its existing button (its own confirm page) or "No
-    undo" said plainly"""
+    undo" said plainly. kind: the Type filter's key (UNDO_TYPES; anything else shows all)"""
     rows = [r for r in rows or [] if isinstance(r, dict)]
+    kind = kind if isinstance(kind, str) and UNDO_TYPE_RX.match(kind) else ""
+    bar = undo_type_bar(rows, kind) if rows else ""
+    if kind:
+        keep = next(f for k, _, f in UNDO_TYPES if k == kind)
+        rows = [r for r in rows if keep(r)]
     out = [help_list([Html("Each button is the one on the undo's own page, with its own confirm page. Nothing "
                            "changes from this list itself."),
                       Html("Page buttons such as Search now, Grab and Remove… have no undo: each one's confirm page "
                            "says so. <a href='/activity'>The Activity log</a> lists everything this tool did.")])]
+    out.append(bar)
+    if not rows and kind:
+        out.append(f"<section class=empty><h2>None of this type</h2><p><a href='{UNDO_LIST_PATH}'>Show every "
+                   "undo</a></p></section>")
+        return page("Undo", "".join(out))
     if not rows:
         out.append("<section class=empty><h2>Nothing to undo</h2><p>No Apply with a backup, no run, no fix button "
                    "and no config save to put back yet.</p></section>")

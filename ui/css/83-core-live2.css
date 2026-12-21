@@ -20,3 +20,21 @@ table.fixt:has(td.act.fx) tr>td:not(.pk):not(.act):not([colspan]){width:100%}}
 @media (min-width:1100px){table.fixt td.act.fx div.acts:not(:has(>:nth-child(4))){flex-wrap:nowrap}}
 /** core-15: To fix's tab bar always shows every tab; a tab with nothing in it says 0 in gray */
 div.tabs span.c.zero{color:var(--mut);background:none;font-weight:400}
+/** core-17: Latest imports' codec change ("x264 → x265") never breaks at its arrow */
+span.cdchg{white-space:nowrap}
+/** core-21: Changes' answer banner with nothing under its sentence ends at the sentence (its heading band's margin and
+    the card's padding left an empty strip under it) */
+section.applysum>h2.answer:only-child{margin-bottom:-14px;border-bottom:0}
+@media (max-width:760px){section.applysum>h2.answer:only-child{margin-bottom:-12px}}
+/** core-20: a To fix section's bar is one line while nothing is ticked, in the same place in every section: Select all
+    N, Shift-click ticks a run of rows, then its note. Its buttons appear on the first tick (the bar is at the foot of
+    the section, so the rows above it never move); they no longer keep an empty line's room before that */
+@media (min-width:761px){
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick:is(.bmbar,:not(.bmbar)) :is(button:not(.whole),span.caps,span.cap){display:none}
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.bsall{order:-2;margin:0}
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick span.qk-hint{order:-1}
+html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick>span.qk-sel{display:none}}
+/** core-20: Filed as fine opens with the same chevron as every other fold (it was a small ▸ / ▾ character) */
+div.filed p.fsum a::before{content:'';display:inline-block;width:6px;height:6px;margin:0 9px 2px 1px;border:solid currentColor;
+border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.7;vertical-align:middle}
+div.filed p.fsum a.fclose::before{content:'';transform:rotate(45deg)}

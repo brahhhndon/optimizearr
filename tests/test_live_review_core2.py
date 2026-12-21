@@ -136,5 +136,52 @@ class ToFixRows(unittest.TestCase):
             self.assertIn(f"href='/fix?tab={t}'", h)
 
 
+class LatestImportsArrow(unittest.TestCase):
+    """core-17: "x264 → x265" stays on one line"""
+
+    def test_codec_change_never_breaks(self):
+        h = S.render_recent_upgrades([{"title": "Film", "instance": "radarr", "date": "2026-12-20T03:00:00",
+                                       "codec": "x265", "old_codec": "x264", "size_gb": 4.0, "score": 10}])
+        self.assertIn("<span class=cdchg>x264 → x265</span>", h)
+        self.assertIn("span.cdchg{white-space:nowrap}", css("83-core-live2.css"))
+
+
+class UndoList(unittest.TestCase):
+    """core-19: a Type filter (a GET, reads only), and one Undo this Apply… for an Apply of many libraries"""
+
+    ROWS = [{"at": "2026-12-20T03:00:00", "kind": "Run", "what": "Upgrade search", "undo": "x", "has": False},
+            {"at": "2026-12-19T03:00:00", "kind": "Config save", "what": "Settings saved", "undo": "<button>Roll "
+             "back…</button>", "has": True},
+            {"at": "2026-12-18T03:00:00", "kind": "Apply", "what": "Apply: 98 changes", "undo": "y", "has": True}]
+
+    def test_type_filter(self):
+        h = S.render_undo_list(self.ROWS)
+        self.assertIn("aria-label='Type'", h)
+        self.assertIn("href='/undo?type=config'>Config saves <b>1</b></a>", h)
+        h = S.render_undo_list(self.ROWS, kind="apply")
+        self.assertIn("Apply: 98 changes", h)
+        self.assertNotIn("Settings saved", h)
+        self.assertIn("href='/undo?type=apply' aria-current=page", h)
+        # anything else shows every row
+        self.assertIn("Settings saved", S.render_undo_list(self.ROWS, kind="x'><script>"))
+
+    def test_one_apply_button_with_its_libraries_in_a_fold(self):
+        h = S.undo_apply_buttons("pre-apply-20261218-030000", ["radarr", "sonarr", "radarr-kids"])
+        self.assertTrue(h.startswith("<details class='hmore undolibs'><summary>Undo this Apply… "), h[:120])
+        self.assertEqual(h.count("Undo this Apply in "), 3)
+        two = S.undo_apply_buttons("pre-apply-20261218-030000", ["radarr", "sonarr"])
+        self.assertNotIn("<details", two)
+
+
+class OneBarAndBanner(unittest.TestCase):
+    """core-20: one-line select bar and one chevron; core-21: no empty strip under Changes' banner"""
+
+    def test_css(self):
+        c = css("83-core-live2.css")
+        self.assertIn("form.bulk.stick span.bsall{order:-2;margin:0}", c)
+        self.assertIn("div.filed p.fsum a::before{content:''", c)
+        self.assertIn("section.applysum>h2.answer:only-child{margin-bottom:-14px;border-bottom:0}", c)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16202,8 +16202,9 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
             # core-17: "(same size)" is gray whichever way a rounding-small change went
             f" <span class={size_delta_cls(sd)}>({_e(size_delta(sd * 1e9))})</span>"
             if isinstance(sd, (int, float)) else "")
-        codec = (f"{_e(r['old_codec'])} → {_e(r['codec'])}" if r.get("old_codec") and r["old_codec"] != r["codec"]
-                 else _e(r.get("codec") or "-"))
+        # live review core-17: "from → to" stays on one line (the arrow was left alone at a line's end)
+        codec = (f"<span class=cdchg>{_e(r['old_codec'])} → {_e(r['codec'])}</span>"
+                 if r.get("old_codec") and r["old_codec"] != r["codec"] else _e(r.get("codec") or "-"))
         if re.match(r"(?i)^(x265|h\.?265|hevc)\Z", str(r.get("old_codec") or "")) and \
                 re.match(r"(?i)^(x264|h\.?264|avc)\Z", str(r.get("codec") or "")):
             # B27: an x265 file replaced by x264 is marked, so a bigger file that won says why
