@@ -57,7 +57,7 @@ class LqWords(unittest.TestCase):
         self.assertEqual(S.rank_pos_words(["lq_groups"]), "LQ, blocked (never grabbed)")
         self.assertEqual(S.rank_pos_words(["lq_soft"]), "LQ, last resort")
         rows = [{"group": "Kxzbad", "tier": "lq", "source": "TRaSH", "second": None, "grabs": 3, "staged": None}]
-        h = S.suggested_ranks_html(rows)
+        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
         self.assertIn(">Stage: block this group</button>", h)
         self.assertIn("LQ, blocked (never grabbed) (TRaSH)", h)
         self.assertNotIn("low quality", h)
@@ -188,7 +188,7 @@ class WhatIfRender(unittest.TestCase):
         self.assertIn("Zed is now in: x264 Tier 3, LQ, last resort", _html.unescape(h))
         self.assertNotIn("extra_t3", h)
         self.assertNotIn("lq_soft", h)
-        self.assertIn("action='/changes/move'", h)
+        self.assertIn("Stage this move on the Ladder →", h)                 # 1.1.2: staged on the Ladder only
 
     def test_a_stack_is_warned_and_not_called_good_news(self):
         h = S.render_whatif(whatif_result(2, stacked=2), ["qxr", "t1"], "Zed", "qxr")
@@ -280,9 +280,9 @@ class WhatIfPage(C.ServiceBase):
         code, h = self.get("/what-if?group=Tigole&tier=tigole")
         self.assertEqual(code, 200)
         self.assertIn("Nothing would change", h)
-        self.assertNotIn("action='/changes/move'", h)
+        self.assertNotIn("on the Ladder →</a>", h)
         code, h = self.get("/what-if?group=Tigole&tier=qxr")
-        self.assertIn("action='/changes/move'", h)
+        self.assertIn("href='/ladder?group=Tigole&amp;tier=qxr#lmove'", h)     # 1.1.2: staged on the Ladder
 
     def test_refusals_in_plain_words(self):
         code, h = self.get("/what-if?group=de%5B42%5D&tier=t1")
@@ -387,12 +387,15 @@ class AddAChange(unittest.TestCase):
         self.assertIn("(now off)", dec)
         self.assertIn("(now on)", dec)
         self.assertNotIn("<option value=on selected", dec)
-        for b in (">Stage move</button>", ">Stage score</button>", ">Stage decision</button>"):
+        self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)   # 1.1.2: staged there
+        for b in (">Stage score</button>", ">Stage decision</button>"):
             self.assertIn(b, h)
         sc = h[h.index("action='/changes/score'"):]
         sc = sc[:sc.index("</form>")]
         self.assertIn("<option value='' selected disabled>pick a format…</option>", sc)
-        self.assertIn("x265 Prof · 5,200", sc)                               # each default
+        # 1.1.2: a rank's score is set on the Ladder only, so Score override leaves the ranks out
+        self.assertNotIn("x265 Prof · 5,200", sc)
+        self.assertIn("<option value='lq'", sc)
         # 1.1.2 (R13-F6): each override a row under the form, with Change… and Remove
         self.assertIn("<b>radarr</b>: Low quality groups = -20,000", _html.unescape(h))
 
@@ -469,7 +472,7 @@ class SuggestedRanks(unittest.TestCase):
     def test_grabbed_first_the_rest_folded_without_stage(self):
         rows = [{"group": g, "tier": "t2", "source": "Dictionarry", "second": None, "grabs": n, "staged": None}
                 for g, n in (("Ardent", 4), ("ben", 3), ("lt", 0), ("Basalt", 0), ("Kx", 2))]
-        h = S.suggested_ranks_html(rows)
+        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: the Ladder's list stages
         main, fold = h.split("<details class=hfold>")
         self.assertIn(">Ardent<", main)
         self.assertEqual(main.count("action='/changes/move'"), 1)
@@ -491,8 +494,8 @@ class Dictionarry(unittest.TestCase):
 
     def test_button_says_what_it_stages_and_links_what_if(self):
         h = S.render_dict(self.REP)
-        self.assertIn(">Stage: no rank (0 points)</button>", h)
-        self.assertIn(">Stage: block this group</button>", h)
+        self.assertIn(">Stage: no rank (0 points) on the Ladder →</a>", h)      # 1.1.2: staged on the Ladder
+        self.assertIn(">Stage: block this group on the Ladder →</a>", h)
         self.assertIn("href='/what-if?group=Zed&amp;tier=none'>Open What if →</a>", h)
         self.assertIn("href='/what-if?group=Yew&amp;tier=lq'>Open What if →</a>", h)
         self.assertIn("takes the group out of every list, its x264 ranks too", h)
@@ -645,7 +648,7 @@ class BigDemo(unittest.TestCase):
         for tag in ("GERMAN", "DDP5", "AAC2", "HEVC"):
             self.assertNotIn(f"{tag} ", t.replace("WEB-DL.", ""))
         self.assertLess(h.index("Lumenfall"), h.index("PixelForge"))           # 9 grabs before 2
-        self.assertIn("pick a rank… (or leave the row: no rank, 0 points)", h)
+        self.assertIn("Pick its rank on the Ladder →", h)                     # 1.1.2: picked on the Ladder
 
     def test_tasks_counts_the_new_groups_to_fix_lists(self):
         from _bigdemo import get
@@ -663,7 +666,8 @@ class BigDemo(unittest.TestCase):
         sec = sec[:sec.index("</section>")]
         main, fold = sec.split("<details class=hfold>")
         self.assertIn(">Lumenfall</a>", main)                                  # the one grabbed lately
-        self.assertEqual(main.count("action='/changes/move'"), 1)
+        self.assertEqual(main.count("action='/changes/move'"), 0)              # 1.1.2: Ranks only reads
+        self.assertEqual(main.count("on the Ladder →</a>"), 1)
         self.assertIn("17 more groups: never grabbed", fold)
         self.assertNotIn("/changes/move", fold)
 

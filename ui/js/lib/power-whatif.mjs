@@ -3,8 +3,9 @@
 // and answers it in place from GET /api/what-if (read only: the last audit's files and the last release-group
 // report's grabs, scored with the group moved; nothing is staged or sent). A group chip fills in its group. The
 // full What if page is a link away, and with script off the chips open it as before.
-// 1.1.2 (S02-R2-05): under an answer, What if's own Stage this move (the server's hidden POST /changes/move form in
-// the section): its group and rank are filled from the box (value only) and it shows, so the move is staged in place.
+// 1.1.2: under an answer, a link to the Ladder's Move a release group (the server's hidden link in the section): its
+// group and rank are set from the box as URL parameters and it shows. It stages nothing: the Ladder is the one place a
+// rank change is staged (the owner's decision of 2026-12-21), and the owner presses Stage move there.
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
@@ -18,7 +19,8 @@ const WAIT_MS = 400;
 /** @param {HTMLElement} sec */
 function preview(sec) {
   const f = sec.querySelector("form.whatif") ?? sec.querySelector("form");
-  const st = sec.querySelector("form[data-oa=wistage]");
+  const st = sec.querySelector("[data-oa=wistage]");
+  const stLink = st?.querySelector("a[href]");
   const o = sec.querySelector(".wipo");
   const g = f?.querySelector("input[name=group]");
   const t = f?.querySelector("select[name=tier]");
@@ -44,27 +46,28 @@ function preview(sec) {
   let timer;
 
   /**
-   * The Stage this move form for the group and rank just answered (fields set by value), or hidden again.
+   * The link to the Ladder's Move a release group for the group and rank just answered (URL parameters), or hidden
+   * again.
    * @param {Record<string, string> | null} asked
    */
   function stageFor(asked) {
-    if (!(st instanceof HTMLFormElement)) {
-      return;
-    }
-    const g = st.querySelector("input[name=group]");
-    const t = st.querySelector("input[name=tier]");
-    if (!(g instanceof HTMLInputElement) || !(t instanceof HTMLInputElement)) {
+    if (!(st instanceof HTMLElement) || !(stLink instanceof HTMLAnchorElement)) {
       return;
     }
     if (!asked) {
       st.hidden = true;
       return;
     }
-    g.value = asked.group;
-    t.value = asked.tier;
-    // its fields now fit /changes/move's one shape (a group and a rank): sent in place (dialog-inplace.mjs); the
-    // server checks the shape again
-    st.setAttribute("data-inplace", "");
+    const u = new URL(stLink.href, location.href);
+    u.searchParams.set("group", asked.group);
+    u.searchParams.set("tier", asked.tier);
+    // the box's library: the move for that library only (blank: every library)
+    if (asked.lib) {
+      u.searchParams.set("library", asked.lib);
+    } else {
+      u.searchParams.delete("library");
+    }
+    stLink.href = u.toString();
     st.hidden = false;
   }
 

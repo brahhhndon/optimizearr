@@ -273,7 +273,8 @@ class RankMovesInactive(unittest.TestCase):
         rows = T.rank_moves_rows(shipped(), self.doc(ic), {LIB: dict(ic, url="http://other-box:7878")})
         html = S.ranks_in_use_html("moves", [], moves={"rows": rows, "error": None, "file": True})
         self.assertIn("now points to another server", html)
-        self.assertIn("/changes/move", html)                          # a Managed library: the button works there
+        # a Managed library: the way back works there (1.1.2: a link to the Ladder, which stages it)
+        self.assertIn("tier=shipped", html)
 
 
 class RankMovesNewLibrary(unittest.TestCase):

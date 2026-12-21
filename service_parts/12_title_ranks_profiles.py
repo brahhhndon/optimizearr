@@ -1124,13 +1124,15 @@ def noise_group(g):
     return len(g) <= 2 or bool(re.match(r"^[a-z]+\Z", g))
 
 
-def suggested_ranks_html(rows, show_all=False, q="", lib=None):
-    """the Rank ladder's "Suggested ranks" section: release groups your ranks don't place that TRaSH or Dictionarry
-    rank, each with the rank this tool suggests (arrtool.unplaced_suggestions) and a Stage button (the usual
-    /changes/move). Groups grabbed lately come first, with Stage; the rest (never grabbed, or a name that looks like a
-    word) fold below, with no Stage button: their What if link is still there. A group already staged says so
-    instead. q: the ladder's own search, applied here too (a group name); lib: the library the ladder shows, kept by
-    the Show all link. '' when there is nothing to suggest."""
+def suggested_ranks_html(rows, show_all=False, q="", lib=None, ladder=None):
+    """the "Suggested ranks" section: release groups your ranks don't place that TRaSH or Dictionarry rank, each with
+    the rank this tool suggests (arrtool.unplaced_suggestions). On the Ladder (ladder: its library) each has a Stage
+    button (the usual /changes/move, for every library, back=ladder); on Ranks, which only reads (1.1.2, the owner's
+    decision of 2026-12-21), a link to the Ladder's Move a release group with the move filled in. Groups grabbed lately
+    come first; the rest (never grabbed, or a name that looks like a word) fold below, with no Stage button: their
+    What if link is still there. A group already staged says so instead. q: the ladder's own search, applied here too
+    (a group name); lib: the library the ladder shows, kept by the Show all link. '' when there is nothing to
+    suggest."""
     if not rows:
         return ""
     low = str(q or "").strip()[:60].lower()
@@ -1148,8 +1150,11 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
                ["Release groups none of your ranks or lists place, that TRaSH's or Dictionarry's lists rank. Groups "
                 "you grabbed lately are listed first, with a Stage button. TRaSH is asked first, Dictionarry is the "
                 "second opinion.",
-                Html("Stage puts the move on <a href='/changes'>Changes</a>. Plan, read and Apply it there. Or "
-                     "leave a group unranked: that is fine, a group nothing ranks scores 0.")],
+                Html("Stage puts the move in the Staged list (every library). Plan, read and Apply it on "
+                     "<a href='/changes'>Changes</a>. Or leave a group unranked: that is fine, a group nothing ranks "
+                     "scores 0.") if ladder else
+                Html(f"Stage on the <a href='{_e(page_url(LADDER_PATH, lib=lib or None))}#suggested-ranks'>Ladder</a>: "
+                     "this page only reads. Or leave a group unranked: that is fine, a group nothing ranks scores 0.")],
                more=["Only x264 Tier 1 to 3 and LQ, blocked (never grabbed) are suggested: the guides' x265 lists "
                      "don't follow this ladder's order, so an x265 rank is always your call (What if shows what a "
                      "move would do).",
@@ -1179,9 +1184,16 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
             else:
                 # review 4 (B10): the button names what it stages, as the green "Staged: x264 Tier 2" pill does
                 lbl = LQ_STAGE if r["tier"] == "lq" else f"Stage: {tier_word(r['tier'])}"
-                act = "<td class=act>" + post_form(
-                    "/changes/move", {"group": r["group"], "tier": r["tier"]}, lbl, "small",
-                    aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
+                if ladder:
+                    act = "<td class=act>" + post_form(
+                        "/changes/move", {"group": r["group"], "tier": r["tier"], "back": LADDER_BACK,
+                                          "lib": ladder}, lbl, "small",
+                        aria=f"Stage {r['group']} as {arrtool.SUGGEST_LABELS.get(r['tier'], r['tier'])}") + "</td>"
+                else:
+                    # 1.1.2: Ranks only reads; the move is staged on the Ladder, filled in there
+                    act = (f"<td class=act><a class='btn small' href='{_e(ladder_move_href(r['group'], r['tier'], lib))}' "
+                           f"aria-label='Stage {_e(r['group'])} as {_e(arrtool.SUGGEST_LABELS.get(r['tier'], r['tier']))} "
+                           f"on the Ladder'>{_e(lbl)} on the Ladder →</a></td>")
             t.append(f"<tr><td><a href='{_e(page_url('/what-if', group=r['group']))}'>{_e(r['group'])}</a></td>"
                      # the column says Suggested: the cell is the rank and its source alone
                      f"<td>{_e(suggested_rank_words(r['tier'], r['source']))}</td>"
@@ -1192,7 +1204,7 @@ def suggested_ranks_html(rows, show_all=False, q="", lib=None):
     else:
         out.append("<p class='mut emptyl'>None of these groups was grabbed lately: nothing here needs you.</p>")
     if len(main) > len(shown):
-        out.append(f"<p class=mut><a href='{_e(page_url('/tiers', sug='all', q=low or None, lib=lib or None))}#suggested-ranks'>"
+        out.append(f"<p class=mut><a href='{_e(page_url(LADDER_PATH if ladder else '/tiers', sug='all', q=low or None, lib=ladder or lib or None))}#suggested-ranks'>"
                    f"Show all {len(main)}</a></p>")
     if rest:
         out.append(f"<details class=hfold><summary>{plural(len(rest), 'more group')}: never grabbed, or a name that "
@@ -1293,10 +1305,13 @@ def conversion_html(cv):
             + "<div class=pline>" + post_form(CONVERT_POST, {}, "Stage the conversion", "pri") + "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, ladder=None, short=False):
     """the Rank ladder's footer: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
-    since the move), and where an old copy differs, with the commands to make it the repo's"""
+    since the move), and where an old copy differs, with the commands to make it the repo's. ladder: the Ladder's
+    library: each move's Stage (back to this version's rank, /changes/move back=ladder). Without it (Ranks, which
+    only reads since 1.1.2) a link to the Ladder's Move a release group with that move filled in. short: the moves
+    only (the Ladder), never the copy's diff and commands"""
     # the heading says "in use" once
     src = {"image": "the ones that came with this version (no rank moves saved)",
            "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json)",
@@ -1342,14 +1357,17 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                         "Your move still wins")
             else:
                 note = ""
-            if lib:
-                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED, "library": lib},
-                                "Stage: every library's rank", "small",
-                                aria=f"Stage {r['group']} in {lib} back to the rank every library uses")
+            lbl_ = "Stage: every library's rank" if lib else "Stage: this version's rank"
+            aria_ = (f"Stage {r['group']} in {lib} back to the rank every library uses" if lib else
+                     f"Stage {r['group']} back to this version's rank")
+            if ladder:
+                act = post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+                                                      **({"library": lib} if lib else {}), back=LADDER_BACK,
+                                                      lib=ladder), lbl_, "small", aria=aria_)
             else:
-                act = post_form("/changes/move", {"group": r["group"], "tier": arrtool.RANK_SHIPPED},
-                                "Stage: this version's rank", "small",
-                                aria=f"Stage {r['group']} back to this version's rank")
+                # 1.1.2: Ranks only reads; the Ladder stages it, filled in there
+                act = (f"<a class='btn small' href='{_e(ladder_move_href(r['group'], arrtool.RANK_SHIPPED, lib or None, lib or None))}'"
+                       f" aria-label='{_e(aria_)} on the Ladder'>{_e(lbl_)} on the Ladder →</a>")
             out.append(f"<tr><td>{_e(r['group'])}</td>" +
                        (f"<td>{_e(lib + ' only' if lib else 'every library')}</td>" if per_lib else "") +
                        f"<td>{_e(tier_word(r['to']))}"
@@ -1357,9 +1375,15 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None):
                        f"<td>{_e(rank_pos_words(r.get('shipped_now')))}</td><td class=mut>{_e(note)}</td>"
                        f"<td class=act>{act}</td></tr>")
         out.append("</table><p class=mut>Only your moves are saved. Every other group follows this tool's ranks, "
-                   "so rank fixes in a new version still reach you. A move goes through Changes like any change." +
+                   "so rank fixes in a new version still reach you. A move is staged on the Ladder and goes through "
+                   "Changes like any change." +
                    (" A move for one library only is laid on after the moves for every library, so it wins in that "
                     "library. Every other library keeps its ranks." if per_lib else "") + "</p>")
+    if short:
+        if not rows:
+            return ""
+        out.append("</section>")
+        return "".join(out)
     if source == "copy in /config":
         cv = conversion or {}
         out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
@@ -1383,19 +1407,17 @@ TIERS_BACK_RX = re.compile(r"^/tiers(?:\?lib=" + arrtool.INSTANCE_NAME_RX.patter
 
 
 def whatif_stage_into(preview, lib, libs):
-    """1.1.2 (S02-R2-05): Ranks' inline What if gets What if's own Stage this move (POST /changes/move: group, tier,
-    library), hidden: the page script fills its fields from the box (value only) and shows it under an answer, so a
-    move is staged in place. Without script it stays hidden and the chips open What if, as before"""
+    """1.1.2: under Ranks' inline What if answer, a link to the Ladder's Move a release group (the one place a rank
+    change is staged, the owner's decision of 2026-12-21), hidden: the page script sets its group and rank from the box
+    (URL parameters, never HTML) and shows it under an answer. It stages nothing: Stage is pressed on the Ladder.
+    Without script it stays hidden and the chips open What if, as before"""
     if not preview or not preview.endswith("</section>"):
         return preview
     one = lib if lib and len(libs) > 1 and lib in libs else ""
-    form = ("<form method=post action='/changes/move' class=wistage data-oa=wistage hidden>"
-            "<input type=hidden name=group value=''><input type=hidden name=tier value=''>"
-            + (f"<input type=hidden name=library value='{_e(one)}'>" if one else "")
-            + f"<input type=hidden name=back value='{_e(page_url('/tiers', lib=lib if one else None))}'>"
-            "<button class=pri>Stage this move</button> <span class=mut>adds it to the staged changes on Changes. "
-            "Nothing is applied</span></form>")
-    return preview[:-len("</section>")] + form + "</section>"
+    link = (f"<p class=wistage data-oa=wistage hidden><a class='btn pri' href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
+            "Stage this move on the Ladder →</a> <span class=mut>fills the move in there. Nothing is staged until "
+            "you press Stage move</span></p>")
+    return preview[:-len("</section>")] + link + "</section>"
 
 
 def render_tiers(d, q="", err="", app=None, ranks="", preview=""):

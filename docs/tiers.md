@@ -325,8 +325,8 @@ ladder (the same places as Rank it like). A confirm page shows what will be stag
 - Remove one with **Remove…** (a confirm page). The next plan scores its format 0 in every profile; the format
   itself stays in the arr until you delete it there.
 - Removing a rank leaves its groups on "no rank" in that library. The confirm page says so.
-  Their files get no rank score until you move each group back: with What if, or **Stage: every library's rank** on
-  Ranks → Ranks in use.
+  Their files get no rank score until you move each group back: with the Ladder's Move a release group, or **Stage:
+  every library's rank** under Ranks in use on the Ladder.
 
 They are kept in `config/instances.json`, per library, under `custom_tiers`:
 
@@ -550,9 +550,9 @@ in three ways. They are not the same, and which one you use is your call:
 |---|---|---|
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
-| **Move a group to another rank:** **What if** on the page (or `arrtool.py what-if --move GROUP=TIER` to see it), then Stage, Run plan and Apply. Suggested ranks, TRaSH compare, Dictionarry and **Stage: block this group** stage the same kind of move | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group to another rank:** **Move a release group** on the Ladder (see it first on **What if**, or `arrtool.py what-if --move GROUP=TIER`), then Run plan and Apply. Suggested ranks (on the Ladder) stage the same kind of move; What if, Ranks, TRaSH compare, Dictionarry and To fix's **Stage: block this group** link to the Ladder with the move filled in (1.1.2: the Ladder is the only place a rank change is staged) | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
 | **Place a whole x265 rank in one library:** ▲, ▼ or Move on its row on the Ladder, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`, `{"qxr": "slot:sartre"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
-| **Move a group in one library only:** the same, with **in LIBRARY only** picked in What if's (or Changes' Move a group) library list, or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
+| **Move a group in one library only:** the same, with **in LIBRARY only** picked in the Ladder's Move a release group library list (What if's list fills it in), or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
 The score keys for `score_overrides` are the left column of the x265 table above (`prof`, `sev`, `qxr`, `tigole` …)
 and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
@@ -641,8 +641,9 @@ checks last read (`trash-watch`, `dict-watch`): TRaSH first, Dictionarry as the 
 dual-audio lists and Dictionarry's Banned lists suggest **LQ, blocked (never grabbed)**; TRaSH's HD Bluray / WEB Tier 0N and
 Dictionarry's "Quality Tier N" (N 1 to 3) suggest **x264 Tier N** (the best one listed). No x265 rank is ever
 suggested: the guides' x265 lists don't follow this ladder's order. The suggestion shows on To fix's new-group rows
-("suggested: x264 Tier 2 (TRaSH)") and under **Suggested ranks** on the Rank ladder page, each with a Stage button
-(the usual `/changes/move`, so it is a rank move as above); `groups-report` prints it too. Nothing is moved until you stage it and Apply.
+("suggested: x264 Tier 2 (TRaSH)", with a link that fills the move in on the Ladder) and under **Suggested ranks**
+on the Ladder, each with a Stage button (the usual `/changes/move`, for every library, so it is a rank move as above);
+Ranks lists them too, read only, each linking to the Ladder. `groups-report` prints it too. Nothing is moved until you stage it and Apply.
 
 **From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
 the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank

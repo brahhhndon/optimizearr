@@ -559,8 +559,10 @@ class Render(unittest.TestCase):
               "stage": {"action": "/changes/move", "fields": {"group": "GRP", "tier": "lq"},
                         "label": "Stage as low quality"}}
         h = S.render_fix([lq], "lqcand")
-        self.assertIn("action='/changes/move'", h)
-        self.assertIn(">Stage as low quality<", h)
+        # 1.1.2: staged on the Ladder only; the row links there with the move filled in
+        self.assertNotIn("action='/changes/move'", h)
+        self.assertIn("href='/ladder?group=GRP&amp;tier=lq#lmove'", h)
+        self.assertIn(">Stage as low quality on the Ladder →<", h)
 
 
 class RecentFromJournal(unittest.TestCase):

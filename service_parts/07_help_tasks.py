@@ -279,7 +279,8 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
     if lib:
         out.append(f"<p class=mut>A move for {_e(lib)} only: only {_e(lib)} is scored below, every other library keeps "
                    "its ranks.</p>")
-    stage_f = {"group": group, "tier": tier, "library": lib}
+    # 1.1.2 (the owner's decision of 2026-12-21): What if only reads; the move is staged on the Ladder, filled in there
+    stage_href = ladder_move_href(group, tier, lib or None, lib or None)
     stacked = whatif_stacked(r)
     if stacked and not same:
         out.append(f"<section class=warn><p><b>{plural(stacked, 'file or grab', 'files and grabs')} would match two "
@@ -334,15 +335,15 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
     elif involved:
         # a move that only makes files score lower isn't pushed: Stage is a plain button then
         tot = whatif_totals(r)
-        loud = "" if (tot["down"] and not tot["up"]) or stacked else "pri"
-        out.append("<section>" + post_form("/changes/move", stage_f, "Stage this move", loud) +
-                   " <span class=mut>adds it to the staged changes on the Changes page. Nothing is applied</span>"
+        loud = "btn" if (tot["down"] and not tot["up"]) or stacked else "btn pri"
+        out.append(f"<section><a class='{loud}' href='{_e(stage_href)}'>Stage this move on the Ladder →</a>"
+                   " <span class=mut>fills the move in there: nothing is staged until you press Stage move</span>"
                    + (f"<p class=mut>This move is for {_e(lib)} only, so {_e(lib)} must be its own Radarr or Sonarr "
                       "in your config. A studio's titles inside a Radarr shared with other titles can't have their "
                       "own ranks.</p>" if lib else "") + "</section>")
     else:
         out.append("<section><p>Nothing in your libraries uses this group yet: staging only changes how its future "
-                   "releases score.</p>" + post_form("/changes/move", stage_f, "Stage this move")
+                   "releases score.</p>" + f"<a class=btn href='{_e(stage_href)}'>Stage this move on the Ladder →</a>"
                    + "</section>")
     # filed under What if (its tabs, About and sidebar place), the question as the heading
     q = f"What if {group} moved to {tier_word(tier)}" + (f" in {lib} only" if lib else "")

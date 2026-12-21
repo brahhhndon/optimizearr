@@ -254,7 +254,8 @@ class SameForms(unittest.TestCase):
     """the layout moved; what each button posts did not (the per-library Use the recommendations went: the page's
     one bulk button covers every library, and the endpoint still takes an instance, tested in
     test_format_choices_clear)"""
-    BASE = {("/changes/decision", ("enabled", "key")), ("/changes/move", ("group", "tier")),
+    # 1.1.2: a group's rank is staged on the Ladder only (Changes links there), so no /changes/move form here
+    BASE = {("/changes/decision", ("enabled", "key")),
             ("/changes/plan", ()), ("/changes/score", ("instance", "key", "value")), ("/find", ("q",))}
 
     def test_every_form_with_its_fields(self):

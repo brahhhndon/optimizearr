@@ -751,10 +751,11 @@ names them and says why ("4 libraries are set to Read only and left out (…): O
 profiles or scores"), with how to change that (change the type from Read only on Settings → Libraries), and What
 Apply changes links there from under its table.
 
-**What a rank move writes.** Moving a release group to another rank (from What if, Suggested ranks, TRaSH compare,
-Dictionarry or **Stage: block this group**) saves only the move, in `/config/rank-moves.json`, laid on top of the tiers
+**What a rank move writes.** Moving a release group to another rank (staged on the Ladder only, since 1.1.2: its
+**Move a release group**, Suggested ranks or Ranks in use; What if, Ranks, TRaSH compare, Dictionarry and **Stage: block
+this group** on To fix link there with the move filled in) saves only the move, in `/config/rank-moves.json`, laid on top of the tiers
 that come with the image whenever they load: the rank, regex and score fixes in later releases still reach every
-group you didn't move, and your move wins for the groups you did. **Ranks → Rank ladder → Ranks in use** lists each
+group you didn't move, and your move wins for the groups you did. **Ranks in use** (on the Ladder, read only on Ranks) lists each
 move with the image's rank for that group, says when that rank changed since your move, and has **Stage: this
 version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
 old copy: Settings → General → Config backups → Rank moves copies → **Roll back…** puts one back (then plan and
@@ -1066,7 +1067,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   that score 0 on this library's own ladder. The samples come from `data/tier-samples.json` (written from the test
   fixtures by `tools/gen_samples.py`); without that file the Explain column and its legend line are left out.
   - **Suggested ranks:** release groups none of your ranks or lists place, that TRaSH's or Dictionarry's lists rank.
-    Groups grabbed lately are listed with the rank suggested and a Stage button (**Stage: block this group** for LQ,
+    Ranks only reads (1.1.2): each row links to the Ladder, where the same list has the Stage buttons. Groups grabbed
+    lately are listed with the rank suggested and a Stage button (**Stage: block this group** for LQ,
     blocked (never grabbed)); groups never grabbed, and names that look like a word (all small letters, or two
     characters or fewer), are folded below with no Stage button, each still linked to What if. Only x264 Tier 1 to 3
     and LQ, blocked are suggested; an x265 rank is always your call. See [tiers.md](tiers.md#suggested-ranks).
@@ -1091,7 +1093,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   has everything Organize had: the file counts per rank now and after the staged changes, the cutoff lines, the copy
   columns, your own ranks, and Up, Down and Place. See [tiers.md](tiers.md#the-ladder-and-your-own-ranks).
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
-  button to stage it. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
+  link, **Stage this move on the Ladder →**, that fills the move in on the Ladder's Move a release group (What if
+  itself stages nothing; 1.1.2, the Ladder is the only place a rank change is staged). Ranks' inline What if shows the
+  same link under an answer. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
   same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed
   library's ladder shares (x265 best first, then the x264 ranks, LQ and no rank), then **Only <libraries>** with the
   ranks only some ladders use, so each rank is listed once. A chip for a group that can't be moved says so at once,

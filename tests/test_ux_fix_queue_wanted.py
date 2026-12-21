@@ -110,7 +110,7 @@ class FixRows(C.ServiceBase):
                         "label": "Stage as low quality"})
         html = S.fix_actions(it)
         self.assertLess(html.index("Stage as low quality"), html.index("Open Indexers"))
-        self.assertIn("class='pri rowpri'>Stage as low quality", html)     # one Stage style: outlined (D5)
+        self.assertIn("class='btn pri rowpri' href='/ladder?group=Fakers&amp;tier=lq#lmove'", html)   # 1.1.2: Ladder
 
     def test_hide_goes_under_more_even_as_the_only_extra(self):
         # round 26, D1: Hide beside the row's button took about 600 px and squeezed the item column, so it is under

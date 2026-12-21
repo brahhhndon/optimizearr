@@ -392,7 +392,11 @@ class Suggestions(unittest.TestCase):
         self.assertIn("Suggested ranks", html)
         self.assertIn("<td>x264 Tier 1 (TRaSH)</td>", html)
         self.assertIn("staged: LQ, blocked", html)
-        self.assertEqual(html.count("action='/changes/move'"), S.SUGGEST_SHOWN - 1)
+        # 1.1.2: Ranks only reads (each a link to the Ladder, filled in); the Ladder's own list has the Stage buttons
+        self.assertEqual(html.count("action='/changes/move'"), 0)
+        self.assertEqual(html.count("#lmove'"), S.SUGGEST_SHOWN - 1)
+        self.assertEqual(S.suggested_ranks_html(rows, ladder="radarr").count("action='/changes/move'"),
+                         S.SUGGEST_SHOWN - 1)
         self.assertIn("Show all 29", html)
         self.assertNotIn("Show all", S.suggested_ranks_html(rows, True))
         self.assertEqual(S.suggested_ranks_html([]), "")

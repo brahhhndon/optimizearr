@@ -2688,6 +2688,7 @@ def override_rows_html(ovs, edits, libs):
     rows = {nk: v for nk, v in rows.items() if nk[0] in (libs or {})}
     if not rows:
         return "<p class='mut ovnone'>No library has a score override yet.</p>"
+    rank_keys = ladder_rank_keys()
     lis = []
     for (n, k), v in sorted(rows.items(), key=lambda kv: (str(kv[0][0]), score_key_word(kv[0][1]))):
         if (n, k) in staged:
@@ -2696,11 +2697,17 @@ def override_rows_html(ovs, edits, libs):
                       f"{fmt_n(sv) if sv is not None else 'back to its default'}") + " <span class=mut>staged</span>")
         else:
             sv, num = v, _e(fmt_n(v))
-        rm = "" if (n, k) in staged and sv is None else post_form(
-            "/changes/score", {"instance": n, "key": k, "value": ""}, "Remove", "small",
-            aria=f"Remove the score override of {score_key_word(k)} in {n}")
-        chg = (f"<a class='btn small' href='{_e(page_url('/changes', at='add', ovlib=n, ovkey=k))}#add' "
-               f"aria-label='{_e(f'Change the score of {score_key_word(k)} in {n}')}'>Change…</a>")
+        if k in rank_keys:
+            # 1.1.2: a rank's or a legacy label's score changes on the Ladder only: its row there (blank it to remove)
+            rm, chg = "", (f"<a class='btn small' href='{_e(page_url(LADDER_PATH, lib=n))}#{_e(ladder_row_id(k))}' "
+                           f"aria-label='{_e(f'Change the score of {score_key_word(k)} in {n} on the Ladder')}'>"
+                           "On the Ladder →</a>")
+        else:
+            rm = "" if (n, k) in staged and sv is None else post_form(
+                "/changes/score", {"instance": n, "key": k, "value": ""}, "Remove", "small",
+                aria=f"Remove the score override of {score_key_word(k)} in {n}")
+            chg = (f"<a class='btn small' href='{_e(page_url('/changes', at='add', ovlib=n, ovkey=k))}#add' "
+                   f"aria-label='{_e(f'Change the score of {score_key_word(k)} in {n}')}'>Change…</a>")
         lis.append(f"<li><span><b>{_e(n)}</b>: {_e(score_key_word(k))} = {num}</span><span class=ovacts>{chg}{rm}"
                    "</span></li>")
     return "<div class=ovrows><p class=mut>Your score overrides:</p><ul class=ovlist>" + "".join(lis) + "</ul></div>"
@@ -3048,7 +3055,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        "above to take it back.</p>")
         out.append(post_form("/changes/discard", {}, "Discard staged changes…", ""))   # V3: neutral (amber confirm)
     else:
-        out.append("<p class='mut emptyl'>Nothing staged. Add a change below, or stage a move from a What if page. "
+        out.append("<p class='mut emptyl'>Nothing staged. Add a change below, or move a rank or a group on the <a href='/ladder'>Ladder</a>. "
                    "Running plan without a staged change checks the live config.</p>")
     # before the first Apply the plan is the next step: lead with it. The forms stay folded while nothing is staged
     # (a step folded to one line shows them as they are: opening it is the press that asked for them)
@@ -3062,26 +3069,23 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
             "Run plan (at the top) shows what Optimizearr would set up in each managed library. It only reads.")
             + "</p>")
     # forms: adding a change is part of step 1 (staging), inside its card, so the steps read 1 → 2 → 3
-    tiers = choices.get("tiers") or []
     libs = choices.get("libraries") or {}
-    # no rank chosen at first: a blank choice the browser won't send (and stage refuses), never the top rank
-    opts_t = "<option value='' selected disabled>pick a rank…</option>" + tier_options(tiers)
     out.append("<div id=add class=addc>" + (f"<details class=hfold{' open' if here('add') and not focus else ''}><summary>"
                                             + ("Other changes you can stage" if focus else "Add a change")
                                             + "</summary>" if fold else
                                             "<h3>Add a change</h3>") + here("add") +
                "<p class=mut>Each row stages one kind of change on its own. Use only the one you need.</p>" +
-               "<form class=frow method=post action='/changes/move'><b>Move a group</b><span class=ctl>"
-               "<input name=group required maxlength=40 pattern='[A-Za-z0-9._+-]+' placeholder='release group' "
-               f"aria-label='release group'><span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts_t}"
-               f"</select>{whatif_lib_select(list(libs), name='library')}</span><button aria-label='Stage the group move'>Stage move</button><span class=hint>Gives a release group a new rank. Tip: check "
-               "it on <a href='/what-if'>What if</a> first."
-               + (" To move it in one library only, that library must be its own Radarr or Sonarr in your config."
-                  if len(libs) > 1 else "") + "</span></form>")
+               # 1.1.2 (the owner's decision of 2026-12-21): a group's rank is staged on the Ladder only
+               f"<p class='frow mvlad'><b>Move a group</b> <a href='{_e(ladder_move_href())}'>on the Ladder →</a> "
+               "<span class=hint>Gives a release group a new rank, in every library or one. The Ladder is the one "
+               "place a rank change is staged. Tip: check it on <a href='/what-if'>What if</a> first.</span></p>")
     if libs:
         ov_lib, ov_key = ov_pick if isinstance(ov_pick, tuple) and len(ov_pick) == 2 else (None, None)
         lib_opts = "".join(f"<option{' selected' if n == ov_lib else ''}>{_e(n)}</option>" for n in libs)
-        keys = sorted({k for v in libs.values() for k in v})
+        # 1.1.2 (the owner's decision of 2026-12-21): a rank's or a legacy label's score is set on the Ladder only
+        rank_keys = ladder_rank_keys()
+        keys = sorted({k for v in libs.values() for k in v} - rank_keys)
+        ov_key = None if ov_key in rank_keys else ov_key
         # 1.1.2 (52): each format's score in the library now (a place or an override), not only the default. With
         # one library its own; with several, a score they share, else "varies by library" and the list under it
         cur = choices.get("current") or {}
@@ -3107,10 +3111,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                    "now. Leave the score blank to remove the override."
                    + (f" Other scores that differ from the default:{placed}" if placed else "") +
                    # the legacy labels: placed against the ranks on the Ladder, where the number is worked out
-                   (" A <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy label</span> (the label a file "
-                    f"with no release group gets) is easier to move on the <a href='{LADDER_PATH}'>"
-                    "Ladder</a>: pick the rank it should beat and the score is worked out for you."
-                    if set(keys) & set(legacy_label_keys(tiers_data())) else "") +
+                   (" A rank's score and a <span title='LEGACY264, LEGACY265, LEGACY264HQ, LEGACY264LO'>legacy "
+                    "label</span>'s (the label a file with no release group gets) are set on the "
+                    f"<a href='{LADDER_PATH}'>Ladder</a>, the one place a rank change is staged.") +
                    "</span></form>")
         out.append(override_rows_html(ovs, cs.get("edits"), libs))
     if choices.get("decisions"):

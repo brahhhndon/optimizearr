@@ -4290,6 +4290,22 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
     # a Stage is the row's own fix (nothing reaches the arrs until Apply): before a link to another page, and the
     # row's primary when it has no command
     st = i.get("stage") if isinstance(i.get("stage"), dict) else None
+    if st and st.get("action") == "/changes/move" and isinstance(st.get("fields"), dict):
+        # 1.1.2 (the owner's decision of 2026-12-21): a group's rank is staged on the Ladder only. The row links to its
+        # Move a release group, the group and the suggested rank filled in (a GET: nothing is staged here)
+        grp = str(st["fields"].get("group", ""))
+        t_ = st["fields"].get("tier") or (st.get("default") if st.get("default") in (st.get("pick") or ()) else "")
+        hint = ""
+        if isinstance(st.get("hint"), str) and st["hint"]:
+            wi = st.get("whatif") if isinstance(st.get("whatif"), str) and st["whatif"].startswith("/what-if?") else ""
+            hint = (f"<span class='stagehint mut'>{_e(st['hint'])}" +
+                    (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span> ")
+        # a row with a rank to pick is named for the action, never the suggestion (the owner may pick another there)
+        lbl = (st.get("label") if t_ and not st.get("pick") and st.get("label") else "Pick its rank")
+        out.append(f"{hint}<a class='btn {'small' if out or i.get('area') == 'problem' else 'pri rowpri'}' "
+                   f"href='{_e(ladder_move_href(grp, t_ or None))}' aria-label='{_e(lbl)} for {_e(grp)} on the "
+                   f"Ladder'>{_e(lbl)} on the Ladder →</a>")
+        st = None
     if st and st.get("action") in CHANGE_POSTS and isinstance(st.get("fields"), dict) and st.get("pick"):
         # a rank to pick, then Stage (the Changes form, its group filled in)
         hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in st["fields"].items())

@@ -92,8 +92,10 @@ class NewGroupAndFakes(D.HttpBase):
             h = S.fix_actions(row)
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("action='/changes/move'><input type=hidden name='group' value='QuietTree'><select name=tier", h)
-        self.assertIn("<option value='lq'>", h)
+        # 1.1.2 (the owner's decision of 2026-12-21): the rank is picked and staged on the Ladder, filled in there
+        self.assertNotIn("action='/changes/move'", h)
+        self.assertIn("href='/ladder?group=QuietTree#lmove'", h)
+        self.assertIn("Pick its rank on the Ladder →", h)
 
     def test_fakes_row_no_longer_points_at_indexers_for_staging(self):
         self.start()

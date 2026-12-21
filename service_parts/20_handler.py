@@ -1479,7 +1479,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc = self.service
             # 1.1.2 (decisions 2 and 12): a group move's preview (k= ticked ranks, to=), or a row's "Every
             # library…" (its Move form's fields as a GET: instance, key, place, every=1). Read only
-            lib_ = q.get("lib") or q.get("instance") or None
+            lib_ = q.get("lib") or q.get("instance") or q.get("library") or None
             ticked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k") or []
             if q.get("every") == "1" and q.get("key") and "to" not in q:
                 ticked, to_ = [q["key"]], q.get("place") or ""
@@ -1491,12 +1491,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     v = dict(v, ticked=ticked[:LADDER_GROUP_MAX],
                              preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
                 v = dict(v, open=str(q.get("open") or "")[:40])
+                if v.get("library"):
+                    # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
+                    # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing
+                    v = dict(v, move=ladder_move_view(svc, q, v["library"]))
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page(LADDER_TITLE, f"<section class=warn><p>Can't build the ladder: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
                                   "text/html; charset=utf-8")
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
-                                                 svc.flash.get(q.get("error", ""), ""), row=q.get("row")),
+                                                 svc.flash.get(q.get("error", ""), ""), row=q.get("row"),
+                                                 at=q.get("at")),
                               "text/html; charset=utf-8")
         if path == STYLES_PATH:
             svc = self.service
@@ -4963,6 +4968,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 1.1.2 (S02-R2-05): Ranks' inline What if's Stage this move comes back to Ranks (a fixed shape, \Z)
             tiers_back = str(f.get("back") or "") if path == "/changes/move" and \
                 TIERS_BACK_RX.match(str(f.get("back") or "")) else None
+            if path == "/changes/move" and f.get("back") == LADDER_BACK:
+                # 1.1.2: the Ladder's Move a release group (and its suggested ranks' and rank moves' Stage): back to
+                # the Ladder's library (a checked name), the result in that section, a refusal there too
+                lb_ = str(f.get("lib") or f.get("library") or "")
+                tiers_back = page_url(LADDER_PATH, lib=lb_ if arrtool.INSTANCE_NAME_RX.match(lb_) else None,
+                                      at="move") + "#" + LADDER_MOVE_ID
             dest = tiers_back or dest
             built = None
             ladder_score = path == "/changes/score" and f.get("back") == LADDER_BACK

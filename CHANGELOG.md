@@ -5,6 +5,13 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **The Ladder is the only place a rank change is staged** (owner decision, 2026-12-21). The Ladder gains **Move a
+  release group** (a group, its new rank or "this version's rank", every library or one), each rank's groups as
+  chips that fill it in, **Suggested ranks** and **Ranks in use** with their Stage buttons, all the same
+  `/changes/move` staging. Ranks, What if (and Ranks' inline What if), Changes, To fix, TRaSH compare and
+  Dictionarry no longer stage a move: each links to the Ladder with the move filled in, and nothing is staged until
+  you press Stage there. Changes' Score override leaves out a rank's and a legacy label's score (set on the Ladder).
+  A test renders every demo page and fails if any page but the Ladder has a rank staging form.
 - **The Ladder is the one rank editor** (owner decision 1). It is no longer a preview, and it is the first page under
   Ranks and profiles. The old Organize address (`/tiers/organize`) sends you to the Ladder for the same library.
   Ranks only reads now, with an **Edit on the Ladder** link for each library. Preferences keeps its lists, guards

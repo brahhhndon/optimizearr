@@ -111,3 +111,14 @@ section.lprev p{margin:.3em 0}
 .lpreset{margin-top:.8em}
 .lpreset h2{margin:.2em 0 .3em;font-size:1em}
 .lpreset ul{margin:.2em 0 .4em}
+/** 1.1.2 (the owner's decision of 2026-12-21): Move a release group, the suggested ranks and the rank moves in use,
+    the Ladder being the one place a rank change is staged */
+.lmove,.ledit #suggested-ranks,.ledit #ranks-in-use{margin-top:.8em}
+.lmove h2,.ledit #suggested-ranks h2,.ledit #ranks-in-use h2{margin:.2em 0 .3em;font-size:1em}
+.lmove form.frow{display:flex;flex-wrap:wrap;gap:.35em .6em;align-items:center}
+.lmove form.frow .ctl{display:flex;flex-wrap:wrap;gap:.35em .5em;align-items:center}
+.lmove form.frow select{max-width:22em}
+ul.lgroups{margin:.3em 0;padding:0;list-style:none}
+ul.lgroups li{padding:.2em 0;line-height:1.9}
+ul.lgroups li>b{margin-right:.4em}
+a.gchip{text-decoration:none}

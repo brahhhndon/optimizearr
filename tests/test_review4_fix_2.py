@@ -172,8 +172,9 @@ class SmallItems(unittest.TestCase):
 
     def test_suggested_stage_names_its_rank(self):
         rows = [{"group": "NovaEnc", "tier": "t3", "source": "trash", "grabs": 4}]
-        h = S.suggested_ranks_html(rows)
+        h = S.suggested_ranks_html(rows, ladder="radarr")              # 1.1.2: staged on the Ladder
         self.assertIn(f">Stage: {S.tier_word('t3')}</button>", h)
+        self.assertIn(f">Stage: {S.tier_word('t3')} on the Ladder →</a>", S.suggested_ranks_html(rows))
         self.assertNotIn(">Stage</button>", h)
 
     def test_staging_line_left_off_on_suggestions(self):

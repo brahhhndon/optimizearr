@@ -68,7 +68,8 @@ class Pages(CH.Base):
         self.assertEqual((code, r.getheader("Location")), (303, "/ladder?lib=sonarr"))
         h = self.get("/ladder?lib=sonarr")
         self.assertRegex(h, r"<tr (?:role=row )?id='lr-megusta'")
-        self.assertIn("<span class='gchip mut'>", h)                     # the group count, a chip on the name line
+        # the group count, a chip on the name line: it opens the rank's groups under Move a release group (1.1.2)
+        self.assertIn("<a class='gchip mut' href='/ladder?lib=sonarr&amp;groups=1#lg-megusta'", h)
         self.assertNotIn("as shipped", h)
         self.assertNotIn("this version&#x27;s place", h)
 

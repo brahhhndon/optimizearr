@@ -233,11 +233,11 @@ class Links(unittest.TestCase):
     def test_whatif_stage_form_is_hidden_in_the_section(self):
         pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
         h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
-        self.assertTrue(h.endswith("</form></section>"))
-        self.assertIn("<form method=post action='/changes/move' class=wistage data-oa=wistage hidden>", h)
-        self.assertIn("<input type=hidden name=library value='radarr'>", h)
-        self.assertIn("<input type=hidden name=back value='/tiers?lib=radarr'>", h)
-        self.assertNotIn("data-inplace", S.inplace_forms(h))          # empty fields: never marked by the server
+        # 1.1.2: a link to the Ladder's Move a release group (staged there only), its library carried
+        self.assertTrue(h.endswith("</p></section>"))
+        self.assertIn("<p class=wistage data-oa=wistage hidden><a class='btn pri' "
+                      "href='/ladder?lib=radarr&amp;library=radarr#lmove'>", h)
+        self.assertNotIn("<form method=post", h)
         self.assertEqual(S.whatif_stage_into("", "radarr", []), "")
 
 

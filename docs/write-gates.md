@@ -93,8 +93,12 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - run `arrtool.py apply` as a subprocess, so every refusal in `apply` still runs;
   - record who-and-when in the job log and show apply's output and the verify result on the page.
 - **Staging** writes only files under `/config/pending/`, live only after Run plan → Apply:
-  - Changes to apply: rank moves, score overrides, decisions. A rank move (What if, Suggested ranks, TRaSH compare,
-    Dictionarry, Stage: block this group, all `/changes/move`) stages only the move into the pending `rank-moves.json`
+  - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
+    only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
+    Ranks in use Stage buttons, each with `back=ladder` and `lib` (where the press lands, a checked name); What if,
+    Ranks, Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
+    filled in by a GET, and `tests/test_1_1_2_ladder_only_staging.py` renders every demo page to prove no other page
+    has a form for it, nor for a rank's place, a legacy label or your own ranks. It stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
     copies it to `/config/rank-moves.json` (the old file kept in `state/config-backups/`), and arrtool lays it on the
     shipped `data/tiers.json` whenever it loads. A move that would take the last group out of an x265 rank is
@@ -189,8 +193,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
-  - Stage: block this group on To fix is the usual `/changes/move` staging. The Dictionarry tab of the Ranks hub
-    (`/dict`, from `dict-watch.json`) and To fix's Dictionarry rows stage the same way: a group Dictionarry bans
+  - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
+    there, filled in). The Dictionarry tab of the Ranks hub (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
+    rows link the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
   - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |

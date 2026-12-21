@@ -2513,7 +2513,8 @@ def render_dict(rep, note="", err=""):
                    "<th>stage</th></tr>")
         for r in sel[:300]:
             st = dict_stage(r)
-            btn = post_form(st["action"], st["fields"], st["label"], "small") if st else ""
+            # 1.1.2: staged on the Ladder only (the owner's decision of 2026-12-21), filled in there
+            btn = ladder_stage_link(st["fields"]["group"], st["fields"]["tier"], st["label"]) if st else ""
             # see it first: the same What if the TRaSH rows link, with the staged rank picked
             if re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", r["group"]):
                 wi = page_url("/what-if", group=r["group"], tier=st["fields"]["tier"]) if st else \
@@ -2588,18 +2589,18 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None):
         for r in rows[:300]:
             btn = ""
             if kind == "new_lq":
-                btn = post_form("/changes/move", {"group": r["group"], "tier": "lq"}, LQ_STAGE)
+                btn = ladder_stage_link(r["group"], "lq", LQ_STAGE, "")
             elif kind == "tier_mismatch":
                 nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
                 t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
                 if t:
-                    btn = post_form("/changes/move", {"group": r["group"], "tier": t}, f"Stage as {tier_word(t)}")
+                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
             elif kind == "unknown_tier":
                 # a group in several TRaSH lists (bluray tier 3, web tier 1) is staged at its best tier
                 nums = sorted(re.findall(r"tier-(\d\d)", " ".join(_strs(r.get("trash")))))
                 t = next((TRASH_TIER[x] for x in nums if x in TRASH_TIER), None)
                 if t:
-                    btn = post_form("/changes/move", {"group": r["group"], "tier": t}, f"Stage as {tier_word(t)}")
+                    btn = ladder_stage_link(r["group"], t, f"Stage as {tier_word(t)}", "")
             btn = btn or TRASH_KIND_NEXT.get(kind, "").replace("{w}", _e(page_url("/what-if", group=r["group"])))
             key = f"{kind}:{r['group'].lower()}"
             btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
