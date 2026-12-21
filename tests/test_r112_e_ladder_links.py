@@ -43,7 +43,7 @@ class Pages(CH.Base):
 
     def test_ranks_folds_the_matrix_and_the_legacy_labels(self):
         h = self.get("/tiers?lib=sonarr")
-        self.assertIn("<section class='ladder fold'><details><summary><h2>Ranks and scores <span class=mut>· ", h)
+        self.assertIn("<section class='ladder fold'><details open><summary><h2>Ranks and scores <span class=mut>· ", h)  # ranks-16: open
         self.assertIn("<section id=legacy class='legacy fold'><details><summary><h2>Legacy labels", h)
         self.assertIn("placed on the Ladder", h)
         # every rank row links to its own row on the Ladder
@@ -69,7 +69,9 @@ class Pages(CH.Base):
         h = self.get("/ladder?lib=sonarr")
         self.assertRegex(h, r"<tr (?:role=row )?id='lr-megusta'")
         # the group count, a chip on the name line: it opens the rank's groups under Move a release group (1.1.2)
-        self.assertIn("<a class='gchip mut' href='/ladder?lib=sonarr&amp;groups=1#lg-megusta'", h)
+        # ranks-10 (1.1.2): it opens the rank's groups right under its name, each filling in Move a release group
+        self.assertIn("<details class=lgd><summary class='gchip mut' title='Its groups, to move one'>1 group</summary>", h)
+        self.assertIn("<a class=chip href='/ladder?lib=sonarr&amp;group=MeGusta#lmove'", h)
         self.assertNotIn("as shipped", h)
         self.assertNotIn("this version&#x27;s place", h)
 
@@ -129,7 +131,7 @@ class Pages(CH.Base):
 
     def test_preferences_says_where_upgrades_stop_and_links_rows(self):
         h = self.get("/preferences?lib=sonarr")
-        self.assertIn("staged under Score thresholds on <a href='/profiles'>Profiles</a>", h)
+        self.assertIn("staged on the <a href='/ladder?lib=sonarr'>Ladder</a>, next to its cutoff line", h)  # ranks-15
         self.assertNotIn("as shipped", h)
         self.assertIn("href='/ladder?lib=sonarr#lr-megusta'>Edit on Ladder →</a>", h)
         self.assertRegex(h, r"<tr (?:role=row )?id='pr-megusta'>")
@@ -141,7 +143,7 @@ class Pages(CH.Base):
         h = S.prefs_until_html(v)
         self.assertIn("Upgrades stop at <b>5,600</b> today, <b>3,700</b> after the next Apply", h)
         self.assertIn("Upgrades stop at <b>2,200</b>", h)
-        self.assertIn("staged under Score thresholds on <a href='/profiles'>Profiles</a>", h)
+        self.assertIn("staged on the <a href='/ladder'>Ladder</a>, next to its cutoff line", h)    # ranks-15
         self.assertIn("Upgrades stop at <b>3,700</b> points", S.prefs_until_html({"until": 3700, "gap": 300}))
 
 

@@ -204,7 +204,7 @@ class LatestImports(unittest.TestCase):
 
 class LadderWords(unittest.TestCase):
     def test_own_format_names_where_it_is_kept(self):
-        self.assertEqual(S.ORGANIZE_OWN_ADD_FROM["kept"], "your own format (Changes → your own formats)")
+        self.assertEqual(S.ORGANIZE_OWN_ADD_FROM["kept"], "yours, kept scoring")  # Keep/Stop scoring live on the Ladder
         with open(os.path.join(ROOT, "service_parts", "24_ladder_editor.py")) as fh:
             src = fh.read()
         self.assertIn("(f\" ({when_text(fl['at'])})\" if fl.get(\"at\") else \"\")", src)

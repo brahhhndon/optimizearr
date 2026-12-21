@@ -238,8 +238,7 @@ class Pages(CH.Base):
         for route in (S.LEGACY_POST, S.RANK_PLACE_POST, S.LEGACY_STEP_POST, S.CTIER_POST, "/changes/score",
                       S.RANK_ORDER_POST):
             self.assertNotIn(route, posts)
-        self.assertIn("Edit sonarr on the Ladder</a>", h)
-        self.assertIn("href='/ladder?lib=radarr'", h)
+        self.assertIn("<a href='/ladder?lib=sonarr'>Edit on the Ladder →</a>", h)   # ranks-16: one link, this library
         self.assertNotIn("/tiers/organize", h)
 
     def test_preferences_has_no_ordering_controls(self):

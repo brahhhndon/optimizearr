@@ -662,12 +662,16 @@ class BigDemo(unittest.TestCase):
         from _bigdemo import get
         st, h = get(self.demo.port, "/tiers")
         self.assertEqual(st, 200)
+        # ranks-19 (1.1.2): Ranks has one line about them, linked to the Ladder's list; Ranks only reads
+        self.assertIn("<b>Suggested ranks</b>: 18 release groups your ranks don&#x27;t place, 1 grabbed lately.", h)
+        self.assertNotIn("action='/changes/move'", h)
+        self.assertNotIn(">Lumenfall</a>", h)
+        st, h = get(self.demo.port, "/ladder?lib=radarr")
+        self.assertEqual(st, 200)
         sec = h[h.index("id=suggested-ranks"):]
         sec = sec[:sec.index("</section>")]
         main, fold = sec.split("<details class=hfold>")
         self.assertIn(">Lumenfall</a>", main)                                  # the one grabbed lately
-        self.assertEqual(main.count("action='/changes/move'"), 0)              # 1.1.2: Ranks only reads
-        self.assertEqual(main.count("on the Ladder →</a>"), 1)
         self.assertIn("17 more groups: never grabbed", fold)
         self.assertNotIn("/changes/move", fold)
 

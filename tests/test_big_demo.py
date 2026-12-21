@@ -668,7 +668,7 @@ class TheBigDemoHasRealStates(unittest.TestCase):
         self.assertEqual((len(rows), sum(1 for r in rows if not r.get("grabs"))), (18, 17))
         kg = _rd("known-groups.json")["groups"]
         self.assertTrue(all(e.get("source") == "Dictionarry" and e.get("list") for v in kg.values() for e in v))
-        self.assertIn("Suggested ranks (18)", text(get(APPLIED.port, "/tiers?sug=all")[1]))
+        self.assertIn("Suggested ranks (18)", text(get(APPLIED.port, "/ladder?sug=all")[1]))   # ranks-19: the Ladder's list
 
     def test_remux_rows_name_their_own_file(self):
         """each Encodes held as Remux row's reasons name its own group and release (arrtool's remux_row)"""

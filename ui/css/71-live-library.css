@@ -41,7 +41,7 @@ td a.tl{text-decoration:underline;text-decoration-color:var(--line2);text-decora
 
 /** library-20: the chart's lines from the 7th library on: each its own color and dash, so the 8th never reads as the
     2nd's blue dashed line */
-.tcl.d1.c0{stroke:var(--violet);stroke-dasharray:3 3}.tcl.d1.c1{stroke:var(--tlq)}
+.tcl.d1.c0{stroke:var(--mut);stroke-dasharray:3 3}.tcl.d1.c1{stroke:var(--tlq)}
 .tcl.d1.c2{stroke:var(--link);stroke-dasharray:10 2 2 2 2 2}.tcl.d1.c3{stroke:var(--x1);stroke-dasharray:2 2}
 .tcl.d1.c4{stroke:var(--t3);stroke-dasharray:16 4}.tcl.d1.c5{stroke:var(--t6);stroke-dasharray:6 2 1 2}
 .tcl.d2{stroke-width:3}

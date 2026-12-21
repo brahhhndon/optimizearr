@@ -149,7 +149,7 @@ class Demo(unittest.TestCase):
         self.assertIn("href='/ladder?lib=sonarr&amp;group=NTb&amp;tier=t1&amp;library=sonarr#lmove'", h)
         _, _, h = self.req("/tiers")
         self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
-        self.assertIn("Edit radarr on the Ladder", h)
+        self.assertIn(">Edit on the Ladder →</a>", h)                       # ranks-16: one link
         _, _, h = self.req("/changes?at=add")
         self.assertIn("<b>Move a group</b> <a href='/ladder#lmove'>on the Ladder →</a>", h)
         _, _, h = self.req("/fix?tab=suggestions")
@@ -297,11 +297,11 @@ class Conversion(CH.Base):
         h = self.ladder()
         for k in ("megusta", "qxr", "sev", "mid"):
             self.assertIn(PILL, row(h, k), k)
-        band = h[h.index("<div class=lband>"):]
-        band = band[:band.index("</ul>")]
+        band = h[h.index("<details class=lband open>"):]          # ranks-6: the profiles' fold opens on a staged one
+        band = band[:band.index("</table>")]
         self.assertIn(PILL, band)                                          # the profile the thresholds change
         self.assertNotIn(PILL, S.render_ladder(S.ladder_view(self.svc, "radarr")).split("<aside")[0]
-                         .split("<div class=lband>")[1].split("</ul>")[0])  # another library's profiles: not staged
+                         .split("<details class=lband>")[1].split("</table>")[0])  # another library's profiles: not staged
         self.apply()
         h = self.ladder()
         self.assertNotIn(PILL, h)

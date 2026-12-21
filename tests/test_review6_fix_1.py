@@ -65,7 +65,7 @@ class Thresholds(unittest.TestCase):
 
     def test_profiles_says_what_organize_says(self):
         org, prof = page("/ladder?lib=radarr"), page("/profiles")      # 1.1.2: Organize is the Ladder
-        self.assertIn("upgrades stop at 4,800 today → 2,200 after Apply", text(org))
+        self.assertIn("4,800 today → 2,200 after Apply", text(org))       # ranks-3: the Ladder's profile table
         self.assertIn("radarr 1080p · Efficient: upgrade until score 4,800 → 2,200", text(prof))
         self.assertIn("data-label='Upgrade until score' class=num data-count-after='2200'><div class=v>4,800"
                       "<div class=mut>→ 2,200 on Apply</div>", prof)

@@ -252,13 +252,42 @@ def whatif_rows(rows):
 # Settings → Libraries, Setup): one line, linked to the Ranks page
 LADDER_NOTE = ("<p class='mut laddernote'><b>The ladder:</b> this tool's ranking of release groups, best first. Each "
                "rank is a custom format worth more points the better the group (see <a href='/tiers'>Ranks</a>).</p>")
-# L9 (1.0.6): on Ranks itself the note doesn't point at the page it is on
-LADDER_NOTE_HERE = LADDER_NOTE.replace(" (see <a href='/tiers'>Ranks</a>)", "")
+# L9 (1.0.6): on Ranks itself the note doesn't point at the page it is on. ranks-9 (1.1.2): nor does it call itself
+# "the ladder": the Ladder is its own page, where the ranks are edited
+LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b> this tool's ranking of release "
+                    "groups, best first. Each rank is a custom format worth more points the better the group. They "
+                    "are edited on the <a href='/ladder'>Ladder</a>.</p>")
 
 
 def whatif_now_words(now):
     """the rank What if says a group is in now: 'x265 QxR', 'no rank'"""
     return "no rank" if now == "none" else tier_word(now)
+
+
+# ranks-17: what the Score column adds up, said once above the tables
+WHATIF_SCORE_NOTE = ("<p class='mut wiscore'>Score is a file's whole score: its rank's score plus your other formats "
+                     "(audio, HDR and the like), so it is often a little above the rank's own score on the Ladder.</p>")
+
+
+def tier_short(t):
+    """an x265 rank's name without its list of groups, for a heading: 'x265 Tier 5 (TAoE, NAN0)' -> 'x265 Tier 5';
+    every other rank's name (x264 tiers, LQ) as tier_word says it"""
+    w = tier_word(t)
+    if not isinstance((tiers_data().get("x265_tiers") or {}).get(t), dict):
+        return w
+    return re.sub(r"\s*\([^()]*\)\Z", "", w) or w
+
+
+def whatif_lib_involved(res):
+    """a library What if has something to show for: files or grabs involving the group"""
+    c = res.get("counts") or {} if isinstance(res, dict) else {}
+    return bool(_int(c.get("files_checked")) or _int(c.get("grabs_checked")) or
+                (isinstance(res, dict) and (res.get("files") or res.get("grabs"))))
+
+
+def whatif_involved(r):
+    """any library has something to show for the move (the Stage button at the bottom shows then)"""
+    return any(whatif_lib_involved(res) for res in (r.get("instances") or {}).values())
 
 
 def whatif_stacked(r):
@@ -271,8 +300,14 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
     data = bool(r.get("files_at") or r.get("grabs_at"))
     same = bool(now) and now == tier
     where_ = f" in {lib}" if lib else ""
+    # 1.1.2 (ranks-12): the Stage link is repeated in the verdict line at the top, next to the answer
+    stage_href = ladder_move_href(group, tier, lib or None, lib or None)
+    top_stage = bool(data) and not same and whatif_involved(r)
     lead = (f"<p class=pans><b>Nothing would change</b>: {_e(group)} is already in {_e(whatif_now_words(now))}"
             f"{_e(where_)}. Pick another rank to see what a move would do.</p>" if same else whatif_lead(r, group, tier))
+    if top_stage and lead.endswith("</p>"):
+        lead = (lead[:-4] + f" <span class=wistop>· <a href='{_e(stage_href)}'>Stage this move on the Ladder →</a>"
+                "</span></p>")
     out = [lead, LADDER_NOTE, whatif_form(tiers, group, tier, now=now, by_lib=by_lib, lib=lib, libs=libs,
                                             example=False),
            whatif_codec_note(r, tier)]
@@ -280,7 +315,6 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
         out.append(f"<p class=mut>A move for {_e(lib)} only: only {_e(lib)} is scored below, every other library keeps "
                    "its ranks.</p>")
     # 1.1.2 (the owner's decision of 2026-12-21): What if only reads; the move is staged on the Ladder, filled in there
-    stage_href = ladder_move_href(group, tier, lib or None, lib or None)
     stacked = whatif_stacked(r)
     if stacked and not same:
         out.append(f"<section class=warn><p><b>{plural(stacked, 'file or grab', 'files and grabs')} would match two "
@@ -296,6 +330,9 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                + (f"grabs as of {when_text(r['grabs_at'])} (release-group report)" if r['grabs_at'] else
                   "no release-group report yet, so recent grabs aren't counted") +
                f"{grabs_btn}</p>")
+    # ranks-17: a file's score is its whole score, not the rank's alone, so it rarely equals the Ladder's number
+    if data and not same:
+        out.append(WHATIF_SCORE_NOTE)
     for note in r["notes"]:
         out.append(f"<p class=warn>{_e(note)}</p>")
     if not r["instances"] and not r["notes"]:
@@ -304,7 +341,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
     involved = 0
     for n, res in r["instances"].items():
         c = res["counts"]
-        if not (_int(c.get("files_checked")) or _int(c.get("grabs_checked")) or res.get("files") or res.get("grabs")):
+        if not whatif_lib_involved(res):
             unused.append(n)
             continue
         involved += 1
@@ -319,9 +356,12 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
             if not rows:
                 continue
             more = _int(c.get(key + "_changed")) - len(rows)
-            out.append(f"<table><tr><th>{kind}</th><th>Score</th><th>Rank</th></tr>{whatif_rows(rows)}</table>" +
+            # ranks-12: each table folded, its counts in the fold's line, so the page is short until one is opened
+            out.append(f"<details class=wifold><summary>{kind} <span class=mut>({tone_n(c.get(key + '_up'), 'up', 'ok')}, "
+                       f"{tone_n(c.get(key + '_down'), 'down', 'bad')}, {len(rows):,} listed)</span></summary>"
+                       f"<table><tr><th>{kind}</th><th>Score</th><th>Rank</th></tr>{whatif_rows(rows)}</table>" +
                        (f"<p class=mut>The {len(rows):,} {key} with the biggest change are listed, and {more:,} more "
-                        "not listed.</p>" if more > 0 else ""))
+                        "not listed.</p>" if more > 0 else "") + "</details>")
         out.append("</details></section>")
     if unused:
         out.append(f"<p class=mut>Not used in {_e(', '.join(unused))}.</p>")
@@ -347,7 +387,10 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    + "</section>")
     # filed under What if (its tabs, About and sidebar place), the question as the heading
     q = f"What if {group} moved to {tier_word(tier)}" + (f" in {lib} only" if lib else "")
-    return page("What if", "".join(out), h1=q, doc_title=q)
+    # ranks-17: the heading names the rank without its list of groups (the form and the verdict line name it whole),
+    # so a long rank name doesn't push the header's links onto a line of their own
+    h1 = f"What if {group} moved to {tier_short(tier)}" + (f" in {lib} only" if lib else "")
+    return page("What if", "".join(out), h1=h1, doc_title=q)
 
 
 # 1.0.5: a report job's Schedule row links to where its results are read (its findings page, or the whole comparison)

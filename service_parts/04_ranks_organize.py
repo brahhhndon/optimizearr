@@ -824,8 +824,10 @@ def rank_place_why(model, lib, key):
 
 # round 2 (S10-03): one heading for the owner's formats on Organize and on the Ladder (they add or take points)
 OWN_ADD_HEADING = "Your formats that change a release's score"
-ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "your own format (Changes → your own formats)",
-                         "later": "yours, not decided yet on Changes"}
+# mobile-18 (1.1.2): Keep scoring and Stop scoring are on the Ladder, beside each format: the words don't send the
+# owner to Changes for them
+ORGANIZE_OWN_ADD_FROM = {"config": "made in your config", "kept": "yours, kept scoring",
+                         "later": "yours, not decided yet: Keep scoring or Stop scoring"}
 
 
 def signed_n(v):
@@ -1184,25 +1186,31 @@ def _prefs_ladder(v):
     """the ladder best first, the until line where it falls, each row's own choice in words and (an x265 rank) its
     Place form: the existing rank-place staging"""
     lib, until = v["library"], v.get("until")
+    # ranks-9 (1.1.2): the "your choice" column only when some row has a choice (a column of blanks read as empty);
+    # when it shows, a default row says "default" in words
+    rows_ = v.get("rows") or []
+    any_choice = any(r.get("place") or r.get("own_score") or r.get("kind") == "own" or r.get("staged")
+                     for r in rows_)
+    ncol = 4 if any_choice else 3
     # round 2 (S04-R2-15): the score a column here, not a second table of the same ranks
-    out = ["<table class=prefl><tr><th>rank, best first</th><th class=num>points</th><th>your choice <span class=mut>"
-           "(blank: default)</span></th><th class=act><span class=sr>Actions</span></th></tr>"]
+    out = ["<table class=prefl><tr><th>rank, best first</th><th class=num>points</th>"
+           + ("<th>your choice</th>" if any_choice else "") + "<th class=act><span class=sr>Actions</span></th></tr>"]
     line = isinstance(until, int) and not isinstance(until, bool)
     # 1.1.2 (R05-03): the line is where the next Apply puts it; say so when the arr has another number today
     later = any(c.get("differs") and c.get("read") for c in v.get("cutoffs") or ())
     stop = "Upgrades stop here after the next Apply." if later else "Upgrades stop here."
-    for r in v.get("rows") or []:
+    for r in rows_:
         sc = r.get("score")
         if line and isinstance(sc, int) and sc < until:
-            out.append(f"<tr class=prefcut><td colspan=4><b>{_e(stop)}</b> <span class=mut>A file at or above "
+            out.append(f"<tr class=prefcut><td colspan={ncol}><b>{_e(stop)}</b> <span class=mut>A file at or above "
                        f"this line ({_e(fmt_n(until))} points) is never replaced.</span></td></tr>")
             line = False
         mine = [w for w in ((f"placed {r['place']}" if r.get("place") else ""),
                             ("your own score" if r.get("own_score") else ""),
                             ("your own rank" if r.get("kind") == "own" else "")) if w]
-        # 1.1.2 (F6-10, R05-08): a badge only where there is a choice; a default row's cell stays blank
+        # 1.1.2 (F6-10, R05-08): a badge only where there is a choice; ranks-9: a default row says so, muted
         choice = "<span class='pill p-find'>" + "</span> <span class='pill p-find'>".join(_e(w) for w in mine) + \
-            "</span>" if mine else "<span class=sr>default</span>"
+            "</span>" if mine else "<span class=mut>default</span>"
         act = ""
         opts = r.get("opts") or []
         if r.get("staged"):
@@ -1217,10 +1225,10 @@ def _prefs_ladder(v):
                if r.get("key") or r.get("cf") else "")
         rid = f" id='{_e(pref_row_id(r['key']))}'" if r.get("key") else ""
         out.append(f"<tr{rid}><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
-                   f"</span>{edl}</td><td class='num osc'>{_e(fmt_n(sc))}</td><td>{choice}</td>"
-                   f"<td class=act>{act}</td></tr>")
+                   f"</span>{edl}</td><td class='num osc'>{_e(fmt_n(sc))}</td>"
+                   + (f"<td>{choice}</td>" if any_choice else "") + f"<td class=act>{act}</td></tr>")
     if line:
-        out.append(f"<tr class=prefcut><td colspan=4><b>Upgrades stop here.</b> <span class=mut>"
+        out.append(f"<tr class=prefcut><td colspan={ncol}><b>Upgrades stop here.</b> <span class=mut>"
                    f"({_e(fmt_n(until))} points)</span></td></tr>")
     out.append("</table>")
     return "".join(out)
@@ -1233,8 +1241,10 @@ def prefs_until_html(v):
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
     gap = f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more."
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
-    where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged under Score thresholds on "
-             "<a href='/profiles'>Profiles</a>, then applied on Changes.</p>")
+    # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
+    where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
+             f"<a href='{_e(page_url(LADDER_PATH, lib=v.get('library') or None))}'>Ladder</a>, next to its cutoff "
+             "line, then applied on Changes.</p>")
     if not cuts:
         return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
                 f"replaced. {gap}</p>{where}")
@@ -1307,6 +1317,9 @@ def render_preferences(v, note="", err=""):
         until = v.get("until")
         out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
                    + (prefs_until_html(v) if isinstance(until, int) else "")
+                   # ranks-9: this table only reads; the Ladder is where it changes
+                   + f"<p class=mut>This table only reads. <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Change "
+                     "ranks, scores and where upgrades stop on the Ladder →</a></p>"
                    + _prefs_ladder(v)
                    + f"<p class=mut>More: <a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Ladder</a> (move ranks, "
                      "your own ranks and legacy labels, with file counts) · <a href='/what-if'>What if</a> (move one "
