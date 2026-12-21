@@ -584,7 +584,7 @@ class HistoryByType(RV.Base):
         self.sonarr.get = get
         rows, items = T.upgrade_ledger(self.model, "sonarr", self.sonarr, "sonarr", 30)
         self.assertEqual(len(rows), 1)
-        self.assertEqual(len(calls), 2)                               # imports, deletes
+        self.assertEqual(len(calls), 3)                               # grabs (1.1.2: their score), imports, deletes
         self.assertTrue(all("eventType=" in p for p, _ in calls))
         self.assertEqual(sum(k for _, k in calls), 1)                 # none of the 10,000 renames came back
 
