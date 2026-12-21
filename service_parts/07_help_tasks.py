@@ -3356,10 +3356,9 @@ def render_sweep_activity(sw):
             head = f"Paused by the {_e(guard)} check on {_e(plural(len(days), 'day'))}"
             out.append(f"<p>{head} ({_e(', '.join(days))})</p>" if len(days) <= 5 else
                        f"<details class=hfold><summary>{head}</summary><p class=mut>{_e(', '.join(days))}</p></details>")
-    out.append("<p class=mut>Better copies grabbed (search log): the grabs a search saw at once (a search at the "
-               "minimum rank). Most searches hand the search to Radarr/Sonarr, which grabs later, so the log can't "
-               "count those. <a href='/upgrades#per-library'>Upgrades</a> counts the upgrades imported within a few "
-               "days of a search instead, so its number differs.</p></section>")
+    out.append("<p class=mut>The search log sees only grabs made at once (a minimum-rank search); Radarr/Sonarr "
+               "grabs the rest later. <a href='/upgrades#per-library'>Upgrades</a> counts the imports within a few "
+               "days of a search, so its number differs.</p></section>")
     return "".join(out)
 
 
