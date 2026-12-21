@@ -482,7 +482,8 @@ find anything.
   and links the tick boxes on Settings → Libraries (none on a Read only, 4K or anime library). A library with no Keep
   gets one line for all its often-watched titles ("145 often-watched titles could get Keep: turn Keep on for this
   library first", the titles folded under it). That line is a note: Keep frees no space, so it isn't counted on Status,
-  the tab or "up to X GB to free"; every tab is always in the tab bar, one with nothing to do says 0 in gray, and a note never alerts as new. Each of your `watch_audit.variant_rules` adds one **Stage these N as Keep/Efficient** button
+  the tab or "up to X GB to free"; every tab is always in the tab bar, one with nothing to do says 0 in gray, and a
+  note never alerts as new. Each of your `watch_audit.variant_rules` adds one **Stage these N as Keep/Efficient** button
   (the first 50 rows it matched). Nothing changes until you run plan and Apply.
 - **Advice that fits the row.** **Audio language** is not raised for a title whose own name is a wanted language
   (*Johnny English* tagged English) and splits in two: *English is in the file, just not first* and *No

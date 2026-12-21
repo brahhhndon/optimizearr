@@ -67,10 +67,12 @@ class AppsBulk(unittest.TestCase):
     def test_look_words_link_a_covered_check_to_its_group(self):
         rows = [{"sev": "warning", "check": "propers", "key": "propers"}]
         h = S.apps_look_words(rows, "#i-a", {"propers": "bulk-mm-propers"})
-        self.assertEqual(h, "<a class=nw href='#bulk-mm-propers'>same fix ↑</a> <span class=nw>· "
+        # live review 2026-12-21 (system-6): the finding's short title first, as every other row, then the links
+        first = S.check_words("propers")
+        self.assertEqual(h, f"{first} <a class=nw href='#bulk-mm-propers'>same fix ↑</a> <span class=nw>· "
                             "<a href='#i-a'>details ↓</a></span>")
         self.assertEqual(S.apps_look_words(rows, "", {"propers": "bulk-mm-propers"}),
-                         "<a class=nw href='#bulk-mm-propers'>same fix ↑</a>")
+                         f"{first} <a class=nw href='#bulk-mm-propers'>same fix ↑</a>")
 
 
 if __name__ == "__main__":

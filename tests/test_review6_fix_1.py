@@ -87,8 +87,11 @@ class UpgradeSearchHeld(unittest.TestCase):
         h = page("/", True)
         self.assertIn("<i class='dot warn' aria-hidden=true></i>Upgrade search: held</a>", h)
         self.assertNotIn("Upgrade search: error", h)
-        self.assertIn("held Held: the config check failed, so the upgrade search waits until it passes.",
-                      text(page("/system/tasks", True)))
+        # live review (f34072ec): the held search's reason is a row of its own under the state row
+        t = text(page("/system/tasks", True))
+        self.assertRegex(t, r"Upgrade search state .{0,80}\bheld today\b")
+        self.assertIn("Upgrade search · log Held: the config check failed, so the upgrade search waits until it "
+                      "passes.", t)
 
 
 class PhoneFixCount(unittest.TestCase):

@@ -171,7 +171,11 @@ class Trends(unittest.TestCase):
     def test_tiles_and_one_age(self):
         h = S.render_trends({"radarr": self.lib(), "sonarr": self.lib()}, [], read_only=["radarr-4k"])
         self.assertIn("<b>2</b><small>scored · 1 Read only</small>", h)
-        self.assertEqual(h.count("as of "), 1)                                # once, in the Per library heading
+        # live review (library-8): each headline count says its source and age, so "as of" is beside the Files and
+        # Below your quality tiles and in the source note too; still one age, the same everywhere on the page
+        self.assertEqual(len(set(re.findall(r"as of ([^)<]+)", h))), 1)
+        self.assertRegex(h, r"<span>Files</span><b>60</b><small>[^<]*as of ")
+        self.assertRegex(h, r"<span>Below your quality</span><b>14</b><small>[^<]*as of ")
         self.assertRegex(h, r"<h2>Per library <span class=mut>\([^)]*as of [^)]*\)</span></h2>")
 
     def test_audit_age_from_the_mis_scored_report(self):

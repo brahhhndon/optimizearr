@@ -159,8 +159,7 @@ class ExplainHeadlineAndWayBack(unittest.TestCase):
              "expected": {"score": 3700, "tier": "x265 QxR", "formats": ["x265 QxR"], "scores": {"x265 QxR": 3700}},
              "unscored": True}
         h = S.explain_verdict(r)
-        if "Expected score" not in h:
-            self.skipTest("arrtool.explain_unscored reads another key")
+        self.assertIn("Expected score", h)
         self.assertTrue(words(h).startswith("Expected score +3,700 · x265 QxR"), h)
         self.assertIn("says 0: the title isn't in this library", h)
 

@@ -419,7 +419,13 @@ class SuggestionsHttp(P3.Http):
         ck = self.set_password()
         with open(os.path.join(self.svc.state_dir, "known-groups.json"), "w") as fh:
             json.dump({"groups": {"madeupgrp": [{"source": "Dictionarry", "list": "1080p Quality Tier 1"}]}}, fh)
+        # live review (ranks-19): Ranks says how many there are in one line and links the Ladder, the one place
+        # the suggestions are listed and staged
         code, body, _ = self.req("GET", "/tiers", ck)
+        self.assertEqual(code, 200)
+        self.assertIn("<b>Suggested ranks</b>: 1 release group your ranks don&#x27;t place", body.decode())
+        self.assertIn("#suggested-ranks'>See and stage them on the Ladder →</a>", body.decode())
+        code, body, _ = self.req("GET", "/ladder", ck)
         self.assertEqual(code, 200)
         self.assertIn(">x264 Tier 1 (Dictionarry)<", body.decode())
         self.assertNotIn("suggested: x264", body.decode())

@@ -48,9 +48,11 @@ class Normal(Demo):
 
     def test_3_run_all_checks_names_the_job_left_out(self):
         t = text(self.page("/system/tasks"))
-        self.assertIn("Run all checks runs the 18 jobs that are on and only read, one after another. Not in it: "
-                      "Poster cache. It is on and only reads, but checks nothing. It runs on its schedule or from its "
-                      "Run now.", t)
+        # live review (system-10): the Run all time estimate and "never run from here" joined the first line
+        self.assertRegex(t, r"Run all checks runs the 18 jobs that are on and only read, one after another"
+                            r"( \(about \d+ minutes? in all, an estimate from their last runs\))?\. The jobs that "
+                            r"change things never run from here\. Not in it: Poster cache\. It is on and only reads, "
+                            r"but checks nothing\. It runs on its schedule or from its Run now\.")
         self.assertIn("22 jobs on", t)
         ra = self.demo.svc.run_all_counts()
         self.assertEqual(ra["not_checks"], ["posters"])
