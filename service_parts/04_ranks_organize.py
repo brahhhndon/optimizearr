@@ -1713,9 +1713,9 @@ def _describe_edit(e):
     if e["kind"] == "place":
         if e.get("value") is None:
             # round 2 (S04-R2-08): plain words; the plan's own text names the file it changes
-            return f"{e['instance']}: {tier_word(e['key'])} back to its default place ({e['instance']} only)"
-        return (f"{e['instance']}: {tier_word(e['key'])} {arrtool.rank_place_words(tiers_data(), e['value'])} "
-                f"({e['instance']} only)")
+            return f"{e['instance']}: {tier_word(e['key'])} back to its default place, in {e['instance']} only"
+        return (f"{e['instance']}: {tier_word(e['key'])} {arrtool.rank_place_words(tiers_data(), e['value'])}, in "
+                f"{e['instance']} only")
     if e["kind"] == "score":
         where = legacy_place_words(tiers_data(), e.get("place")) if e["value"] is not None else None
         if where:                     # placed on Ranks → Legacy labels: where it now ranks, then the number

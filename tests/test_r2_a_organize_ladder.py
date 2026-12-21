@@ -288,6 +288,22 @@ class Pages(CH.Base):
                 self.assertIn("msg=", r.getheader("Location"), r.getheader("Location"))
                 self.assertIn("plan", self.svc.queue)
 
+    def test_a_refusal_shows_at_its_row(self):
+        code, _, r = self.req("POST", "/changes/score", {"instance": "sonarr", "key": "megusta", "value": "x",
+                                                         "back": "ladder"}, dict(self.origin, **HTML))
+        self.assertEqual(code, 303)
+        loc = r.getheader("Location")
+        self.assertIn("row=megusta", loc)
+        h = self.get(loc.split("#")[0])
+        self.assertLess(h.index("id='lr-megusta'"), h.index("<tr class=lflash>"))
+        self.assertIn("Score: a whole number", h[h.index("<tr class=lflash>"):])
+
+    def test_place_words_name_no_file(self):
+        self.svc.stage_rank_place("megusta", "sonarr", "place", "top")
+        w = S.describe_edit(self.svc.pending_edits()[0])
+        self.assertNotIn("instances.json", w)
+        self.assertNotIn("rank_places", w)
+
     def test_preferences_shows_a_staged_score(self):
         self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "800"})
         h = self.get("/preferences?lib=sonarr")

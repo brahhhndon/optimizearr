@@ -219,7 +219,7 @@ class Pages(CH.Base):
         code, _, r = self.post(S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",
                                                    "place": "top", "from": "ladder"})
         self.assertEqual(code, 303)
-        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&msg="), r.getheader("Location"))
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=sonarr&row=megusta&msg="), r.getheader("Location"))
         self.assertTrue(r.getheader("Location").endswith("#lr-megusta"))
         ladder = self.svc.pending_edits()
         self.svc.discard()
@@ -249,7 +249,7 @@ class Pages(CH.Base):
                                                   "back": "ladder"})
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.startswith("/ladder?lib=sonarr&msg="), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&row=megusta&msg="), loc)   # round 2: row= (S03-15)
         self.assertIn("Staged: sonarr: set x265 MeGusta to 900", self.req("GET", loc)[1].decode())
         self.assertEqual(self.svc.pending_edits(),
                          [{"kind": "score", "instance": "sonarr", "key": "megusta", "value": 900}])
@@ -276,7 +276,7 @@ class Pages(CH.Base):
         code, _, r = self.post(S.LEGACY_STEP_POST, {"do": "up", "instance": "radarr", "key": "legacy264",
                                                     "back": "ladder"})
         self.assertEqual(code, 303)
-        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=radarr&msg="))
+        self.assertTrue(r.getheader("Location").startswith("/ladder?lib=radarr&row=legacy264&msg="))
         self.assertEqual(self.svc.pending_edits()[0]["kind"], "score")
 
 

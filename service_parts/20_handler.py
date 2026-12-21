@@ -1461,7 +1461,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                             f"{_e(arrtool.redact(e))}</p></section>", current=LADDER_PATH),
                                   "text/html; charset=utf-8")
             return self._send(200, render_ladder(v, svc.flash.get(q.get("msg", ""), ""),
-                                                 svc.flash.get(q.get("error", ""), "")), "text/html; charset=utf-8")
+                                                 svc.flash.get(q.get("error", ""), ""), row=q.get("row")),
+                              "text/html; charset=utf-8")
         if path == STYLES_PATH:
             svc = self.service
             try:

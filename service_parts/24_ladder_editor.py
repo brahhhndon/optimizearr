@@ -30,9 +30,14 @@ def ladder_dest(f, key=None):
     if f.get("back") != LADDER_BACK and f.get("from") != LADDER_BACK:
         return None
     inst = str(f.get("instance") or f.get("lib") or "")
-    url = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None)
     k = str(f.get("key") or "") if key is None else str(key)
+    # round 2 (S03-15): row= names the row, so the press's result (a refusal too) shows at that row
+    url = page_url(LADDER_PATH, lib=inst if arrtool.INSTANCE_NAME_RX.match(inst) else None,
+                   row=ladder_row_id(k)[3:] if k else None)
     return url + ("#" + ladder_row_id(k) if k else "")
+
+
+LADDER_ROW_RX = re.compile(r"^[a-z0-9_-]{1,60}\Z")
 
 
 def _ladder_source(r, cfg, d):
@@ -440,6 +445,10 @@ def _ladder_table(v):
                    f"<td class='lsrc{src_cls}' data-label='score from'>{src_html}{lvl}</td>{copy_cells}"
                    + (f"<td class='num lfl' data-label=files>{_ladder_files_cell(r, v)}</td>" if has_files else "")
                    + f"<td class=lact>{_ladder_controls(r, v)}</td></tr>")
+        fr = v.get("flash_row")
+        if fr and fr[0] == ladder_row_id(r.get("key") or r["cf"]):
+            # round 2 (S03-15): the result of a press on this row, right under it
+            out.append(f"<tr class=lflash><td colspan={cols}>{fr[1]}</td></tr>")
     for c in cuts:
         out.append(_ladder_cut_row(c, v, cols))
     out.append("</tbody></table></div>")
@@ -504,10 +513,16 @@ def _ladder_staged(v):
     return "".join(out)
 
 
-def render_ladder(v, note="", err=""):
-    """/ladder (1.1.2 preview): one Managed library's whole ladder on one page, its staged changes beside it"""
-    out = [flash_html(note, err)]
+def render_ladder(v, note="", err="", row=None):
+    """/ladder (1.1.2 preview): one Managed library's whole ladder on one page, its staged changes beside it. row: the
+    row a press came back to (ladder_dest's row=): its result shows under that row, else at the top"""
     lib = (v or {}).get("library")
+    rid = "lr-" + row if isinstance(row, str) and LADDER_ROW_RX.match(row) else ""
+    at_row = bool(rid and (note or err) and any(ladder_row_id(r.get("key") or r.get("cf")) == rid
+                                                for r in (v or {}).get("rows") or () if isinstance(r, dict)))
+    out = [] if at_row else [flash_html(note, err)]
+    if at_row:
+        v = dict(v, flash_row=(rid, flash_html(note, err)))
     if not lib:
         out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder shows one Managed library. Make "
                    "one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>.</p></section>")
