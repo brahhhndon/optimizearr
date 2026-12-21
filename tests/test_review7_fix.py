@@ -109,14 +109,14 @@ class OrganizeProfiles(unittest.TestCase):
         self.assertEqual(S._org_who({"profiles": []}), "every profile this library scores")
 
     def test_demo(self):
-        h = page("/tiers/organize?lib=radarr")
+        # 1.1.2 (the owner's decision 1 of 2026-12-21): Organize is the Ladder, whose cutoff lines say the same
+        h = page("/ladder?lib=radarr")
         # review 8 (4): the name's own " · " held to its words (no line break inside the quotes)
         self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”", h)
-        self.assertIn("Radarr has 4,800 today. The next Apply sets 2,200.", h)
+        self.assertIn("<b>1080p · Efficient</b> upgrades stop at <b>4,800</b> today → <b>2,200</b> after Apply", h)
         self.assertNotIn("Radarr/Sonarr has", h)
-        # 1.1.2 (R02-8): Run plan right in the staged box, then a link to unstage or edit on the Ladder
+        # 1.1.2 (R02-8): Run plan right in the staged box
         self.assertIn("action='/changes/plan'><button class=pri>Run plan</button>", h)
-        self.assertIn("Unstage or edit on the Ladder →", h)
 
 
 class SameScoreWords(unittest.TestCase):

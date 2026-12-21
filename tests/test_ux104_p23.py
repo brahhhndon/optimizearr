@@ -306,11 +306,11 @@ class LibraryRefusals(Served):
                 t = self.flash(h)
                 self.assertEqual(str(t), f"Not saved: {lib} has ranks of your own, and only a Managed library can "
                                          "have them. To make it Read only or Language guards only, first remove its "
-                                         "ranks on Ranks → Organize (Remove… on each) and apply that on Changes to "
+                                         "ranks on the Ladder (Your own ranks: Remove… on each) and apply that on Changes to "
                                          "apply, then change its type here. Your other changes weren't saved either: "
                                          "make them again.")
                 self.assertEqual(t.fix, "organize")
-                self.assertEqual(S.FLASH_FIXES[t.fix][0], "/tiers/organize")
+                self.assertEqual(S.FLASH_FIXES[t.fix][0], "/ladder")            # 1.1.2: Organize is the Ladder
                 self.assertNotIn("custom_tiers", str(t))                  # the config word only in the exact line
                 self.assertIn("custom_tiers", t.detail)
                 self.assertEqual(self.raw(), before)
@@ -318,7 +318,7 @@ class LibraryRefusals(Served):
         w = S.config_refusal_words(f"config: instance {lib} has ranks of your own (custom_tiers), which only a "
                                    "Managed (tiered) library can have, not a protect one", mode="file")
         self.assertIn(f"Library {lib} has ranks of your own", w)
-        self.assertIn("Set it back to Managed, remove its ranks on Ranks → Organize", w)
+        self.assertIn("Set it back to Managed, remove its ranks on the Ladder", w)
 
 
 class LockedForms(unittest.TestCase):

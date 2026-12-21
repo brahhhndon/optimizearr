@@ -115,7 +115,7 @@ class ConfigCheck(Base):
     def test_both_set_says_how_to_fix_it(self):
         """1.1.2 (53): which two settings clash, and where on the page (or in the config) to take either one off"""
         w = self.refused(rank_places={"megusta": "with:qxr"}, score_overrides={"megusta": 3600})
-        for part in ("x265 MeGusta is placed with x265 QxR", "a score of your own (3600)", "Ranks → Organize",
+        for part in ("x265 MeGusta is placed with x265 QxR", "a score of your own (3600)", "on the Ladder",
                      "your own score…", "rank_places.megusta", "Changes → Score override", "leave the score blank",
                      "score_overrides.megusta"):
             self.assertIn(part, w)
@@ -217,16 +217,16 @@ class Stage(CH.Base):
         self.assertEqual(self.runner.calls, [])
 
     def test_up_and_down_step_from_where_it_sits(self):
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
-        self.assertEqual((was, now), (650, 2200))
-        self.assertEqual(staged_place(self.svc), "with:mid")
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "up")
-        self.assertEqual((was, now), (2200, 2700))
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
-        self.assertEqual(now, 2200)
-        _, was, now = self.svc.stage_rank_place("megusta", "sonarr", "down")
-        self.assertEqual(now, 650)
-        self.assertIn(staged_place(self.svc), (None, "none"))  # back to this version's own place: nothing left
+        # 1.1.2 (the owner's decision 2 of 2026-12-21): Up and Down swap with the rank above or below, never a tie
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "up")
+        self.assertEqual((was, now), (3200, 3700))
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "up")
+        self.assertEqual((was, now), (3700, 4200))
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "down")
+        self.assertEqual(now, 3700)
+        _, was, now = self.svc.stage_rank_place("taoe", "sonarr", "down")
+        self.assertEqual(now, 3200)
+        self.assertEqual(self.svc.pending_edits(), [])          # back to this version's own places: nothing left
 
     def test_refusals(self):
         for args, rx in ((("fallback", "sonarr", "up"), "can't be placed"),
@@ -318,7 +318,7 @@ class Pages(CH.Base):
     origin = CH.Pages.origin
 
     def test_rank_rows_get_up_down_and_place_without_script(self):
-        h = self.req("GET", "/tiers/organize?lib=sonarr")[1].decode()
+        h = self.req("GET", "/ladder?lib=sonarr")[1].decode()     # 1.1.2: Organize is the Ladder
         forms = re.findall(r"<form\b[^>]*action='" + re.escape(S.RANK_PLACE_POST) + r"'[^>]*>.*?</form>", h, re.S)
         self.assertTrue(forms)
         self.assertTrue(any("value='top'" in f for f in forms))
@@ -328,15 +328,15 @@ class Pages(CH.Base):
                                                           "place": "top"}, dict(self.origin, **HTML))
         self.assertEqual(code, 303)
         loc = r.getheader("Location")
-        self.assertTrue(loc.startswith("/tiers/organize?lib=sonarr"), loc)
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr"), loc)
         body = self.req("GET", loc)[1].decode()
         self.assertIn("Staged: x265 MeGusta goes from 650 to 5,700 (at the top), sonarr only.", body)   # 1.1.2 (R05-09)
-        self.assertIn("#or-megusta", loc)                         # back at the row it moved
+        self.assertIn("#lr-megusta", loc)                         # back at the row it moved
         self.assertEqual(staged_place(self.svc), "top")
 
     def test_your_own_score_lands_on_score_override_with_it_picked(self):
-        h = self.req("GET", "/tiers/organize?lib=sonarr")[1].decode()
-        self.assertIn("<option value='own' data-score=650>your own score… (from 650)</option>", h)
+        h = self.req("GET", "/ladder?lib=sonarr")[1].decode()
+        self.assertIn("<option value='own' data-score=650>your own score… · 650</option>", h)
         self.assertEqual(S.rank_place_refusal({"do": "place", "instance": "sonarr", "key": "megusta",
                                                "place": "own"}), "")
         code, _, r = self.req("POST", S.RANK_PLACE_POST, {"do": "place", "instance": "sonarr", "key": "megusta",

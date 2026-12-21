@@ -295,10 +295,11 @@ class NoLadderOnChanges(unittest.TestCase):
         for h in (page(pd=pd), page([keep("lib-a", "MP4")], pd=pd), page([{"kind": "move", "group": "X",
                                                                           "tier": "t1"}], pd=pd),
                   S.render_changes(changes_cs(), CHOICES)):
-            # the page's own words: the site menu names the Ladder (preview) page, which is not Changes' wording
+            # the page's own words: never "ladder" as a word of its own. Since 1.1.2 (the owner's decision 1 of
+            # 2026-12-21) the Ladder is the one rank editor, so Changes may name that page, as "the Ladder"
             h = re.sub(r"<nav\b.*?</nav>", " ", h, flags=re.S)
-            self.assertNotRegex(visible(h), r"(?i)\bladder", re.findall(r".{40}ladder.{20}", visible(h), re.I))
-            self.assertNotRegex(" ".join(re.findall(r"aria-label='([^']*)'", h)), r"(?i)\bladder")
+            self.assertNotRegex(visible(h), r"\bladder", re.findall(r".{40}ladder.{20}", visible(h)))
+            self.assertNotRegex(" ".join(re.findall(r"aria-label='([^']*)'", h)), r"\bladder")
 
     def test_the_note_on_ranks_settings_and_setup(self):
         self.assertIn("this tool's ranking of release groups, best first", S.LADDER_NOTE)

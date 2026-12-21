@@ -647,6 +647,8 @@ def _ladder_controls(r, v):
             # 1.1.2 (the owner's decision 2 of 2026-12-21): ▲ and ▼ swap with the level above or below, never a tie;
             # drawn only where the swap keeps the ladder's promises (ladder_steps)
             out.append(_ladder_step(RANK_PLACE_POST, f, up, r) if st[i] else LADDER_NO_STEP)
+        # Organize's last choice, "your own score…" (1.1.2, 51): the rank keeps its score as yours, its place off
+        opts = list(opts) + ([(RANK_PLACE_OWN, RANK_PLACE_OWN_WORDS, sc)] if isinstance(sc, int) else [])
         out.append(_ladder_place_form(RANK_PLACE_POST, dict(f, do="place"), opts, r,
                                       every=len(v.get("libraries") or ()) > 1))
     elif r["kind"] == "legacy" and not r.get("fixed") and not r.get("gone"):
@@ -826,7 +828,7 @@ def _ladder_group_bar(v):
     return (f"<form id=lgroup class='lgroup' method=get action='{LADDER_PATH}'><input type=hidden name=lib "
             f"value='{_e(lib)}'><b>Move the ticked ranks</b> <select name=to required aria-label='Where the ticked ranks "
             f"go'>{o}</select> {every} <button class=small>Preview the move</button> <span class=mut>Tick ranks in the "
-            "first column. The preview shows the new order; nothing is staged until you press Stage there.</span>"
+            "first column. The preview shows the new order. Nothing is staged until you press Stage there.</span>"
             "</form>")
 
 
@@ -851,17 +853,19 @@ def _ladder_preview_html(v):
     libs = pv.get("libs") or []
     go = [(n, c) for n, c, _ in libs if c]
     skip = [(n, w) for n, c, w in libs if not c and w]
-    line = ("It stages in " + ", ".join(f"{n} ({plural(c, 'rank')} take a new place)" for n, c in go) + "."
-            if go else "It stages in no library.")
-    sk = ("Skipped: " + "; ".join(f"{n} ({w.replace('skipped: ', '')})" for n, w in skip) + "." if skip else "")
+    line = ("<p>It stages in:</p><ul class=help>" + "".join(
+        f"<li>{_e(n)}: {_e(plural(c, 'rank'))} take a new place</li>" for n, c in go) + "</ul>"
+            if go else "<p>It stages in no library.</p>")
+    sk = ("<p class=mut>Skipped:</p><ul class=help>" + "".join(f"<li>{_e(n)}: {_e(w.replace('skipped: ', ''))}</li>"
+                                                         for n, w in skip) + "</ul>" if skip else "")
     fields = {"instance": lib, "keys": ",".join(pv["keys"]), "to": pv["to"], "from": LADDER_BACK}
     if pv.get("every"):
         fields["every"] = "1"
     stage = (post_form(RANK_ORDER_POST, fields, "Stage this move", "pri",
                      aria="Stage this move: it joins the Staged list") if go else "")
     return (f"<section id=lprev class=lprev aria-label='Move preview'><h2>Preview: {_e(lib)} after this move</h2>"
-            f"<ol class=lplist>{''.join(lis)}</ol><p>{_e(line)}</p>"
-            + (f"<p class=mut>{_e(sk)}</p>" if sk else "")
+            f"<ol class=lplist>{''.join(lis)}</ol>{line}"
+            + sk
             + f"<div class=btnrow>{stage} {back}</div><p class=mut>Staging only: nothing reaches "
               f"{_e(arr_word(lib))} until you plan and Apply on Changes.</p></section>")
 
@@ -874,7 +878,7 @@ def _ladder_preset(v):
         return ""
     lib = v["library"]
     lines = "".join(f"<li>{_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>" for _, k, a, b in rows)
-    return (f"<section class=lpreset id=lpreset><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
+    return (f"<section class=lpreset id='lpreset'><h2>Prefer legacy files over low ranks</h2><p class=mut>Keeps "
             f"LEGACY264, LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank: each label that scores "
             f"less is staged just above that rank. It would stage:</p><ul>{lines}</ul>"
             + post_form(LEGACY_POST, {"preset": "low", "instance": lib, "back": LADDER_BACK}, f"Stage for {lib}",
@@ -990,7 +994,7 @@ def render_ladder(v, note="", err="", row=None):
         "▲ and ▼ swap a rank with the one above or below it. Move to… puts it just above or just below any rank "
         "(the ranks between move one place), or on the same level as one (a tie) when you pick that. With page "
         "script on, drag a row's grip (⠿), or focus the grip and use Space and the arrow keys.",
-        "Tick several ranks and Preview the move to see the new order first; Stage there stages it as one change. "
+        "Tick several ranks and Preview the move to see the new order first. Stage there stages it as one change. "
         "In every Managed library stages the same place in each library that has those ranks (Read only and "
         "rename-only libraries are skipped).",
         "Typing a score gives that rank a score of your own and takes its place off. Leave it blank to put the rank "

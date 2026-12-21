@@ -70,7 +70,7 @@ class OrganizeFixes(CH.Base):
         self.live_rank()
         v = self.svc.organizer_view("radarr")
         h = S.render_organizer(v)
-        self.assertIn("href='/tiers/organize?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)
+        self.assertIn("href='/ladder?lib=radarr&amp;open=Fav#own-fav'>Edit ↓</a>", h)     # 1.1.2: on the Ladder
         self.assertNotIn("Edit…", h)
         self.assertIn("<details class=fold id='own-fav'>", h)
         self.assertIn("<details class=fold id='own-fav' open>", S.render_organizer(dict(v, open="fav")))
@@ -286,7 +286,7 @@ class SmallFixes(unittest.TestCase):
         self.assertNotIn("1 need setup", re.sub(r"<[^>]+>", " ", h))
 
     def test_l11_changes_names_organize_and_instead_links_point(self):
-        self.assertIn("What if, Organize, TRaSH compare or To fix", S.PAGE_INTRO["Changes"][1])
+        self.assertIn("What if, the Ladder, TRaSH compare or To fix", S.PAGE_INTRO["Changes"][1])
         recs = S.app_recs({"service": {"jobs": {"queue-clean": {"apply": True}}}}, {}, None,
                           {"sonarr-a": {"sections": {"notifications": {"0": {"name": "Cleanuparr"}}}}}, None)
         h = S.rec_card_html(recs["shown"][0])

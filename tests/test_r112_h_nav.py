@@ -107,11 +107,11 @@ class KeepTheLibrary(unittest.TestCase):
 
     def test_links_between_library_pages_keep_lib(self):
         S.PAGE_PREFS.lib = "sonarr"
-        tabs = S.hub_tabs("Organize", "/tiers/organize")
+        tabs = S.hub_tabs("What if", "/what-if")                    # 1.1.2: Organize is the Ladder
         self.assertIn("href='/tiers?lib=sonarr'", tabs)
         self.assertIn("href='/what-if?lib=sonarr'", tabs)
         self.assertIn("href='/explain'", tabs)                        # reads no library: plain
-        nav = S.nav_html("/tiers/organize")
+        nav = S.nav_html("/what-if")
         self.assertIn("href='/preferences?lib=sonarr'", nav)
         self.assertIn("href='/ladder?lib=sonarr'", nav)
         self.assertIn("href='/queue'", nav)
@@ -128,7 +128,7 @@ class KeepTheLibrary(unittest.TestCase):
 
     def test_no_lib_plain_links(self):
         S.PAGE_PREFS.lib = None
-        self.assertIn("href='/tiers'", S.hub_tabs("Organize", "/tiers/organize"))
+        self.assertIn("href='/tiers'", S.hub_tabs("What if", "/what-if"))
 
 
 class Css(unittest.TestCase):

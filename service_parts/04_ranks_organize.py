@@ -156,8 +156,7 @@ def rank_inplace_reply(svc, f, key, was=None, now=None):
     from, and its score as 'was → now staged'. Plain text and numbers only"""
     f = f if isinstance(f, dict) else {}
     k = str(key or "")
-    row = (ladder_row_id(k) if ladder_dest(f) else pref_row_id(k) if f.get("from") == "preferences" else
-           organizer_row_id(k))
+    row = pref_row_id(k) if f.get("from") == "preferences" else ladder_row_id(k)   # 1.1.2: Organize is the Ladder
     out = {"staged": len(svc.pending_edits()), "row": row}
     num = (lambda x: isinstance(x, int) and not isinstance(x, bool))
     if num(now):
@@ -445,9 +444,9 @@ def legacy_labels_html(v, flash=None):
         lines = "".join(f"<li>{_e(n)}: {_e(score_key_word(k))} {_e(fmt_n(a))} → {_e(fmt_n(b))}</li>"
                         for n, k, a, b in pre)
         # 1.1.2: read only here; each library's Stage is on its Ladder
-        btns = ("<p class=mut>" + " · ".join(
-            f"<a href='{_e(page_url(LADDER_PATH, lib=n))}#lpreset'>Stage it for {_e(n)} on the Ladder</a>"
-            for n in dict.fromkeys(x[0] for x in pre)) + "</p>") if pre else ""
+        btns = ("<p class=mut>Stage it on the Ladder:</p><ul class=help>" + "".join(
+            f"<li><a href='{_e(page_url(LADDER_PATH, lib=n))}#lpreset'>for {_e(n)}</a></li>"
+            for n in dict.fromkeys(x[0] for x in pre)) + "</ul>") if pre else ""
         out.append("<div class=lgpre><h3>Prefer legacy files over low ranks</h3><p class=mut>Keeps LEGACY264, "
                    f"LEGACY264HQ and LEGACY265 files against {_e(at)} and every lower rank.</p><p class=mut>Each of "
                    "those labels that scores less is staged just above that rank, so only a release ranked higher "

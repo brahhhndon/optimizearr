@@ -4882,8 +4882,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError(STALE_FORM)
                 done = svc.stage_rank_order(inst, keys, str(f["to"]), every=f.get("every") == "1")
                 dest = ladder_dest(f, keys[0]) or dest
-                msg = ("Staged: " + "; ".join(done) + ". " + staged_plan_words(svc.queue_plan_staged()) +
-                       " The plan lists any file that would score lower.")
+                msg = ("Staged: " + " ".join(d.rstrip(".") + "." for d in done) + " " +
+                       staged_plan_words(svc.queue_plan_staged()) + " The plan lists any file that would score lower.")
                 fixkey = "changes_review"
                 f = {}
             elif path == LEGACY_STEP_POST:

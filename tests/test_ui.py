@@ -92,7 +92,7 @@ class Layout(unittest.TestCase):
         nav = S.nav_html("/trash")                                           # a hub tab lights its hub's link
         self.assertEqual(nav.count(" open>"), 1)
         self.assertIn("<details class='grp g1 cur' open><summary class='gp gi-g-profiles'>Ranks and profiles"
-                      "</summary><div class=sub><a href='/ladder'>Ladder (preview)</a><a href='/preferences'>"
+                      "</summary><div class=sub><a href='/ladder'>Ladder</a><a href='/preferences'>"
                       "Preferences</a><a href='/tiers' aria-current=page>Ranks</a>",
                       nav)                                              # 1.1.2 preview: the Ladder heads the group
         self.assertEqual(nav.count("aria-current"), 1)

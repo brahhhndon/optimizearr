@@ -286,9 +286,9 @@ class Pages(CH.Base):
         self.assertEqual(code, 200)
         self.assertEqual(self.svc.pending_edits(), [])
         prev = h.split("id=lprev", 1)[1].split("</section>", 1)[0]
-        self.assertIn("It stages in sonarr", prev)
-        self.assertIn("sonarr-4k (Language guards only", prev)
-        self.assertIn("radarr-4k (Read only", prev)
+        self.assertIn("<li>sonarr: ", prev)
+        self.assertIn("<li>sonarr-4k: Language guards only", prev)
+        self.assertIn("<li>radarr-4k: Read only", prev)
         self.assertIn("name='every' value='1'", prev)
 
 
@@ -298,6 +298,20 @@ class Script(unittest.TestCase):
             src = fh.read()
         self.assertIn('by?.hasAttribute("formaction")', src)
         self.assertIn("above:${lvlBelow}", src)                # a drop picks just above / below by name
+
+    def test_unstage_in_place_on_the_ladder(self):
+        # 1.1.2 (decision 5): the Ladder's Unstage goes through dialog-inplace.mjs's unstageInPlace (its digest checked
+        # on the server); the page marks it for no other script, and without script it is the same form
+        with open(os.path.join(ROOT, "ui", "js", "lib", "ladder-edit.mjs")) as fh:
+            src = fh.read()
+        self.assertIn('import { UNSTAGE, unstageInPlace } from "./dialog-inplace.mjs";', src)
+        self.assertIn('form.closest(".lstagedp")', src)
+        import service as S
+        S.PAGE_PREFS.lib = None
+        h = S.inplace_forms("<aside class=lstagedp><ul><li>x " + S.post_form(
+            S.UNSTAGE_POST, {"index": "0", "digest": "0" * 12, "back": "ladder", "lib": "sonarr"}, "Unstage", "small")
+            + "</li></ul></aside>")
+        self.assertNotIn("data-inplace", h)
 
 
 if __name__ == "__main__":

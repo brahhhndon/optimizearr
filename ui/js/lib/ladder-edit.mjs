@@ -11,6 +11,7 @@
 // Script off, the page is the same forms, each a page load. The server checks every request again.
 
 import { formPairs, routeOf } from "./dialog-rules.mjs";
+import { UNSTAGE, unstageInPlace } from "./dialog-inplace.mjs";
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { JS_POSTS, postForm, urlBase } from "./net.mjs";
@@ -166,6 +167,19 @@ function ladder(table) {
   root.addEventListener("submit", (e) => {
     const ev = /** @type {SubmitEvent} */ (e);
     const form = ev.target;
+    if (form instanceof HTMLFormElement && !ev.defaultPrevented && form.closest(".lstagedp") &&
+        routeOf(form.getAttribute("action") ?? "", urlBase()) === UNSTAGE) {
+      // 1.1.2 (decision 5): Unstage in place (dialog-inplace.mjs); once its row is gone the page loads again, so the
+      // ladder's scores show the list as it is now
+      ev.preventDefault();
+      const btn = ev.submitter instanceof HTMLButtonElement ? ev.submitter : null;
+      void unstageInPlace(form, btn).then(() => {
+        if (!form.isConnected) {
+          location.reload();
+        }
+      });
+      return;
+    }
     if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-inplace") || ev.defaultPrevented) {
       return;
     }

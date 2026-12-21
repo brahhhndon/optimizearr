@@ -57,9 +57,8 @@ class Normal(Demo):
         self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 22)
 
     def test_4_quoted_name_kept_whole(self):
-        h = self.page("/tiers/organize?lib=radarr")
-        self.assertIn("<span class=cutl> · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
-        self.assertIn("data-profiles='1080p · Efficient'", h)          # the numbers table reads the plain name
+        h = self.page("/ladder?lib=radarr")                              # 1.1.2: Organize is the Ladder
+        self.assertIn(" · profile “1080p&nbsp;·&nbsp;Efficient”</span>", h)
 
     def test_5_score_pill_has_no_plus(self):
         h = self.page("/storage")

@@ -217,7 +217,7 @@ FLASH_FIXES = {
 # the arrs and writes a plan file)
 FLASH_FIX_BUTTONS = {"replan": ("/changes/plan", "Run plan again")}
 # words in a message that name one of those places (the code's own wording), for messages raised without a fix key
-FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("on the Ladder pick", "organize"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
+FLASH_FIX_WORDS = (("Leaving Soon's libraries (Settings → Rules)", "ls_libraries"), ("on the Ladder pick", "organize"), ("on the Ladder (Your own ranks", "organize"), ("Staged as Keep this copy on Changes", "changes_review"), ("waiting on Changes", "changes"), ("Queue cleaning rules", "queue_rules"),
                    ("Config backups", "config_backups"),
                    ("Settings → Schedule", "schedule"),
                    ("service.jobs.", "schedule"), ("password first", "login"), ("page password", "login"),
