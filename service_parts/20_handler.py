@@ -1940,6 +1940,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._nav_current = None
         self._body_peek = None        # the body _press_gate read ahead of its handler, for this request only
+        self.__dict__.pop("_rank_reply", None)   # round 2: an in-place rank answer is this request's only
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
         self.service._setup_progress_at = None            # a POST may answer a Setup step: the sidebar recounts

@@ -379,9 +379,9 @@ def _ladder_cut_row(c, v, cols):
         elif isinstance(n, int):
             below = f" · {_e(plural(n, 'file'))} below it today"
             if fl.get("staged") and a is None and fl.get("counting"):
-                below += "; with the staged changes: counting…"
+                below += " · with the staged changes: counting…"
             elif fl.get("staged") and isinstance(a, int) and a != n:
-                below += f"; with the staged changes: {_e(fmt_n(a))}"
+                below += f" · with the staged changes: {_e(fmt_n(a))}"
     tag = (" <span class='pill p-warn'>after Apply</span>" if c.get("ghost") else
            " <span class='pill p-mut'>today</span>" if c.get("read") and c.get("differs") else "")
     return (f"<tr class='lcut{' ghost' if c.get('ghost') else ''}' data-cut={_int(score)}><td colspan={cols}>"
@@ -537,8 +537,8 @@ def render_ladder(v, note="", err="", row=None):
     fl = v.get("files")
     if fl is None:
         main.append(f"<p class='mut lfiles'><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>Count files</a> "
-                    "on each rank: it reads the last library audit once, in the background (a few seconds; the page "
-                    "updates by itself).</p>")
+                    "on each rank: it reads the last library audit once, in the background, in a few seconds. The page "
+                    "updates by itself.</p>")
     elif fl.get("count_error"):
         main.append(f"<section class=warn><p>File counts failed: {_e(fl['count_error'])}. They are tried again on a "
                     "later visit.</p></section>")

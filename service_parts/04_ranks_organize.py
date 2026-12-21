@@ -1024,7 +1024,7 @@ def render_organizer(v, note="", err=""):
     # round 2 (S04-R2-15): one line on top, the rest under "More", so the ladder starts higher on the page
     out.append(help_list(
         [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this tool's ranks, your legacy labels and your own ranks, "
-              "each placed by its score. Up, Down and Place stage a change; the plan runs by itself.")],
+              "each placed by its score. Up, Down and Place stage a change, and the plan runs by itself.")],
         more=["The line across it is where Radarr/Sonarr stops upgrading. A file at or above it is never "
               "replaced. A file below it can still be replaced by a release that scores more.",
               Html("Move your own rows with Up, Down or Place, and this version's x265 ranks too, in this library "
