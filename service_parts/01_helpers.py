@@ -2804,6 +2804,10 @@ class Runner:
                 pass
         return pr.poll(), pr.snapshot()
 
+    def spawn(self, args, log, on_line):
+        log.write(f"\n===== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} arrtool {' '.join(args)}\n")
+        return Proc(self.base + args, log, on_line)
+
 
 # ================================================================= the lookup worker (1.1.2, owner-approved 2026-12-21)
 # The page's lookups (a title page, Explain, Why not, a Wanted page) go to ONE long-lived `arrtool.py lookup-worker`
@@ -2981,10 +2985,6 @@ class LookupWorker:
         """no usable answer: the worker is ended and not tried again for the same files for a while"""
         self.failed = (stamp, time.monotonic())
         self.stop()
-
-    def spawn(self, args, log, on_line):
-        log.write(f"\n===== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} arrtool {' '.join(args)}\n")
-        return Proc(self.base + args, log, on_line)
 
 
 # ================================================================= safe mode

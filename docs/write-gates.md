@@ -2386,7 +2386,20 @@ starting app said it, and the arr may have applied the write.
 - Pages that only read and need an arr run arrtool subprocesses: `arrtool.py explain`, `arrtool.py title-info` (the
   Title page `/title?lib=&id=`, with `write_block` set, under the Explain lock; the library a Radarr/Sonarr in the
   config and the id a plain positive integer; it also caches posters), `arrtool.py wanted`, `arrtool.py now-playing`,
-  and the `posters` and `backup-check` jobs. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only
+  and the `posters` and `backup-check` jobs. From 1.1.2 (owner-approved 2026-12-21) explain, title-info, why-not and a
+  library's wanted read go to one long-lived `arrtool.py lookup-worker` subprocess instead (`LookupWorker` in the
+  service, `lookup_worker` in arrtool): a fixed argument list, the service's folder, no shell. It answers only
+  `LOOKUP_WORKER_CMDS` (those four), each request a JSON object of fixed, checked fields (a library in the config, a
+  plain id, a title with no control character, a season, a page, a sort); any other command, field or shape is
+  refused and never run, and nothing in a request is parsed as a command line. Each request builds the Model, the
+  saved keys and the connection afresh, from the environment the worker started with, and answers with that run's
+  exit code, stdout and stderr, which the page reads exactly as the one-shot run's. It writes nothing a one-shot
+  lookup doesn't (title-info's poster cache). The page starts a new one after a change to the config, the overlay,
+  `secrets.json`, the rank moves, the tier data or arrtool's code, after 500 requests and after 10 minutes without one
+  (it also ends by itself then, and when its stdin closes); one lookup uses it at a time (another read runs one-shot).
+  A lookup it can't answer runs one-shot; one past the time limit ends it. Its stderr goes to the service log,
+  redacted. `service.lookup_worker: false` (not a writer switch) runs every lookup one-shot. Never add a command to
+  `LOOKUP_WORKER_CMDS`. **Ranks** (`/tiers`) and **Review one by one** (`/fix/review`) only
   read; their buttons are the existing commands and staging. Now playing keeps titles and a user count only; the backup check reads a temp copy of the backup's
   database (`PRAGMA integrity_check`), never config.xml.
 - The optional Cloudflare cache (`cfcache.py`, port 8191) forwards Prowlarr's solver requests. Don't publish that

@@ -322,7 +322,7 @@ night on the maintainer's own Unraid server. What keeps that honest:
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  85 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  86 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
   ([commands](docs/commands.md#for-power-users)).
 
 Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting

@@ -26,6 +26,13 @@ minor, and 2.0.0 is kept for a major update.
   30 seconds) whenever a count ran. It is now a read-only arrtool run of its own (`arrtool.py ladder-matches`,
   offline: it reads the config, the rank data and the last audit's snapshot, and changes nothing), one at a time,
   stopped past 10 minutes. The page shows the ladder with the last counts, or "counting…", meanwhile.
+- **Title pages, Explain, Why not and Wanted answer sooner.** Each lookup used to start a new arrtool process, which
+  paid Python's start and arrtool's import every time. Now one long-lived arrtool process answers them
+  (`arrtool.py lookup-worker`, approved 2026-12-21). It only reads: it takes only those four lookups, each with fixed,
+  checked fields, and refuses anything else without running it. The API keys stay in that process, never in the
+  page's. It reads the config and the saved keys again for every lookup, and the page starts a new one after a config,
+  overlay, saved-key or code change, after 500 lookups and after 10 minutes without one. Its answers are the same as
+  before; a lookup it can't answer runs the old way. `service.lookup_worker: false` turns it off.
 - **Every page does less work a load:** the page cache's key is worked out once a request (Status worked it out five
   times, each a look at every state file), each report file is read once a request, and a job's log is read again
   only when it changed (Status read all of them on every load, while holding the lock the jobs wait on).

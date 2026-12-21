@@ -136,7 +136,10 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 - **Every new writer ships with a dry run** or report mode, and runs unattended only after the owner turns it on.
 - **Config writes** keep the previous file (`state/config-backups/`) and pass the model check first.
 - **Keys stay in arrtool.** Anything that needs an arr, a media server or a client runs `arrtool.py` as a
-  subprocess; the service process never holds a key.
+  subprocess; the service process never holds a key. The page's lookups (title-info, explain, why-not, wanted) may go
+  through one long-lived read-only `arrtool.py lookup-worker` process (owner-approved 2026-12-21) that accepts only
+  that fixed read list with checked fields (`LOOKUP_WORKER_CMDS`); never add a command to it, never let it parse a
+  command line, and never send it a write.
 - **Read-only jobs** may be added to `RUN_NOW` (a test checks the list); writers never. The one exception is
   `detect-deletions`: it sends only Refresh, and Run now refuses it while it is off.
 - **Security properties of the page:** every value escaped with `_e`; the server is the only author of HTML; same-origin
