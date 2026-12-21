@@ -284,9 +284,9 @@ def ladder_order_libraries(svc, model, lib, keys, to, every):
         c = insts.get(n) or {}
         if c.get("mode") != "tiered":
             if every and n != lib:
-                why = ("rename only" if n in rol or c.get("rename") else
-                       "Read only" if c.get("mode") == "protect" else
-                       "Language guards only" if c.get("mode") == "addon" else "not Managed")
+                why = ("Read only" if c.get("mode") == "protect" else
+                       "Language guards only" if c.get("mode") == "addon" else "not Managed") + \
+                    (", rename only" if n in rol or c.get("rename") else "")
                 out.append((n, [], {}, f"skipped: {why}"))
             elif n == lib:
                 out.append((n, [], {}, "not a Managed library"))

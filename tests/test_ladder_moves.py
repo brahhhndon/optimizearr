@@ -161,7 +161,7 @@ class Group(CH.Base):
         self.assertEqual([k for k, *_ in pv["order"]][:4], ["prof", "sev", "qxr", "sartre"])
         names = {n: (c, w) for n, c, w in pv["libs"]}
         self.assertEqual(names["sonarr"][0], 2)
-        self.assertIn("rename only", names["radarr-4k"][1])
+        self.assertIn("Read only", names["radarr-4k"][1])
         self.assertIn("Language guards only", names["sonarr-4k"][1])
         h = S.render_ladder(dict(S.ladder_view(self.svc, "sonarr"), preview=pv))
         prev = h.split("id=lprev", 1)[1].split("</section>", 1)[0]
@@ -287,7 +287,8 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         prev = h.split("id=lprev", 1)[1].split("</section>", 1)[0]
         self.assertIn("It stages in sonarr", prev)
-        self.assertIn("sonarr-4k (Language guards only)", prev)
+        self.assertIn("sonarr-4k (Language guards only", prev)
+        self.assertIn("radarr-4k (Read only", prev)
         self.assertIn("name='every' value='1'", prev)
 
 
