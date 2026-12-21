@@ -41,7 +41,7 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
  * @typedef {{pos: string, job: string, label: string, chip: boolean, state: string, src: string, time: string,
  *   log: boolean, since: string|null, started: number|null, age?: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,
- *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null},
+ *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null, more?: Count|null},
  *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number}|null}} Pulse
  */
 

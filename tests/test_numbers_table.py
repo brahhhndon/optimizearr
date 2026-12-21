@@ -130,13 +130,15 @@ class TestReaders(unittest.TestCase):
         self.assertEqual(NT.todo_count(h, "queue"), 4)
 
     def test_table_statuses(self):
-        pages = {"/": "<a href='/fix?area=queue'>D</a> <b class=tn>4</b>", "/fix": "",
+        # 1.1.2 (decision 6): Status no longer lists the areas; To fix's section is the first reading
+        pages = {"/": "", "/fix": "<section class=fold id='queue'><details open><summary><h2>D <span class=mut>(4)"
+                 "</span></h2></summary></details></section>",
                  "/queue": "<p class=pans><b data-count-downloads='4' data-count-needs-you='4'></b></p>"}
         rows = [r for r in NT.table(pages) if r["metric"] == "Downloads that need you"]
         st = {r["where"]: r["status"] for r in rows}
-        self.assertEqual(st["Status: To do row"], "ref")
+        self.assertEqual(st["To fix: section heading"], "ref")
         self.assertEqual(st["Queue: headline"], "same")
-        self.assertEqual(st["To fix: section heading"], "not shown")
+        self.assertEqual(st["To fix: section chip"], "not shown")
         pages["/queue"] = "<p class=pans><b data-count-downloads='3' data-count-needs-you='3'></b></p>"
         rows = [r for r in NT.table(pages) if r["metric"] == "Downloads that need you"]
         self.assertEqual({r["where"]: r["status"] for r in rows}["Queue: headline"], "DISAGREES")

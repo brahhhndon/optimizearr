@@ -191,10 +191,12 @@ CL = [["page password", True, ""], ["config edited", True, ""], ["private tracke
 
 class StatusHero(unittest.TestCase):
     def test_to_decide_tiles_share_the_row(self):
-        h = S.needs_you_html(status(to_fix={"hdr": 2, "storage": 3}))
+        # 1.1.2 (decision 6): built by status_lists, no longer shown on Status
+        h = "".join(S.status_lists(status(to_fix={"hdr": 2, "storage": 3}))[2])
         self.assertEqual(h.count("<li class='dec tdc'>"), 2)
-        one = S.needs_you_html(status(to_fix={"hdr": 2}))
+        one = "".join(S.status_lists(status(to_fix={"hdr": 2}))[2])
         self.assertIn("<li class='dec tdc tdc1'>", one)
+        self.assertNotIn("dec tdc", S.needs_you_html(status(to_fix={"hdr": 2, "storage": 3})))
         self.assertIn("ol.todo>li.tdc{grid-column:span 3}", S.CSS)
 
     def test_setup_said_once_with_hide_in_the_hero(self):

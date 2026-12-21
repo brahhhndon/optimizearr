@@ -5,6 +5,17 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Status** says its counts on one line, "2 broken now · 124 more problems · 20 to decide", each part a link to its
+  place on To fix (Broken now, Problems, the to-decide line on Suggestions). The Problems and To decide tiles are
+  To fix's own now (owner, 2026-12-21: this replaces Round 6's "Status keeps Problems"). Broken now's rows and their
+  buttons stay on Status.
+- **To decide** counts each Suggestions or Storage list once, never its rows: one title can sit in several lists, and
+  a list of 400 rows is one decision. Status, To fix's Suggestions and Storage tabs (a new "N to decide" line) and
+  the Weekly report say the same number.
+- **Phones and tablets:** the main pages leave the Menu fold for a bar of their own. A phone has a bottom bar
+  (Status, To fix, Queue, Changes, More), each an icon over a short word with the sidebar's badge; a tablet has the
+  same as an icon rail down the left. More opens the whole menu, as a sheet over the bar or a panel beside the rail.
+  It works with no script, and the sticky bulk bars, save rows and toasts sit above the bottom bar.
 - **Queue cleaning** blocklists a torrent that never got its metadata, and removes it from the torrent client. It
   has no files and nothing downloaded, so its unknown private flag no longer keeps it there; Sonarr or Radarr then
   tries another release instead of the same dead magnet. Anything with files keeps every guard it had.

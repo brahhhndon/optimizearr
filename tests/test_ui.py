@@ -78,7 +78,9 @@ class Layout(unittest.TestCase):
         self.assertNotIn("href='/help'", menu)                              # Help: the header's book only
         self.assertNotIn("/help", S.NAV_HUB)
         self.assertIn("<a href='/' aria-current=page>Status</a>", nav)
-        self.assertEqual(nav.count("aria-current"), 1)
+        # 1.1.2 (decision 14): the phone's bar marks it too; the sidebar's links mark it once
+        self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("aria-current"), 1)
+        self.assertIn("<a class='pb pi-status' href='/' aria-current=page>", nav)
         self.assertIn("To fix <span class='n bad' title='3 problems to fix'><span aria-hidden=true>3</span>", nav)
         self.assertNotIn("class=n", S.nav_html("/", 0))
         self.assertNotIn("class=n", S.nav_html("/", None))
@@ -321,7 +323,8 @@ class Pages(C.ServiceBase):
                 self.assertEqual(body.count("<html"), 1, u)
                 nav = nav_of(body)
                 self.assertIn(f"<a href='{S.SETTINGS_LANDING_HREF if u == '/settings' else u}' aria-current=page>", nav, u)
-                self.assertEqual(nav.count("aria-current"), 1, u)
+                # 1.1.2 (decision 14): the phone's bar marks its own pages too
+                self.assertEqual(re.sub(r"<div class=pbar.*?</div>", "", nav).count("aria-current"), 1, u)
                 # the queue row: one problem, nothing broken now, as Status counts it (1.0.5: the split badge; one pill alone has only the badge title)
                 self.assertIn("To fix <span class=nsp title='1 problem'><span class=nspi aria-hidden=true>"
                               "<span class='n warn'>1</span></span><span class=sr>1 problem</span></span>", nav, u)

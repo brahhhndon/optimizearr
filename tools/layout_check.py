@@ -178,6 +178,11 @@ _C = r"(?:\.[\w-]+)*"
 # A wall is allowed only for fixed help prose (the same words on every server, read on purpose), never for text built
 # from a list of libraries, titles, items or errors: that is broken into lines in service.py instead (1.0.10, 36)
 ALLOWLIST = [
+    # 1.1.2 (owner, 2026-12-21, decision 14): narrow on purpose; each item is an icon and one short word, and the text
+    # measured holds its badge's screen-reader sentence (span.sr, never seen: "2 changes staged, not applied yet")
+    ("squeezed", r".", r"^body > nav(?: > div\.pbar" + _N + r"(?: > (?:a|label)\.pb" + _C + _N + r")?)?\Z",
+     "the phone's bottom bar and the tablet's icon rail: one page each, an icon over a short word, narrow by design; the "
+     "measured text holds each badge's screen-reader sentence"),
     ("wall", r"^/system/tasks", r"details\.jmore > div" + _C + _N + r"\Z",
      "a job's full description behind its More fold on Tasks: help prose the reader opens to read"),
     ("wall", r".", r"details\.hcmd" + _N + r" > p" + _C + _N + r"\Z",

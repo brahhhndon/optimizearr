@@ -917,12 +917,13 @@ class HeadlineNumbersAgree(unittest.TestCase):
         self.assertEqual(first_number(status, "{n} problems"), n)
 
     def test_status_decide_count_is_the_to_fix_suggestions_and_storage(self):
-        status, fix = self.page("/"), self.page("/fix")
-        self.assertEqual(first_number(status, "{n} to decide"),
-                         first_number(fix, "Suggestions {n}") + first_number(fix, "Storage ideas {n}"))
+        # 1.1.2 (decision 6): each list counts once; To fix's Suggestions tab says the same number
+        status, sug = self.page("/"), self.page("/fix?tab=suggestions")
+        self.assertEqual(first_number(status, "{n} to decide"), first_number(sug, "{n} to decide"))
 
     def test_status_mis_scored_files_are_the_mismatches_page(self):
-        status, mis = self.page("/"), self.page("/mismatches")
+        # 1.1.2 (decision 6): Status no longer lists the areas; To fix's Mis-scored section says the files
+        status, mis = self.page("/fix?area=misscored"), self.page("/mismatches")
         self.assertEqual(first_number(status, "{n} files in"), first_number(mis, "{n} files in"))
         self.assertEqual(first_number(status, "files in {n} groups"), first_number(mis, "files in {n} groups"))
 

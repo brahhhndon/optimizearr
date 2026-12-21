@@ -82,9 +82,10 @@ class StatusHero(unittest.TestCase):
 
     def test_ideas_match_their_tabs(self):
         h = S.needs_you_html(self.st(to_fix={"newgroups": 2, "hdr": 1, "storage": 3}))
-        self.assertIn("<a href='/fix?tab=suggestions'>Suggestions</a> <b class=tn>3</b>", h)   # To fix's count
-        self.assertIn("<a href='/fix?tab=storage'>Storage ideas</a> <b class=tn>3</b>", h)
-        self.assertIn("<b><span class=nw><em>6</em> to decide</span></b>", h)                # the headline adds up the rows: 3 + 3
+        # 1.1.2 (decision 6): three lists (two on Suggestions, one on Storage ideas), each counted once
+        self.assertIn("<span class=nw><em>3</em> to decide</span></a></b>", h)
+        self.assertIn("3 to decide</b>: 2 lists on Suggestions and 1 list on Storage ideas",
+                      S.fix_decide_line({"newgroups": 2, "hdr": 1, "storage": 3}))
 
     def test_help_names_no_missing_button(self):
         self.assertNotIn("Continue setup", SRC)

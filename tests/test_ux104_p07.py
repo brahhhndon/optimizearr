@@ -487,7 +487,7 @@ class BigDemoAgrees(unittest.TestCase):
         c = S.mismatch_counts(mm, self.demo.svc.libs())
         n, words = c["files"], S.mismatch_count_words(c)
         self.assertGreater(n, 100)
-        self.assertIn(words, self.get("/")[1])
+        # 1.1.2 (decision 6): Status no longer lists the areas (its verdict links to To fix)
         self.assertIn(words, self.get("/fix?area=misscored")[1])
         self.assertIn(f"{words} score wrong", self.get("/mismatches")[1])
         self.assertIn(f"{n:,} mis-scored files", self.get("/system/tasks")[1])

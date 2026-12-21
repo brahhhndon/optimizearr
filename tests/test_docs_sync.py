@@ -312,7 +312,6 @@ class PageLabelsInDocs(unittest.TestCase):
         "The list": "a description term",
         "Tiles": "a description term",
         "A safety check that isn't set up": "a description term",
-        "Review N problems →": "built from a count in code",
         "Open <library>'s logs ↗": "built from a library name",
         "Turned off in Prowlarr (N)": "a count is added to the label",
         "Tasks and logs → Tasks": "a menu path: the page's tab names are checked one by one",

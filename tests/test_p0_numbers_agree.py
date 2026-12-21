@@ -55,8 +55,9 @@ class DemoPagesAgree(unittest.TestCase):
         self.assertIn("The import check's last report lists", sec)
         # Status says the same number for the broken files
         _, st = get(DEMO.port, "/")
-        # 1.1.2 (R04-5): Status' links open every library (an empty lib=)
-        m = re.search(r"area=import&amp;lib='>Files that look broken · import check</a> <b class=tn>(\d+)</b>", st)
+        # 1.1.2 (decision 6): Status no longer lists the areas; To fix's chip says the number
+        _, fx = get(DEMO.port, "/fix")
+        m = re.search(r"at=import#import'>Files that look broken · import check <b class=c>(\d+)</b>", fx)
         self.assertTrue(m)
         self.assertEqual(int(m.group(1)), counts["import"])
 
@@ -259,7 +260,8 @@ class OldListsLeftOut(unittest.TestCase):
         with mock.patch.object(S, "JOB_INFO_FN", v.get):
             h = S.render_fix(self.items(), tab="suggestions")
         self.assertIn("Suggestions<span class=sr> </span><span class=c>6</span></a>", h)
-        self.assertEqual(S.status_lists({"jobs": v, "to_fix": {"plex": 5, "hdr": 1}})[3]["decide"], 6)
+        # 1.1.2 (decision 6): two lists, each counted once (their 6 rows are the tab's count)
+        self.assertEqual(S.status_lists({"jobs": v, "to_fix": {"plex": 5, "hdr": 1}})[3]["decide"], 2)
 
 
 class LoopsOneNumber(unittest.TestCase):

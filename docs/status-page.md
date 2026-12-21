@@ -280,23 +280,26 @@ A few things work the same on every page:
 
 ## Status
 
-- **The verdict line:** *All good.* with last night's numbers, or how many things need you, counted in words (for
-  example *2 problems · 3 to decide · 1 change staged*); the rows below the verdict carry the links. Downloads waiting for an import count among the
-  problems. Until Setup is done, the first line of the headline is *Next step: ...* (the step on the way to turning the
+- **The verdict line:** *All good.* with last night's numbers, or how many things need you, counted in words on one
+  line (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
+  place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
+  Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
+  problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
+  sit in several lists); To fix's Suggestions and Storage tabs say the same number, and how it splits between them.
+  Until Setup is done, the first line of the headline is *Next step: ...* (the step on the way to turning the
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
-- **The list:** one ordered list under the verdict: Broken now, then Problems (wrong now), then To decide
-  (Suggestions and Storage ideas, when you have time), then a **Plan and apply** step (under *After that*, or
-  *Next step* when nothing else is listed) when changes are staged or a plan is waiting to be read and applied.
+- **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
+  worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing else is listed) when changes
+  are staged or a plan is waiting to be read and applied. The Problems areas and the To decide lists are To fix's own
+  (1.1.2, the owner's call: the verdict's links lead there).
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
-- **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). Under the verdict,
-  **Review N problems →** opens To fix's Problems tab, with *See the N to decide →* beside it. Each To decide line under
-  Suggestions and Storage ideas, and its *N more*, links to its rows on To fix. On a phone a To fix row's **Hide**
-  buttons sit in its More menu.
-- **Problems** are listed most important first (downloads waiting, files that won't play, replaced with worse or back and forth, mis-scored
-  files, then the rest); when one check holds more than half of them the heading says so (*507 of these come from one
-  check: Files that look broken*). A check whose last result an older version made is listed apart, gray, under
+- **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
+  row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
+  with a link to them on Tasks.
+- **Problems** are listed on To fix most important first (downloads waiting, files that won't play, replaced with worse
+  or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
   **From before the update** with **Check again**, and is not counted until it runs again with this version's rules
   (only after an update that changed a check's rules; a plain update leaves the numbers alone). The sidebar's To fix
   badge and To fix's Problems tab leave it out the same way. When such lists are all
@@ -311,7 +314,7 @@ A few things work the same on every page:
   same way (one arr down) are one card, such as "radarr isn't answering · 10 jobs failed", naming the jobs, with the fix
   line and **Open Apps**; each job's own **Run again** is on Tasks.
   The row *Queue cleaning stopped itself* is amber, not red. Its safety stop worked and nothing was removed.
-  It leads the Problems section, with a library restored after Apply, and counts there, not as broken now.
+  It sits under its own heading, *Stopped itself, nothing removed*, and counts with the problems, not as broken now.
   A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
 - **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
   library that fills first, with Trends' forecast of the weeks left, amber under about six months) and space saved,
@@ -332,8 +335,6 @@ A few things work the same on every page:
   after another. Jobs that change things are listed as "run by you from their own page", with a link; no button here
   runs them. The checks also run again by themselves, a minute apart, after the update. Tasks' **Run checks now**
   card shows the same list, the same button and the same count.
-- **To decide** shows Suggestions and Storage ideas side by side, two halves of the row (one across when only one
-  has rows).
 - **Latest imports** (the name Upgrades gives the same list; a first download is marked *(new)*): the
   newest five from the last upgrade report (size, codec and score change), each linked to its title page (a downgrade
   also to Explain), and how many more the whole report holds. Its score is the arr's **score at import**; a title
@@ -1856,8 +1857,12 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   amber needs you, red act on it; blue is a note, gray is neutral: a Read only library, a plain wait, x264 bars, a
   rank score that differs from Standard is bold). Notes under a section are a lead line and a short list, with the longer tail
   folded under **More**; a form field's help sits under the field.
-- **On a phone** the sidebar folds behind a **Menu** button (the keyboard reaches it too), with the To fix count
-  beside it, and a wide table becomes one card per row, with its labels. A page's header actions get their own row
+- **On a phone** (under 768 px) the main pages sit in a bar along the bottom: Status, To fix, Queue, Changes and
+  **More**, each an icon over a short word with the sidebar's badge (To fix's is the menu's one number: broken now
+  while there is one, else the problems). **More** opens the whole menu as a sheet over the bar (a tick box, so it
+  works with no script; the keyboard reaches it after the four pages). Sticky bulk bars, save rows and toasts sit
+  above the bar. **On a tablet** (768 to 1023 px) the same list is an icon rail down the left, and More opens the
+  menu as a panel beside it. A wide table becomes one card per row, with its labels. A page's header actions get their own row
   under its name. To fix keeps its filter, plain answer, Review all, Check all again and sort behind one line
   (**Filter, sort and checks**; open while a filter is on), so the first screen shows rows. A row's buttons and its
   More share one line, a long label wrapping inside its button; sort and filter pills wrap instead of running off the
