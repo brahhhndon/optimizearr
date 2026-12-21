@@ -760,8 +760,8 @@ move with the image's rank for that group, says when that rank changed since you
 version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
 old copy: Settings → General → Config backups → Rank moves copies → **Roll back…** puts one back (then plan and
 Apply). An old full copy, `/config/tiers.json` (what a rank
-move saved before), is still read until you convert it: Changes to apply shows **Your rank moves are in an old full
-copy** with **Stage the conversion**, which stages each of its moves as a line you can remove and lists what no single
+move saved before), is still read until you convert it: the Ladder shows **Your rank moves are in an old full
+copy** with **Stage the conversion** (Changes to apply links there), which stages each of its moves as a line you can remove and lists what no single
 move makes; on Apply the copy is kept in `state/config-backups/` and no longer read. A score override
 (`score_overrides`) or a Keep this copy / Efficient entry lives in your own config the same way. Which way to change
 scores is your call; [tiers.md](tiers.md#changing-the-ranks-on-your-server) compares them. The Score override form

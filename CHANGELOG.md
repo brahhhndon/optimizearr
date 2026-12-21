@@ -15,6 +15,12 @@ minor, and 2.0.0 is kept for a major update.
   Dictionarry no longer stage a move: each links to the Ladder with the move filled in, and nothing is staged until
   you press Stage there. Changes' Score override leaves out a rank's and a legacy label's score (set on the Ladder).
   A test renders every demo page and fails if any page but the Ladder has a rank staging form.
+- **Stage the conversion is on the Ladder** (owner decision, 2026-12-21). While an old `/config/tiers.json` copy is in
+  use, the Ladder shows its explanation, the differences no single move makes and **Stage the conversion** (the same
+  route as before, landing back on the Ladder); Changes and Ranks link there. While a change is staged and not
+  applied, every rank row it touches (its score, place or order, a group moved in or out, your own rank added or
+  going), each profile whose thresholds it changes, and the conversion itself show a **Staged** badge: it waits for
+  plan and Apply on Changes. The badge goes after Apply or Unstage.
 - **The Ladder is the one rank editor** (owner decision 1). It is no longer a preview, and it is the first page under
   Ranks and profiles. The old Organize address (`/tiers/organize`) sends you to the Ladder for the same library.
   Ranks only reads now, with an **Edit on the Ladder** link for each library. Preferences keeps its lists, guards

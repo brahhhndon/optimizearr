@@ -617,8 +617,8 @@ How it works, and why it is safe:
   you moved (for every library, or for this one) is replaced by one that checks the rank you moved it to.
 
 **An old full copy.** Before rank-moves.json, a rank move saved a full copy of the tier data as `/config/tiers.json`,
-used in place of the image's. That copy is still read until you convert it: Changes to apply shows **Your rank moves
-are in an old full copy** with **Stage the conversion**, which stages one move per group the copy ranks differently
+used in place of the image's. That copy is still read until you convert it: the Ladder shows **Your rank moves
+are in an old full copy** with **Stage the conversion** (Changes to apply and Ranks link there), which stages one move per group the copy ranks differently
 from the image (each marked *from your old tiers copy*) and lists any difference no single move makes (a group in a
 WEB or scene list: the image's rank applies to it). When the copy's data version differs from the image's, a
 difference can also be a rank an older version shipped: remove those lines before you Apply. Staging any rank move

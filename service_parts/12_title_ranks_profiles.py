@@ -1285,15 +1285,18 @@ def conversion_note_html(cv):
 
 
 def conversion_html(cv):
-    """Changes: the old full copy of the tier data in /config, with the button that stages its conversion (or what
-    the staged one does)"""
+    """Changes: the old full copy of the tier data in /config, with a link to the Ladder, where its conversion is
+    staged (1.1.2, the owner's decision of 2026-12-21: the Ladder is the only place a rank change is staged), or what
+    the staged one does"""
     if not cv:
         return ""
     if cv.get("staged"):
-        return ("<section id=convert><h2>Converting your old tiers copy</h2><p>The conversion is staged: "
+        return ("<section id=convert><h2>Converting your old tiers copy <span class='pill p-run'>Staged</span></h2>"
+                "<p>The conversion is staged: "
                 f"{plural(cv.get('from_copy') or 0, 'rank move')} from <code>/config/tiers.json</code> are in step 1, "
-                "each marked <i>from your old tiers copy</i>. Remove a line to give that group this version's rank. On "
-                "Apply only your moves are saved, in <code>/config/rank-moves.json</code>, and the old copy is kept in "
+                "each marked <i>from your old tiers copy</i>, and the ranks they change show <b>Staged</b> on the "
+                "<a href='/ladder#convert'>Ladder</a> until you Apply. Remove a line to give that group this version's "
+                "rank. On Apply only your moves are saved, in <code>/config/rank-moves.json</code>, and the old copy is kept in "
                 "state/config-backups and no longer read. Until then it is still the rank data in use.</p>"
                 + conversion_note_html(cv) + "</section>")
     return ("<section id=convert class=warn><h2>Your rank moves are in an old full copy</h2><p><code>/config/tiers.json"
@@ -1302,7 +1305,8 @@ def conversion_html(cv):
             "<code>/config/rank-moves.json</code>, on top of this tool's ranks. It is staged like any change: you "
             "read each move in step 1, Run plan, then Apply. Nothing is dropped: the copy stays in use until you Apply, "
             "then it is kept in state/config-backups.</p>" + conversion_note_html(cv)
-            + "<div class=pline>" + post_form(CONVERT_POST, {}, "Stage the conversion", "pri") + "</div></section>")
+            + "<div class=pline><a class=btn href='/ladder#convert'>Stage the conversion on the Ladder →</a>"
+            "</div></section>")
 
 
 def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, ladder=None, short=False):
@@ -1389,7 +1393,7 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
         out.append("<p class=warn>This copy replaces this version's rank data whole: tier, regex and score fixes in "
                    "newer versions don't reach you. " + (
                        "Its conversion is staged on <a href='/changes#convert'>Changes</a>." if cv.get("staged") else
-                       "Convert it on <a href='/changes#convert'>Changes</a> to keep only your moves.") + "</p>")
+                       "Convert it on the <a href='/ladder#convert'>Ladder</a> to keep only your moves.") + "</p>")
     if diff:
         out.append("<table><tr><th>group</th><th>image</th><th>your copy</th></tr>")
         for d in diff:

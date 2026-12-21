@@ -17,6 +17,17 @@ LADDER_SRC_WORDS = {"shipped": "default", "own": "your score", "top": "placed at
                     "rank": "your rank", "label": "legacy label", "size": "size rule", "none": "no rank"}
 
 
+# 1.1.2 (the owner's ask of 2026-12-21: "show some kind of 'staged' icon until it has been applied"): the one Staged
+# badge (the staged pill, no new color) on every row, profile and section a pending change touches. It goes once the
+# change is no longer pending (Apply, Unstage or Discard)
+LADDER_STAGED_WORDS = "Staged: it waits for plan and Apply on Changes"
+
+
+def ladder_staged_pill():
+    return (f"<span class='pill p-run lstg' title='{_e(LADDER_STAGED_WORDS)}' aria-label='{_e(LADDER_STAGED_WORDS)}'>"
+            "Staged</span>")
+
+
 def ladder_row_id(key):
     """the id of a Ladder row: lr- and its key (a rank's key, a label's key or your rank's name), lowercased, any other
     mark a dash"""
@@ -371,6 +382,16 @@ def _ladder_profiles(R, b, d, cfg):
     return out[:12]
 
 
+def _ladder_profiles_staged(after, now):
+    """1.1.2 (the owner's ask of 2026-12-21: a Staged badge until Apply): each profile whose until score, minimum or
+    step a staged change sets differently from the live config gets staged=True"""
+    was = {p["name"]: (p.get("until"), p.get("min"), p.get("step")) for p in now or ()}
+    for p in after:
+        if now is not None and was.get(p["name"], (None, None, None)) != (p.get("until"), p.get("min"), p.get("step")):
+            p["staged"] = True
+    return after
+
+
 def _ladder_copy_cols(R, b, cfg, rows):
     """the profile copies whose score differs from the library's own on at least one row: [(copy, {cf: score})], every
     row's score in that copy (round 2, S10-10: a number in each cell, the same ones muted). A copy that scores every
@@ -433,7 +454,9 @@ def _ladder_compute(svc, model, lib):
             "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
             "score_keys": sorted(arrtool.score_override_keys(model.d, b.cfg) or ()),
             "own_scores": sorted(k for k in ov_s if isinstance(k, str)),
-            "profiles": _ladder_profiles(Rs, bs, d, bs.cfg), "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
+            "profiles": _ladder_profiles_staged(_ladder_profiles(Rs, bs, d, bs.cfg),
+                                                _ladder_profiles(R, b, d, b.cfg) if staged is not None else None),
+            "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows),
             "own_add": svc._organizer_own_add(model, lib), "staged": staged is not None, "stage_error": stage_err,
             "fleet_at": (fl_ or {}).get("at"), "planned": bool((svc.plan_result or {}).get("file"))}
 
@@ -504,8 +527,30 @@ def ladder_view(svc, lib=None, count=False):
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
                      and e.get("tier") and e.get("tier") != arrtool.RANK_SHIPPED]}
+    # 1.1.2 (the owner's ask of 2026-12-21): the old tiers copy's conversion, staged or not (None: no copy in use)
+    out["conversion"] = svc.conversion_view(edits)
+    out["conversion_edit"] = next(((i, edit_digest(e)) for i, e in enumerate(edits)
+                                   if isinstance(e, dict) and e.get("kind") == "convert"), None)
     if lib is None:
         return out
+    # the ranks a staged move takes a group out of (the live data's ranks of each moved group), so that row shows
+    # Staged too
+    # (and, for a move back to this version's rank, the rank that takes it back), so those rows show Staged too
+    try:
+        d_ = model.d_for(lib)
+        sh_ = None
+        touched = set()
+        for e in edits:
+            if not (isinstance(e, dict) and e.get("kind") == "move" and e.get("instance") in (None, "", lib)
+                    and e.get("group")):
+                continue
+            touched.update(arrtool.rank_positions(d_, str(e["group"])))
+            if e.get("tier") == arrtool.RANK_SHIPPED:
+                sh_ = svc._read_json(IMAGE_TIERS) if sh_ is None else sh_
+                touched.update(arrtool.rank_positions(sh_, str(e["group"])))
+        out["moves_from"] = sorted(p for p in touched if p in (d_.get("x265_tiers") or {}))
+    except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
+        out["moves_from"] = []
     pf = str((svc.plan_result or {}).get("file") or "")        # the formats that add come from the last plan
     stamp = tuple(os.path.getmtime(x) if x and os.path.exists(x) else 0 for x in
                   (model.data_path, svc.config_path, svc.overlay_path, svc.moves_path,
@@ -552,7 +597,8 @@ def _ladder_band(v):
         nums = [stop,
                 f"min <b>{_e(fmt_n(p['min']))}</b>" if isinstance(p.get("min"), int) else "",
                 f"step <b>{_e(fmt_n(p['step']))}</b>" if isinstance(p.get("step"), int) else ""]
-        items.append(f"<li><b>{_e(p['name'])}</b> " + " · ".join(x for x in nums if x) + "</li>")
+        items.append(f"<li><b>{_e(p['name'])}</b> " + " · ".join(x for x in nums if x)
+                     + (" " + ladder_staged_pill() if p.get("staged") else "") + "</li>")
     if not items:
         return ""
     return ("<div class=lband><span class=mut>Profiles (where upgrades stop, the minimum and the step):</span>"
@@ -781,17 +827,23 @@ def _ladder_table(v):
                           f" <span class=lnow title='Its score today'>now {_e(fmt_n(r['score']))}</span>")
         lvl = " <span class=llvl title='Same score as the row above: neither replaces the other'>= level</span>" \
             if tie and src_key != "with" else ""                # "level with X" says it already
-        src_html = _e(src) + (" <span class='pill p-run'>staged</span>" if moved_src else "")
+        src_html = _e(src)
         gin = [g for g, t in v.get("moves") or () if t == r.get("key") and r["kind"] in ("rank", "x264")]
         if gin:
             # 1.1.2 (R21-03): a staged group move shows on the rank that receives it
             src_html += "".join(f" <span class='pill p-run'>+{_e(g)} (staged)</span>" for g in gin[:4]) + \
                 (f" <span class=mut>+{len(gin) - 4} more</span>" if len(gin) > 4 else "")
+        # 1.1.2: every row a pending change touches (its score, place, order, a group moved in or out, your own rank
+        # added or going) shows the one Staged badge until the change is applied or unstaged
+        touched = bool(changed or moved_src or gin or (r["kind"] == "rank" and not r.get("gone")
+                                                       and r.get("key") in (v.get("moves_from") or ())))
+        if touched:
+            name += " " + ladder_staged_pill()
         copy_cells = "".join(f"<td class='num lcopy' data-label='Score in the {_e(c)} copy'>"
                              f"{_ladder_copy_cell(r, col)}</td>" for c, col in copies)
         attrs = (f" id='{_e(ladder_row_id(r.get('key') or r['cf']))}' data-score={_int(sc)} "
                  f"data-name='{_e(r['name'])}'" + (f" data-lvl='{_e(lk)}'" if lk else "")
-                 + (" class=lstaged" if changed or moved_src else ""))
+                 + (" class=lstaged" if touched else ""))
         # round 2 (S03-07): data-label: each cell's heading on a narrow screen, where the rows stack
         out.append(f"<tr{attrs}><td class=lname>{name}</td><td class='num lsc' data-label=score>{score}</td>"
                    f"<td class='lsrc{src_cls}' data-label='score from'>{src_html}{lvl}</td>{copy_cells}"
@@ -954,6 +1006,42 @@ def _ladder_staged(v):
     return "".join(out)
 
 
+LADDER_CONVERT_ID = "convert"
+
+
+def _ladder_conversion(v, flash=""):
+    """1.1.2 (the owner's decision of 2026-12-21): the old full copy's conversion, moved here from Changes, shown only
+    while an old /config/tiers.json is in use. Not staged: what it does, the differences no single move makes, and
+    Stage the conversion (the same CONVERT_POST, back=ladder and lib only say where the press lands). Staged: the
+    Staged badge until Apply, with its own Unstage (/changes/remove, the digest of the change shown)"""
+    cv = v.get("conversion")
+    if not cv:
+        return ""
+    lib = v.get("library") or ""
+    if cv.get("staged"):
+        ce = v.get("conversion_edit")
+        un = post_form("/changes/remove", {"index": ce[0], "digest": ce[1], "back": LADDER_BACK, "lib": lib},
+                       "Unstage", "small", aria="Unstage the conversion of your old tiers copy") if ce else ""
+        return (f"<section id={LADDER_CONVERT_ID} class=lconv aria-label='Converting your old tiers copy'><h2>"
+                f"Converting your old tiers copy {ladder_staged_pill()}</h2>{flash}<p>The conversion is staged: "
+                f"{plural(cv.get('from_copy') or 0, 'rank move')} from <code>/config/tiers.json</code> are in the "
+                "Staged list, each marked <i>from your old tiers copy</i>, and each rank they change shows "
+                "<b>Staged</b> below. It waits for plan and Apply on <a href='/changes'>Changes</a>. Unstage a line "
+                "to give that group this version's rank. On Apply only your moves are saved, in "
+                "<code>/config/rank-moves.json</code>, and the old copy is kept in state/config-backups and no longer "
+                "read. Until then it is still the rank data in use.</p>" + conversion_note_html(cv)
+                + (f"<div class=pline>{un}</div>" if un else "") + "</section>")
+    return (f"<section id={LADDER_CONVERT_ID} class='lconv warn'><h2>Your rank moves are in an old full copy</h2>{flash}"
+            "<p><code>/config/tiers.json</code> replaces this version's rank data whole, so tier, regex and score "
+            "fixes in newer versions don't reach you. Converting keeps only your moves "
+            f"({plural(cv.get('moves') or 0, 'group')}) in <code>/config/rank-moves.json</code>, on top of this "
+            "tool's ranks. It is staged like any change: each move joins the Staged list, then Run plan and Apply on "
+            "Changes. Nothing is dropped: the copy stays in use until you Apply, then it is kept in "
+            "state/config-backups.</p>" + conversion_note_html(cv)
+            + "<div class=pline>" + post_form(CONVERT_POST, {"back": LADDER_BACK, "lib": lib}, "Stage the conversion",
+                                              "pri") + "</div></section>")
+
+
 def render_ladder(v, note="", err="", row=None, at=None):
     """/ladder (1.1.2): one Managed library's whole ladder on one page, the one rank editor, its staged changes beside it. row: the
     row a press came back to (ladder_dest's row=): its result shows under that row, else at the top. at="move": a
@@ -963,12 +1051,16 @@ def render_ladder(v, note="", err="", row=None, at=None):
     at_row = bool(rid and (note or err) and any(ladder_row_id(r.get("key") or r.get("cf")) == rid
                                                 for r in (v or {}).get("rows") or () if isinstance(r, dict)))
     at_move = at == "move" and bool(lib and (v or {}).get("move") and (note or err)) and not at_row
-    out = [] if at_row or at_move else [flash_html(note, err)]
+    # a press of Stage the conversion (or its Unstage): its result in that section
+    at_conv = at == LADDER_CONVERT_ID and bool((v or {}).get("conversion") and (note or err)) and not at_row
+    out = [] if at_row or at_move or at_conv else [flash_html(note, err)]
+    conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
     if at_row:
         v = dict(v, flash_row=(rid, flash_html(note, err)))
     if not lib:
         out.append("<section class=empty><h2>No Managed library yet</h2><p>The ladder shows one Managed library. Make "
                    "one Managed on <a href='/settings?tab=libraries'>Settings → Libraries</a>.</p></section>")
+        out.append(conv)
         return page(LADDER_TITLE, "".join(out), current=LADDER_PATH)
     out.append(f"<p class=llead><b>{_e(lib)}</b>'s ranks, best first. Move a row (drag, ▲▼ or move to…), tick "
                "several to move them together, or type a score: each press joins the Staged list, and nothing reaches "
@@ -976,7 +1068,7 @@ def render_ladder(v, note="", err="", row=None, at=None):
     out.append(_ladder_chips(v))
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
-    main = [_ladder_preview_html(v), _ladder_band(v)]
+    main = [conv, _ladder_preview_html(v), _ladder_band(v)]
     fl = v.get("files")
     if fl is None:
         main.append(f"<p class='mut lfiles'><a href='{_e(page_url(LADDER_PATH, lib=lib, files=1))}'>Count files</a> "

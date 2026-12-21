@@ -5167,9 +5167,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.queue_plan()
             elif path == CONVERT_POST:
                 dest = "/changes?at=staged#staged"
+                if f.get("back") == LADDER_BACK:
+                    # 1.1.2 (the owner's decision of 2026-12-21): Stage the conversion is on the Ladder; back to its
+                    # library (a checked name), the result in the conversion section, a refusal there too
+                    lb_ = str(f.get("lib") or "")
+                    dest = page_url(LADDER_PATH, lib=lb_ if arrtool.INSTANCE_NAME_RX.match(lb_) else None,
+                                    at=LADDER_CONVERT_ID) + "#" + LADDER_CONVERT_ID
                 n = svc.stage_conversion()
                 msg = (f"Staged the conversion with {plural(n, 'rank move')} from your old copy: read each line, "
-                       "remove any that isn't yours, then Run plan.")
+                       "unstage any that isn't yours, then Run plan on Changes.")
         except (ValueError, arrtool.Abort) as e:
             if self._script():
                 return self._js_reply(False, e)

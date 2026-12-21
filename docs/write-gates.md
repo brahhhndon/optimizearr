@@ -106,7 +106,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     or saved move unused (Remove on Changes runs the same check: taking a staged move away that a later move needs
     is refused, nothing removed); a saved `rank-moves.json` that holds one has it left out, said on Ranks → Ranks in use
     ("not used: why"): a rank with no group would match every x265 release. **Stage the conversion**
-    (`POST /changes/convert-tiers`, no fields)
+    (`POST /changes/convert-tiers`; on the Ladder only since 1.1.2, the owner's decision of 2026-12-21, with
+    `back=ladder` and `lib`, a checked name, which only say where the press lands; Changes and Ranks link to it)
     stages an old full copy `/config/tiers.json` as rank moves, one line per group, worked out from that file and the
     shipped data only; while the copy is in use any staged move brings the conversion with it. On Apply, once
     rank-moves.json is live, the old copy is kept in `state/config-backups/tiers-<date-time>.json` and removed, so it

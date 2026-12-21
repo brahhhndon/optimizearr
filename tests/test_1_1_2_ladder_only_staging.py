@@ -3,10 +3,13 @@ demo is rendered and its forms scanned: only /ladder posts a rank or group stagi
 suggested ranks, a rank move's way back, a rank's place, a legacy label's, your own ranks), and Changes' Score
 override offers no rank's or legacy label's key. Ranks, What if, Changes, To fix, TRaSH and Dictionarry link to the
 Ladder with the move filled in (a GET that stages nothing); the Ladder's Move a release group stages through the same
-POST /changes/move and lands back on the Ladder.
+POST /changes/move and lands back on the Ladder. Stage the conversion of an old /config/tiers.json is on the Ladder too
+(the same POST /changes/convert-tiers), and every row a staged change touches shows a Staged badge until it is applied
+or unstaged.
 Run: python3 -m unittest tests.test_1_1_2_ladder_only_staging -v"""
 import collections
 import html.parser
+import json
 import os
 import re
 import shutil
@@ -24,10 +27,14 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "docs", "screenshots"))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import make as M  # noqa: E402
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
 
 # the routes that stage a rank change: a group's rank, a rank's place or order, a legacy label's place, your own ranks
-RANK_ROUTES = {"/changes/move", S.RANK_PLACE_POST, S.RANK_ORDER_POST, S.LEGACY_POST, S.LEGACY_STEP_POST, S.CTIER_POST}
+# and the conversion of an old full copy of the tier data into rank moves (1.1.2: moved from Changes)
+RANK_ROUTES = {"/changes/move", S.RANK_PLACE_POST, S.RANK_ORDER_POST, S.LEGACY_POST, S.LEGACY_STEP_POST, S.CTIER_POST,
+               S.CONVERT_POST}
 # the pages a crawl from / may not reach (a What if answer, the guides' pages, a Ladder filled in)
 SEEDS = ["/", "/tiers", "/tiers?sug=all", "/what-if", "/what-if?group=NTb&tier=t1", "/what-if?group=NTb&tier=lq",
          "/preferences", "/styles", "/changes", "/changes?at=add", "/profiles", "/fix?tab=suggestions", "/trash", "/dict",
@@ -189,6 +196,155 @@ class Demo(unittest.TestCase):
         st, hd, _ = self.req("/changes/move", {"group": "NTb", "tier": "zz", "back": "ladder", "lib": "//evil"})
         self.assertEqual(st, 303)
         self.assertTrue(hd["Location"].startswith("/ladder?at=move&error="), hd["Location"])
+
+
+def old_copy(svc):
+    """an old full copy in /config, as a rank move saved one before rank-moves.json: ZZOWN in Tier 7"""
+    with open(S.IMAGE_TIERS, encoding="utf-8") as fh:
+        d = json.load(fh)
+    with open(svc.tiers_copy, "w", encoding="utf-8") as fh:
+        json.dump(T.apply_moves(d, [("ZZOWN", "sev")]), fh)
+
+
+def row(h, key):
+    """the Ladder's table row of one rank"""
+    i = h.index(f"<tr id='{S.ladder_row_id(key)}'")
+    return h[i:h.index("</tr>", i)]
+
+
+def section(h, sid):
+    i = h.index(f"<section id={sid}")
+    return h[i:h.index("</section>", i)]
+
+
+PILL = "class='pill p-run lstg'"
+
+
+class Conversion(CH.Base):
+    """Stage the conversion on the Ladder, and the Staged badge on every row a pending change touches"""
+    def ladder(self, lib="sonarr"):
+        return S.render_ladder(S.ladder_view(self.svc, lib))
+
+    def apply(self):
+        """what Apply does to the files once its command ran: the staged files are live, the old copy retired, and the
+        pending change is cleared because it matches the live one (Service.pending_promoted)"""
+        for n, src in self.svc.pending_files().items():
+            dst = self.svc.live_files()[n]
+            with open(src, encoding="utf-8") as a, open(dst, "w", encoding="utf-8") as b:
+                b.write(a.read())
+        if os.path.exists(self.svc.tiers_copy):
+            os.remove(self.svc.tiers_copy)
+        self.assertTrue(self.svc.pending_promoted())
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_only_the_ladder_has_stage_the_conversion(self):
+        old_copy(self.svc)
+        h = self.ladder()
+        sec = section(h, "convert")
+        self.assertIn("Your rank moves are in an old full copy", sec)
+        self.assertIn("every difference is one of your moves", sec)       # the same explanation as on Changes
+        self.assertIn("action='/changes/convert-tiers'", sec)
+        self.assertIn("<input type=hidden name='back' value='ladder'><input type=hidden name='lib' value='sonarr'>",
+                      sec)
+        self.assertNotIn(PILL, h)                                          # nothing staged yet
+        cs = self.svc.changes_status()
+        ch = S.render_changes(cs, self.svc.change_choices())
+        self.assertNotIn("action='/changes/convert-tiers'", ch)
+        self.assertIn("href='/ladder#convert'", ch)
+        rk = S.ranks_in_use_html(self.svc.tiers_source(), None, None, self.svc.rank_moves_view(),
+                                 self.svc.conversion_view())
+        self.assertIn("Convert it on the <a href='/ladder#convert'>Ladder</a>", rk)
+        # no old copy: no section
+        os.remove(self.svc.tiers_copy)
+        self.assertNotIn("<section id=convert", self.ladder())
+
+    def test_the_conversion_shows_staged_until_apply(self):
+        old_copy(self.svc)
+        self.assertEqual(self.svc.stage_conversion(), 1)
+        h = self.ladder()
+        sec = section(h, "convert")
+        self.assertIn("Converting your old tiers copy " + S.ladder_staged_pill(), sec)
+        self.assertIn("It waits for plan and Apply on <a href='/changes'>Changes</a>", sec)
+        self.assertNotIn("action='/changes/convert-tiers'", sec)
+        self.assertIn("action='/changes/remove'", sec)                    # its own Unstage, with the digest
+        self.assertIn("name='digest'", sec)
+        self.assertIn(PILL, row(h, "sev"))                                 # the rank the conversion moves ZZOWN to
+        self.assertIn("title='Staged: it waits for plan and Apply on Changes'", row(h, "sev"))
+        self.assertIn(" class=lstaged>", row(h, "sev"))
+        self.assertNotIn(PILL, row(h, "qxr"))                              # a rank it doesn't touch
+        self.apply()
+        h = self.ladder()
+        self.assertNotIn(PILL, h)
+        self.assertNotIn("<section id=convert", h)
+        self.assertNotRegex(h, r"<tr[^>]*class=lstaged")
+
+    def test_unstage_takes_the_badge_away(self):
+        old_copy(self.svc)
+        self.svc.stage_conversion()
+        self.assertIn(PILL, self.ladder())
+        self.svc.unstage(0)
+        h = self.ladder()
+        self.assertNotIn(PILL, h)
+        self.assertIn("action='/changes/convert-tiers'", section(h, "convert"))
+
+    def test_every_staged_ladder_change_shows_on_its_rows_until_apply(self):
+        self.svc.stage_ladder_score("megusta", "sonarr", "3600")                       # a score
+        self.svc.stage_rank_place("qxr", "sonarr", "place", "top")                     # a place
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "sev"})              # a group into a rank
+        self.svc.stage({"kind": "move", "group": "GRiMM", "tier": "t1"})               # and one out of a rank
+        e = S.profile_form_edit({"section": "thresholds", "instance": "sonarr", "until_score": "4321"})
+        self.svc.stage(S.profile_stage_merge(e, self.svc.profile_entry_staged("sonarr", "thresholds", e["match"])))
+        h = self.ladder()
+        for k in ("megusta", "qxr", "sev", "mid"):
+            self.assertIn(PILL, row(h, k), k)
+        band = h[h.index("<div class=lband>"):]
+        band = band[:band.index("</ul>")]
+        self.assertIn(PILL, band)                                          # the profile the thresholds change
+        self.assertNotIn(PILL, S.render_ladder(S.ladder_view(self.svc, "radarr")).split("<aside")[0]
+                         .split("<div class=lband>")[1].split("</ul>")[0])  # another library's profiles: not staged
+        self.apply()
+        h = self.ladder()
+        self.assertNotIn(PILL, h)
+        self.assertNotRegex(h, r"<tr[^>]*class=lstaged")
+
+    def test_order_and_unstage(self):
+        before = self.ladder()
+        self.assertNotIn(PILL, before)
+        self.svc.stage_rank_place("qxr", "sonarr", "up")                # ▲ swaps QxR with Sartre: both rows
+        h = self.ladder()
+        self.assertIn(PILL, row(h, "qxr"))
+        self.assertIn(PILL, row(h, "sartre"))
+        self.assertNotIn(PILL, row(h, "megusta"))
+        self.svc.unstage(0)                                             # one of the two places: its row still shows
+        h = self.ladder()
+        self.assertNotIn(PILL, row(h, "qxr"))
+        self.assertIn(PILL, row(h, "sartre"))
+        self.svc.unstage(0)
+        self.assertNotIn(PILL, self.ladder())
+
+
+class ConversionPost(Demo):
+    def test_stage_the_conversion_from_the_ladder_lands_back_there(self):
+        old_copy(self.svc)
+        self.svc.discard()             # the demo's staged moves would bring the conversion with them on a page load
+        _, _, h = self.req("/ladder?lib=sonarr")
+        self.assertIn("action='/changes/convert-tiers'", section(h, "convert"))
+        for p in ("/changes", "/tiers"):
+            self.assertNotIn("action='/changes/convert-tiers'", self.req(p)[2], p)
+        st, hd, _ = self.req(S.CONVERT_POST, {"back": "ladder", "lib": "sonarr"})
+        self.assertEqual(st, 303)
+        loc = hd["Location"]
+        self.assertTrue(loc.startswith("/ladder?lib=sonarr&at=convert&msg="), loc)
+        self.assertTrue(loc.endswith("#convert"), loc)
+        self.assertTrue(any(e.get("kind") == "convert" for e in self.svc.pending_edits()))
+        _, _, h = self.req(loc.split("#")[0])
+        sec = section(h, "convert")
+        self.assertIn("Staged the conversion with", sec)                    # the result in the section
+        self.assertIn(PILL, sec)
+        # again: refused, back in the same section; a lib that isn't a name is not followed
+        st, hd, _ = self.req(S.CONVERT_POST, {"back": "ladder", "lib": "//evil"})
+        self.assertEqual(st, 303)
+        self.assertTrue(hd["Location"].startswith("/ladder?at=convert&error="), hd["Location"])
 
 
 class Units(unittest.TestCase):
