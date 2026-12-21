@@ -281,7 +281,8 @@ function writeRankAnswer(a) {
     }
   }
   const id = typeof a.row === "string" && /^(?:or|pr|lr)-[a-z0-9_-]{1,60}$/.test(a.row) ? a.row : "";
-  const cell = id ? document.getElementById(id)?.querySelector("td.osc") : null;
+  const row = id ? document.getElementById(id) : null;
+  const cell = row?.querySelector("td.osc .v") ?? row?.querySelector("td.osc"); // the page shell may wrap it in .v
   if (cell && typeof a.score === "string" && a.score.length < 80) {
     setText(cell, a.score);
   }
