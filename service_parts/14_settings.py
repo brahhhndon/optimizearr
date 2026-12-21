@@ -4208,7 +4208,7 @@ def _render_config_tab(tab, v, auth):
         # M30 (1.0.6): the page run by the clock says a UTC clock as Notifications does, the amber card with its
         # steps above the schedule, not a gray line inside it
         # L10b (1.0.6): the tab's one card stays a plain card (class=solo: auto_fold leaves it alone)
-        out.append(zone_card() + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
+        out.append(zone_card(folded=True) + "<section class=solo id=schedule-card><h2>Schedule</h2>" + note
                    + "<form method=post action='/settings/config'>"
                    "<input type=hidden name=section value=schedule>"
                    + (f"<input type=hidden name=sched_seen value='{_e(v['sched_seen'])}'>"

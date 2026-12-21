@@ -3134,13 +3134,14 @@ def realow_on_row(it, rr, sub_files, more_fix):
 
 
 def realow_more_words(more):
-    """" N more files in this series will show after the next subtitle check." when the check listed SUB_FILES_MAX
-    of a title's files and counted the rest (the button acts on the listed ones only); "" otherwise"""
+    """" The next subtitle check will show N more files in this series. It lists ..." when the check listed
+    SUB_FILES_MAX of a title's files and counted the rest (the button acts on the listed ones only); "" otherwise.
+    Two sentences that start with a capital, so a To fix row's steps show them one a line (a wall otherwise)"""
     k = _int(more)
     if k <= 0:
         return ""
-    return (f" {k:,} more {'file' if k == 1 else 'files'} in this series will show after the next subtitle check "
-            f"(the check lists {arrtool.SUB_FILES_MAX} at a time, and the button covers those).")
+    return (f" The next subtitle check will show {k:,} more {'file' if k == 1 else 'files'} in this series. It "
+            f"lists {arrtool.SUB_FILES_MAX} at a time, and the button covers those.")
 
 
 def realow_no_button(why):
@@ -3154,9 +3155,9 @@ SUB_CHECK_LINE = ("Found by the subtitle check (sub-audit), with your subtitle l
 DUB_RELABEL_FIX = (" Or Let the upgrade search replace the dub… gives this copy a low score, so the upgrade search "
                    "finds a new one at its normal pace. It downloads new files. Nothing is deleted now. Off until "
                    "you turn it on (Settings → Rules → Subtitle check).")
-SUB_RELABEL_FIX = (" If Bazarr finds nothing, Let the upgrade search try another copy… gives this copy a low score so "
-                   "the upgrade search replaces it. Nothing in the scoring looks for subtitles, so the new copy may "
-                   "have none either. Off until you turn it on (Settings → Rules → Subtitle check).")
+SUB_RELABEL_FIX = (" If Bazarr finds nothing, the upgrade search can replace this copy. Let the upgrade search try "
+                   "another copy… gives it a low score to do that. Nothing in the scoring looks for subtitles, so "
+                   "the new copy may have none either. Off until you turn it on (Settings → Rules → Subtitle check).")
 
 
 def size_row_ident(r):
@@ -3809,13 +3810,17 @@ ZONE_STEPS_HTML = ("<p>To fix it on Unraid:</p><ol>"
                    "<p class=mut>On another host, set the container's TZ variable.</p>")
 
 
-def zone_card():
+def zone_card(folded=False):
     """A11: the same fact as zone_note, as an amber card with its steps, where it is a setup problem to fix (Status,
-    Settings → Notifications): every time on the site can be hours off. "" when a real zone is set"""
+    Settings → Notifications): every time on the site can be hours off. "" when a real zone is set. folded: the steps
+    under a Set your time zone fold (Settings → Schedule: on a phone the open steps pushed the job list, and its sticky
+    Save row, under the bottom bar)"""
     if not zone_is_utc():
         return ""
+    steps = (f"<details class=hmore><summary>Set your time zone</summary>{ZONE_STEPS_HTML}</details>" if folded
+             else ZONE_STEPS_HTML)
     return ("<section class=warn id=tz><h2>Times are in UTC</h2><p>The container has no time zone, so every date, "
-            "\"today\" and schedule time on these pages can be hours off yours.</p>" + ZONE_STEPS_HTML + "</section>")
+            "\"today\" and schedule time on these pages can be hours off yours.</p>" + steps + "</section>")
 
 
 # the arr health checks seen most, in words (the arr's own name stays on hover)

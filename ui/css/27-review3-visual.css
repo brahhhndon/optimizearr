@@ -42,8 +42,10 @@ background:color-mix(in srgb,var(--surf2) 45%,transparent)}table:has(>colgroup.q
 /** a phone's Setup: the next step's light band fills its row from the amber bar to the row's edge (it was a panel
     inset 13 px on the left and 10 px on the right, so it looked off-center) */
 @media (max-width:760px){table.cards.setupt tr.cur{background:var(--wash)}table.cards.setupt tr.cur>td{background:transparent}}
-/** a phone's page title: the "i" disc sits about 8 px after the title (it was 35 to 45 px), its 40 px tap box kept */
-@media (max-width:760px){.toolbar>.live-upd:empty+details.intro{margin-left:-24px}
+/** a phone's page title: the "i" disc sits about 8 px after the title (it was 35 to 45 px), its 40 px tap box kept.
+    The empty live line is out of the flow (no gap of its own), so the disc's pull-back is small: when a long title
+    pushes it onto a line of its own it no longer runs 10 px past the screen's left edge (it was -24px) */
+@media (max-width:760px){.toolbar>.live-upd:empty{position:absolute}.toolbar>.live-upd:empty+details.intro{margin-left:-4px}
 .toolbar>.live-upd:empty+details.intro>summary{justify-content:flex-start}}
 /** C19: fold gaps.
     Profiles: the three folds under a profile's table ("All N settings it sets", "Raw JSON", "Stage a profile

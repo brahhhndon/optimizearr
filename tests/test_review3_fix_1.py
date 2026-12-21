@@ -90,7 +90,7 @@ class Rules(unittest.TestCase):
                      "form.ctl:has(>select+input[name=score]+button+span.hint)>span.hint{grid-column:2/span 2}",
                      "table:has(>colgroup.qcols) tr>th{background:transparent}",
                      "table.cards.setupt tr.cur{background:var(--wash)}",
-                     ".toolbar>.live-upd:empty+details.intro{margin-left:-24px}"):
+                     ".toolbar>.live-upd:empty{position:absolute}.toolbar>.live-upd:empty+details.intro{margin-left:-4px}"):
             self.assertIn(rule, CSS)
 
     def test_c19_fold_gaps(self):

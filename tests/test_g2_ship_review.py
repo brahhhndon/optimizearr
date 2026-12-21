@@ -324,13 +324,13 @@ class RelabelRealMore(unittest.TestCase):
     def test_the_row_says_how_many_more(self):
         by, rows, _ = self.items(files_more=12)
         self.assertEqual(rows["dubbed:radarr:5"]["more"], 12)
-        self.assertIn("12 more files in this series will show after the next subtitle check", by["dubbed:radarr:5"]["fix"])
+        self.assertIn("The next subtitle check will show 12 more files in this series", by["dubbed:radarr:5"]["fix"])
         by, _, _ = self.items()
         self.assertNotIn("more files in this series", by["dubbed:radarr:5"]["fix"])
 
     def test_the_confirm_page_says_it_too(self):
         h = S.render_realow_confirm(LR.Confirm("test_plan_first").p(series_more=3))
-        self.assertIn("3 more files in this series will show after the next subtitle check", h)
+        self.assertIn("The next subtitle check will show 3 more files in this series", h)
 
     def test_a_second_press_is_refused_in_words(self):
         rep = LR.sub_rep(files_more=4)
@@ -345,7 +345,7 @@ class RelabelRealMore(unittest.TestCase):
             svc.realow_preview(["dubbed:radarr:5"])
         msg = str(cm.exception)
         self.assertIn("already has the low score from an earlier press", msg)
-        self.assertIn("4 more files in this series will show after the next subtitle check", msg)
+        self.assertIn("The next subtitle check will show 4 more files in this series", msg)
         self.assertNotIn("release group changed", msg)
 
     def test_the_next_check_lists_the_files_still_to_do_first(self):
