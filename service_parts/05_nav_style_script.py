@@ -1565,7 +1565,20 @@ def filter_queue(rep, q):
           (not q.get("proto") or r.get("protocol") == q["proto"]) and
           _match(q.get("q"), r.get("title"), r.get("release"), r.get("downloadId"))] \
         if isinstance(rep.get("delayed"), list) else rep.get("delayed")
-    return dict(rep, rows=keep, delayed=dl), pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto})
+    return dict(rep, rows=keep, delayed=dl), queue_filter_fold(
+        q, pills + filter_bar("/queue", q, libs, kinds, "category", {"proto": proto}))
+
+
+def queue_filter_fold(q, inner):
+    """live review mobile-9: on a phone Queue's protocol pills and filter form sit behind one "Filter (All)" line (a tick
+    box and its label, no script), so the first screen shows the answer and the first group, not five controls. Open
+    while a filter is on; the line names what is on. Above 760 px the label is hidden and the filters always show"""
+    on = [w for w in ({"usenet": "Usenet", "torrent": "Torrent"}.get(q.get("proto") or ""), q.get("lib"),
+                      filter_word(q.get("kind")) if q.get("kind") else "", f"“{q.get('q')}”" if q.get("q") else "") if w]
+    what = " · ".join(str(w)[:40] for w in on) or "All"
+    return (f"<input type=checkbox id=qflt class=qflt aria-label='Show the filters'{' checked' if on else ''}>"
+            f"<label for=qflt class=qfltl aria-hidden=true>Filter <span class=mut>({_e(what)})</span></label>"
+            f"<div class=qfltw>{inner}</div>")
 
 
 def filter_upgrades(rep, q):

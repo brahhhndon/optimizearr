@@ -16171,7 +16171,9 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
             bar_ = (f"<span class=sbart title='{_e(size_bar_title(sd))}'>{bar_}</span>")
         size = bar_ + (
             _e(size_text(r['size_gb'] * 1e9)) if isinstance(r.get("size_gb"), (int, float)) else "-") + (
-            f" <span class={'ok' if sd < 0 else 'sgrow' if sd > 0 else 'mut'}>({_e(size_delta(sd * 1e9))})</span>"
+            # live review mobile-15: one color rule for "(same size)", gray, whichever side of 0 it rounded from
+            f" <span class={'mut' if size_delta(sd * 1e9) == 'same size' else 'ok' if sd < 0 else 'sgrow' if sd > 0 else 'mut'}>"
+            f"({_e(size_delta(sd * 1e9))})</span>"
             if isinstance(sd, (int, float)) else "")
         codec = (f"{_e(r['old_codec'])} → {_e(r['codec'])}" if r.get("old_codec") and r["old_codec"] != r["codec"]
                  else _e(r.get("codec") or "-"))
@@ -16209,14 +16211,15 @@ def render_recent_upgrades(rows, now=None, libs=None, limit=None, total=None):
         why = (f" · <a href='{_e(explain_href(r['release'], r['instance']))}' aria-label='Explain {_e(str(r['release'])[:200])}'>Explain</a>"
                if down and r.get("release") else "")
         out.append(f"<tr><td>{title_link(r['title'], r['instance'], r.get('item'), libs)}"
-                   f"<div class=mut>{_e(r['instance'])}{why}</div></td>"
+                   f"<div class=mut><span class=nw>{_e(r['instance'])}</span>{why}</div></td>"
                    f"<td class=nw{sort_at(r['date'])}>{_e(rel_time(r['date'], now) or when_plain(r['date']))}</td><td class=num>{size}</td>"
                    f"<td class=nw>{codec}</td><td class=num>{score}{tier}</td></tr>")
     # "10 more ·" kept whole, so a phone never starts a line with a lone dot (L4)
     # B27: what the small bar beside a size shows, said once under the table
-    key_ = ("<span class=ln>The bar beside a size: left (green) means the new file is smaller than the one it "
-            "replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar is "
-            "10 GB.</span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
+    # live review mobile-15: in one span a phone hides with the bars (it drew no bar, but explained one)
+    key_ = ("<span class=sbkey><span class=ln>The bar beside a size: left (green) means the new file is smaller than "
+            "the one it replaced.</span><span class=ln>Right (amber) means bigger.</span><span class=ln>Half the bar "
+            "is 10 GB.</span></span>" if any(isinstance(r.get("size_delta_gb"), (int, float)) and
                                                     not isinstance(r.get("size_delta_gb"), bool) for r in rows) else "")
     out.append(f"</table><p class=mut><span class=ln>{_e(said_from)}</span>{key_} " +
                (f"<span class=nw>{more} more ·</span> " if more else "") +

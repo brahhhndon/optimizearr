@@ -4233,6 +4233,20 @@ QB_STATE_WORDS = {"stalledDL": "stalled: nothing is coming in", "metaDL": "fetch
                   "stoppedUP": "finished, stopped", "checkingUP": "checking its files"}
 
 
+KEEP_SHARED_RX = re.compile(r"^(.{1,160}?), so (?:a |what it shares )?(?:hardlinked )?(?:cross-seed|library link|"
+                            r"second library using this torrent)?\s*can't be ruled out\Z")
+
+
+def keep_in_client_words(why):
+    """live review mobile-16: why a torrent stays in the client, plain first ("can't check whether another torrent
+    shares its files"), its exact cause kept in brackets; any other reason as it is"""
+    why = str(why or "")
+    m = KEEP_SHARED_RX.match(why)
+    if m and "ruled out" in why:
+        return f"can't check whether another torrent shares its files ({m.group(1)})"
+    return why
+
+
 def qb_state_words(state):
     """qBittorrent's state name ("stalledDL") as the Queue page says it ("stalled: nothing is coming in")"""
     st = str(state or "")
@@ -4371,10 +4385,10 @@ def queue_summary_html(rep, by, hold, paused, acts, filt=None):
     if not total:
         return queue_empty_card(rep.get("at"), loops=len(rep.get("grab_loops") or []))
     if not parts:
-        lead = f"{plural(total, 'download')}, all moving normally."
+        lead = f"{plural(total, 'download')}, all downloading normally."
     else:
         lead = (f"{plural(total, 'download')}: {', '.join(parts)}"
-                + (f", {normal} moving normally" if normal else "") + ".")
+                + (f", {normal} downloading normally" if normal else "") + ".")
     mode = ("Queue cleaning removes the flagged ones." if hold is None else
             "Queue cleaning is paused (why is below)." if paused else
             "Queue cleaning only reports: it removes nothing.")
@@ -4605,7 +4619,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # review 6 (F1-6): a grab loop is a title grabbed again and again, not a download in the queue now: its chip
         # says titles, so the chips never seem to add up to more downloads than the headline counts
         ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Titles in a grab loop", "grab_loops"),
-        ("q-normal", "Downloading normally", "normal")) if rep.get(k) and (k != "normal" or normal_html)]
+        ("q-normal", "Downloading normally", "normal"),
+        # live review mobile-8: the client's own lists below have their chip too, so every section has its count up top
+        ("q-tracker_errors", "Tracker errors", "tracker_errors"), ("q-qb_only", "In qBittorrent only", "qb_only"),
+        ("q-arr_only", "In a queue only", "arr_only")) if rep.get(k) and (k != "normal" or normal_html)]
     # A15: the Blocklist report (folded, information only) has its chip too
     bl_n = sum(_int(v.get("count")) for v in (blocked.get("instances") or {}).values() if isinstance(v, dict)) \
         if isinstance(blocked, dict) and isinstance(blocked.get("instances"), dict) else 0
@@ -4672,7 +4689,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 where = (r.get("qb") or {}).get("client") if isinstance(r.get("qb"), dict) else None
                 where = where if isinstance(where, str) and where else r.get("client") \
                     if isinstance(r.get("client"), str) and r.get("client") else "the download client"
-                state += f"; {'still' if r.get('removed') else 'kept'} in {where[:60]}: {r['keep_in_client']}"
+                state += (f"; {'still' if r.get('removed') else 'kept'} in {where[:60]}: "
+                          f"{keep_in_client_words(r['keep_in_client'])}")
             if r.get("not_blocklisted"):
                 state += "; not blocklisted" + ("" if r.get("keep_in_client") else " (kept in the client)")
             if r.get("no_research"):
@@ -4729,7 +4747,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # (an empty queue is said once, by the answer's card above)
         moving = len(rep.get("normal") or [])
         out.append(all_clear("The queue is clean.", "Nothing stuck, stalled or suspicious"
-                             + (f". {plural(moving, 'download')} moving normally." if moving else ".")))
+                             + (f". {plural(moving, 'download')} downloading normally." if moving else ".")))
     if rep.get("delayed"):
         intro = ("<p class=mut>Held back so a better release can turn up first. Grab now sends one to the download "
                  "client at once (as Radarr/Sonarr's own Grab now on the queue).<br>Queue cleaning never touches these.</p>")
@@ -4795,9 +4813,12 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             outside = any("by another tool or by hand" in w or w.startswith("left the queue with no import")
                           for w in whys) or "queue cleaner" in str(x.get("hint") or "")
             hint = rec_line(x.get("hint"), REC_APPS_HREF if outside else None) if x.get("hint") else ""
-            rels = "".join(f"<div><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
-                           f"title='how this release name scores'>{_e(str(r)[:160])}</a></div>"
+            # live review mobile-9: one release per list item, apart and marked, its name breaking at its dots (a
+            # wrapped name read as two releases, and the stacked links were 4 px apart)
+            rels = "".join(f"<li><a href='{_e(page_url('/explain', title=str(r)[:300], instance=n))}' "
+                           f"title='how this release name scores'>{wrap_name(str(r)[:160])}</a></li>"
                            for r in _strs(x.get("releases"))[:3])
+            rels = f"<ul class=glrels>{rels}</ul>" if rels else ""
             acts = ""
             if n in (libs or {}) and (libs[n] or {}).get("app") == "radarr" and re.match(r"^[1-9]\d{0,8}\Z", item):
                 acts = act_form({"do": "releases", "instance": n, "item": item, "title": str(x.get("title") or "")[:200],
@@ -4833,9 +4854,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                            "it from Radarr/Sonarr's queue (Remove… on its row above, or "
                                                            "Activity → Queue in Radarr/Sonarr)")):
         if rep.get(k):
+            # live review mobile-16: qBittorrent's state in words ("metaDL" is "fetching its metadata")
             trs = [f"<tr><td>{_e(x.get('name') or x.get('title'))}</td><td>{_e(x.get('kind') or x.get('instance') or x.get('category'))}"
-                   f"</td><td class=mut>{_e(x.get('message') or x.get('state') or x.get('downloadId'))}</td></tr>"
-                   for x in rep[k][:100]]
+                   f"</td><td class=mut>{_e(x.get('message') or qb_state_words(x.get('state')) or x.get('downloadId'))}"
+                   "</td></tr>" for x in rep[k][:100]]
             out.append(fold_section(f"q-{k}", _e(title), f"<p class=mut>{_e(what)}. Nothing here is "
                                     "changed from this page.</p>" +
                                     fold_rows(("queue", k), QUEUE_COLS3 + "<tr><th>download</th><th>where</th>"

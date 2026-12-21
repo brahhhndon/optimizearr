@@ -321,7 +321,7 @@ class LoopsAndFiled(Base):
         self.assertEqual(h.count("<ul class=steps>"), 2)
         self.assertEqual(h.count("<details class=fxmore>"), 1)   # the steps' (the advice is short: whole)
         self.assertEqual(h.count("<div class=wasnow>"), 3)                 # each row: what replaced what
-        self.assertIn("<b class=wnsc>-7,930</b> <span class='bad sdel'", h)
+        self.assertIn("<b class=wnsc>−7,930</b> <span class='bad sdel'", h)   # one minus sign (mobile-7)
         self.assertIn(">−9,930</span>", h)
         self.assertIn("<b class=wnsc>2,000</b>", h)
         self.assertIn("Replaced", h)                                       # the verdict, not the flags

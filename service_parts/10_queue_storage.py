@@ -66,10 +66,17 @@ def render_strike_recent(rep, hold):
     ents = strike_entries(clean_report("queue", rep) if isinstance(rep, dict) else None)
     if not ents:
         return ""
-    # the download first: on a phone each row is a card headed by its title, not by a time
-    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span></td>"
-                  f"<td>{strike_pill(r.get('category'))}</td>"
-                  f"<td class=num>{_int(r.get('strikes'))}/{_int(r.get('strikes_need'))}</td>{_strike_time(ts)}</tr>"
+    # the download first: on a phone each row is a card headed by its title, not by a time. Live review mobile-8:
+    # each row names its release (four downloads of one title read as one row four times), and a count at or past
+    # its limit says why the download is still there ("7/3" alone read as a cleaner that doesn't work)
+    def strikes_td(r):
+        n, need = _int(r.get("strikes")), _int(r.get("strikes_need"))
+        why = (f"<br><span class='mut small'>{_e(strike_when(r, hold, (rep or {}).get('at')))}</span>"
+               if need and n >= need and not r.get("act") else "")
+        return f"<td class=num>{n}/{need}{why}</td>"
+    trs = "".join(f"<tr><td>{_e(r.get('title'))}<br><span class=mut>{_e(r.get('instance'))}</span>"
+                  + (f"<div class='mut rel'>{wrap_name(str(r.get('release'))[:200])}</div>" if r.get("release") else "")
+                  + f"</td><td>{strike_pill(r.get('category'))}</td>{strikes_td(r)}{_strike_time(ts)}</tr>"
                   for ts, r, _ in ents[:STRIKES_RECENT])
     return (f"<section id=q-strikes class=strikecard><h2>Recent strikes</h2><p class=mut>A strike is one check that still finds a download stuck.</p><table class=strikes><tr>"
             "<th>download</th><th>reason</th><th class=num>strikes</th><th>last strike</th></tr>"
@@ -1722,7 +1729,8 @@ def loop_pair_html(pick):
     def side(lbl, tier, sc, delta, name, sub=""):
         tier = rank_words(tier)
         v = " ".join(x for x in ((tier_chip(tier) if tier else ""),
-                                 f"<b class=wnsc>{sc:,}</b>" if isinstance(sc, int) else "<b class=wnsc>?</b>",
+                                 f"<b class=wnsc>{signed_score(sc)}</b>" if isinstance(sc, int) else
+                                 "<b class=wnsc>?</b>",
                                  delta) if x)
         return (f"<span class=wnl>{lbl}</span><span class=wnv>{v}{sub}</span>"
                 + (f"<span class='wnf mut'>{wrap_name(os.path.basename(name))}</span>" if name else ""))
@@ -1732,12 +1740,19 @@ def loop_pair_html(pick):
                         "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in src["before"])))
     now = pick.get("now_score")
     if isinstance(now, int) and not isinstance(now, bool):
-        delta = score_change_html({"score": now, "old_score": src["base"], "change": "same"}) \
-            if _is_int(src["base"]) else ""
+        base = src["base"]
+        # live review mobile-7: a change from 0 is the score again ("-10,000 −10,000"): left out. A change counted
+        # from this tool's own score of the replaced copy says so, as Before's big number is Radarr/Sonarr's
+        delta = score_change_html({"score": now, "old_score": base, "change": "same"}) \
+            if _is_int(base) and base != 0 else ""
+        if delta and src.get("today"):
+            delta += f" <span class='mut wnvs'>vs {signed_score(base)} today</span>"
         out.append(side("Now", "", now, delta, pick.get("now_file") or pick.get("release"),
                         f" <span class='mut wnat'>{_e(src['now'])}</span>"))
     else:
-        out.append(side("Now", pick.get("tier"), pick.get("score"), score_change_html(pick), pick.get("release"),
+        old_ = pick.get("old_score")
+        out.append(side("Now", pick.get("tier"), pick.get("score"),
+                        "" if _is_int(old_) and old_ == 0 else score_change_html(pick), pick.get("release"),
                         " <span class='mut wnat'>at import</span>" if pick.get("latest", True) is not False
                         else " <span class='mut wnat'>at that import</span>"))
     return "<div class=wasnow>" + "".join(out) + "</div>" + loop_scores_fold(pick)
@@ -1757,7 +1772,14 @@ def loop_score_sources(pick):
     before = ["Radarr/Sonarr at the time" if pick.get("by") == "arr" else "as recorded"]
     if same is not None:
         before.append(f"{same:,} by this tool today")
-    return {"before": before, "now": "this tool, today: the file on disk", "base": same}
+    return {"before": before, "now": "this tool, today: the file on disk", "base": same,
+            "today": same is not None and same != pick.get("old_score")}
+
+
+def signed_score(n):
+    """a score as the page writes it: thousands commas, and a minus sign (U+2212) like its change beside it, never a
+    hyphen ("−10,000 −10,000" read as two different signs, live review mobile-7)"""
+    return f"−{-n:,}" if n < 0 else f"{n:,}"
 
 
 def loop_scores_fold(pick):
