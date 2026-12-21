@@ -1,0 +1,22 @@
+/** 1.1.2 live review (core, second pass). core-7: under To fix's section chips the closed lists are one joined
+    list of short rows (about 55 px each, was 90 px with a gap), so the chips and the folds are not two screens of
+    the same navigation */
+div.sidx~section.fold:has(>details:not([open])){padding-top:0;padding-bottom:0}
+div.sidx~section.fold>details:not([open])>summary{margin-top:0;margin-bottom:0;padding-top:7px;padding-bottom:7px}
+div.sidx~section.fold:has(>details:not([open])):has(+section.fold>details:not([open])){margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+div.sidx~section.fold:has(>details:not([open]))+section.fold:has(>details:not([open])){border-top-width:0;border-top-left-radius:0;border-top-right-radius:0}
+/** core-11: Queue's Library column breaks a name only after a dash (rel_wbr), never mid-word, and is wide enough for
+    the longest word of a library name ("documentaries") */
+table td.qlib{overflow-wrap:normal!important;word-break:normal}
+@media (min-width:1280px){col.qc-lib{width:max(9%,8.5em)}}
+@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols) tr{grid-template-columns:minmax(0,1.7fr)
+minmax(8em,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)}}
+/** core-14: a To fix row's text takes the spare width and its buttons column is as wide as its buttons (it was a fixed
+    260 to 310 px, leaving a 200 to 350 px gap and wrapping file names); when the buttons wrap, the row's own action
+    stays first (on top) and More after it, the same order as on one line */
+@media (min-width:761px){table.fixt:has(td.act.fx) td.act.fx,table.fixt:has(td.act.fx) th.act{width:1%;min-width:0}
+table.fixt td.act.fx div.acts{flex-wrap:wrap-reverse}
+table.fixt:has(td.act.fx) tr>td:not(.pk):not(.act):not([colspan]){width:100%}}
+@media (min-width:1100px){table.fixt td.act.fx div.acts:not(:has(>:nth-child(4))){flex-wrap:nowrap}}
+/** core-15: To fix's tab bar always shows every tab; a tab with nothing in it says 0 in gray */
+div.tabs span.c.zero{color:var(--mut);background:none;font-weight:400}

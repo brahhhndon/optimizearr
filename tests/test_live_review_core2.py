@@ -60,5 +60,81 @@ class OneStageStyle(unittest.TestCase):
         self.assertIn("it shows TRaSH's tier beside yours", s)
 
 
+def css(name):
+    with open(os.path.join(ROOT, "ui", "css", name), encoding="utf-8") as f:
+        return f.read()
+
+
+LIBS = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr-documentaries": {"app": "radarr", "mode": "tiered"}}
+
+
+def qrow(i, cat, **kw):
+    return dict({"instance": "radarr-documentaries", "downloadId": f"D{i}", "queue_id": i, "movieId": i,
+                 "title": f"Film {i}", "release": f"Film.{i}.1080p.x265-GRP", "protocol": "torrent", "category": cat,
+                 "detail": "why"}, **kw)
+
+
+def qrep(**kw):
+    return dict({"at": "2026-12-09T03:00:00", "rows": [qrow(3, "stalled", act=True)], "normal": [], "delayed": [],
+                 "grab_loops": []}, **kw)
+
+
+class SuggestionsHead(unittest.TestCase):
+    """core-7: no Review all for a tab over 100 rows; the closed lists under the chips are one short joined list"""
+
+    def test_review_all_only_for_a_list_one_can_go_through(self):
+        self.assertEqual(S.FIX_REVIEW_ALL_MAX, 100)
+        self.assertIn("FIX_REVIEW_MIN <= tabs[tab] <= FIX_REVIEW_ALL_MAX", src("06_status_fix.py"))
+
+    def test_closed_folds_are_short_rows(self):
+        c = css("83-core-live2.css")
+        self.assertIn("div.sidx~section.fold:has(>details:not([open])){padding-top:0;padding-bottom:0}", c)
+
+
+class QueueRows(unittest.TestCase):
+    """core-10: one action leads a row; core-11: a library breaks only after a dash, the client lists are one column"""
+
+    def test_one_primary_the_rest_under_more(self):
+        h = S.queue_act_cell(qrow(3, "stalled", act=True), LIBS, {}, "q3")
+        lead, _, menu = h.partition("rmenu")
+        self.assertIn(">Remove…</button>", lead)
+        self.assertNotIn("keep the torrent", lead)
+        self.assertIn("keep the torrent", menu)
+        self.assertIn("Remove and blocklist…", menu)
+
+    def test_library_breaks_after_dashes(self):
+        h = S.render_queue(qrep(), "report only", "cmd", libs=LIBS)
+        self.assertIn("class=qlib><div class=v>radarr-<wbr>documentaries", h)
+        self.assertIn("table td.qlib{overflow-wrap:normal!important", css("83-core-live2.css"))
+
+    def test_client_lists_name_where_under_the_name(self):
+        h = S.render_queue(qrep(qb_only=[{"name": "Quiet.Pines.2020", "category": "bravo", "state": "metaDL"}]),
+                           "report only", "cmd", libs=LIBS)
+        part = h.split("id='q-qb_only'", 1)[1].split("</table>", 1)[0]
+        self.assertIn("<div class='mut qwhere'>category bravo · fetching its metadata</div>", part)
+        self.assertEqual(part.count("<th"), 1)
+
+
+class ToFixRows(unittest.TestCase):
+    """core-14: the text takes the spare width, the buttons keep their order when they wrap; core-15: one tab bar"""
+
+    def test_row_css(self):
+        c = css("83-core-live2.css")
+        self.assertIn("table.fixt td.act.fx div.acts{flex-wrap:wrap-reverse}", c)
+        self.assertIn("tr>td:not(.pk):not(.act):not([colspan]){width:100%}", c)
+
+    def test_footer_names_what_it_leaves_out(self):
+        rows = [{"area": "dubbed", "ignored": False}] * 3 + [{"area": "dubbed", "ignored": False, "info": True}] * 2 \
+            + [{"area": "dubbed", "ignored": False, "staged": True}]
+        w = S.fix_more_todo(rows[:1], rows, "/fix?area=dubbed")
+        self.assertIn("Showing 1 of 3 to do (+1 staged, 2 notes)", w)
+        self.assertEqual(S.head_n(rows), "3 to do, 1 staged, 2 notes")
+
+    def test_every_tab_always(self):
+        h = S.render_fix([])
+        for t in ("problems", "suggestions", "storage", S.FIX_NEW_TAB):
+            self.assertIn(f"href='/fix?tab={t}'", h)
+
+
 if __name__ == "__main__":
     unittest.main()

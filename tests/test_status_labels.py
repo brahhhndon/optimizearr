@@ -194,11 +194,12 @@ class Labels(unittest.TestCase):
         self.assertNotIn("runbar", h)
         self.assertIn("runbar", S.running_html("verify"))
 
-    def test_to_fix_hides_empty_tabs(self):
+    def test_to_fix_empty_tabs_say_zero_in_gray(self):
+        # 1.1.2 live review core-15: the bar never gains or loses a tab; an empty one says 0 in gray
         h = S.render_fix([])
         self.assertIn("href='/fix?tab=problems'", h)                       # its all-clear
-        self.assertNotIn("href='/fix?tab=storage'", h)
-        self.assertNotIn(f"href='/fix?tab={S.FIX_NEW_TAB}'", h)
+        self.assertIn("Storage ideas<span class=sr> </span><span class='c zero'>0</span>", h)
+        self.assertIn("New<span class=sr> </span><span class='c zero'>0</span>", h)
 
     def test_find_hides_pages_with_nothing(self):
         h = S.render_find("dune", [], [("Queue", "/queue?q=dune", 0)], {}, ([], 0), audit_at="2026-12-01")

@@ -31,7 +31,7 @@ def chips(h):
 
 
 def tab_n(h, tab):
-    m = re.search(r"<a [^>]*href='/fix\?tab=" + tab + r"'[^>]*>[^<]*(?:<span class=sr> </span>)?<span class=c>([\d,]+)</span>", h)
+    m = re.search(r"<a [^>]*href='/fix\?tab=" + tab + r"'[^>]*>[^<]*(?:<span class=sr> </span>)?<span class=(?:c|'c zero')>([\d,]+)</span>", h)   # core-15: 0 is gray
     return int(m.group(1).replace(",", "")) if m else None
 
 

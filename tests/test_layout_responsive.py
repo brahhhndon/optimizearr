@@ -202,7 +202,7 @@ class States(unittest.TestCase):
 
     def test_tab_counts_read_apart(self):
         h = S.render_fix([], area=None)
-        self.assertIn("Problems<span class=sr> </span><span class=c>", h)
+        self.assertRegex(h, r"Problems<span class=sr> </span><span class=(c|'c zero')>")   # core-15: 0 in gray
 
     def test_changes_writer_pills_and_waiting_chips_are_amber(self):
         h = S.render_settings([], "password", tab="schedule")
