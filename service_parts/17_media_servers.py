@@ -2510,7 +2510,7 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile))\Z")
 
@@ -2627,6 +2627,7 @@ def sweep_pace_form(f, cfg):
     that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
     out = _skip_file_only_form(f, sw)
+    out.update(_sweep_first_form(f, sw, cfg))
     if "sw_shown" not in f:
         return out
     qh = f.get("sw_quiet", "").strip()
@@ -2659,6 +2660,72 @@ def sweep_pace_form(f, cfg):
         if sec != sw.get("pause") and raw != _minutes(sw.get("pause")):
             out["pause"] = sec
     return out
+
+
+# 1.1.2 (backlog 46): "searched first" on the upgrade search's row: sweep.library_priority {library: 1} for the one
+# library picked (or taken out). The order of each turn only: the daily cap, the lanes' shares and every guard stay
+# as they are. Not a writer switch, and the owner picks it (an agent never sets it for them)
+SWEEP_FIRST_FILE = "_file"
+SWEEP_FIRST_WORDS = ("Searched first: in each turn of the upgrade search, this library's titles go before the "
+                     "others'. It changes the order only: the searches a day, each kind's share and every guard stay "
+                     "as they are. Blank: every library takes turns.")
+
+
+def sweep_first_libraries(cfg):
+    """the Radarr and Sonarr libraries the upgrade search may search: not Read only, or listed in
+    sweep.protected_libraries (its missing and cutoff kinds)"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    prot = sw.get("protected_libraries") if isinstance(sw.get("protected_libraries"), list) else []
+    return [n for n, i in sorted((cfg.get("instances") or {}).items()) if isinstance(i, dict)
+            and i.get("app") in ("radarr", "sonarr") and (i.get("mode") != "protect" or n in prot)
+            and not str(n).startswith("_")]
+
+
+def _sweep_first_now(sw):
+    """the field's value for the saved sweep.library_priority: "" (none), the one library at 1, or SWEEP_FIRST_FILE
+    (a shape the field can't show: several libraries, or another number, set in the config file)"""
+    p = arrtool.sweep_priority(sw)
+    if not p:
+        return ""
+    if len(p) == 1 and list(p.values()) == [1]:
+        return next(iter(p))
+    return SWEEP_FIRST_FILE
+
+
+def _sweep_first_form(f, sw, cfg):
+    """the "searched first" field -> {"library_priority": {lib: 1} or None} when it changes, else {}. As the config
+    file sets it (several libraries or numbers) is kept as it is"""
+    if f.get("sw_first_shown") != "1":
+        return {}
+    want = str(f.get("sw_first") or "").strip()
+    now_ = _sweep_first_now(sw)
+    if want == now_ or want == SWEEP_FIRST_FILE:
+        return {}
+    if not want:
+        return {"library_priority": None}
+    if want not in sweep_first_libraries(cfg):
+        raise ScheduleFieldError("Searched first: pick one of your libraries the upgrade search searches, or leave "
+                                 "it blank.", "sweep")
+    return {"library_priority": {want: 1}}
+
+
+def sweep_first_field(sw, libs, typed=None):
+    """the upgrade search row's "searched first" pick (sweep.library_priority), with what it does"""
+    libs = [str(x) for x in libs or ()]
+    if not libs:
+        return ""
+    now_ = _sweep_first_now(sw)
+    cur = str(typed.get("sw_first", "")) if typed else now_
+    opts = [("", "none: every library takes turns")] + [(n, n) for n in libs]
+    if now_ == SWEEP_FIRST_FILE:
+        p = arrtool.sweep_priority(sw)
+        opts.append((SWEEP_FIRST_FILE, "as the config file sets it: " + ", ".join(
+            f"{k} {v}" for k, v in sorted(p.items(), key=lambda x: (-x[1], x[0])))))
+    return ("<input type=hidden name=sw_first_shown value=1><label><select name=sw_first class=pace "
+            "aria-label='library searched first'>" + "".join(
+                f"<option value='{_e(v)}'{' selected' if v == cur else ''}>{_e(w)}</option>" for v, w in opts)
+            + "</select> searched first</label>" + field_help(SWEEP_FIRST_WORDS, block=True))
 
 
 def schedule_save_tone(f, cfg):
@@ -2896,7 +2963,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -2923,7 +2990,8 @@ def sweep_pace_cell(sw, typed=None, lanes=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed) + "</div><div class=pacecol>"
+            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
+            + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 

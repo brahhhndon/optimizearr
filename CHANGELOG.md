@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Unreleased (1.1.2)
+
+- Upgrade search: `sweep.library_priority` (`{"<library>": N}`, 0 to 9) puts a library's titles first in each turn of the search; Settings → Schedule's **searched first** picks one library. Off by default; it changes the order only, never the caps, a lane's share or a guard (backlog 46).
+
 ## Version 1.1.1 (2026-12-20)
 
 Safety first: nothing the tool does makes a library worse than the owner chose. The overlay file only adds, the

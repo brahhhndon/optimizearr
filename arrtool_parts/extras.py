@@ -8,6 +8,18 @@ RECENT_RETRY_DEFAULTS = {"hours": 24, "every_hours": 2, "max_per_day": 20}
 RECENT_RETRY_LIMITS = {"hours": (1, 168), "every_hours": (1, 168), "max_per_day": (1, 200)}
 SWEEP_HOURLY_MAX = 1000
 SWEEP_LANE_MAX = 5000            # searches a day for one lane (sweep.lanes), as max_searches_per_day's field
+# 1.1.2 (backlog 46): sweep.library_priority {"<library>": N}, N from 0 to 9: in each turn of the upgrade search a
+# library with a higher N goes first (every other library is 0). Only the order changes: no cap, share or guard does
+SWEEP_PRIORITY_MAX = 9
+
+
+def sweep_priority(sw):
+    """sweep.library_priority as {library: N > 0} ({} when not set or not that shape: every library takes turns)"""
+    p = sw.get("library_priority") if isinstance(sw, dict) else None
+    if not isinstance(p, dict):
+        return {}
+    return {k: v for k, v in p.items() if isinstance(k, str) and not k.startswith("_") and _plain_int(v)
+            and 0 < v <= SWEEP_PRIORITY_MAX}
 
 
 def sweep_extras_check(c):
@@ -16,6 +28,12 @@ def sweep_extras_check(c):
     v = sw.get("max_searches_per_hour")
     if v is not None and not (_plain_int(v) and v <= SWEEP_HOURLY_MAX):
         die(f"config: sweep.max_searches_per_hour is a whole number from 0 (no cap) to {SWEEP_HOURLY_MAX}")
+    lp = sw.get("library_priority")
+    if lp is not None and not (isinstance(lp, dict) and all(
+            k.startswith("_") or (INSTANCE_NAME_RX.match(k) and _plain_int(v) and v <= SWEEP_PRIORITY_MAX)
+            for k, v in lp.items())):
+        die(f'config: sweep.library_priority maps a library to a whole number from 0 to {SWEEP_PRIORITY_MAX} '
+            '(higher is searched first in each turn), e.g. {"sonarr-bravo": 1}')
     v = sw.get("cutoff_season_search")
     if v is not None and not isinstance(v, bool):
         die("config: sweep.cutoff_season_search is true or false (off by default)")
