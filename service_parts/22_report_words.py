@@ -991,10 +991,14 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
                     f"monitored title there has a file at its goal.</span> {gap}</p>")
         return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
     sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
-    parts = (f" ({_int(sc):,} in scored libraries, {_int(ro):,} in Read only ones)" if _int(sc) and _int(ro) else "")
+    # live review (library-11, library-8): one name ("below cutoff", Radarr/Sonarr's Cutoff unmet), one
+    # parenthesis-free line, and where the number comes from: Radarr/Sonarr now, where Trends has its last night
+    parts = (f"<span class=ln>Below cutoff: {_int(sc):,} in scored libraries (Trends counts these, as of its last "
+             f"nightly point, so its number can differ by what changed since), {_int(ro):,} in Read only "
+             "ones.</span> " if _int(sc) and _int(ro) else "")
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below the quality you set</b>{parts} "
-            f"(Cutoff unmet in Radarr and Sonarr){where_}.</span> " + (f"{gap} " if gap else "") +
+            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say now.</span> " + parts
+            + (f"{gap} " if gap else "") +
             "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
             "<span class=ln>Search now here asks for one title right away.</span></p>")
 

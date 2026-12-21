@@ -82,5 +82,26 @@ class ImportsPerSearchIsARatio(unittest.TestCase):
         self.assertIn("(6.3 per search)", h)
 
 
+class WantedAddsUp(unittest.TestCase):
+    """library-9, library-10, library-11: rows that say what they hold, one name for below cutoff"""
+
+    def test_episode_gaps_and_years(self):
+        rows = [{"season": 3, "episode": 1, "date": "2025-07-30"}, {"season": 3, "episode": 6, "date": "2026-06-24"}]
+        self.assertEqual(S._wanted_ep_span(rows), " · S03E01, E06")
+        many = [{"season": 1, "episode": e} for e in (1, 2, 4, 7, 9)]
+        self.assertEqual(S._wanted_ep_span(many), " · S01E01–E09, with gaps")
+        self.assertEqual(S._wanted_ep_span([{"season": 1, "episode": e} for e in (1, 2, 3)]), " · S01E01–E03")
+        self.assertEqual(re.sub(r"<[^>]+>", "", S._wanted_day_span(rows)), "Jul 30 2025–Jun 24 2026")
+
+    def test_headline_one_name_and_its_source(self):
+        h = S.wanted_lead(400, 908, 12, split=(813, 95))
+        t = words(h)
+        self.assertIn("400 missing and 908 below cutoff across 12 libraries, as Radarr and Sonarr say now.", t)
+        self.assertIn("Below cutoff: 813 in scored libraries (Trends counts these", t)
+        self.assertNotIn(") (", t)
+        self.assertEqual(S.RELEASE_KIND_WORDS["in cinemas"], "In cinemas")
+        self.assertEqual(S.WANTED_ALL_TABS["cutoff"], "Below cutoff")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -145,7 +145,7 @@ class NumbersAgree(unittest.TestCase):
         _, tr = get(DEMO.port, "/trends")
         _, wa = get(DEMO.port, "/wanted")
         t_ = re.search(r"Below your quality ([\d,]+) (?:below the quality cutoff|titles to upgrade|[+\u2212-]\d+ since last week)", text(tr))
-        w_ = re.search(r"and ([\d,]+) below the quality you set", text(wa))
+        w_ = re.search(r"and ([\d,]+) below cutoff", text(wa))
         self.assertTrue(t_ and w_)
         self.assertEqual(t_.group(1), w_.group(1))
 

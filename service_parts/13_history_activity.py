@@ -793,10 +793,16 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                         cutoff=tot("cutoff_now"))
     top = ("<div class=wtop>" + arc_gauge(share, "x265 share", cls="share") + f"<div class=wtiles{tiles}>"
            f"<div><span>Libraries</span><b>{len(libs)}</b><small>{_e(lib_small)}</small></div>"
-           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries</small></div>"
+           f"<div><span>Files</span><b>{tot('files'):,}</b><small>in the scored libraries, {_e(point)}</small></div>"
            f"<div><span>Mis-scored</span><b>{tot('misscored_now'):,}</b><small>across libraries</small></div>"
-           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>below the quality cutoff</small></div>"
-           "</div></div>") if share is not None else ""
+           f"<div><span>Below your quality</span><b>{tot('cutoff_now'):,}</b><small>below the quality cutoff, "
+           f"{_e(point)}</small></div>"
+           "</div></div>"
+           # live review (library-8): where these numbers come from, so a count a few off Wanted's or Storage's
+           # reads as what it is
+           f"<p class='mut tsrc'>These are each library's last nightly point ({_e(point)}). Wanted asks Radarr and "
+           "Sonarr when you open it, and Storage reads its weekly storage report, so their counts can differ by the "
+           "files added or replaced since.</p>") if share is not None else ""
     # the tiles and the table are the history's last point: its date once, in this card's heading (never on each
     # sparkline); the audit card above has the audit's own age
     out = [top, audit, f"<section><h2>Per library <span class=mut>({_e(span_head)} · {_e(point)})</span></h2>"]

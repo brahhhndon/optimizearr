@@ -518,7 +518,10 @@ def _storage_hogs(d, q):
                         "Stage: Efficient makes a title prefer smaller files: the upgrade search asks for a smaller "
                         "copy (Changes → plan → Apply).",
                         "A row marked replaced had a newer file imported after this list was made. The next "
-                        "storage report drops it."]) + "</details>",
+                        "storage report drops it.",
+                        # live review (library-8): why Trends' file count can be a little different
+                        "These counts are the storage report's. Trends counts the nightly audit's files, so the two "
+                        "can differ by the files added or replaced between the two reads."]) + "</details>",
            # A4: the Stage: Efficient fold sits with About this list, above the Download line (filled in below)
            "", export_links("/storage/export", **dict(keep, sort=sort, dir=dd, view="hogs"))]
     eff_at = len(out) - 2

@@ -142,7 +142,7 @@ class AllLibraries(unittest.TestCase):
 
     def test_cutoff_and_calendar_tabs(self):
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=self.reads(), tab="cutoff")
-        self.assertIn("Cutoff unmet, every library", h)
+        self.assertIn("Below cutoff, every library", h)
         self.assertIn("Bluey", h)
         self.assertIn("sonarr: cutoff: boom", h)
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=self.reads(), tab="calendar")

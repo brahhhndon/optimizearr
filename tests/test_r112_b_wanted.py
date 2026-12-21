@@ -205,7 +205,8 @@ class Chips(unittest.TestCase):
                                 "calendar": []}
         h = S.render_wanted(None, None, ["sonarr", "radarr"], libs,
                             every=[("sonarr", mk("sonarr", "sonarr", 823)), ("radarr", mk("radarr", "radarr", 95))])
-        self.assertIn("(823 in scored libraries, 95 in Read only ones)", h)
+        self.assertIn("Below cutoff: 823 in scored libraries (Trends counts these", h)
+        self.assertIn("95 in Read only ones.", h)
 
 
 class ArrtoolAll(unittest.TestCase):

@@ -1482,7 +1482,7 @@ def clean_backup_check(rep):
             "instances": inst}
 
 
-WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutoff unmet"), ("calendar", "Calendar"),
+WANTED_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"), ("calendar", "Calendar"),
                                        ("gaps", "Collection gaps")])
 
 
@@ -1547,10 +1547,11 @@ def wanted_acts(app, lib, r, back, libs, future=False):
 
 # a Radarr calendar row's kind, in words
 RELEASE_KIND_WORDS = {"digital": "Digital release", "physical": "Physical release", "cinemas": "In cinemas",
-                      "incinemas": "In cinemas", "inCinemas": "In cinemas"}
+                      "incinemas": "In cinemas", "inCinemas": "In cinemas",
+                      "in cinemas": "In cinemas"}         # library-11: the calendar's own word, capitalized like the rest
 
 
-def wanted_date(x):
+def wanted_date(x, year=False):
     """a Wanted date as every page shows a day: "Sep 20 2002" ("Sep 20" this year; the ISO date on hover); "-" for
     none. x: a Wanted row (its day as the Calendar files it: _cal_day) or a date text. An air time in UTC
     ("2026-12-15T01:00:00Z") is moved to this machine's time first, so Missing and the Calendar date an episode
@@ -1563,7 +1564,10 @@ def wanted_date(x):
         return _e(raw or "-")
     t = local_dt(r.get("date")) if _utc_time(r) else None
     tip = f"{raw} {t:%H:%M} {zone_name()}".strip() if t else raw
-    return f"<time title='{_e(tip)}'>{_e(day_label(raw))}</time>"
+    lbl = day_label(raw)
+    if year and not re.search(r" \d{4}\Z", lbl):
+        lbl += f" {raw[:4]}"            # library-9: a range that crosses a year says the year on both ends
+    return f"<time title='{_e(tip)}'>{_e(lbl)}</time>"
 
 
 def _utc_time(r):
@@ -1677,9 +1681,16 @@ def _wanted_ep_span(rows):
                  if x.get("season") is not None and x.get("episode") is not None)
     if not eps:
         return ""
+    eps = sorted(set(eps))
     (s0, e0), (s1, e1) = eps[0], eps[-1]
     if (s0, e0) == (s1, e1):
         return f" · S{s0:02d}E{e0:02d}"
+    if s0 == s1 and e1 - e0 + 1 != len(eps):
+        # live review (library-9): episodes with gaps ("2 episodes · S03E01–E06" read as six): each one, or "with
+        # gaps" when there are many
+        if len(eps) <= 4:
+            return f" · S{s0:02d}" + ", ".join(f"E{e:02d}" for _s, e in eps)
+        return f" · S{s0:02d}E{e0:02d}–E{e1:02d}, with gaps"
     return f" · S{s0:02d}E{e0:02d}–" + (f"E{e1:02d}" if s0 == s1 else f"S{s1:02d}E{e1:02d}")
 
 
@@ -1690,7 +1701,11 @@ def _wanted_day_span(rows):
         return ""
     lo = next(x for x in rows if _cal_day(x) == days[0])
     hi = next(x for x in rows if _cal_day(x) == days[-1])
-    return wanted_date(lo) if len(days) == 1 else f"{wanted_date(lo)}–{wanted_date(hi)}"
+    if len(days) == 1:
+        return wanted_date(lo)
+    # live review (library-9): "Jul 30 2025–Jun 24" read backwards: a range across years names both years
+    both = days[0][:4] != days[-1][:4]
+    return f"{wanted_date(lo, both)}–{wanted_date(hi, both)}"
 
 
 def wanted_series_together(items):
@@ -1886,7 +1901,7 @@ def title_mon_pill(mon):
 WANTED_MISSING_WORDS = Html("Monitored, no file yet.<br>Titles not out yet are listed last, without Search now.")
 WANTED_CUTOFF_WORDS = Html("Has a file below the profile's cutoff.<br>Radarr/Sonarr still upgrades it, and this "
                            "tool's <a href='/search'>upgrade search</a> works through these at its own pace.")
-WANTED_ALL_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Cutoff unmet"),
+WANTED_ALL_TABS = collections.OrderedDict([("missing", "Missing"), ("cutoff", "Below cutoff"),
                                            ("calendar", "Calendar")])
 
 
@@ -2006,6 +2021,12 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
     # 1.1.2: every library's page 1 is read newest first once and sorted here (Sort is never a new read), so
     # another order is that of the newest rows each library gave
     shown_n = f"newest {len(items):,} of {tot:,}" if len(items) < tot else f"{tot:,}"
+    if any(a == "sonarr" for a, _n, _r in items):
+        # live review (library-9): the list shows titles (a show's episodes under one row), so the heading counts
+        # them too, and says the other number counts episodes and movies one by one
+        n_t = len({(n, r.get("item")) if a == "sonarr" and r.get("item") is not None else (n, "r", i)
+                   for i, (a, n, r) in enumerate(items)})
+        shown_n = f"{plural(n_t, 'title')} · {shown_n} episodes and movies"
     order = ("" if sort == "newest" or len(items) >= tot else
              f"<p class=mut>Sorted {_e(WANTED_SORT_LABELS.get(sort, sort).lower())} from each library's newest "
              f"{arrtool.WANTED_PAGE}. Open a library for its whole list in this order.</p>")
@@ -2013,8 +2034,10 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
                f"({shown_n}{', without ' + _e(', '.join(failed)) if failed else ''})"
                # review 6 (F2 14): "up to": a library's stored list can hold fewer than its total
                # r6 checks: what the list is and how much of it shows, each its own line (one block was 222 chars)
-               f"</span></h2><p class=mut>{_help_h(what)}</p><p class=mut>Shows up to the first "
-               f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p>" + order
+               # live review (library-10): what the list is, folded, so the first title is on the first screen
+               f"</span></h2><details class='hfold wabout'><summary>About this list</summary><p class=mut>"
+               f"{_help_h(what)}</p><p class=mut>Shows up to the first "
+               f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p></details>" + order
                + wanted_rest_links(reads, tab, sort, items)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
