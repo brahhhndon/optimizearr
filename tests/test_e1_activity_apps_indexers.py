@@ -187,7 +187,12 @@ class AppsPage(unittest.TestCase):
         self.assertIn("href='/apps?sort=library&amp;dir=asc#arrs'", h)
 
     def test_prowlarr_warnings_first_and_a_delete_on_a_note_is_the_outline(self):
+        # 1.1.2 (F5-5): Prowlarr opens on its warnings; Every finding shows the notes after them
         h = S.render_fleet(apps_rep())
+        pr = h.split("id='prowlarr'")[1]
+        self.assertIn("aria-current=page>Warnings</a>", pr)
+        self.assertNotIn("<span class='pill p-mut'>info</span>", pr.split("</table>")[0])
+        h = S.render_fleet(apps_rep(), view={"psev": "all"})
         pr = h.split("id='prowlarr'")[1]
         self.assertLess(pr.index("<span class='pill p-warn'>warning</span>"),
                         pr.index("<span class='pill p-mut'>info</span>"))

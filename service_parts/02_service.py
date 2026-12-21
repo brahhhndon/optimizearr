@@ -13927,9 +13927,14 @@ class Service:
             badges["/apps"] = (n_look, "bad" if bad else "warn", named_count_words(
                 n_look, "thing to look at on Apps", "things to look at on Apps",
                 look_names(probs, (self.report("fleet") or {}).get("unreachable"))), "/apps#look")
-        if ix:
-            badges["/indexers"] = (ix, "warn", named_count_words(ix, "indexer to look at", "indexers to look at",
-                                                                 indexers_to_look_names(self.report("fleet"))))
+        # 1.1.2 (F5-3): and the apps' own indexer health messages, which Indexers' lead lists first
+        ixh = indexer_health_lines(self.report("fleet"))
+        if ix or ixh:
+            badges["/indexers"] = (ix + len(ixh), "bad" if any(x[2] == "error" for x in ixh) else "warn",
+                                   named_count_words(ix + len(ixh), "indexer thing to look at",
+                                                     "indexer things to look at",
+                                                     indexers_to_look_names(self.report("fleet"))
+                                                     + sorted({x[0] for x in ixh})))
         with self.lock:
             views = {n: self._job_view(n) for n in JOB_ORDER}
             failing = sorted(n for n, v in views.items() if (v["enabled"] or n == "verify")

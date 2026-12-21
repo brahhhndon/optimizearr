@@ -471,7 +471,9 @@ class Render(unittest.TestCase):
         lid = self.section(h, "'i-lid'")
         self.assertNotIn("action='/act'", lid)                            # read-only: never a button
         self.assertIn("http://lid:8686/settings/indexers", lid)
-        pr = self.section(h, "prowlarr")
+        # 1.1.2 (F5-5): Prowlarr opens on its warnings; every finding's buttons are on Every finding
+        pr = self.section(S.render_fleet(S.clean_report("fleet", fleet_rep()), None, self.libs, view={"psev": "all"}),
+                          "prowlarr")
         for do in ("prowlarr-retest", "indexer-delete", "indexer-priority", "indexer-disable", "prowlarr-sync"):
             self.assertIn(f"name='do' value='{do}'", pr)
         self.assertIn("http://pr:9696/settings/applications", pr)

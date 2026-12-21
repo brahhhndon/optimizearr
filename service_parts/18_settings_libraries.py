@@ -4325,6 +4325,7 @@ APPS_SORTS = ("library", "version", "state")
 APPS_SEVS = {"problems": "Problems", "warnings": "Warnings", "ok": "OK"}
 APPS_KINDS = {"radarr": "Radarr", "sonarr": "Sonarr"}
 APPS_PSEV = {"warn": "Warnings", "info": "Notes"}
+APPS_PSEV_ALL = "all"        # 1.1.2 (F5-5): Prowlarr opens on its warnings; "all" is the Every finding pill
 
 
 def apps_view(q):
@@ -4335,7 +4336,7 @@ def apps_view(q):
     return {"sort": sort, "dir": "desc" if sort and q.get("dir") == "desc" else "asc",
             "sev": q.get("sev") if q.get("sev") in APPS_SEVS else "",
             "app": q.get("app") if q.get("app") in APPS_KINDS else "",
-            "psev": q.get("psev") if q.get("psev") in APPS_PSEV else ""}
+            "psev": q.get("psev") if q.get("psev") in APPS_PSEV or q.get("psev") == APPS_PSEV_ALL else ""}
 
 
 def apps_href(view, **kw):
@@ -4371,12 +4372,13 @@ def apps_lib_rows(rows, view):
     return out
 
 
-def _apps_pills(view, label, cur, opts, key, anchor, every="All"):
-    """one row of filter pills: every ("All states"), then each allowed value"""
+def _apps_pills(view, label, cur, opts, key, anchor, every="All", every_value=""):
+    """one row of filter pills: every ("All states"), then each allowed value. every_value: the value the every pill
+    sends ("" drops the key)"""
     return (f"<div class='qf sub' role=navigation aria-label='{_e(label)}'>"
             + "".join(f"<a href='{_e(apps_href(view, **{key: v or None}) + anchor)}'"
                       f"{' aria-current=page' if v == cur else ''}>{_e(w)}</a>"
-                      for v, w in [("", every)] + list(opts.items()))
+                      for v, w in [(every_value, every)] + list(opts.items()))
             + "</div>")
 
 
@@ -4396,7 +4398,7 @@ def apps_lib_filters(view, rows, unread=()):
 def apps_prowlarr_rows(prows, view):
     """Prowlarr's findings as Apps lists them: problems, then warnings, then notes (C21), only the view's severity"""
     order = {"danger": 0, "error": 0, "warn": 1, "warning": 1, "info": 2}
-    out = [f for f in prows if not view["psev"] or (
+    out = [f for f in prows if view["psev"] in ("", APPS_PSEV_ALL) or (
         (order.get(str(f.get("sev")), 2) < 2) == (view["psev"] == "warn"))]
     return sorted(out, key=lambda f: order.get(str(f.get("sev")), 2))
 
@@ -4405,23 +4407,33 @@ def apps_prowlarr_filters(view, prows):
     """Prowlarr's severity pills, only when it has both warnings and notes"""
     order = {"danger": 0, "error": 0, "warn": 1, "warning": 1, "info": 2}
     kinds = {order.get(str(f.get("sev")), 2) < 2 for f in prows}
-    if len(kinds) < 2 and not view["psev"]:
+    if len(kinds) < 2 and view["psev"] in ("", APPS_PSEV_ALL):
         return ""
-    return _apps_pills(view, "Severity", view["psev"], APPS_PSEV, "psev", "#prowlarr", "Every finding")
+    return _apps_pills(view, "Severity", view["psev"] or APPS_PSEV_ALL, APPS_PSEV, "psev", "#prowlarr", "Every finding",
+                       APPS_PSEV_ALL)
 
 
-def apps_look_words(frows, href):
+def apps_look_words(frows, href, covered=None):
     """a library's findings in a few words for the libraries table: its worst check by name, "+N more", linked to
-    its fold (the fold has what it means and the fix); '' when it has none"""
-    fs = sorted((f for f in frows if isinstance(f, dict) and str(f.get("sev")) != "info"),
-                key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))
+    its fold (the fold has what it means and the fix); '' when it has none. covered: {check: Same fix group anchor}
+    for this library (1.1.2, F5-5): those checks are one short link to their group, not their words again"""
+    covered = covered or {}
+    allf = sorted((f for f in frows if isinstance(f, dict) and str(f.get("sev")) != "info"),
+                  key=lambda f: SEV_ORDER.get(str(f.get("sev")), 9))
+    fs = [f for f in allf if str(f.get("key") or f.get("check") or "") not in covered]
+    grp = list(dict.fromkeys(covered[str(f.get("key") or f.get("check") or "")] for f in allf
+                             if str(f.get("key") or f.get("check") or "") in covered))
+    same = (" " if fs else "") + " ".join(f"<a class=nw href='#{_e(a)}'>same fix ↑</a>" for a in grp[:2]) \
+        if grp else ""
+    if not fs and grp:
+        return same.strip()
     if not fs:
         notes = sum(1 for f in frows if isinstance(f, dict))
         return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
                 "<span class=mut>-</span>")
     first = check_words(fs[0].get("check")) or str(fs[0].get("msg") or "")[:80]
     more = f" <span class=mut>+{len(fs) - 1} more</span>" if len(fs) > 1 else ""
-    return (f"<a href='{_e(href)}'>{_e(first)}</a>" if href else _e(first)) + more
+    return (f"<a href='{_e(href)}'>{_e(first)}</a>" if href else _e(first)) + more + same
 
 
 def apps_summary_html(probs, rep):
@@ -4432,8 +4444,9 @@ def apps_summary_html(probs, rep):
     # the libraries are under Radarr and Sonarr: named as that section, so the short table here (the other apps)
     # isn't read as theirs
     # 1.0.9 (16): the libraries it counts, by name (chips), before the link to their table
+    # 1.1.2 (F5-5): the table below names and tags each one: no bare list of names here
     line = (f"<p>{plural(len(libs_), 'Radarr/Sonarr library', 'Radarr/Sonarr libraries')} with something to look at: "
-            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>{sc_chips(look_names(libs_))}" if libs_ else "")
+            f"<a href='#arrs'>Radarr and Sonarr ↓</a></p>" if libs_ else "")
     tab = fleet_summary_table(rest, rep)
     body = line + (f"<p class=sclab>Other apps:</p>{tab}" if tab and line else tab)
     return f"<div class=sc-block id=look>{body}</div>" if body else ""
@@ -4486,9 +4499,10 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
            # review 6 (F1-7): the things and flagged indexers it lists, for tools/numbers_table.py
            f"<section class='fleetsum sc' id=summary><p{data_counts(look=(look_count(probs, rep.get('unreachable')) if probs else 0) + _ix)}>"
            f"{head_n}{summ}</p>"
-           f"{apps_summary_html(probs, rep)}{allowed_hosts_note(rep, libs)}{rec_summary_html(recs)}"
-           f"{readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')}"
+           f"{apps_summary_html(probs, rep)}{rec_summary_html(recs)}"
            f"{FLEET_DISK_LINK if disk else ''}</section>"]
+    # 1.1.2 (F5-5): notes, not problems: at the bottom of the page (the table tags each Read only library)
+    bottom_notes = allowed_hosts_note(rep, libs)
     if bulk:
         out.append(bulk)
     errs_ = rep.get("connect_errors") if isinstance(rep.get("connect_errors"), dict) else {}
@@ -4532,6 +4546,17 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         return bool(lib_rows(n, (rep.get("instances") or {}).get(n) or {}))
 
     ro_libs = set(readonly_libraries(libs))
+    # the checks a Same fix group covers, per library (only when the box shows that group: 2 or more libraries)
+    covered = {}
+    if bulk:
+        try:
+            for g in apps_bulk_groups(rep, libs):
+                if len(g["libs"]) >= 2 and f"bulk-{g['kind'].replace(':', '-')}" in bulk:
+                    for x in g["libs"]:
+                        for ck in x.get("checks") or []:
+                            covered.setdefault(x["lib"], {})[ck] = f"bulk-{g['kind'].replace(':', '-')}"
+        except Exception:                        # noqa: BLE001  the table keeps its words then
+            covered = {}
 
     def state_tr(r):
         """one library's row: one state (its problems and warnings, the numbers its fold and the summary say), what
@@ -4547,7 +4572,8 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             r["health_warnings"] else "<span class=mut>clear</span>"
         ro = " <span class=mut>Read only</span>" if r["instance"] in ro_libs else ""
         look = apps_look_words(lib_rows(r["instance"], (rep.get("instances") or {}).get(r["instance"]) or {}),
-                               fleet_lib_href(r["instance"]) if has_block(r["instance"]) else "")
+                               fleet_lib_href(r["instance"]) if has_block(r["instance"]) else "",
+                               covered.get(r["instance"]))
         # one look for the state: a pill in the state's color (OK, warnings, problems)
         return (f"<tr><td><span class='adot {cls}' aria-hidden=true></span>{name}{ro}</td>"
                 f"<td><span class=mut>{_e(r['app'])} {_e(r['version'])}</span>"
@@ -4665,17 +4691,23 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                 body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
             prows = prowlarr_display_rows(pr)
             if prows:
-                # C21 (1.0.8): warnings before notes, and a filter by severity (allow-listed: apps_view)
+                # C21 (1.0.8): warnings before notes, and a filter by severity (allow-listed: apps_view). 1.1.2 (F5-5):
+                # it opens on its warnings when it has any (Every finding shows the notes too)
+                if not view["psev"] and any(str(f.get("sev")) in ("danger", "error", "warn", "warning")
+                                            for f in prows if isinstance(f, dict)):
+                    view = dict(view, psev="warn", psev_default=True)
                 shown_p = apps_prowlarr_rows(prows, view)
                 body.append(apps_prowlarr_filters(view, prows))
                 body.append(_findings_table(fleet_rows("prowlarr", "prowlarr", shown_p, pr.get("ui"), "prowlarr",
                                                        libs), back="/apps#prowlarr") if shown_p else
                             f"<p class=mut>No {_e(APPS_PSEV[view['psev']].lower())} from Prowlarr. "
-                            f"<a href='{_e(apps_href(view, psev=None))}#prowlarr'>Show all</a></p>")
+                            f"<a href='{_e(apps_href(view, psev=APPS_PSEV_ALL))}#prowlarr'>Show all</a></p>")
             elif not pr.get("error"):
                 body.append("<p class=ok>No health warnings or findings: Prowlarr's own checks are clear.</p>")
         body.append(ix)
-        out.append(fold_section("prowlarr", "Prowlarr", "".join(body), open_="prowlarr" in seen or bool(view["psev"])))
+        out.append(fold_section("prowlarr", "Prowlarr", "".join(body), open_="prowlarr" in seen or (
+            bool(view["psev"]) and not view.get("psev_default"))))
+
     dc = render_fleet_clients(rep, cfg)
     if dc:
         out.append(fold_section("clients", "Download clients", dc, open_="clients" in seen))
@@ -4714,6 +4746,10 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                            if isinstance((detect or {}).get("instances"), dict) else []))
     out.append(as_folds(render_detect_deletions(detect), dd_err))
     out.append(as_folds(render_fix_recent(recent), bool([r for r in recent or [] if isinstance(r, dict)])))
+    # notes last (1.1.2, F5-5): Allowed Hosts (optional hardening) and the Read only libraries
+    ro_note = readonly_note_html([n for n in readonly_libraries(libs) if n in (rep.get('instances') or {})], 'apps')
+    if bottom_notes or ro_note:
+        out.append(fold_section("apps-notes", "Notes", bottom_notes + ro_note, open_=False))
     return page("Apps", "".join(out))
 
 

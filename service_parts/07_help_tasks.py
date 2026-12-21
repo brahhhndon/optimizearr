@@ -1863,7 +1863,7 @@ def status_lists(st):
     pe = (fl.get("prowlarr") or {}).get("health_errors") or []
     if pe:
         broken.append(row("bad", f"<b>Prowlarr health</b>: {', '.join(health_html(h) for h in pe)}",
-                          "<a class='btn small' href='/apps#prowlarr'>Open Apps →</a>"))
+                          "<a class='btn small' href='/indexers#ix-health'>Indexers →</a>"))
     sweep_on = bool((st.get("sweep") or {}).get("enabled") or (st.get("sweep") or {}).get("state") in ("running",
                                                                                                        "waiting"))
     for g in st.get("guards") or []:
