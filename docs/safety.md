@@ -120,9 +120,13 @@ nightly audit; the newest backup of each library is always kept).
 
 ## Every undo
 
+From 1.1.2 the page lists them all in one place: **Undo** (`/undo`, linked from Undo an apply's **All undos** and
+from Activity log → Undo), newest first, each row with what it undoes, when, and its own button (which shows what goes
+back and asks first), or "No undo" and why.
+
 | What changed | Undo |
 |---|---|
-| An apply (formats, scores, profiles, sizes, naming, settings) | **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
+| An apply (formats, scores, profiles, sizes, naming, settings) | **Undo this Apply…** on the Apply's card on Changes, or **Changes to apply → Undo an apply → Restore…** the pre-apply backup, or `restore DIR` ([below](#backups-and-restore)) |
 | A restore | **Restore…** the pre-restore backup it took first |
 | A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
 | A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ranks → Rank ladder → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |

@@ -1392,6 +1392,8 @@ an undo (`…-undo-…` journal).
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
+- From 1.1.2 every one of these buttons is also on **Undo** (`/undo`, below: every undo in one list), the same
+  form with `back=/activity`.
   - The key comes from `api_key_env` (`JELLYFIN_API_KEY` / `EMBY_API_KEY`) or a Settings key slot; Jellyfin's goes
     in `Authorization: MediaBrowser ... Token="..."`, Emby's in `X-Emby-Token`, both redacted.
   - **Now playing**: `now-playing` reads `GET /Sessions` through `MediaServerClient` (GET only) for the
@@ -2384,6 +2386,20 @@ starting app said it, and the arr may have applied the write.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
+- **Undo** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
+  first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
+  first press opens its own confirm page; nothing on the list confirms): an Apply's or a Restore's **Undo this
+  Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),
+  **Undo this run…** of a run journal (`/undo/run`, the journal-undo gate below; a run whose undo runs only on the
+  server shows its command, a run with no undo says "No undo" and why), the Apps fix buttons' **Undo…** (Apps →
+  Changed from this page: the same `/act` or config form, back to `/apps#changed`), To fix's **Undo…** of a torrent
+  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`, back to their To fix area),
+  and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
+  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
+  URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
+  step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`), one button a library the
+  plan changed. The old entry points link here: Undo an apply's **All undos**, Activity log → Undo, and the "Every
+  undo in one list" line (`ALL_UNDOS`) on Leaving Soon and the media server cards.
 - **Support bundle** (`POST /settings/bundle`): a logged-in, same-origin POST that never reads `secrets.json`, never holds a key, token or
   password hash, and leaves library titles out unless the owner ticks the box. Never send a bundle anywhere yourself.
 - **Back URLs**: `act_back` accepts only allowed pages, `/title?lib=..&id=..`, `/fix/review?area=..&i=..` and a

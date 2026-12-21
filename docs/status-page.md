@@ -764,6 +764,12 @@ label is placed against the ranks and its score worked out for you. Each format 
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
+**Undo** (`/undo`, 1.1.2; **All undos** on Undo an apply) lists every undo the app offers, newest first: each
+Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first, a button a
+library), each run's **Undo this run…** (or its command, or "No undo" and why), the Apps fix buttons' **Undo…**, To
+fix's **Undo…** and **Move back…**, and each config backup's **Roll back…**. Each button is the one on the undo's own
+page, with its own confirm. The Apply's card on Changes has **Undo this Apply…** too.
+
 **Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the
 counts read from the apply log or journal kept beside it), with one line per library: **Compare with the next

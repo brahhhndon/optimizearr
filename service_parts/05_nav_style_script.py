@@ -1863,6 +1863,9 @@ PAGE_INTRO = {
     "Logs": ("Each job's log, newest lines last. It only reads.", "Open a job's log when its result says failed."),
     "Activity log": ("Everything this tool did or noticed, newest first. Use it to see what changed and to undo it. "
                      "It only reads, apart from its Undo buttons (each asks first).", "Filter by kind to find one thing."),
+    "Undo": ("Every change this tool can put back, newest first: Applies, job runs, the Apps fix buttons, torrent and "
+             "quarantine changes and config saves. It only reads.",
+             "Press a row's own button: it shows what goes back and asks first."),
     "Undo an apply": ("Backups of Radarr/Sonarr settings taken before each apply, and Radarr and Sonarr's own backups, checked. "
                       "Use a backup to undo an apply.", "Restore… shows its dry run and asks first."),
     "Settings": ("This tool's own settings: keys, login, schedule, notifications, libraries and the apps it "
@@ -2124,7 +2127,8 @@ PAGE_TOOLS = {
     "Queue": (("/fix", "To fix", "fix"), ("/settings?tab=rules&open=queue_clean#int-queue_clean", "Rules",
                                            "settings"), ("/system/logs?job=queue-clean", "Logs", "logs")),
     "Changes": (("/what-if", "What if", "what-if"), ("/activity", "Activity log", "activity")),
-    "Undo an apply": (("/activity?kind=undo", "All undos", "activity"),),
+    "Undo an apply": (("/undo", "All undos", "activity"),),
+    "Undo": (("/backups", "Undo an apply", "changes"), ("/activity", "Activity log", "activity")),
     "What if": (("/changes", "Changes", "changes"),),
     "TRaSH lists": (("/changes", "Changes", "changes"),),
     "Dictionarry lists": (("/changes", "Changes", "changes"),),

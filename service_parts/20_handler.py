@@ -1154,6 +1154,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                        svc.job_brief("backup-check")),
                                                    compare_note=cnote, show=q.get("show", "")),
                               "text/html; charset=utf-8")
+        if path == UNDO_LIST_PATH:
+            # 1.1.2 (decision 13): every undo in one list; each row's button is its own gate's (a confirm page first)
+            svc = self.service
+            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock())),
+                              "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
             return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),
