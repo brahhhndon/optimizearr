@@ -90,7 +90,10 @@ class FineNeedsOneScorer(unittest.TestCase):
         h = S.loop_pair_html(S.loop_chain_pick(it))
         # 1.1.2 live review (core-5): the rescored score is Before's big number, the arr's at the time quiet after it
         self.assertIn("<b class=wnsc>4,200</b> <span class='mut wnat'>by this tool today</span>", h)
-        self.assertIn("Radarr/Sonarr at the time", h)
+        # second pass: one number per side; the arr's score at the time is in the fold, not beside Before
+        pair, fold = h.split("<details", 1)
+        self.assertNotIn("at the time", pair)
+        self.assertIn("at the time (its own record)", fold)
         self.assertIn("−300", h)
 
 

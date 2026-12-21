@@ -13753,8 +13753,9 @@ class Service:
                 lbl_ = TRASH_KIND_LABELS.get(kind_)
                 it_ = add("trash", None, key, str(r.get("group")),
                           (f"{lbl_}: " if lbl_ else "") + rank_named_note(r, kind_ if not lbl_ else ""),
-                          "Stage the change on the TRaSH page, or, if you "
-                          "disagree on purpose, stage I disagree on purpose: it stops being listed.",
+                          "Open it on the TRaSH page: it shows TRaSH's tier beside yours and, for a rank, links "
+                          "to the Ladder with the move filled in. Or, if you disagree on purpose, stage I disagree "
+                          "on purpose: it stops being listed.",
                           link=(page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
                           else "/trash", go="Open on the TRaSH page",
                           stage={"action": TRASH_ACK_POST, "fields": {"key": key, "on": "1"},
@@ -13766,8 +13767,8 @@ class Service:
         for r in dw.get("rows") or [] if isinstance(dw.get("rows"), list) else []:
             if isinstance(r, dict):
                 add("dict", None, f"{r.get('kind')}:{str(r.get('group')).lower()}", str(r.get("group")),
-                    rank_named_note(r), "Decide: stage the move here or on the Dictionarry tab (then plan and "
-                    "apply it on Changes), or Hide it here.", link="/dict", stage=dict_stage(r),
+                    rank_named_note(r), "Decide: stage the move on the Ladder (the button fills it in; then plan "
+                    "and apply it on Changes), or Hide it here.", link="/dict", stage=dict_stage(r),
                     why=["Also listed under Differences from TRaSH."] if str(r.get("group")).lower() in in_trash
                     else None)
         sr = self.report("search") or {}

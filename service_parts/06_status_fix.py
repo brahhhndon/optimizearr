@@ -4302,7 +4302,9 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
                     (f" · <a href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</span> ")
         # a row with a rank to pick is named for the action, never the suggestion (the owner may pick another there)
         lbl = (st.get("label") if t_ and not st.get("pick") and st.get("label") else "Pick its rank")
-        out.append(f"{hint}<a class='btn {'small' if out or i.get('area') == 'problem' else 'pri rowpri'}' "
+        # core-6 (live review): outlined like every other Stage and link on To fix; it opens the Ladder, nothing is
+        # staged by the press, so it is never the green main button
+        out.append(f"{hint}<a class='btn{' small' if out or i.get('area') == 'problem' else ''}' "
                    f"href='{_e(ladder_move_href(grp, t_ or None))}' aria-label='{_e(lbl)} for {_e(grp)} on the "
                    f"Ladder'>{_e(lbl)} on the Ladder →</a>")
         st = None

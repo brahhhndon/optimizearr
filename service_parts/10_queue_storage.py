@@ -1744,9 +1744,10 @@ def loop_pair_html(pick):
         # 1.1.2 live review (core-5): with the replaced copy rescored, Before's big number is that score (the one
         # Now's change counts from), Radarr/Sonarr's score at the time a quiet word after it
         b_sc, b_words = pick.get("old_score"), src["before"]
-        if _is_int(src["base"]) and src["base"] != b_sc and len(b_words) == 2:
-            b_words = ["by this tool today"] + ([f"{b_sc:,} {b_words[0]}"] if _is_int(b_sc) else [])
-            b_sc = src["base"]
+        if _is_int(src["base"]) and len(b_words) == 2:
+            # core-5 (second pass): one number per side, both by this tool today; Radarr/Sonarr's score at the time
+            # is a line in the Scores at the grab and import fold (loop_scores_fold), not a second number here
+            b_words, b_sc = ["by this tool today"], src["base"]
         out.append(side("Before", pick.get("old_tier"), b_sc, "", pick.get("old"),
                         "".join(f" <span class='mut wnat'>{_e(x)}</span>" for x in b_words)))
     now = pick.get("now_score")
@@ -1800,6 +1801,10 @@ def loop_scores_fold(pick):
     sc = sc if isinstance(sc, int) and not isinstance(sc, bool) else None
     arr = "Radarr/Sonarr"
     lines = []
+    o, o_now = pick.get("old_score"), pick.get("old_now_score")
+    if _is_int(o) and _is_int(o_now) and o != o_now and _is_int(pick.get("now_score")) and by != "tool":
+        # core-5: Before shows this tool's score of the replaced copy today; the one recorded at the time is here
+        lines.append(GRAB_SCORE_WORDS["before_arr" if by == "arr" else "before_rec"].format(arr=arr, o=f"{o:,}"))
     now_differs = isinstance(pick.get("now_score"), int) and sc is not None and pick["now_score"] != sc
     if by == "arr" and sc is not None and (g is not None or now_differs):
         lines.append(GRAB_SCORE_WORDS["arr"].format(arr=arr, g=f"{g:,}", score=f"{sc:,}") if g is not None else
@@ -1824,6 +1829,10 @@ GRAB_SCORE_WORDS = {
     "arr_nograb": "{arr} scored the file {score} at import (its own record).",
     "tool": "Scored {score} by today's rules, as the file it became (Radarr/Sonarr kept no score for it).",
     "grab": "{arr} scored the release {g} at the grab.",
+    "before_arr": "{arr} scored the replaced copy {o} at the time (its own record); Before is this tool's score "
+                  "of it today, so both sides count by the same rules.",
+    "before_rec": "The replaced copy was recorded at {o} at the time; Before is this tool's score of it today, so "
+                  "both sides count by the same rules.",
     "now": "Now is the file on disk as the last audit saw it, scored by this tool's rules today.",
 }
 
