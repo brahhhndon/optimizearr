@@ -7125,10 +7125,11 @@ class Service:
         except (OSError, ValueError, OverflowError):
             return None
 
-    def find_other_titles(self, q, skip=(), limit=None):
+    def find_other_titles(self, q, skip=(), limit=None, items=None):
         """titles matching q that the audit's list doesn't hold (no file yet, or added since): from the queue, the
         upgrade report, To fix and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
-        shown. -> [{lib, item, title, where: [page names]}], by title"""
+        shown. items: To fix's list when the caller has it already (R2, S08-11: built once a search).
+        -> [{lib, item, title, where: [page names]}], by title"""
         words = find_words(q)
         if not words:
             return []
@@ -7154,10 +7155,11 @@ class Service:
                 add(r.get("instance"), r.get("movieId") or r.get("seriesId"), r.get("title"), "Queue")
         for r in recent_upgrades_feed(self.report("upgrades"), n=100000):
             add(r["instance"], r.get("item"), r["title"], "Upgrades")
-        try:
-            items = self.fix_items()
-        except Exception:                        # noqa: BLE001  Find still answers without To fix
-            items = []
+        if items is None:
+            try:
+                items = self.fix_items()
+            except Exception:                    # noqa: BLE001  Find still answers without To fix
+                items = []
         for i in items:
             ref = fix_ref(i)
             if ref and not i.get("ignored"):

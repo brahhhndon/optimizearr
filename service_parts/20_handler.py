@@ -1197,10 +1197,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if isinstance(mm, dict) else 0
                 counts.append(("Mis-scored files", f"/mismatches?q={urllib.parse.quote(text)}", n))
             titles = svc.find_titles(text) if text else None
+            fix = svc.fix_items() if text else []      # R2 (S08-11): To fix's list once a search, for both uses
             others = svc.find_other_titles(text, {(t["lib"], t["item"]) for t in titles[0]} |
-                                           {(t["lib"], find_name_key(t["title"])) for t in titles[0]}) if text else None
-            body = render_find(text, svc.fix_items() if text else [], counts, svc.libs(), titles, others,
-                               svc.audit_at())
+                                           {(t["lib"], find_name_key(t["title"])) for t in titles[0]},
+                                           items=fix) if text else None
+            body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at())
             # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
             hit = find_page_match(text)
             if hit:

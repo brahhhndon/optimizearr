@@ -825,13 +825,14 @@ def render_find_titles(q, hits, total, audit_at=None, others=False):
     many = collections.Counter((str(t.get("title") or "").lower(), t.get("year")) for t in hits)
     for t in hits:
         yr = f" ({t['year']})" if t.get("year") else ""
-        extra = f"<div class=mut><a href='{_e(title_href(t['lib'], t['item']))}&amp;why=1#whynot'>Why no upgrade?</a>" + (
+        # R2 (S09-09, S12-O8): on the title's own line, in its text column (one line a row, not two under the poster)
+        extra = f" <span class='mut fwhy'>· <a href='{_e(title_href(t['lib'], t['item']))}&amp;why=1#whynot'>Why no upgrade?</a>" + (
             f" · <a href='{_e(page_url('/storage', view='copies'))}'>side by side →</a>"
-            if many[(str(t.get("title") or "").lower(), t.get("year"))] > 1 else "") + "</div>"
+            if many[(str(t.get("title") or "").lower(), t.get("year"))] > 1 else "") + "</span>"
         link = (f"<a class=tl href='{_e(title_href(t['lib'], t['item']))}'><span class=t>{_e(t['title'] or '(no title)')}</span>"
                 f"{_e(yr)}</a>")
         rows.append(f"<tr id='{row_id('find', t['lib'], t['item'])}'>"
-                    f"<td>{with_poster(t['lib'], t['item'], t['title'], link)}{extra}</td>"
+                    f"<td>{with_poster(t['lib'], t['item'], t['title'], link + extra)}</td>"
                     f"<td>{_e(t['lib'])}</td><td class=num>{_int(t.get('files'))}</td>"
                     f"<td class=num>{size_text(t.get('size'))}</td><td>{codec_pill(t.get('codec'))}</td></tr>")
     more = f"<p class=mut>The first {len(hits)} of {total}: type more of the name.</p>" if total > len(hits) else ""
@@ -1661,11 +1662,35 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
         act = "".join(act_form({"instance": lib, "item": str(_int(r["item"])), "title": title[:200], "season": str(sn),
                                 "do": "search", "label": f"Search season {sn}"}, row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
+    # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
-                       f" <span class=mut>· {plural(len(rows), 'episode')}</span>" +
+                       f" <span class=mut>· {plural(len(rows), 'episode')}{_wanted_ep_span(rows)}</span>" +
                        (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
-    return (f"<tr id='{rid}' class=grp><td>{cell}</td><td></td><td class='act fx'><div class=acts>{act}</div></td>"
-            "</tr>")
+    return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
+            f"<div class=acts>{act}</div></td></tr>")
+
+
+def _wanted_ep_span(rows):
+    """" · S04E01–E06" (one season) or " · S01E03–S02E05": the first and last episode of a show's group, '' when the
+    rows carry no numbers"""
+    eps = sorted((_int(x.get("season")), _int(x.get("episode"))) for x in rows
+                 if x.get("season") is not None and x.get("episode") is not None)
+    if not eps:
+        return ""
+    (s0, e0), (s1, e1) = eps[0], eps[-1]
+    if (s0, e0) == (s1, e1):
+        return f" · S{s0:02d}E{e0:02d}"
+    return f" · S{s0:02d}E{e0:02d}–" + (f"E{e1:02d}" if s0 == s1 else f"S{s1:02d}E{e1:02d}")
+
+
+def _wanted_day_span(rows):
+    """a show's group's days as the rows show them: one day, or the first–last ("Dec 14–Dec 19")"""
+    days = sorted({_cal_day(x) for x in rows if _cal_day(x)})
+    if not days:
+        return ""
+    lo = next(x for x in rows if _cal_day(x) == days[0])
+    hi = next(x for x in rows if _cal_day(x) == days[-1])
+    return wanted_date(lo) if len(days) == 1 else f"{wanted_date(lo)}–{wanted_date(hi)}"
 
 
 def wanted_series_together(items):
@@ -1714,18 +1739,20 @@ def _wanted_rows_html(items, back, libs, show_lib=False, date_head="air date", f
     return fold_rows((key, back, future), head, chunks, what="titles")
 
 
-WANTED_GROUP_SHOWN = 5         # a show's episodes listed under its heading before "Show N more episodes"
+WANTED_GROUP_SHOWN = 0         # a show's episodes listed under its heading before "Show N more episodes" (R2: none)
 
 
 def _wanted_group_eps(lib, grp, back, libs, future=False):
     """a show's episode rows under its heading: the first WANTED_GROUP_SHOWN, the rest folded in the row after them
-    (a plain <details>, no script), so one long-running show doesn't push every other title down the list"""
-    if len(grp) <= WANTED_GROUP_SHOWN + 1:
+    (a plain <details>, no script), so one long-running show doesn't push every other title down the list. R2
+    (S01-5): every episode folds (the heading row says which and has Search season)"""
+    if len(grp) <= WANTED_GROUP_SHOWN + (1 if WANTED_GROUP_SHOWN else 0):
         return "".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp)
     rest = [_wanted_ep_li(lib, x, back, libs, future) for x in grp[WANTED_GROUP_SHOWN:]]
+    word = f"Show {len(rest):,} more episodes" if WANTED_GROUP_SHOWN else f"Show the {len(rest):,} episodes"
     # a list, not a table inside the table: a nested table keeps the whole list from being a phone's cards
     return ("".join(_wanted_ep_row(lib, x, back, libs, future) for x in grp[:WANTED_GROUP_SHOWN])
-            + f"<tr class=wgx><td colspan=3><details class=wgm><summary>Show {len(rest):,} more episodes</summary>"
+            + f"<tr class=wgx><td colspan=3><details class=wgm><summary>{word}</summary>"
             f"<ul class=wgt>{''.join(rest)}</ul></details></td></tr>")
 
 
