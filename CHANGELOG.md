@@ -13,6 +13,18 @@ minor, and 2.0.0 is kept for a major update.
   override), not only the default.
 - The "both score_overrides and rank_places" error names the rank, its place and your score, and says where to take
   either one off.
+- Drift's "another tool is probably writing" line names the plain cause too: a score changed by hand in Radarr or
+  Sonarr, which the next Apply puts back (make the change in Optimizearr instead).
+- Changes: "What the choices do" (was "the two choices") explains every button the format rows show: Keep it scored
+  as it is, Stop scoring it, Decide later, and a decided row's Change… and Unstage.
+- Organize lines up: Up and Down in fixed columns (an empty slot where a step doesn't exist), text and buttons on one
+  top line, and every Place one shape (with script, one "Place ▾" button). A row with no buttons says why (a rank
+  another is placed with, your own score, the x264 ranks, the size rule).
+- Organize lists your formats that add to the ladder under it (a kept "1080" format's +300), with their points in
+  each profile.
+- Profiles: each Managed library has "What Optimizearr manages here": the formats and their scores in the profiles it
+  scores, the score settings and Upgrades Allowed there, its quality and media management rules, and what is yours to
+  change in the arr.
 
 ## Version 1.1.1 (2026-12-20)
 

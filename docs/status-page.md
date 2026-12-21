@@ -677,7 +677,8 @@ Settings' Save buttons are off, with links to review or discard them.
    it is recommended. A row's **Details** fold holds what it matches (its conditions from the arr: "release group
    PMTP", "title matches Islanders (required)", "codec x265"), every profile's score and why we recommend it; a
    plan from before 1.0.4 has no conditions in it, so its rows say they were judged from the name only. **What the
-   two choices do** is folded above the table. **X of N decided** with one **Use all N recommendations** stages the
+   choices do** is folded above the table: Keep it scored as it is, Stop scoring it, Decide later, and a decided
+   row's Change… (with Unstage while the choice is only staged). **X of N decided** with one **Use all N recommendations** stages the
    recommended choice for every undecided format, in every library; the page works them out again from the last
    plan, never from the form. A press stays in place: the browser comes back to that row with its result, and the
    row shows **Staged: …** with **Change…**. The summary stays while the only changes since the plan are these
@@ -744,7 +745,9 @@ move makes; on Apply the copy is kept in `state/config-backups/` and no longer r
 (`score_overrides`) or a Keep this copy / Efficient entry lives in your own config the same way. Which way to change
 scores is your call; [tiers.md](tiers.md#changing-the-ranks-on-your-server) compares them. The Score override form
 names each legacy label in words (`Legacy import x264 (LEGACY264)`) and points to **Ranks → Legacy labels**, where a
-label is placed against the ranks and its score worked out for you.
+label is placed against the ranks and its score worked out for you. Each format in its list shows the score the
+library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
+QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
 **Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the
@@ -1043,7 +1046,12 @@ no key enters the page). It starts with the way back to the page it was opened f
   changes included: a second press moves it again, and a page another tab has changed still moves from the stored
   place (the message says from where to where). At the top or bottom place, Up or Down stages nothing and says so.
   **Add a rank of your own**, **Edit** and **Remove…** go through a confirm page. Nothing reaches the arr before plan
-  and Apply. See [tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
+  and Apply. Up and Down sit in fixed columns (an empty slot where a step doesn't exist), and a row with no buttons
+  says why in a short line (a rank another rank is placed with, your own score, the x264 ranks, the size rule). An
+  x265 rank's Place list ends in **your own score…**: the rank keeps the score it has as your score override, its place
+  comes off in the same step, and Changes opens at Score override with it picked so you type the number. Under the
+  ladder, **Your formats that add to the ladder** lists your formats that still score (kept, not decided yet, or made
+  in your config) with their points in each profile. See [tiers.md](tiers.md#organize-ranks-and-your-own-ranks).
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with a
   button to stage it. A group's chip opens it with the group's current rank picked and marked **(now)**; picking that
   same rank says **Nothing would change** and offers no Stage. The rank list starts with the ranks every Managed
@@ -1093,6 +1101,10 @@ no key enters the page). It starts with the way back to the page it was opened f
   config setting, under the column **Your config or Optimizearr**. Radarr libraries say their release profiles aren't
   read here. The quality size form starts on *pick a quality…*, each choice with its sizes now. See
   [profiles.md](profiles.md).
+  - **What Optimizearr manages here** (each Managed library, folded): what the next Apply sets and puts back after a
+    hand edit (its formats and their scores in the profiles it scores and their per-title copies, the until score,
+    upgrade step, minimum score and Upgrades Allowed there, its quality and media management rules, profile settings
+    you set here, file names only when you rename), and that everything else is yours to change in the arr.
   - **Room for your own formats** (each Managed library; it only reads): how many points your own formats may add
     together before a release could rank above one from a better rank (about 20 on Radarr and 40 on Sonarr with
     1.0.9's scores), how many they use and what is left. **What the room is and which formats use it** lists each

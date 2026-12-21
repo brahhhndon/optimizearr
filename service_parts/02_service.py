@@ -7418,8 +7418,37 @@ class Service:
                 self.ladder_cache[key] = got
         out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
                    staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
-                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")])
+                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")],
+                   own_add=self._organizer_own_add(model, lib))
         return out
+
+    def _organizer_own_add(self, model, lib):
+        """1.1.2 (49): the owner's formats that add to (or take from) a release's score beside its rank on this
+        ladder, with their score in each profile: the config's own formats (custom_formats, in every profile the
+        library scores) and each format this tool didn't build that the last plan read still scoring there (kept on
+        Changes, or not decided yet; a stopped one scores 0 and is left out). Offline. -> [{name, profiles, from}]"""
+        rows = []
+        cfg = model.inst(lib) or {}
+        sp = [x for x in cfg.get("score_profiles") or [] if isinstance(x, str)] \
+            if isinstance(cfg.get("score_profiles"), list) else []
+        try:
+            R = arrtool.Builder(model, lib).build()
+        except (arrtool.Abort, KeyError, TypeError, ValueError):
+            R = None
+        for n in (R or {}).get("user_cfs") or ():
+            v = R["scores"].get(n)
+            if isinstance(v, int) and not isinstance(v, bool) and v:
+                rows.append({"name": str(n), "profiles": [[p, v] for p in sp] or [["every profile it scores", v]],
+                             "from": "config"})
+        pd = self.plan_details() or {}
+        for f in pd.get("foreign") or []:
+            if not isinstance(f, dict) or str(f.get("instance")) != lib or not f.get("name") or f.get("zeroed"):
+                continue
+            ps = [[str(p[0]), p[1]] for p in f.get("profiles") or [] if isinstance(p, (list, tuple)) and len(p) == 2
+                  and isinstance(p[1], int) and not isinstance(p[1], bool) and p[1]]
+            if ps:
+                rows.append({"name": str(f["name"]), "profiles": ps, "from": "kept" if f.get("kept") else "later"})
+        return rows[:50]
 
     def _organizer_compute(self, model, staged, lib):
         b = arrtool.Builder(model, lib)
@@ -7468,6 +7497,8 @@ class Service:
                      if r.get("kind") == "rank" and not r.get("gone") and isinstance(r.get("key"), str)}
         return {"rows": rows, "cutoffs": cuts, "places": places, "cutoff": L["cutoff"], "gap": L["gap"],
                 "rank_opts": {k: o for k, o in rank_opts.items() if o},
+                # 1.1.2 (48): why a rank row has no buttons, said on the row
+                "rank_why": {k: rank_place_why(m_, lib, k) for k, o in rank_opts.items() if not o},
                 "levels": L_["levels"], "files_total": len(now), "files_at": (self._files_snapshot() or {}).get("at"),
                 "fleet_at": (self.report("fleet") or {}).get("at"), "staged": staged is not None,
                 "own": organizer_own(Rs if Rs is not None else R,
@@ -7868,7 +7899,8 @@ class Service:
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
             out[n] = {"thresholds": dict(R.get("thresholds") or {}),
-                      "variants": {k: v for k, v in (b.d.get("variants") or {}).items() if isinstance(v, dict)}}
+                      "variants": {k: v for k, v in (b.d.get("variants") or {}).items() if isinstance(v, dict)},
+                      "manages": managed_here(b.cfg, R)}
         return out
 
     def own_format_rooms(self, names):
