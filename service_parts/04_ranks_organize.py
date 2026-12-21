@@ -737,6 +737,20 @@ def organizer_why_href(r, v):
     return ""
 
 
+def organizer_moves_html(r, v):
+    """round 2 (S04-R2-14): the staged group moves on a rank row, as the Ladder shows them: "+Tigole (staged)" on the
+    rank it goes to, "−Tigole (staged)" on the one it leaves (at most four each, then a count)"""
+    if r.get("kind") not in ("rank", "x264") or not r.get("key") or r.get("gone"):
+        return ""
+    out = []
+    for sign, gs in (("+", (v.get("moves_in") or {}).get(r["key"]) or []),
+                     ("−", (v.get("moves_out") or {}).get(r["key"]) or [])):
+        out += [f" <span class='pill p-run'>{sign}{_e(g)} (staged)</span>" for g in gs[:4]]
+        if len(gs) > 4:
+            out.append(f" <span class=mut>{sign}{len(gs) - 4} more</span>")
+    return "".join(out)
+
+
 def organizer_row_id(key):
     """1.1.2 (F3-16, R02-2): the id of an Organize row (or-, then its key), so a press without script lands back on
     the row it moved"""
@@ -1007,15 +1021,16 @@ def render_organizer(v, note="", err=""):
         opts = "".join(f"<option{' selected' if n == lib else ''}>{_e(n)}</option>" for n in libs)
         out.append(f"<form class=filters method=get action='{ORGANIZE_PATH}'><select name=lib aria-label=library>"
                    f"{opts}</select><button>Show</button></form>")
+    # round 2 (S04-R2-15): one line on top, the rest under "More", so the ladder starts higher on the page
     out.append(help_list(
         [Html(f"<b>{_e(lib)}</b>'s ladder, best first: this tool's ranks, your legacy labels and your own ranks, "
-              "each placed by its score."),
-         "The line across it is where Radarr/Sonarr stops upgrading (the cutoff). A file at or above it is never "
-         "replaced. A file below it can still be replaced by a release that scores more.",
-         Html("Move your own rows with Up, Down or Place, and this version's x265 ranks too, in this library only. "
-              "Each press is staged on <a href='/changes'>Changes</a>. Nothing changes in Radarr or Sonarr until you "
-              "plan and Apply there.")],
-        more=[f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
+              "each placed by its score. Up, Down and Place stage a change; the plan runs by itself.")],
+        more=["The line across it is where Radarr/Sonarr stops upgrading. A file at or above it is never "
+              "replaced. A file below it can still be replaced by a release that scores more.",
+              Html("Move your own rows with Up, Down or Place, and this version's x265 ranks too, in this library "
+                   "only. Each press is staged on <a href='/changes'>Changes</a>. Nothing changes in Radarr or Sonarr "
+                   "until you Apply there."),
+              f"A release replaces a file only when it scores at least {fmt_n(v.get('gap'))} more.",
               "Up and Down go to the next place: just above or just below a rank, or the cutoff.",
               "An x265 rank moves as a whole: to the top (over every rank and never replaced), level with another "
               "rank, or back to its default place. The plan lists any file that would score lower.",
@@ -1055,6 +1070,7 @@ def render_organizer(v, note="", err=""):
         elif r["kind"] == "rank" and r.get("groups"):
             # 1.1.2 (F6-7): the group count a trailing chip on the name's line, so the row stays one line
             extra = f" <span class='gchip mut'>{_e(plural(r['groups'], 'group'))}</span>"
+        extra += organizer_moves_html(r, v)
         if r["kind"] in ("rank", "legacy", "own", "x264") and not r.get("gone") and (r.get("key") or r.get("cf")):
             # 1.1.2 (F4-07, F6-1): the one editor: every rank's row on the Ladder
             extra += (f" <a class='small edl nw' href='{_e(page_url(LADDER_PATH, lib=lib))}#"
@@ -1134,8 +1150,9 @@ def _prefs_ladder(v):
     """the ladder best first, the until line where it falls, each row's own choice in words and (an x265 rank) its
     Place form: the existing rank-place staging"""
     lib, until = v["library"], v.get("until")
-    out = ["<table class=prefl><tr><th>rank, best first</th><th>your choice <span class=mut>(blank: default)</span></th>"
-           "<th class=act><span class=sr>Actions</span></th></tr>"]
+    # round 2 (S04-R2-15): the score a column here, not a second table of the same ranks
+    out = ["<table class=prefl><tr><th>rank, best first</th><th class=num>points</th><th>your choice <span class=mut>"
+           "(blank: default)</span></th><th class=act><span class=sr>Actions</span></th></tr>"]
     line = isinstance(until, int) and not isinstance(until, bool)
     # 1.1.2 (R05-03): the line is where the next Apply puts it; say so when the arr has another number today
     later = any(c.get("differs") and c.get("read") for c in v.get("cutoffs") or ())
@@ -1143,7 +1160,7 @@ def _prefs_ladder(v):
     for r in v.get("rows") or []:
         sc = r.get("score")
         if line and isinstance(sc, int) and sc < until:
-            out.append(f"<tr class=prefcut><td colspan=3><b>{_e(stop)}</b> <span class=mut>A file at or above "
+            out.append(f"<tr class=prefcut><td colspan=4><b>{_e(stop)}</b> <span class=mut>A file at or above "
                        f"this line ({_e(fmt_n(until))} points) is never replaced.</span></td></tr>")
             line = False
         mine = [w for w in ((f"placed {r['place']}" if r.get("place") else ""),
@@ -1171,15 +1188,12 @@ def _prefs_ladder(v):
                if r.get("key") or r.get("cf") else "")
         rid = f" id='{_e(pref_row_id(r['key']))}'" if r.get("key") else ""
         out.append(f"<tr{rid}><td><b>{_e(r['name'])}</b> <span class=mut>{_e(ORGANIZE_KIND_WORDS.get(r['kind'], r['kind']))}"
-                   f"</span>{edl}</td><td>{choice}</td><td class=act>{act}</td></tr>")
+                   f"</span>{edl}</td><td class='num osc'>{_e(fmt_n(sc))}</td><td>{choice}</td>"
+                   f"<td class=act>{act}</td></tr>")
     if line:
-        out.append(f"<tr class=prefcut><td colspan=3><b>Upgrades stop here.</b> <span class=mut>"
+        out.append(f"<tr class=prefcut><td colspan=4><b>Upgrades stop here.</b> <span class=mut>"
                    f"({_e(fmt_n(until))} points)</span></td></tr>")
     out.append("</table>")
-    nums = "".join(f"<tr><td>{_e(r['name'])}</td><td class=num>{_e(fmt_n(r.get('score')))}</td></tr>"
-                   for r in v.get("rows") or [])
-    out.append("<details class=hfold><summary>The scores in points</summary><table class=prefn><tr><th>rank</th>"
-               f"<th class=num>score</th></tr>{nums}</table></details>")
     return "".join(out)
 
 

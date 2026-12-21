@@ -230,7 +230,14 @@ def _ladder_band(v):
         if p.get("keep"):
             items.append(f"<li><b>{_e(p['name'])}</b> <span class=mut>keeps the file: never upgrades</span></li>")
             continue
-        nums = [f"stop at <b>{_e(fmt_n(p['until']))}</b>" if isinstance(p.get("until"), int) else "",
+        # round 2 (S04-R2-09): the number the arr has today beside the one the next Apply sets, when they differ
+        today = next((c["arr"] for c in v.get("cutoffs") or () if p["name"] in (c.get("profiles") or ())
+                      and c.get("read") and c.get("differs") and not c.get("stale")
+                      and isinstance(c.get("arr"), int) and c.get("arr") != p.get("until")), None)
+        stop = (f"upgrades stop at <b>{_e(fmt_n(today))}</b> today → <b>{_e(fmt_n(p['until']))}</b> after Apply"
+                if today is not None and isinstance(p.get("until"), int) else
+                f"upgrades stop at <b>{_e(fmt_n(p['until']))}</b>" if isinstance(p.get("until"), int) else "")
+        nums = [stop,
                 f"min <b>{_e(fmt_n(p['min']))}</b>" if isinstance(p.get("min"), int) else "",
                 f"step <b>{_e(fmt_n(p['step']))}</b>" if isinstance(p.get("step"), int) else ""]
         items.append(f"<li><b>{_e(p['name'])}</b> " + " · ".join(x for x in nums if x) + "</li>")

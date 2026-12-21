@@ -8479,8 +8479,33 @@ class Service:
                    # round 2: the live counts are being worked out too (now_counting); shown meanwhile, the last ones
                    # made for this library (now_stale), else none. count_error: the worker's count failed a moment ago
                    now_counting=now_wait is not None and not count_err,
-                   now_stale=bool(now_wait and now_wait.get("stale")), count_error=count_err)
+                   now_stale=bool(now_wait and now_wait.get("stale")), count_error=count_err,
+                   # round 2 (S04-R2-14): a staged group move on the rank it goes to (+) and the one it leaves (−)
+                   **self._organizer_group_moves(model, lib, edits))
         return out
+
+    @staticmethod
+    def _organizer_group_moves(model, lib, edits):
+        """{"moves_in": {rank key: [group]}, "moves_out": {rank key: [group]}} for the staged group moves that change
+        library lib (a move for every library or for lib), the rank a group leaves from the live x265 ranks"""
+        d = model.d_for(lib)
+        held = {}
+        for k, tt in (d.get("x265_tiers") or {}).items():
+            for g in (tt or {}).get("names") or ():
+                if isinstance(g, str):
+                    held.setdefault(g.lower(), k)
+        mi, mo = {}, {}
+        for e in edits or ():
+            if not isinstance(e, dict) or e.get("kind") != "move" or e.get("instance") not in (None, "", lib) \
+                    or not e.get("group") or not e.get("tier"):
+                continue
+            g, t = str(e["group"]), str(e["tier"])
+            if t != arrtool.RANK_SHIPPED:
+                mi.setdefault(t, []).append(g)
+            src = held.get(g.lower())
+            if src and src != t:
+                mo.setdefault(src, []).append(g)
+        return {"moves_in": mi, "moves_out": mo}
 
     def organizer_counts_ready(self, lib):
         """round 2 (S03-16): True when Organize's live file counts for lib are worked out for the current snapshot and
@@ -8846,7 +8871,8 @@ class Service:
         elif sort == "x264":
             rows.sort(key=lambda r: (-r["x264"], -r["size"], r["title"].lower()))
         else:
-            rows.sort(key=lambda r: (r["title"].lower(), r["year"] or 0))
+            # round 2 (S04-R2-11): as the arrs sort titles: a leading The, A or An left out
+            rows.sort(key=lambda r: (re.sub(r"^(?:the|a|an)\s+", "", r["title"].lower()), r["year"] or 0))
         pages = max(1, -(-len(rows) // STYLES_PAGE))
         pg = min(max(1, _int(pg) or 1), pages)
         ov = self.safe_overlay_choices()
