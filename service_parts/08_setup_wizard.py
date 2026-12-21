@@ -3272,7 +3272,8 @@ def render_tasks(st, anchors=None, q=None):
                                                          fix_counts=st.get("to_fix"), anchors=anchors,
                                                          old_n=(st.get("run_all") or {}).get("old")
                                                          if isinstance(st.get("run_all"), dict) else None,
-                                                         view=tasks_view(q)) + host
+                                                         view=tasks_view(q),
+                                                         notes={"fleet": st.get("fleet_note") or ""}) + host
                 + zone_note("Run times and next runs"),
                 refresh=(10 if st.get("run_queue") else 30)
                 if st.get("run_queue") or any(j.get("running") or j.get("queued") for j in st["jobs"].values())

@@ -1356,7 +1356,8 @@ def report_todo_note(n, kind, j, counts=None):
             + (f"{todo:,} still to do on To fix." if todo else "None still to do on To fix.") + "</div>")
 
 
-def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None):
+def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, anchors=None, old_n=None, view=None,
+                notes=None):
     """the Status page's Jobs panel: a pill per job, failing and running first, its log in its row, off jobs folded.
     A job whose app isn't set up (configured: the config blocks present) is folded with the off ones and offers its
     Integrations card instead of Run now (a gray "waiting for <app>" pill, never a green OK). fix_counts: To fix's
@@ -1416,7 +1417,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
         result = ("" if kind == "waiting" and miss else job_failed_html(n, j) if kind in ('failed', 'setup', 'fixed')
                   else "" if verify_changed(n, j) else job_result_html(j.get('summary')))
         return (f"<tr id='job-{_e(n)}'{' class=failing' if kind == 'failed' else ''}><td>{task_name_html(n, tail, j) if view is not None else job_name_html(n, tail=tail, short=log_links)}{log}</td>"
-                f"<td>{pill}{result}"
+                f"<td>{pill}{result}{(notes or {}).get(n, '') if result else ''}"
                 f"{job_findings_link(n, kind, fix_counts)}{report_todo_note(n, kind, j, fix_counts)}"
                 f"{old_result_html(n, j) if kind == 'old' else ood_row_html(n, j, kind)}"
                 + verify_changed_html(n, j)

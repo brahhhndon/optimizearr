@@ -907,6 +907,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Tasks never fails over its Run all row
                 st["run_all"] = None
             try:
+                st["fleet_note"] = fleet_tasks_note(self.service.report("fleet"), self.service.libs())
+            except Exception:                # noqa: BLE001  only words
+                st["fleet_note"] = ""
+            try:
                 st["run_batch"] = self.service.run_batch_view()
                 st["run_queue"] = self.service.run_queue_view()
             except Exception:                # noqa: BLE001

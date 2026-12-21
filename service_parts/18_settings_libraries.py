@@ -4288,6 +4288,57 @@ def _fleet_problems(rep, libs):
     return out
 
 
+def apps_tally(rep, libs):
+    """live review 2026-12-21 (system-2): what Apps' "N things to look at" holds, in warnings: -> {"libs": libraries
+    with something, "lib_bad", "lib_warn", "pr_bad", "pr_warn", "other": other apps}. The same per-library and Prowlarr
+    numbers _fleet_problems puts in the summary and the table rows (each app counts once in N; these count inside)"""
+    t = {"libs": 0, "lib_bad": 0, "lib_warn": 0, "pr_bad": 0, "pr_warn": 0, "other": 0}
+    if not rep:
+        return t
+    for a, _t in _fleet_problems(rep, libs):
+        if not str(a).startswith(("i-", "prowlarr")):
+            t["other"] += 1
+    for r in fleet_summary(rep)["rows"]:
+        if is_archived(r["instance"], libs) and not r["health_errors"] and not r["danger"]:
+            continue
+        b_, w_ = len(r["health_errors"]) + r["danger"], r["health_warnings"] + r["warn"]
+        if b_ or w_:
+            t["libs"] += 1
+            t["lib_bad"] += b_
+            t["lib_warn"] += w_
+    pr = prowlarr_set_up(rep)
+    if pr and not pr.get("error"):
+        t["pr_bad"], t["pr_warn"], _n = sev_counts(prowlarr_display_rows(pr))
+    return t
+
+
+def apps_tally_words(t):
+    """apps_tally in a few words: "12 warnings in 8 libraries, 2 warnings in Prowlarr" ("" when it holds none)"""
+    parts = []
+    if t.get("libs"):
+        parts.append(f"{sev_count_words(t['lib_bad'], t['lib_warn'])} in "
+                     f"{plural(t['libs'], 'library', 'libraries')}")
+    if t.get("pr_bad") or t.get("pr_warn"):
+        parts.append(f"{sev_count_words(t['pr_bad'], t['pr_warn'])} in Prowlarr")
+    if t.get("other"):
+        parts.append(plural(t["other"], "other app"))
+    return ", ".join(parts)
+
+
+def fleet_tasks_note(rep, libs):
+    """Tasks' Apps check row: the line under its result that says how Apps counts the same report (live review
+    2026-12-21, system-2: "19 warnings across 13 libraries" beside an Apps badge of 11 read as lost findings)"""
+    if not rep:
+        return ""
+    probs = _fleet_problems(rep, libs)
+    if not probs:
+        return ""
+    tw = apps_tally_words(apps_tally(rep, libs))
+    return (f"<div class=mut>On Apps: <a href='/apps#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} "
+            f"to look at</a>, each app once" + (f" ({_e(tw)})" if tw else "") + ". The count above is every warning "
+            "in every app read, Read only libraries, old copies and Prowlarr's indexer checks included.</div>")
+
+
 def prowlarr_set_up(rep):
     """the fleet report's Prowlarr block, or {} when Prowlarr isn't set up at all (an optional app that isn't
     there is not a thing to look at, nor an error)"""
@@ -4488,6 +4539,31 @@ def apps_prowlarr_filters(view, prows):
                        APPS_PSEV_ALL)
 
 
+def apps_versions(rows):
+    """{app: Counter(version)} over the libraries table's rows (Radarr and Sonarr)"""
+    out = {}
+    for r in rows or []:
+        if isinstance(r, dict) and r.get("app"):
+            out.setdefault(str(r["app"]), collections.Counter())[str(r.get("version") or "?")] += 1
+    return out
+
+
+def apps_versions_line(vers):
+    """the libraries' versions in one line above the table ("Radarr 6.0.4.10291 on all 6 · Sonarr 4.0.17.2952 on all
+    6"); an app whose libraries run different versions says so, and the table's version column shows the odd ones"""
+    parts = []
+    for app, c in sorted(vers.items()):
+        name = APP_NAMES.get(app, app.capitalize())
+        n = sum(c.values())
+        if len(c) == 1:
+            v = next(iter(c))
+            parts.append(f"{name} {v} on " + ("its one library" if n == 1 else f"all {n}"))
+        else:
+            v, k = c.most_common(1)[0]
+            parts.append(f"{name} {v} on {k} of {n} (the others in the version column)")
+    return f"<p class='mut avers'>{_e(' · '.join(parts))}</p>" if parts else ""
+
+
 def apps_look_words(frows, href, covered=None):
     """a library's findings in a few words for the libraries table: its worst check by name, "+N more", linked to
     its fold (the fold has what it means and the fix); '' when it has none. covered: {check: Same fix group anchor}
@@ -4501,8 +4577,11 @@ def apps_look_words(frows, href, covered=None):
     same = (" " if fs else "") + " ".join(f"<a class=nw href='#{_e(a)}'>same fix ↑</a>" for a in grp[:2]) \
         if grp else ""
     if not fs and grp:
-        # its own fold still opens from here (the library's other notes and the arr's link)
-        return same.strip() + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else "")
+        # live review 2026-12-21 (system-6): the finding's short title first, as every other row, then the links
+        first = check_words(allf[0].get("check")) or str(allf[0].get("msg") or "")[:80]
+        more = f" <span class=mut>+{len(allf) - 1} more</span>" if len(allf) > 1 else ""
+        return (f"{_e(first)}{more} " + same.strip()
+                + (f" <span class=nw>· <a href='{_e(href)}'>details ↓</a></span>" if href else ""))
     if not fs:
         notes = sum(1 for f in frows if isinstance(f, dict))
         return (f"<a href='{_e(href)}'>{plural(notes, 'note')} ↓</a>" if notes and href else
@@ -4556,8 +4635,9 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     # A12: the dot and its count stay together on one line. M28: only the failing count ("couldn't be read") is red;
     # the count of things to look at is plain, and flagged indexers are their own amber link to Indexers
     # 1.0.10 (16): the count links to the list it counts, just under it
+    tw = apps_tally_words(apps_tally(rep, libs))
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
-            "at ↓</a></span>"
+            "at ↓</a></span>" + (f" <span class=mut>(each app counts once; inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
     summ += (f" <span class=nw>· <a class=warn href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a></span>"
              if _ix else "")
@@ -4604,10 +4684,16 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     # C3 (1.0.8): one table says each library's warnings in words (its first check, then how many more), linked to
     # its fold; the app's own health only when one isn't clear; sort and filter links (C21) above it
     own_col = any((r["health_errors"] or r["health_warnings"]) and not is_archived(r["instance"], libs) for r in rows)
-    arr = [apps_lib_filters(view, rows, unread), "<div class=applibs><table><tr>"
+    # live review 2026-12-21 (system-5): the version once a line above the table when every library of an app runs
+    # the same one; a version column only when they differ (and then a row shows only one that differs)
+    live_rows = [r for r in rows if not is_archived(r["instance"], libs)]
+    vers = apps_versions(live_rows)
+    ver_col = any(len(c) > 1 for c in vers.values())
+    cols = (("library", "library"),) + ((("version", "version"),) if ver_col else ()) + (("state", "state"),)
+    n_cols = len(cols) + 1 + (1 if own_col else 0)
+    arr = [apps_lib_filters(view, rows, unread), apps_versions_line(vers), "<div class=applibs><table><tr>"
            + "".join(sort_th(lbl, k, view["sort"], view["dir"], lambda k_, d_: apps_href(view, sort=k_, dir=d_)
-                             + "#arrs") for lbl, k in (("library", "library"), ("version", "version"),
-                                                       ("state", "state")))
+                             + "#arrs") for lbl, k in cols)
            + "<th>to look at</th>" + ("<th>app's own health</th>" if own_col else "") + "</tr>"]
     # old copies kept for reference (is_archived) are never a problem: one fold under the table (fleet_archived_apart);
     # rows still holds one only when the report was read without the config
@@ -4635,6 +4721,22 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         except Exception:                        # noqa: BLE001  the table keeps its words then
             covered = {}
 
+    def lib_fold(n, r):
+        frows = lib_rows(n, r)                                    # one table: the columns line up
+        if not frows:
+            return ""
+        tag = " <span class=mut>Only reads: never changed</span>" if r.get("read_only") else \
+            " <span class=mut>Read only</span>" if r.get("protected") else ""
+        frows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
+        bad_n, warn_n, notes = sev_counts(frows)
+        # each app folds on its own (a long page otherwise); one with a problem starts open
+        summ = (f"<b>{_e(n)}</b>{tag} <span class={'bad' if bad_n else 'warn' if warn_n else 'mut'}>· "
+                f"{_e(sev_count_words(bad_n, warn_n, notes))}</span>")
+        return (f"<details class=fleetlib id='i-{_e(n)}'{' open' if bad_n or n == open_lib else ''}><summary>{summ}"
+                "</summary>"
+                + _findings_table(fleet_rows("arr", n, frows, r.get("ui"), r.get("app"), libs,
+                                             bool(r.get("read_only"))), back=f"/apps#i-{n}"
+                                  if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", str(n)) else "/apps") + "</details>")
     def state_tr(r):
         """one library's row: one state (its problems and warnings, the numbers its fold and the summary say), what
         they are in words (the first check, then how many more), linked to its fold"""
@@ -4647,14 +4749,18 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         own = ("<br>".join(health_html(h) for h in he) + (", " if he and r["health_warnings"] else "")
                + (plural(r["health_warnings"], "warning") if r["health_warnings"] else "")) if he or \
             r["health_warnings"] else "<span class=mut>clear</span>"
-        ro = " <span class=mut>Read only</span>" if r["instance"] in ro_libs else ""
+        ro = " <span class='mut nw'>Read only</span>" if r["instance"] in ro_libs else ""
         look = apps_look_words(lib_rows(r["instance"], (rep.get("instances") or {}).get(r["instance"]) or {}),
                                fleet_lib_href(r["instance"]) if has_block(r["instance"]) else "",
                                covered.get(r["instance"]))
+        vnote = version_note_html(r['app'], r['version'], holy)
+        common = (vers.get(r.get("app")) or collections.Counter()).most_common(1)
+        odd = bool(common) and str(r.get("version") or "") != common[0][0]
+        ver = (f"<td><span class=mut>{_e(r['app'])} {_e(r['version'])}</span>{vnote}</td>" if ver_col and odd else
+               f"<td><span class=mut>-</span>{vnote}</td>" if ver_col else "")
         # one look for the state: a pill in the state's color (OK, warnings, problems)
-        return (f"<tr><td><span class='adot {cls}' aria-hidden=true></span>{name}{ro}</td>"
-                f"<td><span class=mut>{_e(r['app'])} {_e(r['version'])}</span>"
-                f"{version_note_html(r['app'], r['version'], holy)}</td>"
+        return (f"<tr><td><span class='adot {cls}' aria-hidden=true></span>{name}{ro}"
+                f"{'' if ver_col else vnote}</td>{ver}"
                 f"<td>{state_pill(cls, sev_count_words(bad_n, warn_n)) if bad_n or warn_n else OK_PILL}</td>"
                 f"<td>{look}</td>"
                 + (f"<td{' class=bad' if he else ''}>{own}</td>" if own_col else "") + "</tr>")
@@ -4664,7 +4770,8 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         arr.append(state_tr(r))
     # every configured library has a row: one that couldn't be read is red here too, its why in the box above
     for n in unread if view["sev"] in ("", "problems") and not view["app"] else ():
-        arr.append(f"<tr><td><span class='adot bad' aria-hidden=true></span>{_e(n)}</td><td class=mut>-</td>"
+        arr.append(f"<tr><td><span class='adot bad' aria-hidden=true></span>{_e(n)}</td>"
+                   + ("<td class=mut>-</td>" if ver_col else "") +
                    # the cause is in the Couldn't read box (why ↑): the pill stays short, the link with its dot
                    f"<td>{state_pill('bad', 'couldn' + chr(39) + 't be read')}</td><td><a href='#unreachable'>why ↑"
                    "</a></td>" + ("<td class=mut>-</td>" if own_col else "") + "</tr>")
@@ -4688,37 +4795,33 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
                      + f"</span>{btn}</li>")
     if items:
         n_old = len(items)
-        arr.append(f"<tr><td colspan={5 if own_col else 4} class=mut><details class=hmore><summary>{plural(n_old, 'archived library copy', 'archived library copies')}"
+        arr.append(f"<tr><td colspan={n_cols} class=mut><details class=hmore><summary>{plural(n_old, 'archived library copy', 'archived library copies')}"
                    " (old copies kept for reference: never a problem)</summary><ul class=alist>" + "".join(items)
                    + "</ul>" + ARCHIVED_HOW
                    + ("<p class=mut>Stop checking… takes one out of this tool's config (a backup is kept). "
                       "Radarr/Sonarr itself is not touched.</p>" if "Stop checking" in "".join(items) else "")
                    + "</details></td></tr>")
     arr.append("</table></div>")
-    def lib_fold(n, r):
-        frows = lib_rows(n, r)                                    # one table: the columns line up
-        if not frows:
-            return ""
-        tag = " <span class=mut>Only reads: never changed</span>" if r.get("read_only") else \
-            " <span class=mut>Read only</span>" if r.get("protected") else ""
-        frows.sort(key=lambda f: SEV_ORDER.get(f.get("sev"), 9) if isinstance(f.get("sev"), str) else 9)
-        bad_n, warn_n, notes = sev_counts(frows)
-        # each app folds on its own (a long page otherwise); one with a problem starts open
-        return (f"<details class=fleetlib id='i-{_e(n)}'{' open' if bad_n or n == open_lib else ''}><summary><b>{_e(n)}</b>"
-                f"{tag} <span class={'bad' if bad_n else 'warn' if warn_n else 'mut'}>· "
-                f"{_e(sev_count_words(bad_n, warn_n, notes))}</span></summary>"
-                + _findings_table(fleet_rows("arr", n, frows, r.get("ui"), r.get("app"), libs,
-                                             bool(r.get("read_only"))), back=f"/apps#i-{n}"
-                                  if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", str(n)) else "/apps") + "</details>")
     others = {}
+    lib_folds = []
     for n, r in sorted((rep.get("instances") or {}).items()):
         if is_archived(n, libs) or not isinstance(r, dict):
             continue
         if other_app(r):
             others[n] = r
             continue
-        arr.append(lib_fold(n, r))
-    out.append(fold_section("arrs", "Radarr and Sonarr", "".join(arr), count=len(rows) - len(
+        lib_folds.append((n, lib_fold(n, r)))
+    lib_folds = [(n, x) for n, x in lib_folds if x]
+    if lib_folds:
+        # live review 2026-12-21 (system-4): the table above already lists every library with its counts: their
+        # findings are one fold under it, not a second list of the same names. It opens on the way to one of them
+        # (?open=, each row's link) or when one has a problem (that library's own fold opens too)
+        open_all = any(n == open_lib or "open>" in x.split("<summary>", 1)[0] for n, x in lib_folds)
+        arr.append(f"<details class='hmore libfolds'{' open' if open_all else ''}><summary>Each library's findings "
+                   f"and fixes ({len(lib_folds)}): what each one means, and its fix button</summary>"
+                   + "".join(x for _n, x in lib_folds) + "</details>")
+    # live review 2026-12-21 (system-2): the heading (and its chip) says what its number counts: libraries
+    out.append(fold_section("arrs", "Radarr and Sonarr libraries", "".join(arr), count=len(rows) - len(
         [r for r in arch if not other_app(r)]) + len(unread), open_=True))
     out.append(as_folds(render_matrix(rep, libs, cfg), False))
     if others:

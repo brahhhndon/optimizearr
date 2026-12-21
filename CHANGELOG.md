@@ -5,6 +5,14 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Apps' counts say what they count** (live review, system-2): "N things to look at" says the warnings inside them
+  (in libraries, in Prowlarr), the libraries' heading and chip read "Radarr and Sonarr libraries", and Tasks' Apps
+  check says "across N apps read" with a line on how Apps counts the same report.
+- **Apps is shorter** (live review, system-4, 5, 6, 8): the library folds are one fold under the table, not a second
+  list of the same names; the version is said once above the table unless libraries differ; Read only never wraps;
+  a Same fix row still names its finding; what it means folds under the check's name instead of a column.
+- **Apps wording** (live review, system-7): no "back back" under Changed from this page; the episode-title fix has
+  one colon.
 - **Media servers' snapshot says what a difference means** (live review, system-16): a "+478" is a gray mark with a
   line under the table (dates kept for items no longer there; items added since), Plex's table gains a "fed by"
   column in place of the separate sections list, and the last date fix run says "0 changed, 88 skipped" in one line.

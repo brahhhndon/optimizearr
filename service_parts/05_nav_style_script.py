@@ -3562,6 +3562,11 @@ def summary_text(text, semis=True):
     # the Apps check's count line reads as Status words it: "1 warning across 2 libraries. 3 libraries couldn't be read"
     if _FLEET_SUM_RX.match(t):
         w = fleet_alert_words(t).replace("Apps check: ", "", 1)
+        if re.search(r"\d+ instance", t):
+            # live review 2026-12-21 (system-2): arrtool counts every app it read (Lidarr and old copies too) and
+            # every warning in them (Prowlarr's too): not "libraries", which Apps counts its own way
+            w = re.sub(r"\b(across|on the) (\d+) librar(?:y|ies)\b",
+                       lambda m: f"{m.group(1)} {plural(int(m.group(2)), 'app')} read", w, count=1)
         return w[:1].upper() + w[1:]
     # the service's own wrapper around the check's line ("verify failed (VERIFY FAILED - the sweep is locked. Why:
     # ...)", "verify failed after Apply (...)")
