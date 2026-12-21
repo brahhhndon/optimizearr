@@ -386,6 +386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """the library filter a page last showed, kept per page in a cookie (only a library in the config, by the
         FIX_LIB_RX shape): a lib= in the address sets it (an empty one clears it), none reads it back into q"""
         name = LIB_MEMORY[path]
+        self._lib_remembered = None          # R04-5: set when the cookie, not the address, picked the library
         raw = urllib.parse.urlparse(self.path).query
         libs = self.service.libs()
         if re.search(r"(?:^|&)lib=", raw):
@@ -398,6 +399,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             k, _, v = part.strip().partition("=")
             if k == name and v in libs and FIX_LIB_RX.match(v):
                 q["lib"] = v
+                self._lib_remembered = v
                 return
 
     def _fix_filter_of(self, back):
@@ -780,7 +782,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_storage(self.service.storage_page(view), q,
                                                   self.service.flash.get(q.get("msg", ""), ""),
                                                   self.service.flash.get(q.get("error", ""), ""),
-                                                  disk=self.service.disk_space()),
+                                                  disk=self.service.disk_space(),
+                                                  remembered=getattr(self, "_lib_remembered", None) or ""),
                               "text/html; charset=utf-8")
         if path in ("/changes", "/api/changes"):
             try:
@@ -1093,6 +1096,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/backups", "/api/backups"):
             svc = self.service
             bs = svc.with_backup_summaries(svc.backups())
+            try:
+                # R13-F8: the libraries each Apply changed, marked and first (the Activity log's cached details)
+                bs = backup_changed_first(bs, {x["name"]: x.get("detail") for x in svc.activity_backups()})
+            except Exception:                    # noqa: BLE001  the marks are a side note: never the page
+                pass
             a, b, inst = q.get("a", ""), q.get("b", "") or "next", q.get("instance", "")
             cmp, err, code, cnote = None, "", 200, ""
             if a or path == "/api/backups" and q.get("instance"):
@@ -1137,6 +1145,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 500), svc.clock(),
                                      recent_searches(svc.state_dir, 5000, 524288))
+            # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
+            night = fold_night_runs(night)
+            ev = activity_all_events(ev, night)
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
@@ -1239,7 +1250,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
-            return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold()),
+            return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
+                                                        self.service.libs()),
                               "text/html; charset=utf-8")
         if path in ("/queue", "/upgrades", "/trash", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
@@ -1247,8 +1259,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rep = self.service.report(kind)
             if path.startswith("/api/"):
                 return self._send(200, json.dumps(rep, indent=1), "application/json")
+            # R04-5 / R19-08: a library picked by the cookie, not the address, says so at the top
+            rem = remembered_lib_html("/" + kind, getattr(self, "_lib_remembered", None) or "")
             if kind == "queue":
                 rep, bar = filter_queue(rep, q) if isinstance(rep, dict) else (rep, "")
+                bar = rem + bar
                 # each library with its address in the arr (the Apps check's), for a row's Open in Radarr ↗
                 ui_ = self.service.arr_links()
                 libs_ = {n: dict(v, ui=(ui_.get(n) or {}).get("ui") or "") for n, v in self.service.libs().items()}
@@ -1266,6 +1281,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                             self.service.job_brief("removal-regret")))
             elif kind == "upgrades":
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
+                bar = rem + bar
                 body = render_upgrades(rep, bar, self.service.safe_overlay_choices(), self.service.libs(),
                                        self.service.flash.get(q.get("msg", ""), ""),
                                        self.service.flash.get(q.get("error", ""), ""), q, self.service.clock(),

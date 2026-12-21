@@ -33,6 +33,18 @@ const SERIES_TITLE = /** @type {Record<string, string>} */ ({
 });
 const COLORS = 6;
 
+/**
+ * a library's line class: its color, and from the 7th library on a second dash pattern (d1, d2), so no two
+ * libraries share both color and dash (R17-5)
+ * @param {number} i the library's place
+ * @returns {string}
+ */
+function lineClass(i) {
+  const k = Math.max(0, i);
+  const d = Math.min(2, Math.floor(k / COLORS));
+  return `tcl c${k % COLORS}${d ? ` d${d}` : ""}`;
+}
+
 /** @typedef {{ lib: string, series: string, vals: number[], days: string[] }} Line */
 
 /**
@@ -131,7 +143,7 @@ function svgEl(name, attrs) {
  */
 function swatch(i) {
   const sw = svgEl("svg", { viewBox: "0 0 24 8", class: "tcsw", "aria-hidden": "true", focusable: "false" });
-  sw.append(svgEl("line", { x1: "1", y1: "4", x2: "23", y2: "4", class: `tcl c${i % COLORS}` }));
+  sw.append(svgEl("line", { x1: "1", y1: "4", x2: "23", y2: "4", class: lineClass(i) }));
   return sw;
 }
 
@@ -227,7 +239,7 @@ function bigChart(table, lines, pageLibs) {
     for (const l of shown) {
       g.append(
         svgEl("polyline", {
-          class: `tcl c${libs.indexOf(l.lib) % COLORS}`,
+          class: lineClass(libs.indexOf(l.lib)),
           points: polyPoints(l.vals, lo, hi, W, H - 2 * PAD, n),
           fill: "none",
         }),

@@ -9302,9 +9302,9 @@ class Service:
         rep = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
         out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) else None
         # titles staged as Keep this copy and not applied yet: their rows say so instead of offering Keep again
-        out["staged_keep"] = sorted({f"{e.get('instance')}:{_int(e.get('item'))}" for e in self.pending_edits()
-                                     if e.get("kind") == "overlay" and e.get("variant") == "Keep"
-                                     and _int(e.get("item")) > 0})
+        # R14-F10: a staged edit holds the title's external id (id_key + id, "tmdbId:49047"), not the arr's item id:
+        # each is matched as the row's own key ("tmdb:49047"), the item id kept for an edit that has one
+        out["staged_keep"] = sorted(ls_staged_keys(self.pending_edits()))
         d = os.path.join(self.state_dir, "journals")
         try:
             names = [f for f in os.listdir(d) if LS_JOURNAL_RX.match(f)]
@@ -11996,10 +11996,29 @@ class Service:
                                        if isinstance(r, dict) and r.get("act"))
         items = self.fix_items()
         fixc = self.fix_counts(items)
-        needs = [f"{FIX_AREAS[a]}: {n}" + (f" ({k} new this week)" if (k := sum(
+        ftc = tab_counts(fixc)          # the sidebar's Problems and Status' To decide, the same numbers
+        # R19-04: Broken now and the problems as Status splits them (status_split: an app's health row counts too),
+        # so the tile and Status say the same numbers; To fix's own counts when Status can't be built
+        split = self.problem_split_now()
+        broken, more = (split if split else (_int(fixc.get("problem")), max(0, ftc["problems"]
+                                                                          - _int(fixc.get("problem")))))
+        decide = ftc["suggestions"] + ftc["storage"]
+
+        def need_count(a, n):
+            # R19-05: the unit a count is in: mis-scored rows are groups of files, said as Status says them
+            if a == "problem":
+                return f"{broken:,}"
+            if a == "misscored":
+                nf = sum(_int(x.get("nfiles")) for x in items if x["area"] == a and fix_row_live(x))
+                return f"{nf:,} in {plural(n, 'group')}" if nf else f"{plural(n, 'group')}"
+            return f"{n:,}"
+        needs = [f"{FIX_AREAS[a]}: {need_count(a, n)}" + (f" ({k} new this week)" if (k := sum(
             1 for x in items if x["area"] == a and not x["ignored"] and x.get("new"))) else "")
                  for a, n in fixc.items()]
         needs_areas = list(fixc)
+        if broken and "problem" not in fixc:
+            needs.insert(0, f"{FIX_AREAS['problem']}: {broken:,}")
+            needs_areas.insert(0, "problem")
         wsaved = [_int(((v.get("space") or {}).get("7") or {}).get("saved")) for v in (up.get("instances") or {}).values()
                   if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("7"), dict)]
         # the upgrade report counts its own window (30 days by default): its numbers say so, never "this week"
@@ -12025,7 +12044,10 @@ class Service:
             robots.append(f"failed last time: {job_label(n)[0]}")
             links.append(page_url("/system/logs", job=n))
         if wsaved:
-            robots.insert(1, f"space saved by upgrades in 7 days: {arrtool.fmt_bytes_signed(sum(wsaved))}")
+            # R19-12: a negative saving is space the upgrades used, said so, never "saved: -129.1 GB"
+            robots.insert(1, f"space saved by upgrades in 7 days: {arrtool.fmt_bytes_signed(sum(wsaved))}"
+                          if sum(wsaved) >= 0 else
+                          f"more space upgrades used in 7 days: {arrtool.fmt_bytes_signed(-sum(wsaved))}")
             links.insert(1, "/upgrades")
         sa, rq, us = self.report("subs") or {}, self.report("requests") or {}, self.report("usenet") or {}
         nosub = sum(_int(x.get("files")) for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
@@ -12079,11 +12101,13 @@ class Service:
         head = (f"x265 {share}%" + (f" ({share - then:+.1f} pts in 4 weeks)" if share is not None and then is not None
                                     else "") if share is not None else
                 "x265 not checked (every library is Read only)" if ro and not managed else "no audit history yet")
-        ftc = tab_counts(fixc)          # the sidebar's Problems and Status' To decide, the same numbers
-        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days · {plural(ftc['problems'], 'problem')}"
-                 f" · {ftc['suggestions'] + ftc['storage']} to decide")
+        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
+                 + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
+                 + f" · {decide} to decide")
         return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
-                "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc, "robots": robots, "upgrades": dict(cnt),
+                "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
+                "needs_split": {"broken": broken, "problems": more, "decide": decide}, "robots": robots,
+                "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now)}
 
@@ -12560,11 +12584,11 @@ class Service:
                 lid = r.get("key") or (f"{n}:{_int(r.get('item'))}" if _int(r.get("item")) > 0 else _title(r))
                 # 1.1.1: a lower score that only lost to a legacy import label is no real downgrade (Upgrades'
                 # "Replaced a legacy label"): filed as fine with its reason, never counted among the problems
-                legacy_ = loop_kind(r.get("flags"), loop_chain_pick(r)) == "legacy"
+                # F3-05: one whose file now scores at least the copy it replaced is filed as fine too (loop_filed_words)
                 it_ = add("loops", n, lid, _title(r), "; ".join(_strs(r.get("flags"))) or
                           str(r.get("why") or ""), LOOP_FIX_SKIPPING if skipping else LOOP_FIX,
                           filed=FILED_LOOP_REST.format(until=_date(rest_until)) if rest_until else
-                          FILED_LOOP_LEGACY if legacy_ else None,
+                          loop_filed_words(r),
                           link=grabs,
                           acts=upgrade_acts(n, v.get("app"), r, self.libs()), snooze=sn,
                           overlay={"instance": n, "item": r.get("item"), "title": tname,

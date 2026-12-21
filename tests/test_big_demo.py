@@ -938,7 +938,7 @@ class HeadlineNumbersAgree(unittest.TestCase):
     def test_upgrades_headline_is_its_section(self):
         up = self.page("/upgrades")
         self.assertEqual(first_number(up, "{n} titles to look at"),
-                         first_number(up, "Replaced with worse, or back and forth ({n})"))
+                         first_number(up, "{n} in the report"))           # 1.1.2 (F4-05): the line under it
 
     def test_status_tasks_are_the_tasks_page(self):
         status, tasks = self.page("/"), self.page("/system/tasks")

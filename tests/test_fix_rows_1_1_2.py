@@ -114,9 +114,10 @@ class FixedChainsAndGrabScores(unittest.TestCase):
         pick = S.loop_chain_pick(it)
         self.assertEqual(pick["grab_score"], -9930)
         h = S.loop_pair_html(pick)
-        self.assertIn("Scored differently when grabbed: -9,930 then", h)
+        # 1.1.2 (R04-3): the grab's score is in the fold under the pair, said as the arr's
+        self.assertIn("scored the release -9,930 at the grab", h)
         it["chain"][0]["grab_score"] = 70
-        self.assertNotIn("when grabbed", S.loop_pair_html(S.loop_chain_pick(it)))
+        self.assertNotIn("at the grab", S.loop_pair_html(S.loop_chain_pick(it)))
 
 
 class LeftAsTheyAre(unittest.TestCase):

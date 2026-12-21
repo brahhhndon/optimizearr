@@ -19,7 +19,7 @@ class Chain(unittest.TestCase):
 
     def test_the_pair_names_both_scores_the_change_and_only_the_file_name_escaped(self):
         h = S.loop_pair_html(self.FULL)
-        self.assertIn("<span class=wnl>Was</span>", h)
+        self.assertIn("<span class=wnl>Before</span>", h)                     # 1.1.2 (R04-3): Before / Now everywhere
         self.assertIn("<b class=wnsc>2,000</b>", h)
         self.assertIn("<b class=wnsc>1,950</b>", h)
         self.assertIn(">−50</span>", h)                                       # the change, signed

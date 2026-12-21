@@ -237,7 +237,9 @@ class Weekly(C.ServiceBase):
         self.assertTrue(any(x.startswith("upgrades imported in 30 days") for x in w["robots"]))
         self.assertEqual(len(w["robots"]), len(w["robot_links"]))
         h = S.render_weekly(w)
-        self.assertEqual(h.count("Week of"), 2)                            # the h1 and the browser tab only
+        # the browser tab names the week; 1.1.2 (R19-12): the h1 says the current week is still running
+        self.assertEqual(h.count("Week of"), 1)
+        self.assertIn("This week so far (", h)
         self.assertNotIn("<h2>Week of", h)
         self.assertIn("(one share for every library).</p>", h)                # one share: a line, not a column
         self.assertNotIn("<th>Disk full in</th>", h)
@@ -442,7 +444,7 @@ class Activity(unittest.TestCase):
     def test_overnight_says_it_counts_job_runs(self):
         start, end = datetime.datetime(2026, 12, 13, 20), datetime.datetime(2026, 12, 14, 8)
         h = S.render_history([], "overnight", overnight=([], start, end))
-        self.assertIn("So it can count more than All entries", h)
+        self.assertIn("All entries holds these rows too", h)                 # 1.1.2 (R19-10)
         self.assertIn("Nothing last night", h)
 
 

@@ -182,11 +182,11 @@ class Upgrades(unittest.TestCase):
             "rows": []}}}
         h = S.render_upgrades(rep, libs={"radarr": {"app": "radarr"}}, skipped=set())
         sec = h[h.index("id=needs"):]
-        self.assertLess(sec.index("<b>Key:</b>"), sec.index("Made Up Film"))
-        # Skip in upgrade search sits under More (A23), not as a second tall button
+        # 1.1.2 (F4-01): one compact row a title, its one button; Skip, Keep and Hide are To fix's (one link away)
+        self.assertIn("Made Up Film", sec)
         acts = re.search(r"<div class='acts uacts'>(.*?)</td>", sec, re.S).group(1)
-        self.assertIn(">More</label>", acts)
-        self.assertIn("Skip in upgrade search:", acts)
+        self.assertNotIn("Skip in upgrade search", acts)
+        self.assertIn("/fix?area=loops", sec)
 
     def test_summary_table_puts_downgrades_first_and_quiets_empty_libraries(self):
         insts = {"aaa": {"imports": 0, "counts": {}}, "bbb": {"imports": 5, "counts": {"up": 4, "down": 1}},

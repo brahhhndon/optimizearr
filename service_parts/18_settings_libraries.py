@@ -1658,8 +1658,11 @@ def render_backups(bs, cmp=None, err="", a="", b="", instance="", job=None, run=
                 cmpc = (f"<a href='/backups?a={urllib.parse.quote(x['name'])}&amp;b=next&amp;instance="
                         f"{urllib.parse.quote(i)}#compare' aria-label='Compare {_e(i)} in {_e(x['name'])} with the "
                         "next newer backup'>Compare with the next backup</a>")
-            rows.append(f"<tr><td class=nw>{_e(i)}</td><td>{cmpc}</td><td>{restore_button(x['name'], i, protected)}"
-                        "</td></tr>")
+            # R13-F8: the libraries the Apply changed (backup_changed_first, from its journal) are marked, and first
+            mark = (" <span class='pill p-find'>changed by this Apply</span>"
+                    if i in (x.get("changed") or ()) else "")
+            rows.append(f"<tr><td class=nw>{_e(i)}{mark}</td><td>{cmpc}</td>"
+                        f"<td>{restore_button(x['name'], i, protected)}</td></tr>")
         body = ("<table><tr><th>library</th><th>compare</th><th><span class=sr>Restore</span></th></tr>"
                 + "".join(rows) + "</table>") if rows else "<p class=mut>No library files in this backup.</p>"
         # the backup a first look wants most has no Compare: say Restore…'s first page is a look only
@@ -2834,8 +2837,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         lead_in = (f"<p class=mut><span class=ln>From {n_start:%a %H:%M} to {n_end:%a %H:%M}"
                    f"{(' ' + _e(z)) if z else ''}.</span><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
-                   "<span class=ln>So it can count more than All entries, which lists only what this tool "
-                   "changed.</span></p>")
+                   "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
+                   "too.</span></p>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")

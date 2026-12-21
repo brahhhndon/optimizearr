@@ -213,8 +213,9 @@ class UpgradesPastTheCap(unittest.TestCase):
         self.assertEqual(sum(S.upgrade_flag_counts(rep["instances"]).values()), n)
         self.assertEqual(len(S.upgrade_flagged(rep["instances"]["radarr"])), n)        # To fix's set
         h = S.render_upgrades(rep, q={})
-        self.assertIn(f"<span class=mut>({n:,})</span>", h)
-        self.assertIn("5 more titles are counted above but not listed here", h)
+        # 1.1.2 (F4-01): every title counted, a few listed, the rest one link away on To fix
+        self.assertIn(f"<b>{n:,}</b> in the report", h)
+        self.assertIn(f"All {n:,} on To fix →", h)
         self.assertNotIn(f"Made Up {n - 1}<", h)
 
 

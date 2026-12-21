@@ -111,13 +111,16 @@ class Upgrades(unittest.TestCase):
         self.assertIn("<section class='fold' id='u-binhex-radarr'><details><summary><h2>binhex-radarr <span class=mut>"
                       "3 imports · 1 upgrade</span></h2>", out)
         self.assertIn("<section class='fold' id='u-binhex-sonarr'>", out)
-        self.assertIn("Replaced with worse, or back and forth <span class=mut>(40)</span>", out)
-        self.assertIn("Show 20 more", out)
+        # 1.1.2 (F4-01): the list is To fix's; Upgrades shows its first few rows and the way to the rest
+        self.assertIn("<b>40</b> in the report", out)
+        self.assertIn(f"All 40 on To fix →", out)
+        self.assertEqual(out[out.index("id=needs"):].count("<tr id='r-u-"), S.UPGRADE_NEEDS_ROWS)
 
-    def test_a_long_chain_shows_three_imports(self):
+    def test_a_long_chain_stays_on_to_fix(self):
+        # 1.1.2 (F4-01): a row on Upgrades is one line: the chain of imports is on To fix's row, not here
         out = S.render_upgrades(self.rep(1, chain=6))
-        self.assertIn("<summary>3 earlier imports</summary>", out)
-        self.assertNotIn("earlier imports", S.render_upgrades(self.rep(1, chain=3)))
+        self.assertNotIn("earlier imports", out)
+        self.assertIn("<span class=mut>Before</span>", out)
 
 
 class LongTablesFold(unittest.TestCase):
