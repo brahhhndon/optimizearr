@@ -1071,6 +1071,65 @@ def ladder_file_sums(b, R, matched):
     return out
 
 
+def ladder_matches_to_json(m):
+    """ladder_file_matches's answer as JSON can hold it: each format set a sorted list, each file a [set, profile]"""
+    return {"fp": m.get("fp"), "specs": m.get("specs") or {}, "app": m.get("app"),
+            "sets": [sorted(str(n) for n in s) for s in m.get("sets") or []],
+            "files": [[int(i), str(p)] for i, p in m.get("files") or []]}
+
+
+def ladder_matches_from_json(d):
+    """ladder_matches_to_json's shape back to ladder_file_matches's (format sets as frozensets, files as tuples).
+    ValueError on any other shape"""
+    if not isinstance(d, dict) or not isinstance(d.get("sets"), list) or not isinstance(d.get("files"), list) \
+            or not isinstance(d.get("specs"), dict):
+        raise ValueError("the file counts' answer has another shape")
+    sets = [frozenset(str(n) for n in s) for s in d["sets"] if isinstance(s, list)]
+    if len(sets) != len(d["sets"]):
+        raise ValueError("the file counts' answer has another shape")
+    files = []
+    for x in d["files"]:
+        if not (isinstance(x, list) and len(x) == 2 and isinstance(x[0], int) and not isinstance(x[0], bool)
+                and 0 <= x[0] < len(sets) and isinstance(x[1], str)):
+            raise ValueError("the file counts' answer has another shape")
+        files.append((x[0], x[1]))
+    return {"fp": d.get("fp"), "specs": d["specs"], "sets": sets, "files": files, "app": d.get("app")}
+
+
+def cmd_ladder_matches(model, args):
+    """1.1.2 (round 3): which formats each of one Managed library's snapshot files matches (ladder_file_matches), as
+    JSON in --out FILE: the status page's Organize file counts, worked out in this process so the page's own stays
+    free to answer. Offline and read only: it reads the config, the rank data and the last audit's snapshot, calls no
+    app and changes nothing but --out. --prior FILE: an earlier answer for the same snapshot (only the formats whose
+    definitions changed are matched again)"""
+    lib = args.library
+    if (model.inst(lib) or {}).get("mode") != "tiered":
+        die(f"ladder-matches: {lib} is not a Managed library")
+    snap = read_snapshot(args.state_dir or model.state_dir, "snapshot-files.json.gz") or {}
+    inst = (snap.get("instances") or {}) if isinstance(snap, dict) else {}
+    files = (inst.get(lib) or {}).get("files") if isinstance(inst.get(lib), dict) else None
+    files = [f for f in files if isinstance(f, dict)] if isinstance(files, list) else []
+    prior = None
+    if args.prior:
+        try:
+            with open(args.prior, encoding="utf-8") as fh:
+                prior = ladder_matches_from_json(json.load(fh))
+        except (OSError, ValueError):
+            prior = None                 # matched in full instead
+        if prior is not None and len(prior["files"]) != len([f for f in files[:LADDER_FILES_MAX]
+                                                             if isinstance(f.get("size"), (int, float))
+                                                             and not isinstance(f["size"], bool)]):
+            prior = None                 # another snapshot: matched in full
+    t0 = time.monotonic()
+    m = ladder_file_matches(model, lib, files, prior=prior)
+    out = ladder_matches_to_json(m)
+    out["at"] = snap.get("at") if isinstance(snap, dict) else None
+    write_json_atomic(args.out, out)
+    print(f"  file counts written: {len(m['files'])} files of {lib}, {len(m['sets'])} format sets, "
+          f"{time.monotonic() - t0:.1f} s")
+    return 0
+
+
 def what_if_places(model, library, places):
     """1.1.1: model as it would be with rank places for one Managed library (rank_places: {rank: place}, "default"
     takes the library's place out), checked as the config check does. -> (the new model, the places in effect)"""

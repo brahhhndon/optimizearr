@@ -1,3 +1,14 @@
+# round 3: the page_state_key worked out for the GET or HEAD this thread is answering (Service.page_request_begin)
+_PAGE_REQ = threading.local()
+
+
+class _NullLog:
+    """a log that keeps nothing (the file counts' arrtool run: Runner.run keeps its lines for the caller anyway)"""
+    @staticmethod
+    def write(_text):
+        return None
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -604,7 +615,34 @@ class Service:
             return {}
         return ver if isinstance(ver, dict) else {}
 
+    @staticmethod
+    def _read_text(path):
+        with open(path) as fh:
+            return fh.read()
+
+    def _req_once(self, key, fn):
+        """round 3: fn() once for the GET or HEAD this thread is answering (page_request_begin), else every time. An
+        OSError it raised is raised again for the same key. Only for what a GET never writes (report files, the config
+        check's stamp): the request sees the same answer throughout, the next request reads again"""
+        memo = getattr(_PAGE_REQ, "memo", None)
+        if memo is None:
+            return fn()
+        got = memo.setdefault("once", {}).get(key)
+        if got is None:
+            try:
+                got = (True, fn())
+            except OSError as e:
+                got = (False, e)
+            memo["once"][key] = got
+        if not got[0]:
+            raise got[1]
+        return got[1]
+
     def verify_stale(self):
+        """verify_stale's answer, once a request (round 3: Status asked nine times, each stat of five files)"""
+        return self._req_once(("verify-stale", id(self)), self._verify_stale)
+
+    def _verify_stale(self):
         """which parts changed since the last passing config check vouched for this tool/data/config/overlay (a
         Settings save, a staged change promoted, an update or a rebuild): the upgrade search refuses until a check
         passes again (arrtool's sweep compares the same desired_hash). A tuple of part names, in VERIFY_PART_ORDER
@@ -8204,18 +8242,24 @@ class Service:
             if self._ladder_bg_fail_locked(key) is not None:
                 return
             q = self.__dict__.setdefault("ladder_bg_queue", collections.OrderedDict())
-            if key in q or key == getattr(self, "ladder_bg_running", None):
-                return
-            q[key] = work
-            if getattr(self, "_ladder_bg_thread", None) is not None:
+            if key not in q and key != getattr(self, "ladder_bg_running", None):
+                q[key] = work
+            # round 3: a queue left with no worker (one stopped by an error past its catch) starts one again
+            if getattr(self, "_ladder_bg_thread", None) is not None or not q:
                 return
             self._ladder_bg_thread = True
 
         def run():
+            done = False
             try:
                 while True:
                     with self._view_lock():
                         if not q or self.shutdown_at is not None:
+                            # round 3: the worker ends in the same hold of the lock that saw the queue empty, so a key
+                            # queued after it looks always starts a new worker (never dropped)
+                            self._ladder_bg_thread = None
+                            self.ladder_bg_running = None
+                            done = True
                             return
                         k, w = q.popitem(last=False)
                         self.ladder_bg_running = k
@@ -8226,17 +8270,18 @@ class Service:
                         with self._view_lock():
                             self.__dict__.setdefault("ladder_bg_failed", {})[k] = (time.monotonic(), why)
                         try:
-                            self.log("service").write(f"{self.clock():%m-%d %H:%M} file counts failed: {why}\n")
+                            if os.path.isdir(self.state_dir):
+                                self.log("service").write(f"{self.clock():%m-%d %H:%M} file counts failed: {why}\n")
                         except OSError:          # a log that can't be written never stops the worker
                             pass
                     finally:
                         with self._view_lock():
                             self.ladder_bg_running = None
             finally:
-                with self._view_lock():
-                    self._ladder_bg_thread = None
-                    self.ladder_bg_running = None
-                    q.clear()
+                if not done:                     # something past the per-key catch raised: a new key starts a new worker
+                    with self._view_lock():
+                        self._ladder_bg_thread = None
+                        self.ladder_bg_running = None
         threading.Thread(target=run, name="ladder-counts", daemon=True).start()
 
     def _ladder_bg_fail_locked(self, key):
@@ -8721,18 +8766,83 @@ class Service:
 
     def _organizer_now(self, model, lib, snap_t):
         """Organize's live half: _organizer_side for the live Model, which formats each snapshot file matches (kept by
-        the snapshot and the format definitions: a score change applied keeps them) and its file counts"""
+        the snapshot and the format definitions: a score change applied keeps them) and its file counts. Round 3:
+        with the real runner the matching is an arrtool run of its own (_ladder_matches_run), never this process"""
         side = self._organizer_side(model, lib)
-        snapf = self._files_snapshot() or {}
-        files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
         # round 2 (S12-O1): the formats changed on the same snapshot (an Apply): only the changed ones are matched again
         last = self._view_last("organize-match", lib)
         prior = last[1] if last and isinstance(last[0], tuple) and last[0][:1] == (snap_t,) else None
+        if self._ladder_by_arrtool():
+            matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
+                                        lambda: self._ladder_matches_run(lib, side["fp"], prior))
+            counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched)
+                                            if matched["n"] else [])
+            return dict(side, matched=matched, counts=counts, files_at=matched.get("at"), has_files=bool(matched["n"]))
+        snapf = self._files_snapshot() or {}
+        files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
         matched = self._view_cached("organize-match", lib, (snap_t, side["fp"]),
                                     lambda: arrtool.ladder_file_matches(model, lib, files,
                                                                         built=(side["b"], side["R"]), prior=prior))
         counts = self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], matched) if files else [])
         return dict(side, matched=matched, counts=counts, files_at=snapf.get("at"), has_files=bool(files))
+
+    def _ladder_by_arrtool(self):
+        """round 3: the file counts' matching runs as an arrtool run of its own (the real runner), else (a test's or
+        the demo's fake runner) in this process, as compute_simulate does"""
+        return type(self.runner) is Runner and not self._ladder_bg_inline()
+
+    LADDER_MATCH_LIMIT_S = 600      # seconds one file-count run may take before it is stopped (and said failed)
+
+    def _ladder_matches_run(self, lib, fp, prior=None, edits=None):
+        """round 3: which formats each of lib's snapshot files matches, from `arrtool ladder-matches --out` (offline,
+        only reads), so the matching never holds this process's lock (Python's GIL) and every page stays quick while
+        it counts. edits: the staged edits (the staged config, overlay and rank moves are written to a private temp
+        folder for the run); None: the live files. fp: the format definitions' fingerprint the page built; an answer
+        made from other definitions (the config changed meanwhile) is refused. One at a time: only the file-count
+        worker calls it. -> ladder_file_matches's shape, plus "at" (the snapshot's time) and "n" (its files).
+        Raises RuntimeError with the words the page shows"""
+        if not os.path.isdir(self.state_dir):    # the state folder went away (a test's, torn down): nothing to count
+            raise RuntimeError("the state folder is gone")
+        tmp = tempfile.mkdtemp(prefix="optimizearr-counts-")
+        try:
+            if edits is None:
+                flags = self.flags()
+            else:
+                moves = self.materialize_moves(edits)
+                if moves is None:            # the old full rank copy: its Model can't be named by flags
+                    raise RuntimeError("the staged file counts can't be worked out with the old rank data in use")
+                cpath, opath = os.path.join(tmp, "instances.json"), os.path.join(tmp, "overlay.json")
+                mpath = os.path.join(tmp, arrtool.RANK_MOVES_FILE)
+                self._write_json(cpath, self.materialize(edits)[1])
+                self._write_json(opath, self.materialize_overlay(edits))
+                self._write_json(mpath, arrtool.rank_moves_to_save(moves))
+                flags = self.flags(cpath, IMAGE_TIERS, opath, mpath)
+            out = os.path.join(tmp, "matches.json")
+            args = flags + ["ladder-matches", f"--library={lib}", f"--out={out}", f"--state-dir={self.state_dir}"]
+            if prior and isinstance(prior.get("sets"), list):
+                pfile = os.path.join(tmp, "prior.json")
+                self._write_json(pfile, arrtool.ladder_matches_to_json(prior))
+                args.append(f"--prior={pfile}")
+            t0 = self.mono()
+            # no log file of its own: its one line is said on the page and in the service log when it fails
+            rc, lines = self.runner.run("file-counts", args, _NullLog(),
+                                        should_abort=lambda: self.shutdown_at is not None or
+                                        self.mono() - t0 > self.LADDER_MATCH_LIMIT_S)
+            if rc != 0:
+                last = next((x.strip() for x in reversed(lines or []) if x.strip()), "")
+                raise RuntimeError(arrtool.redact(f"the file count run stopped (exit {rc}): {last}")[:200])
+            try:
+                with open(out, encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                got = arrtool.ladder_matches_from_json(raw)
+            except (OSError, ValueError) as e:
+                raise RuntimeError(f"the file count run's answer can't be read: {arrtool.redact(e)}"[:200])
+            if got.get("fp") != fp:
+                raise RuntimeError("the formats changed while the files were counted: they are counted again")
+            got["at"], got["n"] = raw.get("at"), len(got["files"])
+            return got
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def _organizer_after(self, lib, sk):
         """Organize's staged half for the staged edits sk names: _organizer_side for the staged Model; {"error"} when
@@ -8760,6 +8870,14 @@ class Service:
 
         def work():
             def count():
+                if self._ladder_by_arrtool():        # round 3: an arrtool run of its own, never this process
+                    edits = self.pending_edits()
+                    if self._staged_key(edits, lib) != sk:
+                        raise RuntimeError("the staged changes changed while the files were counted: counted again")
+                    snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
+                    same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
+                    m = self._ladder_matches_run(lib, side["fp"], live["matched"] if same else None, edits=edits)
+                    return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["R"], m) if m["n"] else [])
                 snapf = self._files_snapshot() or {}
                 files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
                 snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -9631,10 +9749,12 @@ class Service:
             k += 1
 
     def report(self, kind):
-        """the last result a report job saved (queue, upgrades, import-check, trash), or None"""
+        """the last result a report job saved (queue, upgrades, import-check, trash), or None. Round 3: a GET reads each
+        report file once (Status asked for about 50 of them; the text is kept for the request, parsed fresh each time,
+        so a caller that changes its copy changes only its own)"""
         try:
-            with open(os.path.join(self.state_dir, REPORTS[kind])) as fh:
-                rep = json.load(fh)
+            rep = json.loads(self._req_once(("report-text", kind), lambda: self._read_text(
+                os.path.join(self.state_dir, REPORTS[kind]))))
         except (OSError, ValueError):
             return None
         rep = current_libs_only(clean_report(kind, rep), self.cfg, kind)
@@ -11449,6 +11569,11 @@ class Service:
                                       f"{split_said(why)[1] or why}\n")
             raise RuntimeError(why)
         self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: ok\n")
+        if do not in ACT_READS:
+            # round 3: a button that changed a title drops its remembered title page answer (and every Why not), so
+            # the next look reads it again; a library not in the config forgets every title's
+            insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
+            self.lookup_forget(f.get("instance") if f.get("instance") in insts else None, _int(f.get("item")) or None)
         if do == "import":
             last = next((x for x in reversed(r.stdout.splitlines()) if x.strip()), "import sent")
             self.mark_queue_acted(f, "import sent")
@@ -12919,12 +13044,18 @@ class Service:
                 items[-1]["run"] = job
         q = self.report("queue") or {}
         qmarks = self.queue_marks(q.get("at"))
+
+        def qname(r):
+            # round 3: a download the arr couldn't match has no title: its release name, never "?" (To fix's row,
+            # Status's alert line "First: …" and the service log)
+            t = str(r.get("title") or "").strip()
+            return (t if t and t != "?" else str(r.get("release") or "").strip() or "Unmatched download")[:300]
         for r in q.get("rows") or []:
             if r.get("category") == "needs_you":
                 raw = str(r.get("detail") or r.get("release") or "")
                 plain_ = queue_reason_words(raw, r.get("instance"))
                 add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
-                    str(r.get("title") or "?"), plain_ or raw,
+                    qname(r), plain_ or raw,
                     "These finished downloading, but Radarr/Sonarr didn't import them. Import… shows what it would "
                     "import and asks first. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
                     "Queue → Manual Import).",
@@ -12937,7 +13068,7 @@ class Service:
                 cat = str(r.get("category") or "")
                 why = "a fake" if cat == "fake" else "its strikes ran out"
                 add("queue", r.get("instance"), "rm:" + str(r.get("downloadId") or r.get("id") or r.get("title")),
-                    str(r.get("title") or "?"), f"Would be removed ({why}): {r.get('detail') or r.get('release') or ''}",
+                    qname(r), f"Would be removed ({why}): {r.get('detail') or r.get('release') or ''}",
                     # H5: the button each row has (Remove…); a torrent's blocklist one is under More
                     "Queue cleaning would remove these, but it only reports for now. Remove… on the row takes one "
                     "out (asks first). For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
@@ -14980,6 +15111,11 @@ class Service:
         config folder and pending/, the config, overlay and secrets files, the service's in-memory job, queue,
         problem, sweep and Hide state, the config object loaded and a counter every POST moves. 1.1.2: no longer the
         minute: "5 min ago" words are at most PAGE_CACHE_MAX_AGE behind, as every cached value is"""
+        with _PAGE_MEMO_LOCK:
+            gen = getattr(self, "_page_gen", 0)
+        memo = getattr(_PAGE_REQ, "memo", None)
+        if memo is not None and memo.get("svc") is self and memo.get("gen") == gen:
+            return memo["key"]
         rows = []
         logs = os.path.join(self.state_dir, "logs")
 
@@ -15026,9 +15162,21 @@ class Service:
                         getattr(self, "queue_acted", None), getattr(self, "update_info", None),
                         getattr(self, "wanted_last", None), (getattr(self, "np_cache", None) or (None,))[0],
                         getattr(self, "_setup_progress", None), id(self.cfg)))
-        with _PAGE_MEMO_LOCK:
-            gen = getattr(self, "_page_gen", 0)
-        return hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
+        key = hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
+        if memo is not None:
+            memo.update(svc=self, gen=gen, key=key)
+        return key
+
+    @staticmethod
+    def page_request_begin():
+        """round 3: a GET or HEAD starts: page_state_key is worked out once for it, not once per cached value it reads
+        (Status read it five times, each a stat of every state file; with a busy thread in the process each stat
+        waited its turn for Python's lock). A POST never keeps it: what it changes is seen at once"""
+        _PAGE_REQ.memo = {}
+
+    @staticmethod
+    def page_request_end():
+        _PAGE_REQ.memo = None
 
     def page_memo(self, name, build, copy_out=None):
         """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
@@ -15375,21 +15523,38 @@ class Service:
     def cli_line(self, args):
         return self.wrap([["python3", ARRTOOL] + self.flags() + list(args)])
 
+    def _log_tail(self, name):
+        """round 3: tail() of logs/<name>.log, read again only when the file changed (its time, size or inode): Status
+        read every job's log, 64 KB each, on every load"""
+        path = os.path.join(self.state_dir, "logs", f"{name}.log")
+        try:
+            st_ = os.stat(path)
+            sig = (st_.st_mtime_ns, st_.st_size, st_.st_ino)
+        except OSError:
+            return []
+        memo = self.__dict__.setdefault("_tail_memo", {})
+        got = memo.get(path)
+        if got is None or got[0] != sig:
+            got = memo[path] = (sig, tail(path))
+        return list(got[1])
+
     def status(self):
         guards, ti = self.guards()
+        # round 3: the logs are read before the lock is taken, never while it is held (the job threads wait on it)
+        logs = {n: self._log_tail(n) for n in list(JOB_ORDER) + ["sweep"]}
         with self.lock:
             sw = self.sweep
             jobs = {}
             for n in JOB_ORDER:
                 j = self._job_view(n)
-                j["log"] = tail(os.path.join(self.state_dir, "logs", f"{n}.log"))
+                j["log"] = logs[n]
                 j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
                      "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]),
                      "searches": list(sw["searches"])[-10:], "stop_requested": os.path.exists(self.stop_file),
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
-                     "log": tail(os.path.join(self.state_dir, "logs", "sweep.log"))}
+                     "log": logs["sweep"]}
             sweep.update(self.sweep_progress())
         ver = self.read_verified()
         st = {
