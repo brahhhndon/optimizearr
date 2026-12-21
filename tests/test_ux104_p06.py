@@ -304,7 +304,7 @@ class WhatIfPage(C.ServiceBase):
             self.assertIn("Can't show this: " + words, u)
             self.assertNotIn("is now in:", u)
             self.assertIn("aria-label='Release group' value=''", h)
-        self.assertIn("Score override, x265 Sartre", _html.unescape(self.get("/what-if?group=Sartre")[1]))
+        self.assertIn("type a score in x265 Sartre's score box", _html.unescape(self.get("/what-if?group=Sartre")[1]))
 
     def test_the_ladder_knows_the_groups_alone_in_their_rank(self):
         sole = self.svc.tier_ladder()["sole"]
