@@ -73,10 +73,12 @@ class Split(unittest.TestCase):
         areas = S.FIX_TABS["problems"][1]
         h = S.fix_tab_lead("problems", counts, areas, split=(9, 7))
         self.assertIn("<b><span class=nw>9 broken now</span> · <span class=nw>7 more problems</span></b>", h)
-        self.assertIn("as on <a href='/'>Status</a>. Then downloads that need you (4), mis-scored files (3).", h)
+        # 1.1.2 (F1-11): the count only; the section index under it names each area with its number
+        self.assertIn("as on <a href='/'>Status</a>.</p>", h)
+        self.assertNotIn("downloads that need you (4)", h)
         self.assertNotIn("broken now (9)", h)                            # said once, as the count
         h = S.fix_tab_lead("problems", {"queue": 4}, areas, split=(0, 4))
-        self.assertIn("<b>4 problems need you</b>: downloads that need you (4).", h)
+        self.assertIn("<b>4 problems need you</b>. Start at the top.", h)
         self.assertEqual(S.fix_tab_lead("problems", {}, areas, split=(0, 0)), "")
         self.assertIn("7 things need you", S.fix_tab_lead("problems", {"queue": 7}, areas))   # no split: as before
 

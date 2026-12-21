@@ -1235,14 +1235,19 @@ def fix_checked_state():
                 j = None
             if isinstance(j, dict):
                 jobs.append((n, j))
-    def is_stale(j):
-        return bool(j.get("ood") or (j.get("enabled") and not j.get("last")))
-    stale = [job_label(n)[0] for n, j in jobs if is_stale(j)]
+    def is_stale(n, j):
+        # R04-4: a check whose last run failed is no all-clear either: its rows are from an older run
+        return bool(j.get("ood") or (j.get("enabled") and not j.get("last")) or job_pill(n, j)[0] == "failed")
+    stale = [job_label(n)[0] + (" (its last run failed)" if job_pill(n, j)[0] == "failed" else "")
+             for n, j in jobs if is_stale(n, j)]
     # review 7 (10): with some checks out of date, the time is the others' ("The other checks last ran …"), so it
-    # never reads as the time of the ones just named
-    lasts = [str(j.get("last")) for _n, j in jobs if j.get("last") and not (stale and is_stale(j))]
-    when_ = "" if not lasts else (f"The other checks last ran {when_text(max(lasts))}." if stale else
-                                  f"Last checked {when_text(max(lasts))}.")
+    # never reads as the time of the ones just named. R04-4: the oldest and the newest, never the newest alone
+    lasts = sorted(str(j.get("last")) for n, j in jobs if j.get("last") and not (stale and is_stale(n, j)))
+    span = (f"between {when_text(lasts[0])} and {when_text(lasts[-1])}" if lasts and lasts[0][:16] != lasts[-1][:16]
+            else when_text(lasts[-1]) if lasts else "")
+    when_ = "" if not lasts else (f"The other checks last ran {span}." if stale else
+                                  f"Last checked {span}." if not span.startswith("between") else
+                                  f"The checks ran {span}.")
     return when_, stale
 
 
@@ -1406,7 +1411,7 @@ def act_back(b):
 # order page_url writes them in), so the owner stays where they were
 HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?:q=[A-Za-z0-9%._~-]{1,1200}&)?"
                           r"(?:area=([a-z]{1,20})|tab=([a-z]{1,20}))(&ignored=1)?(&sort=(what|library|new))?"
-                          r"(&dir=desc)?(&page=[1-9]\d{0,3})?\Z")
+                          r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
 
 def hide_back(b):
@@ -1463,8 +1468,18 @@ def title_back(frm=None, referer=None, host=None, row=None):
 
 def flash_to(back, key, value):
     """back + ?key=value, landing on the flash banner (#msg) instead of back's own #fragment: the result is the first
-    thing read after a button"""
-    return back_with(back.partition("#")[0], key, value) + "#msg"
+    thing read after a button. 1.1.2 (R18-05, R16-6): a To fix row's fragment rides along as &row=, so the page offers
+    "Back to the row" in the banner and the keys go on from that row (power-keys.mjs)"""
+    base, _h, frag = back.partition("#")
+    if base.startswith("/fix?") and frag.startswith("r-fix-") and ROW_FRAG_RX.match(frag) and "&row=" not in base:
+        base += f"&row={frag}"
+    return back_with(base, key, value) + "#msg"
+
+
+def fix_row_param(row):
+    """a To fix row's id from ?row= (flash_to, a Hide's back), or None: only the shape row_id makes"""
+    row = str(row or "")
+    return row if row.startswith("r-fix-") and ROW_FRAG_RX.match(row) else None
 
 
 def title_href(lib, item):
@@ -3261,7 +3276,9 @@ def upgrade_acts(n, app, r, libs):
                                                                                               ""))[:200]}
     loop = any(str(f).startswith("imported ") for f in _strs(r.get("flags")))
     if app == "sonarr":
-        ep = dict(base, episode=str(_int(r["key"])))
+        # R18-10: the episode's own S01E02 rides along for the button's screen-reader name (never sent: not in ACT_FIELDS)
+        sxe = re.search(r" (S\d{1,4}E\d{1,4})$", str(r.get("title") or ""))
+        ep = dict(base, episode=str(_int(r["key"])), **({"sxe": sxe.group(1)} if sxe else {}))
         inter = dict(ep, do="episode-releases", label="Interactive Search episode")
         return [inter] if loop else [dict(ep, do="episode-search", label="Search episode"), inter]
     if app == "radarr":
@@ -3519,6 +3536,8 @@ def act_form(a, back, cls=""):
         # reader's list of buttons isn't twenty "Search now"s
         sn = str(a.get("season") or "")
         sn = f" season {sn}" if sn and sn != "*" and "season" not in str(a["label"]).lower() else ""
+        if re.match(r"^S\d{1,4}E\d{1,4}\Z", str(a.get("sxe") or "")):
+            sn = f" {a['sxe']}"                  # R18-10: which episode of the series (Search episode: Heat S01E02)
         lab = str(a["label"])
         dots = "…" if lab.endswith("…") else ""
         aria = f" aria-label='{_e(lab.rstrip('…'))}: {_e(str(a['title'])[:200])}{_e(sn)}{dots}'"
@@ -4098,21 +4117,30 @@ FIX_HIDE_TIED_NOTE = ("Hides this downgrade, not the title: a new import of it b
                       "changes.")
 
 
-def fix_hide_row(item_id, back="", title="", tied=False):
+def loop_row_kind(i):
+    """a Replaced with worse row's kind (loop_kind): "loop" for a title going back and forth, "down", "legacy", …"""
+    flags = [x for x in str(i.get("detail") or "").split("; ") if x]
+    return loop_kind(flags, i.get("chain") if isinstance(i.get("chain"), dict) else None)
+
+
+def fix_hide_row(item_id, back="", title="", tied=False, loop=False):
     """Hide this row, for inside a To fix row's More menu: a labeled row of small buttons (never a popup in a popup).
     Only this service's own state changes. back: the page it was pressed on (hide_back), so the result shows there.
     title: the row's name, in each button's screen-reader name ("Hide Heat for 30 days"). tied (1.1.2, 67): the row
-    is about one copy (Replaced with worse): its buttons say they hide that copy, until a new import"""
+    is about one copy (Replaced with worse): its buttons say they hide that copy, until a new import. loop (R04-12): a
+    title going back and forth is a loop, not a downgrade: the words say so"""
     bk = {"back": back} if back and hide_back(back) == back else {}
     t = str(title or "this row")[:120]
     if tied:
+        what = "loop" if loop else "downgrade"
         return ("<div class=mrow title='Takes this row off To fix until a new import of it. Nothing else changes.'>"
-                "<span class=mut>Hide this downgrade:</span> "
+                f"<span class=mut>Hide this {what}:</span> "
                 + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
-                            aria=f"Hide this downgrade of {t} for 30 days")
+                            aria=f"Hide this {what} of {t} for 30 days")
                 + post_form("/fix/ignore", dict({"id": item_id, "days": "forever"}, **bk), "Hide until a new import",
-                            "small", aria=f"Hide this downgrade of {t} until a new import")
-                + f" <span class=mut>{_e(FIX_HIDE_TIED_NOTE)}</span></div>")
+                            "small", aria=f"Hide this {what} of {t} until a new import")
+                + f" <span class=mut>{_e(FIX_HIDE_TIED_NOTE.replace('this downgrade', 'this loop') if loop else FIX_HIDE_TIED_NOTE)}"
+                "</span></div>")
     return ("<div class=mrow title='Takes this row off To fix only. Nothing else changes.'><span class=mut>Hide this "
             "row:</span> " + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
                                        aria=f"Hide {t} for 30 days") +
@@ -4136,6 +4164,17 @@ def fix_rename_form(picks, back, more=False):
     bk = f"<input type=hidden name=back value='{_e(back)}'>" if back and act_back(back) == back else ""
     return (f"<form class=inline method=post action='{BULK_RENAME_POST}'>{sel}{bk}<button class='pri rowpri' title='The next "
             "page shows every file&#39;s old and new name and asks first'>" + _e(label) + "</button></form>")
+
+
+def keep_off_html(lib, title=""):
+    """F3-06: a Replaced with worse row's Keep this copy… where its library has no Keep profile yet: shown, off, with
+    the reason and the one place to fix it (Settings → Libraries, at that library). No new write: the Settings save
+    is the one it always was"""
+    anchor = f"/settings?tab=libraries#lib-{urllib.parse.quote(str(lib), safe='-_.')}"
+    t = str(title or "this title")[:120]
+    return (f"<div class=mrow><button type=button class=small disabled aria-label='Keep this copy of {_e(t)}: off, "
+            f"{_e(lib)} has no Keep profile'>Keep this copy…</button> <span class=mut>Off: {_e(lib)} has no Keep "
+            f"profile yet. <a href='{_e(anchor)}'>Tick one on Settings → Libraries →</a></span></div>")
 
 
 def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
@@ -4234,6 +4273,8 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False):
             # a Keep / Efficient row in a library that can't stage it yet: where to read how, instead of nothing
             b_ = f"<a class='btn small' href='{_e(sv['href'])}'>{_e(sv.get('words') or 'How')} →</a>"
         out.append(b_)
+        if i.get("area") == "loops" and o.get("instance") and "Keep" not in ((ov or {}).get(o["instance"]) or ()):
+            out.append(keep_off_html(str(o["instance"]), o.get("title") or i.get("what")))
     if isinstance(i.get("snooze"), dict):
         out.append(snooze_menu(i["snooze"], back, inline=True))
     out = [x for x in out if x]
@@ -4369,9 +4410,17 @@ def storage_ideas_head(live, items):
     return html_, out_items
 
 
-def fix_check_parts(area, back, cls=""):
+def fix_report_kind(job):
+    """the report (REPORTS) a check job writes: its file is the job's name ("import-check" -> import-check.json); None
+    for a job with no report of its own"""
+    return next((k for k, f in REPORTS.items() if f == f"{job}.json"), None)
+
+
+def fix_check_parts(area, back, cls="", report_at=None):
     """an area's "checked 10 h ago" and its Check again (or "checking now") -> (when, btn, job info). A list from before
-    the update whose check can't run now (it is off) says where it is turned on instead of offering nothing (A7)"""
+    the update whose check can't run now (it is off) says where it is turned on instead of offering nothing (A7).
+    R04-4: a check whose last run failed says so, and how old its rows are: report_at(job) -> the time of the report
+    the rows come from (None: unknown)"""
     job = fix_check_job(area, JOB_INFO_FN)
     j = JOB_INFO_FN(job) if job else None
     btn = run_now_cell(job, j, back, "Check again", cls) if j else ""
@@ -4382,6 +4431,13 @@ def fix_check_parts(area, back, cls=""):
         btn = (f"<span class='pill p-run'>{'checking now' if j.get('running') else 'check queued'}</span> "
                f"<span class=mut>updates when it is done</span>{REFRESH_MARK}")   # 1.1.1: page() and the script reload
     when = f"<span class=mut>checked {when_text(j.get('last'))}</span> " if j and j.get("last") else ""
+    if j and j.get("last") and job_pill(job, j)[0] == "failed":
+        try:
+            rat = report_at(job) if callable(report_at) else None
+        except Exception:                        # noqa: BLE001  an odd report only loses the time
+            rat = None
+        when = (f"<span class='warn fxfailed'>last check failed {when_text(j.get('last'))}; rows from "
+                + (f"the run of {when_text(rat)}" if rat else "an earlier run") + "</span> ")
     return when, btn, j
 
 
@@ -4511,12 +4567,16 @@ def fix_advice_block(text, start, end):
     return f"{start}{_ADVICE_LINK_RX.sub(lambda m: m.group(1), body)}{end}{rm}{go}"
 
 
-def fix_advice_first(text, label="<b>What to do:</b> "):
+FIX_ADVICE_WHOLE = 200           # advice this long or shorter (two lines) is shown whole: a More for it only hides
+
+
+def fix_advice_first(text, label="<b>What to do:</b> ", wrap=True):
     """1.1.2 (F5-10): a section's What to do as its first sentence, the rest behind More (a <details>, no script): the
-    first screen shows rows, not six lines of advice. Advice of one sentence is shown whole"""
+    first screen shows rows, not six lines of advice. Advice of one sentence is shown whole (in a <p>, or bare with
+    wrap=False: a band's words)"""
     parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
-    if len(parts) < 2:
-        return f"<p>{label}{fix_advice_html(text)}</p>"
+    if len(parts) < 2 or len(str(text or "")) <= FIX_ADVICE_WHOLE:
+        return f"<p>{label}{fix_advice_html(text)}</p>" if wrap else f"{label}{fix_advice_html(text)}"
     return (f"<div class=fxp>{label}{fix_advice_html(parts[0])} <details class=fxmore><summary>More <span class=mut>"
             f"({len(parts) - 1} more {'step' if len(parts) == 2 else 'steps'})</span></summary><ul class=fxsteps>"
             + "".join(f"<li>{fix_advice_html(x)}</li>" for x in parts[1:]) + "</ul></details></div>")
@@ -4594,7 +4654,7 @@ def fix_row_href(i):
 
 # 1.1.1: a Read only library's row: no Keep profile step there (the tool writes no profile to it)
 LOOP_READ_ONLY_STEP = "Read only library"
-LOOP_STEP_ORDER = ("Interactive Search", "Keep this copy", "Settings → Libraries", LOOP_READ_ONLY_STEP,
+LOOP_STEP_ORDER = ("Search", "Interactive Search", "Keep this copy", "Settings → Libraries", LOOP_READ_ONLY_STEP,
                    "Skip in upgrade search", "Stop skipping", "See the grabs")
 
 
@@ -4620,9 +4680,9 @@ def loop_steps_once(rows):
                                    "Radarr/Sonarr yourself, or make the library Managed.")
     if "Settings → Libraries" in by and len(libs) > 1:
         by["Settings → Libraries"] = ("Settings → Libraries", "/settings?tab=libraries",
-                                      f": tick a Keep profile for {', '.join(libs[:6])}"
+                                      f": Keep this copy is off until {', '.join(libs[:6])}"
                                       + (f" and {len(libs) - 6} more" if len(libs) > 6 else "")
-                                      + " first; Keep this copy then shows on their rows.")
+                                      + " have a Keep profile: tick one there.")
     if "See the grabs" in by:
         by["See the grabs"] = ("See the grabs", None, " (each row's button): the chain of copies on Upgrades.")
     return [by[w] for w in LOOP_STEP_ORDER if w in by] + [v for w, v in by.items() if w not in LOOP_STEP_ORDER]
@@ -4798,7 +4858,7 @@ FIX_Q_FIELDS = ("what", "detail", "path", "library")
 
 def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=None, pg=1, arrs=None, note="", err="",
                d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
-               split=None, broken=None, lib_remembered=False):
+               split=None, broken=None, lib_remembered=False, report_at=None, row=None):
     """the hub: everything that needs you, in three tabs (Problems / Suggestions / Storage), by area. Read-only apart
     from Ignore (state.json only). lib: only one library's rows (a configured name); q: only rows that hold this text
     (FIX_Q_FIELDS). Every /fix link page_url builds keeps both (url_keep). at: the area a Hide was pressed in, where
@@ -4819,7 +4879,8 @@ def render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=Non
         return _render_fix(items, area, show_ignored, ov, tab, sort, pg, arrs, note, err, d, libs, sent, lib or None,
                            select_all, at, bad_area, checked, q, mis_all=mis_all,
                            split=(broken or {}).get("split") or split if not (lib or q) else None,
-                           all_n=all_n, broken=broken, lib_remembered=lib_remembered)
+                           all_n=all_n, broken=broken, lib_remembered=lib_remembered, report_at=report_at,
+                           row=row)
 
 
 FIX_LIB_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
@@ -4873,6 +4934,25 @@ def fix_area_rank(tab, a, counts, old_areas=()):
     return (i,)
 
 
+def fix_answer_counts(items, area, broken=None):
+    """R04-6: To fix's counts after a Hide in place, as the page would draw them anew (Service.fix_answer_counts):
+    {"area", "head": the area's heading words (head_n, without the brackets), "chip": its count, "tabs": {tab: n},
+    "badge": (broken now, more problems) or None}. Text only: the page writes each as text"""
+    counts, _tabs, _old, _old_by_tab, shown_n = fix_tab_numbers(items)
+    shown_n = dict(shown_n)
+    if broken is not None:
+        gone_ = sum(_int(counts.get(a_)) for a_ in FIX_BROKEN_AREAS)
+        n_bk = len(broken.get("red") or []) + len(broken.get("amber") or [])
+        shown_n["problems"] = max(0, shown_n.get("problems", 0) - gone_) + n_bk
+    grp = {i["id"] for i in items if i.get("members") and not i["ignored"]}
+    rows = [i for i in items if i["area"] == area and not i["ignored"] and not i.get("filed")
+            and not (i.get("grouped") and i["grouped"] in grp)]
+    split = (broken or {}).get("split")
+    return {"area": area, "head": head_n(rows), "chip": _int(counts.get(area)),
+            "tabs": {t: _int(n) for t, n in shown_n.items()},
+            "badge": [_int(x) for x in split] if isinstance(split, (list, tuple)) and len(split) == 2 else None}
+
+
 FIX_STOPS_LABEL = "Stopped itself, nothing removed"     # Broken now's amber rows (AMBER_ALERTS), with the Problems
 FIX_PRE_WIZARD_STEPS = ("page password", "config edited", "every library reachable")  # before these, no check can run
 
@@ -4910,7 +4990,8 @@ def fix_pre_wizard_html(broken):
 
 def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=None, pg=1, arrs=None, note="", err="",
                 d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
-                mis_all=None, split=None, all_n=None, broken=None, lib_remembered=False):
+                mis_all=None, split=None, all_n=None, broken=None, lib_remembered=False, report_at=None,
+                row=None):
     # a row a later import has made stale ("resolved since the scan") is shown but no longer counted
     # a row marked info (a summary with nothing to do yet, a file listed in another area too) is shown, not counted
     live = [i for i in items if fix_row_live(i)]
@@ -5026,6 +5107,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
     # a result that isn't a section's goes first, above the tabs: the browser lands on it (#msg) with the page's
     # tabs, filter and links right under it, never scrolled out of sight (round 26, D16)
     top_flash = flash_html(note, err) if (note and not flash_at) or err else ""
+    if top_flash and fix_row_param(row) and any(row_id("fix", i["id"]) == row for i in items if not i["ignored"]):
+        # R16-6, R14-F5: the result first (#msg), and one link back to the row the button was on
+        top_flash += f"<p class='mut fxback'><a href='#{_e(row)}'>Back to the row ↓</a></p>"
     out.append("</div>")                                             # the end of fix_tools_open's fold
     if links:
         out.append(section_index(links, f"{FIX_TABS.get(tab, ('To fix',))[0]}: sections"))
@@ -5039,7 +5123,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
               (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved"))) and i["area"] not in bk_drop]
     bulk_at = len(out)
     has_bk = bool(bk_red or bk_amber)
-    pre_wiz = fix_pre_wizard_html(broken) if bk_on else ""
+    # only over an empty list: once a check has found something, its rows are the page (and Status' setup line says
+    # what is left)
+    pre_wiz = fix_pre_wizard_html(broken) if bk_on and not has_bk and not in_tab else ""
     if pre_wiz:
         out.append(pre_wiz)
     if q and not in_tab:
@@ -5233,7 +5319,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # review 2 (13): one place for "checked … Check again" in every section: the right of its heading row (G1 S8).
         # A summary holds phrasing content only, so the button sits there and its form (hidden, the same fixed
         # fields) in the section (form=); a check running now says so there as a pill
-        when_, btn_, _j = fix_check_parts(a, back, "small")
+        when_, btn_, _j = fix_check_parts(a, back, "small", report_at)
         sum_chk, chk_form = fix_check_in_summary(a, when_, btn_) if when_ or btn_ else ("", "")
         review = chk_form + review
         # review 5 (A3): Downloads that need you holds Queue's Needs you rows and the ones queue cleaning would
@@ -5280,6 +5366,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             """one row of the section's table (a group row's members too, in its fold)"""
             nonlocal hideable, ticks_n
             # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
+            lkind = loop_row_kind(i) if a == "loops" else ""        # before loop_row_item empties the flags
             i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
             sa_row = sa or (not member and isinstance(select_all, str) and
                             select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
@@ -5308,7 +5395,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     ign = post_form("/fix/ignore", {"id": i["id"], "days": "0", "back": hide_url}, "Show again",
                                     "small")
                 else:
-                    hide = fix_hide_row(i["id"], hide_url, i["what"], tied=bool(i.get("hide_for")))
+                    # R18-05: the row rides along (&row=), so the keys go on from the next row after the page loads
+                    hide = fix_hide_row(i["id"], f"{hide_url}&row={row_id('fix', i['id'])}", i["what"],
+                                        tied=bool(i.get("hide_for")), loop=lkind == "loop")
             rid = row_id("fix", i["id"])
             acts = fix_actions(i, ov, arrs, row_back(back, rid), hide)
             files = ""
@@ -5429,7 +5518,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 if whole_here:
                     whole_at = len(out)
                 out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx>"
-                           f"{fix_advice_first(btxt, wtd_label())}{fix_area_cmd(a, i['fix'])}</div>"
+                           f"{fix_advice_first(btxt, wtd_label(), wrap=False)}{fix_area_cmd(a, i['fix'])}</div>"
                            + ("\x00whole\x00" if whole_here else "") + f"{band_select(i)}</div></td></tr>")
                 last = i["fix"]
             # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row

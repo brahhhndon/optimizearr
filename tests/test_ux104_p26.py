@@ -262,7 +262,7 @@ class FixLeadAndGear(unittest.TestCase):
     def test_problems_lead_does_not_promise_a_fixing_first_button(self):
         lead = S.fix_tab_lead("problems", {"queue": 2}, ["queue"])
         self.assertNotIn("first button fixes it", lead)
-        self.assertIn("Most rows have a button that fixes it", lead)
+        self.assertIn("Start at the top.", lead)          # 1.1.2 (F1-11): the count only, then where to start
         self.assertIn("for some areas", S.PAGE_INTRO["To fix"][1])
 
     def test_gear_and_sidebar_settings_open_the_same_tab(self):

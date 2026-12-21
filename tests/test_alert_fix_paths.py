@@ -395,7 +395,8 @@ class Pages(unittest.TestCase):
 
 class ActLandsOnResult(unittest.TestCase):
     def test_flash_to_drops_the_row_fragment(self):
-        self.assertEqual(S.flash_to("/fix?tab=problems#r-fix-ab", "msg", "k"), "/fix?tab=problems&msg=k#msg")
+        # 1.1.2 (R18-05): the row's id rides along as &row= (the banner's Back to the row, the keys' next row)
+        self.assertEqual(S.flash_to("/fix?tab=problems#r-fix-ab", "msg", "k"), "/fix?tab=problems&row=r-fix-ab&msg=k#msg")
         src = SRC
         act = src.split("    def _act_post(self", 1)[1].split("\n    def _act_wait_page", 1)[0]
         self.assertNotIn('back_with(back, "msg"', act)

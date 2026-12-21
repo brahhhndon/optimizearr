@@ -11959,18 +11959,24 @@ class Service:
                 sn = upgrade_snooze(n, v.get("app"), r, self.libs(), skipped)
                 skipping = bool(sn and sn.get("snoozed"))
                 tname = re.sub(r" S\d+E\d+$", "", str(r.get("title") or ""))
-                # short steps, each with its place (the row's own buttons, Settings, the chain on Upgrades)
-                steps = [("Interactive Search", None, ": pick one release yourself.")]
-                steps.append(("Keep this copy", None, " (More): the copy you have stops being replaced.")
+                # short steps, each with its place (the row's own buttons, Settings, the chain on Upgrades). 1.1.2
+                # (R14-F13): a one-time drop leads with Search (its first button), a back-and-forth loop with
+                # Interactive Search. R05-18: the words name no menu, so they read the same on a title's page
+                kind_ = loop_kind(r.get("flags"), loop_chain_pick(r))
+                steps = ([("Interactive Search", None, ": a back-and-forth loop: pick one release yourself (a plain "
+                           "search would grab the same copies again).")] if kind_ == "loop" else
+                         [("Search", None, ": today's scores pick a better copy."),
+                          ("Interactive Search", None, ": pick one release yourself.")])
+                steps.append(("Keep this copy", None, ": the copy you have stops being replaced.")
                              if has_keep else
                              (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
                               f"Set the profile in {arr_word(n)} yourself, or make the library Managed.")
                              if ro else
                              ("Settings → Libraries", f"/settings?tab=libraries#lib-{urllib.parse.quote(str(n), safe='-_.')}",
-                              f": tick a Keep profile for {n} first; Keep this copy then shows here."))
-                steps.append(("Stop skipping", None, " (More): lets the upgrade search try it again.")
+                              f": Keep this copy is off until {n} has a Keep profile: tick one there."))
+                steps.append(("Stop skipping", None, ": lets the upgrade search try it again.")
                              if skipping else
-                             ("Skip in upgrade search", None, " (More): stops the loop for a while."))
+                             ("Skip in upgrade search", None, ": stops the loop for a while."))
                 # the chain of grabs: a step with its link (Upgrades, filtered to this title), and the row's own link
                 grabs = page_url("/upgrades", lib=n, q=tname) + "#needs"
                 steps.append(("See the grabs", grabs, ": the chain of copies on Upgrades."))
@@ -13481,6 +13487,15 @@ class Service:
         self.save()
         return len(ids)
 
+    def fix_answer_counts(self, area):
+        """1.1.2 (R04-6): after a Hide in place, the counts the page shows that it changed: {"area", "head": the
+        section heading's words (head_n), "chip": the area's count, "tabs": {tab: n} as the tab bar says them, "badge":
+        the sidebar's (broken now, more problems)}. None when they can't be read (the page then keeps its own)"""
+        try:
+            return fix_answer_counts(self.fix_items(), area, self.broken_now())
+        except Exception:                        # noqa: BLE001  the hide is done: only the counts are left out
+            return None
+
     def fix_bulk_plan(self, kind, ids, only=None):
         """a To fix bulk press (FIX_BULK_ACT_POST) -> {"kind", "ids", "cmds": [(row id, title, library, /act form)],
         "left": [(title, why)], "over"}. Each ticked row's commands come from this service's own To fix list (its own
@@ -13507,7 +13522,11 @@ class Service:
             title = str(row.get("what") or "")[:200]
             fs = fix_row_bulk_fs(row, kind)
             if not fs:
-                left.append((title, "this row has no " + spec["verb"] + " button" +
+                loop_ = row.get("area") == "loops" and spec["verb"] == "Search" and \
+                    loop_row_kind(row) == "loop"
+                left.append((title, "a back-and-forth loop: a plain search would grab the same copies again, so it "
+                                    "has Interactive Search only (on its row)" if loop_ else
+                             "this row has no " + spec["verb"] + " button" +
                              (" (hidden rows and Broken now rows are left out)" if row.get("ignored") or
                               row.get("area") == "problem" else "")))
                 continue
@@ -14216,9 +14235,12 @@ class Service:
     def problem_split_now(self):
         """(broken now, more problems) as Status counts them (status_split), rebuilt with Status when it is older
         than SETUP_BADGE_MAX_AGE (or a POST may have changed it, as the Setup count); None when it can't be built"""
-        bn = self.broken_now()
-        if bn is not None:
-            return bn["split"]
+        at = getattr(self, "_setup_progress_at", None)
+        if at is None or time.monotonic() - at > SETUP_BADGE_MAX_AGE:
+            try:
+                self.status()
+            except Exception:
+                return None
         sp = getattr(self, "_status_split", None)
         return sp if isinstance(sp, tuple) and len(sp) == 2 else None
 
@@ -14227,7 +14249,7 @@ class Service:
         status_lists' own <li> html], "amber": [the amber ones (AMBER_ALERTS: a stop that worked), said with the
         Problems], "split": (broken now, more problems) as problem_split counts them, "setup": the Setup steps still
         open (setup_left), "setup_next": Setup's next-step line}. To fix's Broken now section, its tab count, chip and
-        headline, the sidebar badge (problem_split_now) and /api/summary all read this, so they never disagree.
+        headline and /api/summary read this, and the sidebar badge (problem_split_now) is status_split of the same lists.
         Rebuilt with Status when older than SETUP_BADGE_MAX_AGE (a POST resets the time); None when it can't be built"""
         at = getattr(self, "_setup_progress_at", None)
         memo = getattr(self, "_broken_now_memo", None)

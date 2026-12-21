@@ -210,17 +210,18 @@ class FixAreaPaging(unittest.TestCase):
     def test_area_sorts_and_pages(self):
         items = [item("storage", i, what=f"T{i:03d}", fix=f"fix {i % 2}") for i in range(450)]
         html = S.render_fix(items, area="storage")
-        self.assertIn("Page 1 of 3", html)
+        self.assertIn(f"Page 1 of {-(-450 // S.FIX_PAGE)}", html)              # 1.1.2 (F1-03): 25 a page
         self.assertIn("href='/fix?area=storage&amp;page=2' title='Next page'", html)
         self.assertIn("class=grp", html)                                     # by advice: heading rows
-        html = S.render_fix(items, area="storage", sort="what", pg=3)
-        self.assertIn("Page 3 of 3", html)
+        last = -(-450 // S.FIX_PAGE)
+        html = S.render_fix(items, area="storage", sort="what", pg=last)
+        self.assertIn(f"Page {last} of {last}", html)
         self.assertIn("T449", html)
         self.assertNotIn(">T000<", html)
         self.assertNotIn("class=grp", html)
         self.assertIn("fix 1", html)                                               # each row says its own
         self.assertEqual(html.count("<b>What to do:</b>"), 1)                      # review 5 (C4): said once
-        self.assertIn("sort=what&amp;page=2'", html)
+        self.assertIn(f"sort=what&amp;page={last - 1}'", html)
         self.assertNotIn("sort=<", S.render_fix(items, area="storage", sort="<x>"))
 
     def test_history_merges_filters_and_pages(self):

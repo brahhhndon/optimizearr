@@ -258,7 +258,9 @@ class Rows(C.ServiceBase):
         r = self.area(svc, "loops")[0]
         self.assertEqual(r["fix"], S.LOOP_FIX)
         two = S.render_fix([dict(r, ignored=False), dict(r, id=r["id"] + "x", ignored=False)], area="loops")
-        self.assertEqual(two.count("<ul class=steps>"), 1)                 # the same steps said once
+        # the same steps said once: 1.1.2 (F5-10) the first one, the rest behind one More
+        self.assertEqual(two.count("<ul class=steps>"), 2)
+        self.assertEqual(two.count("<details class=fxmore>"), 1)   # the steps' (the advice is short: whole)
         self.assertEqual("/upgrades?lib=radarr&q=Film%20L#needs", r["link"])
         h = S.fix_steps_html(r["steps"])
         self.assertIn("<a href='/settings?tab=libraries#lib-radarr'>Settings → Libraries</a>", h)  # no Keep there
@@ -519,7 +521,8 @@ class BigDemo(unittest.TestCase):
 
     def test_import_kinds_and_requests_fold(self):
         t = text(get(DEMO.port, "/fix?area=import")[1])
-        self.assertIn("3 kinds here, worst first: Unreadable 1 · Low bitrate 50", t)
+        # 1.1.2 (R04-8): the rows to do, as the heading counts them (a resolved one is not a kind to do)
+        self.assertIn("3 kinds here, worst first: Unreadable 1 · Low bitrate 49", t)
         t = text(get(DEMO.port, "/fix?area=requests")[1])
         self.assertIn("24 requests aren't released yet", t)
         self.assertNotIn("not a sweep target", t)

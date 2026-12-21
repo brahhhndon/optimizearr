@@ -73,8 +73,8 @@ class LeadNames(unittest.TestCase):
     """7: To fix's headline listed "replaced with worse, or back and forth (1)", which read as two items"""
 
     def test_no_comma_inside_a_name(self):
-        lead = S.fix_tab_lead("problems", {"loops": 1}, S.FIX_TABS["problems"][1])
-        self.assertIn("replaced with worse or back and forth (1)", lead)
+        # 1.1.2 (F1-11): the Problems lead says the count only (the section index names the areas)
+        self.assertNotIn("worse, or back and forth (", S.fix_tab_lead("problems", {"loops": 1}, S.FIX_TABS["problems"][1]))
         lead = S.fix_tab_lead("suggestions", {"search": 2, "setup": 3}, S.FIX_TABS["suggestions"][1])
         self.assertIn("library setup (3), searched again and again with nothing found (2)", lead)
         for a, words in S.FIX_AREA_LEAD_WORDS.items():
@@ -141,8 +141,10 @@ class ErrorTail(unittest.TestCase):
     """6: a named library's down row repeated its name ("sonarr-4k · sonarr-4k may want …")"""
 
     def test_broken_fix(self):
-        self.assertIn("<span class=t>sonarr-4k refused its key</span><div class=mut>sonarr-4k · A proxy in front of "
-                      "it may want its own login.</div>", page("/fix", "broken"))
+        # 1.1.2 (R04-1): To fix's Broken now is Status' own row: the name said once
+        h = page("/fix", "broken")
+        self.assertIn("<b>sonarr-4k refused its key</b>. Or a proxy in front of it wants its own login.", h)
+        self.assertNotIn("sonarr-4k · sonarr-4k", h)
         self.assertEqual(set(S.ERROR_TAIL_ALONE), {"key", "login"})
 
 
@@ -152,8 +154,9 @@ class TimedOut(unittest.TestCase):
     def test_broken_fix(self):
         h = page("/fix", "broken")
         self.assertIn("TRaSH compare took longer than 30 minutes and was stopped. Its log shows how far it got.", h)
-        self.assertIn("<div class=fxone>Raise its time limit in the job&#x27;s Change fold on "
-                      "<a href='/settings?tab=schedule", h)
+        # 1.1.2 (R04-1): Status' own row, the same advice
+        self.assertIn("A large library may need a longer time limit: set it in the job&#x27;s Change fold on "
+                      "Settings → Schedule.", h)
 
 
 class Mismatches(unittest.TestCase):

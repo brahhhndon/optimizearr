@@ -910,7 +910,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           for j in (self.service.jobs or {}).values()),
                                               q=filter_q(q.get("q")), split=self.service.problem_split_now(),
                                               # 1.1.2 (R04-1): Broken now is Status' own list, counted once
-                                              broken=self.service.broken_now(),
+                                              broken=self.service.broken_now(), row=q.get("row"),
+                                              # R04-4: a section whose check failed names its rows' own run
+                                              report_at=lambda job: (self.service.report(fix_report_kind(job))
+                                                                     or {}).get("at") if fix_report_kind(job) else None,
                                               lib_remembered=bool(lib) and not re.search(
                                                   r"(?:^|&)lib=", urllib.parse.urlparse(self.path).query)),
                               "text/html; charset=utf-8")
@@ -2129,9 +2132,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                    f["days"] == "forever" else "for 30 days")
                      + ". Show one again from the Hidden link above the list.")
             if self._script():
-                # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list
-                return self._js_reply(True, words, hidden=n)
-            return self._send(303, "ok", extra={"Location": flash_to(back, "msg", self.service.flash_error(words))})
+                # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list. 1.1.2
+                # (R04-6): with the section's and the tabs' new counts, written on the page as text
+                ids_ = [v for k, v in got if k == "id"]
+                ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
+                return self._js_reply(True, words, hidden=n,
+                                      counts=self.service.fix_answer_counts(ar_) if ar_ else None)
+            # R17-6: with script off the result shows inside the section the rows were hidden from (at=), where
+            # the browser lands (#msg), not at the top of a long page
+            ids_ = [v for k, v in got if k == "id"]
+            ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
+            loc = flash_to(back, "msg", self.service.flash_error(words))
+            return self._send(303, "ok", extra={"Location": loc[:-len("#msg")] + (f"&at={ar_}" if ar_ else "")
+                                                + "#msg"})
         if path == BULK_RENAME_POST:
             return self._bulk_rename_post()
         if path == WIZARD_POST:
@@ -2181,7 +2194,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.1.0: Hide / Show again in place: the same words, and the same Undo (Show again) as the page's
                 undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
                          "fields": {"id": f["id"], "days": "0", "back": back}} if f["days"] != "0" else None)
-                return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo)
+                return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo,
+                                      counts=self.service.fix_answer_counts(area) if area else None)
             if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     PHONE_ALERTS_NOTED))})

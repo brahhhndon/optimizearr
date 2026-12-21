@@ -193,7 +193,8 @@ class FixPage(unittest.TestCase):
                             tab="problems")
         # review 6 (F1-10): in Status' order (PROBLEM_ORDER): health, queue, misscored open, drift and import folded
         self.assertIn("id='health'><details open>", html)
-        self.assertIn("id='misscored'><details open>", html)
+        # 1.1.2 (F1-03): Problems opens its first section only (the page's first screen shows rows, not folds)
+        self.assertIn("id='misscored'><details>", html)
         self.assertIn("id='drift'><details>", html)
 
     def test_tick_box_column_and_quiet_select(self):

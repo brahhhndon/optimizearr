@@ -50,7 +50,7 @@ class SplitJoins(unittest.TestCase):
     def test_to_fix_headline_has_no_semicolon(self):
         areas = S.FIX_TABS["problems"][1]
         h = text(S.fix_tab_lead("problems", {"problem": 9, "queue": 4}, areas, split=(9, 7)))
-        self.assertIn("Broken now comes first, as on Status . Then ", h)
+        self.assertIn("Broken now comes first, as on Status .", h)       # 1.1.2 (F1-11): the count only
         self.assertNotIn(";", h)
 
 

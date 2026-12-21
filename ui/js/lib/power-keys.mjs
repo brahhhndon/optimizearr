@@ -1,11 +1,15 @@
 // @ts-check
 // Keys. On every page: "/" goes to the Find box, "?" shows the keys. On To fix: j and k move from row to row, o (or
 // Enter) opens the row's title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button.
+// x ticks or unticks the row's tick box (a tick is no write: the bar's button still has to be pressed), and u goes to
+// the newest message's button (an Undo). After a confirm page, ?row= names the row the button was on: the keys go on
+// from there (1.1.2, R18-05).
 // A key never presses a button: the owner presses Enter (or clicks) on the button the key went to, so every write is
 // still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
 
 import { setText } from "./dom.mjs";
 import { keyIsOurs, keyRow } from "./power-calc.mjs";
+import { TICKS_CHANGED } from "./quick-bulk.mjs";
 
 const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 
@@ -22,6 +26,9 @@ const TO_FIX = [
   ["e", "Explain (where the row has it)"],
   ["s", "Go to the row's Search button"],
   ["h", "Go to the row's Hide 30 days button"],
+  ["x", "Tick or untick the row (Shift-click ticks a run of rows)"],
+  ["u", "Go to the newest message's button (Undo)"],
+  ["Escape", "Back to the row from its buttons or menu"],
 ];
 
 /**
@@ -35,8 +42,9 @@ function notOurs(ev) {
     mods: ev.ctrlKey || ev.metaKey || ev.altKey,
     composing: ev.isComposing,
     prevented: ev.defaultPrevented,
+    // a tick box or a menu's switch takes no typed letters: j, k, x and Escape stay the page's keys there (R18-01)
     inField:
-      t instanceof HTMLInputElement ||
+      (t instanceof HTMLInputElement && t.type !== "checkbox" && t.type !== "radio") ||
       t instanceof HTMLTextAreaElement ||
       t instanceof HTMLSelectElement ||
       (t instanceof HTMLElement && t.isContentEditable) ||
@@ -80,7 +88,10 @@ function showHelp(rows) {
     }
     const p = document.createElement("p");
     p.className = "mut";
-    setText(p, "A key only moves the focus or opens a page. A button is pressed only when you press Enter on it.");
+    setText(
+      p,
+      "A key only moves the focus, ticks a row or opens a page. A button is pressed only when you press Enter on it.",
+    );
     const close = document.createElement("button");
     close.type = "button";
     setText(close, "Close");
@@ -182,6 +193,33 @@ function offer(el, what) {
 document.body.append(say);
 const rowsHere = fixRows().length > 0;
 
+/**
+ * 1.1.2 (R18-05): after a confirm page or a Hide, ?row= names the row the button was on: the keys' row is that one,
+ * or the next one shown when it has left the list (the focus stays where the page put it: the result banner)
+ */
+function rowFromAddress() {
+  const id = new URLSearchParams(location.search).get("row") || "";
+  if (!/^r-fix-[A-Za-z0-9_-]{1,76}$/.test(id)) {
+    return;
+  }
+  let tr = document.getElementById(id);
+  while (tr && !(tr instanceof HTMLTableRowElement && tr.id.startsWith("r-fix-") && tr.getClientRects().length)) {
+    tr = /** @type {HTMLElement | null} */ (tr.nextElementSibling);
+  }
+  if (tr instanceof HTMLTableRowElement) {
+    for (const r of document.querySelectorAll("tr.kfocus")) {
+      r.classList.remove("kfocus");
+    }
+    tr.classList.add("kfocus");
+    if (!tr.hasAttribute("tabindex")) {
+      tr.tabIndex = -1;
+    }
+  }
+}
+if (rowsHere) {
+  rowFromAddress();
+}
+
 document.addEventListener("keydown", (ev) => {
   if (notOurs(ev)) {
     return;
@@ -189,6 +227,17 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "?") {
     ev.preventDefault();
     showHelp(rowsHere);
+    return;
+  }
+  if (ev.key === "u") {
+    // the newest message's button (an Undo), which also holds the message while the focus is in it (R18-06)
+    const toasts = document.querySelectorAll("#oa-toasts .toast");
+    const last = toasts[toasts.length - 1];
+    const b = last?.querySelector(".toast-btns button:not(.toast-x), .toast-btns a.btn");
+    if (b instanceof HTMLElement) {
+      ev.preventDefault();
+      b.focus();
+    }
     return;
   }
   if (ev.key === "/") {
@@ -256,6 +305,20 @@ document.addEventListener("keydown", (ev) => {
         offer(el, (el.textContent || "").trim());
       } else {
         setText(say, ev.key === "s" ? "This row has no Search button." : "This row can't be hidden.");
+      }
+      return;
+    }
+    case "x": {
+      // a tick is no write: the bar's own button still sends nothing until it is pressed (R18-02)
+      const box = cur?.querySelector("input.bsel");
+      if (box instanceof HTMLInputElement && !box.disabled) {
+        ev.preventDefault();
+        box.checked = !box.checked; // a tick box is no button: nothing is sent
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts it and pauses a button past its cap
+        setText(say, `${box.checked ? "Ticked" : "Unticked"}: ${cur ? rowName(cur) : ""}`);
+      } else if (cur) {
+        setText(say, "This row has no tick box.");
       }
       return;
     }

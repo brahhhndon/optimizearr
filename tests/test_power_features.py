@@ -247,7 +247,10 @@ class Marks(unittest.TestCase):
         with open(os.path.join(ROOT, "ui", "js", "lib", "power-keys.mjs")) as fh:
             src = fh.read()
         self.assertNotRegex(src, r"\.click\s*\(|\.submit\s*\(|requestSubmit|postForm|getJSON")
-        self.assertNotRegex(re.sub(r"menu\.checked = true;[^\n]*", "", src), r"\.checked\s*=")
+        # 1.1.2 (R18-02): x ticks the row's own box (a tick sends nothing: the bar's button is still the owner's)
+        src_ = re.sub(r"box\.checked = !box\.checked;[^\n]*", "", src)
+        self.assertNotRegex(re.sub(r"menu\.checked = true;[^\n]*", "", src_), r"\.checked\s*=")
+        self.assertIn('cur?.querySelector("input.bsel")', src)
         with open(os.path.join(ROOT, "ui", "js", "lib", "power-rank.mjs")) as fh:
             self.assertNotRegex(fh.read(), r"postForm|\.click\s*\(|\.submit\s*\(")
 

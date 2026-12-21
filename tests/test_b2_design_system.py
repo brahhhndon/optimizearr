@@ -168,7 +168,9 @@ class ReadMore(unittest.TestCase):
     def test_a_long_shared_advice_box_carries_it(self):
         long_ = "First sentence here. Second one follows. Third says more. " * 6
         h = S.render_fix([row("hdr", "A", fix=long_), row("hdr", "B", "radarr-4k", fix=long_)], area="hdr")
-        self.assertRegex(h, r"</p><input type=checkbox class=rmt id=rmo-\d+")
+        # 1.1.2 (F5-10): its first sentence, the rest behind one More (a <details>: no script)
+        self.assertRegex(h, r"<div class=howto><div><div class=fxp><b>What to do:</b> First sentence here\. <details "
+                            r"class=fxmore><summary>More")
 
 
 class Roles(unittest.TestCase):

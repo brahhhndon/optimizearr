@@ -81,7 +81,8 @@ class Fix(unittest.TestCase):
         h = S.render_fix(self.ITEMS, "group", libs=LIBS, lib="radarr", q="orchard")
         self.assertIn("href='/fix?lib=radarr&amp;q=orchard&amp;tab=problems'", h)
         self.assertIn("href='/fix/export?lib=radarr&amp;q=orchard&amp;area=group&amp;fmt=csv'", h)
-        self.assertIn("name='back' value='/fix?lib=radarr&amp;q=orchard&amp;area=group'", h)
+        # 1.1.2 (R18-05): a Hide's back names its row after them (&row=)
+        self.assertIn("name='back' value='/fix?lib=radarr&amp;q=orchard&amp;area=group", h)
         self.assertIn("value='orchard'", h)                                       # the box shows it
         self.assertEqual(S.act_back("/fix?lib=radarr&q=orchard&area=group"), "/fix?lib=radarr&q=orchard&area=group")
         self.assertEqual(S.act_back("/fix?q=quiet%20orchard&tab=problems#r-fix-ab12"),

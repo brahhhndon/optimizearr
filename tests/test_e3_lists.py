@@ -88,8 +88,9 @@ class FixSort(unittest.TestCase):
     def test_show_all_link_says_how_many_are_shown(self):
         rows = [it("queue", str(k), f"Download {k}") for k in range(S.FIX_PREVIEW + 4)]
         h = S.render_fix(rows, tab="problems", libs=LIBS)
-        self.assertIn(f"Showing {S.FIX_PREVIEW} of {S.FIX_PREVIEW + 4} · <a href='/fix?area=queue'>Show all "
-                      f"{S.FIX_PREVIEW + 4} on its own page →</a>", h)
+        # 1.1.2 (R04-8): in the heading's own unit (to do)
+        self.assertIn(f"Showing {S.FIX_PREVIEW} of {S.FIX_PREVIEW + 4} to do · <a href='/fix?area=queue'>All "
+                      f"{S.FIX_PREVIEW + 4} →</a>", h)
 
 
 class SuggestionsOrder(unittest.TestCase):
