@@ -4934,10 +4934,14 @@ def fix_area_rank(tab, a, counts, old_areas=()):
     return (i,)
 
 
-def fix_answer_counts(items, area, broken=None):
+def fix_answer_counts(items, area, broken=None, lib=None, q=""):
     """R04-6: To fix's counts after a Hide in place, as the page would draw them anew (Service.fix_answer_counts):
     {"area", "head": the area's heading words (head_n, without the brackets), "chip": its count, "tabs": {tab: n},
-    "badge": (broken now, more problems) or None}. Text only: the page writes each as text"""
+    "badge": (broken now, more problems) or None}. Text only: the page writes each as text. lib, q: the page's
+    library and text filter (render_fix's), so a filtered page gets its own filtered numbers back"""
+    if lib:
+        items = [i for i in items if fix_lib_match(i, lib)]
+    items = row_filter(items, filter_q(q), FIX_Q_FIELDS)
     counts, _tabs, _old, _old_by_tab, shown_n = fix_tab_numbers(items)
     shown_n = dict(shown_n)
     if broken is not None:

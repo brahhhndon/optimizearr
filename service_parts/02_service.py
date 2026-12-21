@@ -13487,12 +13487,12 @@ class Service:
         self.save()
         return len(ids)
 
-    def fix_answer_counts(self, area):
+    def fix_answer_counts(self, area, lib=None, q=""):
         """1.1.2 (R04-6): after a Hide in place, the counts the page shows that it changed: {"area", "head": the
         section heading's words (head_n), "chip": the area's count, "tabs": {tab: n} as the tab bar says them, "badge":
         the sidebar's (broken now, more problems)}. None when they can't be read (the page then keeps its own)"""
         try:
-            return fix_answer_counts(self.fix_items(), area, self.broken_now())
+            return fix_answer_counts(self.fix_items(), area, self.broken_now(), lib, q)
         except Exception:                        # noqa: BLE001  the hide is done: only the counts are left out
             return None
 

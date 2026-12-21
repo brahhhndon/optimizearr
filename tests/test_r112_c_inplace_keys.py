@@ -75,6 +75,19 @@ class Answer(unittest.TestCase):
         self.assertEqual(c["badge"], [1, 3])
         self.assertEqual(c["tabs"]["problems"], 4)
 
+    def test_counts_follow_the_page_filter(self):
+        # a page filtered by library or text (a remembered pick too) gets its own filtered numbers back, never every
+        # library's written over its heading and tabs
+        items = [row(1), row(2), row(3, library="sonarr", id="import:sonarr:3", what="Other 3")]
+        self.assertEqual(S.fix_answer_counts(items, "import")["chip"], 3)
+        self.assertEqual(S.fix_answer_counts(items, "import", lib="sonarr")["chip"], 1)
+        self.assertEqual(S.fix_answer_counts(items, "import", q="Made Up")["chip"], 2)
+        self.assertEqual(S.fix_answer_counts(items, "import", lib="radarr")["tabs"].get("problems"), 2)
+        with open(os.path.join(ROOT, "service_parts", "20_handler.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertEqual(src.count("fix_answer_counts(ar_, *self._fix_filter_of("), 1)
+        self.assertEqual(src.count("fix_answer_counts(area, *self._fix_filter_of(back))"), 1)
+
     def test_handler_replies_carry_counts(self):
         with open(os.path.join(ROOT, "service_parts", "20_handler.py"), encoding="utf-8") as fh:
             src = fh.read()

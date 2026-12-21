@@ -400,6 +400,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 q["lib"] = v
                 return
 
+    def _fix_filter_of(self, back):
+        """1.1.2 (R04-6): the library and text filter a To fix page was shown with, for a Hide's in-place counts: its
+        back's lib= and q= (url_keep writes them there), else the remembered library (_remember_lib's cookie)"""
+        bq = urllib.parse.parse_qs(urllib.parse.urlparse(str(back or "")).query, keep_blank_values=True)
+        libs = self.service.libs()
+        lib = (bq.get("lib") or [""])[0] if "lib" in bq else None
+        if lib is None:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == LIB_MEMORY["/fix"]:
+                    lib = v
+        lib = lib if lib and lib in libs and FIX_LIB_RX.match(lib) else None
+        return lib, filter_q((bq.get("q") or [""])[0])
+
     def _confirm_session(self):
         """who a confirm token or What if's limit is for: a digest of the credentials this request came with (the
         session cookie, a header token, the ForwardAuth user), and the peer on a page with no login. Never the
@@ -2137,7 +2151,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ids_ = [v for k, v in got if k == "id"]
                 ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
                 return self._js_reply(True, words, hidden=n,
-                                      counts=self.service.fix_answer_counts(ar_) if ar_ else None)
+                                      counts=self.service.fix_answer_counts(ar_, *self._fix_filter_of(f.get("back")))
+                                      if ar_ else None)
             # R17-6: with script off the result shows inside the section the rows were hidden from (at=), where
             # the browser lands (#msg), not at the top of a long page
             ids_ = [v for k, v in got if k == "id"]
@@ -2195,7 +2210,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
                          "fields": {"id": f["id"], "days": "0", "back": back}} if f["days"] != "0" else None)
                 return self._js_reply(True, words, hidden=f["days"] != "0", undo=undo,
-                                      counts=self.service.fix_answer_counts(area) if area else None)
+                                      counts=self.service.fix_answer_counts(area, *self._fix_filter_of(back))
+                                      if area else None)
             if f["id"] == PHONE_ALERTS_ID:              # Setup's optional alerts step: "No thanks"
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     PHONE_ALERTS_NOTED))})
