@@ -41,6 +41,14 @@ const BULK_STAGE = "/changes/overlay-bulk";
 const SETUP_HIDE = "/status/hide-setup";
 
 /**
+ * 1.1.2 (the owner's decision 5 of 2026-12-21): Unstage of one staged change (service.py UNSTAGE_POST). Its form
+ * carries the change's index and the digest of the change the page showed; the server refuses it when the staged list
+ * changed since, and the page shows that refusal on the row. Once the server has unstaged it, the row leaves the list
+ * and the counts say what is left, with no page load (afterUnstage).
+ */
+export const UNSTAGE = "/changes/remove";
+
+/**
  * The route a press sends to (dialog-rules.mjs inplaceRoute): the button's own formaction, else the form's action;
  * /act (Search now) goes to SEARCH_NOW. "" when it is not one script may send.
  * @param {HTMLFormElement} form
@@ -196,6 +204,18 @@ async function send(form, route, fields, button, sent, had = false) {
     // quick-forms.mjs set its "Working…" right after the press (a timer of 0): wait for it, then give the button back
     setTimeout(() => clearBusy(form), 0);
   }
+  if (route === UNSTAGE) {
+    // in place, never the page load other staging presses on Changes ask for: the list keeps its place on screen
+    if (!a.ok) {
+      refuseUnstage(form, a.error);
+      showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });
+      return;
+    }
+    afterUnstage(form, a);
+    pollNow(false); // the sidebar's Changes to apply count
+    showToast(a.message);
+    return;
+  }
   if (!a.ok) {
     showToast(a.error ?? "That didn't work. Reload the page and try again.", { tone: "bad" });
     return;
@@ -269,6 +289,148 @@ async function send(form, route, fields, button, sent, had = false) {
     return;
   }
   showToast(a.message, { link: a.link ?? undefined });
+}
+
+/**
+ * Unstage in place for a page whose own script handles its forms (the Ladder's staged list): send this Unstage form
+ * (its action must be UNSTAGE) and, once the server has said it is done, take its row off and write the counts, as on
+ * Changes. A refusal (the staged list changed) shows on the row. Sends only what the form holds, once.
+ * @param {HTMLFormElement} form
+ * @param {HTMLElement | null} [button] the button pressed
+ * @returns {Promise<void>}
+ */
+export async function unstageInPlace(form, button = null) {
+  const route = routeFor(form, button);
+  if (route !== UNSTAGE || form.dataset.busy) {
+    return;
+  }
+  await send(form, UNSTAGE, fieldsOf(form, button), button, [], false);
+}
+
+/**
+ * A count the server sent, as a whole number 0 or more; null for anything else.
+ * @param {unknown} v
+ * @returns {number | null}
+ */
+function countOf(v) {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+}
+
+/**
+ * The server's refusal of an Unstage (the staged list changed in another tab), said on the row itself, as text.
+ * @param {HTMLFormElement} form
+ * @param {unknown} words
+ */
+function refuseUnstage(form, words) {
+  const row = form.closest("li");
+  if (!(row instanceof HTMLElement)) {
+    return;
+  }
+  let el = row.querySelector("span.unref");
+  if (!el) {
+    el = document.createElement("span");
+    el.className = "bad unref";
+    el.setAttribute("role", "status");
+    row.appendChild(el);
+  }
+  setText(el, typeof words === "string" && words ? words : "That didn't work. Reload the page and try again.");
+}
+
+/**
+ * After the server unstaged one change: its row leaves the list (the scroll stays where it was), every Unstage form
+ * after it on the page moves up one index (the server's list moved the same way; each form's digest still names its
+ * own change, so a page that was out of step is refused, never a different change unstaged), and the staged counts
+ * (the step's heading, the step strip, the staged notes, the Ladder's badge) say what is left, as text.
+ * @param {HTMLFormElement} form
+ * @param {Answer & {unstaged?: unknown, staged?: unknown}} a
+ */
+export function afterUnstage(form, a) {
+  const gone = countOf(a.unstaged);
+  const left = countOf(a.staged);
+  const row = form.closest("li");
+  const list = row?.parentElement ?? null;
+  const y = window.scrollY;
+  // the focus goes on to the next row's Unstage (or the one before it), else the step's heading
+  const near = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
+  const nextBtn = near?.querySelector("button");
+  row?.remove();
+  if (gone !== null) {
+    for (const f of Array.from(document.querySelectorAll("form"))) {
+      if (!(f.getAttribute("action") ?? "").endsWith(UNSTAGE)) {
+        continue;
+      }
+      const box = f.querySelector("input[name=index]");
+      const i = box instanceof HTMLInputElement ? Number(box.value) : NaN;
+      if (box instanceof HTMLInputElement && Number.isInteger(i) && i > gone) {
+        box.value = String(i - 1);
+      }
+    }
+  }
+  if (list instanceof HTMLElement && !list.querySelector("li")) {
+    list.hidden = true; // its small heading (Format choices, a library's name) goes with it
+    const head = list.previousElementSibling;
+    if (head instanceof HTMLElement && (head.matches("p.stagedsub") || head.tagName === "H3")) {
+      head.hidden = true;
+    }
+  }
+  if (left !== null) {
+    writeStagedCount(left);
+  }
+  window.scrollTo(window.scrollX, y);
+  if (nextBtn instanceof HTMLElement) {
+    nextBtn.focus({ preventScroll: true });
+  } else {
+    const h = document.querySelector("#staged h2, aside.lstagedp h2");
+    if (h instanceof HTMLElement) {
+      if (!h.hasAttribute("tabindex")) {
+        h.tabIndex = -1;
+      }
+      h.focus({ preventScroll: true });
+    }
+  }
+}
+
+/**
+ * The staged count written where the page shows it: Changes' step heading "(n)" and its step strip, the staged notes
+ * (.stgn) and the Ladder's badge. With nothing left on Changes, the list's own lines go and the step says so.
+ * @param {number} n
+ */
+function writeStagedCount(n) {
+  const words = `${n.toLocaleString("en-US")} ${n === 1 ? "change" : "changes"}`;
+  const step = document.getElementById("staged");
+  const c = step?.querySelector("h2 > span.mut");
+  if (c instanceof HTMLElement) {
+    setText(c, `(${n.toLocaleString("en-US")})`);
+    c.hidden = n === 0;
+  }
+  for (const a of Array.from(document.querySelectorAll("div.stepstrip a[href='#staged'] span.mut"))) {
+    setText(a, n ? n.toLocaleString("en-US") : "none");
+  }
+  for (const el of Array.from(document.querySelectorAll("section.note .stgn"))) {
+    setText(el, words);
+  }
+  for (const el of Array.from(document.querySelectorAll("aside.lstagedp h2 .lbadge"))) {
+    setText(el, n.toLocaleString("en-US"));
+  }
+  if (n === 0 && step) {
+    for (const el of Array.from(step.querySelectorAll("ul.staged, p.stagedsub"))) {
+      if (el instanceof HTMLElement) {
+        el.hidden = true;
+      }
+    }
+    for (const f of Array.from(step.querySelectorAll("form"))) {
+      if ((f.getAttribute("action") ?? "").endsWith("/changes/discard")) {
+        f.hidden = true; // nothing left to discard
+      }
+    }
+    if (!step.querySelector("p.unnone")) {
+      const p = document.createElement("p");
+      p.className = "mut emptyl unnone";
+      setText(p, "Nothing staged now. Add a change below, or stage one from another page.");
+      const h = step.querySelector("h2");
+      h?.after(p);
+    }
+  }
 }
 
 /**

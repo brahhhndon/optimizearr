@@ -252,8 +252,66 @@ class UnstageDigest(LE.Pages):
         self.assertNotIn("error=", r.getheader("Location"))
         self.assertEqual(self.svc.pending_edits(), [])
 
-    def test_not_a_script_post(self):
-        self.assertNotIn("/changes/remove", S.JS_POSTS)
+    def test_unstage_in_place(self):
+        # 1.1.2 (decision 5): with script, Unstage answers JSON: the index taken off and how many are left; a list that
+        # changed since is refused with the same words as the form, and nothing is unstaged
+        import json
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})
+        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "megusta", "value": "900"})
+        edits = self.svc.pending_edits()
+        h = self.req("GET", "/changes")[1].decode()
+        fs = LE.forms(h, "/changes/remove")
+        self.assertEqual(len(fs), 2)
+        self.assertTrue(all("data-inplace" in f for f in fs), fs)       # Changes' Unstage goes in place
+        lad = LE.forms(self.req("GET", "/ladder?lib=sonarr")[1].decode(), "/changes/remove")
+        self.assertTrue(lad and not any("data-inplace" in f for f in lad))   # the Ladder's own script opts in
+        stale = S.edit_digest(edits[1])
+        code, body, _ = self.post("/changes/remove", {"index": "0", "digest": S.edit_digest(edits[0])}, script=True)
+        a = json.loads(body)
+        self.assertEqual(code, 200, a)
+        self.assertTrue(a["ok"])
+        self.assertEqual((a["unstaged"], a["staged"]), (0, 1))
+        self.assertIn("1 change left", a["message"])
+        self.assertEqual(self.svc.pending_edits(), edits[1:])
+        # the page still says index 1 for the second change; the server's list moved: refused, nothing unstaged
+        code, body, _ = self.post("/changes/remove", {"index": "1", "digest": stale}, script=True)
+        a = json.loads(body)
+        self.assertEqual(code, 400)
+        self.assertFalse(a["ok"])
+        self.assertEqual(a["error"], S.UNSTAGE_MOVED)
+        self.assertEqual(len(self.svc.pending_edits()), 1)
+        # script never unstages by index alone (the form's old shape): refused before the handler, nothing unstaged
+        code, _, _ = self.post("/changes/remove", {"index": "0"}, script=True)
+        self.assertEqual(code, 403)
+        code, _, _ = self.post("/changes/remove", {"index": "0", "digest": stale, "confirmed": "1"}, script=True)
+        self.assertEqual(code, 403)
+        self.assertEqual(len(self.svc.pending_edits()), 1)
+        # the page's renumbered form (index 0, its own digest) unstages the last one
+        code, body, _ = self.post("/changes/remove", {"index": "0", "digest": stale}, script=True)
+        self.assertEqual((json.loads(body)["unstaged"], json.loads(body)["staged"]), (0, 0))
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_unstage_script_hook(self):
+        # the in-place code: Changes' route, its refusal on the row, the counts and the hook the Ladder can call
+        src = _testenv.read(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "dialog-inplace.mjs"))
+        self.assertIn('export const UNSTAGE = "/changes/remove";', src)
+        self.assertIn("export async function unstageInPlace(form, button = null)", src)
+        self.assertIn("export function afterUnstage(form, a)", src)
+        self.assertIn("refuseUnstage(form, a.error)", src)
+        self.assertIn("window.scrollTo(window.scrollX, y)", src)
+
+    def test_a_script_post_only_with_its_digest(self):
+        # 1.1.2 (the owner's decision 5 of 2026-12-21): Unstage joins JS_POSTS, always with the change's digest
+        self.assertIn("/changes/remove", S.JS_POSTS)
+        self.assertEqual(S.UNSTAGE_POST, "/changes/remove")
+        dg = "0123456789ab"
+        self.assertEqual(S.script_form_refusal(S.UNSTAGE_POST, {"index": "0", "digest": dg}), "")
+        self.assertEqual(S.script_form_refusal(S.UNSTAGE_POST, {"index": "3", "digest": dg, "back": "ladder",
+                                                                "lib": "sonarr"}), "")
+        for bad in ({"index": "0"}, {"index": "0", "digest": "<x>"}, {"index": "x", "digest": dg},
+                    {"index": "0", "digest": dg, "confirmed": "1"}, {"index": "0", "digest": dg, "back": "/fix"},
+                    {"index": "0", "digest": dg, "lib": "../x"}):
+            self.assertTrue(S.script_form_refusal(S.UNSTAGE_POST, bad), bad)
 
 
 if __name__ == "__main__":

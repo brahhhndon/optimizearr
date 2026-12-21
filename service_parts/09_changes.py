@@ -55,7 +55,8 @@ def apply_card(ap, nxt=None, libs=None):
         btn = "<a class='btn small nav' href='/setup'>Next: Setup's next step →</a>"
     bk = str(ap.get("backup") or "")
     undo = (f"<p class=sc-quiet>Undo: Restore… on <a href='/backups?show={_e(bk)}#b-{_e(bk)}'>Undo an apply</a> (backup "
-            f"<code>{_e(bk)}</code>), one library at a time.</p>" if BACKUP_DIR_RX.match(bk) else "")
+            f"<code>{_e(bk)}</code>), one library at a time.</p>" if BACKUP_DIR_RX.match(bk) else "") + \
+        apply_undo_line(ap, libs)
     if ap.get("config_changed"):
         # the check vouched for the settings as they were: the upgrade search waits until one passes again
         vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
@@ -66,6 +67,21 @@ def apply_card(ap, nxt=None, libs=None):
         btn = again + " " + btn
     return (f"<div class='allclear sc' role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
             f"{line}{undo}<p class=sc-actions>{btn}</p></div></div>")
+
+
+def apply_undo_line(ap, libs=None):
+    """1.1.2 (decision 13 of 2026-12-21): "Undo this Apply…" on the Apply's card and result: Restore… of the backup
+    that Apply took first, a button a library it changed (the Restore gate's own form: its first press shows the dry
+    run on its danger confirm), and the Undo list. "" while it runs or when it named no backup"""
+    bk = str((ap or {}).get("backup") or "")
+    if not BACKUP_DIR_RX.match(bk) or (ap or {}).get("running") or (ap or {}).get("queued"):
+        return ""
+    btns = undo_apply_buttons(bk, libs)
+    q = urllib.parse.quote(bk)
+    if not btns:
+        btns = f"<a class='btn small' href='/backups?show={_e(q)}#b-{_e(q)}'>Undo this Apply…</a>"
+    return (f"<p class='sc-actions undoap'>{btns} <span class=mut>each shows what goes back first, then asks</span> "
+            "· <a class=nw href='/undo'>Every undo →</a></p>")
 
 
 def _apply_changed_words(m):
@@ -248,7 +264,7 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
                 f"applied OK</span> {_e(said if not said or said[-1] in '.!?' else said + '.')}{chk}</li>"
                 f"<li><span class='pill p-warn'>out of date</span> {updated}</li></ul>"
                 "<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
-                "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
+                + apply_undo_line(ap, libs) + "</div>" + (f"<details><summary>What Apply printed, line by line (last 60)</summary><pre>"
                             f"{_e(chr(10).join(run))}</pre></details>" if run else "") + earlier_apply_fold(earlier))
     ok = ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and not ap.get("promote_error")
     # the writes landed and a check after them found something: amber "applied, check found…", not red "failed"
@@ -304,7 +320,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         # the config was rolled back after this Apply, so "live and checked" no longer holds
         rest += (f"<div class=sc-warn><p>The config changed after this Apply (rolled back to {_e(rb.get('name'))} "
                  f"{_when(rb.get('at'))}).</p><p>Run plan to see where Radarr and Sonarr and the config differ.</p></div>")
-    undo = ("<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>")
+    undo = ("<p class=sc-quiet>To put an app back as it was, <a href='/backups'>Undo an apply</a> has Restore…</p>"
+            + apply_undo_line(ap, libs))
     if written and not rechecked:
         if down:
             app_ = " and ".join(dict.fromkeys(arr_word(n) for n in down))
@@ -4834,3 +4851,168 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     return page("Queue", body)
 
 
+
+
+# ---------------------------------------------------------------- the Undo list (the owner's decision 13 of 2026-12-21)
+# One page, newest first, of every undo the app offers: an Apply's and a Restore's Restore… (one library each), Undo
+# this run… of a job's or a button's run journal, the Apps fix buttons' Undo… (Changed from this page), To fix's Undo…
+# of a torrent client change and Move back… of a quarantine move, and the config backups' Roll back…. Each row says
+# what it undoes and when, and its button is the existing one: it opens that undo's own confirm page, the same gate,
+# cap, journal and checks as where it lives. Nothing here is a new write. A run with no undo says "No undo" plainly.
+UNDO_LIST_PATH = "/undo"
+UNDO_LIST_MAX = 300                # rows listed (newest first); the rest are counted
+UNDO_JSTAMP_RX = re.compile(r"-(\d{8})(?:-(\d{6}))?\.jsonl\Z")
+UNDO_BATCH_RX = re.compile(r"^[a-z]{2}(\d{14})")      # a To fix batch id: two letters, then its time
+
+
+def undo_stamp_iso(name):
+    """a journal's file name -> its time as ISO ("" when it has none)"""
+    m = UNDO_JSTAMP_RX.search(str(name or ""))
+    if not m:
+        return ""
+    d, t = m.group(1), m.group(2) or "000000"
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}T{t[:2]}:{t[2:4]}:{t[4:6]}"
+
+
+def undo_batch_iso(b):
+    m = UNDO_BATCH_RX.match(str(b or ""))
+    if not m:
+        return ""
+    s = m.group(1)
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}T{s[8:10]}:{s[10:12]}:{s[12:14]}"
+
+
+def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
+    """an Apply's (or a Restore's) undo: Restore… of the backup it took first, one button a library (the Restore
+    gate's own form: its first press shows the dry run on its danger confirm). "" when the backup has no name"""
+    if not BACKUP_DIR_RX.match(str(name or "")):
+        return ""
+    libs = [str(x) for x in libs or [] if arrtool.INSTANCE_NAME_RX.match(str(x))]
+    if not libs:
+        return ""
+    one = len(libs) == 1
+    return " ".join(restore_button(name, n, protected, label=f"{label}…" if one else f"{label} in {n}…")
+                    for n in libs[:12])
+
+
+def undo_list_rows(svc):
+    """every undo the app offers, newest first: [{"at", "kind", "what", "undo" (html: the existing button or link, or
+    "No undo: …"), "has" (bool: a button)}]. Reads only"""
+    out = []
+    cfg = svc.cfg or {}
+    prot = {n for n, c in (cfg.get("instances") or {}).items() if isinstance(c, dict) and c.get("mode") == "protect"}
+    # 1. Applies and Restores: Restore… of the backup each took first, a library at a time
+    try:
+        backups = svc.activity_backups()
+    except Exception:                     # noqa: BLE001  an odd backup folder loses this part, never the page
+        backups = []
+    for x in backups:
+        name = str(x.get("name") or "")
+        m = BACKUP_DIR_RX.match(name)
+        det = x.get("detail") if isinstance(x.get("detail"), dict) else None
+        if not m or m.group("label") not in ("pre-apply", "pre-restore") or not det:
+            continue
+        held = [str(i) for i in x.get("instances") or []]
+        names = [str(n) for n in det.get("libraries") or []]
+        apply_ = m.group("label") == "pre-apply"
+        where = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+        what = (f"{'Apply' if apply_ else 'Restore'}: {plural(_int(det.get('changes')), 'change')}"
+                + (f" in {where}" if where else ""))
+        btn = undo_apply_buttons(name, [n for n in held if not names or n in names] or held, prot,
+                                 "Undo this Apply" if apply_ else "Undo this Restore")
+        out.append({"at": _stamp_iso(name), "kind": "Apply" if apply_ else "Restore", "what": what,
+                    "undo": (btn + f" <a class=nw href='/backups?show={_e(urllib.parse.quote(name))}#b-"
+                             f"{_e(urllib.parse.quote(name))}'>its backup →</a>") if btn else
+                    "<span class=mut>No undo: its backup holds no library.</span>", "has": bool(btn)})
+    # 2. the jobs' and buttons' run journals (the page buttons' day files are the rows below, by press)
+    try:
+        _, files = journal_rows(svc.state_dir, 1000)
+    except Exception:                     # noqa: BLE001
+        files = []
+    for f in files:
+        name = str(f.get("journal") or "")
+        if name.startswith("actions-"):
+            continue
+        btn = undo_button(name, back="/activity", path=f.get("path"))
+        cmd = journal_undo(name, f.get("path"))
+        if btn.startswith("<form"):
+            cell, has = btn, True
+        elif btn:
+            cell, has = btn, False                 # "Nothing left to undo: …"
+        elif cmd:
+            cell, has = ("<span class=mut>Its undo runs on the server, a dry run first:</span>"
+                         + undo_cmd(svc.cli_line(cmd), "add --apply to do it", HISTORY_CMD_FOLD)), False
+        else:
+            cell, has = f"<span class=mut>No undo: {_e(journal_undo_words(name))}</span>", False
+        out.append({"at": undo_stamp_iso(name), "kind": "Run", "what": journal_html(name)
+                    + f" <span class=mut>({plural(_int(f.get('writes', f.get('rows'))), 'change')})</span>",
+                    "undo": cell, "has": has, "html": True})
+    # 3. Apps → Changed from this page: each fix button's write with its Undo… (Stop checking's config backup too)
+    try:
+        recent = svc.fix_recent()
+    except Exception:                     # noqa: BLE001
+        recent = []
+    for r in recent or []:
+        if not isinstance(r, dict):
+            continue
+        has = isinstance(r.get("undo"), dict)
+        out.append({"at": str(r.get("at") or ""), "kind": "Apps fix", "what": _fix_recent_what(r),
+                    "undo": _fix_recent_cell(r) if has else
+                    f"<span class=mut>No undo: {_e(r.get('why') or 'change it back in the app')}</span>",
+                    "has": has, "html": True})
+    # 4. To fix: a torrent client change from the page (Undo…) and a quarantine move (Move back…)
+    try:
+        items = svc.fix_items()
+    except Exception:                     # noqa: BLE001
+        items = []
+    for i in items:
+        for a in i.get("acts") or []:
+            if not isinstance(a, dict) or a.get("do") not in ("qbit-undo", "quarantine-undo"):
+                continue
+            q = a["do"] == "quarantine-undo"
+            back = "/fix?area=storage" if q else "/fix?area=torrents"
+            out.append({"at": undo_batch_iso(a.get("target")), "kind": "Quarantine" if q else "Torrents",
+                        "what": _e(f"{i.get('what') or ''}: {i.get('detail') or ''}".strip(": ")),
+                        "undo": act_form(a, back, "small"), "has": True, "html": True})
+    # 5. the config: each backup a Settings save kept, with Roll back… (it puts back the config before that save)
+    staged = bool(svc.pending_edits())
+    try:
+        cb = svc.config_backup_rows()
+    except Exception:                     # noqa: BLE001
+        cb = []
+    for r in cb:
+        btn = ("<button disabled title='Off while Changes holds staged edits'>Roll back…</button>" if staged else
+               post_form(ROLLBACK_POST, {"backup": r["name"]}, "Roll back…", "small"))
+        out.append({"at": str(r.get("at") or ""), "kind": "Config save",
+                    "what": _e("Settings save" + (f": {r['summary']}" if r.get("summary") else "")),
+                    "undo": btn + " <span class=mut>puts back the config from before this save (later saves "
+                                  "go too)</span>", "has": not staged, "html": True})
+    out.sort(key=lambda r: str(r.get("at") or ""), reverse=True)
+    return out
+
+
+def render_undo_list(rows, now=None):
+    """/undo: every undo in one list, newest first; each row its existing button (its own confirm page) or "No
+    undo" said plainly"""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    out = [help_list([Html("Each button is the one on the undo's own page, with its own confirm page. Nothing "
+                           "changes from this list itself."),
+                      Html("Page buttons such as Search now, Grab and Remove… have no undo: each one's confirm page "
+                           "says so. <a href='/activity'>The Activity log</a> lists everything this tool did.")])]
+    if not rows:
+        out.append("<section class=empty><h2>Nothing to undo</h2><p>No Apply with a backup, no run, no fix button "
+                   "and no config save to put back yet.</p></section>")
+        return page("Undo", "".join(out))
+    shown = rows[:UNDO_LIST_MAX]
+    trs = []
+    for r in shown:
+        at = str(r.get("at") or "")
+        when = when_text(at, now, zone=True) if local_dt(at) else "<span class=mut>-</span>"
+        what = r["what"] if r.get("html") else _e(r["what"])
+        trs.append(f"<tr class='{'uhas' if r.get('has') else 'unone'}'><td class=nw>{when}</td>"
+                   f"<td>{_e(r.get('kind'))}</td><td>{what}</td><td>{r['undo']}</td></tr>")
+    out.append("<section id=undo-list><table><tr><th>when</th><th>type</th><th>what it undoes</th><th>undo</th></tr>"
+               + "".join(trs) + "</table>"
+               + (f"<p class=mut>{plural(len(rows) - len(shown), 'older row')} not listed.</p>"
+                  if len(rows) > len(shown) else "") + "</section>")
+    return page("Undo", "".join(out))

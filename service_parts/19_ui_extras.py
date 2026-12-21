@@ -2350,10 +2350,14 @@ BULK_BACKS = frozenset({"/leaving-soon", "/upgrades"}) | FIX_BACKS
 # moved from where it sits now (the place worked out by the server). Ranks Up/Down of decision 4, staging only
 # 1.1.2 preview (the Ladder, approved by the owner on 2026-12-21 as a prototype): RANK_PLACE_POST, Up, Down and Place
 # of one x265 rank in one library. It only stages (rank_places in the pending instances.json), like CTIER_POST
+# 1.1.2 (the owner's decision 5 of 2026-12-21): UNSTAGE_POST, Unstage of one staged change in place, always with the
+# digest of the change the page showed (a list that changed since is refused, as for the form). It only takes a change
+# back out of the pending files: nothing reaches an arr, a client or the config
+UNSTAGE_POST = "/changes/remove"
 JS_POSTS = frozenset({WIDTH_POST, THEME_POST, "/fix/ignore", "/jobs/run", "/api/stop-sweep", CTIER_POST, LEGACY_POST,
                       "/changes/move", FMTKEEP_POST, "/changes/overlay", SEARCH_NOW_POST, BULK_HIDE_POST,
                       SETUP_HIDE_POST, "/changes/score", "/changes/decision", BULK_POST, LEGACY_STEP_POST,
-                      RANK_PLACE_POST})
+                      RANK_PLACE_POST, UNSTAGE_POST})
 # the one JS_POSTS route that sends something to an app (an arr's search); the tests name it as the one exception
 JS_APP_WRITES = frozenset({SEARCH_NOW_POST})
 # the bytes of a script's form _script_shape_gate reads ahead (every JS_POSTS form is small; a longer one is refused);
@@ -2389,6 +2393,23 @@ def search_now_refusal(f):
         return "one season"
     if do == "episode-search" and not re.match(r"^[1-9]\d{0,8}\Z", str(f.get("episode") or "")):
         return "one episode"
+    return ""
+
+
+def unstage_refusal(f):
+    """why UNSTAGE_POST may not take this form from script ("" when it may): Unstage of one change, the fields its
+    button sends (Changes: index and digest; the Ladder adds back and lib), and always the digest of the change the
+    page showed, so script never unstages by index alone. The handler checks the digest against the list again"""
+    if not set(f) <= {"index", "digest", "back", "lib"}:
+        return "only the fields Unstage sends"
+    if not re.match(r"^\d{1,4}\Z", str(f.get("index") or "")):
+        return "one staged change"
+    if not UNSTAGE_DIGEST_RX.match(str(f.get("digest") or "")):
+        return "only Unstage of the change the page showed (reload the page)"
+    if f.get("back", LADDER_BACK) != LADDER_BACK:
+        return "only Unstage on Changes or the Ladder"
+    if f.get("lib") and not arrtool.INSTANCE_NAME_RX.match(str(f["lib"])):
+        return "one library"
     return ""
 
 
@@ -2457,6 +2478,8 @@ def script_form_refusal(path, f):
         return "" if "all" not in f and f.get("name") else "only one format's choice, Keep all or the recommendations"
     if path == "/changes/decision":
         return "" if "then" not in f else "Setup's card goes on to Run plan: press it on the page"
+    if path == UNSTAGE_POST:
+        return unstage_refusal(f)
     return "not a route page script may post to"
 
 
@@ -2533,6 +2556,8 @@ def inplace_forms(body, dialog=False):
         tag_a, act, tag_b, inner = m.groups()
         if "data-inplace" in tag_a + tag_b or _inplace_refusal(act, inner):
             return m.group(0)
+        if act == UNSTAGE_POST and "back" in _hidden_fields(inner):
+            return m.group(0)            # the Ladder's Unstage: its own script sends it (dialog-inplace.mjs unstageInPlace)
         return f"<form{tag_a}action='{act}'{tag_b} data-inplace>{inner}</form>"
     body = _INPLACE_FORM_RX.sub(one, body)
 

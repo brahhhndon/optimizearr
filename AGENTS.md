@@ -154,7 +154,8 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   tests/test_page_script.py). Script may POST only to `JS_POSTS`, never with `confirmed` or `understood`; a write to
   an app, a client, a file or the config never joins it. The one exception, approved by the owner on 2026-12-18: Search
   now's own route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act
-  itself never joins.
+  itself never joins. Approved by the owner on 2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`,
+  `/changes/remove`, one staged change, always with its digest; it only takes a change out of the pending files).
   CONTRIBUTING.md, "Page script", has the rules.
 
 ## Working on the code

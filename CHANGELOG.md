@@ -17,6 +17,17 @@ minor, and 2.0.0 is kept for a major update.
   staged, and from the Ladder's profile line. Whole numbers, the minimum never over the until score, the step at
   least 1, and the ladder's own checks run on the staged values; never on a Read only library. Plan and Apply on
   Changes; Unstage takes it back.
+- **Changes: Unstage in place.** With script on, Unstage takes the change off the staged list and updates the counts
+  without a page load, and the page stays where it was. If the list changed in another tab, it is refused with the
+  same words as before, shown on the row, and nothing is unstaged. Without script it is the same form as before.
+  (`/changes/remove` joins the routes page script may post to, approved by the owner on 2026-12-21; it always
+  carries the digest of the change the page showed.)
+- **Undo:** one list of every undo the app offers (`/undo`), newest first: Applies and Restores, job runs, the Apps
+  fix buttons, torrent client and quarantine changes, and config saves. Each row says what it undoes and when, with
+  that undo's own button, which shows what goes back and asks first. A run with no undo says "No undo" and why. Undo
+  an apply's **All undos** and Activity log → Undo link there.
+- **Changes: Undo this Apply…** on the Apply's card and its result: Restore… of the backup that Apply took first, one
+  button a library, with its usual dry run and confirm.
 - **Queue cleaning** blocklists a torrent that never got its metadata, and removes it from the torrent client. It
   has no files and nothing downloaded, so its unknown private flag no longer keeps it there; Sonarr or Radarr then
   tries another release instead of the same dead magnet. Anything with files keeps every guard it had.
