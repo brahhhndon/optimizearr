@@ -56,7 +56,7 @@ class Units(unittest.TestCase):
     def test_section_and_confirm(self):
         h = S.search_first_html(cfg({"sonarr": 1}))
         self.assertIn("<section id=searched-first><h2>Searched first</h2>", h)
-        self.assertIn("Now: sonarr, then every other library.", h)
+        self.assertIn("<p>Now: sonarr, then every other library.</p>", h)
         seen = S.search_first_seen(cfg({"sonarr": 1}))
         self.assertRegex(seen, S.SEARCH_FIRST_SEEN_RX)
         self.assertIn(f"action='{S.SEARCH_FIRST_POST}'><input type=hidden name='lib' value='radarr'><input "

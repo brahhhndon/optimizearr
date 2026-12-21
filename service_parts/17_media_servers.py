@@ -2809,9 +2809,8 @@ def search_first_html(cfg):
         btn = post_form(SEARCH_FIRST_POST, {"lib": n, "do": do, "seen": seen}, label, "small",
                         aria=f"{label.rstrip('…')}: {n}")
         rows.append(f"<tr><td>{_e(n)}</td><td>{state}</td><td>{btn}</td></tr>")
-    return ("<section id=searched-first><h2>Searched first</h2><p class=mut>In each turn of the upgrade search, a "
-            "library searched first goes before the others. It changes the order only: the searches a day, each "
-            "kind's share and every safety check stay as they are. Now: "
+    return ("<section id=searched-first><h2>Searched first</h2><p class=mut>A library searched first goes before "
+            "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p>Now: "
             f"{_e(search_first_order_words(sw.get('library_priority')))}.</p><table><tr><th>library</th>"
             f"<th>order</th><th></th></tr>{''.join(rows)}</table></section>")
 
