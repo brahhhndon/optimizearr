@@ -125,10 +125,22 @@ class LeavingSoonDeleteSwitch(Base):
     def test_confirm_first_then_saved_with_a_backup(self):
         code, body, _ = self.save({"section": "ls_delete", "enabled": "on"}, confirmed=False)
         self.assertEqual(code, 200)
-        self.assertIn("Turn on deleting for Leaving Soon?", body.decode())
+        page = body.decode()
+        self.assertIn("Turn on deleting for Leaving Soon?", page)
+        # 8b (2026-12-21): the red danger confirm, its tick box required
+        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("name=understood value=1 required", page)
+        self.assertIn(S._e(S.LS_DELETE_UNDERSTOOD), page)
+        self.assertFalse(self.on())
+        code, _, h = self.save({"section": "ls_delete", "enabled": "on"})          # no tick: refused
+        self.assertEqual(code, 303)
+        self.assertIn("tick the box", self.flash(h))
+        self.assertFalse(self.on())
+        code, _, h = self.req("POST", "/settings/config", self.html(self.ck),       # ticked, without the page's token
+                              {"section": "ls_delete", "enabled": "on", "confirmed": "1", "understood": "1"})
         self.assertFalse(self.on())
         n = len(self.backups())
-        code, _, h = self.save({"section": "ls_delete", "enabled": "on"})
+        code, _, h = self.save({"section": "ls_delete", "enabled": "on", "understood": "1"})
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/leaving-soon?msg="), self.flash(h))
         self.assertIs(self.on(), True)
@@ -142,6 +154,17 @@ class LeavingSoonDeleteSwitch(Base):
                               {"section": "ls_delete", "enabled": "on", "confirmed": "1"})
         self.assertEqual(code, 403)
         self.assertFalse(self.on())
+
+    def test_turning_delete_off_is_one_plain_save(self):
+        self.save({"section": "ls_delete", "enabled": "on", "understood": "1"})
+        self.assertIs(self.on(), True)
+        code, body, _ = self.save({"section": "ls_delete", "enabled": "off"}, confirmed=False)
+        page = body.decode()
+        self.assertNotIn("class='dlg dlg-bad'", page)
+        self.assertNotIn("name=understood", page)
+        code, _, h = self.save({"section": "ls_delete", "enabled": "off"})
+        self.assertEqual(code, 303)
+        self.assertIs(self.on(), False)
 
     def test_a_bad_value_goes_back_to_leaving_soon(self):
         code, _, h = self.save({"section": "ls_delete", "enabled": "yes"})

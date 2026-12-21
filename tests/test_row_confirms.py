@@ -28,6 +28,10 @@ def act_cases():
              ({"do": "queue-remove", "instance": "radarr", "title": "Heat", "release": "Heat.1995"},
               {"protocol": "torrent"}),
              ({"do": "queue-remove", "instance": "radarr", "title": "Heat"}, {"protocol": "usenet"}),
+             ({"do": "queue-keep", "instance": "radarr", "title": "Heat", "release": "Heat.1995"},
+              {"protocol": "torrent", "release": "Heat.1995", "client": "qb",
+               "sends": "DELETE /queue/9?removeFromClient=false&blocklist=false&skipRedownload=false"
+                        "&changeCategory=false"}),
              ({"do": "delete-file", "instance": "radarr", "title": "Heat", "path": "/m/h.mkv", "after": "search"},
               {"recycle": "/bin"}),
              ({"do": "delete-file", "instance": "radarr", "title": "Heat", "path": "/m/h.mkv"}, {"recycle": ""}),

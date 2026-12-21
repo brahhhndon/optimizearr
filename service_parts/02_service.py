@@ -11167,6 +11167,17 @@ class Service:
             if not num("queue"):
                 raise ValueError("queue: Radarr/Sonarr's queue id")
             args += [f"--queue={f['queue']}"] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+        if do == "queue-keep":
+            # decision 7 (2026-12-21): the arr forgets one torrent's queue record, the client keeps everything; a
+            # fixed shape with no options (never --blocklist), a torrent only (arrtool and its gate read it again)
+            if not num("queue"):
+                raise ValueError("queue: Radarr/Sonarr's queue id")
+            if f.get("blocklist") not in (None, ""):
+                raise ValueError("blocklist: keeping the torrent never blocklists it")
+            if self.queue_protocol(inst, f["queue"]) == "usenet":
+                raise ValueError("this is a Usenet download: only a torrent can be taken off the queue this way "
+                                 "(use Remove…)")
+            args.append(f"--queue={f['queue']}")
         if do in arrtool.REPLACE_ACTIONS:
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: its files are not replaced from here (delete it in Radarr/Sonarr)")
@@ -11561,6 +11572,15 @@ class Service:
                 raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
                                  "first: nothing was changed")
             args = args + ["--understood"]
+        if do == "queue-remove" and self.queue_protocol(f.get("instance"), f.get("queue")) != "usenet":
+            # 8a (2026-12-21): a torrent's Remove… deletes its files from the client: the red confirm's tick box,
+            # checked here and by arrtool (QUEUE_REMOVE_FILES_UNTICKED) right before the send. A download the last
+            # queue report saw as Usenet has no tick box; arrtool reads the live record and refuses a torrent unticked
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{QUEUE_REMOVE_FILES_UNDERSTOOD}\" first: nothing was removed")
+            args = args + ["--understood"]
+        elif do == "queue-remove" and f.get("understood") == "1":
+            args = args + ["--understood"]
         if do == "delete-file" and f.get("understood") == "1":
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
@@ -11640,8 +11660,9 @@ class Service:
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
-        if do in ("queue-remove", "queue-grab"):
-            self.mark_queue_acted(f, "removed just now" if do == "queue-remove" else "grabbed just now")
+        if do in ("queue-remove", "queue-grab", "queue-keep"):
+            self.mark_queue_acted(f, {"queue-remove": "removed just now", "queue-grab": "grabbed just now"}.get(
+                do, "taken off the queue just now (the torrent stays)"))
         if do == "indexer-suggested":
             # what arrtool wrote, as data ({"id", "name", "after"} each; the message is only for the flash): by
             # Prowlarr id, like the row buttons, so a later press or an Undo of the same indexer replaces it

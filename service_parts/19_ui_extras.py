@@ -3315,6 +3315,7 @@ RECHECK_ACTS = {
     "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
     "releases": ((), "it only lists releases"), "episode-releases": ((), "it only lists releases"),
     "grab": ((), _ASKS_THE_ARR), "queue-grab": ((), _QUEUE_MARKS), "queue-remove": ((), _QUEUE_MARKS),
+    "queue-keep": ((), _QUEUE_MARKS),
     "subs": ((), "it asks Bazarr to search. The subtitle check reads what arrives at its next run"),
     "sab-resume": ((), "the Queue page reads the download client when it opens"),
     "nzbget-resume": ((), "the Queue page reads the download client when it opens"),

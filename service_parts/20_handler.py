@@ -2572,15 +2572,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and queue_remove_kind(f, preview) == "usenet" or
-                    do in ("grab", "sweep-allow") else None,
+                    do in ("grab", "sweep-allow", "queue-keep") else None,
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
-                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else None,
+                    SWEEP_ALLOW_CHECK if do == "sweep-allow" else
+                    QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
-                    current="/queue" if do == "queue-remove" else None,
+                    current="/queue" if do in ("queue-remove", "queue-keep") else None,
                     aside=replace_file_aside(f),
                     **getattr(act_text, "slots", {})),
                     "text/html; charset=utf-8")
@@ -2615,7 +2616,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
         loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
-        if f.get("do") == "queue-remove":
+        if f.get("do") in ("queue-remove", "queue-keep"):
             loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
         return self._send(303, "ok", extra={"Location": loc})
 
@@ -3884,6 +3885,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("section") == "quarantine_on" and f.get("enabled") == "on" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn quarantine on; nothing was changed")
+                if f.get("section") == "ls_delete" and f.get("enabled") == "on" and \
+                        f.get("confirmed") == "1" and f.get("understood") != "1":
+                    # 8b (2026-12-21): turning Leaving Soon's delete on is a red danger confirm with its tick box
+                    raise ValueError("tick the box on the confirm page to turn deleting on; nothing was changed")
                 if f.get("section") == "report_only" and f.get("enabled") == "off" and \
                         f.get("confirmed") == "1" and f.get("understood") != "1":
                     raise ValueError("tick the box on the confirm page to turn writers back on; nothing was changed")
@@ -3909,6 +3914,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                      "was changed")
                 # a save with a danger tick box (decision 2, 1.1.0): only its confirm page's own form saves it
                 danger = bool((f.get("section") == "quarantine_on" and f.get("enabled") == "on") or
+                              (f.get("section") == "ls_delete" and f.get("enabled") == "on") or
                               (f.get("section") == "report_only" and f.get("enabled") == "off") or
                               sw_on or static_off or ro_adding or guards_off or writers)
                 if danger and f.get("confirmed") == "1" and not self._ctok_take(CONFIG_POST, f, tok):
@@ -3924,13 +3930,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._readable = True
                     back = settings_form_back(f, tab)       # Cancel: back to the card or row it came from (3.F7)
                     if f.get("section") == "ls_delete":
-                        return self._send(200, render_confirm("Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg,
-                                                                                            svc.report("fleet")),
-                                                              CONFIG_POST, f, "Turn delete on" if f.get("enabled") ==
-                                                              "on" else "Turn delete off", "/leaving-soon",
-                                                              tone="warn" if f.get("enabled") == "on" else "info",
-                                                              current="/leaving-soon"),
-                                          "text/html; charset=utf-8")
+                        on = f.get("enabled") == "on"
+                        # 8b: on is the red danger confirm (banner, tick box checked above, the confirm's token);
+                        # off is one plain save
+                        return self._send(200, render_confirm(
+                            "Confirm", ls_delete_confirm_text(f.get("enabled"), svc.cfg, svc.report("fleet")),
+                            CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"})
+                            if on else f, "Turn delete on" if on else "Turn delete off", "/leaving-soon",
+                            danger=on, tone=None if on else "info", check=LS_DELETE_UNDERSTOOD if on else None,
+                            current="/leaving-soon"), "text/html; charset=utf-8")
                     if f.get("section") == "quarantine_on":
                         on = f.get("enabled") == "on"
                         return self._send(200, render_confirm(

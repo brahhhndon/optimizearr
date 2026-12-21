@@ -568,7 +568,8 @@ class Buttons(unittest.TestCase):
         libs = {"kr": {"app": "radarr", "mode": "protect"}, "rad": {"app": "radarr", "mode": "tiered"}}
         r = {"instance": "rad", "category": "needs_you", "downloadId": "abc", "movieId": 4, "queue_id": 9,
              "protocol": "torrent", "title": "T"}
-        self.assertEqual([a["label"] for a in S.queue_acts(r, libs)], ["Import…", "Remove…", "Remove and blocklist…"])
+        self.assertEqual([a["label"] for a in S.queue_acts(r, libs)],
+                         ["Import…", "Remove…", "Remove and blocklist…", "Remove from the queue, keep the torrent…"])
         self.assertEqual([a["label"] for a in S.queue_acts(dict(r, instance="kr", protocol="usenet"), libs)],
                          ["Remove…"])
         self.assertEqual(S.queue_acts(dict(r, instance="other"), libs), [])

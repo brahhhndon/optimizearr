@@ -1598,6 +1598,8 @@ ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "r
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
+# Queue's Remove… of a torrent (8a, 2026-12-21): its red confirm's tick box, checked by the service and arrtool
+QUEUE_REMOVE_FILES_UNDERSTOOD = "I understand the torrent's downloaded files are deleted from the download client"
 # the danger confirms of the qBittorrent and quarantine buttons
 # Remove with files: the tick names the one outcome that applies (the quarantine is on, or the files are deleted)
 REMOVE_FILES_DELETED = "I understand these torrents are removed and their files are deleted for good"
@@ -1834,6 +1836,8 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "sab-resume": "Starts SABnzbd's downloads again", "grab": "Sends this release to your download client",
             "search": "Radarr/Sonarr searches for this title now", "refresh": "Radarr/Sonarr re-reads this title and its files",
             "monitor": "Asks first", "unmonitor": "Asks first", "queue-remove": "Asks first",
+            "queue-keep": "Asks first: Radarr/Sonarr forgets the download; the torrent and its files stay in the "
+                          "client",
             "delete-file": "Asks first", "import": "Shows what would be imported, then asks",
             "replace-corrupt": "Shows what is deleted and searched for, then asks (a red confirm)",
             "force-import": "Shows each file and its title, then asks",
@@ -2548,6 +2552,14 @@ def queue_remove_kind(f, preview):
 
 QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and delete its files",
                       "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it from the queue"}
+# decision 7 (2026-12-21): the Queue row's "Remove from the queue, keep the torrent and its files" (queue-keep)
+QUEUE_KEEP_LABEL = "Take it off the queue, keep the torrent"
+QUEUE_KEEP_UNDO = "none: the torrent stays in the client; Radarr/Sonarr may grab it again."
+
+
+def queue_remove_needs_tick(f, preview):
+    """8a: a Remove… confirm whose removal may delete a torrent's files (anything but a known Usenet download)"""
+    return f.get("do") == "queue-remove" and queue_remove_kind(f, preview) != "usenet"
 
 
 def delete_file_label(f):
@@ -2574,6 +2586,8 @@ def act_button_label(f, preview):
     p = preview if isinstance(preview, dict) else {}
     if do == "queue-remove":
         return QUEUE_REMOVE_LABEL[queue_remove_kind(f, preview)]
+    if do == "queue-keep":
+        return QUEUE_KEEP_LABEL
     if do == "delete-file":
         return delete_file_label(f)
     if do in arrtool.CLIENT_ACTIONS:
@@ -2853,6 +2867,21 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                 + (f" <b>On the list because:</b> {_e(pv['why'])}" if pv.get("why") else ""))
         return confirm_text(f"<h2>{head}</h2><p class=dlg-lead>{lead}</p>{unpack}{priv}",
                             does=_e(does), keeps=_e(keeps), undo=undo)   # undo: the fixed words above (HTML)
+    if do == "queue-keep":
+        rel = what if f.get("title") else _e(f.get("release") or "this download")
+        pv = preview if isinstance(preview, dict) else {}
+        lead = ((f"<code class=rel>{_wb(pv.get('release') or f.get('release'))}</code> in <b>{lib}</b>."
+                 if pv.get("release") or f.get("release") else f"In <b>{lib}</b>.")
+                + (f" Download client: <b>{_e(pv['client'])}</b>." if pv.get("client") else ""))
+        return confirm_text(
+            f"<h2>Take {rel} off the queue and keep the torrent?</h2><p class=dlg-lead>{lead}</p>",
+            does=_e("Radarr/Sonarr forgets this download: its queue entry goes. Nothing is blocklisted and no search "
+                    "starts. It is never imported from here."),
+            keeps=_e("The torrent, its downloaded files and its seeding stay in the download client, as they are. "
+                     "Only a torrent: a Usenet download is refused."),
+            undo=_e(QUEUE_KEEP_UNDO[0].upper() + QUEUE_KEEP_UNDO[1:]),
+            detail=_e(f"One write: {pv['sends']} (read again right before it is sent: still this title's, still "
+                      "a torrent). Journaled in the Activity log.") if pv.get("sends") else None)
     if do == "delete-file":
         search = f.get("after") == "search"
         does = ("Radarr/Sonarr deletes this file, then searches for a new copy." if search else
@@ -3273,6 +3302,10 @@ def queue_acts(r, libs, marks=None):
         if r.get("protocol") == "torrent":
             out.append(dict(q, blocklist="1", label="Remove and blocklist…",
                             aria=f"Remove {base['title']} from the queue and blocklist it…"))
+            # decision 7 (2026-12-21): the arr forgets it, the client keeps the torrent and its files (amber confirm)
+            out.append(dict(base, do="queue-keep", item=str(item), queue=str(r["queue_id"]), neutral=True,
+                            label="Remove from the queue, keep the torrent…",
+                            aria=f"Remove {base['title']} from the queue and keep the torrent and its files…"))
     return out
 
 

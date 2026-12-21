@@ -607,7 +607,10 @@ Queue shows the latest few under **Recent strikes**.
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
   copy mode, so the download stays; refused on Read only libraries, and for a Usenet download unless its download
   client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
-  torrent **Remove and blocklist…**. Every queued release has an Explain link. A needs-you row without Import…
+  torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
+  and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
+  torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
+  grab it again). Every queued release has an Explain link. A needs-you row without Import…
   says so in one line in its Why cell ("No Import… here: import it in Radarr (Activity → Queue → Manual Import).");
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
@@ -1765,7 +1768,8 @@ With a confirm page that says what will happen:
 | Button | Where | What it does | Undo |
 |---|---|---|---|
 | **Monitor… / Unmonitor…** | Title pages, To fix | One title or season | The other button |
-| **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again | None |
+| **Remove…** / **Remove and blocklist…** | Queue | A queued download (a torrent from its client too, unless it shares files with another torrent; a Usenet download is only dropped from the arr's queue, SABnzbd keeps it); blocklisting searches again. A torrent's confirm is red with a tick box | None |
+| **Remove from the queue, keep the torrent…** | Queue (torrents) | Only the arr's queue record; the torrent and its files stay in the client, nothing blocklisted, no search | None: Radarr/Sonarr may grab it again |
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again | The arr's Recycle Bin |
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |

@@ -2006,6 +2006,9 @@ def ls_delete_mutation(f, cfg):
                     if want == "on" else "Leaving Soon: delete OFF")
 
 
+# 8b (2026-12-21): Leaving Soon's Turn delete on…: the red confirm's tick box, checked by the service
+LS_DELETE_UNDERSTOOD = ("I understand Delete ticked… deletes titles' files through Radarr and Sonarr, and where an app "
+                        "has no Recycle Bin they are gone for good")
 QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files out of Radarr and Sonarr's folders"
 
 

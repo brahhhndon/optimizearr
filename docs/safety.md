@@ -48,7 +48,9 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
   ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
   and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
-  confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin.
+  confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin or when a
+  torrent's files leave its client. A queue item's **Remove from the queue, keep the torrent…** takes only the arr's
+  queue record (amber: the torrent and its files stay in the client).
 - **Nothing reaches an app without a page password.** Until you set one, the page can't apply, restore, save the
   config or press a button that writes to an arr, a client or a media server. Anyone who can reach it can still read
   every page, stage changes, run jobs that only read, hide rows and stop the upgrade search, so set a password first and

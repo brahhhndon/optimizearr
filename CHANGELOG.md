@@ -5,6 +5,12 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Unreleased (1.1.2)
 
+- **Queue:** a torrent row has **Remove from the queue, keep the torrent…**: Radarr or Sonarr forgets the download,
+  and the torrent, its files and its seeding stay in the download client. Nothing is blocklisted and no search
+  starts. Its confirm page is amber, and it refuses anything that isn't a torrent.
+- **Queue:** **Remove…** and **Remove and blocklist…** on a torrent, which delete its files from the download client,
+  now need the red confirm's tick box.
+- **Leaving Soon:** **Turn delete on…** is a red confirm with a tick box.
 - **Queue cleaning** blocklists a torrent that never got its metadata, and removes it from the torrent client. It
   has no files and nothing downloaded, so its unknown private flag no longer keeps it there; Sonarr or Radarr then
   tries another release instead of the same dead magnet. Anything with files keeps every guard it had.

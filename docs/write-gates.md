@@ -867,7 +867,29 @@ These may act on any library in the config, protect mode included, unless noted.
   episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
   that is monitored again counts as kept (see Leaving Soon below).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
-  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md.
+  only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
+  deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,
+  the owner's decision 8 of 2026-12-21): a red banner and the tick box "I understand the torrent's downloaded files
+  are deleted from the download client" (`QUEUE_REMOVE_FILES_UNDERSTOOD`). The service refuses `queue-remove` without
+  `understood=1` unless the report says Usenet, and passes `--understood`; arrtool reads the live record and refuses a
+  removal with `removeFromClient=true` without `--understood` (`QUEUE_REMOVE_FILES_UNTICKED`), before the journal and
+  the send. A Usenet removal, and a torrent kept in the client (a cross-seed, an unread client), need no tick.
+- **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
+  on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
+  stay in the client, nothing is blocklisted and no search starts. The one write is
+  `DELETE /queue/<id>?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false`, no body.
+  `skipRedownload` is fixed false: without a blocklist Radarr and Sonarr start no search either way (only their
+  MarkAsFailed reads it), so there is no search choice to offer. Its own gate, `Client._queue_keep_ok`
+  (`QUEUE_KEEP_RX`, that exact shape; the one path `act_queue_keep` binds in `Client.queue_keep`, set by `cmd_act`
+  alone; the record read again inside the gate and sent only when its protocol is `torrent`; an unread record is
+  refused). While `queue_keep` is bound no other queue DELETE gets through, and the Remove… regex is never widened for
+  it. Torrents only: the service refuses a form the last queue report shows as Usenet or with any `blocklist`, and
+  arrtool refuses a record that isn't a torrent (`QUEUE_KEEP_NOT_TORRENT`) before the journal. Protected libraries:
+  as Remove…, allowed (it takes nothing from the client). An amber confirm (no tick box: nothing is deleted) shows
+  the dry run `act --do=queue-keep --preview` (only reads: the live record, its client and the exact DELETE); a
+  refused dry run shows no button. One row a press (no bulk form), never a schedule, Run now or webhook. Journaled
+  first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
+  Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
@@ -1206,6 +1228,10 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
+- Queue's **Remove…** and **Remove and blocklist…** of a torrent (its files leave the client; 1.1.2, above): the
+  service and arrtool both check the tick box.
+- Leaving Soon's **Turn delete on…** (`leaving_soon.delete.enabled` off to on; 1.1.2, the owner's decision 8 of
+  2026-12-21; below).
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
   Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
@@ -1297,6 +1323,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
+  - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
+    save with its backup and model check) is a red danger confirm (1.1.2): a red banner and the required tick box
+    `LS_DELETE_UNDERSTOOD`, which the service checks (without `understood=1` nothing is saved), and the confirm
+    page's single-use token, as every danger save. arrtool reads the switch on each `ls-delete` and still needs its
+    own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon

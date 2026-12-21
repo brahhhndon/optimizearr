@@ -14,7 +14,8 @@ SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or 
 SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "monitor", "unmonitor", "queue-remove",
                 "delete-file", "episode-search", "episode-releases", "queue-grab", "unblock", "rename",
                 "plex-refresh", "plex-fix-date", "nzbget-resume", "ls-keep", "snooze", "unsnooze", "ms-fix-date",
-                "ms-refresh", "add-title", "snooze-series", "unsnooze-series", "sweep-allow", "sweep-hold")
+                "ms-refresh", "add-title", "snooze-series", "unsnooze-series", "sweep-allow", "sweep-hold",
+                "queue-keep")
 # 1.1.1: Allow an upgrade… (sweep-allow, after an amber confirm with a tick box) and its undo Hold
 # again (sweep-hold, one click): one allow per upgrade-search target in sweep-meta.json, this tool's own state, never
 # an arr call. The allow lifts only the hand-picked, score-drift and compact-collection guards (SWEEP_ALLOW_GUARDS), for
@@ -63,10 +64,24 @@ FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-mana
 FIX_TARGETS_MAX = 20
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
-CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "delete-file", "unblock", "rename", "plex-fix-date",
-                   "ms-fix-date", "ms-refresh", "add-title", "sweep-allow") + FIX_ACTIONS
+CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete-file", "unblock", "rename",
+                   "plex-fix-date", "ms-fix-date", "ms-refresh", "add-title", "sweep-allow") + FIX_ACTIONS
 # these print a read-only preview (act ... --preview) that the confirm page shows
-PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow") + FIX_ACTIONS
+PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow",
+                   "queue-keep") + FIX_ACTIONS
+# Queue's "Remove from the queue, keep the torrent and its files" (queue-keep, the owner's decision 7 of 2026-12-21):
+# the arr forgets one torrent's queue record and nothing else. Its own gate (Client._queue_keep_ok): exactly this
+# shape, the one path cmd_act bound (queue_keep), and the record read again inside the gate as a torrent; never Usenet,
+# never blocklisted, never from the client. skipRedownload is false: without a blocklist the arr starts no search
+# either way (its MarkAsFailed is the only caller that reads it)
+QUEUE_KEEP_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=false&skipRedownload=false"
+                           r"&changeCategory=false\Z")
+QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (Radarr/Sonarr says this download is "
+                          "not a torrent): use Remove… instead. Nothing was sent")
+# Queue's Remove… of a torrent that leaves the client with its files (8a, 2026-12-21): the red confirm's tick box,
+# checked by the service and here, right before the send
+QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
+                               "downloaded files are deleted from the download client); nothing was sent")
 SAFE_GUID_MAX = 2000
 SAFE_RELEASES_MAX = 150
 SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
