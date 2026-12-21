@@ -18,6 +18,8 @@ ALLOWED = {
     ("test_import.py", "needs Python 3.11+"),
     ("test_layout_check.py", "no Chrome here"),
     ("test_import.py", "this Python reads databases from bytes"),
+    # 1.1.2: a wall-time measurement on purpose, run by hand (never asserted on a shared machine)
+    ("test_lookup_worker.py", "timing: OPTIMIZEARR_TIME_LOOKUPS=N runs it"),
 }
 SKIP_RX = re.compile(r"""(skipTest|skipIf|skipUnless|unittest\.skip|SkipTest)\b""")
 REASON_RX = re.compile(r"""["']([^"']+)["']\s*\)\s*:?\s*$""")

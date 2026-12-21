@@ -952,8 +952,8 @@ remember their library filter in a cookie (an empty `lib=` clears it).
 
 Every title name on To fix, Queue, Upgrades, Find, Leaving Soon, Why not, Upgrade search and Mis-scored files links
 to one page per movie or series (`/title?lib=&id=`), read through `arrtool.py title-info` (a subprocess that only reads, so
-no key enters the page; from 1.1.2 the one long-lived `lookup-worker` process answers it). It starts with the way back to the page it was opened from and its library (with a
-**disk use →** link to that library on Storage).
+no key enters the page; from 1.1.2 the one long-lived `lookup-worker` process answers it). It starts with the way
+back to the page it was opened from and its library (with a **disk use →** link to that library on Storage).
 
 - **One answer** under the name, the same in the Why no upgrade? panel and in Diagnostics (*Where it stands*): not
   out yet, missing, at its target, below its target, target can't be reached, held (upgrades off, skipped, given
