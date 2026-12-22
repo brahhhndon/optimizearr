@@ -577,6 +577,12 @@ def cmd_act_send(model, args):
             if not ap and f.get("relativePath"):
                 it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
                 ap = _arr_file_path(it, f)
+            if args.after == "search":
+                # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
+                # the confirm page also says whether the search is for the episode or its season
+                eps = file_episode_ids(cli, args.item, args.file) if app == "sonarr" else None
+                pv["one_episode"] = bool(eps and len(eps) == 1)
+                pv["unmonitored"] = file_unmonitored(cli, app, args.item, args.file, mm0)
             pv["freed"] = space_freed(model, [ap]) if ap else {"unknown": "Radarr/Sonarr gave no path for it"}
             pv["freed_words"] = space_freed_words(pv["freed"], pv.get("recycle"))
             return out(ok=True, preview=pv)
@@ -595,6 +601,9 @@ def cmd_act_send(model, args):
         if not str(mm.get("recycleBin") or "").strip() and not getattr(args, "understood", False):
             die(f"{n} has no Recycle Bin set, so the file would be gone for good: tick the box on the confirm page "
                 "(or set a Recycle Bin in Radarr/Sonarr's Settings → Media Management). Nothing was deleted.")
+        # read before the delete: afterwards no episode names the file. One episode: search for it alone, a file of
+        # several: its season
+        eps = file_episode_ids(cli, args.item, args.file) if args.after == "search" and app == "sonarr" else None
         cli.delete_file = fpath
         cli.journal = _ActJournal(jpath, f"Delete file{', blocklist its release' if grab else ''}, then {args.after}: "
                                          f"{label}: "
@@ -608,8 +617,8 @@ def cmd_act_send(model, args):
             cli.post(cli.history_failed, None)
             blocked = f"; blocklisted {grab['release'][:120] or 'its release'}"
         if args.after == "search":
-            cli.post("/command", safe_command_body(app, "search", args.item,
-                                                   f.get("seasonNumber") if app == "sonarr" else None))
+            cli.post("/command", {"name": "EpisodeSearch", "episodeIds": eps} if eps and len(eps) == 1 else
+                     safe_command_body(app, "search", args.item, f.get("seasonNumber") if app == "sonarr" else None))
             then = "searching for a new one"
         else:
             cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
@@ -625,6 +634,40 @@ def cmd_act_send(model, args):
     cli.post("/command", body)
     return out(ok=True, message=f"{n}: {'searching' if do == 'search' else 'refreshing'} {label}" +
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
+
+
+def _file_episodes(cli, item, file_id):
+    """Sonarr's episodes in one file, each checked to be this series' and to name this file; [] when it can't be told"""
+    try:
+        eps = cli.get(f"/episode?episodeFileId={file_id}")
+    except Exception:                        # noqa: BLE001  a side question: the caller falls back to the season
+        return []
+    if not isinstance(eps, list) or not eps or not all(
+            isinstance(e, dict) and _plain_int(e.get("id")) and e.get("seriesId") == item and
+            e.get("episodeFileId") == file_id for e in eps):
+        return []
+    return eps
+
+
+def file_episode_ids(cli, item, file_id):
+    """the episode ids one file holds, or [] when Sonarr doesn't say plainly"""
+    return sorted({e["id"] for e in _file_episodes(cli, item, file_id)})
+
+
+def file_unmonitored(cli, app, item, file_id, mm):
+    """why nothing would look for this file's title once its one search after a delete is over -> "series", "episode",
+    "movie" (not monitored now), "setting" (the arr stops monitoring it when its file is deleted: Media Management's
+    Unmonitor Deleted Episodes / Movies), or None (it is monitored, or that can't be read)"""
+    try:
+        it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{item}") or {}
+    except Exception:                        # noqa: BLE001  only words on the confirm page
+        it = {}
+    if isinstance(it, dict) and it.get("monitored") is False:
+        return "movie" if app == "radarr" else "series"
+    if app == "sonarr" and any(e.get("monitored") is False for e in _file_episodes(cli, item, file_id)):
+        return "episode"
+    key = "autoUnmonitorPreviouslyDownloaded" + ("Movies" if app == "radarr" else "Episodes")
+    return "setting" if isinstance(mm, dict) and mm.get(key) is True else None
 
 
 def side_conf_errors(c):
