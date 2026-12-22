@@ -5,7 +5,6 @@ import json
 import os
 import re
 import sys
-import types
 import unittest
 from unittest import mock
 
@@ -303,8 +302,7 @@ class RepairImports(unittest.TestCase):
         self.assertNotIn(S._e(S.REPAIR_IMPORTS_WAITS_WORDS), h)
 
     def test_tasks_say_who_does_it(self):
-        svc = types.SimpleNamespace(cfg={"sweep": {}}, jobs={}, next={}, queue=[], running=None, run_now_at={},
-                                    result_is_old=lambda n: False)
+        svc = mock.MagicMock(jobs={}, next={}, queue=[], running=None, run_now_at={})
         for on, cfg, want in ((True, {}, "does"), (True, {"repair_imports": False}, "waits"), (False, {}, None)):
             svc.cfg = {"sweep": cfg}
             svc.sweep_job_on = lambda on=on: on

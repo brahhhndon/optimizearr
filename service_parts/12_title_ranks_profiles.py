@@ -2908,11 +2908,17 @@ def own_room_html(r):
                      "titles it names.")
     if loud:
         lines.append("A release your formats match could rank above one from a better rank.")
+        if v["open"]:
+            lines.append("For each one with no choice yet: keep it or stop scoring it on <a href='/changes?at=formats"
+                         "#formats'>Changes</a>, or lower its score in Radarr/Sonarr.")
+        unknown = [f for f in v["open"] if f.get("holds") is None]
         for f in v["open"][:6]:
             rec = arrtool.OWN_CHOICE_WORDS.get(f.get("rec"))
-            lines.append(f"Decide {_e(f['name'])} on <a href='/changes?at=formats#formats'>Changes</a>: keep it, stop "
-                         "scoring it, or lower its score in Radarr/Sonarr" + (f" (recommended: {_e(rec)})" if rec else "") + ".")
-            w = arrtool.own_stop_words(f)
+            w = "" if f in unknown else arrtool.own_stop_words(f)
+            lines.append(f"<b>{_e(f['name'])}</b>" + (f": recommended: {_e(rec)}" if rec else "") + "."
+                         + (f" {_e(w[:1].upper() + w[1:])}." if w else ""))
+        if unknown:
+            w = arrtool.own_stop_words({}, "one of them" if len(unknown) > 1 else unknown[0]["name"])
             lines.append(f"{_e(w[:1].upper() + w[1:])}.")
         if cfg_over:
             lines.append("Lower their scores in your config.")
