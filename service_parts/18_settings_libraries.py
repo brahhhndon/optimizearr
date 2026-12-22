@@ -3465,7 +3465,7 @@ def render_prowlarr_sync(fleet):
         since = since if isinstance(since, dict) else {}
         return "<br>".join(_e(x) + (f" <span class=mut>(since {_e(day_text(local_dt(since[x])))})</span>"
                                     if local_dt(since.get(x)) else "")
-                           for x in (v if isinstance(v, list) else [])[:12]) or "-"
+                           for x in [str(x) for x in (v if isinstance(v, list) else [])][:12]) or "-"
     out = ["<section id=sync><h2>Prowlarr sync</h2><p class=mut><span class=ln>Each app's indexers against what Prowlarr syncs to it, "
            "as of the last Apps check.</span> " + ("<span class=ln>Sync now… asks Prowlarr to push its indexers to every app, after you confirm.</span> "
                                                    "<span class=ln>The next Apps check shows the result.</span>" if drift else

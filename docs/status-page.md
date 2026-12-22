@@ -605,8 +605,8 @@ find anything.
   lift offers **Allow an upgrade…** (an amber confirm that names the files and the guards; its undo,
   **Hold again**, is on the title page and Why not), and the bar **Allow upgrades for the ticked…** (25 a
   press, amber). A block-scored file is never let through from here; when the block is *Not original language* and the
-  file's audio has that language, the row says it is a false match and how to set the file's Languages in the arr. A row that looks intentional (hand-picked, or a
-  compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
+  file's audio has that language, the row says it is a false match and how to set the file's Languages in the arr. A row
+  that looks intentional (hand-picked, or a compact collection) also says so and offers one **Stage:** a home that settles it: **Keep this copy** for a
   hand-picked file; for a compact collection a style of your own built from Efficient, else **Efficient**, else Keep.
   The section's bar has **Stage selected:** with Keep, Efficient and each of your styles. Only the pending
   `overlay.json` changes (plan and Apply on Changes); nothing moves by itself.

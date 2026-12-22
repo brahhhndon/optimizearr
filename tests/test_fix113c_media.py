@@ -414,7 +414,7 @@ class Words(Page):
         fs = [{"lib": "a", "app": "radarr", "size": int(30e9), "codec": "x264"}]
         libs = {"a": {"mode": "tiered"}}
         w = text(S.storage_hogs_summary(fs, libs, S.upgrade_search_saved(rep), S.upgrades_all_saved(rep)))
-        self.assertIn("All upgrades saved 3 TB in 30 days; 6 GB of it came from this app's own searches.", w)
+        self.assertIn("All upgrades saved 3 TB in 30 days. Of that, 6 GB came from this app's own searches.", w)
         w = text(S.storage_hogs_summary(fs, libs, (6 * 10 ** 9, 7), 3 * 10 ** 12))      # another window: never one sentence
         self.assertNotIn("All upgrades", w)
 

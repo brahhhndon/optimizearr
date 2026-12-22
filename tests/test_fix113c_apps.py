@@ -1,11 +1,16 @@
 """1.1.3, third live review (alerts), Apps: a download client's findings show and count once, advice fits the library
 it is for, and a warning says when it happened. Every name here is made up."""
 import datetime
+import os
+import sys
 import unittest
 
-import _testenv  # noqa: F401
-import arrtool as T
-import service as S
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 
 LIBS = {"radarr": {"app": "radarr", "mode": "tiered"}, "radarr-docs": {"app": "radarr", "mode": "protect"},
         "sonarr": {"app": "sonarr", "mode": "tiered"}}

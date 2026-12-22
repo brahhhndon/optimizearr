@@ -5220,7 +5220,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             + more_rows(len(bl), 100), count=len(bl)))
     out.append(normal_html)
     if rep["grab_loops"]:
-        mx = _int(((rep.get("settings") or {}).get("grab_loop_max"))) or 3
+        mx = _int((rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("grab_loop_max")) or 3
         trs, any_act = [], False
         hints_ = collections.Counter(str(x.get("hint")) for x in rep["grab_loops"][:100] if x.get("hint"))
         common = next((h for h, c in hints_.most_common(1) if c >= 2), "")
@@ -5275,7 +5275,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # 1.1.2 live review (core-13): the list lives on To fix now, not on Upgrades
              Html(f"Titles that import and then keep being replaced are on <a href='/fix?area=loops'>To fix → "
                   f"{_e(LOOPS_NAME)}</a>.")],
-            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') or {}).get('grab_loop_days')) or 7} "
+            lead=f"Titles grabbed 3 or more times in the last {_int((rep.get('settings') if isinstance(rep.get('settings'), dict) else {}).get('grab_loop_days')) or 7} "
                  "days without an import. These are not downloads in "
                  "the queue now, so the count at the top leaves them out.") + common_html + fold_rows(
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))

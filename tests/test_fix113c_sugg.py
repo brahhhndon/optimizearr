@@ -135,6 +135,7 @@ class SizeRows(B1.Base):
         m = RV.Base("run_cmd")
         m.setUp()
         self.addCleanup(m.doCleanups)
+        self.addCleanup(m.tearDown)
         prof = {"id": 1, "name": "1080p", "upgradeAllowed": True, "cutoffFormatScore": 5000}
         f = {"id": 70, "seasonNumber": 1, "releaseGroup": "LEGACY265", "relativePath": "a.mkv",
              "quality": {"quality": {"name": "WEBDL-1080p", "resolution": 1080}}}
@@ -309,6 +310,7 @@ class Hdr(B1.Base):
         m = RV.Base("run_cmd")
         m.setUp()
         self.addCleanup(m.doCleanups)
+        self.addCleanup(m.tearDown)
         files = [f("Made.Up.2160p-GRP.mkv"), f("Made Up {edition-Upscaled} 2160p.mkv"),
                  f("Made.Up.mkv", "Made.Up.1985.2160p.SDR.HEVC-GRP"), f("SDRama.2160p-GRP.mkv")]
         rows = T.hdr_rows(m.model, [], files)

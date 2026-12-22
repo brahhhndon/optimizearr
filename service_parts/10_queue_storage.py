@@ -775,7 +775,7 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None):
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
     if saved and mine and saved[1] == 30 and all_saved and all_saved >= saved[0]:
         # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
-        shrink += (f"All upgrades saved {_e(size_text(all_saved))} in 30 days; {_e(size_text(saved[0]))} of it came from "
+        shrink += (f"All upgrades saved {_e(size_text(all_saved))} in 30 days. Of that, {_e(size_text(saved[0]))} came from "
                    "this app's own searches.<br>")
     elif saved and mine:
         shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"

@@ -365,7 +365,6 @@ def storage_space(app, files, profs, items):
 
 
 _PART_IN_NAME_RX = re.compile(r"(?<![a-z0-9])(?:cd|dis[ck]|part|pt)[ ._-]?(?:\d{1,2}|[ivx]{1,4})(?![a-z0-9])", re.I)
-_EP_RANGE_RX = re.compile(r"E\d{1,4}-\d{1,4}(?![\dp])", re.I)             # S01E01-03: more episodes than the name spells out
 _EP_TITLE_RX = re.compile(r"(?i)S\d{1,4}(?:[ ._-]?E\d{1,4})+ - (.+?)(?: ?\[|\.\w{2,5}\Z)")
 
 

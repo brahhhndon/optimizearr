@@ -66,7 +66,8 @@ class Command(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         os.makedirs(os.path.join(self.tmp, "m"))
-        open(os.path.join(self.tmp, "m", "Film (2001).mkv"), "w").close()
+        with open(os.path.join(self.tmp, "m", "Film (2001).mkv"), "wb") as fh:
+            fh.truncate(2 * 10 ** 9)               # sparse: an empty file is a problem of its own (1.1.3)
         self.calls, self.streams = [], []
 
     def check(self, file, item=EN, exe="ffprobe", parity=""):
@@ -115,7 +116,7 @@ class Command(unittest.TestCase):
         self.streams = [au("sot", 1), au("eng", title="Commentary")]
         self.assertEqual(self.check(f("sot/eng", "eng")), [])
         m = types.SimpleNamespace(c={"storage": {"path_map": {"/data": self.tmp}}}, state_dir=self.tmp)
-        x = dict(f("sot/eng", "eng"), size=0)
+        x = dict(f("sot/eng", "eng"), size=2 * 10 ** 9)
         g, dl = T.audio_facts(m)(EN, x)
         self.assertEqual(dl, "sot")
         self.assertIsNone(T.audio_order_problem(g, EN, default_lang=dl))

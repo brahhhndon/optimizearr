@@ -1042,7 +1042,7 @@ FIX_BROKEN_AREAS = ("problem", "health")
 FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
                        "search": "searched again and again with nothing found",
                        "setup": "library setup", "plex": "media server out of step with Radarr and Sonarr",
-                       "usenet": "Usenet"}
+                       "storage": "duplicates and files in no app", "usenet": "Usenet"}
 
 
 def fix_tab_lead(tab, counts, areas, split=None, old=(), total=None):
