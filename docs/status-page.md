@@ -649,7 +649,9 @@ Queue shows the latest few under **Recent strikes**.
 ## Changes to apply
 
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
-Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**, and **Discard
+Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
+(a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
+those ranks joins that row), and **Discard
 staged changes…** (a danger confirm that lists everything it throws away) drops them all. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
@@ -1948,8 +1950,8 @@ Everything here also works without script. The script only makes it quicker, and
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs.
-  - When what a page shows has changed (a job finished, the queue or the config moved), the page reloads itself,
-    keeping its address, its place on the page and the sections you opened or closed. A tab in the background
+  - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
+    in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
     that.
   - It doesn't reload while that would lose something of yours: a field you changed, a dialog, menu or pop-up that

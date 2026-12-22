@@ -13,7 +13,7 @@
 // (SEARCH_NOW, the one JS_POSTS route that reaches an app), never to /act. A button with its own formaction is sent
 // to that route, so a bar's other buttons (a confirm, a command to the arrs) still post as a page.
 
-import { bulkHandled, formPairs, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
+import { bulkHandled, formPairs, indexAfter, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { pollNow } from "./live-pulse.mjs";
@@ -227,7 +227,10 @@ async function send(form, route, fields, button, sent, had = false) {
       return;
     }
     afterUnstage(form, a);
-    pollNow(false); // the sidebar's Changes to apply count
+    // the sidebar's count now. 1.1.3 (U5-03): the staged list is part of the pulse's state, so Changes, whose plan and
+    // Apply… are for the old list, says "Updated: reload" at once and loads itself again when the toast has gone (no
+    // press while several are unstaged in a row is lost to a reload)
+    pollNow(false);
     showToast(a.message);
     return;
   }
@@ -353,14 +356,17 @@ function refuseUnstage(form, words) {
 
 /**
  * After the server unstaged one change: its row leaves the list (the scroll stays where it was), every Unstage form
- * after it on the page moves up one index (the server's list moved the same way; each form's digest still names its
+ * after it on the page moves up (the server's list moved the same way; each form's digest still names its
  * own change, so a page that was out of step is refused, never a different change unstaged), and the staged counts
  * (the step's heading, the step strip, the staged notes, the Ladder's badge) say what is left, as text.
  * @param {HTMLFormElement} form
- * @param {Answer & {unstaged?: unknown, staged?: unknown}} a
+ * @param {Answer & {unstaged?: unknown, with?: unknown, staged?: unknown}} a
  */
 export function afterUnstage(form, a) {
-  const gone = countOf(a.unstaged);
+  const first = countOf(a.unstaged);
+  // 1.1.3: the other ranks of the same Ladder move went with it (one row on the page, several in the list)
+  const others = Array.isArray(a.with) ? a.with.flatMap((x) => countOf(x) ?? []) : [];
+  const gone = first === null ? [] : [first, ...others];
   const left = countOf(a.staged);
   const row = form.closest("li");
   const list = row?.parentElement ?? null;
@@ -369,15 +375,15 @@ export function afterUnstage(form, a) {
   const near = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
   const nextBtn = near?.querySelector("button");
   row?.remove();
-  if (gone !== null) {
+  if (gone.length) {
     for (const f of Array.from(document.querySelectorAll("form"))) {
       if (!(f.getAttribute("action") ?? "").endsWith(UNSTAGE)) {
         continue;
       }
       const box = f.querySelector("input[name=index]");
       const i = box instanceof HTMLInputElement ? Number(box.value) : NaN;
-      if (box instanceof HTMLInputElement && Number.isInteger(i) && i > gone) {
-        box.value = String(i - 1);
+      if (box instanceof HTMLInputElement && Number.isInteger(i)) {
+        box.value = String(indexAfter(i, gone));
       }
     }
   }

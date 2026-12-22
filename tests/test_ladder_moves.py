@@ -20,6 +20,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_changes as CH  # noqa: E402
+import test_ladder_editor as LE  # noqa: E402
 import test_rank_places as RP  # noqa: E402
 
 HTML = {"Accept": "text/html"}
@@ -174,6 +175,94 @@ class Group(CH.Base):
         self.assertIn("Skipped:", prev)
 
 
+class OneMove(CH.Base):
+    """1.1.3 (Q-01): the ranks one ▲ or ▼ shifts are one line and are unstaged together (Unstage on one half of a swap
+    left two ranks tied, one of them lowered)"""
+
+    def scores(self, lib="radarr"):
+        e = self.svc.pending_edits()
+        s = T.Builder(self.svc._staged_model(e) if e else self.svc.load_model(), lib).scores()
+        return {k: v for k, v in s.items() if k in self.svc.load_model().d["x265_tiers"]}
+
+    def test_unstaging_a_swap_puts_both_ranks_back(self):
+        live = self.scores()
+        for half in (0, 1):
+            self.svc.stage_rank_place("sev", "radarr", "up")
+            edits = self.svc.pending_edits()
+            self.assertEqual((len(edits), S.staged_count(edits)), (2, 1))
+            self.assertEqual(S.staged_words(edits), ["radarr: x265 SEV and x265 Prof swap places, in radarr only"])
+            self.assertEqual(self.svc.changes_badge()[0], 1)
+            self.svc.unstage(half)
+            self.assertEqual(self.svc.pending_edits(), [])
+            self.assertEqual(self.scores(), live)
+
+    def test_a_move_that_builds_on_another_is_one_line_with_it(self):
+        live = self.scores()
+        first = self.svc.stage_rank_place("sev", "radarr", "up")[0]
+        self.assertNotIn(S.MOVE_JOINED, first)
+        done = self.svc.stage_rank_place("sartre", "radarr", "up")[0]           # swaps with Prof, now below SEV
+        self.assertIn(S.MOVE_JOINED, done)
+        edits = self.svc.pending_edits()
+        self.assertEqual(S.staged_count(edits), 1)
+        self.assertIn("Unstage takes back all 3", S.staged_words(edits)[0])
+        self.svc.unstage(1)
+        self.assertEqual((self.svc.pending_edits(), self.scores()), ([], live))
+
+    def test_moves_apart_from_each_other_stay_two_lines(self):
+        live = self.scores()
+        self.svc.stage_rank_place("sev", "radarr", "up")
+        self.svc.stage_rank_place("sev", "sonarr", "up")
+        edits = self.svc.pending_edits()
+        self.assertEqual(S.staged_count(edits), 2)                              # a library each
+        i = next(i for i, es in S.staged_rows(edits) if es[0]["instance"] == "radarr")
+        self.svc.unstage(i)
+        self.assertEqual(self.scores(), live)
+        self.assertEqual({e["instance"] for e in self.svc.pending_edits()}, {"sonarr"})
+
+    def test_whatever_was_pressed_unstaging_every_line_leaves_no_new_tie(self):
+        import random
+        rnd = random.Random(7)
+        live, keys = self.scores(), ["prof", "sev", "sartre", "qxr", "taoe"]
+        ties = len(live) - len(set(live.values()))
+        lines = set()
+        for _ in range(12):
+            for _ in range(rnd.randint(1, 4)):
+                try:
+                    self.svc.stage_rank_place(rnd.choice(keys), "radarr", rnd.choice(("up", "down")))
+                except ValueError:
+                    continue                                                    # at an end, or a swap it never draws
+            while self.svc.pending_edits():
+                rows = S.staged_rows(self.svc.pending_edits())
+                lines.add(len(rows))
+                i, es = rnd.choice(rows)
+                self.svc.unstage(i)
+                now = self.scores()
+                self.assertEqual(len(now) - len(set(now.values())), ties, now)
+                for e in es:
+                    self.assertEqual(now[e["key"]], live[e["key"]])
+            self.assertEqual(self.scores(), live)
+        self.assertIn(1, lines)
+
+    def test_a_rank_of_the_move_placed_by_hand_stays_with_it(self):
+        self.svc.stage_rank_place("sev", "radarr", "up")
+        self.svc.stage({"kind": "place", "instance": "radarr", "key": "prof", "value": "with:sartre"})
+        edits = self.svc.pending_edits()
+        self.assertEqual((len(edits), S.staged_count(edits)), (2, 1))
+        self.svc.stage({"kind": "place", "instance": "radarr", "key": "prof", "value": None})
+        self.assertEqual(S.staged_count(self.svc.pending_edits()), 1)
+        self.assertIn("x265 Prof back to its default place", S.staged_words(self.svc.pending_edits())[0])
+        self.svc.unstage(0)
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_the_same_moves_staged_again_are_the_same_list(self):
+        """the plan made for them still holds (the link is a fingerprint of the places, never a random id)"""
+        self.svc.stage_rank_place("sev", "radarr", "up")
+        one = self.svc.pending_edits()
+        self.svc.unstage(0)
+        self.svc.stage_rank_place("sev", "radarr", "up")
+        self.assertEqual(self.svc.pending_edits(), one)
+
+
 class Gate(unittest.TestCase):
     OK = {"instance": "sonarr", "keys": "qxr,taoe", "to": "above:prof", "from": "ladder"}
 
@@ -222,6 +311,26 @@ class Pages(CH.Base):
 
     def post(self, path, body):
         return self.req("POST", path, body, dict(self.origin, **HTML))
+
+    def test_one_row_one_unstage(self):
+        """1.1.3 (Q-01): on the Ladder and on Changes, with the digest check kept"""
+        self.svc.stage({"kind": "score", "instance": "sonarr", "key": "sartre", "value": 4210})
+        self.svc.stage_rank_place("sev", "radarr", "up")
+        for path in ("/ladder?lib=radarr", "/changes"):
+            h = self.req("GET", path)[1].decode()
+            self.assertEqual(h.count("action='/changes/remove'"), 2, path)
+            self.assertIn("x265 SEV and x265 Prof swap places", h)
+        i, dg = re.search(r"name='index' value='(1)'><input type=hidden name='digest' value='([0-9a-f]{12})'", h).groups()
+        js = dict(self.origin, **LE.JS)
+        self.svc.stage_rank_place("sartre", "radarr", "up")            # another tab builds on it: the row changed
+        a = json.loads(self.req("POST", "/changes/remove", {"index": i, "digest": dg}, js)[1])
+        self.assertIn("staged list changed", a["error"])
+        self.assertEqual(len(self.svc.pending_edits()), 4)
+        row = [e for e in self.svc.pending_edits() if e["kind"] == "place"][0]
+        a = json.loads(self.req("POST", "/changes/remove", {"index": "1", "digest": S.edit_digest(row)}, js)[1])
+        self.assertTrue(a["ok"], a)
+        self.assertEqual((a["unstaged"], sorted(a["with"]), a["staged"]), (1, [2, 3], 1))
+        self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["score"])
 
     def test_organize_redirects_to_the_ladder(self):
         code, _, r = self.req("GET", "/tiers/organize?lib=radarr")

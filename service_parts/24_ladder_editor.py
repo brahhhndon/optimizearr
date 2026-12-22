@@ -623,8 +623,9 @@ def ladder_view(svc, lib=None, count=False):
     edits = svc.pending_edits()
     out = {"library": lib, "libraries": libs,
            # (index, library, words, digest): the digest rides with Unstage (overnight review 11)
-           "edits": [(i, e.get("instance") if isinstance(e.get("instance"), str) else "", describe_edit(e),
-                      edit_digest(e)) for i, e in enumerate(edits)],
+           # 1.1.3 (Q-01): one row a move, however many ranks it shifts
+           "edits": [(i, es[0].get("instance") if isinstance(es[0].get("instance"), str) else "", describe_row(es),
+                      edit_digest(es[0])) for i, es in staged_rows(edits)],
            # 1.1.2 (R21-03): the groups a staged move sends to a rank here (a move for every library or for this one)
            "moves": [(str(e.get("group")), str(e.get("tier"))) for e in edits if isinstance(e, dict)
                      and e.get("kind") == "move" and e.get("instance") in (None, "", lib) and e.get("group")
@@ -801,6 +802,9 @@ LADDER_NO_STEP = "<span class=lnostep aria-hidden=true></span>"
 
 
 def _ladder_step(action, fields, up, r):
+    sc = r["after"] if r.get("after") is not None else r.get("score")
+    if isinstance(sc, int) and not isinstance(sc, bool):
+        fields = dict(fields, shown=sc)          # 1.1.3: a page another tab's move made old is refused
     return post_form(action, dict(fields, do="up" if up else "down"), "▲" if up else "▼", "small lstep",
                      aria=f"Move {r['name']} {'up' if up else 'down'} one place (swap with the rank "
                           f"{'above' if up else 'below'})")

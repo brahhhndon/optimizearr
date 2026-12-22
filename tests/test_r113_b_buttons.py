@@ -22,7 +22,7 @@ import test_dl_clients as DC  # noqa: E402
 
 
 class HiddenRows(unittest.TestCase):
-    RULE = "html.js tr.qk-off,tr[hidden],li[hidden]{display:none!important}"
+    RULE = "tr.qk-off,tr[hidden],li[hidden]{display:none!important}"
 
     def test_a_hidden_row_beats_every_card_rule(self):
         self.assertIn(self.RULE, S.CSS)

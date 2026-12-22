@@ -2498,7 +2498,7 @@ def script_form_refusal(path, f):
     if path == RANK_PLACE_POST:
         # the hidden fields Up, Down and Place send (the place is a list, so it may be missing here); the handler
         # checks the whole form again (rank_place_refusal)
-        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from"}:
+        if f.get("do") not in RANK_PLACE_DO or not set(f) <= {"do", "instance", "key", "place", "from", "shown"}:
             return "only Up, Down and Place of one rank"
         return "" if f.get("from", "preferences") in ("preferences", "ladder") else "only Up, Down and Place of one rank"
     if path == LEGACY_POST:

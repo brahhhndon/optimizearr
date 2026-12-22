@@ -537,8 +537,8 @@ def plan_freshness(cs, pl):
         planned = pl.get("edits") or []
         new = [e for e in cs.get("edits") or [] if e not in planned]
         gone = [e for e in planned if e not in (cs.get("edits") or [])]
-        bits = ([plural(len(new), "change") + " staged after this plan"] if new else []) + \
-            ([plural(len(gone), "change") + " taken out since"] if gone else []) + \
+        bits = ([plural(staged_count(new), "change") + " staged after this plan"] if new else []) + \
+            ([plural(staged_count(gone), "change") + " taken out since"] if gone else []) + \
             (["the settings changed after this plan"] if pl.get("config_moved") else [])
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
@@ -596,11 +596,12 @@ def apply_refused_plan(cs):
     return None
 
 
-def staged_title_words(e):
-    """one staged change, short, for the Apply confirm's title: a decision by its name, anything else as step 1 says it"""
-    if isinstance(e, dict) and e.get("kind") == "decision":
+def staged_title_words(es):
+    """one staged change (a row of staged_rows), short, for the Apply confirm's title: a decision by its name, anything else as step 1 says it"""
+    e = es[0]
+    if e.get("kind") == "decision":
         return decision_word(e.get("key")) + ("" if e.get("enabled") in (True, "on", "1", "true") else " off")
-    return describe_edit(e)
+    return describe_row(es)
 
 
 def apply_confirm_counts(libs):
@@ -805,7 +806,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     alone = [(n, (c or {}).get("mode") or "?", (c or {}).get("ladder")) for n, c in sorted(insts.items())
              if isinstance(c, dict) and n not in names]
     dels = (pd or {}).get("deletes") or []
-    staged = [e for e in staged or [] if isinstance(e, dict)]
+    staged = [es for _, es in staged_rows([e for e in staged or [] if isinstance(e, dict)])]
     head = (f"Apply {staged_title_words(staged[0])} ({plural(total, 'change')} in "
             f"{plural(len(names), 'library', 'libraries')})?" if len(staged) == 1 and names else
             # up to 3 libraries by name (a hyphen that never breaks); more: a count, the list below names them
@@ -815,8 +816,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
             "Apply the plan?")
     made = _when(plan_at or f.get('plan', ''))
     # 1.0.10 (17): one staged change a line, never joined into one sentence
-    lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(f"<li>{_e(describe_edit(e))}</li>"
-                                                                for e in staged[:10])
+    lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(f"<li>{_e(describe_row(es))}</li>"
+                                                                for es in staged[:10])
             + (f"<li class=mut>and {len(staged) - 10} more</li>" if len(staged) > 10 else "") + "</ul>") \
         if staged else ""
     fresh = (f"<p class=warn><b>The config changed after this plan</b> (made {made}): titles moved "
@@ -2435,6 +2436,14 @@ def plan_applied_words(pd, ap):
     return f"Applied {ago}: {what}"
 
 
+def plan_of_discarded(edits, pl, tool_moved=None):
+    """everything the plan was made for was unstaged or discarded since, and nothing else moved: the plan holds changes
+    that no longer exist, so there is nothing to apply. The one reading of it for Changes' answer and the sidebar's
+    badge (1.1.3, D-01: they said opposite things)"""
+    return bool(not edits and (pl or {}).get("edits") and not pl.get("config_moved") and
+                not (pl.get("tool_moved") if tool_moved is None else tool_moved))
+
+
 def top_answer(cs, pl, pd, fresh, card):
     """the answer at the top of Changes when there is no plan to review there: (tone, sentence, extra html), or None
     when the Apply card says it (or nothing is known yet). 1.1.2 (R20-08): a failed last Apply is said under the
@@ -2465,7 +2474,7 @@ def top_answer(cs, pl, pd, fresh, card):
     if fresh[0] == "stale":
         if check_state(cs, pl):
             return "warn", fresh[2], failed
-        if not cs.get("edits") and not pl.get("tool_moved") and not pl.get("config_moved") and pl.get("edits"):
+        if plan_of_discarded(cs.get("edits"), pl):
             # R16-2: everything staged was discarded: the plan held changes that no longer exist, so no plan of them
             return ("plain", "Nothing is staged: the last plan held changes you discarded, so it has nothing to "
                     "apply. Run plan only to check the live config.", failed)
@@ -2541,7 +2550,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
         flash = pnote + flash
     else:
-        n_staged = 0 if plan_out_of_date(cs, pl) else len([e for e in cs.get("edits") or [] if isinstance(e, dict)])
+        n_staged = 0 if plan_out_of_date(cs, pl) else \
+            staged_count([e for e in cs.get("edits") or [] if isinstance(e, dict)])
         tone, text = "", ("Part 2 of 2. " if apply_part1(cs.get("apply")) else "") + \
             changes_ready_words(pd, pl, n_staged)
         ready = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
@@ -3061,7 +3071,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         return flash_html(note, msg) if at == where and where != "plan" and (msg or note) else ""
     # the three steps as a stepper: done (✓, emerald), the one to do now, later ones dimmed; an out-of-date plan's
     # circle is amber, with Run plan again as the one primary button
-    n_staged = len(cs["edits"])
+    n_staged = staged_count(cs["edits"])
     pl0 = cs.get("plan") or {}
     fresh0 = plan_freshness(cs, pl0)[0]
     plan_ok = bool(pl0.get("at")) and pl0.get("rc") == 0 and fresh0 not in ("stale", "none") and \
@@ -3179,7 +3189,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     if cs["edits"]:
         # 1.1.2 (R05-12): format choices under their own small heading; the file name tail left out
         rows_, fk_ = [], []
-        for i, (e, d) in enumerate(zip(cs["edits"], cs["describe"])):
+        for i, es in staged_rows(cs["edits"]):
+            e, d = es[0], cs["describe"][i] if len(es) == 1 else describe_row(es)
             if isinstance(e, dict) and e.get("kind") == "move" and str(d).startswith("move "):
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")

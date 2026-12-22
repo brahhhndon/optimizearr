@@ -400,7 +400,10 @@ def _storage_select(name, opts, cur, label):
 
 # Space hogs: one row per file, or the files of a season or a whole title added up
 STORAGE_BY = collections.OrderedDict([("file", "Each file"), ("season", "Each season"), ("title", "Each title")])
-STORAGE_PER = collections.OrderedDict([("25", 25), ("50", 50), ("100", 100), ("all", None)])
+STORAGE_PER = collections.OrderedDict([("25", 25), ("50", 50), ("100", 100), ("all", 500)])
+# 1.1.3 (C-02): "all" on a 44,000-file library was a 112 MB page and 1 to 2.6 GB of memory; the CSV and JSON, already
+# above the table, hold every row
+STORAGE_ALL_LABEL = "all, 500 at most"
 
 
 def storage_read_only(libs):
@@ -486,7 +489,7 @@ def _storage_hogs(d, q):
     rows, lib, show, sort, dd, libs_all, by, hidden = storage_hog_rows(sf["files"], q, libs)
     ro = "1" if q.get("ro") == "1" else ""
     per_key = q.get("per") if q.get("per") in STORAGE_PER else str(STORAGE_PAGE)
-    per = STORAGE_PER[per_key] or max(1, len(rows))
+    per = STORAGE_PER[per_key]
     pages = max(1, -(-len(rows) // per))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     fq = filter_q(q.get("q"))
@@ -517,7 +520,7 @@ def _storage_hogs(d, q):
            + _storage_select("show", STORAGE_SHOWS.items(), show, "Show")
            + _storage_select("lib", [("", "All libraries")] + [(x, x) for x in libs_all], lib, "Library")
            + _storage_select("by", STORAGE_BY.items(), by, "Rows")
-           + _storage_select("per", [(k, k if v else "all") for k, v in STORAGE_PER.items()], per_key, "Per page")
+           + _storage_select("per", [(k, STORAGE_ALL_LABEL if k == "all" else k) for k in STORAGE_PER], per_key, "Per page")
            + "<button>Filter</button>"
            + (f" <a href='{_e(clear_url('/storage', {'view': 'hogs'}))}'>Clear</a>" if fq or lib else "") + "</form>",
            f"<p class=mut>{storage_count_words(rows, sf['files'], by, count_words_ or plural(0, unit), show)}"
@@ -537,6 +540,9 @@ def _storage_hogs(d, q):
            # A4: the Stage: Efficient fold sits with About this list, above the Download line (filled in below)
            "", export_links("/storage/export", **dict(keep, sort=sort, dir=dd, view="hogs"))]
     eff_at = len(out) - 2
+    if per_key == "all" and len(rows) > per:
+        out.append(f"<p class=mut>One page shows {per:,} rows at most, and the page numbers go through the rest. "
+                   f"The CSV has every row ({len(rows):,}).</p>")
     if not rows:
         if fq:
             # Show all clears the library too (an empty lib= also clears the one this page remembers)

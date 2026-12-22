@@ -204,6 +204,29 @@ class Pages(CH.Base):
     def post(self, path, body, script=False):
         return self.req("POST", path, body, dict(self.origin, **(JS if script else HTML)))
 
+    def test_an_arrow_on_a_page_another_tab_made_old_is_refused(self):
+        """1.1.3 (U5-03): one press on the old page moved the rank two places; the score it shows rides along"""
+        page = self.req("GET", "/ladder?lib=radarr")[1].decode()
+        m = re.search(r"name='instance' value='radarr'><input type=hidden name='key' value='prof'>"
+                      r"<input type=hidden name='from' value='ladder'>.*?</form>", page, re.S).group(0)
+        self.assertIn("name='shown'", m)
+        shown = re.search(r"name='shown' value='(-?\d+)'", m).group(1)
+        form = {"do": "down", "instance": "radarr", "key": "prof", "from": "ladder", "shown": shown}
+        self.assertEqual(S.script_form_refusal(S.RANK_PLACE_POST, form), "")
+        first = self.post(S.RANK_PLACE_POST, form, script=True)
+        self.assertTrue(json.loads(first[1])["ok"], first[1])
+        staged = self.svc.pending_edits()
+        a = json.loads(self.post(S.RANK_PLACE_POST, form, script=True)[1])
+        self.assertFalse(a["ok"])
+        self.assertIn(f"not {int(shown):,} as the page showed", a["error"])
+        self.assertEqual(self.svc.pending_edits(), staged)
+        for bad in ("x", "1 ", "5200000000"):
+            self.assertTrue(S.rank_place_refusal(dict(form, shown=bad)), bad)
+        self.assertTrue(S.rank_place_refusal(dict(form, do="place", place="top")))      # Place names its place itself
+        lab = re.search(r"action='/changes/legacy-step'.*?name='key' value='([a-z0-9_]+)'", page, re.S).group(1)
+        with self.assertRaisesRegex(ValueError, "as the page showed"):
+            self.svc.stage_legacy_step(lab, "radarr", "up", shown="1")
+
     def test_page_and_library_switch(self):
         code, body, _ = self.req("GET", "/ladder?lib=radarr")
         h = body.decode()

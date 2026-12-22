@@ -45,6 +45,21 @@ class Pulse(OX.Base):
         self.assertEqual((code, body), (304, b""))
         self.assertEqual(h2["ETag"], h["ETag"])
 
+    def test_staging_and_unstaging_move_the_state(self):
+        """1.1.3 (U5-03): Changes kept "Plan current" and a green Apply after an Unstage, a second tab its old list"""
+        self.go()
+        seen = [self.svc.pulse_state()]
+        lib = next(n for n, c in self.svc.cfg["instances"].items() if c.get("mode") == "tiered")
+        for do in (lambda: self.svc.stage({"kind": "score", "instance": lib, "key": "prof", "value": 5150}),
+                   lambda: self.svc.stage({"kind": "score", "instance": lib, "key": "sartre", "value": 4210}),
+                   lambda: self.svc.unstage(0)):
+            do()
+            seen.append(self.svc.pulse_state())
+        self.assertEqual(len(set(seen)), 4)
+        self.svc.unstage(0)
+        self.assertEqual(self.svc.pulse_state(), seen[0])          # nothing staged, as before: no reload for nothing
+        self.assertEqual(json.loads(self.pulse()[1])["state"], seen[0])
+
     def test_a_queued_job_shows_and_moves_the_state(self):
         self.go()
         p0 = json.loads(self.pulse()[1])

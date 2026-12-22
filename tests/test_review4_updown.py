@@ -156,7 +156,8 @@ class Pages(CH.Base):
         for f in forms:
             self.assertIn("data-inplace", f)                             # script sends it in place
             self.assertNotIn("name='place'", f)
-            self.assertEqual(set(re.findall(r"name='([a-z]+)'", f)), {"do", "instance", "key", "back"})
+            # 1.1.3 (U5-03): and the score the page shows, so a press on an old page is refused; still never a place
+            self.assertEqual(set(re.findall(r"name='([a-z]+)'", f)), {"do", "instance", "key", "back", "shown"})
         self.assertIn(S._hidden_fields(forms[0]).get("do"), ("up", "down"))
         # Place stays the Rank it like staging, and Up / Down never post to it
         for f in re.findall(r"<form\b[^>]*action='" + re.escape(S.LEGACY_POST) + r"'[^>]*>.*?</form>", h, re.S):

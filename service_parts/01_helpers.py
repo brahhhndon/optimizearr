@@ -728,6 +728,7 @@ APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 GUARD_WAIT_ALERT = 12 * 3600
 SHUTDOWN_WAIT = 60
+IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -875,11 +876,66 @@ class ConfirmTokens:
                 and hmac.compare_digest(d, confirm_fields_digest(fields, typed)))
 
 
+# 1.1.3 (U5-02): a double click on a confirm's button sends its form twice, and the browser shows the second answer
+PRESS_WAIT = 15                      # seconds the second press waits for the first one's answer
+PRESS_AGAIN = 5                      # seconds after a refusal the same form still counts as the same press
+
+
+class FirstPress:
+    """what a confirmed form with a single-use token answered at its first press, so the same form sent again by the
+    same login goes to the same result page instead of a refusal. It never runs anything and lets nothing through: a
+    press it doesn't know goes on to its handler, where the token, the limits and every check run as before. In memory
+    only, under a keyed digest: never the form, its token or the login itself"""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.salt = secrets.token_bytes(32)
+        self.seen = collections.OrderedDict()        # key -> {"done": Event, "to": Location or None, "at", "keep"}
+
+    def press(self, session, route, body):
+        """-> (this press's record, None) for the first press, (None, the first one's record) for the same again"""
+        key = hmac.new(self.salt, b"\0".join((session.encode(), route.encode(), body)), hashlib.sha256).digest()
+        now = self.clock()
+        with self.lock:
+            for k in [k for k, r in self.seen.items() if r["at"] is not None and now - r["at"] > r["keep"]]:
+                del self.seen[k]
+            got = self.seen.get(key)
+            if got is not None:
+                return None, got
+            while len(self.seen) >= CONFIRM_TOKEN_KEEP:
+                self.seen.popitem(last=False)
+            # its token is good for one press, so the same form is the same press for as long as the page was good
+            rec = self.seen[key] = {"done": threading.Event(), "to": None, "at": None, "keep": CONFIRM_TOKEN_TTL}
+            return rec, None
+
+    def land(self, rec, to):
+        """the first press answered: `to` is the page it sent the browser to (None: a page of its own, never kept)"""
+        with self.lock:
+            if rec["at"] is None:
+                rec["to"], rec["at"] = to, self.clock()
+                if to is None:
+                    rec["keep"] = 0
+                elif "error=" in to:
+                    rec["keep"] = PRESS_AGAIN        # refused: pressed later it is a new try, not the same click
+        rec["done"].set()
+
+
 # GET /api/what-if (the owner's decision 10): one running per login session, and WHATIF_PER_MINUTE a minute; past it
 # a 429 with a small JSON body. The Ranks page's live preview sends one at a time, at most every 2.5 s, so it never
 # meets the limit (ui/js/lib/power-whatif.mjs)
 WHATIF_PER_MINUTE = 30
 WHATIF_BUSY = "busy: one What if at a time, and about 30 a minute. Try again in a moment"
+# 1.1.3 (N-01): What if runs as an arrtool process of its own (it held every page for its seconds): at most
+# WHATIF_AT_ONCE of them for the whole page, a request waits WHATIF_WAIT_S for its turn, a run is stopped after
+# WHATIF_LIMIT_S
+WHATIF_AT_ONCE = 1
+WHATIF_WAIT_S = 30
+WHATIF_LIMIT_S = 120
+
+
+class WhatIfBusy(RuntimeError):
+    """another What if ran for all of WHATIF_WAIT_S: nothing was worked out"""
 
 
 class SessionLimit:

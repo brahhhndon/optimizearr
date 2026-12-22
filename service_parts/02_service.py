@@ -53,13 +53,16 @@ class Service:
         self.key_runner = self._run_key_test
         # the big confirms' single-use tokens and What if's limit: in memory only (decisions 2 and 10, 1.1.0)
         self.confirm_tokens = ConfirmTokens()
+        self.first_press = FirstPress()
         self.whatif_limit = SessionLimit(WHATIF_PER_MINUTE)
+        self.whatif_slots = threading.BoundedSemaphore(WHATIF_AT_ONCE)
+        self.whatif_running = False                  # for busy_now
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         VERIFY_STALE_FN = self.verify_stale
         KEY_ENV_FN = self.key_env_for
         global STAGED_FN
-        STAGED_FN = lambda: len(self.pending_edits())    # noqa: E731  how many (0: none)
+        STAGED_FN = lambda: staged_count(self.pending_edits())    # noqa: E731  how many (0: none)
         global ALLOWED_VERSIONS_FN
         ALLOWED_VERSIONS_FN = lambda: allowed_versions(self.cfg)   # noqa: E731
         global SAVED_SECRET_FN
@@ -174,7 +177,6 @@ class Service:
         # 1.1.2: the estimate runs in a thread of its own (compute_simulate_later): one at a time, once more if asked
         self.simulate_state_lock = threading.Lock()
         self.simulate_running = self.simulate_again = False
-        self.whatif_run_lock = threading.Lock()     # what_if: one computation at a time (its cache: view_lru)
         # 1.1.2: the ladder pages' caches (_view_cached): {view kind: OrderedDict {(kind, library): (stamp, value)}},
         # least recently used out first, one entry a library and kind (a new stamp replaces it); the keys being worked
         # out now ({key: Event}: a second request waits for the first); the file-count worker's queue
@@ -1200,6 +1202,8 @@ class Service:
             out.append("estimate")
         if getattr(self, "ladder_bg_running", None):
             out.append("Organize file counts")       # 1.1.2: the file-count worker (_ladder_bg)
+        if getattr(self, "whatif_running", False):
+            out.append("What if")
         sl = getattr(self, "act_slots", None)
         left = getattr(sl, "_value", None)
         if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
@@ -2266,6 +2270,8 @@ class Service:
         before = self.pending_edits()
         base = [e for e in before if self._edit_key(e) != self._edit_key(edit)]
         edits = base + [edit]
+        if k == "place":                         # 1.1.3 (Q-01): a rank an earlier Ladder move shifted stays with it
+            base, edits = (link_places(before, x, edit["instance"], [edit["key"]]) for x in (base, edits))
         if single and k in STAGE_NOOP_KINDS and self._same_staged(base, edits):
             # 1.1.2 (R05-01): a change equal to the config as it is (or as the rest of the list leaves it) is not
             # staged or counted; one that puts back a change staged earlier takes that one off the list
@@ -3142,7 +3148,9 @@ class Service:
         if not 0 <= index < len(edits):
             raise ValueError("no such change")
         before = list(edits)
-        gone = edits.pop(index)
+        gone = edits[index]
+        out = set(linked_edits(edits, index))        # 1.1.3 (Q-01): the ranks one Ladder move shifted go together
+        edits = [e for i, e in enumerate(edits) if i not in out]
         if gone.get("kind") == "move":
             # the same check as staging: removing a move must not leave a move staged after it unused
             self._refuse_new_unused_moves(before, edits, str(gone.get("group") or ""), removing=True)
@@ -5822,13 +5830,13 @@ class Service:
         (the tool or rank data changed, or the settings), a plan holds changes not applied yet, or an update waits for
         its Apply; else None"""
         edits = self.pending_edits()
-        staged = len(edits)
+        staged = staged_count(edits)
         # 1.0.10 (16): the words name what is counted. 1.1.2 (S02-R2-10): every link opens Changes at the top, where
         # the step strip names the step and holds its one button
         if staged:
             return staged, "warn", named_count_words(
                 staged, "change staged, not applied yet", "changes staged, not applied yet",
-                [describe_edit(e).split(" (")[0] for e in edits if isinstance(e, dict)], cap=5), "/changes"
+                [w.split(" (")[0] for w in staged_words(edits)], cap=5), "/changes"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
@@ -5837,7 +5845,7 @@ class Service:
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             ap = self.apply_result or {}
             applied = str(ap.get("plan") or "") == str(pr.get("at")) and ap.get("rc") == 0
-            if m and not applied:
+            if m and not applied and not plan_of_discarded(edits, pr, tool_moved=False):
                 return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
                         "the plan's summary on Changes lists them", "/changes")
         au = self.after_update()
@@ -6193,9 +6201,13 @@ class Service:
                 return None
             return {"since": iso(w[1]), "until": iso(w[1] + datetime.timedelta(seconds=APPLY_SWEEP_WAIT))}
 
-    def apply_ready(self):
-        """an Apply is queued and no upgrade search runs beside it: the main loop doesn't sleep out its 20 s"""
-        return "apply" in self.queue and not self.sweep_alive()
+    def job_ready(self):
+        """the next tick can start a queued job, so the main loop doesn't sleep out its IDLE_WAIT. Not while the first
+        one is the config check or an Apply that waits for the upgrade search to end (tick returns without a job then,
+        and looking again at once would spin)"""
+        first = self.queue[:1]
+        return bool(first) and not (first[0] in ("verify", "apply") and self.sweep_alive()) and \
+            not getattr(self, "safe_mode", None)
 
     def apply_search_note(self):
         """what Apply's confirm page says about the upgrade search (html), "" when none is running"""
@@ -6256,12 +6268,13 @@ class Service:
                 pass
             raise
 
-    def _record_verify(self, start, rc, lines):
+    def _record_verify(self, start, rc, lines, took=None):
         """the verify after a page Apply counts like any verify: queue-clean's hold, the upgrade search's block and the
-        "verify failed" problem follow it. It never resumes a sweep stopped from the page (only the nightly one does)"""
+        "verify failed" problem follow it. It never resumes a sweep stopped from the page (only the nightly one does).
+        took: its own seconds (1.1.3: the run before it kept its place on Tasks)"""
         summ = summary_of(lines)
         prev = self.jobs.get("verify") or {}
-        self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ,
+        self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
                                    passed=iso(start) if rc == 0 else prev.get("passed"))
         if rc == 0:
             self.sweep["blocked"] = None
@@ -6351,13 +6364,14 @@ class Service:
                 except (OSError, ValueError) as e:
                     res["promote_error"] = arrtool.redact(f"copying the staged files into place failed: {e}")[:300]
                     self.log("apply").write(f"PROMOTE FAILED: {res['promote_error']}\n")
-                vstart = self.clock()
+                vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
+                vtook = round(self.mono() - vt0, 1)
                 res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
                 down = verify_unreachable_only(vrc, vlines)
                 if down:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
-                self._record_verify(vstart, vrc, vlines)
+                self._record_verify(vstart, vrc, vlines, vtook)
                 self.pending_promoted()
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
@@ -8192,7 +8206,7 @@ class Service:
                 "usage": self.profile_usage_cached(), "indexers": self.indexer_names(),
                 "private_indexers": self.private_indexer_names(),
                 "auth": self.auth_on(), "token": bool(self.token), "staged": bool(self.pending_edits()),
-                "staged_n": len(self.pending_edits() or []),
+                "staged_n": staged_count(self.pending_edits()),
                 "setup_code_path": self.setup_code_path() if not self.auth_on() else None,
                 "no_trackers": PRIVATE_TRACKERS_ID in (self.ignored or {}),
                 **self.arr_dl_kinds(),
@@ -8727,7 +8741,7 @@ class Service:
             raise ValueError("that rank isn't on any library's ladder: nothing was staged")
         return self._stage_scores(key, [(n, v, place) for n, v in todo], model)
 
-    def stage_legacy_step(self, key, instance, do):
+    def stage_legacy_step(self, key, instance, do, shown=None):
         """Organize's Up or Down for a legacy label (LEGACY_STEP_POST): one place up or down from where the label
         sits now, with every change staged so far (another tab's too), on the ladder the Organize page draws (the
         staged one). The place is worked out here, never taken from the form, so a second press moves it again.
@@ -8752,13 +8766,14 @@ class Service:
             sc = L["scores"].get(key)
             if not isinstance(sc, int) or isinstance(sc, bool):
                 raise ValueError(f"{instance} doesn't use {tag}: nothing was staged.")
+            refuse_moved_step(tag, shown, sc)
             st = organizer_step(organizer_places(L), sc, do == "up")
             if not st:
                 raise ValueError(f"{tag} is at the {'top' if do == 'up' else 'bottom'} place already: nothing was "
                                  "staged.")
             return self.stage_legacy(key, instance, st[0]), sc, st[1]
 
-    def stage_rank_place(self, key, instance, do, place=None):
+    def stage_rank_place(self, key, instance, do, place=None, shown=None):
         """Organize's Up, Down or Place for one of this version's x265 ranks in one Managed library
         (RANK_PLACE_POST): Up and Down step from where the rank sits now, with every change staged so far; Place takes
         a token from the rank's own list (rank_place_options). Staged as kind "place" (rank_places in the pending
@@ -8781,6 +8796,8 @@ class Service:
                     why = "No place to pick for it in this library."
                 raise ValueError(f"{tier_word(key)} can't be placed in {instance}. {why} Nothing was staged.")
             cur = arrtool.Builder(m, instance).scores().get(key)
+            if do != "place":
+                refuse_moved_step(tier_word(key), shown, cur)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)
                 if st is None:
@@ -8824,6 +8841,15 @@ class Service:
             live_p = arrtool.rank_places_of(live.inst(e["instance"]) or {}).get(e["key"])
             if e["value"] != live_p:
                 edits.append(e)              # the same as live: the staged one (if any) just goes
+        joined = set()                       # 1.1.3 (Q-01): the libraries where it builds on an earlier staged move
+        for n, ed, _, _ in plan:
+            if ed:
+                ks = {e["key"] for e in ed}
+                edits = link_places(before, edits, n, ks)
+                here = [e for e in edits if e.get("kind") == "place" and e.get("instance") == n and e.get("press")]
+                if any(e["key"] in ks for e in here) and any(
+                        e.get("press") and e.get("instance") == n and e.get("key") in ks for e in before):
+                    joined.add(n)
         try:
             self._write_pending(edits)
         except ValueError:
@@ -8834,7 +8860,7 @@ class Service:
             if ed:
                 moved = ", ".join(f"{tier_word(k)} {fmt_n(fin.get(k))}" for k in keys if k in fin)
                 words.append(f"{n}: {moved}" + (f" ({plural(len(ed), 'rank')} take a new place)" if len(ed) > 1
-                                                  else ""))
+                                                  else "") + (". " + MOVE_JOINED if n in joined else ""))
             elif why:
                 words.append(f"{n}: {why}")
         return words
@@ -9045,9 +9071,10 @@ class Service:
             if fa is None:
                 count_err = self.ladder_bg_failed_why(("organize", lib, (now_stamp, sk)))
         got = self._organizer_compute(model, lib, live, side, fa)
-        out = dict(got, library=lib, libraries=libs, staged_count=len(edits), stage_error=stage_err,
-                   staged_here=[describe_edit(e) for e in edits if e.get("instance") in (None, lib)
-                                and e.get("kind") in ("move", "score", "ctier", "convert", "place")],
+        out = dict(got, library=lib, libraries=libs, staged_count=staged_count(edits), stage_error=stage_err,
+                   staged_here=[describe_row(es) for _, es in staged_rows(edits)
+                                if es[0].get("instance") in (None, lib)
+                                and es[0].get("kind") in ("move", "score", "ctier", "convert", "place")],
                    own_add=self._organizer_own_add(model, lib),
                    # the staged file counts are being worked out (a change to which formats match): shown without
                    counting=not count_err and (now_wait is not None or (side is not None and live["has_files"]
@@ -9348,7 +9375,7 @@ class Service:
         guards = [(g, arrtool.SWEEP_GUARD_WORDS.get(g, g), arrtool.SWEEP_GUARD_KEYS[g], on)
                   for g, on in arrtool.sweep_guards_on(sw).items()]
         out = {"library": lib, "libraries": managed, "others": others, "guards": guards,
-               "staged_count": len(self.pending_edits())}
+               "staged_count": staged_count(self.pending_edits())}
         if lib is None:
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -9487,7 +9514,7 @@ class Service:
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
         if lib not in managed:
             lib = managed[0] if managed else None
-        out = {"library": lib, "libraries": managed, "staged_count": len(self.pending_edits())}
+        out = {"library": lib, "libraries": managed, "staged_count": staged_count(self.pending_edits())}
         if lib is None:
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -9693,6 +9720,8 @@ class Service:
         place = str(f.get("place") or "")
         if do in ("up", "down"):
             sc = (cur or {}).get("score")
+            if SHOWN_RX.match(str(f.get("shown") or "")):
+                refuse_moved_step(cur.get("name") or key, f["shown"], sc)
             pts = sorted({v for _, _, v in organizer_places(lad)})
             nxt = [v for v in pts if v > sc] if do == "up" else [v for v in pts if v < sc]
             if not nxt:
@@ -12671,8 +12700,9 @@ class Service:
 
     def what_if(self, group, tier, library=None):
         """offline tier-move simulation over the last audit / groups-report snapshots (no arr calls). Cached until
-        a snapshot, the tier data or the config changes; one computation at a time. library: the move for that
-        Managed library only (scored there only)"""
+        a snapshot, the tier data or the config changes; WHATIF_AT_ONCE computations at a time. library: the move for
+        that Managed library only (scored there only). ValueError: what was asked can't be shown; WhatIfBusy: no turn
+        came up; RuntimeError: the run failed"""
         if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", group or ""):
             raise ValueError("What if moves one release group by its name: letters, digits and . _ + - only, up to "
                              "40 characters. A rank entry that is a pattern (like de[42]) can't be moved here")
@@ -12691,11 +12721,46 @@ class Service:
                        os.path.join(self.state_dir, "snapshot-grabs.json.gz"), model.data_path, self.config_path,
                        self.overlay_path, self.moves_path))
         def run():
-            # 1.1.2: one computation at a time under a lock of its own, never whatif_lock (every ladder page's
-            # cache lookup takes that one)
-            with self.__dict__.setdefault("whatif_run_lock", threading.Lock()):
+            # 1.1.2: under slots of its own, never whatif_lock (every ladder page's cache lookup takes that one)
+            if not self.whatif_slots.acquire(timeout=WHATIF_WAIT_S):
+                raise WhatIfBusy(WHATIF_BUSY)
+            try:
+                self.whatif_running = True
+                if type(self.runner) is Runner:
+                    return self._what_if_by_arrtool(group, tier, library)
+                # a test's or demo's fake runner: the same function, in this process
                 return arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
+            finally:
+                self.whatif_running = False
+                self.whatif_slots.release()
         return self._view_cached("whatif", (group.lower(), tier, library), stamp, run)
+
+    def _what_if_by_arrtool(self, group, tier, library=None):
+        """1.1.3 (N-01): what_if's answer from one `arrtool what-if --out` run (offline, only reads, a fixed argument
+        list; what_if has checked the group, the rank and the library), so the scoring never holds this process's lock
+        (Python's GIL) and other pages stay quick. Not the lookup worker. RuntimeError with the words the page shows"""
+        tmp = tempfile.mkdtemp(prefix="optimizearr-whatif-")
+        try:
+            out = os.path.join(tmp, "whatif.json")
+            args = self.flags() + ["what-if", f"--move={group}={tier}", f"--out={out}", "--limit=100",
+                                   f"--state-dir={self.state_dir}"] + ([f"--library={library}"] if library else [])
+            t0 = self.mono()
+            rc, lines = self.runner.run("what-if", args, _NullLog(),
+                                        should_abort=lambda: self.shutdown_at is not None or
+                                        self.mono() - t0 > WHATIF_LIMIT_S)
+            if rc != 0:
+                last = next((x.strip() for x in reversed(lines or []) if x.strip()), "")
+                raise RuntimeError(arrtool.redact(f"the What if run stopped (exit {rc}): {last}")[:200])
+            try:
+                with open(out, encoding="utf-8") as fh:
+                    got = json.load(fh)
+            except (OSError, ValueError) as e:
+                raise RuntimeError(f"the What if run's answer can't be read: {arrtool.redact(e)}"[:200])
+            if not isinstance(got, dict) or not isinstance(got.get("instances"), dict):
+                raise RuntimeError("the What if run's answer can't be read")
+            return got
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def config_unedited(self):
         """the config is still what first start wrote (seeded, or the shipped example): its jobs fail, and that is
@@ -15568,7 +15633,7 @@ class Service:
             run = bool(sw.get("enabled")) and sw.get("state") in ("running", "waiting")
         cfg = self.cfg or {}
         # Check again only where it would do something: a job that is on, and whose app is in the config
-        return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": len(self.pending_edits()),
+        return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": staged_count(self.pending_edits()),
                 "jobs_off": sorted(n for n in TOOLBAR_JOBS if self.job_spec(n).get("enabled") is False),
                 "configured": sorted(k for k in JOB_NEEDS_APPS if cfg.get(k))}
 
@@ -15865,9 +15930,10 @@ class Service:
         return c[1]
 
     def pulse_state(self):
-        """a short digest of what the pages show that only a job, the queue, the upgrade search or a config save
-        changes (each job's last run and result, the running job and the queue, the config and overlay files): the
-        page script says "Updated" when it moves. Not the minute, nor a log line, nor the page's own POSTs"""
+        """a short digest of what the pages show that only a job, the queue, the upgrade search, a config save or a
+        staged change changes (each job's last run and result, the running job and the queue, the config and overlay
+        files, the staged list): the page script says "Updated" when it moves. Not the minute nor a log line. 1.1.3
+        (U5-03): staging and unstaging count too, so a second tab's list and Changes' plan state never stay old"""
         with self.lock:
             jobs = [(n, (self.jobs.get(n) or {}).get("last"), (self.jobs.get(n) or {}).get("rc")) for n in JOB_ORDER]
             run = (self.running, list(self.queue), (getattr(self, "sweep", None) or {}).get("enabled"),
@@ -15875,7 +15941,8 @@ class Service:
                    # 1.1.2 (62): Changes names the Estimate while it runs, and shows it once it is done
                    bool(getattr(self, "simulate_running", False)))
         files = []
-        for p_ in (self.config_path, getattr(self, "overlay_path", None)):
+        for p_ in (self.config_path, getattr(self, "overlay_path", None),
+                   os.path.join(self.pending_dir, "pending.json") if getattr(self, "pending_dir", None) else None):
             try:
                 st = os.stat(p_) if p_ else None
                 files.append((st.st_mtime_ns, st.st_size) if st else None)
@@ -16114,7 +16181,7 @@ class Service:
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),
-            "pending_changes": len(self.pending_edits()),
+            "pending_changes": staged_count(self.pending_edits()),
             "fleet": fleet_summary(self.report("fleet")),
             "apps_look": apps_look(self.report("fleet"), self.libs()),
             "recent_upgrades": recent_upgrades_feed(self.report("upgrades")),

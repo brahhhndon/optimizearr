@@ -40,7 +40,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
   (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
   that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
-  config. Without script it is the same form post as before.
+  config. Without script it is the same form post as before. 1.1.3: the ranks one Ladder move shifts are one row and
+  are unstaged together (`staged_rows`, `linked_edits`; the digest covers the whole move).
 
 ## Formats and profiles: plan → apply → verify
 
@@ -153,7 +154,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - **A shipped rank's place in one library** (the Ladder, the old Organize page until 1.1.2; 1.1.1: `POST
     /changes/rank-place`, `do` = up | down | place, `instance`, `key` (an x265 rank key), `from` = ladder (or
     preferences, an older page's form) and `place` only with `do=place`: `top`, `with:<rank>`, `above:<rank>`,
-    `below:<rank>`, `own` or `default`; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
+    `below:<rank>`, `own` or `default`; 1.1.3: with up or down also `shown`, the score the page showed: a rank moved
+    since, in another tab, is refused; `rank_place_refusal`, each field by a pattern ending in `\Z`, no other field)
     stages that library's `rank_places` into the pending `instances.json`, never an arr call. Only a Managed library; a
     rank the library scores by hand (`score_overrides`) or one another rank is placed with is refused. Place takes only
     a token from the rank's own list (`rank_place_options`). 1.1.2 (the owner's decision 2 of 2026-12-21): `above:` and
@@ -165,7 +167,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
     is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
-    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply; after
+    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
     lists any file a place lowers. Preferences only reads its ladder since 1.1.2 (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
@@ -178,7 +180,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     presses Preview the move (a GET of the Ladder: the new order, the libraries it stages in and the ones it skips,
     nothing staged); Stage this move on that preview is the only form that posts it. Every library's entries go in one
     write, all or none, recomputed from the staged config when pressed. Not a page-script route (not in `JS_POSTS`).
-    Never an arr call. Undo: Unstage each line on Changes or the Ladder before Apply; after Apply, move the ranks back
+    Never an arr call. Undo: Unstage each line (one a library) on Changes or the Ladder before Apply; after Apply, move the ranks back
     or Roll back….
   - **Profiles page**: `POST /changes/profile` stages one `quality_profiles`, `delay_profiles` or
     `release_profiles` entry into `/config/pending/instances.json`. The staged config must load in `arrtool.Model`
@@ -2533,6 +2535,11 @@ starting app said it, and the arr may have applied the write.
   - without a good one, a browser (`Accept: text/html`) gets the confirm page again, with a new token, and nothing is
     changed; any other client gets a 403 (`CONFIRM_TOKEN_REFUSAL`). A client that sends no `confirmed` is told to open
     the confirm page first (`CONFIRM_PAGE_FIRST`, 400), never "add confirmed=1".
+  - the same form again from the same browser login (a double click: `Handler._pressed_again`, `FirstPress`, 1.1.3)
+    goes to the page its first press went to. It never reaches the handler, so nothing runs twice; the token stays
+    good for one press. Only where the first press sent the browser is kept, in memory, under a keyed digest; an
+    answer that was a page of its own (a secret shown once) is never kept, and a refusal counts for `PRESS_AGAIN`
+    (5 seconds) only.
   Every other check is unchanged and runs as before, the danger tick box first. A person pressing the buttons sees no
   difference. Never accept `confirmed=1` alone on these again, never write a token anywhere, and never widen what a
   token is good for.
@@ -2556,7 +2563,10 @@ starting app said it, and the arr may have applied the write.
   time and `WHATIF_PER_MINUTE` (30) in any minute for each login session (`SessionLimit`, in memory, keyed as the
   confirm tokens are); past it a 429 with a small JSON body (`{"ok": false, "busy": true, "error": …}`) and
   `Retry-After`. The preview sends one at a time, at most one every 2.5 s, and says "Busy, try again in a moment."
-  if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit.
+  if it meets the limit anyway (two tabs). The What if page itself (`/what-if`, no script) has no limit of its own.
+  Both run at most `WHATIF_AT_ONCE` (1) for the whole page (1.1.3): each answer comes from one `arrtool what-if --out`
+  process (offline, only reads, a fixed argument list, stopped after `WHATIF_LIMIT_S`; never the lookup worker), a
+  request waits `WHATIF_WAIT_S` for its turn, and past that it says it is busy (a 503 page, or the 429).
 - **Connection limits** (service; never raise them to get a slow client through): `MAX_CONNECTIONS = 64`
   requests at once (past it a quick 503), `PER_ADDRESS = 16` of them from one address, `HEALTH_RESERVE = 4` extra
   slots that answer only `/healthz`, and a client gets `HEADER_DEADLINE = 20` seconds for its request line and headers

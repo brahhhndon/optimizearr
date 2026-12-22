@@ -155,6 +155,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         super().finish()
 
     def _send(self, code, body, ctype="text/plain; charset=utf-8", extra=None, cache=None):
+        self._press_landed((extra or {}).get("Location") if code == 303 else None)
         framed_away = False
         if self.command == "POST" and code != 304 and self._framed_confirm() and not (
                 isinstance(body, str) and ctype.startswith("text/html") and CONFIRM_PAGE_RX.search(body)):
@@ -1671,6 +1672,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, arrtool.redact(e))
             except arrtool.Abort as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
+            except RuntimeError as e:             # 1.1.3: its arrtool run failed, or no turn came up for it
+                if path == "/api/what-if":
+                    if isinstance(e, WhatIfBusy):
+                        return self._send(429, json.dumps({"ok": False, "busy": True, "error": WHATIF_BUSY}),
+                                          "application/json", extra={"Retry-After": "2"})
+                    return self._send(502, arrtool.redact(e))
+                return self._send(503 if isinstance(e, WhatIfBusy) else 502, page("What if", flash_html(
+                    err=f"Can't show this now: {arrtool.redact(e)}.") + whatif_form(
+                        rank_order(self.service.whatif_tiers()), group[:40], tier[:20],
+                        by_lib=self.service.whatif_by_lib(), lib=lib_ if lib_ in libs_ else "", libs=libs_)),
+                    "text/html; charset=utf-8")
             finally:
                 if who:
                     self.service.whatif_limit.leave(who)
@@ -2031,6 +2043,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 "page again and press its button.", self._referer_back("/"))
         return True
 
+    def _pressed_again(self, path):
+        """1.1.3 (U5-02): a confirmed form with a single-use token, sent again by the same login (a double click: the
+        browser shows the second answer): the first press's result page, never a second run and never "nothing was applied" over an Apply
+        that runs. Only a browser's own form; a first press that answered with a page of its own (a secret shown once,
+        its confirm again) or takes too long goes on to the handler, whose own checks refuse it as before.
+        True when it has answered the request"""
+        store = getattr(self.service, "first_press", None)
+        if store is None or path == IMPORT_POST or self.headers.get("Transfer-Encoding") or \
+                "text/html" not in (self.headers.get("Accept") or "") or script_sent(self.headers):
+            return False
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= FETCH_PEEK_MAX:
+                return False
+            if self._body_peek is None:
+                self._body_peek = self._read_body(n)
+        except ValueError:
+            return False                           # _form says why
+        if not confirmed_form(self._body_peek) or (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
+            return False                           # no token: the same form may be a press of its own
+        mine, first = store.press(self._confirm_session(), path, self._body_peek)
+        if mine is not None:
+            self._press_rec = mine
+            return False
+        first["done"].wait(PRESS_WAIT)
+        if not first["to"]:
+            return False
+        self._send(303, "pressed already", extra={"Location": first["to"]})
+        return True
+
+    def _press_landed(self, to):
+        """this request's answer, for _pressed_again: where a confirmed form's first press sent the browser"""
+        rec = self.__dict__.pop("_press_rec", None)
+        if rec is not None:
+            self.service.first_press.land(rec, to)
+
     def _same_origin(self):
         """writes need an Origin header naming this page (browsers send it on every POST) and, where the browser
         sends Sec-Fetch-Site, "same-origin". The Host check has already run, so a rebinding page fails earlier."""
@@ -2045,6 +2093,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._nav_current = None
         self._body_peek = None        # the body _press_gate read ahead of its handler, for this request only
+        self.__dict__.pop("_press_rec", None)
         self.__dict__.pop("_rank_reply", None)   # round 2: an in-place rank answer is this request's only
         if not self._host_ok() or not self._unbase():     # the host first: a wrong one never learns url_base
             return None
@@ -2072,6 +2121,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 return None
         finally:
+            self._press_landed(None)                      # answered without _send: nothing to send a second press to
             _page_changed(self.service)                   # what the press changed, for the page it goes back to
 
     def _flash_of(self, q):
@@ -2228,7 +2278,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Report only: every page button that changes an app, a torrent or a file is refused here (arrtool's
             # report_only_gate refuses the write too)
             return self._refused_page(409, REPORT_ONLY_REFUSAL, back="/settings?tab=general#report-only")
-        if self._press_gate(path) or self._script_shape_gate(path):
+        if self._press_gate(path) or self._script_shape_gate(path) or self._pressed_again(path):
             return None
         if path == "/logout":
             if "text/html" in (self.headers.get("Accept") or ""):
@@ -5040,10 +5090,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fixkey = "changes_review"
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], now, now)
                 else:
-                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"))
+                    done, was, now = svc.stage_rank_place(str(f["key"]), inst, str(f["do"]), f.get("place"),
+                                                           shown=f.get("shown"))
                     # round 2 (S02-R2-03): the plan queues itself (read only), as a stage on Changes does
                     msg = rank_place_staged_words(str(f["key"]), inst, was, now, f.get("place"),
                                                   plan=staged_plan_words(svc.queue_plan_staged()))
+                    if MOVE_JOINED in str(done):
+                        msg += " " + MOVE_JOINED
                     self._rank_reply = rank_inplace_reply(svc, f, f["key"], was, now)
                     fixkey = "changes_review"
                 f = {}
@@ -5072,7 +5125,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   else None)
                 if legacy_step_refusal(f):
                     raise ValueError(STALE_FORM)
-                done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]))
+                done, was, now = svc.stage_legacy_step(str(f["key"]), inst, str(f["do"]), shown=f.get("shown"))
                 if not ladder_dest(f):
                     dest += "#" + ladder_row_id(f["key"])        # 1.1.2 (F3-16): back at the row it moved
                 msg = (f"Staged: {legacy_label_word(tiers_data(), str(f['key'])) or str(f['key'])} goes "
@@ -5219,7 +5272,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
-                    n = len(svc.changes_status().get("describe") or [])
+                    n = staged_count(svc.pending_edits())
                     msg = (f"{variant_words(f.get('variant'))[:1].upper()}{variant_words(f.get('variant'))[1:]} for "
                            f"{str(f.get('title') or 'this title')[:120]} is waiting on Changes "
                            f"({plural(n, 'change')} waiting). Nothing changes until you apply it there.")
@@ -5256,12 +5309,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             raise ValueError("That change was already unstaged (the list changed in another tab). "
                                              "Reload Changes.")
                         raise
-                left = len(svc.pending_edits())
-                msg = (f"Unstaged: {describe_edit(was[i_]) if 0 <= i_ < len(was) else 'the change'}. "
+                left = staged_count(svc.pending_edits())
+                row_ = linked_edits(was, i_) if 0 <= i_ < len(was) else [i_]
+                msg = (f"Unstaged: {describe_row([was[j] for j in row_]) if 0 <= i_ < len(was) else 'the change'}. "
                        + (f"{plural(left, 'change')} left." if left else "Nothing is staged now."))
                 # 1.1.2 (decision 5): in place, the page takes the row off and writes the count (dialog-inplace.mjs
-                # afterUnstage): the index taken off (the rows after it move up one) and how many are left
-                self._unstage_reply = {"unstaged": i_, "staged": left}
+                # afterUnstage): the index taken off (the rows after it move up), any that went with it (1.1.3, Q-01: the
+                # other ranks of one Ladder move) and how many are left
+                self._unstage_reply = {"unstaged": i_, "with": [j for j in row_ if j != i_], "staged": left}
             elif path == "/changes/discard":
                 # from a Settings banner or the wizard: back to that tab or step (a fixed shape, never the request's
                 # text otherwise)
@@ -5270,7 +5325,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if bk:
                     dest = bk
                 if f.get("confirmed") != "1":
-                    staged = svc.changes_status()["describe"]
+                    staged = staged_words(svc.changes_status()["edits"])
                     if not staged:
                         raise ValueError("Nothing is staged, so there is nothing to discard.")
                     if "text/html" not in (self.headers.get("Accept") or ""):
@@ -5280,7 +5335,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "Discard staged changes", discard_confirm_text(staged), "/changes/discard",
                         {"back": bk} if bk else {}, "Discard staged changes", bk or "/changes", tone="warn"),
                         "text/html; charset=utf-8")
-                n_ = len(svc.pending_edits())
+                n_ = staged_count(svc.pending_edits())
                 svc.discard()
                 if bk:
                     msg = "Staged changes discarded: every save here works again."

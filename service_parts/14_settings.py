@@ -2896,7 +2896,7 @@ def settings_view(svc):
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
-            "staged": bool(svc.pending_edits()), "staged_n": len(svc.pending_edits() or []),
+            "staged": bool(svc.pending_edits()), "staged_n": staged_count(svc.pending_edits()),
             "verify_ok": svc.verify_ok() if hasattr(svc, "verify_ok") else True,
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
@@ -5458,7 +5458,7 @@ def _integration_found(v):
 # a static connection: what this owner does first; the Unraid way (the Local method) after it, as a side note
 # V16: the connection type in plain words, as its select names the two choices, said once
 CONN_STATIC_WHY = ("{alt}: the connection type is Static (a fixed address per app), so it doesn't look for {what}. "
-                   "On Unraid, Local (Unraid appdata folder) finds them: Settings → General → Connection.")
+                   "On Unraid, switch it to Local (Unraid appdata folder): Settings → General → Connection.")
 CONN_LINK = " <a href='/settings?tab=general#connection'>Set the connection →</a>"
 APPDATA_MOUNT = "/host/appdata"          # where the Unraid template mounts the appdata share (seed_config's default)
 

@@ -118,6 +118,20 @@ class HogRows(unittest.TestCase):
         self.assertIsNone(rows[0]["codec"])
         self.assertFalse(rows[0]["mixed"])
 
+    def test_all_shows_500_rows_a_page_and_names_the_csv(self):
+        """1.1.3 (C-02): "all" built every row in one page (44,000 files: 112 MB)"""
+        d = {"files": {"at": "x", "files": [mv(i) for i in range(1, 1202)]}, "libs": LIBS, "ov": {}}
+        for page, n in (("", 500), ("2", 500), ("3", 201)):
+            h = S._storage_hogs(d, {"per": "all", "page": page})
+            self.assertEqual(h.count("<tr") - 1, n, page)
+            self.assertIn(f"Page {page or 1} of 3", h)
+            self.assertIn("One page shows 500 rows at most, and the page numbers go through the rest. The CSV has every "
+                          "row (1,201).", words(h))
+            self.assertIn("per=all", h)
+        h = S._storage_hogs(dict(d, files={"at": "x", "files": d["files"]["files"][:500]}), {"per": "all"})
+        self.assertEqual(h.count("<tr") - 1, 500)
+        self.assertNotIn("rows at most", h)
+
     def test_demo_has_a_mixed_row(self):
         st, h = get(DEMO.port, "/storage?by=title&ro=1&per=all")
         self.assertIn(">mixed</span>", h)

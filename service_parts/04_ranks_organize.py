@@ -13,10 +13,21 @@ LEGACY_PLACE_RX = re.compile(r"^(?:never|default|(?:above|below):[a-z0-9_]{1,40}
 LEGACY_POST = "/changes/legacy"
 # Organize's Up and Down for a legacy label (review4-updown, the owner's decision of 2026-12-18): one place up or down
 # from where the label sits NOW, with the changes staged so far (Service.stage_legacy_step), as your own ranks' Up and
-# Down are. Its own exact-shape gate: exactly these three fields, each checked by a pattern ending in \Z; it only
+# Down are. Its own exact-shape gate: exactly these three fields (1.1.3: and shown), each checked by a pattern ending in \Z; it only
 # stages (the same score override LEGACY_POST's Place stages), never an arr
 LEGACY_STEP_POST = "/changes/legacy-step"
 LEGACY_STEP_FIELDS = frozenset({"do", "instance", "key"})
+# 1.1.3 (U5-03): the score the page showed beside ▲ and ▼ (the Ladder sends it): a rank another tab moved since is
+# refused, never moved a second place, as Unstage refuses a list that changed (its digest). Left out: not checked
+SHOWN_RX = re.compile(r"^-?\d{1,6}\Z")
+
+
+def refuse_moved_step(name, shown, cur):
+    """ValueError when an Up or Down was pressed on a page that shows another score than the rank has now"""
+    if shown not in (None, "") and isinstance(cur, int) and int(shown) != cur:
+        raise ValueError(f"{name} is at {fmt_n(cur)} now, not {fmt_n(int(shown))} as the page showed: it was "
+                         "moved since (in another tab, or by the press before this one). Nothing was staged. Look at the "
+                         "ladder, then press again.")
 LEGACY_KEY_RX = re.compile(r"^[a-z0-9_]{1,40}\Z")
 
 
@@ -79,6 +90,10 @@ def rank_place_refusal(f):
     if do not in RANK_PLACE_DO:
         return "only Up, Down or Place"
     keys = set(f) - {"from"}                     # from=preferences: Preferences' own Place returns there (a token)
+    if do != "place" and "shown" in f:
+        if not SHOWN_RX.match(str(f["shown"])):
+            return "shown is the score the page showed"
+        keys -= {"shown"}
     if f.get("from", "preferences") not in ("preferences", "ladder"):
         # no from (Organize, the default), from=preferences or (1.1.2 preview) from=ladder: the words say which
         return "only back to Preferences (from=preferences), the Ladder (from=ladder), or to Organize with no from"
@@ -157,7 +172,7 @@ def rank_inplace_reply(svc, f, key, was=None, now=None):
     f = f if isinstance(f, dict) else {}
     k = str(key or "")
     row = pref_row_id(k) if f.get("from") == "preferences" else ladder_row_id(k)   # 1.1.2: Organize is the Ladder
-    out = {"staged": len(svc.pending_edits()), "row": row}
+    out = {"staged": staged_count(svc.pending_edits()), "row": row}
     num = (lambda x: isinstance(x, int) and not isinstance(x, bool))
     if num(now):
         out["score"] = (f"{fmt_n(was)} → {fmt_n(now)} staged" if num(was) and was != now else
@@ -176,11 +191,14 @@ def rank_place_step(opts, score, up):
 
 
 def legacy_step_refusal(f):
-    """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, and
-    no other field"""
+    """why LEGACY_STEP_POST may not take this form ("" when it may): do up or down, one library, one label key, the
+    score the page showed (or none), and no other field"""
     f = f if isinstance(f, dict) else {}
     # 1.1.2 preview: the Ladder's Up and Down add back=ladder (that word only), to land back there
-    if set(f) != LEGACY_STEP_FIELDS and not (set(f) == LEGACY_STEP_FIELDS | {"back"} and f.get("back") == "ladder"):
+    if "shown" in f and not SHOWN_RX.match(str(f["shown"])):
+        return "shown is the score the page showed"
+    keys = set(f) - {"shown"}
+    if keys != LEGACY_STEP_FIELDS and not (keys == LEGACY_STEP_FIELDS | {"back"} and f.get("back") == "ladder"):
         return "only the fields Up and Down send (do, instance, key; back=ladder from the Ladder)"
     if f.get("do") not in ("up", "down"):
         return "only Up or Down"
@@ -1768,6 +1786,80 @@ def describe_edit(e):
         except (TypeError, ValueError):
             raw = repr(e)
         return f"{e.get('kind') if isinstance(e, dict) else '?'} (not readable by this version): {raw[:200]}"
+
+
+# 1.1.3 (Q-01): the ranks one move of the Ladder shifts are one staged change each in the list, and one row on the page:
+# the same "press" on each says they belong together, so Unstage never takes half a swap back (two ranks tied, one
+# lowered). A later move that shifts one of them joins it: neither can be taken back without the other
+MOVE_JOINED = "It builds on a move staged before it: they are one line, and Unstage takes both back."
+
+
+def link_places(before, edits, lib, keys):
+    """edits with library lib's places of `keys`, and of every rank linked with one of them in `before`, linked as one
+    move: a fingerprint of the places themselves, so a plan of the same places still reads as current"""
+    comp = set(keys)
+    linked = collections.defaultdict(set)
+    for e in before:
+        if e.get("kind") == "place" and e.get("instance") == lib and e.get("press"):
+            linked[e["press"]].add(e.get("key"))
+    for _ in linked:
+        for ks in linked.values():
+            if ks & comp:
+                comp |= ks
+    mem = [i for i, e in enumerate(edits) if e.get("kind") == "place" and e.get("instance") == lib
+           and e.get("key") in comp]
+    pid = hashlib.sha256(json.dumps([lib] + sorted([str(edits[i].get("key")), str(edits[i].get("value"))] for i in mem))
+                         .encode()).hexdigest()[:12] if len(mem) > 1 else None
+    out = list(edits)
+    for i in mem:
+        out[i] = {k: v for k, v in edits[i].items() if k != "press"}
+        if pid:
+            out[i]["press"] = pid
+    return out
+
+
+def linked_edits(edits, i):
+    """the indexes of the staged changes that go with number i (itself, and the rest of the same Ladder move)"""
+    e = edits[i]
+    p = e.get("press") if isinstance(e, dict) and e.get("kind") == "place" else None
+    return [j for j, x in enumerate(edits) if j == i or
+            (p and isinstance(x, dict) and x.get("kind") == "place" and x.get("press") == p
+             and x.get("instance") == e.get("instance"))]
+
+
+def staged_rows(edits):
+    """[(the first one's index, [the changes])]: the staged changes as the page lists and counts them, a Ladder move
+    that shifts several ranks as one"""
+    out, seen = [], set()
+    for i in range(len(edits or ())):
+        if i not in seen:
+            js = linked_edits(edits, i)
+            seen.update(js)
+            out.append((i, [edits[j] for j in js]))
+    return out
+
+
+def describe_row(es):
+    """one row of staged_rows in words"""
+    if len(es) == 1:
+        return describe_edit(es[0])
+    lib, by = es[0].get("instance"), {str(e.get("key")): e.get("value") for e in es}
+    if len(by) == 2 and all(by.get(str(v)[5:]) == "slot:" + k for k, v in by.items()):
+        a, b = by
+        return f"{lib}: {tier_word(a)} and {tier_word(b)} swap places, in {lib} only"
+    each = [tier_word(k) + (" back to its default place" if v is None else
+                            " " + arrtool.rank_place_words(tiers_data(), v)) for k, v in by.items()]
+    return (f"{lib}: {', '.join(each[:-1])} and {each[-1]}, in {lib} only (moved together: Unstage takes back all "
+            f"{len(each)})")
+
+
+def staged_words(edits):
+    return [describe_row(es) for _, es in staged_rows(edits)]
+
+
+def staged_count(edits):
+    """how many staged changes the page says there are (staged_rows)"""
+    return len(staged_rows(edits))
 
 
 def _describe_edit(e):

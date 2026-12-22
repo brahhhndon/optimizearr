@@ -2,7 +2,7 @@
 // what a press sends, what an answer says, and when the dialog stays away. No page: the DOM parts are faked thinly.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bulkHandled, formPairs } from "../../../ui/js/lib/dialog-rules.mjs";
+import { bulkHandled, formPairs, indexAfter } from "../../../ui/js/lib/dialog-rules.mjs";
 import { dialogOffered, onSubmit as confirmSubmit } from "../../../ui/js/lib/dialog-confirm.mjs";
 import { answerOf } from "../../../ui/js/lib/dialog-inplace.mjs";
 import { SLOW_MAX_MS } from "../../../ui/js/lib/dialog-slow.mjs";
@@ -45,6 +45,14 @@ test("Hide selected takes rows off the list only when the server hid every one s
   assert.ok(!bulkHandled(["a", "b"], true));
   assert.ok(!bulkHandled(["a", "b"], undefined));
   assert.ok(!bulkHandled([], 0));
+});
+
+test("Unstage of a move that shifted several ranks moves the rows after each of them up", () => {
+  assert.deepEqual(
+    [0, 2, 4, 6].map((i) => indexAfter(i, [1, 3, 5])),
+    [0, 1, 2, 3],
+  );
+  assert.equal(indexAfter(3, []), 3);
 });
 
 test("postForm sends repeated fields as pairs, with the script header, only to JS_POSTS", async () => {

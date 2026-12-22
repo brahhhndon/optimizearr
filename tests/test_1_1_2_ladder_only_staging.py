@@ -316,11 +316,7 @@ class Conversion(CH.Base):
         self.assertIn(PILL, row(h, "qxr"))
         self.assertIn(PILL, row(h, "sartre"))
         self.assertNotIn(PILL, row(h, "megusta"))
-        self.svc.unstage(0)                                             # one of the two places: its row still shows
-        h = self.ladder()
-        self.assertNotIn(PILL, row(h, "qxr"))
-        self.assertIn(PILL, row(h, "sartre"))
-        self.svc.unstage(0)
+        self.svc.unstage(0)                                             # 1.1.3 (Q-01): one move, both rows back
         self.assertNotIn(PILL, self.ladder())
 
 
