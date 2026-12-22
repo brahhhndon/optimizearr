@@ -738,7 +738,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         try:
             loops = grab_loops(cli, app, cfg.get("grab_loop_days", 7), queued=list(by_dl),
                                min_count=cfg.get("grab_loop_max", 3), ours=ctx.get("loop_ours"),
-                               blocks={k: v.get("msg") for k, v in ((bm or {}).get(n) or {}).items()})
+                               blocks={k: v.get("msg") for k, v in ((bm or {}).get(n) or {}).items()},
+                               left=(ctx.get("left") or {}).get(n), gone=ctx.setdefault("gone", {}).setdefault(n, {}))
         except Exception as e:                       # a report: never a reason to skip the queue
             print(f"  {n}: grab loops not checked ({str(e)[:80]})")
         ctx.setdefault("loops", {})[n] = loops
@@ -1680,6 +1681,7 @@ def queue_clean_context(model, clients, cfg, run_at):
     ctx["block_msgs"] = queue_messages_load(ctx["block_path"], days, run_at)
     ctx["block_days"] = days
     ctx["loop_ours"] = loop_our_removals(model, days)
+    ctx["left"], ctx["gone"] = queue_gone_load(read_json_quiet(state_path(model, "queue-clean.json")), days, run_at)
     cp = state_path(model, "content-verdicts.json")
     try:
         with open(cp) as fh:
@@ -1693,6 +1695,24 @@ def queue_clean_context(model, clients, cfg, run_at):
         ctx.update(prowlarr_privacy(model))
         ctx["queue_owners"] = queue_id_owners(model, clients)
     return ctx
+
+
+REMOVED_TOGETHER_MIN = 5               # this many gone between two checks: one clear-out, not one at a time
+
+
+def queue_gone_load(prev, days, t_now):
+    """1.1.3 (APPS-5): from the last queue report: ({library: downloads then in its queue}, {library: {downloadId:
+    when a check first missed it}}, the last `days` days). A queue the last run didn't read whole says nothing."""
+    prev = prev if isinstance(prev, dict) else {}
+    libs = {str(n) for n in prev.get("queued_libs") or []} if isinstance(prev.get("queued_libs"), list) else set()
+    left = {n: set() for n in libs}
+    for x in prev.get("queued") or [] if isinstance(prev.get("queued"), list) else []:
+        if isinstance(x, dict) and x.get("instance") in left and x.get("downloadId"):
+            left[x["instance"]].add(str(x["downloadId"]).upper())
+    cut = utc_from_ts(t_now - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+    gone = prev.get("gone") if isinstance(prev.get("gone"), dict) else {}
+    return left, {str(n): {str(k): v for k, v in m.items() if isinstance(v, str) and v >= cut}
+                  for n, m in gone.items() if isinstance(m, dict)}
 
 
 def prowlarr_privacy(model):
@@ -1746,6 +1766,13 @@ def queue_clean_extras(model, ctx, args):
     old = update_grab_loops_seen(state_path(model, "grab-loops-seen.json"),
                                  {f"{x['instance']}|{x['key']}" for x in loops})
     new = [x for x in loops if f"{x['instance']}|{x['key']}" not in old]
+    out["gone"] = {n: m for n, m in (ctx.get("gone") or {}).items() if m}
+    n_at = collections.Counter(at for m in out["gone"].values() for at in m.values())
+    for x in loops:
+        # how many left in the same check as the last of this title's
+        k = max((n_at[at] for at in (x.get("last") or {}).values()), default=0)
+        if k >= REMOVED_TOGETHER_MIN:
+            x["together"] = k
     out["grab_loops"] = loops
     by_title = collections.OrderedDict()
     for x in loops:

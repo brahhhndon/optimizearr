@@ -1312,6 +1312,22 @@ def mediainfo_off(cli):
     return None
 
 
+def cutoff_titles(findings, items):
+    """1.1.3 (APPS-7): how many monitored titles use the profile of each cutoff-score warning (ref "titles"). None:
+    nothing upgrades on it, so it is a note, not a warning. items: the library's titles, None when not read"""
+    if not isinstance(items, list):
+        return
+    use = collections.Counter(x.get("qualityProfileId") for x in items if isinstance(x, dict) and x.get("monitored"))
+    for f in findings:
+        ref = f.get("ref") or {}
+        if f.get("check") != "cutoff-score" or not _plain_int(ref.get("profile")):
+            continue
+        ref["titles"] = use[ref["profile"]]
+        if not ref["titles"]:
+            f.update(sev="info", msg=f["msg"].replace(", so it never stops upgrading", "") +
+                     ". No monitored title uses this profile, so it does nothing now")
+
+
 def lint_instance(model, n, app, cli, now_ts=None):
     """-> (findings, settings snapshot). Every read is defensive: a field this version lacks is "not checked"."""
     F, S = [], {}
@@ -1418,9 +1434,15 @@ def lint_instance(model, n, app, cli, now_ts=None):
         if pp and pp not in protos and d.get(f"enable{str(pp).capitalize()}", True):
             to = {"usenet": "torrent", "torrent": "usenet"}.get(pp)
             ok = to in protos and d.get(f"enable{str(to).capitalize()}", True) is not False and _plain_int(d.get("id"))
+            # what waits is a release of the other kind, for its own delay: at 0 nothing does (not read: not said)
+            wait = d.get(f"{to}Delay") if to in protos and _plain_int(d.get(f"{to}Delay")) else None
             F.append(finding("info", "delay-profile", f"delay profile {d.get('id')} prefers {pp}, but no {pp} download "
-                             "client is enabled", "Change its preferred protocol: Settings → Profiles → Delay Profiles",
-                             ref={"delay": d["id"], "protocol": pp, "to": to} if ok else None))
+                             "client is enabled" + ("" if wait is None else
+                                                    f": a {to} release waits {wait} min first" if wait > 0 else
+                                                    ". No effect now: no delay is set"),
+                             "Change its preferred protocol: Settings → Profiles → Delay Profiles",
+                             ref=dict({"delay": d["id"], "protocol": pp, "to": to},
+                                      **({} if wait is None else {"wait": wait})) if ok else None))
     if app == "radarr":
         items = _safe_get(cli, "/movie", []) or []
         hist = collections.Counter(m.get("minimumAvailability") for m in items if m.get("monitored"))
@@ -1822,7 +1844,9 @@ def cmd_fleet(model, args):
                                 and dc.get("enable") is not False
                                 for k, impl in ARR_DL_IMPL.items() if dc.get("implementation") == impl})
         try:
-            items = _safe_get(cli, "/movie" if app == "radarr" else "/series", []) or []
+            read = _safe_get(cli, "/movie" if app == "radarr" else "/series")
+            cutoff_titles(r["findings"], read)
+            items = read or []
             r["matrix"] = matrix_row(app, cli, items, r.get("settings") or {})
             titles[n] = (app, items)
         except Exception as e:
@@ -1905,6 +1929,7 @@ def cmd_fleet(model, args):
             out["prowlarr"] = dict(summ, name=pname, findings=sorted(pf, key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
             out["prowlarr"] = {"name": pname, "error": f"not read: {str(e)[:150]}"}
+    prowlarr_missing_since(out["prowlarr"], read_json_quiet(state_path(model, "fleet.json")), out["at"])
     bc = cloudflare_conf(model)
     if bc:
         try:
@@ -2025,6 +2050,45 @@ def cmd_fleet(model, args):
 DOWN_AGAIN_AFTER = 120                 # seconds a library must stay unread before the Apps check alerts on it
 
 
+PROWLARR_MISSING_DAY = 86400           # an indexer missing this long has outlasted Prowlarr's own syncs (every 6 h)
+
+
+def prowlarr_missing_since(pr, prev, at):
+    """1.1.3 (APPS-3): since when each library has lacked each indexer Prowlarr should sync: "missing_since"
+    ({library: {indexer: time}}) in pr, carried over from the last report (one from an older version: its own time).
+    After a day the finding says so and where to look, as one more sync won't add it."""
+    if not isinstance(pr, dict):
+        return
+    old = prev.get("prowlarr") if isinstance(prev, dict) and isinstance(prev.get("prowlarr"), dict) else {}
+    was = old.get("missing_since")
+    if not isinstance(was, dict):
+        was = {str(r.get("arr")): {str(x): prev.get("at") for x in r["missing"]} for r in old.get("sync") or []
+               if isinstance(r, dict) and isinstance(r.get("missing"), list)}
+    since = {str(n): v for n, v in was.items() if isinstance(v, dict)}    # one not compared this time keeps its times
+    off = {a.get("name") for a in pr.get("apps") or [] if str(a.get("syncLevel") or "").lower() == "disabled"}
+    for r in pr.get("sync") or []:
+        if r["state"] not in ("ok", "drift"):
+            continue
+        had = since.pop(r["arr"], {})
+        if r["missing"]:
+            since[r["arr"]] = {x: str(had.get(x) or at)[:40] for x in r["missing"]}
+        old_ = [x for x in r["missing"] if (_local_iso_ts(at) or 0) - (_local_iso_ts(since[r["arr"]][x]) or 1e12)
+                >= PROWLARR_MISSING_DAY]
+        f = next((f for f in pr.get("findings") or [] if f["check"] == "prowlarr-missing" and
+                  f["msg"].startswith(f"{r['arr']} lacks ")), None)
+        if f is None or not old_ or r.get("prowlarr_app") in off:
+            continue
+        first = min(since[r["arr"]][x] for x in old_)
+        f["msg"] += (f". {', '.join(old_) + ' missing' if len(old_) < len(r['missing']) else 'Missing'} since "
+                     f"{first[:10]}: Prowlarr's own syncs haven't added {'it' if len(old_) == 1 else 'them'}")
+        f["fix"] = (f"Look in Prowlarr's log (System → Log Files) for {', '.join(old_)} and {r['prowlarr_app']}: it "
+                    "should say why it wasn't added. Then compare that app's Sync Categories with your other "
+                    f"{str(r['app']).capitalize()} apps': Prowlarr → Settings → Apps (Show Advanced)")
+        f["ref"] = dict(f.get("ref") or {}, stays=True)
+    if since:
+        pr["missing_since"] = since
+
+
 def fleet_down(model, out, prev):
     """1.1.3 (U7-02): the libraries this run tried and couldn't read, split by whether an earlier run already
     couldn't, at least DOWN_AGAIN_AFTER ago: (down, first), each [name]. out gets "unreachable_since" ({name: when it
@@ -2048,6 +2112,12 @@ def fleet_down(model, out, prev):
 
 # ================================================================= indexer and release-group scorecard (read-only)
 SCORE_MIN_GRABS = 5          # fewer resolved grabs than this: shown, but not ranked or suggested
+
+
+# 1.1.3 (APPS-4): a suggested priority asks for more than a place in the table. Under PRIORITY_MIN_GRABS finished
+# grabs, or when Prowlarr counts over PRIORITY_COUNTS_RATIO times the grabs the arrs recorded, the share is no guide
+PRIORITY_MIN_GRABS = 50
+PRIORITY_COUNTS_RATIO = 5
 
 
 def _pct(xs, q):
@@ -2144,13 +2214,45 @@ def scorecard_table(rows, key):
     return out
 
 
+def success_range(row):
+    """the shares (0..1) an indexer's finished grabs fit, 19 times in 20 (the Wilson interval)"""
+    n, p, z = row["resolved"], row["success"] / 100, 1.96
+    mid, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (mid - half) / (1 + z * z / n), (mid + half) / (1 + z * z / n)
+
+
+def priority_no_guide(row):
+    """why a scorecard row's share is no guide for a priority: "few" finished grabs, "counts" (Prowlarr's own grab
+    count is far from what the arrs recorded), or "" """
+    done, grabs = row.get("resolved"), row.get("grabs")
+    if _plain_int(done) and done < PRIORITY_MIN_GRABS:
+        return "few"
+    pg = (row.get("prowlarr") or {}).get("grabs") if isinstance(row.get("prowlarr"), dict) else None
+    if _plain_int(pg) and _plain_int(grabs) and grabs > 0 and pg > PRIORITY_COUNTS_RATIO * grabs:
+        return "counts"
+    return ""
+
+
 def suggest_priorities(ix_rows, low=10, high=40):
-    """Prowlarr priorities from success % (best -> low number); only indexers with SCORE_MIN_GRABS resolved"""
-    ranked = sorted((r for r in ix_rows if r["resolved"] >= SCORE_MIN_GRABS and r["success"] is not None),
+    """Prowlarr priorities from success % (best -> low number), for the indexers whose share is a guide. Ones that
+    can't be told apart (their ranges overlap) share a number. One that differs from no other keeps its own, and
+    so do all of them while the priorities they have already put the clearly better ones first."""
+    ranked = sorted((r for r in ix_rows if r["success"] is not None and not priority_no_guide(r)),
                     key=lambda r: (-r["success"], r["median_h"] if r["median_h"] is not None else 1e9))
-    if len(ranked) < 2:
+    rng = {id(r): success_range(r) for r in ranked}
+    clear = [(a, b) for i, a in enumerate(ranked) for b in ranked[i + 1:] if rng[id(a)][0] > rng[id(b)][1]]
+    if not any(not (_plain_int(a.get("priority")) and _plain_int(b.get("priority")) and a["priority"] < b["priority"])
+               for a, b in clear):
         return {}
-    return {r["indexer"]: round(low + (high - low) * i / (len(ranked) - 1)) for i, r in enumerate(ranked)}
+    told = {id(x) for pair in clear for x in pair}
+    steps, first = {}, None
+    for r in (x for x in ranked if id(x) in told):
+        if first is None or rng[id(first)][0] > rng[id(r)][1]:
+            first = r
+            top = max(steps.values(), default=-1) + 1
+        steps[r["indexer"]] = top
+    last = max(steps.values()) or 1
+    return {k: round(low + (high - low) * v / last) for k, v in steps.items()}
 
 
 BAD_RELEASE = ("fake", "malware", "failed_import")
@@ -2353,7 +2455,6 @@ def cmd_scorecard(model, args):
         rows += score_grabs(model, app, n, recs, removed)
     ix = scorecard_table(rows, "indexer")
     grp = scorecard_table(rows, "group")
-    pri = suggest_priorities(ix)
     prow, ih = {}, None
     if not getattr(args, "no_prowlarr", False):
         try:
@@ -2382,8 +2483,11 @@ def cmd_scorecard(model, args):
             ih = {"days": args.days, "rows": [], "cloudflare_unmatched": [], "error": pname}
     for r in ix:
         p = prow.get(r["indexer"]) or {}
-        r["priority"], r["suggest"] = p.get("priority"), pri.get(r["indexer"])
+        r["priority"] = p.get("priority")
         r["prowlarr"] = {k: v for k, v in p.items() if k != "priority"} or None
+    pri = suggest_priorities(ix)
+    for r in ix:
+        r["suggest"] = pri.get(r["indexer"])
     cands = lq_candidates(model, grp)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix,
            "groups": grp[:300], "lq_candidates": cands}
